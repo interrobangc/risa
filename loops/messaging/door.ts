@@ -15,7 +15,7 @@ export type { AddressFacts, Naming } from "./address.ts";
 export type { PostResult, Reading, SweepTarget } from "./inbox-sweep.ts";
 export { formatMessages, formatSent } from "./message-text.ts";
 export { mailOps } from "./hub-messages.ts";
-export { turnsOps } from "./hub-turns.ts";
+export { KEEP_MS, turnsOps } from "./hub-turns.ts";
 export { NoCourier, askCourier, courierSocket } from "./courier-socket.ts";
 export type { HandAnswer, HandAsk } from "./courier-socket.ts";
 export { consoleMark, consoleOps } from "./hub-console.ts";

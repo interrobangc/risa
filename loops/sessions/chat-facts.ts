@@ -1,7 +1,8 @@
 // What the machine's courier is told of the sessions of a records folder (realtime-chat-courier-1): messaging's
 // CourierFacts, as far as sessions knows them, from the records and the run files (chat-run.ts).
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { KEEP_MS } from "../messaging/door.ts";
 import type { CourierFacts, HandAsk, LogHere, RunHere, RunRef, TakeId } from "../messaging/door.ts";
 import { adapterFor, unknownProgram } from "../providers/door.ts";
 import * as logs from "./chat-logs.ts";
@@ -9,11 +10,14 @@ import * as chat from "./chat-run.ts";
 import { postToInbox } from "./inbox-post.ts";
 import { movedSocket } from "./inbox-targets.ts";
 import { isHosted, isLive, liveState, passProbe, pidLive, readAhead } from "./liveness.ts";
-import { readRecord, readRecords } from "./record.ts";
+import { launchFolder, readRecord, readRecords } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
 /** How long a session's life is taken as read: asking its program's service takes a second or more. */
 const LIVE_MS = 20_000;
+
+/** How long a run's lock may stay held before that is told. */
+const BUSY_MS = 5_000;
 
 type Row = { name: string; record: SessionRecord };
 /** Whether a session ran when it was last asked, and under which pid. */
@@ -26,16 +30,39 @@ const runOf = ({ folder, name, launch }: RunRef): chat.Run => ({
 
 const refOf = ({ sessions, name, launch }: chat.Run): RunRef => ({ folder: sessions, name, launch });
 
+/** What RUN's program wrote, null for one unknown here: its launch's own record's, else the one its run file names (PROGRAM), else the default one. */
+function wroteOf(run: chat.Run, program?: string) {
+  const record = readRecord(run.sessions, run.name);
+  const of = record && chat.launchOf(record) === run.launch ? record : { cli: program };
+  return unknownProgram(of) ? null : adapterFor(of).wrote;
+}
+
+/** The file RUN's conversation is in, by its run file FILE, or, while that names none, by its launch. */
+const transcriptOf = (run: chat.Run, file: chat.RunFile) =>
+  file.transcript ??
+  wroteOf(run, file.program)?.launchFile?.(launchFolder(run.sessions), run.name, run.launch);
+
 /**
- * LOG with each run's program's reading of its file; a run whose program gives none is left out. Its program is its
- * launch's own record's, else the default one.
+ * When RUN's conversation was last written, or, with no file of it, its run file FILE (ms); null: that can't be told.
+ */
+function lastWrite(run: chat.Run, file: chat.RunFile): number | null {
+  const transcript = transcriptOf(run, file);
+  try {
+    const stat = transcript ? statSync(transcript, { throwIfNoEntry: false }) : null;
+    return stat?.mtimeMs ?? chat.runWrittenAt(run);
+  } catch {
+    // fallback: the caller keeps the run, whose fault takeIn tells
+    return null;
+  }
+}
+
+/**
+ * LOG with each run's program's reading of its file; a run whose program gives none is left out.
  */
 function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
   const read = runs.flatMap((run): LogHere["runs"] => {
     const { held, transcript, writtenAt } = run;
-    const record = readRecord(run.sessions, run.name);
-    const of = record && chat.launchOf(record) === run.launch ? record : null;
-    const { entries, said } = unknownProgram(of) ? { entries: null, said: null } : adapterFor(of).wrote;
+    const { entries, said, discard } = wroteOf(run, run.program) ?? {};
     if (!entries || !said) return [];
     return [
       {
@@ -43,6 +70,7 @@ function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
         held,
         transcript,
         writtenAt,
+        rereads: !!discard,
         entries: (opts) => entries(transcript, opts),
         said: (ask) => said(transcript, ask),
       },
@@ -65,6 +93,8 @@ function whyNot({ folder, name, launch }: HandAsk): string | null {
 /** The facts sessions gives. The lives it has read are kept between the passes of one courier. */
 export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holders"> {
   const lives = new Map<string, Life>();
+  /** Since when each run's lock was held whenever takeIn tried it. */
+  const busy = new Map<string, number>();
   const keyOf = (folder: string, { record }: Pick<Row, "record">) =>
     `${folder}/${record.pid}/${record.started}`;
 
@@ -89,7 +119,50 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     }
   }
 
+  /**
+   * What the drivers of FOLDER's launches left on the disk is put in their run files: which conversation a launch is on,
+   * where neither a hook nor a companion was up to say it, and the answers that may be missing in its file. The runs
+   * for which that failed, by their name and launch, and why: they are tried again at the next call. No lock is waited
+   * for, as every session's replies would wait with it: a run whose lock is held is one that failed, told (a why that
+   * isn't null) only once it has been for BUSY_MS.
+   */
+  function takeIn(folder: string): Map<string, string | null> {
+    const failed = new Map<string, string | null>();
+    for (const run of chat.runsIn(folder)) {
+      const of = `${run.name}/${run.launch}`;
+      const key = `${folder}/${of}`;
+      try {
+        const file = chat.readRun(run);
+        const { launchLog, lost } = (file && wroteOf(run, file.program)) ?? {};
+        if (!file || !lost) continue;
+        const log =
+          file.conversation === null ? launchLog?.(launchFolder(folder), run.name, run.launch) : null;
+        if (log) chat.bindRun(run, { ...log, socket: null }, "", {}, chat.NO_WAIT);
+        const transcript = log?.transcript ?? file.transcript;
+        for (const a of transcript ? lost(transcript) : []) {
+          logs.noteStop(run, a.conversation, a, a.at, chat.NO_WAIT);
+          a.noted();
+        }
+        busy.delete(key);
+      } catch (e) {
+        // fallback: the run is kept (`look`) and told (`faultsOf`), and the next call tries again
+        const held = e instanceof chat.ChatBusy;
+        if (!held) busy.delete(key);
+        else if (!busy.has(key)) busy.set(key, Date.now());
+        const early = held && Date.now() - (busy.get(key) ?? 0) < BUSY_MS;
+        failed.set(of, early ? null : e instanceof Error ? e.message : String(e));
+      }
+    }
+    return failed;
+  }
+  const faultsOf = (failed: Map<string, string | null>) =>
+    [...failed].flatMap(([run, why]) => (why === null ? [] : `${run}'s conversation isn't taken in: ${why}`));
+  /** Whether RUN, which couldn't be taken in, is still worth trying. */
+  const isRecent = (run: chat.Run, file: chat.RunFile, now: number) =>
+    now - (lastWrite(run, file) ?? now) < KEEP_MS;
+
   async function look(folder: string, now: number, keep: (log: LogHere) => boolean) {
+    const failed = takeIn(folder);
     const rows = readRecords(folder).filter(
       ({ record }) => record.pid && !record.ended && !unknownProgram(record),
     );
@@ -109,7 +182,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
           name,
           launch,
           program: adapter.label,
-          chat: adapter.can.posts,
+          // By the record, not the run file: that may be gone just after a resume.
+          chat: adapter.can.posts || !!record.chat,
           conversation: file?.conversation ?? null,
           owner: file?.owner ?? null,
           socket: socket && (movedSocket(socket, pid) ?? socket),
@@ -125,18 +199,31 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
       const r = rows.find((row) => row.record.pid === record.pid && row.record.started === record.started);
       return !r || pidOf(r) !== null;
     };
-    const names = [...new Set(chat.chatRuns(folder).map(({ run }) => run.name))];
+    // A name's runs share its lock: one that is held now is left to the next look, never waited for.
+    const held = (name: string) =>
+      [...failed.keys()].some((of) => of.startsWith(`${name}/`) && busy.has(`${folder}/${of}`));
+    const names = [...new Set(chat.chatRuns(folder).map(({ run }) => run.name))].filter((n) => !held(n));
     const left = names
       .map((name) => ({
         name,
         ids: chat.leftOf(folder, name, {
           now,
           live,
-          keep: (run, file) => logs.logsIn(run, file, true).flatMap(readable).some(keep),
+          keep: (run, file) =>
+            (failed.has(`${run.name}/${run.launch}`) && isRecent(run, file, now)) ||
+            logs.logsIn(run, file, true).flatMap(readable).some(keep),
+          discard: (run, file) => {
+            const { discard } = wroteOf(run, file.program) ?? {};
+            for (const log of discard ? logs.logsIn(run, file, true).flatMap((l) => l.runs) : [])
+              discard?.(log.transcript);
+            // One nobody bound names none.
+            const own = file.conversation === null && transcriptOf(run, file);
+            if (own) discard?.(own);
+          },
         }),
       }))
       .filter(({ ids }) => ids.length);
-    return { runs, left };
+    return { runs, left, faults: faultsOf(failed) };
   }
 
   return {
@@ -160,8 +247,10 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     logs: (folder) => {
       // As the last look read them: a session that has just started runs.
       const live = (record: SessionRecord) => lives.get(keyOf(folder, { record }))?.pid !== null;
+      // First, on the publisher's own beat: a launch nobody bound is read as soon as any other.
+      const failed = faultsOf(takeIn(folder));
       const found = logs.logsOf(folder, { live });
-      return { logs: found.logs.flatMap(readable), faults: found.faults };
+      return { logs: found.logs.flatMap(readable), faults: [...found.faults, ...failed] };
     },
     readLog: (run, conversation, seen) => logs.readLog(runOf(run), conversation, seen),
     stopTold: (stop, entry) => logs.stopTold(runOf(stop.run), stop.id, entry),

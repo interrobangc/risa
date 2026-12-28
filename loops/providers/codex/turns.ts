@@ -19,6 +19,15 @@ import type { AgentMessageDeltaNotification, ItemCompletedNotification } from ".
 /** The least time between two writes of the draft file, ms. */
 export const DRAFT_MS = 250;
 
+/** What ITEM says, where it is a user's or an agent's message; null for any other. */
+export function messageOf(item: unknown): { role: "user" | "assistant"; text: string } | null {
+  const it = item as { type?: unknown; content?: { type: string; text?: string }[]; text?: unknown } | null;
+  if (it?.type === "agentMessage") return { role: "assistant", text: String(it.text ?? "") };
+  if (it?.type !== "userMessage") return null;
+  const parts = (it.content ?? []).filter((c) => c?.type === "text" && typeof c.text === "string");
+  return { role: "user", text: parts.map((c) => c.text).join("\n") };
+}
+
 /** The turns and the draft of SPEC's session, their counters in STATE (kept by SAVE). */
 export function turnsOf({
   spec,
@@ -108,19 +117,9 @@ export function turnsOf({
 
   /** Appends a completed user or agent message to the turns file; a failed write is logged, never fatal. */
   const storeTurn = (p: ItemCompletedNotification) => {
-    const item = p?.item;
-    let role: "user" | "assistant";
-    let text: string;
-    if (item?.type === "userMessage") {
-      role = "user";
-      text = ((item as { content?: { type: string; text?: string }[] }).content ?? [])
-        .filter((c) => c?.type === "text" && typeof c.text === "string")
-        .map((c) => c.text)
-        .join("\n");
-    } else if (item?.type === "agentMessage") {
-      role = "assistant";
-      text = String((item as { text?: unknown }).text ?? "");
-    } else return;
+    const message = messageOf(p?.item);
+    if (!message) return;
+    const { role, text } = message;
     try {
       const run = p.threadId ?? state.threadId ?? "";
       const n = nextN(run);
@@ -135,7 +134,7 @@ export function turnsOf({
     } catch (e) {
       log("turn not stored", { error: (e as Error).message });
     }
-    if (role === "assistant") endDraft(item.id);
+    if (role === "assistant") endDraft(p.item.id);
   };
   return { delta: storeDelta, completed: storeTurn };
 }

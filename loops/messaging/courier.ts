@@ -45,13 +45,14 @@ export type CourierFacts = {
   projects(): { project: string; folder: string }[];
   /**
    * The live sessions whose records are in FOLDER, and what sessions there left with no answer known, by name. The run
-   * file of one that is over goes, unless KEEP says that a conversation it names is still to be read.
+   * file of one that is over goes, unless KEEP says that a conversation it names is still to be read. FAULTS: the runs
+   * whose conversation can't be asked for, which `logs` tells too.
    */
   look(
     folder: string,
     now: number,
     keep: (log: LogHere) => boolean,
-  ): Promise<{ runs: Omit<RunHere, "project">[]; left: { name: string; ids: string[] }[] }>;
+  ): Promise<{ runs: Omit<RunHere, "project">[]; left: { name: string; ids: string[] }[]; faults: string[] }>;
   /** The machine whose claim holds a name's topic, or null, as the hub's claims say now. */
   holders(db: Db): Promise<(project: string, name: string) => string | null>;
   /** Why the session of ASK may take nothing now, or null. */
@@ -313,11 +314,14 @@ export async function runCourier(
     switched = projects.filter((p) => on.includes(p.project));
     const holderOf = await facts.holders(db);
     const runs: SeenRun[] = [];
+    const faults: string[] = [];
     for (const { project, folder } of projects)
       await part(async () => {
         await settleLost(folder);
         if (!on.includes(project)) facts.forgetLogs(folder);
         const seen = await facts.look(folder, Date.now(), publisher.keep);
+        // The publisher tells those of a project switched on.
+        if (!on.includes(project)) faults.push(...seen.faults);
         for (const run of seen.runs) {
           const holder = holderOf(project, run.name);
           runs.push({ ...run, project, mayTake: holder === null || holder === facts.machine });
@@ -327,6 +331,9 @@ export async function runCourier(
           facts.clearLeft(folder, name, ids);
         }
       });
+    await part(async () => {
+      if (faults.length) throw new Error(faults.join("; "));
+    });
     for (const run of runs) if (on.includes(run.project)) await part(() => bind(run));
     const step = courierPass(waiting, { now: Date.now(), runs, queued: rows });
     waiting = step.waiting;

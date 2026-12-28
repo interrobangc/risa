@@ -33,7 +33,7 @@ import { toolCmd } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { defaultDir, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
+import { defaultDir, launchFolder, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
 import { isLive, liveRecord, liveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
@@ -88,11 +88,12 @@ function launch(
   });
   // A program that writes no settings file clears the one a former record of the name has.
   const other = program.id === DEFAULT_PROGRAM ? {} : { cli: program.id };
-  // Its first hook event can come before its record is written: the reserved run file is what knows it then.
+  // Its first hook event can come before its record is written: the reserved run file is what knows it then,
+  // and which program's it is once another launch has the record.
   const run = { sessions: dir, name, launch: launchId };
-  if (program.can.posts) reserveRun(run);
+  if (program.can.posts || program.can.companion) reserveRun(run, { program: program.id });
   try {
-    return { settingsFile: "", ...program.launch(asked), ...other, launchId };
+    return { settingsFile: "", chat: "", ...program.launch(asked), ...other, launchId };
   } catch (e) {
     dropRun(run);
     throw e;
@@ -103,7 +104,7 @@ function launch(
 const asLaunched = (name: string, record: Record<string, any>) => ({
   ...record,
   name,
-  files: join(defaultDir(), ".headless"),
+  files: launchFolder(defaultDir()),
 });
 
 /** A headless record woken on its conversation with one prompt, or, live, sent it where its program takes one. */
@@ -131,6 +132,8 @@ function resume(name: string, words: string[]) {
     bgId: fields.bgId ?? record.bgId,
     configDir: record.configDir ?? fields.configDir,
     settingsFile: record.settingsFile,
+    // Unsaid (a live session's input, a program with none), the record's stays.
+    chat: fields.chat,
   });
   // Live by its pid, or under the one its program's service moved it to (RISA-3329).
   const now = liveState(record);
@@ -155,7 +158,14 @@ function resume(name: string, words: string[]) {
   // With no service to refuse it, a second process on one conversation is worse than none started.
   if (now.state === "unknown" && !program.can.hosted)
     throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
-  return kept(program.resume(launched, prompt));
+  const fields = program.resume(launched, prompt);
+  // The one it had may have gone with its former process.
+  if (fields.chat)
+    reserveRun(
+      { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId },
+      { program: program.id },
+    );
+  return kept(fields);
 }
 
 /**

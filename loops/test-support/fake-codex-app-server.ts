@@ -5,7 +5,10 @@
 // `{"argv":[…],"pid":…,"ppid":…}`, ppid its driver's; a `%p` in the path is its pid, a file a run). FAKE_CODEX_SCRIPT names a file of cue lines `{"on":"<method>","send":[<messages>]}`: on
 // receiving that method it writes those messages (notifications, or requests holding an id, as approvals do).
 // `{"on":…,"exit":<code>}` makes it exit on that method without replying; `{"on":…,"raw":[<lines>]}` writes those
-// text lines (garbled replies, log lines) in place of the reply (`"raw":[]`: no reply at all);
+// text lines (garbled replies, log lines) in place of the reply (`"raw":[]`: no reply at all; `%id` in one is the request's id);
+// `{"on":…,"before":[<messages>]}` writes those ahead of the reply.
+// A turn/start or turn/steer sent with a `clientUserMessageId` is followed by its text's `userMessage` item, which gives
+// the id back as `clientId`, unless a cue on it has `"noItem":true`.
 // `{"on":…,"error":{code,message}}` replies with that error (a refused steer). `{"on":…,"grandchild":true}` spawns
 // a process in a group of its own (detached) that ignores SIGTERM, a tool outliving its turn, recording
 // `{"grandchild":<pid>}`; `{"on":"close","stay":true}`, cued before it starts, keeps the fake running through
@@ -38,6 +41,17 @@ export function fakeRecord(file: string): any[] {
 
 /** Options codex takes only before its subcommand (`codex --help` lists them, `codex app-server --help` doesn't). */
 const GLOBAL_ONLY = ["--dangerously-bypass-hook-trust"];
+
+/** The notification that a text sent under CLIENTID is in turn TURNID. */
+export const userItem = (
+  clientId: string,
+  turnId: string,
+  content: unknown = [],
+  threadId = "thread-fake-1",
+) => ({
+  method: "item/completed",
+  params: { threadId, turnId, item: { type: "userMessage", id: `u-${clientId}`, clientId, content } },
+});
 
 function run() {
   const record = process.env.FAKE_CODEX_RECORD?.replace("%p", String(process.pid));
@@ -111,9 +125,16 @@ function run() {
         g.unref();
         rec({ grandchild: g.pid });
       }
-      if (raw) for (const l of raw.raw) process.stdout.write(l + "\n");
+      for (const cue of hit) for (const m of cue.before ?? []) send(m);
+      if (raw) for (const l of raw.raw) process.stdout.write(l.replace("%id", String(msg.id)) + "\n");
       else if (refuse && msg.id !== undefined) send({ id: msg.id, error: refuse.error });
-      else if (msg.id !== undefined) send({ id: msg.id, result: result(msg.method, msg.params) });
+      else if (msg.id !== undefined) {
+        const answer: any = result(msg.method, msg.params);
+        send({ id: msg.id, result: answer });
+        const clientId = msg.params?.clientUserMessageId;
+        if (clientId && !hit.some((c: any) => c.noItem))
+          send(userItem(clientId, answer.turn?.id ?? answer.turnId, msg.params.input, threadId));
+      }
       for (const cue of hit) for (const m of cue.send ?? []) send(m);
     }
   });

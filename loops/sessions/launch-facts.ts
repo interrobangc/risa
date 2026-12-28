@@ -15,7 +15,7 @@ import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
 import { programFor } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { readRecord, recordedAccount } from "./record.ts";
+import { launchFolder, readRecord, recordedAccount } from "./record.ts";
 import { SWAP_SEEN, swapsSeen } from "./swap-seen.ts";
 
 type Env = Record<string, string | undefined>;
@@ -175,7 +175,7 @@ export function launchOf(ask: LaunchAsk): Launch {
     kept: keptOf(env),
     tmp: env.RISA_SESSION_TMP,
     account: accountOf(kind, main, name, ask.env),
-    files: join(sessions, ".headless"),
+    files: launchFolder(sessions),
     prompt: words.prompt,
     model: words.model,
     // The choice's, for the program the caller chose: the role's entry counts only where it is that program's.

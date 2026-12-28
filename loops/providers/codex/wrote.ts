@@ -1,13 +1,16 @@
 // What Codex wrote of a session, by how it is asked for (../transcripts.ts): its driver's turns
-// file, and Codex's own log (log.ts), which is in no folder of its working folder's: the log's
+// file, its launch's conversation file (chat-read.ts), and Codex's own log (log.ts), which is in no folder of its working folder's: the log's
 // first lines name that.
 import { readFileSync } from "node:fs";
+import { lostBeside } from "./chat-lost.ts";
+import { discard, entriesAfter, launchLog, saidIn } from "./chat-read.ts";
 import { codexHome } from "./home.ts";
 import { clean, headOf, linesAfter } from "../log-lines.ts";
 import type { RunTurn, UsageLog, Written } from "../transcripts.ts";
 import {
   codexAsideFile,
   codexAsideSession,
+  codexChatFile,
   codexDraftFile,
   codexTurnsFile,
   codexTurnsSession,
@@ -80,9 +83,13 @@ export const wrote: Written = {
       const turn = turnOf(line, log, where);
       return turn ? [turn] : [];
     }),
-  // Until realtime-chat-codex.
-  entries: null,
-  said: null,
+  // Of its launch's conversation file, not of the turns file.
+  entries: entriesAfter,
+  said: saidIn,
+  discard,
+  launchFile: codexChatFile,
+  launchLog,
+  lost: lostBeside,
   // A session's last turns, its size and its login are the driver's to tell, not its log's.
   tail: () => [],
   size: () => null,

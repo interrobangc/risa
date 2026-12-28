@@ -23,6 +23,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
   - Its socket (`courier-socket.ts`; `askCourier` asks, `NoCourier` when none listens): a session's hook asks for its mail there, the console here sends, cancels and looks up.
   - Its envelope (`console-envelope.ts`), version 2: the project is signed too. The other path's (`envelope.ts`) is untouched.
 - **Hub operations** for the store to serve: the turns' (`turnsOps`), phone chat's (`consoleOps`, `runTurnsOps`), and the mailbox's, the messages' and the machine keys' (`mailOps`).
+- **How long a turn is kept** (`KEEP_MS`): on the hub, and as long a conversation that can't be read is kept to be tried.
 
 **Run by path:** nothing. The watcher, the mailbox's move, the stop of waits, a wait's tell and the message commands are fronts' among the commands: each needs a fact of sessions or fleet, which no module here may read.
 

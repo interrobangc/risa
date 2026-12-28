@@ -29,7 +29,7 @@ import {
 import { dirname, join } from "node:path";
 import { withLock } from "../shared/lock.ts";
 import { sessionPidFor } from "./heartbeat.ts";
-import { liveState, pidLive, rotatingNow } from "./liveness.ts";
+import { pidLive, rotatingNow } from "./liveness.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
@@ -48,14 +48,17 @@ export type StopNote = {
   entry?: string | null;
 };
 
-/** How long an end waits for the turn that holds a message. It stays under ROTATING_GRACE_MS with the stop and the start. */
-export const CLOSE_WAIT_MS = 3 * 60_000;
 /** How long a run being closed takes no mail: one still there after was never ended. */
 const CLOSED_TO_MAIL_MS = 5 * 60_000;
-/** How long a closing mark stands: until then no later ask waits again. */
-const CLOSING_KEPT_MS = 60 * 60_000;
 /** A take older than this has no hand waiting for it: the hook's own limit. */
 export const HAND_GONE_MS = 10_000;
+/** How long a text its program has is waited for: under a long tool call it enters the conversation only after it. */
+export const HELD_MS = 60 * 60_000;
+/**
+ * How much longer a look leaves such a text alone: its hand ends the wait itself, and one that died just before has the
+ * time to be started again and hear that the text is in the conversation after all.
+ */
+export const HAND_BACK_MS = 60_000;
 /** An open question older than this no longer counts: one dismissed may leave no event. */
 const ASKING_MS = 60 * 60_000;
 /** How long a launch may go without a record of its own. */
@@ -64,6 +67,10 @@ const STARTING_MS = 10 * 60_000;
 export const MAX_STOPS = 8;
 /** The longest a change waits for the lock: less than the hook's own limit. */
 const LOCK_WAIT_MS = 5_000;
+/** A wait of none: the lock is tried once. */
+export const NO_WAIT = -1;
+/** The lock stayed held. */
+export class ChatBusy extends Error {}
 
 /** The folder of phone chat's files, beside the records'. */
 export const CHAT_FOLDER = ".chat";
@@ -73,11 +80,14 @@ export type Run = { sessions: string; name: string; launch: string };
 export type ChatOwner = { project: string; name: string };
 /** BAD: those of its messages whose signature is bad, until the hub has them rejected. */
 type Take = { at: number; gaveUp?: true; bad?: string[] };
-type Claim = { id: string; token: string; at: number };
+/** HELD: since when its text is with the program, which hasn't said yet that it is in the conversation. */
+type Claim = { id: string; token: string; at: number; held?: number };
 export type RunFile = {
   v: 1;
   /** When the file was made. */
   made: number;
+  /** The program the launch runs, by its id; none: the default one, or a release before this field made it. */
+  program?: string;
   /** Null while the launch is only reserved. */
   conversation: string | null;
   /** The pid the launch's record named when the conversation was bound; null: it had none yet. */
@@ -105,6 +115,8 @@ export type HandEvent = {
   conversation: string | null;
   transcript?: string | null;
   socket: string | null;
+  /** The process, for a program with no socket: it tells one started again, as the socket does for the others. */
+  pid?: number;
 };
 
 const folderOf = (sessions: string, name: string) => join(dirname(sessions), CHAT_FOLDER, name);
@@ -125,9 +137,10 @@ export const launchOf = (record: SessionRecord): string =>
 /** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
 export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
 
-const fresh = (now: number): RunFile => ({
+const fresh = (now: number, program?: string): RunFile => ({
   v: 1,
   made: now,
+  ...(program ? { program } : {}),
   conversation: null,
   pid: null,
   owner: null,
@@ -172,22 +185,32 @@ const filesOf = (run: Run): string[] => {
     .map((f) => join(folder, f));
 };
 
-const locked = <T>(sessions: string, name: string, fn: () => T): T =>
-  withLock(join(folderOf(sessions, name), "lock"), fn, { what: `${name}'s chat`, waitMs: LOCK_WAIT_MS });
+const locked = <T>(sessions: string, name: string, fn: () => T, waitMs = LOCK_WAIT_MS): T =>
+  withLock(join(folderOf(sessions, name), "lock"), fn, { Error: ChatBusy, what: `${name}'s chat`, waitMs });
 
-/** FN's change made to RUN's file under the lock (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */
-export function change<T>(run: Run, without: T, fn: (file: RunFile, remove: () => void) => T): T {
+/** FN's change made to RUN's file under the lock, waited for WAITMS (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */
+export function change<T>(
+  run: Run,
+  without: T,
+  fn: (file: RunFile, remove: () => void) => T,
+  waitMs?: number,
+): T {
   if (!existsSync(fileOf(run))) return without;
-  return locked(run.sessions, run.name, () => {
-    const file = readRun(run);
-    if (!file) return without;
-    const before = JSON.stringify(file);
-    let removed = false;
-    const answer = fn(file, () => (removed = true));
-    if (removed) for (const f of filesOf(run)) rmSync(f, { force: true });
-    else if (JSON.stringify(file) !== before) writeRun(run, file);
-    return answer;
-  });
+  return locked(
+    run.sessions,
+    run.name,
+    () => {
+      const file = readRun(run);
+      if (!file) return without;
+      const before = JSON.stringify(file);
+      let removed = false;
+      const answer = fn(file, () => (removed = true));
+      if (removed) for (const f of filesOf(run)) rmSync(f, { force: true });
+      else if (JSON.stringify(file) !== before) writeRun(run, file);
+      return answer;
+    },
+    waitMs,
+  );
 }
 
 const leave = (file: RunFile, ids: string[]) => {
@@ -210,11 +233,11 @@ function cut(file: RunFile) {
 }
 const dropStops = (run: Run) => rmSync(fileOf(run, "stops"), { force: true });
 
-/** A launch's file, made before its program starts: its first event may come before its record is written. */
-export function reserveRun(run: Run, now = Date.now()) {
+/** A launch's file, made before its PROGRAM starts: its first event may come before its record is written. */
+export function reserveRun(run: Run, { program, now = Date.now() }: { program?: string; now?: number } = {}) {
   mkdirSync(folderOf(run.sessions, run.name), { recursive: true });
   locked(run.sessions, run.name, () => {
-    if (!existsSync(fileOf(run))) writeRun(run, fresh(now));
+    if (!existsSync(fileOf(run))) writeRun(run, fresh(now, program));
   });
 }
 
@@ -227,13 +250,19 @@ export const dropRun = (run: Run) =>
 /**
  * Whether EVENT, a main conversation's, is RUN's own, asked at every event; the binding is written as it changes.
  * Not bound yet, a reserved launch takes its first event, and any other is known by its record (INPUT, ENV:
- * sessionPidFor's). Bound, it is the conversation's own events; one from another socket is the process started
- * again. Another conversation is this run's only from the same socket (`/clear`, `/resume`), or where the
+ * sessionPidFor's). Bound, it is the conversation's own events; one from another socket, or where the event gives a pid
+ * another pid, is the process started again. Another conversation is this run's only from the same socket (`/clear`, `/resume`), or where the
  * record names it under another pid than the one bound (a process started again on a copy); else it is another
  * session's that inherited the environment: after a `/clear` the record may still name the conversation before it.
  */
-export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.ProcessEnv): boolean {
-  const { conversation, transcript = null, socket } = event;
+export function bindRun(
+  run: Run,
+  event: HandEvent,
+  input: unknown,
+  env: NodeJS.ProcessEnv,
+  waitMs?: number,
+): boolean {
+  const { conversation, transcript = null, socket, pid } = event;
   if (!conversation) return false;
   const record = () => {
     const r = readRecord(run.sessions, run.name);
@@ -243,34 +272,40 @@ export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.
     if (!sessionPidFor(env, readRecord(run.sessions, run.name), input)) return false;
     reserveRun(run);
   }
-  return change(run, false, (file) => {
-    if (file.conversation === conversation && file.socket === socket) {
-      // A launch's first events come before its record.
-      file.pid ??= record()?.pid ?? null;
+  return change(
+    run,
+    false,
+    (file) => {
+      const samePlace = pid === undefined ? file.socket === socket : file.pid === pid;
+      if (file.conversation === conversation && samePlace) {
+        // A launch's first events come before its record.
+        file.pid ??= record()?.pid ?? null;
+        return true;
+      }
+      if (file.conversation !== null && file.conversation !== conversation) {
+        const sameProcess = samePlace && (socket !== null || pid !== undefined);
+        const now = sameProcess ? null : record();
+        const again = file.pid !== null && now?.pid !== file.pid && now?.sessionId === conversation;
+        if (!sameProcess && !again) return false;
+      }
+      if (file.conversation !== null) {
+        cut(file);
+        // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
+        if (!samePlace) file.closing = null;
+      }
+      if (file.conversation !== conversation) {
+        file.owner = null;
+        const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
+        if (file.conversation !== null && file.transcript)
+          earlier.push({ conversation: file.conversation, transcript: file.transcript });
+        if (earlier.length) file.earlier = earlier;
+        else delete file.earlier;
+      }
+      Object.assign(file, { conversation, transcript, socket, pid: pid ?? record()?.pid ?? null });
       return true;
-    }
-    if (file.conversation !== null && file.conversation !== conversation) {
-      const sameProcess = socket !== null && file.socket === socket;
-      const now = sameProcess ? null : record();
-      const again = file.pid !== null && now?.pid !== file.pid && now?.sessionId === conversation;
-      if (!sameProcess && !again) return false;
-    }
-    if (file.conversation !== null) {
-      cut(file);
-      // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
-      if (file.socket !== socket) file.closing = null;
-    }
-    if (file.conversation !== conversation) {
-      file.owner = null;
-      const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
-      if (file.conversation !== null && file.transcript)
-        earlier.push({ conversation: file.conversation, transcript: file.transcript });
-      if (earlier.length) file.earlier = earlier;
-      else delete file.earlier;
-    }
-    Object.assign(file, { conversation, transcript, socket, pid: record()?.pid ?? null });
-    return true;
-  });
+    },
+    waitMs,
+  );
 }
 
 /** Whose RUN's CONVERSATION is, as the hub answered. */
@@ -279,11 +314,14 @@ export const setOwner = (run: Run, conversation: string, owner: ChatOwner, ours:
     if (file.conversation === conversation) file.owner = ours ? "ours" : owner;
   });
 
-/** A prompt: turn ID opens. The open turn's own id again is a message held during it; any other came after a turn that ended unseen. */
-export const openTurn = (run: Run, id: string | null, now = Date.now()) =>
+/**
+ * A prompt: turn ID opens. The open turn's own id again is a message held during it; any other came after a turn that
+ * ended unseen, but with KEEP, for a hand that hears each turn's end, if late (endTurnOf).
+ */
+export const openTurn = (run: Run, id: string | null, now = Date.now(), { keep = false } = {}) =>
   change(run, undefined, (file) => {
     if (file.turn && id !== null && file.turn.id === id) return;
-    if (file.turn) cut(file);
+    if (file.turn && !keep) cut(file);
     file.turn = { id, at: now };
     file.asking = null;
     dropStops(run);
@@ -361,6 +399,12 @@ export const dropTake = (run: Run, token: string, now = Date.now()) =>
     file.takes[token] = { ...(file.takes[token] ?? { at: now }), gaveUp: true };
   });
 
+/** TOKEN's text is with the program, which hasn't said yet that it is in the conversation: its messages are waited for (HELD_MS). */
+export const holdTake = (run: Run, token: string, now = Date.now()) =>
+  change(run, undefined, (file) => {
+    for (const claim of file.claimed) if (claim.token === token) claim.held = now;
+  });
+
 /** IDS of TOKEN's take have a bad signature: kept until the hub has them rejected, as it tells no claimed text again. */
 export const badTake = (run: Run, token: string, ids: string[]) =>
   change(run, undefined, (file) => {
@@ -397,74 +441,25 @@ export const endTurn = (run: Run) => {
   dropStops(run);
 };
 
-/** Whether FILE's session must go on a while: its turn holds a message, or a hand waits for a take's answer. */
-const holdsMail = (file: RunFile, now: number) =>
-  file.claimed.length > 0 || Object.values(file.takes).some((t) => !t.gaveUp && now - t.at < HAND_GONE_MS);
-
-/** Whether RECORD's session runs, its program's service asked where its own pid is gone; unknown counts as running. */
-const runs = (record: SessionRecord) => pidLive(record) || liveState(record).state !== "dead";
-
-/** NAME's live run and its file, or null. */
-function liveRun(sessions: string, name: string): { run: Run; file: RunFile; process: string } | null {
-  const record = readRecord(sessions, name);
-  if (!record || record.ended) return null;
-  const run = { sessions, name, launch: launchOf(record) };
-  const file = run.launch ? readRun(run) : null;
-  return file && runs(record) ? { run, file, process: processIdOf(record) } : null;
-}
-
-export type CloseAnswer = "clear" | "wait" | "late";
-const closeAnswer = (file: RunFile, now: number): CloseAnswer =>
-  !holdsMail(file, now) ? "clear" : now - (file.closing ?? now) < closeWaitMs() ? "wait" : "late";
-/** The limit; a test's RISA_TEST_CHAT_CLOSE_MS shortens it. */
-const closeWaitMs = () => Number(process.env.RISA_TEST_CHAT_CLOSE_MS) || CLOSE_WAIT_MS;
-
 /**
- * Whether NAME's session, about to be ended, may be: `clear`; `wait`, as the turn under way holds a message or a
- * take; or `late`, past the limit. The first ask closes it to mail and starts the limit, and no later one
- * starts it again. With ONLY (processIdOf), no other process of NAME is closed.
+ * Turn TURN's end, by its texts' tokens alone, for a hand that may hear of it late: the messages of those ANSWERED are
+ * done with, and those of LEFT may not have been answered. Any other stays, as does an open turn that isn't TURN.
  */
-export function closeRun(sessions: string, name: string, now = Date.now(), only = ""): CloseAnswer {
-  const live = liveRun(sessions, name);
-  if (!live || (only && live.process !== only)) return "clear";
-  return change(live.run, "clear", (file) => {
-    // Its launch may have been resumed while this waited for the lock: that process isn't the one to close.
-    const record = readRecord(sessions, name);
-    const { socket } = live.file;
-    if (!record || processIdOf(record) !== live.process || (socket !== null && file.socket !== socket))
-      return "clear";
-    if (file.closing === null || now - file.closing >= CLOSING_KEPT_MS) file.closing = now;
-    const answer = closeAnswer(file, now);
-    file.waited = answer === "wait" ? now : null;
-    return answer;
+export const endTurnOf = (
+  run: Run,
+  turn: string,
+  { answered, left }: { answered: string[]; left: string[] },
+) =>
+  change(run, undefined, (file) => {
+    file.claimed = file.claimed.filter((c) => !answered.includes(c.token));
+    leaveClaims(file, (c) => left.includes(c.token));
+    if (file.turn?.id === turn) {
+      file.turn = null;
+      file.asking = null;
+    }
+    for (const [token, f] of givenIn(run))
+      if (answered.includes(token) || left.includes(token)) rmSync(f, { force: true });
   });
-}
-
-/** Whether an end of NAME's session (ONLY: closeRun's) waits for its turn, as closeRun says; a fault costs the wait, never the end. */
-export function endWaits(sessions: string, name: string, only = ""): boolean {
-  try {
-    return closeRun(sessions, name, Date.now(), only) === "wait";
-  } catch (e) {
-    console.error(`${name}'s end doesn't wait for its turn: ${e instanceof Error ? e.message : e}`);
-    return false;
-  }
-}
-
-/**
- * The sessions of SESSIONS' folder whose end was put off since SINCE, whether or not their turn is over by now.
- * Marks nothing.
- */
-export const endsWaiting = (sessions: string, since: number): string[] => [
-  ...new Set(
-    chatRuns(sessions).flatMap(({ run, file }) => ((file.waited ?? -Infinity) >= since ? [run.name] : [])),
-  ),
-];
-
-/** Whether NAME's session, which closeRun left to wait, may be ended now. Marks nothing. */
-export function closeDue(sessions: string, name: string, now = Date.now()): boolean {
-  const live = liveRun(sessions, name);
-  return !live || closeAnswer(live.file, now) !== "wait";
-}
 
 /** The runs of SESSIONS' folder that have a file. */
 export function runsIn(sessions: string): Run[] {
@@ -496,10 +491,15 @@ export function isOver(run: Run, file: RunFile, now: number, live: (r: SessionRe
   return file.made < Date.parse(record?.started ?? "") || now - file.made > STARTING_MS;
 }
 
+/** Whether CLAIM's hand is surely gone, or its program has had the text too long. */
+const lapsed = ({ at, held }: Claim, now: number) =>
+  held === undefined ? now - at >= HAND_GONE_MS : now - held >= HELD_MS + HAND_BACK_MS;
+
 /**
  * The messages NAME's runs left with no answer known, those of a session that is over among them and those whose
  * hand was gone before their text was out, and each run file that has nothing more to tell removed. LIVE says whether a
- * record's session runs, KEEP whether something else still needs the file of one that is over.
+ * record's session runs, KEEP whether something else still needs the file of one that is over, and DISCARD does what
+ * must be done as a file goes: where it throws, the file stays, and is told.
  */
 export function leftOf(
   sessions: string,
@@ -508,24 +508,33 @@ export function leftOf(
     now = Date.now(),
     live = pidLive,
     keep = () => false,
+    discard = () => {},
   }: {
     now?: number;
     live?: (record: SessionRecord) => boolean;
     keep?: (run: Run, file: RunFile) => boolean;
+    discard?: (run: Run, file: RunFile) => void;
   } = {},
 ): string[] {
   const left = chatRunsOf(sessions, name).flatMap(({ run, file: read }) => {
     if (!isOver(run, read, now, live)) {
-      if (!read.claimed.some((c) => now - c.at >= HAND_GONE_MS)) return read.left;
+      if (!read.claimed.some((c) => lapsed(c, now))) return read.left;
       return change(run, [], (file) => {
         const given = givenIn(run);
-        leaveClaims(file, (c) => now - c.at >= HAND_GONE_MS && !given.has(c.token));
+        leaveClaims(file, (c) => lapsed(c, now) && !given.has(c.token));
         return file.left;
       });
     }
     return change(run, [], (file, remove) => {
       cut(file);
-      if (!file.left.length && !Object.keys(file.takes).length && !keep(run, file)) remove();
+      if (file.left.length || Object.keys(file.takes).length || keep(run, file)) return file.left;
+      try {
+        discard(run, file);
+        remove();
+      } catch (e) {
+        // fallback: a later look tries again
+        console.error(`${name}'s chat files can't be removed: ${e instanceof Error ? e.message : e}`);
+      }
       return file.left;
     });
   });
