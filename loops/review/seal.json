@@ -44,6 +44,7 @@
     "moveSkeptics",
     "namedSkepticDir",
     "parseGoals",
+    "pastRoundsYes",
     "planChecklist",
     "planVerdict",
     "questionHash",
@@ -53,7 +54,8 @@
     "runSkeptic",
     "skepticBrief",
     "skepticDir",
-    "useRecord"
+    "useRecord",
+    "yesesLine"
   ],
   "temporary": {
     "gitOut": "landing's round",

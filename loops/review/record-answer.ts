@@ -32,6 +32,8 @@ export type GivenVerdict = {
   pass: string | null;
   /** the model its run named */
   model: string | null;
+  /** who gave a past-rounds verdict */
+  reader: string | null;
   /** the reviewer's whole answer, a code verdict's */
   answer: (() => string) | null;
 };
@@ -46,6 +48,8 @@ export type RecordFacts = {
   listed: (topic: string, tip: string) => ListedSlices;
   /** the goals that brief listed */
   goals: (topic: string, tip: string) => string[];
+  /** whether this session is the project's coordinator */
+  coordinator: () => boolean;
 };
 
 /** Record GIVEN, or throw why it can't be; LINES: a blockers record's, what to do on each. */
@@ -69,6 +73,8 @@ export function recordAnswer(
     const refused = codeRoundRefusal(facts.records(), topic, tip!, facts.repo(), round);
     if (refused) refuse(`${refused.message}; nothing recorded`);
   }
+  if (given.reader === "coordinator" && !facts.coordinator())
+    refuse("only the coordinator's own session records its yes or no; nothing recorded");
   if (read && !code) refuse("--findings is a code verdict's");
   if (code && (verdict === "go" || verdict === "blockers") && !read)
     refuse(
@@ -100,6 +106,7 @@ export function recordAnswer(
     goals,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
     model: given.model,
+    reader: given.reader,
     repo: code && verdict === "override" ? facts.repo() : null,
   });
   const lines =

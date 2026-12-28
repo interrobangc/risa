@@ -23,6 +23,7 @@ export {
 } from "./verdict-values.ts";
 export { getRecord, hubProject, listRecords, type SkepticDir } from "./record-store.ts";
 export { formatRecords, recordVerdict } from "./records.ts";
+export { pastRoundsYes, yesesLine } from "./past-rounds.ts";
 export { checkFable, checkRecord, useRecord, type Wanted } from "./spending.ts";
 export { lastLanded, markLanded, markPlanStart, planVerdict } from "./marks.ts";
 export { codeNextRound, codeRecordsSince } from "./rounds.ts";

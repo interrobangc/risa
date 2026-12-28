@@ -7,6 +7,9 @@
 //          [--question <text> [--offer <a>]… --defaults|--waits]   ask, hard: what it judged
 //          [--trigger charters|running|sent-back]           hard (Fable's HARD call)
 //          [--tip <full sha> --action force|no-review|"decline <thread>"]   land
+//          [--tip <full sha> --action past-rounds --as coordinator|fable|opus]   land: a yes (go) or a no to
+//                                                          landing that tip past its used-up code review
+//                                                          rounds; fable and opus with their --model
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
 //          [--pass 1|2]                                     plan (1 by default; 2 only after a
 //                                                          pass-1 redesign since the draft began)
@@ -39,6 +42,8 @@
 //                                                          card's goals, one answer line asked for each,
 //                                                          and the last review's answers past one
 //   goals --topic <t> --tip <sha>                          those goals, as a JSON list
+//   order <p-id>                                           whether that entry of the ledger of the user's words
+//                                                          holds for this project now: exit 0, else 1 and why
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -91,10 +96,12 @@ import { isMain } from "../shared/is-main.mjs";
 import {
   codeInput,
   commandments,
+  coordinator,
   goalsAt,
   isBuilder,
   isHotfix,
   listedSlices,
+  orderRefused,
   planOf,
   prdOf,
   recordsDir,
@@ -130,7 +137,8 @@ type Valued =
   | "earlier"
   | "refused"
   | "model"
-  | "minutes";
+  | "minutes"
+  | "as";
 type Flag = "defaults" | "waits" | "json" | "parts" | "builder";
 type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
 
@@ -174,6 +182,7 @@ function record(argv: string[]) {
       "pass",
       "findings",
       "model",
+      "as",
     ],
     ["defaults", "waits"],
   );
@@ -197,9 +206,16 @@ function record(argv: string[]) {
       round: opts.round ?? null,
       pass: opts.pass ?? null,
       model: opts.model ?? null,
+      reader: opts.as ?? null,
       answer: opts.findings == null ? null : () => readAnswer(opts.findings as string),
     },
-    { records: recordsDir, repo: repoHere, listed: listedSlices, goals: goalsAt },
+    {
+      records: recordsDir,
+      repo: repoHere,
+      listed: listedSlices,
+      goals: goalsAt,
+      coordinator,
+    },
   );
   console.log(r.id);
   for (const line of lines) console.log(line);
@@ -275,6 +291,12 @@ function move(argv: string[]) {
 function gate(argv: string[]) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
+}
+
+function order([id, ...more]: string[]) {
+  if (!id || more.length) return fail(`usage: ${toolCmd.prd} skeptic order <p-id>`);
+  const why = orderRefused(id);
+  if (why) fail(why);
 }
 
 function goals(argv: string[]) {
@@ -371,6 +393,7 @@ export async function skepticCommand(words: string[]): Promise<void> {
     else if (cmd === "move") move(argv);
     else if (cmd === "gate") gate(argv);
     else if (cmd === "goals") goals(argv);
+    else if (cmd === "order") order(argv);
     else list(words);
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;

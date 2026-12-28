@@ -2,7 +2,7 @@
 // landing-call-1).
 //
 //   check-and-land <topic>|hotfix/<name> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr]
-//                  [--fixed <id>[,<id>…]] [--by-user]
+//                  [--fixed <id>[,<id>…]] [--by-user | --order <p-id>]
 //
 // Run in the topic's or the hotfix's own worktree (land-target.ts), the builder's. In order:
 //   1. it refuses, before any work: outside that worktree, a topic that isn't a builder's, work
@@ -52,6 +52,7 @@ import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
+import { ORDER_WORD, onOrder } from "./on-order.ts";
 import { type Place, TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
@@ -74,7 +75,7 @@ import {
 
 const LOOPS = join(import.meta.dirname, "..");
 const USAGE =
-  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user (past round-3 blockers)]';
+  'usage: check-and-land <topic>|<hotfix branch> -m "<subject>" [--wait <min>] [--stop-at-ready] [--pr (a hotfix only)] [--fixed <id>[,<id>…]] [--by-user | --order <p-id> (past round-3 blockers)]';
 /** With the steps before them, the checks end within the hour a prompt cache lives (RISA-4720). */
 const WAIT_MIN = 45;
 
@@ -99,6 +100,8 @@ export type Deps = {
   rowOpen(topic: string, env: Env): boolean;
   /** the goals of TOPIC's card a code review of TIP answers (commands/skeptic-front.ts goals) */
   goals(topic: string, tip: string, at: Place): string[];
+  /** why the user's order ORDER, in the ledger of their words, doesn't hold now; null: it does */
+  orderRefused(order: string, at: Place): string | null;
   /** whether a landing of BRANCH was cut off midway */
   cutOff(branch: string, config: Config): boolean;
   out(line: string): void;
@@ -115,6 +118,8 @@ type Options = {
   stopAtReady: boolean;
   pr: boolean;
   byUser: boolean;
+  /** the order of the user's it lands on in place of their word (on-order.ts); "": none */
+  order: string;
   fixed: string[];
 };
 
@@ -129,6 +134,7 @@ function optionsOf(argv: string[]): Options {
     stopAtReady: false,
     pr: false,
     byUser: false,
+    order: "",
     fixed: [],
   };
   for (let i = 0; i < argv.length; i++) {
@@ -138,7 +144,10 @@ function optionsOf(argv: string[]): Options {
     else if (a === "--stop-at-ready") o.stopAtReady = true;
     else if (a === "--pr") o.pr = true;
     else if (a === "--by-user") o.byUser = true;
-    else if (a === "--fixed") {
+    else if (a === "--order") {
+      o.order = argv[++i] ?? "";
+      if (!/^p\d+$/.test(o.order)) throw new Refused(USAGE);
+    } else if (a === "--fixed") {
       const ids = (argv[++i] ?? "").split(",").filter(Boolean);
       if (!ids.length) throw new Refused(USAGE);
       o.fixed.push(...ids);
@@ -146,7 +155,7 @@ function optionsOf(argv: string[]): Options {
       throw new Refused(`check-and-land: unknown argument ${a}\n${USAGE}`);
     else o.given = a;
   }
-  if (!o.given || !o.subject || !(o.waitMin > 0)) throw new Refused(USAGE);
+  if (!o.given || !o.subject || !(o.waitMin > 0) || (o.byUser && o.order)) throw new Refused(USAGE);
   return o;
 }
 
@@ -230,6 +239,15 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
   const trunk: string = found;
   const runLog = runLogPath(d.env, d.main);
   const records = skepticDir(d.main, d.env);
+  /** What a landing of TIP on the user's order is said to land on (on-order.ts); "" with no order. */
+  const orderWord = (tip: string, place: Place): string => {
+    if (!o.order) return "";
+    const asked = { order: o.order, topic, tip, trunk, repo: place.cwd, records };
+    const said = onOrder(asked, (order) => d.orderRefused(order, place));
+    if ("no" in said) throw new Refused(`nothing landed: ${said.no}`);
+    return said.word;
+  };
+  orderWord(at, { cwd: d.dir, env: d.env });
   let fixed = fixedOf(readRunLog(runLog), branch);
   /** The small findings to file once the tip AT has landed. */
   const openAt = (at: string): OpenFinding[] => {
@@ -334,7 +352,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     }
     const { tip } = a;
     const { reviewFile, ciFile, goals } = d;
-    const side = { reviewFile, ciFile, goals, records, byUser: o.byUser };
+    const side = { reviewFile, ciFile, goals, records, byUser: o.byUser || Boolean(o.order) };
     const { checks, onTheirWord } = await sideBySide(a, side);
     // What a check wrote in the worktree, or committed there, is no part of the commit they were given.
     const left =
@@ -392,12 +410,14 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     ];
     if (onTheirWord) land.push("--by-user");
     land.push("-m", o.subject);
+    // Again: the order may be dropped, or one who said yes say no, while the checks ran.
+    const landsOn = onTheirWord ? orderWord(tip, { cwd: dir, env: a.env }) : "";
     const landings = () => landingsOf(readRunLog(runLog), branch);
     const earlier = landings();
     const late = lateFiled(readRunLog(runLog), branch);
     const code = await groups.run(d.risa, land, {
       cwd: dir,
-      env: a.landEnv,
+      env: landsOn ? { ...a.landEnv, [ORDER_WORD]: landsOn } : a.landEnv,
       land: true,
     });
     d.out(
@@ -459,6 +479,15 @@ export const goalsIn: Deps["goals"] = (topic, tip, { cwd, env }) => {
   return JSON.parse(r.stdout) as string[];
 };
 
+/** Whether an order of the user's holds, asked at a place of the command that reads their ledger: null, or why not. */
+export const orderRefusedIn: Deps["orderRefused"] = (order, { cwd, env }) => {
+  const args = [join(LOOPS, "commands", "skeptic-front.ts"), "order", order];
+  const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 120_000 });
+  return r.status === 0
+    ? null
+    : r.stderr.trim() || r.error?.message || `skeptic order ended with exit ${r.status}`;
+};
+
 if (isMain(import.meta.url)) {
   const env = process.env;
   // Its job's alone: what the landing starts may run jobs of its own.
@@ -477,6 +506,7 @@ if (isMain(import.meta.url)) {
     ciFile: join(import.meta.dirname, "ci-check.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
     goals: goalsIn,
+    orderRefused: orderRefusedIn,
     usersHotfix: (topic, env) => hotfixRecord(topic, main, env).users,
     rowOpen: (topic, env) => {
       try {

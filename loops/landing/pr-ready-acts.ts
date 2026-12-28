@@ -34,6 +34,7 @@ import { sleepSync } from "./hub-retry.ts";
 import { hotfixOf } from "./land-target.ts";
 import { LANDING_TREE } from "./landing-ref.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
+import { ORDER_WORD } from "./on-order.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
 import { askReview, wordFor } from "./skeptic-word.ts";
@@ -98,7 +99,15 @@ function readings(o: Options, topic: string) {
     const where = ["--dir", o.skepticDir, "--topic", own, "--tip", at];
     const words = [...where, "--trunk", o.base, "--repo", o.main, "--docs", o.docs];
     if (command === "credits") words.push(...o.skeptics.flatMap((id) => ["--id", id]));
-    return { tip: at, byUser: o.byUser, noted, ask: () => askReview(command, words), say };
+    const word = process.env[ORDER_WORD];
+    return {
+      tip: at,
+      byUser: o.byUser,
+      ...(word ? { word } : {}),
+      noted,
+      ask: () => askReview(command, words),
+      say,
+    };
   };
   return {
     git,

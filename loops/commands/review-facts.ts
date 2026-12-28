@@ -19,11 +19,14 @@ import {
   trunkRef,
 } from "../review/door.ts";
 import { mergedSlices } from "../shared/slice-subjects.ts";
-import { checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
+import { checkoutRoot, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { hotfixOf, hotfixRecord, LANDING_BRANCH, landingOfRef } from "../landing/door.ts";
 import { planFile, planText, readCard } from "../planning/door.ts";
-import { DocError, roleDoc } from "../roles/door.ts";
+import { countsAs, DocError, roleDoc } from "../roles/door.ts";
+import { LEDGER_FILE, type Ledger, parseLedger } from "../scheduling/door.ts";
+import { readRecord, sessionsDirFor } from "../sessions/door.ts";
 import { runningTopics } from "./card-facts.ts";
+import { recordsStore } from "./fleet-args.ts";
 import { itemTexts } from "./item-texts.ts";
 
 type Config = Record<string, any>;
@@ -43,6 +46,40 @@ export const recordsDir = (): string =>
 
 /** The checkout this runs in: where a code record's tip is read. */
 export const repoHere = (): string => checkoutRoot(process.cwd()) ?? process.cwd();
+
+/** Whether the session this runs in is this project's coordinator: by the record Risa keeps of it, never by a name. */
+export function coordinator(): boolean {
+  const name = process.env.RISA_SESSION_NAME?.trim();
+  if (!name) return false;
+  const kind = readRecord(sessionsDirFor(mainOf(repoHere(), name), process.env), name)?.kind;
+  return Boolean(kind) && countsAs(kind as string).project === "coordinator";
+}
+
+type Order = Pick<Ledger["prefs"][number], "id" | "scope" | "droppedAt">;
+
+/** Why ORDER, the ledger's entry ID, doesn't hold for PROJECT; null: it does. What it allows is for whoever names it to judge. */
+export function orderRefusal(order: Order | undefined, id: string, project: string): string | null {
+  if (!order) return `no order ${id} in the ledger (${toolCmd.prd} fleet prefs)`;
+  const { scope, droppedAt } = order;
+  if (droppedAt) return `the order ${id} was dropped at ${droppedAt}`;
+  return scope === "all" || scope === project ? null : `the order ${id} is ${scope}'s, not ${project}'s`;
+}
+
+/** orderRefusal of ID in the ledger as the store has it now; an older copy says nothing of an order dropped since. */
+export function orderRefused(id: string): string | null {
+  try {
+    const { store } = recordsStore(repoHere(), process.env);
+    if (!store.renew()) return `the user's order ${id} can't be read: the store can't be fetched now`;
+    const { prefs } = parseLedger(store.read(LEDGER_FILE, { fetch: false, strict: true }));
+    return orderRefusal(
+      prefs.find((p) => p.id === id),
+      id,
+      storeNameOf(loadConfig().config),
+    );
+  } catch (e) {
+    return `the user's order ${id} can't be read: ${(e as Error).message}`;
+  }
+}
 
 /** REPO's main checkout. */
 const mainOf = (repo: string, topic: string): string =>

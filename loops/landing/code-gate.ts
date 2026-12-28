@@ -14,6 +14,8 @@ export const isTopicWave = (prd: boolean, row: Row, docsOnly: () => boolean): bo
 export type Review = {
   tip: string;
   byUser: boolean;
+  /** whose word byUser is, where it is an order of the user's (on-order.ts) */
+  word?: string;
   /** the landing report's verdict lines so far: a line already there isn't added again */
   noted: string;
   /** `land-skeptic.ts code` (or `credits`) on the tip: 0 passes, 1 a no-go, past it a gate that couldn't be read */
@@ -31,8 +33,8 @@ const unreadable = (code: number, out: string) =>
   refuse(
     `the code gate couldn't be read (landing/land-skeptic.ts code exited ${code}: ${out || "no output"}); not a no-go: rerun once it reads`,
   );
-const onTheUsersWord = (r: Review) =>
-  r.say(`code review: none for ${short(r.tip)}: landing on the user's word (--by-user)`);
+const wordOf = (r: Review) => r.word || "the user's word (--by-user)";
+const onTheUsersWord = (r: Review) => r.say(`code review: none for ${short(r.tip)}: landing on ${wordOf(r)}`);
 
 /**
  * A topic wave lands only on its code review for the tip: a go or an override passes, an override's
@@ -54,7 +56,7 @@ export function codeGate(r: Review & { unread: string; codexClean: boolean }): P
   }
   if (r.byUser) {
     onTheUsersWord(r);
-    return go(r, `code review: none for ${short(r.tip)}, landed on the user's word (--by-user)`);
+    return go(r, `code review: none for ${short(r.tip)}, landed on ${wordOf(r)}`);
   }
   return refuse(r.unread ? `${out} (${r.unread}: a clean Codex verdict on the tip would pass it too)` : out);
 }
@@ -76,7 +78,7 @@ export function creditsGate(r: Review & { because: string; branch: string; noRev
     onTheUsersWord(r);
     return go(
       r,
-      `${flag}${r.because} and no code review is recorded for ${short(r.tip)}: landed on the user's word (--by-user)`,
+      `${flag}${r.because} and no code review is recorded for ${short(r.tip)}: landed on ${wordOf(r)}`,
     );
   }
   const instead = `${r.because}, so ${r.branch} lands on the code skeptic's go for its tip instead`;

@@ -412,6 +412,8 @@ export function usage(n: Names): string {
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
+                              [--tip <full sha> --action past-rounds --as coordinator|fable|opus]   (land: a yes, go,
+                              or a no to landing that tip past round-3 blockers; fable, opus: with --model)
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
                               [--topic <t> --tip <full sha> --round 1|2 --findings <file>]   (code; the round
@@ -609,6 +611,9 @@ export function usage(n: Names): string {
                               every other one is filed as a backlog item
     check-and-land … --by-user   past round-3 blockers, where no review is left to run: the code review passes on
                               the user's word, the other checks still run
+    check-and-land … --order <p-id>   the same on a standing order of the user's (fleet prefs) in place of their
+                              word: refused unless it holds and the coordinator, the Fable reviewer and an Opus
+                              skeptic each recorded a yes to the tip (skeptic record … --action past-rounds)
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);

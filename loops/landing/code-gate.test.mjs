@@ -54,6 +54,12 @@ describe("codeGate", () => {
     expect(added(first)).toContain("--by-user");
     expect(added(codeGate(review(NO, { byUser: true, noted: `- else\n${added(first)}` })))).toBe("");
   });
+
+  it("names the order it lands on in place of the user's word (RISA-5627)", () => {
+    const line = added(codeGate(review(NO, { byUser: true, word: "the user's order p9" })));
+    expect(line).toContain("the user's order p9");
+    expect(line).not.toContain("--by-user");
+  });
 });
 
 describe("creditsGate", () => {
