@@ -87,6 +87,9 @@ export type PickSession = {
   own?: string | null;
 };
 
+/** `asked`: every topic asked about this tick, one that was read then in no `topics`. */
+export type LandedUnread = { topics: Record<string, string>; all?: string; asked?: string[] };
+
 export type PickAsk = {
   id: string;
   kind: string;
@@ -113,6 +116,8 @@ export type PickAsk = {
  * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
  * unlanded: the fix topics one builder builds whose branch holds code not landed (RISA-4689);
+ * landedUnread: the topics git gave no answer on, each with why, and `all`, why where it is what they all rest on:
+ *   whether one landed isn't known, so it is neither started nor reopened, and an `After` on it isn't met (RISA-5617);
  * waited: item id → the live declared wait that names it (waitedItems, RISA-1972);
  * waitHolds: topic → its live named wait's line, `over` once the wait's hold on a reopen ran out (RISA-5225);
  * laneWaits: every live declared wait of a topic; absent: they couldn't be read (RISA-5240);
@@ -159,6 +164,7 @@ export type PickFacts = {
   loginHeld?: Record<string, string>;
   landed?: Record<string, { sha: string }>;
   unlanded?: string[];
+  landedUnread?: LandedUnread;
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
   selfEnds?: Record<string, SelfEnd>;

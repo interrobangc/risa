@@ -38,7 +38,13 @@ async function tender(turns, { projectConfig = "" } = {}) {
     await db.end();
     await drop();
   });
-  const env = { HOME: home, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: config, RISA_MACHINE_NAME: "galley" };
+  const env = {
+    HOME: home,
+    RISA_HUB_URL: url,
+    RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, // stretched for the load (RISA-5674)
+    RISA_MACHINE_CONFIG: config,
+    RISA_MACHINE_NAME: "galley",
+  };
   const code = await run(
     { ...scanners(), turns, nightly: async () => {} },
     {

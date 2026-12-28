@@ -19,10 +19,11 @@ import {
   landedTopics,
   landedWithCode,
   planLeft,
+  planOn,
   tailOf,
   triagedOf,
 } from "../landing/door.ts";
-import { planFile, planText } from "../planning/door.ts";
+import { planFile } from "../planning/door.ts";
 import { oursIn } from "../providers/door.ts";
 import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor } from "../sessions/door.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
@@ -187,7 +188,7 @@ function workFacts(
   try {
     const { config } = loadConfig();
     planPath = planFile(config, topic, "plan");
-    plan = planText(config, main, topic, "plan", { ref: branch }) ?? "";
+    plan = planOn(config, main, branch, topic);
   } catch (e) {
     console.error(`finish: couldn't read the plan of ${topic}: ${(e as Error).message}`);
   }

@@ -28,7 +28,9 @@ import { branchKinds, loadConfig } from "../config/config.ts";
 import { mergedSlices, revertedSlices } from "../shared/slice-subjects.ts";
 import { planFile, sliceSections, slicesLeft, statusRows } from "../planning/door.ts";
 import {
+  type Bounds,
   type TrunkFacts,
+  eachTopic,
   gitWithin,
   landingIn,
   lines,
@@ -38,6 +40,7 @@ import {
   trunkFactsAt,
   trunkNames,
   tryGit,
+  unreadHere,
 } from "./trunk-facts.ts";
 
 export type Config = Record<string, any>;
@@ -255,26 +258,43 @@ export function slicesAfter(repo: string, branch: string, trunk: string, planTex
     .filter((n) => listed.has(n) && !now.has(n));
 }
 
-/** The topics whose last landing is in the trunk with code past it. Never throws. */
+/** The topics whose last landing is in the trunk with code past it. Never throws; BOUNDS as eachTopic has them. */
 export function landedWithCode(
   repo: string,
   topics: string[],
   trunk?: string,
+  bounds?: Bounds,
 ): Record<string, { sha: string }> {
-  const out: Record<string, { sha: string }> = {};
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
-    // One read of the branches, not a rev-parse per topic (RISA-3585); no topic, no read.
-    const heads = topics.length ? localBranches(repo) : new Map<string, string>();
-    for (const topic of topics) {
-      const branch = kinds.branch("prd", topic);
-      if (!heads.has(branch)) continue;
-      const tail = tailOf(repo, branch, tr, topic, trunkFactsAt(repo, tr, heads));
-      if (tail.landing && tail.kind === "code") out[topic] = { sha: tail.landing };
-    }
+    return eachTopic(
+      topics,
+      // One read of the branches, not a rev-parse per topic (RISA-3585); no topic, no read.
+      () => factsFor(repo, tr, topics),
+      (topic, { heads, t }) => {
+        const branch = kinds.branch("prd", topic);
+        if (!t || !heads.has(branch)) return undefined;
+        const tail = tailOf(repo, branch, tr, topic, t);
+        return tail.landing && tail.kind === "code" ? { sha: tail.landing } : undefined;
+      },
+      bounds,
+    );
   } catch (e) {
+    unreadHere(`the landed topics with code: ${(e as Error).message}`);
     console.error(`finish: couldn't read the landed topics with code: ${(e as Error).message}`);
+    return {};
   }
-  return out;
+}
+
+/** The branches of REPO, and the facts of its TRUNK where one of TOPICS has a branch (else null: nothing asks for them). */
+export function factsFor(
+  repo: string,
+  trunk: string,
+  topics: string[],
+): { heads: Map<string, string>; t: TrunkFacts | null } {
+  const heads = localBranches(repo);
+  const kinds = branchKinds();
+  const asked = topics.some((topic) => heads.has(kinds.branch("prd", topic)));
+  return { heads, t: asked ? trunkFactsAt(repo, trunk, heads) : null };
 }

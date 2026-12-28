@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import {
@@ -15,7 +16,7 @@ import {
   triagedOf,
   workItemsLeft,
 } from "./landed-items.ts";
-import { tailOf } from "./landed-slices.ts";
+import { landedWithCode, tailOf } from "./landed-slices.ts";
 import { lastLanding } from "./trunk-facts.ts";
 
 let root, repo;
@@ -217,6 +218,79 @@ describe("landedTopics, the dispatcher's guard", () => {
   it("gives nothing for no topics or a repo it can't read", () => {
     expect(landedTopics(repo, [], "dev")).toEqual({});
     expect(landedTopics(join(root, "nowhere"), ["fin"], "dev")).toEqual({});
+  });
+});
+
+describe("many topics' reads with bounds (RISA-5617)", () => {
+  /** What landedTopics and landedWithCode make of TOPICS in REPO, and what each tells as unread. */
+  const judged = (repo, topics, topicMs) => {
+    const unread = [];
+    const bounds = { ms: scaledWait(60_000), topicMs, unread: (why, topic) => unread.push([topic, why]) };
+    return {
+      plain: Object.keys(landedTopics(repo, topics, "dev", { bounds })),
+      code: Object.keys(landedWithCode(repo, topics, "dev", bounds)),
+      unread,
+    };
+  };
+
+  it("a hung git costs its own topic alone, neither landed nor with code past it", () => {
+    for (const t of ["b1", "b2", "b3"]) landed(t, { [`${t}.ts`]: "1", [`plans/${t}-plan.md`]: plan(DONE) });
+    onBranch("prd/b3", { "b3.ts": "2" }, "fix: after");
+    const topics = ["b1", "b2", "b3"];
+    const whole = { plain: ["b1", "b2"], code: ["b3"], unread: [] };
+    expect(judged(repo, topics, scaledWait(20_000))).toEqual(whole);
+
+    const bin = join(root, "bin");
+    mkdirSync(bin, { recursive: true });
+    const real = String(runGroup("sh", ["-c", "command -v git"]).stdout).trim();
+    const hangs = `#!/bin/sh\ncase " $* " in *" prd/b1 "*) exec sleep 600;; esac\nexec '${real}' "$@"\n`;
+    writeFileSync(join(bin, "git"), hangs, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const why = expect.stringContaining("gave no answer in time");
+      expect(judged(repo, topics, scaledWait(2_000))).toEqual({
+        plain: ["b2"],
+        code: ["b3"],
+        unread: [
+          ["b1", why],
+          ["b1", why],
+        ],
+      });
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("says what git said of a plan it can't show", () => {
+    landed("b4", { "b4.ts": "1", "plans/b4-plan.md": plan(DONE) });
+    const bin = join(root, "bin-show");
+    mkdirSync(bin, { recursive: true });
+    const real = String(runGroup("sh", ["-c", "command -v git"]).stdout).trim();
+    const fails = `#!/bin/sh\ncase " $* " in *" show "*) echo 'fatal: the oven is cold' >&2; exit 128;; esac\nexec '${real}' "$@"\n`;
+    writeFileSync(join(bin, "git"), fails, { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { unread } = judged(repo, ["b4"], scaledWait(20_000));
+      expect(unread[0]).toEqual(["b4", expect.stringMatching(/plan can't be read: fatal: the oven is cold/)]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a repo it can't read is told once, for them all", () => {
+    const why = expect.any(String);
+    expect(judged(join(root, "nowhere"), ["b1", "b2"], 1_000)).toEqual({
+      plain: [],
+      code: [],
+      unread: [
+        [undefined, why],
+        [undefined, why],
+      ],
+    });
   });
 });
 

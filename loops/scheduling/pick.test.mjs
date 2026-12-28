@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { stateOf } from "../test-support/backlog-text.ts";
 import { MAX_REOPENS, REOPEN_OPTIONS, fixesShare } from "./pick-facts.ts";
-import { hotCollision, hotKeepers, parkedRow, planRestartsKept, spentRow } from "./pick-holds.ts";
+import { awaited, hotCollision, hotKeepers, parkedRow, planRestartsKept, spentRow } from "./pick-holds.ts";
 import {
   outsideWaits,
   parkedBlock,
@@ -1380,6 +1380,71 @@ describe("rule 8: a landed topic is never started or reopened", () => {
       landed,
     });
     expect(p).toMatchObject({ action: "plan", topic: "w" });
+  });
+});
+
+describe("a topic git gives no answer on is neither landed nor not (RISA-5617)", () => {
+  const landedUnread = { topics: { a: "git rev-list gave no answer in time" } };
+
+  it("isn't started, and what waits on it waits; the next topic starts", () => {
+    const rows = [row("a", "planned"), row("b", "planned", { after: ["a"] }), row("c", "planned")];
+    const p = go({ rows, landedUnread });
+    expect(p).toMatchObject({ action: "start", topic: "c" });
+    for (const t of ["a", "b"]) expect(whyOf(p, t)).toContain(landedUnread.topics.a);
+    // Its items all landed and its row left planned: nobody is told to mark it done on that.
+    const spent = go({ rows: [row("a", "planned", { waiting: 0, open: 0 })], landedUnread });
+    expect(whyOf(spent, "a")).toContain(landedUnread.topics.a);
+  });
+
+  it("isn't reopened while its session is gone, nor called down; a live one goes on", () => {
+    const at = (live) =>
+      go({
+        rows: [row("a", "running")],
+        worktrees: [prdWt("a")],
+        sessions: [session("prd-a", { live })],
+        landedUnread,
+      });
+    expect(at(false).action).toBe("none");
+    expect(at(false).reasons).toEqual([{ topic: "a", why: expect.stringContaining("isn't reopened") }]);
+    expect(whyOf(at(true), "a")).toBe("running");
+  });
+
+  it.each([
+    ["the closer of a done wave", "running", { lander: "open" }],
+    ["one signed off", "running", { bye: true }],
+    ["one whose row reads done", "done", {}],
+    ["one held, its row done", "done", {}, ["hold"]],
+  ])("comes before what else would be said of a gone session: %s", (_what, state, more, flags = []) => {
+    const sessions = [session("prd-a", { live: false, ...more })];
+    const p = go({ rows: [row("a", state, { flags })], worktrees: [prdWt("a")], sessions, landedUnread });
+    expect(p.action).toBe("none");
+    expect(p.reasons.some((r) => r.down)).toBe(false);
+  });
+
+  it("isn't planned", () => {
+    const rows = [row("a", "to-write", { waiting: 1, waitingIds: ["RISA-5"] })];
+    expect(go({ rows }).action).toBe("plan");
+    expect(go({ rows, landedUnread }).action).toBe("none");
+  });
+
+  it("holds a lone urgent item's hotfix that waits on it, and lets another dead session come back", () => {
+    const urgent = { flags: ["standing"], after: ["a"], waiting: 1, waitingIds: ["RISA-5"] };
+    const rows = [row("a", "running"), row(URGENT_TOPIC, "planned", urgent)];
+    expect(go({ rows, landed: { a: { sha: "1" } } }).action).toBe("hotfix");
+    expect(go({ rows, landed: { a: { sha: "1" } }, landedUnread }).action).toBe("none");
+    const sessions = ["prd-a", "prd-b"].map((s) => session(s, { live: false }));
+    const worktrees = [prdWt("a"), prdWt("b")];
+    const p = go({ rows: [row("a", "running"), row("b", "running")], sessions, worktrees, landedUnread });
+    expect([p.action, p.topic]).toEqual(["reopen", "b"]);
+  });
+
+  it("holds what waits on it though its row reads done", () => {
+    const rows = [row("a", "done"), row("b", "planned", { after: ["a"] })];
+    expect(go({ rows }).topic).toBe("b");
+    expect(go({ rows, landedUnread }).action).toBe("none");
+    expect(awaited(rows[1], rows, {}, landedUnread.topics)).toEqual(["a"]);
+    const held = [row("a", "running", { flags: ["hold"] }), rows[1]];
+    expect(awaited(rows[1], held, {}, landedUnread.topics)).toEqual(["a"]);
   });
 });
 

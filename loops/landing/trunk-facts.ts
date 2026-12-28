@@ -16,6 +16,8 @@
 //   - trunkFactsAt(repo, trunk, heads): the trunk's history the landing search reads,
 //     once per trunk sha within withTickMemo (a dispatcher tick: its gather, resume
 //     and finish), never kept past it.
+//   - eachTopic(topics, shared, judge, bounds): JUDGE's answer on each topic, over what SHARED reads
+//     for them all; with BOUNDS (a dispatcher tick's) one git gives no answer on is unread, alone (RISA-5617).
 import { execFileSync } from "node:child_process";
 import { gitMissingPath } from "../shared/is-main.mjs";
 import { LANDED_TRAILER, landingRef } from "./landing-ref.ts";
@@ -38,19 +40,36 @@ export const unreadHere = (why: string): void => {
 };
 /** The time left to the gitWithin this runs under; undefined with none. */
 export const msLeftHere = (): number | undefined =>
-  within ? Math.max(1, within.until - Date.now()) : undefined;
+  within ? Math.max(1, Math.ceil(within.until - Date.now())) : undefined;
 /** How many of tryGit's calls have failed: a read made over one isn't kept for the tick. */
 let failures = 0;
+/** The commands whose exit 1 is an answer: no such ref, no ancestor. Any other's is a failure. */
+const SAYS_NO = ["rev-parse", "merge-base"];
+/** What the failure E of a git call says, on one line: git's own last words, else the error's, for who has to mend it. */
+export function gitSaid(e: unknown): string {
+  const { code, stderr, message } = e as Error & { stderr?: unknown; code?: string };
+  if (code === "ETIMEDOUT") return "it gave no answer in time";
+  const said = String(stderr ?? "")
+    .split("\n")
+    .filter((l) => l.trim());
+  return said.at(-1)?.trim() ?? message.replace(/\s*\n\s*/g, " ").trim();
+}
+/** The same of git ARGS, named. */
+const failureOf = (args: string[], e: unknown) =>
+  (e as { code?: string }).code === "ETIMEDOUT"
+    ? `git ${args[0]} gave no answer in time`
+    : `git ${args[0]} failed: ${gitSaid(e)}`;
 export const tryGit = (repo: string, args: string[]): string | null => {
   try {
     return git(repo, args);
   } catch (e) {
-    // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
+    // An exit 1 that says no, and a path the ref doesn't hold, are normal absences.
     const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
-    if (status !== 1 && !gitMissingPath(stderr ?? "")) {
+    const no = status === 1 && SAYS_NO.includes(args[0] as string);
+    if (!no && !gitMissingPath(stderr ?? "")) {
       console.error(`landed: git ${args[0]} failed: ${message}`);
       failures++;
-      unreadHere(`git ${args[0]} failed`);
+      unreadHere(failureOf(args, e));
     }
     return null;
   }
@@ -70,6 +89,54 @@ export function gitWithin<T>(ms: number, fn: () => T): T {
   } finally {
     within = outer;
   }
+}
+/**
+ * How long many topics' reads may take: MS in all, TOPICMS for one. UNREAD is told why of each topic git gave no
+ * answer on, and with no topic of what they all rest on: neither landed nor not landed, for whoever acts on it.
+ */
+export type Bounds = { ms: number; topicMs: number; unread: (why: string, topic?: string) => void };
+/**
+ * JUDGE's answers on TOPICS, by topic (undefined: none), each over what SHARED reads once for them all. With BOUNDS a
+ * read that fails or runs out of time costs its own topic alone, and nothing is thrown; without, it is as it was.
+ */
+export function eachTopic<S, V>(
+  topics: string[],
+  shared: () => S,
+  judge: (topic: string, s: S) => V | undefined,
+  bounds?: Bounds,
+): Record<string, V> {
+  const out: Record<string, V> = {};
+  const keep = (topic: string, v: V | undefined) => {
+    if (v !== undefined) out[topic] = v;
+  };
+  if (!topics.length) return out;
+  if (!bounds) {
+    const s = shared();
+    for (const topic of topics) keep(topic, judge(topic, s));
+    return out;
+  }
+  const { ms, topicMs, unread } = bounds;
+  const until = Date.now() + ms;
+  let s: S;
+  try {
+    s = gitWithin(ms, shared);
+  } catch (e) {
+    unread((e as Error).message.split("\n")[0] as string);
+    return out;
+  }
+  for (const topic of topics) {
+    const left = until - Date.now();
+    try {
+      if (left <= 0) throw new Error("no time was left for it after the topics before it");
+      keep(
+        topic,
+        gitWithin(Math.min(topicMs, left), () => judge(topic, s)),
+      );
+    } catch (e) {
+      unread((e as Error).message.split("\n")[0] as string, topic);
+    }
+  }
+  return out;
 }
 export const lines = (s: string | null): string[] => (s ? s.split("\n").filter(Boolean) : []);
 
@@ -119,7 +186,14 @@ export const forgetLocalBranches = (repo: string) => tickForget(branchesKey(repo
 
 function readBranches(repo: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const l of lines(git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"]))) {
+  const args = ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"];
+  let read: string;
+  try {
+    read = git(repo, args);
+  } catch (e) {
+    throw new Error(failureOf(args, e), { cause: e });
+  }
+  for (const l of lines(read)) {
     const at = l.indexOf(" ");
     out.set(l.slice(at + 1).replace(/^refs\/heads\//, ""), l.slice(0, at));
   }

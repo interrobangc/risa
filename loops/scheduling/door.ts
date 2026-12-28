@@ -60,7 +60,16 @@ export {
 export type { Ledger } from "./ledger.ts";
 export { pauseText } from "./pause-words.ts";
 export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
-export type { Pick, PickFacts, PickRow, PickSession, Reason, SelfEnd, StandingRun } from "./pick-facts.ts";
+export type {
+  LandedUnread,
+  Pick,
+  PickFacts,
+  PickRow,
+  PickSession,
+  Reason,
+  SelfEnd,
+  StandingRun,
+} from "./pick-facts.ts";
 export type { SwapEnded, SwapVerdict } from "./swap-rules.ts";
 export type { UrgentItem } from "./urgent-hotfix.ts";
 export {

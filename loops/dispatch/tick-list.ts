@@ -22,7 +22,8 @@ import { digestStep } from "./step-digest.ts";
 import { drainStep } from "./step-drain.ts";
 import { outageCheckStep, pauseSyncStep, queueStep } from "./step-early.ts";
 import type { HubCall } from "./step-early.ts";
-import { finishStep } from "./step-finish.ts";
+import { finishReadStep, finishStep } from "./step-finish.ts";
+import type { Candidate } from "./step-finish.ts";
 import { holdStep } from "./step-hold.ts";
 import { inboxReportStep, inboxTrustStep, keepAliveStep } from "./step-keep-alive.ts";
 import type { InboxTrust, Kept } from "./step-keep-alive.ts";
@@ -86,6 +87,8 @@ export type Results = {
   opens: StartAccount;
   accountState: KeepOpenFacts;
   lead: LeadNow;
+  /** The landed topics to finish. */
+  landed: Candidate[];
   /** The pick's facts. */
   read: PickFacts;
   claims: ClaimsNow;
@@ -203,6 +206,8 @@ const BEFORE: Line<Taken, Results>[] = [
 
 /** The pick, and what the fleet's store and a resume make of it. The lead's and the claims' words follow the pick's. */
 const PICK: Line<Taken, Results>[] = [
+  // First: a topic it finds unread is so to the resume and the pick (RISA-5617).
+  { name: "finish facts", step: finishReadStep, takes: drainOf, as: "landed" },
   {
     name: "watcher",
     step: watcherStep,
@@ -383,7 +388,12 @@ const BESIDE: Line<Taken, Results>[] = [
   { name: "stuck", step: stuckStep, takes: gatesOf, acts: true },
   { name: "push helpers", step: helpersStep, takes: nothing },
   { name: "push", step: pushStep, takes: (t) => ({ logins: need(t, "limits").acct.logins }), acts: true },
-  { name: "finish", step: finishStep, takes: drainOf, acts: true },
+  {
+    name: "finish",
+    step: finishStep,
+    takes: (t) => (t.results.landed ? { ...drainOf(t), candidates: t.results.landed } : null),
+    acts: true,
+  },
   // After the finish had its ticks (RISA-4392).
   { name: "dead lanes", step: deadLaneStep, takes: (t) => ({ reasons: need(t, "next").pickReasons }) },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

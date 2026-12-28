@@ -33,15 +33,8 @@ import { join } from "node:path";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { planText } from "../planning/door.ts";
-import { type Config, planLeft, restartedLanding, tailOf } from "./landed-slices.ts";
-import {
-  type TrunkFacts,
-  localBranches,
-  msLeftHere,
-  trunkFactsAt,
-  trunkNames,
-  unreadHere,
-} from "./trunk-facts.ts";
+import { type Config, factsFor, planLeft, restartedLanding, tailOf } from "./landed-slices.ts";
+import { type Bounds, eachTopic, gitSaid, msLeftHere, trunkNames, unreadHere } from "./trunk-facts.ts";
 
 const require = createRequire(import.meta.url);
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
@@ -53,17 +46,19 @@ export type Item = { id: string; status: string };
 export type RegistryRow = { topic: string; flags: string[] };
 
 /** TOPIC's plan at BRANCH by CONFIG; "" when missing, or when it can't be read (said). */
-function planOn(config: Config, repo: string, branch: string, topic: string): string {
+export function planOn(config: Config, repo: string, branch: string, topic: string): string {
   try {
     const fetchMs = msLeftHere();
+    const gitMs = fetchMs;
+    const by = fetchMs === undefined ? undefined : Date.now() + fetchMs;
     // Only where a gitWithin hears it: UNREAD bounds the read, and one killed unheard would pass for no plan left.
     const unread =
       fetchMs === undefined
         ? undefined
-        : (e: unknown) => unreadHere(`${topic}'s plan: ${(e as Error).message}`);
-    return planText(config, repo, topic, "plan", { ref: branch, fetchMs, unread }) ?? "";
+        : (e: unknown) => unreadHere(`${topic}'s plan can't be read: ${gitSaid(e)}`);
+    return planText(config, repo, topic, "plan", { ref: branch, fetchMs, gitMs, by, unread }) ?? "";
   } catch (e) {
-    unreadHere(`${topic}'s plan can't be read`);
+    unreadHere(`${topic}'s plan can't be read: ${gitSaid(e)}`);
     console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);
     return "";
   }
@@ -78,7 +73,8 @@ function planOn(config: Config, repo: string, branch: string, topic: string): st
  * no landing or a code tail isn't one. A branch with no commits of its own is read
  * from the trunk (restartedLanding), never a standing topic's nor one with an item
  * left, an unreadable row or item list counting as either; ROWS and ITEMS stand in
- * for those reads. Never throws: an unreadable repo gives {}.
+ * for those reads. Never throws: an unreadable repo gives {}, and with BOUNDS (eachTopic) a topic git gives no
+ * answer on is told as unread and left out.
  */
 export function landedTopics(
   repo: string,
@@ -87,10 +83,9 @@ export function landedTopics(
   opts: {
     rows?: { topic: string; flags?: string[] }[] | null;
     items?: (topic: string) => Item[] | null;
+    bounds?: Bounds;
   } = {},
 ): Record<string, { sha: string }> {
-  const out: Record<string, { sha: string }> = {};
-  if (!topics.length) return out;
   let rows = opts.rows;
   const mayFinish = (topic: string) => {
     rows ??= rowsOf(repo);
@@ -103,29 +98,29 @@ export function landedTopics(
   try {
     const kinds = branchKinds();
     const tr = trunk ?? kinds.trunk;
-    const { config } = loadConfig();
-    const heads = localBranches(repo);
-    let t: TrunkFacts | null = null;
-    for (const topic of topics) {
-      const branch = kinds.branch("prd", topic);
-      if (!heads.has(branch)) continue;
-      t ??= trunkFactsAt(repo, tr, heads);
-      const tail = tailOf(repo, branch, tr, topic, t);
-      if (!tail.landing && tail.kind === "merged") {
-        if (!trunkNames(t, topic) || !mayFinish(topic)) continue;
-        const sha = restartedLanding(repo, tr, topic, planOn(config, repo, branch, topic), t);
-        if (sha && noItemLeft(topic)) out[topic] = { sha };
-        continue;
-      }
-      if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") continue;
-      const left = planLeft(repo, branch, tr, planOn(config, repo, branch, topic), t);
-      if (left && !left.length) out[topic] = { sha: tail.landing };
-    }
+    return eachTopic(
+      topics,
+      () => ({ config: loadConfig().config as Config, ...factsFor(repo, tr, topics) }),
+      (topic, { config, heads, t }) => {
+        const branch = kinds.branch("prd", topic);
+        if (!t || !heads.has(branch)) return undefined;
+        const tail = tailOf(repo, branch, tr, topic, t);
+        if (!tail.landing && tail.kind === "merged") {
+          if (!trunkNames(t, topic) || !mayFinish(topic)) return undefined;
+          const sha = restartedLanding(repo, tr, topic, planOn(config, repo, branch, topic), t);
+          return sha && noItemLeft(topic) ? { sha } : undefined;
+        }
+        if (!tail.landing || tail.kind === "unlanded" || tail.kind === "code") return undefined;
+        const left = planLeft(repo, branch, tr, planOn(config, repo, branch, topic), t);
+        return left && !left.length ? { sha: tail.landing } : undefined;
+      },
+      opts.bounds,
+    );
   } catch (e) {
     // fallback: the repo can't be read: no guard, as before
     unreadHere(`the landed topics: ${(e as Error).message}`);
+    return {};
   }
-  return out;
 }
 
 /** The ids of the items not finished. */

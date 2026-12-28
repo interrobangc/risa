@@ -5,11 +5,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { gitWithin, localBranches, trunkFactsAt } from "./trunk-facts.ts";
+import { gitWithin, localBranches, trunkFactsAt, tryGit } from "./trunk-facts.ts";
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("gitWithin", () => {
+  it("takes an exit 1 for a no only where git says no by it, and gives git's own words (RISA-5617)", () => {
+    const root = realpathSync(testTempDir("trunk-facts-exit"));
+    writeFileSync(join(root, "git"), "#!/bin/sh\necho 'fatal: the oven is cold' >&2\nexit 1\n", {
+      mode: 0o755,
+    });
+    vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH}`);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const ask = (/** @type {string} */ command) => gitWithin(20_000, () => tryGit(root, [command]));
+    expect(ask("merge-base")).toBeNull();
+    expect(() => ask("rev-list")).toThrow("git rev-list failed: fatal: the oven is cold");
+    expect(() => gitWithin(20_000, () => localBranches(root))).toThrow("the oven is cold");
+  });
 });
 
 describe("trunkFactsAt", () => {

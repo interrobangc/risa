@@ -106,6 +106,40 @@ describe("deadLaneStep", () => {
   });
 });
 
+describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
+  it("is told once: a message that couldn't be sent is sent again", () => {
+    const state = join(testTempDir("dead-lane-"), "dispatch.json");
+    writeFileSync(state, "{}");
+    const told = [];
+    let down = true;
+    const tell = (t) => {
+      if (down) throw new Error("no mailbox");
+      told.push(t);
+    };
+    const tick = (min, landedUnread) =>
+      deadLaneStep({ state }, [], {
+        ...{ dryRun: false, tell, out: () => {}, now: later(min) },
+        facts: { machine: "oven", landedUnread },
+      });
+    const unread = { topics: { a: "git gone quiet" }, asked: ["a"] };
+    for (const min of [0, 30]) tick(min, unread);
+    down = false;
+    for (const min of [31, 32]) tick(min, unread);
+    expect(told).toEqual([expect.stringMatching(/a has landed can't be read on oven.*git gone quiet/)]);
+    expect(readState(state)).toEqual({
+      landedUnread: { a: { since: later(0), last: later(32), told: true } },
+    });
+    tick(33, { topics: {}, asked: ["a"] });
+    expect(readState(state).landedUnread).toBeUndefined();
+  });
+
+  it("isn't called at rest: it may have landed", () => {
+    const end = { at: "2026-03-01T11:00:00Z", items: [], self: true };
+    const f = facts({ idleEnd: end }, { facts: { landedUnread: { topics: { a: "git gone quiet" } } } });
+    expect(restsOnNothing(f, [{ topic: "a", why: "down" }])).toEqual([]);
+  });
+});
+
 describe("a topic at rest on nothing named (RISA-5225)", () => {
   const AT = "2026-03-01T11:00:00Z";
   const rest = (more = {}, over = {}) =>

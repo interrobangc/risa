@@ -154,6 +154,18 @@ describe("resumeDecision", () => {
     expect(resumingOf({}, d)).toEqual(new Set(["prd-a"]));
   });
 
+  it("waits while git gives no answer on whether its topic landed, its row done or not; a planner doesn't (RISA-5617)", () => {
+    const at = { marks: [mark("prd-a"), mark("plan-c")], sessions: [dead("prd-a"), dead("plan-c")] };
+    const d = decide({
+      ...at,
+      unread: { a: "git gone quiet", c: "x" },
+      rows: [{ topic: "a", state: "done" }],
+    });
+    expect(d.waits).toEqual([{ session: "prd-a", why: expect.stringContaining("git gone quiet") }]);
+    expect(d.drop).toEqual([]);
+    expect(d.acts).toMatchObject([{ type: "open", session: "plan-c" }]);
+  });
+
   it("a live stalled session is ended first (TERM, KILL after the wait), never in a pnpm prd command", () => {
     const live = { ...dead("prd-a"), live: true };
     const base = { marks: [mark("prd-a")], sessions: [live] };
