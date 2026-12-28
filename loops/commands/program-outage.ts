@@ -19,12 +19,11 @@ import { machineName } from "../config/machine-name.ts";
 import { DONE_KEEP_MS, MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { clearOutage, noteOutage, outageKey, outageTold } from "../providers/door.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
-import { terminateTree } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** The topic its report is filed under, and the sender its message names. */
 const TOPIC = "skeptics";
-/** This file, run as a command: `program-outage.ts <main checkout> <text> <key>` sends the coordinator's message. */
+/** This file, run as a command: `program-outage.ts <main checkout> <text> <key> [<since>]` sends the coordinator's message. */
 const SELF = "program-outage.ts";
 /** How long each command may take. */
 const LIMIT_MS = 40_000;
@@ -36,35 +35,45 @@ type Told = { main: string; env: NodeJS.ProcessEnv; stop: AbortSignal };
 
 /**
  * Runs SCRIPT, a command of this folder, with ARGS in TOLD's project; throws saying why it failed. It runs
- * beside its caller, whose own work it doesn't hold up: at its limit, or once told to stop, it and all it started
- * get a TERM, and nothing of it holds this process any more.
+ * beside its caller, whose own work it doesn't hold up, in a process group of its own: at its limit, or once told to
+ * stop, the whole group gets a TERM at once, a hub call it waits in too, and nothing of it holds this process any more.
  */
 async function run(script: string, args: string[], { main, env, stop }: Told): Promise<void> {
   stop.throwIfAborted();
   const child = spawn(process.execPath, [...TS_HOOK_ARGS, join(import.meta.dirname, script), ...args], {
     cwd: main,
     env,
+    detached: true,
     stdio: ["ignore", "ignore", "pipe"],
   });
   let said = "";
   child.stderr.setEncoding("utf8").on("data", (d: string) => void (said += d));
   const ends = AbortSignal.any([stop, AbortSignal.timeout(LIMIT_MS)]);
   const [status, signal] = await new Promise<[number | null, string | null]>((done, failed) => {
-    ends.addEventListener("abort", () => {
-      // A hub call of its own waits in a process of its own, whose limit is its caller's to keep: both end.
-      const unsent = child.pid === undefined ? null : terminateTree(child.pid);
-      if (unsent) {
-        child.kill("SIGTERM");
-        console.error(`skeptic: what ${script} started may go on: ${unsent}`);
+    let ended = false;
+    const end = () => {
+      try {
+        // Once it has ended its number may be another process's.
+        if (!ended) process.kill(-(child.pid as number), "SIGTERM");
+      } catch {
+        // fallback: gone, or never started: nothing is left to stop
       }
       // What it had warned of by then is said too.
       if (said.trim()) console.error(said.trimEnd());
       child.stderr.destroy();
       child.unref();
       failed(new Error(stop.aborted ? "stopped with the review" : `no end in ${LIMIT_MS / 1000} s`));
+    };
+    ends.addEventListener("abort", end, { once: true });
+    child.once("exit", () => void (ended = true));
+    child.once("error", (e: Error) => {
+      ends.removeEventListener("abort", end);
+      failed(e);
     });
-    child.once("error", failed);
-    child.once("close", (code: number | null, sig: string | null) => done([code, sig]));
+    child.once("close", (code: number | null, sig: string | null) => {
+      ends.removeEventListener("abort", end);
+      done([code, sig]);
+    });
   });
   if (status !== 0) {
     const lines = said.trim().split("\n");
@@ -80,15 +89,29 @@ async function run(script: string, args: string[], { main, env, stop }: Told): P
 const report = (told: Told, text: string, key: string) =>
   run("ask-front.ts", ["ask", "--topic", TOPIC, "--report", text, "--once", key], told);
 
-/** Puts TEXT, once under KEY, in the own mailbox of this process's project, whose main checkout is MAIN: the one its coordinator reads. */
-function deliver(main: string, text: string, key: string) {
+/**
+ * How long after an outage began its message may still be sent: an hour less than a done message is kept, so one sent
+ * before is still there with its key, whoever prunes the mailbox meanwhile.
+ */
+const SEND_WITHIN_MS = DONE_KEEP_MS - 60 * 60_000;
+
+/**
+ * Puts TEXT, once under KEY, in the own mailbox of this process's project, whose main checkout is MAIN: the one its
+ * coordinator reads. Not for an outage SINCE too long ago: it may have been sent, done and forgotten.
+ */
+function deliver(main: string, text: string, key: string, since?: string) {
+  const now = Date.now();
+  if (since && now - Date.parse(since) >= SEND_WITHIN_MS)
+    return console.error(
+      `skeptic: the coordinator isn't told of the outage of ${since}: it may have been, days ago`,
+    );
   const project = storeNameOf(loadConfig().config);
   deliverLocal(ownMailbox(main), {
     from: { project, machine: machineName(), session: TOPIC },
     to: project,
     text: text.length > MAX_TEXT ? headOf(text, MAX_TEXT) : text,
     storeId: key,
-    now: Date.now(),
+    now,
   });
 }
 
@@ -121,12 +144,7 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
       const told = { ...toldIn(news?.by, main, env), stop };
       await report(told, text, key);
       step = "the user is told, but the coordinator's message";
-      // One sent when it began may be done and gone from the mailbox by now, its key with it: never a second one.
-      if (news && Date.now() - Date.parse(news.since) >= DONE_KEEP_MS)
-        console.error(
-          `skeptic: the coordinator isn't told of the outage of ${news.since}: it may have been, days ago`,
-        );
-      else await run(SELF, [told.main, text, key], told);
+      await run(SELF, [told.main, text, key, ...(news ? [news.since] : [])], told);
       step = "both are told, but noting that";
       if (news) outageTold(env, program, news.since);
     } catch (e) {
@@ -143,7 +161,7 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
 });
 
 if (isMain(import.meta.url)) {
-  const [main, text, key] = process.argv.slice(2);
-  if (!main || !text || !key) throw new Error(`${SELF} <main checkout> <text> <key>`);
-  deliver(main, text, key);
+  const [main, text, key, since] = process.argv.slice(2);
+  if (!main || !text || !key) throw new Error(`${SELF} <main checkout> <text> <key> [<since>]`);
+  deliver(main, text, key, since);
 }
