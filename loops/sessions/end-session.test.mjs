@@ -431,6 +431,14 @@ wait $!
       /couldn't stop/,
     ],
     ["its driver can't be read before its stop", "headless.ts stop", LATER, "", DRIVEN, /couldn't stop/],
+    [
+      "its process can't be read once it was looked at",
+      "headless.ts stop",
+      "2",
+      "",
+      DRIVEN,
+      /can't be told \(ps/,
+    ],
     ["its process can't be read", "sessions.ts target", "1", "plan-own", {}, /can't be told/],
     ["no session is found to end", "end-front.ts own", "1", "", {}, /no session to end/],
   ])("refuses, leaving no mark, when %s", async (_, asker, calls, args, fields, says) => {
@@ -501,14 +509,28 @@ wait $!
     expect(readRecord(sessions, "plan-own")?.selfEnded).toBeTruthy();
   });
 
-  it("records no end when its stop fails and its service can't be asked", async () => {
+  it("says so when its stop fails, its process is ended and its service can't be asked", async () => {
     const s = await session();
     writeFileSync(join(state, "rows.json"), "[]");
     record("prd-own", s.pid, { headless: true, bgId: "c50cd7df" });
     const r = await end(["prd-own"], { STOP_EXIT: "1", AGENTS_EXIT: "1" });
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("its service can't say it is gone");
+    expect([alive(s.pid), !!readRecord(sessions, "prd-own")?.ended]).toEqual([false, true]);
+  });
+
+  it("stops no fresh launch that takes the name during a plain end's look", async () => {
+    const s = await session();
+    const stray = start("sleep", ["300"]);
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", s.pid, { headless: true, launchId: "launch-1", bgId: row.id });
+    const r = await end(["prd-own"], { RETAKEN_BY: String(stray.pid) });
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("can't be told");
-    expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
+    expect(r.out).toContain("taken by another process");
+    expect([alive(s.pid), alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, true, false]);
+    const after = readRecord(sessions, "prd-own");
+    expect([after?.pid, after?.ended]).toEqual([stray.pid, undefined]);
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {
