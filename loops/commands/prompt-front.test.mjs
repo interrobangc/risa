@@ -10,6 +10,9 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;
@@ -23,6 +26,7 @@ afterAll(() => removeTemp(root));
 
 const env = (extra = {}) =>
   childEnv({
+    ...compileCache(root),
     PATH: process.env.PATH,
     HOME: process.env.HOME,
     RISA_MACHINE_CONFIG: "",

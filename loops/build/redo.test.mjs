@@ -32,6 +32,9 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { projectFolder } from "../test-support/transcripts.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -235,6 +238,7 @@ describe("slice-front.ts redo", () => {
     mkdirSync(join(root, "projects"));
     env = {
       ...process.env,
+      ...compileCache(root),
       RISA_MAIN: main,
       RISA_SESSIONS_DIR: "",
       RISA_WATCH_DIR: "",

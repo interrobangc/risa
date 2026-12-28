@@ -21,6 +21,9 @@ import { FOUND_FIXTURE, childEnv } from "../test-support/test-env.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const REPO = join(import.meta.dirname, "../..");
 /** This code as an installed release: only a release follows a checkout's pin. @type {string} */ let risa;
@@ -62,6 +65,7 @@ const push = (/** @type {string[]} */ words, { machine = "galley", hub = url, le
   const r = runGroup(risa, [...lead, "fleet", "push", ...words], {
     cwd: join(root, "bakery"),
     env: childEnv({
+      ...compileCache(root),
       ...FOUND_FIXTURE,
       // The tests' own node first: bin/risa looks for one by HOME.
       PATH: `${dirname(process.execPath)}:${process.env.PATH}`,

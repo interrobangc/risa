@@ -28,6 +28,9 @@ import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { useCompileCache } from "./test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -273,6 +276,7 @@ beforeAll(() => {
   pidB = sleeper();
   env = {
     ...process.env,
+    ...compileCache(root),
     PATH: `${bin}:${process.env.PATH}`,
     TRUNK: "dev",
     RISA_MACHINE_CONFIG: machine,

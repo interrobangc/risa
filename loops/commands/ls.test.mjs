@@ -21,6 +21,9 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -113,6 +116,7 @@ beforeAll(() => {
   withoutParts(release);
   env = {
     ...process.env,
+    ...compileCache(root),
     HOME: home,
     RISA_CONFIG: configAt("risa.json"),
     RISA_LEASE_ROOT: join(root, "leases"),

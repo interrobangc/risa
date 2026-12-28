@@ -22,6 +22,9 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { handoffPath } from "./handoff.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -152,6 +155,7 @@ describe("slice builders on Codex", () => {
     machines.headless = config({ headless: ["slice"] });
     env = {
       ...process.env,
+      ...compileCache(root),
       PATH: `${bin}:${process.env.PATH}`,
       HOME: join(root, "home"),
       NVM_DIR: nvm,

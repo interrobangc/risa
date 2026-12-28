@@ -27,6 +27,9 @@ import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -188,6 +191,7 @@ beforeAll(() => {
   sleeper = standIn();
   env = {
     ...process.env,
+    ...compileCache(root),
     PATH: `${bins}:${process.env.PATH}`,
     HOME: join(root, "home"),
     RISA_TMP_ROOT: join(root, "tmp"),

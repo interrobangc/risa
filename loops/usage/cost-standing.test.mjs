@@ -41,6 +41,9 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ testTimeout: scaledWait(60_000), hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -176,6 +179,7 @@ function fixture(hub = HUB) {
   put(log, jsonl(event("backlog", "b1", files.backlog), "{oops", event("tender", "t1", files.tender)));
   const env = {
     ...process.env,
+    ...compileCache(root),
     RISA_MAIN: main,
     RISA_CLAUDE_PROJECTS: projects,
     RISA_RUN_LOG: log,

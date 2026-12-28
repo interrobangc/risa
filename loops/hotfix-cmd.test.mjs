@@ -32,6 +32,9 @@ import { stubHookConfig } from "./test-support/config-fixture.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { useCompileCache } from "./test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 
@@ -142,6 +145,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     mkdirSync(loops);
     env = {
       ...process.env,
+      ...compileCache(root),
       RISA_CONFIG: config,
       RISA_SESSIONS_DIR: join(root, "sessions"),
       RISA_MACHINE_CONFIG: "",

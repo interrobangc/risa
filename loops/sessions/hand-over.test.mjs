@@ -17,6 +17,9 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { NO_HAND_OVER } from "./hand-over.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ testTimeout: scaledWait(90_000), hookTimeout: scaledWait(90_000) });
 
@@ -73,6 +76,7 @@ beforeAll(() => {
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
   env = {
     ...process.env,
+    ...compileCache(root),
     GIT_AUTHOR_NAME: "Fleet Test",
     GIT_AUTHOR_EMAIL: "fleet@example.invalid",
     GIT_COMMITTER_NAME: "Fleet Test",

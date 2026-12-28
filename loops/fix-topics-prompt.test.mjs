@@ -10,6 +10,9 @@ import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { testTempDir } from "./test-support/test-temp.mjs";
+import { useCompileCache } from "./test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const FIXTURE_DIR = join(FIXTURE_CONFIG, "..");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
@@ -100,7 +103,7 @@ function project({ own, additions = ADDITIONS, env = {}, rows }) {
     const r = spawnSync("bash", [join(main, "loops/prompt.sh"), ...args], {
       cwd: main,
       encoding: "utf8",
-      env: { ...process.env, RISA_CONFIG: join(config, "risa.json"), ...env },
+      env: { ...process.env, ...compileCache(root), RISA_CONFIG: join(config, "risa.json"), ...env },
     });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
