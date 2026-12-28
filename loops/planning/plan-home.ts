@@ -145,6 +145,9 @@ export function planText(
       by,
     });
   }
+  // What is left once the store has answered: BY ends this read too.
+  const left = () => (by === undefined ? gitMs : Math.max(1, Math.ceil(Math.min(gitMs, by - Date.now()))));
+  const limit = left();
   const rel = planFile(config, topic, kind);
   if (dir) {
     const path = join(dir, rel);
@@ -155,7 +158,7 @@ export function planText(
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
-      timeout: strict || unread ? gitMs : undefined,
+      timeout: strict || unread ? limit : undefined,
       killSignal: "SIGKILL",
     });
   } catch (e) {
@@ -167,8 +170,8 @@ export function planText(
     }
     const { code, status, message } = e as NodeJS.ErrnoException & { status?: number | null };
     // No status: git never ran, or was killed, and says nothing of the file.
-    const killed = code === "ETIMEDOUT" ? `git gave no answer in ${gitMs / 1000} s` : message;
-    const why = typeof status === "number" ? unreadAt(main, ref, rel, gitMs) : killed;
+    const killed = code === "ETIMEDOUT" ? `git gave no answer in ${limit / 1000} s` : message;
+    const why = typeof status === "number" ? unreadAt(main, ref, rel, left()) : killed;
     if (why !== null) throw new PlanUnread(`${ref}:${rel} in ${main}: ${why}`, { cause: e });
     return null;
   }

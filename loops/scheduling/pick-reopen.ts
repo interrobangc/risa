@@ -116,7 +116,9 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       return text;
     };
     // Neither landed nor not: a reopen, the closer's too, could start a finished topic again, and none is called down.
-    if (w.kind === "prd" && unreadWhy(w.topic) && !s?.live && !s?.unknown && !flags(row).includes("hold"))
+    // The user's hold keeps its own words, but for a done row.
+    const onHold = flags(row).includes("hold") && !finished;
+    if (w.kind === "prd" && unreadWhy(w.topic) && !s?.live && !s?.unknown && !onHold)
       why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
     else if (finished) why = staysDown("done; its worktree is left over");
     // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a

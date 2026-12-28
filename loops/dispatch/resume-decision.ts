@@ -17,7 +17,7 @@
 //     cleared, since the keep-alive brings those back;
 //   - each claim then: dropped when its worktree, managed record or topic is gone, or the session
 //     came back meanwhile (a record started after the stall); left alone while paused, draining,
-//     on hold, being rotated, with a landing marker (a journal for its branch, or a landing
+//     on hold, unread (git gives no answer on whether its topic landed), being rotated, with a landing marker (a journal for its branch, or a landing
 //     under it) or, while live, running a `prd` command; a live one is ended (TERM, KILL
 //     END_WAIT_MS later), then resumed on a later tick; a dead one is resumed, the oldest claim
 //     first, one per tick;
@@ -98,6 +98,8 @@ export type ResumeFacts = {
   sessions: ResumeSession[];
   worktrees: { name: string; branch: string }[];
   rows?: { topic: string; state?: string; flags?: string[] }[];
+  /** The topics git gives no answer on, landed or not (RISA-5617), and why. */
+  unread?: Record<string, string>;
   claimed?: Record<string, Claim>;
   landing?: Set<string>;
   journals?: ResumeJournal[];
@@ -182,16 +184,24 @@ function waitForLanding(session: string, c: Claim, journals: ResumeJournal[], ou
     });
 }
 
+/** Why SESSION, an orchestrator's, isn't resumed yet by UNREAD: git gives no answer on whether its topic landed. */
+export function unreadLanding(session: string, unread: Record<string, string> = {}): string | null {
+  const topic = topicOfName(session, "prd");
+  if (!topic || !Object.hasOwn(unread, topic)) return null;
+  return `whether its topic has landed can't be read: ${unread[topic]}`;
+}
+
 /** One claim C of SESSION judged into OUT; READY takes one that may be resumed. */
 function judgeClaim(
   session: string,
   c: Claim,
-  facts: Known & Pick<ResumeFacts, "rows" | "paused" | "landing" | "journals" | "commands" | "endWaitMs">,
+  facts: Known &
+    Pick<ResumeFacts, "rows" | "unread" | "paused" | "landing" | "journals" | "commands" | "endWaitMs">,
   out: ResumeDecision,
   ready: Ready[],
 ) {
   const { records, trees, drainOf, now } = facts;
-  const { rows = [], paused, landing, journals = [], commands, endWaitMs = END_WAIT_MS } = facts;
+  const { rows = [], unread, paused, landing, journals = [], commands, endWaitMs = END_WAIT_MS } = facts;
   const topic = topicOfName(session, "prd") ?? topicOfName(session, "plan") ?? session;
   const rec = records.get(session);
   const worktree = trees.get(session);
@@ -199,6 +209,9 @@ function judgeClaim(
   const started = timeOf(rec?.started ?? null);
   if (!worktree) return void out.drop.push({ session, why: "its worktree is gone" });
   if (!rec?.managed) return void out.drop.push({ session, why: "it has no managed record" });
+  // Before a done row: landed or not, it is resumed once that can be read.
+  const unknown = unreadLanding(session, unread);
+  if (unknown) return void out.waits.push({ session, why: unknown });
   if (row?.state === "done") return void out.drop.push({ session, why: "its topic is done" });
   if (started !== null && c.since !== null && started > c.since && !(rec.pid && rec.pid === c.pid))
     return void out.drop.push({ session, why: "it came back meanwhile (a session started after the stall)" });
@@ -239,6 +252,7 @@ export function resumeDecision({
   sessions,
   worktrees,
   rows = [],
+  unread,
   claimed = {},
   landing = new Set(),
   journals = [],
@@ -268,7 +282,7 @@ export function resumeDecision({
   const { claims, ...marked } = claimMarks(marks, claimed, known);
   const out: ResumeDecision = { ...marked, drop: [], acts: [], waits: [], reports: [] };
   const ready: Ready[] = [];
-  const facts = { ...known, rows, paused, landing, journals, commands, endWaitMs };
+  const facts = { ...known, rows, unread, paused, landing, journals, commands, endWaitMs };
   for (const [session, c] of Object.entries(claims)) judgeClaim(session, c, facts, out, ready);
   ready.sort((a, b) => a.at - b.at || a.session.localeCompare(b.session));
   const [first, ...rest] = ready;

@@ -48,15 +48,15 @@ const UNREAD: Telling = {
 /**
  * WAS (topic → when a fault first held its start, and when last) brought up to TRIED, and what has been held for
  * HELD_START_MIN at NOW. A topic the tick didn't come to keeps its mark for as long as that: past it, nobody knows
- * that it was held all the while. Pure.
+ * that it was held all the while (KEEP: how long, in ms). Pure.
  */
 export function heldStarts(
   was: Marks | undefined,
   tried: Tried[],
   now: number,
+  keep = HELD_START_MIN * 60_000,
 ): { marks: Marks; due: Due[] } {
-  const limit = HELD_START_MIN * 60_000;
-  const marks: Marks = Object.fromEntries(Object.entries(was ?? {}).filter(([, m]) => now - m.last < limit));
+  const marks: Marks = Object.fromEntries(Object.entries(was ?? {}).filter(([, m]) => now - m.last < keep));
   const due = [];
   // A fault that holds every topic ends the tick's tries, so it stands whatever was tried before it. Without one, a
   // topic refused or started for its own part shows that the machine starts topics; a full machine shows nothing.
@@ -108,22 +108,23 @@ export function tellHeldStarts(facts: DoorFacts, tried: Tried[], machine: string
 }
 
 /**
- * What git gave no answer on this tick, marked and told as a held start is. A topic nobody asked about, or one behind
- * a read they all rest on that failed, keeps its mark: only an answer ends it.
+ * What git gave no answer on this tick, marked and told as a held start is. Where a read they all rest on failed, each
+ * topic behind it keeps its own time too, and one line stands for them all. Only an answer ends a topic's mark.
  */
 export function tellLandedUnread(facts: DoorFacts, unread: LandedUnread, machine: string, say: Say) {
   const { now } = facts.g.facts;
   const was = readState(facts.p.state);
   const { topics, all, asked = [] } = unread;
-  const tried: Tried[] = all
-    ? [{ topic: ALL, why: all, whole: true, fault: true }]
-    : [...new Set([...asked, ...Object.keys(topics)])].map((topic) => ({
-        topic,
-        why: topics[topic] ?? null,
-        fault: Object.hasOwn(topics, topic),
-      }));
+  const tried: Tried[] = [...new Set([...asked, ...Object.keys(topics)])].map((topic) => ({
+    topic,
+    why: topics[topic] ?? null,
+    fault: Object.hasOwn(topics, topic),
+  }));
+  if (all) tried.push({ topic: ALL, why: all, whole: true, fault: true });
+  // Every topic is asked about each tick, so one last unread the whole window ago was so all along.
+  const { marks, due } = heldStarts(was.landedUnread, tried, now, HELD_START_MIN * 60_000 + 1);
   actOnHeldStarts(
-    heldStarts(was.landedUnread, tried, now),
+    { marks, due: all ? due.filter((d) => d.mark === ALL) : due },
     { was, now, machine },
     stepDoor(facts),
     say,

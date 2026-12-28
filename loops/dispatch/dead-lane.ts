@@ -145,8 +145,12 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
   name: "dead lane",
   runs: (mode) => !mode.paused && !mode.hubDown,
   fails: "said",
-  step(facts, { reasons }, say) {
-    const { now } = facts.g.facts;
+  step(facts, { reasons: picked }, say) {
+    const { now, landedUnread, machine } = facts.g.facts;
+    // One the finish couldn't read since the pick is unread, not down: told as that alone.
+    const reasons = picked.map((r) =>
+      r.down && Object.hasOwn(landedUnread?.topics ?? {}, r.topic ?? "") ? { ...r, down: undefined } : r,
+    );
     const was = readState(facts.p.state);
     const lanes = deadLanes(was.deadLanes, reasons, now);
     const rests = restsOnNothing(facts.g.facts, reasons);
@@ -154,7 +158,6 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
       const door = stepDoor(facts);
       actOnDeadLanes(lanes, { was, now }, door, say);
       // After the finish, whose own reads are in it (RISA-5617).
-      const { landedUnread, machine } = facts.g.facts;
       if (landedUnread) tellLandedUnread(facts, landedUnread, machine, say);
       // Every mark still on a record keeps its key, one passed over this tick too.
       const ends = new Set(

@@ -143,7 +143,7 @@ export function downTopics(facts: Pick<PickFacts, "worktrees" | "sessions">): Se
 /**
  * The topics ROW waits on (its `after`) that can still land: each with a row in ROWS, not standing, held, done or
  * LANDED (rule 8's guard). The end of a session and the pick both ask it (RISA-5570), so what one rests on the other
- * brings back. One UNREAD, landed or not (RISA-5617), is still waited on. A start's own rule is stricter (pick-start.ts unmet): a topic waited on that never lands holds it.
+ * brings back. One UNREAD, landed or not (RISA-5617), is still waited on, held or not. A start's own rule is stricter (pick-start.ts unmet): a topic waited on that never lands holds it.
  */
 export function awaited(
   row: Pick<PickRow, "after">,
@@ -153,9 +153,9 @@ export function awaited(
 ): string[] {
   return (row.after ?? []).filter((topic) => {
     const other = rows.find((r) => r.topic === topic);
-    if (!other || other.state === "hold") return false;
-    if (entryOf(unread, topic)) return !(other.flags ?? []).some((f) => f === "standing" || f === "hold");
-    if (other.state === "done" || entryOf(landed, topic)) return false;
+    if (!other) return false;
+    if (entryOf(unread, topic)) return !other.flags?.includes("standing");
+    if (other.state === "done" || other.state === "hold" || entryOf(landed, topic)) return false;
     return !(other.flags ?? []).some((f) => f === "standing" || f === "hold" || f === "done");
   });
 }

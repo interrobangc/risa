@@ -45,15 +45,20 @@ export const msLeftHere = (): number | undefined =>
 let failures = 0;
 /** The commands whose exit 1 is an answer: no such ref, no ancestor. Any other's is a failure. */
 const SAYS_NO = ["rev-parse", "merge-base"];
-/** What git's failure E on ARGS says: its own last words, for who has to mend it. */
-function failureOf(args: string[], e: unknown): string {
-  const { code, stderr, message } = e as Error & { stderr?: string; code?: string };
-  if (code === "ETIMEDOUT") return `git ${args[0]} gave no answer in time`;
+/** What the failure E of a git call says, on one line: git's own last words, else the error's, for who has to mend it. */
+export function gitSaid(e: unknown): string {
+  const { code, stderr, message } = e as Error & { stderr?: unknown; code?: string };
+  if (code === "ETIMEDOUT") return "it gave no answer in time";
   const said = String(stderr ?? "")
     .split("\n")
     .filter((l) => l.trim());
-  return `git ${args[0]} failed: ${said.at(-1)?.trim() ?? message.split("\n")[0]}`;
+  return said.at(-1)?.trim() ?? message.replace(/\s*\n\s*/g, " ").trim();
 }
+/** The same of git ARGS, named. */
+const failureOf = (args: string[], e: unknown) =>
+  (e as { code?: string }).code === "ETIMEDOUT"
+    ? `git ${args[0]} gave no answer in time`
+    : `git ${args[0]} failed: ${gitSaid(e)}`;
 export const tryGit = (repo: string, args: string[]): string | null => {
   try {
     return git(repo, args);

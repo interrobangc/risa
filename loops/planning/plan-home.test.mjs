@@ -288,11 +288,23 @@ describe("a read bounded by fetchMs", () => {
     const main = mainWith({ "README.md": "r\n" });
     store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
     const log = hangingGit("rev-parse|show|for-each-ref");
-    const start = Date.now();
-    const read = { env, fetch: false, by: start + 2000 };
-    expect(() => planText(planned(), main, "t", "plan", read)).toThrow(/store/);
-    expect(Date.now() - start).toBeLessThan(scaledWait(10_000));
+    // The hang outlives the test: only the time given ends it.
+    const read = { env, fetch: false, by: Date.now() + 2000 };
+    expect(() => planText(planned(), main, "t", "plan", read)).toThrow(/ETIMEDOUT/);
     expect(readFileSync(log, "utf8")).not.toBe("");
+  });
+
+  it("ends the making of a clone, and the project's own copy after the store, at the same time", () => {
+    const main = mainWith({ "README.md": "r\n" });
+    const never = { ...env, RISA_INBOX_STORE: join(root, "never") };
+    hangingGit("init|show");
+    const by = Date.now() + 1000;
+    expect(() => planText(planned(), main, "t", "plan", { env: never, by })).toThrow(/ETIMEDOUT/);
+    // GITMS alone would wait for the hang.
+    const heard = [];
+    const late = { env, fetch: false, by, gitMs: 600_000, unread: (e) => heard.push(e.code) };
+    expect(planText(configWith(undefined), main, "t", "plan", late)).toBeNull();
+    expect(heard).toEqual(["ETIMEDOUT"]);
   });
 });
 

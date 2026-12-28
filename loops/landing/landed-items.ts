@@ -34,7 +34,7 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { branchKinds, loadConfig } from "../config/config.ts";
 import { planText } from "../planning/door.ts";
 import { type Config, factsFor, planLeft, restartedLanding, tailOf } from "./landed-slices.ts";
-import { type Bounds, eachTopic, msLeftHere, trunkNames, unreadHere } from "./trunk-facts.ts";
+import { type Bounds, eachTopic, gitSaid, msLeftHere, trunkNames, unreadHere } from "./trunk-facts.ts";
 
 const require = createRequire(import.meta.url);
 const BACKLOG = join(import.meta.dirname, "../commands/backlog-front.ts");
@@ -55,10 +55,10 @@ export function planOn(config: Config, repo: string, branch: string, topic: stri
     const unread =
       fetchMs === undefined
         ? undefined
-        : (e: unknown) => unreadHere(`${topic}'s plan: ${(e as Error).message}`);
+        : (e: unknown) => unreadHere(`${topic}'s plan can't be read: ${gitSaid(e)}`);
     return planText(config, repo, topic, "plan", { ref: branch, fetchMs, gitMs, by, unread }) ?? "";
   } catch (e) {
-    unreadHere(`${topic}'s plan can't be read`);
+    unreadHere(`${topic}'s plan can't be read: ${gitSaid(e)}`);
     console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);
     return "";
   }

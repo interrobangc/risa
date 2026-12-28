@@ -1413,9 +1413,10 @@ describe("a topic git gives no answer on is neither landed nor not (RISA-5617)",
     ["the closer of a done wave", "running", { lander: "open" }],
     ["one signed off", "running", { bye: true }],
     ["one whose row reads done", "done", {}],
-  ])("comes before what else would be said of a gone session: %s", (_what, state, more) => {
+    ["one held, its row done", "done", {}, ["hold"]],
+  ])("comes before what else would be said of a gone session: %s", (_what, state, more, flags = []) => {
     const sessions = [session("prd-a", { live: false, ...more })];
-    const p = go({ rows: [row("a", state)], worktrees: [prdWt("a")], sessions, landedUnread });
+    const p = go({ rows: [row("a", state, { flags })], worktrees: [prdWt("a")], sessions, landedUnread });
     expect(p.action).toBe("none");
     expect(p.reasons.some((r) => r.down)).toBe(false);
   });
@@ -1425,6 +1426,8 @@ describe("a topic git gives no answer on is neither landed nor not (RISA-5617)",
     expect(go({ rows }).topic).toBe("b");
     expect(go({ rows, landedUnread }).action).toBe("none");
     expect(awaited(rows[1], rows, {}, landedUnread.topics)).toEqual(["a"]);
+    const held = [row("a", "running", { flags: ["hold"] }), rows[1]];
+    expect(awaited(rows[1], held, {}, landedUnread.topics)).toEqual(["a"]);
   });
 });
 

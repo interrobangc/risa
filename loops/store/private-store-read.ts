@@ -276,6 +276,9 @@ export function cloneOf(
 ): Clone {
   const dir = join(root, cloneName(repo));
   const state: State = { step: "", fetchError: "" };
+  /** LIMIT, or what is left of the read under way when that is less; never 0, which is no limit. */
+  const within = (limit: number) =>
+    state.by === undefined ? limit : Math.max(1, Math.min(limit, Math.ceil(state.by - Date.now())));
   /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
    * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only
@@ -291,8 +294,6 @@ export function cloneOf(
   ): string | InstanceType<typeof Buffer> => {
     state.step = args[0];
     const limit = NETWORK.has(args[0]) ? Math.min(withinMs, GIT_TIMEOUT_MS) : LOCAL_TIMEOUT_MS;
-    // Never 0, which is no limit.
-    const left = state.by === undefined ? limit : Math.max(1, Math.ceil(state.by - Date.now()));
     const inFile =
       input === undefined ? null : join(tmpdir(), `inbox-store-input-${process.pid}-${++inputs}`);
     let fd: number | null = null;
@@ -306,7 +307,7 @@ export function cloneOf(
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
         maxBuffer: 64 * 1024 * 1024,
         stdio: [fd ?? "ignore", "pipe", "pipe"],
-        timeout: Math.min(limit, left),
+        timeout: within(limit),
       });
     } finally {
       if (fd !== null) closeSync(fd);
@@ -333,8 +334,10 @@ export function cloneOf(
     const tmp = `${dir}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       mkdirSync(tmp, { recursive: true });
-      execFileSync("git", ["init", "-q", "--bare", tmp], { stdio: "pipe" });
-      execFileSync("git", ["-C", tmp, "remote", "add", REMOTE, repo], { stdio: "pipe" });
+      const make = (args: string[]) =>
+        execFileSync("git", args, { stdio: "pipe", timeout: within(LOCAL_TIMEOUT_MS) });
+      make(["init", "-q", "--bare", tmp]);
+      make(["-C", tmp, "remote", "add", REMOTE, repo]);
     } catch (e) {
       rmSync(tmp, { recursive: true, force: true });
       throw new StoreError(

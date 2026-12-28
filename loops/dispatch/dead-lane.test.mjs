@@ -119,32 +119,46 @@ describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
       expect(coordinatorTells(s.coordinatorTold, facts()).told).toEqual(s.coordinatorTold ?? {});
       return s.landedUnread;
     };
-    return { told, tick };
+    return { told, tick, state: () => readState(state) };
   };
   const one = { topics: { a: "git gone quiet" }, asked: ["a"] };
   const all = { topics: { a: "no branches", b: "no branches" }, asked: ["a", "b"], all: "no branches" };
 
   it("is told once after the whole window, and forgotten once git answers", () => {
-    const { told, tick } = setup();
+    const { told, tick, state } = setup();
     for (const min of [0, 29, 30, 50]) tick(one, min);
     expect(told).toEqual([expect.stringMatching(/a has landed can't be read on oven.*git gone quiet/)]);
-    expect(tick({ topics: {}, asked: ["a"] }, 51)).toBeUndefined();
+    tick({ topics: {}, asked: ["a"] }, 51);
+    expect(state()).toEqual({ coordinatorTold: {} });
     tick(one, 52);
     expect(told).toHaveLength(1);
   });
 
-  it("one line stands for them all, and a tick that couldn't ask of one keeps its time", () => {
+  it("one line stands for them all where they rest on one read", () => {
     const { told, tick } = setup();
-    for (const min of [0, 25]) tick(all, min);
-    expect(tick(all, 30)).toEqual({ "*": { since: later(0), last: later(30) } });
+    for (const min of [0, 30]) tick(all, min);
     expect(told).toEqual([expect.stringMatching(/^Which topics have landed.*no branches/)]);
+  });
 
-    const b = setup();
-    for (const min of [0, 27]) b.tick(one, min);
-    b.tick(all, 28);
-    b.tick({ topics: {}, asked: ["b"] }, 29);
-    b.tick(one, 30);
-    expect(b.told).toEqual([expect.stringMatching(/^Whether a has landed/)]);
+  it("keeps a topic's time through ticks where the read they all rest on failed", () => {
+    const { told, tick } = setup();
+    tick(one, 0);
+    for (let min = 1; min < 30; min++) tick(all, min);
+    tick(one, 30);
+    expect(told).toEqual([expect.stringMatching(/^Whether a has landed/)]);
+  });
+
+  it("isn't told as a dead lane too, when the finish couldn't read what the pick called down", () => {
+    const state = join(testTempDir("dead-lane-"), "dispatch.json");
+    writeFileSync(state, "{}");
+    const told = [];
+    const down = [{ topic: "a", why: "landed: not reopened", down: true }];
+    for (const min of [0, 29, 30])
+      deadLaneStep({ state }, down, {
+        ...{ dryRun: false, tell: (t) => told.push(t), out: () => {}, now: later(min) },
+        facts: { machine: "oven", landedUnread: one },
+      });
+    expect(told).toEqual([expect.stringMatching(/^Whether a has landed/)]);
   });
 
   it("isn't called at rest: it may have landed", () => {

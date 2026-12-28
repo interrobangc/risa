@@ -15,6 +15,7 @@ import {
   standingRun,
 } from "../scheduling/door.ts";
 import type { Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
+import { unreadSince } from "./step-act.ts";
 import { clearFailed, countFailed, countOpened } from "./start-count.ts";
 import { jobOf, startDoor } from "./start-door.ts";
 import type { Go, Job, Launched, PlacedClaim, StartDoor } from "./start-door.ts";
@@ -219,6 +220,9 @@ export const startStep: Step<Earlier, void> = {
   step(facts, { choice, account, placed }, say) {
     const { p, g } = facts;
     const job = jobOf(choice.action === "start" ? "prd" : "plan", choice.topic as string, p.loops);
-    actOnStart(job, { read: g.facts, account }, startDoor(facts, placed), say);
+    const door = startDoor(facts, placed);
+    const unread = unreadSince(g.facts, choice);
+    if (unread) return say(`  ${job.session}: ${unread}, so nothing started${door.unplace(job.topic)}`);
+    actOnStart(job, { read: g.facts, account }, door, say);
   },
 };
