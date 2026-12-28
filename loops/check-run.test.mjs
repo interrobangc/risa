@@ -14,7 +14,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
-  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -24,14 +23,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { toolingStep } from "./check-tooling.ts";
 import { parseLog } from "./testing/check-times.ts";
+import { useCompileCache } from "./test-support/compile-cache.ts";
 import { fixtureTierData } from "./test-support/config-fixture.mjs";
-import { SAMPLE_CONFIG, makeRepo } from "./sample-project/repo.mjs";
-import { scaledWait } from "./test-support/test-limits.mjs";
+import { makeRepo } from "./sample-project/repo.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
+const compileCache = useCompileCache();
 let root, logFile, loadFile, repo;
 const BRANCH = "slice/t/7";
 const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
@@ -104,13 +105,22 @@ const run = (mode, why, cmd, { clock = "", hold = false, cwd = repo, ...extra } 
       ...extra,
     },
   });
+/** The last check's whole output, as the repo keeps it. */
+const lastLog = () => join(repo, ".loops/.check-last.log");
 const lines = () => readFileSync(logFile, "utf8").trimEnd().split("\n");
 
 describe("check-run.sh", () => {
-  it("logs a passing and a failing check, one line each, and keeps the exit code", () => {
-    expect(run("full", "", "exit 0").status).toBe(0);
+  it("logs a passing full check on a detached checkout, its branch empty (RISA-1085) and its output kept in .check-last.log, and a failing quick one, one line each, and keeps the exit code, the failed step and files", () => {
+    git("checkout", "-q", "--detach");
+    try {
+      expect(run("full", "", `echo "full run of fictional-orchard"`).status).toBe(0);
+    } finally {
+      git("checkout", "-q", BRANCH);
+    }
+    expect(readFileSync(lastLog(), "utf8")).toBe("full run of fictional-orchard\n");
+    const failing = `echo integration > ${inState("step")}; printf "b.int.test.ts\\na.int.test.ts\\n" > ${inState("failed")}; exit 3`;
     expect(
-      run("quick", "tweaked a doc\tand more", "exit 3", {
+      run("quick", "tweaked a doc\tand more", failing, {
         RISA_CHECK_FILES_RUN: "4",
         RISA_CHECK_FILES_ALL: "90",
       }).status,
@@ -118,53 +128,24 @@ describe("check-run.sh", () => {
     expect(lines()).toHaveLength(2);
     const { runs, skipped } = parseLog(readFileSync(logFile, "utf8"));
     expect(skipped).toBe(0);
-    expect(runs[0]).toMatchObject({ mode: "full", exit: 0, filesRun: null });
+    expect(runs[0]).toMatchObject({ mode: "full", exit: 0, filesRun: null, branch: "" });
     expect(runs[1]).toMatchObject({
       mode: "quick",
       reason: "tweaked a doc and more",
       exit: 3,
       filesRun: 4,
       filesAll: 90,
+      failedStep: "integration",
+      failedFiles: ["a.int.test.ts", "b.int.test.ts"],
+      flakyFiles: [],
     });
     expect(runs[1].seconds).toBeGreaterThanOrEqual(0);
     expect(runs[1].branch).toBe(BRANCH);
   });
-
-  it("logs an empty branch on a detached checkout (RISA-1085)", () => {
-    git("checkout", "-q", "--detach");
-    try {
-      expect(run("quick", "detached", "exit 0").status).toBe(0);
-    } finally {
-      git("checkout", "-q", BRANCH);
-    }
-    expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
-      reason: "detached",
-      branch: "",
-    });
-  });
 });
 
+// The failed step and files: the case above. The counts and the flakes: the quiet slice check's cases below.
 describe("check-run.sh failure fields", () => {
-  it("logs the failed step and files, the counts a command writes to RISA_CHECK_COUNTS, and the flakes of a run that passed", () => {
-    const failing = `echo integration > ${inState("step")}; printf "b.int.test.ts\\na.int.test.ts\\n" > ${inState("failed")}; echo "7 31" > "$RISA_CHECK_COUNTS"; exit 1`;
-    expect(run("slice", "fails", failing).status).toBe(1);
-    expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
-      failedStep: "integration",
-      failedFiles: ["a.int.test.ts", "b.int.test.ts"],
-      flakyFiles: [],
-      filesRun: 7,
-      filesAll: 31,
-    });
-    const flaky = `echo unit > ${inState("step")}; echo c.test.ts > ${inState("flaky")}`;
-    expect(run("slice", "flaky", flaky).status).toBe(0);
-    expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
-      exit: 0,
-      failedStep: "",
-      failedFiles: [],
-      flakyFiles: ["c.test.ts"],
-    });
-  });
-
   it("logs the files Vitest names and those that only timed out, for the affected-tests command's text (RISA-3217)", () => {
     const printed = join(root, "vitest-out");
     writeFileSync(
@@ -203,7 +184,7 @@ describe("check-run.sh budget and silence limit", () => {
   // RISA_CHECK_SILENCE's, unscaled.
   const ownLog = (name) => join(root, `${name}-log`);
 
-  it("hands the budget the steps it will run, RISA_CHECK_STEPS (RISA-1073)", () => {
+  it("hands the budget the steps it will run, RISA_CHECK_STEPS (RISA-1073), and no file count that isn't one", () => {
     const log = join(root, "steps-log");
     // The samples are on the throwaway repo's branch (check-run.sh reads it from its cwd).
     const line = (secs, steps) =>
@@ -212,17 +193,29 @@ describe("check-run.sh budget and silence limit", () => {
         .join("\t");
     writeFileSync(log, [5, 6, 7, 8, 9].map((s) => line(s, "check:5")).join("\n") + "\n");
     // No sample ran both: which samples count is check-budget.test.mjs's.
-    const r = run("quick", "steps", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_STEPS: "check,tooling" });
+    const r = run("quick", "steps", "exit 0", {
+      RISA_CHECK_LOG: log,
+      RISA_CHECK_STEPS: "check,tooling",
+      RISA_CHECK_FILES: "many",
+    });
     expect(r.stdout).toMatch(/^Check budget 20m00s \(the hard limit: 0 passing quick run/m);
+    expect(r.stdout).not.toMatch(/files to run/);
   });
 
-  it("hands the budget the count of test files it will run, RISA_CHECK_FILES, and logs it (RISA-1462)", () => {
+  it("hands the budget the count of test files it will run, RISA_CHECK_FILES, and logs it (RISA-1462); prints those files after it, capped, on a pass (RISA-2688)", () => {
     const log = join(root, "files-log");
     // Ten-file runs at a second a file, on the throwaway repo's branch.
     const line = (secs) =>
       ["2026-11-01T10:00:00Z", "wt", BRANCH, "quick", "", secs, "1", "1", "0", "10", "300"].join("\t");
     writeFileSync(log, [9, 10, 10, 11, 12].map(line).join("\n") + "\n");
-    const counted = run("quick", "files", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: "310" });
+    const list = join(root, "files-list");
+    const many = Array.from({ length: 310 }, (_, i) => `loops/t${i}.test.mjs`);
+    writeFileSync(list, many.map((p) => `${p}\n`).join(""));
+    const counted = run("quick", "files", "exit 0", {
+      RISA_CHECK_LOG: log,
+      RISA_CHECK_FILES: "310",
+      RISA_CHECK_FILES_LIST: list,
+    });
     expect(counted.status).toBe(0);
     expect(counted.stdout).toMatch(
       /^Check budget 10m20s \(from 5 passing quick runs .*; 310 test files to run\.$/m,
@@ -231,11 +224,27 @@ describe("check-run.sh budget and silence limit", () => {
     // first budget stands, never raised (RISA-3671)
     expect(counted.stdout).not.toMatch(/raised/);
     expect(parseLog(readFileSync(log, "utf8")).runs.at(-1)).toMatchObject({ reason: "files", filesRun: 310 });
-    // not a count: the history's budget, as with none
-    const r = run("quick", "no files", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: "many" });
-    expect(r.stdout).toMatch(/^Check budget 10m00s \(from \d+ passing quick runs/m);
-    expect(r.stdout).not.toMatch(/files to run/);
+    // A slice check's list, under the cap: the quiet slice check's passing case.
+    const shown = counted.stdout.split("\n").filter((l) => l.startsWith("  "));
+    expect(shown).toHaveLength(41);
+    expect(shown.slice(0, 40)).toEqual(many.slice(0, 40).map((p) => `  ${p}`));
+    expect(shown[40]).toMatch(/\b270 more\b/);
   });
+
+  // A clock whose readings a command can wait for, however slow the machine (RISA-4587): the
+  // `cat` the check reads it with leaves a file named for each value read. tickSeen: moves it
+  // and waits for the check's reading. settled: two such, so a whole look of the check's, which
+  // reads the clock first, has come and gone since what was written before it.
+  const seenClock = (name) => {
+    const clock = fakeClock(name);
+    const bin = join(root, `${name}-bin`);
+    mkdirSync(bin);
+    const cat = `#!/bin/sh\n[ "$1" = "${clock}" ] || exec /bin/cat "$@"\nt=$(/bin/cat "$1"); echo "$t"; : > "$1.read-$t"\n`;
+    writeFileSync(join(bin, "cat"), cat, { mode: 0o755 });
+    return { clock, PATH: `${bin}:${process.env.PATH}` };
+  };
+  const tickSeen = (clock, t) => `${tick(clock, t)}; until [ -f "${clock}.read-${t}" ]; do sleep 0.02; done`;
+  const settled = (clock, t) => `${tickSeen(clock, t)}; ${tickSeen(clock, t + 1)}`;
 
   it("raises the budget to the count of files the hook reports, never lowering it, and names it at a breach (RISA-3671)", () => {
     const log = join(root, "raised-log");
@@ -244,13 +253,14 @@ describe("check-run.sh budget and silence limit", () => {
       ["2026-11-01T10:00:00Z", "wt", BRANCH, "quick", "", secs, "1", "1", "0", "10", "300"].join("\t");
     writeFileSync(log, [95, 100, 100, 105, 110].map(line).join("\n") + "\n");
     const pidFile = join(root, "grandchild-raised");
-    const clock = fakeClock("clock-raised");
-    const report = (n) => `echo "${n} 100" > "$RISA_CHECK_COUNTS"; sleep 0.5`;
+    const seen = seenClock("clock-raised");
+    const { clock } = seen;
+    const report = (n, t) => `echo "${n} 100" > "$RISA_CHECK_COUNTS"; ${settled(clock, t)}`;
     // 40 files, then a smaller count, then 700 s pass (past the first budget, inside the
     // raised one) and then 200 more: the raised budget stops it.
-    const cmd = `${report(40)}; ${report(20)}; ${tick(clock, 2000000700)}; sleep 0.5; ${tick(clock, 2000000900)}; ${hang(pidFile, clock)}`;
+    const cmd = `${report(40, 2000000001)}; ${report(20, 2000000003)}; ${settled(clock, 2000000700)}; ${tick(clock, 2000000900)}; ${hang(pidFile, clock)}`;
     const r = run("quick", "raised", cmd, {
-      clock,
+      ...seen,
       hold: true,
       RISA_CHECK_LOG: log,
       RISA_CHECK_FILES: "3",
@@ -265,28 +275,6 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.status).toBe(124);
     expect(r.stderr).toMatch(/passed its budget of 800s .*; 40 files to run/);
     // a command reporting no count keeps its first budget: the RISA_CHECK_FILES case above
-  });
-
-  it("prints the test files it will run after the count, capped, on a pass (RISA-2688)", () => {
-    const list = join(root, "files-list");
-    const said = (paths, mode = "quick") => {
-      writeFileSync(list, paths.map((p) => `${p}\n`).join(""));
-      const r = run(mode, "list", "exit 0", {
-        RISA_CHECK_FILES: String(paths.length),
-        RISA_CHECK_FILES_LIST: list,
-      });
-      expect(r.status).toBe(0);
-      return r.stdout.split("\n").filter((l) => l.startsWith("  "));
-    };
-    expect(said(["loops/a.test.mjs", "loops/b.test.mjs"], "slice")).toEqual([
-      "  loops/a.test.mjs",
-      "  loops/b.test.mjs",
-    ]);
-    const many = Array.from({ length: 43 }, (_, i) => `loops/t${i}.test.mjs`);
-    const shown = said(many);
-    expect(shown).toHaveLength(41);
-    expect(shown.slice(0, 40)).toEqual(many.slice(0, 40).map((p) => `  ${p}`));
-    expect(shown[40]).toMatch(/\b3 more\b/);
   });
 
   it("says the hook picks its own tests in the list's place, and logs no estimate as run (RISA-2799)", () => {
@@ -370,7 +358,7 @@ describe("check-run.sh budget and silence limit", () => {
     expect(log).toContain("tooling's own line");
   });
 
-  it("ends a tooling step whose files are done but whose Vitest stays alive, with the files' result, failing an unhandled error (RISA-2396)", () => {
+  it("ends a tooling step whose files are done but whose Vitest stays alive, with the files' result, failing an unhandled error (RISA-2396)", async () => {
     // A Vitest that writes its report, says every file is done, then hangs quietly
     // with a child holding its output.
     const stub = join(root, "vitest-done-hangs");
@@ -391,24 +379,41 @@ describe("check-run.sh budget and silence limit", () => {
       `node --input-type=module -e 'const { toolingStep } = await import("${join(HERE, "check-tooling.ts")}"); ` +
       `process.exitCode = await toolingStep({ root: process.cwd(), projects: ["p"], vitest: "${stub}", ` +
       `state: process.env.RISA_CHECK_STATE, load: () => null })'`;
-    for (const [success, error, code] of [
-      ["true", "", 0],
-      ["false", "", 1],
-      ["true", "1", 1],
+    // The whole check once, on a pass; the step's own answer for the other results.
+    const log = ownLog("done-hangs");
+    const r = run("quick", "done, hangs", step, {
+      hold: true,
+      RISA_CHECK_LOG: log,
+      RISA_CHECK_LIMIT: "30",
+      RISA_CHECK_KILL_GRACE: "0",
+      RISA_TOOLING_DONE_GRACE: "0.2",
+      STUB_SUCCESS: "true",
+      STUB_ERROR: "",
+    });
+    onTestFinished(r.stopGroup);
+    expect(r.status).toBe(0);
+    expect(lastRun(log)).toMatchObject({ exit: 0, breach: "" });
+    // Unprinted: a check running this file reads such lines in its output as its own Vitest's.
+    const quiet = [process.stdout, process.stderr].map((to) =>
+      vi.spyOn(to, "write").mockImplementation(() => true),
+    );
+    const say = vi.spyOn(console, "log").mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      for (const spy of [...quiet, say]) spy.mockRestore();
+    });
+    vi.stubEnv("RISA_TOOLING_DONE_GRACE", "0.2");
+    for (const [success, error] of [
+      ["false", ""],
+      ["true", "1"],
     ]) {
-      const name = `done-hangs-${success}${error && "-error"}`;
-      const r = run("quick", "done, hangs", step, {
-        hold: true,
-        RISA_CHECK_LOG: ownLog(name),
-        RISA_CHECK_LIMIT: "30",
-        RISA_CHECK_KILL_GRACE: "0",
-        RISA_TOOLING_DONE_GRACE: "0.2",
-        STUB_SUCCESS: success,
-        STUB_ERROR: error,
-      });
-      onTestFinished(r.stopGroup);
-      expect(r.status).toBe(code);
-      expect(lastRun(ownLog(name))).toMatchObject({ exit: code, breach: "" });
+      vi.stubEnv("STUB_SUCCESS", success);
+      vi.stubEnv("STUB_ERROR", error);
+      const state = join(root, `done-hangs-${success}`);
+      mkdirSync(state);
+      expect(await toolingStep({ root: repo, projects: ["p"], vitest: stub, state, load: () => null })).toBe(
+        1,
+      );
     }
   });
 
@@ -468,20 +473,8 @@ describe("check-run.sh budget and silence limit", () => {
     expect(lastRun()).toMatchObject({ reason: "slow but talking", exit: 0, breach: "" });
   });
 
-  // The jump is a sleep only to a check that reads the clock before its command ends, so
-  // a command waits for that reading, however slow the machine (RISA-4587): the `cat` the
-  // check reads its clock with leaves a file named for each value read.
-  const seenClock = (name) => {
-    const clock = fakeClock(name);
-    const bin = join(root, `${name}-bin`);
-    mkdirSync(bin);
-    const cat = `#!/bin/sh\n[ "$1" = "${clock}" ] || exec /bin/cat "$@"\nt=$(/bin/cat "$1"); echo "$t"; : > "$1.read-$t"\n`;
-    writeFileSync(join(bin, "cat"), cat, { mode: 0o755 });
-    return { clock, PATH: `${bin}:${process.env.PATH}` };
-  };
-  const tickSeen = (clock, t) => `${tick(clock, t)}; until [ -f "${clock}.read-${t}" ]; do sleep 0.02; done`;
-
   it("doesn't count a machine sleep against either limit", () => {
+    // The jump is a sleep only to a check that reads the clock before its command ends.
     // The fake clock jumps an hour while the command is quiet: a sleep. Then it
     // stays quiet a moment (many polls), and passes.
     const seen = seenClock("clock");
@@ -546,53 +539,45 @@ describe("check-run.sh budget and silence limit", () => {
     expect(lastRun()).toMatchObject({ reason: "queued for a lease", exit: 0, breach: "" });
   });
 
-  // Nor is it budget (RISA-3066): a stubbed take beats its seconds waited while
-  // the fake clock runs 9 s past a 5 s budget, then a 2 s step passes; the same
-  // wait with a step that runs on past the budget is still stopped.
-  // How long each beat stands, s: a busy machine's loop reads slower than one a tenth (RISA-4841).
-  const BEAT = scaledWait(300) / 1000;
-  const waitedThen = (clock, step) =>
-    [0, 3, 6, 9]
-      .map(
-        (n) =>
-          `echo "$$ browser ${n}" > ${inState("lease-wait")}; ${tick(clock, 2000000000 + n)}; sleep ${BEAT}`,
-      )
-      .join("; ") + `; ${step}`;
-
-  it("leaves time queued for a browser lease out of the budget, and says so", () => {
-    const clock = fakeClock("clock-lease-budget");
-    const cmd = waitedThen(clock, `echo short step; ${tick(clock, 2000000011)}; sleep 0.1`);
-    const r = run("slice", "waited for a lease", cmd, {
-      clock,
-      RISA_CHECK_LIMIT: "5",
+  // Nor is it budget (RISA-3066): a stubbed take beats its seconds waited while the fake clock
+  // runs past the budget, then a short step passes; a step that itself runs past it is still stopped.
+  // Two takes queued at once beat in turns: each counts once (RISA-3122). The clock moves by
+  // each beat's wait and a second more, each beat read before the next: 48 s waited in all
+  // against a 30 s budget, and 6 s used.
+  it("leaves time queued for a lease out of the budget, and says so, each of two takes beating in turns counted once", () => {
+    const seen = seenClock("clock-lease-budget");
+    const beats = [
+      ["1 check 15", 15],
+      ["2 browser 9", 25],
+      ["1 check 30", 41],
+      ["2 browser 18", 51],
+    ].map(
+      ([beat, at]) => `echo "${beat}" > ${inState("lease-wait")}; ${settled(seen.clock, 2000000000 + at)}`,
+    );
+    const r = run("slice", "waited for a lease", [...beats, tickSeen(seen.clock, 2000000054)].join("; "), {
+      ...seen,
+      RISA_CHECK_LIMIT: "30",
       RISA_CHECK_SILENCE: "100",
     });
     expect(r.stderr).not.toMatch(/stopped/);
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/Waited 0m09s for a browser lease/);
-    expect(lastRun()).toMatchObject({ reason: "waited for a lease", exit: 0, breach: "", seconds: 2 });
-  });
-
-  // Two takes queued at once beat in turns: each counts once (RISA-3122).
-  it("counts each of two takes beating in turns once", () => {
-    const cmd = ["1 check 5", "2 browser 3", "1 check 10", "2 browser 6"]
-      .map((beat) => `echo "${beat}" > ${inState("lease-wait")}; sleep ${BEAT}`)
-      .join("; ");
-    const r = run("slice", "two takes", cmd, { RISA_CHECK_SILENCE: "100" });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/Waited 0m16s for a check, browser lease/);
+    expect(r.stdout).toMatch(/Waited 0m48s for a check, browser lease/);
+    expect(lastRun()).toMatchObject({ reason: "waited for a lease", exit: 0, breach: "", seconds: 6 });
   });
 
   it("still stops a step past its budget after a lease wait", () => {
-    const clock = fakeClock("clock-lease-hung");
-    const cmd = waitedThen(clock, ticking(clock));
-    const r = run("slice", "waited then hung", cmd, {
-      clock,
+    const seen = seenClock("clock-lease-hung");
+    const waited = [0, 3, 6, 9].map(
+      (n) => `echo "$$ browser ${n}" > ${inState("lease-wait")}; ${tickSeen(seen.clock, 2000000000 + n)}`,
+    );
+    const r = run("slice", "waited then hung", [...waited, ticking(seen.clock)].join("; "), {
+      ...seen,
       RISA_CHECK_LIMIT: "5",
       RISA_CHECK_SILENCE: "100",
       RISA_CHECK_KILL_GRACE: "0",
     });
     expect(r.status).toBe(124);
+    expect(r.stdout).toMatch(/Waited 0m09s for a browser lease/);
     expect(lastRun()).toMatchObject({ reason: "waited then hung", breach: "budget" });
   });
 });
@@ -705,19 +690,6 @@ describe("check-run.sh and the load gate", () => {
     expect(last().loadWaited).toBeGreaterThanOrEqual(1);
   });
 
-  it("goes ahead after the bounded wait and says so", async () => {
-    busy();
-    const r = await runAsync("gives up", { RISA_LOAD_WAIT: "1" });
-    quiet();
-    expect(r.status).toBe(0);
-    expect(r.out).toMatch(
-      /Gave up waiting for the load after \d+s \(still 9, over 4\): starting the check's tests anyway/,
-    );
-    expect(r.out).toContain("ran");
-    expect(last()).toMatchObject({ reason: "gives up", exit: 0 });
-    expect(last().loadWaited).toBeGreaterThanOrEqual(1);
-  });
-
   it("stops waiting once a trend window shows the load isn't falling (RISA-3314)", async () => {
     busy();
     const r = await runAsync("steady load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "1" });
@@ -733,34 +705,15 @@ describe("check-run.sh and the load gate", () => {
     expect(last().waitEnd).toEqual({ load5: 9, load1: 9, risingPolls: 0 });
   });
 
-  it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
-    // Each reading lower than the last, the 1-minute load under the 5-minute one.
-    let five = 15;
-    setLoad(`${five - 0.5} ${five} ${five}\n`);
-    const { done, said } = start("falling load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "2" });
-    await said(BUSY);
-    while (five > 5) {
-      await sleep(250);
-      five -= 1;
-      setLoad(`${five - 0.5} ${five} ${five}\n`);
-    }
-    quiet();
-    const r = await done;
-    expect(r.status).toBe(0);
-    expect(r.out).not.toMatch(/isn't falling/);
-    expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting the check's tests/);
-    expect(last().loadWaited).toBeGreaterThanOrEqual(2);
-  });
-
-  it("waits for nothing with RISA_LOAD_GATE=off or RISA_LEASES=off", async () => {
+  // The bounded wait's end is the slice's own check's case below; a falling load's and the other
+  // ends are load-gate-trend.test.mjs's; RISA_LOAD_GATE=off is load-gate.test.mjs's.
+  it("waits for nothing with RISA_LEASES=off", async () => {
     busy();
-    for (const extra of [{ RISA_LOAD_GATE: "off" }, { RISA_LEASES: "off" }]) {
-      const r = await runAsync("no wait", { ...extra, RISA_LOAD_WAIT: "30" });
-      expect(r.status).toBe(0);
-      expect(r.out).not.toMatch(/busy/);
-      expect(last()).toMatchObject({ reason: "no wait", loadWaited: 0 });
-    }
+    const r = await runAsync("no wait", { RISA_LEASES: "off", RISA_LOAD_WAIT: "30" });
     quiet();
+    expect(r.status).toBe(0);
+    expect(r.out).not.toMatch(/busy/);
+    expect(last()).toMatchObject({ reason: "no wait", loadWaited: 0 });
   });
 
   it("isn't busy when the load can't be read", async () => {
@@ -799,14 +752,13 @@ describe("check-run.sh and the time gate", () => {
 
   // A check that reports its step times and slowest files, then takes 400 s on
   // the fake clock (one jump, under the sleep gap); `end` runs last (a load change).
-  const timed = (mode, { end = "", exit = 0, extra = {} } = {}) => {
+  const timed = (mode, { end = "", extra = {} } = {}) => {
     const clock = fakeClock(`clock-gate-${mode}`);
     const cmd = [
       `printf "5 typegen\\n80 static\\n150 unit\\n165 tooling\\n" > ${inState("times")}`,
       `printf "120 scripts/loops/fictional-slow.test.mjs\\n9 lib/fictional.test.ts\\n" > ${inState("slowest")}`,
       tick(clock, 2000000400),
       end,
-      `exit ${exit}`,
     ]
       .filter(Boolean)
       .join("; ");
@@ -860,19 +812,17 @@ describe("check-run.sh and the time gate", () => {
     }
   });
 
-  it("doesn't judge a full check, or a check that failed", () => {
+  // Nor a failed one: the failed quick check's case below.
+  it("doesn't judge a full check", () => {
     const full = timed("full", { extra: { RISA_CONFIG: armedConfig } });
     expect(full.status).toBe(0);
     expect(full.stdout + full.stderr).not.toMatch(/Time gate/);
     expect(lastRun()).toMatchObject({ mode: "full", exit: 0, verdict: "", stepTimes: STEPS });
-    const failed = timed("quick", { exit: 1, extra: { RISA_CONFIG: armedConfig } });
-    expect(failed.status).toBe(1);
-    expect(failed.stdout + failed.stderr).not.toMatch(/Time gate/);
-    expect(lastRun()).toMatchObject({ mode: "quick", exit: 1, verdict: "" });
   });
 });
 
 describe("the quiet slice check", () => {
+  const lastRun = () => parseLog(readFileSync(logFile, "utf8")).runs.at(-1);
   // 196 lines of fictional noise across both streams (every seventh on stderr), then
   // a Vitest failure of four lines: 200 lines, none of the noise in the digest.
   const NOISY =
@@ -882,11 +832,9 @@ describe("the quiet slice check", () => {
     `echo "AssertionError: expected 'plum' to be 'pear'"; ` +
     `echo " ❯ src/fictional.test.ts:12:5"; ` +
     `echo " Test Files  1 failed (1)"; exit 2`;
-  const lastLog = () => join(repo, ".loops/.check-last.log");
-
   // One failure, then a pass over it: the failure's digest and kept log, then the pass's
   // log in its place (RISA-3176, RISA-3236).
-  it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it", () => {
+  it("prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it, prints the test files it will run (RISA-2688) and logs its flakes", () => {
     // The usual poll: 25 looks at 0.02 s gave a starved tee half a second before it was killed, its last lines lost (RISA-4875).
     const r = run("slice", "noisy failure", NOISY, { RISA_CHECK_POLL: "0.2" });
     expect(r.status).toBe(2);
@@ -904,8 +852,19 @@ describe("the quiet slice check", () => {
     expect(kept.split("\n").filter((l) => /^noise line /.test(l))).toHaveLength(196);
     expect(kept).toContain(" Test Files  1 failed (1)");
 
-    const passed = run("slice", "quiet pass", `echo "ran fictional-pass.test.ts"`);
+    const list = join(root, "slice-list");
+    writeFileSync(list, "loops/a.test.mjs\nloops/b.test.mjs\n");
+    const flaky = `echo unit > ${inState("step")}; echo c.test.ts > ${inState("flaky")}`;
+    const passed = run("slice", "quiet pass", `echo "ran fictional-pass.test.ts"; ${flaky}`, {
+      RISA_CHECK_FILES: "2",
+      RISA_CHECK_FILES_LIST: list,
+    });
     expect(passed.status).toBe(0);
+    expect(passed.stdout.split("\n").filter((l) => l.startsWith("  "))).toEqual([
+      "  loops/a.test.mjs",
+      "  loops/b.test.mjs",
+    ]);
+    expect(lastRun()).toMatchObject({ exit: 0, failedStep: "", failedFiles: [], flakyFiles: ["c.test.ts"] });
     expect(passed.stdout).toContain(`Its whole output: ${lastLog()}\n`);
     expect(passed.stdout).not.toContain("ran fictional-pass.test.ts");
     const keptPass = readFileSync(lastLog(), "utf8");
@@ -914,24 +873,23 @@ describe("the quiet slice check", () => {
   });
 
   // One failure, then a pass: the failure's output as it runs, each kept in turn (RISA-2681, RISA-3286).
-  it("prints a failed quick check's output to stdout and stderr as it runs, and no digest; keeps each quick check's own output in .check-last.log", () => {
-    const r = run("quick", "loud failure", NOISY);
+  it("prints a failed quick check's output to stdout and stderr as it runs, and no digest; keeps each quick check's own output in .check-last.log; logs the counts a command writes to RISA_CHECK_COUNTS, and judges no time", () => {
+    const counts = `echo "7 31" > "$RISA_CHECK_COUNTS"`;
+    const r = run("quick", "loud failure", `${counts}; ${NOISY}`);
     expect(r.status).toBe(2);
     expect(r.stdout).toContain("noise line 195\n");
     expect(r.stdout).not.toContain("noise line 196");
     expect(r.stderr).toContain("noise line 196\n");
     expect(r.stdout + r.stderr).not.toMatch(/full log:/);
     expect(readFileSync(lastLog(), "utf8")).toContain(" Test Files  1 failed (1)");
+    expect(r.stdout + r.stderr).not.toMatch(/Time gate/);
+    expect(lastRun()).toMatchObject({ failedStep: "unit", filesRun: 7, filesAll: 31, verdict: "" });
     expect(run("quick", "loud pass", `echo "lint clean"`).status).toBe(0);
+    // A pass is judged, whatever the machine's load says of it.
+    expect(lastRun().verdict).not.toBe("");
     const kept = readFileSync(lastLog(), "utf8");
     expect(kept).toContain("lint clean");
     expect(kept).not.toContain("Test Files  1 failed");
-  });
-
-  it("keeps a passing full check's output in .check-last.log", () => {
-    const r = run("full", "whole pass", `echo "full run of fictional-orchard"`);
-    expect(r.status).toBe(0);
-    expect(readFileSync(lastLog(), "utf8")).toBe("full run of fictional-orchard\n");
   });
 
   it("passes when the output can't be kept, naming the log on stderr", () => {
@@ -953,24 +911,20 @@ describe("the slice's own check (check-hook.sh)", () => {
   // in the hook's place: check-hook.test.mjs's "the tooling step after the slice's own
   // check".
   const PLAN = "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: a.test.mjs\n";
-  let withoutKey;
+  // One repo for both cases: the second gives its config the testFile and the static check.
+  let own, cache;
   beforeAll(() => {
-    const dir = join(root, "own-nokey");
-    const cfgDir = join(dir, "cfg");
-    mkdirSync(cfgDir, { recursive: true });
-    cpSync(join(HERE, "sample-project/tools"), join(cfgDir, "tools"), { recursive: true });
-    writeFileSync(join(cfgDir, "risa.json"), readFileSync(SAMPLE_CONFIG, "utf8"));
-    withoutKey = join(dir, "repo");
-    makeRepo(withoutKey, {
-      config: join(cfgDir, "risa.json"),
+    own = join(root, "own/repo");
+    makeRepo(own, {
       files: {
         "work/plans/t-plan.md": PLAN,
         // committed: a Check file the commit doesn't hold fails the check (RISA-3170)
         "a.test.mjs": "",
-        "tools/static.sh": 'echo "static check"\n',
+        "tools/static.sh": 'echo "static check"; exit "${STATIC_EXIT:-0}"\n',
         "tools/test-file.sh": 'echo "test file: $*"\n',
       },
     });
+    cache = compileCache(join(root, "own"));
   });
   const { RISA_CONFIG: _, ...env } = process.env;
   const sliceCheck = (repo, n, extra = {}) => {
@@ -995,6 +949,7 @@ describe("the slice's own check (check-hook.sh)", () => {
         encoding: "utf8",
         env: {
           ...env,
+          ...cache,
           RISA_MACHINE_CONFIG: "",
           RISA_CHECK_LOG: join(root, "own-log"),
           RISA_LOAD_FILE: loadFile,
@@ -1013,7 +968,7 @@ describe("the slice's own check (check-hook.sh)", () => {
   };
 
   it("runs the check hook as now for a config with no testFile, whatever the Check field names", () => {
-    const r = sliceCheck(withoutKey, 3);
+    const r = sliceCheck(own, 3);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("sample check: slice HEAD\n");
     expect(r.stdout).not.toContain("test file:");
@@ -1023,25 +978,16 @@ describe("the slice's own check (check-hook.sh)", () => {
   // with testFile and a static check that exits $STATIC_EXIT, on a busy machine whose
   // gate gives up after RISA_LOAD_WAIT.
   it("ends on a static failure with no load wait, and waits after a passing one, leaving the wait out of its seconds", () => {
-    const dir = join(root, "own-gate");
-    makeRepo(dir, {
-      files: {
-        "work/plans/t-plan.md": PLAN,
-        "a.test.mjs": "",
-        "tools/static.sh": 'echo "static check"; exit "${STATIC_EXIT:-0}"\n',
-        "tools/test-file.sh": 'echo "test file: $*"\n',
-      },
-    });
-    const cfg = JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
+    const cfg = JSON.parse(readFileSync(join(own, "risa.json"), "utf8"));
     Object.assign(cfg.commands, { staticCheck: "sh tools/static.sh", testFile: "sh tools/test-file.sh" });
-    writeFileSync(join(dir, "risa.json"), JSON.stringify(cfg));
-    expect(runGroup("git", ["-C", dir, "commit", "-qam", "testFile"]).status).toBe(0);
+    writeFileSync(join(own, "risa.json"), JSON.stringify(cfg));
+    expect(runGroup("git", ["-C", own, "commit", "-qam", "testFile"]).status).toBe(0);
     const busyLoad = join(root, "gate-load");
     writeFileSync(busyLoad, "9 9 9\n");
     const gateLog = join(root, "gate-log");
     const gated = (extra) => {
       const t0 = Date.now();
-      const r = sliceCheck(dir, 3, {
+      const r = sliceCheck(own, 3, {
         RISA_CHECK_LOG: gateLog,
         RISA_LOAD_FILE: busyLoad,
         RISA_LOAD_GATE: "",
@@ -1076,7 +1022,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
   // A sample repo whose check hook runs its typecheck, which prints "typecheck
   // failed" and exits 3 (TC_EXIT moves it); a prd worktree (.loops/x, topic/x)
   // and a slice worktree (.loops/x-1, part/x/1), each run through the front door's check.
-  let main, prd, slice;
+  let main, prd, slice, cache;
   const g = (cwd, ...a) => {
     const r = runGroup("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...a], {
       encoding: "utf8",
@@ -1085,7 +1031,8 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
     return r.stdout;
   };
   beforeAll(() => {
-    main = join(root, "tc-main");
+    main = join(root, "tc/repo");
+
     makeRepo(main, {
       files: {
         "ci/tier-data.mjs": readFileSync(join(HERE, "../ci/tier-data.mjs"), "utf8"),
@@ -1093,6 +1040,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
         "tools/tc-hook.sh": 'sh tools/typecheck.sh || exit\necho "hook tests ran"\n',
       },
     });
+    cache = compileCache(join(root, "tc"));
     const cfg = JSON.parse(readFileSync(join(main, "risa.json"), "utf8"));
     cfg.commands.typecheck = "sh tools/typecheck.sh";
     cfg.hooks.check = "sh tools/tc-hook.sh";
@@ -1115,6 +1063,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
         stdio: ["ignore", "pipe", "pipe"],
         env: {
           ...base,
+          ...cache,
           RISA_MACHINE_CONFIG: "",
           RISA_CHECK_LOG: join(root, "tc-log"),
           RISA_LEASE_ROOT: join(root, "tc-leases"),
