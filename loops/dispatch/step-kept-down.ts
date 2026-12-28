@@ -60,14 +60,16 @@ const inScope =
   (a: Ask) =>
     leads || fromHere(a, machine);
 
-/** KIND is open: its reports end, and this run is where the next outage begins. */
-function whenOpen(facts: StepFacts, kind: string, earlier: Earlier) {
+/** KIND is open: its reports, of those in REPORTS, end, and this run is where the next outage begins. */
+function whenOpen(facts: StepFacts, kind: string, reports: () => Ask[]) {
   const { p, g } = facts;
   setClock(facts, kind, null);
   // The dismissed ones too: the next outage is told. Read on every tick, not a run's first alone:
   // another machine may have led meanwhile, while this session ran on.
-  for (const a of reportsOf(p.asks, askersOf(kind)).filter(inScope(earlier)))
-    if (!(a.ended || a.expired || a.archived)) endReport(p.asks, a.id, { now: g.facts.now });
+  const askers = askersOf(kind);
+  for (const a of reports())
+    if (askers.includes(a.session ?? "") && !(a.ended || a.expired || a.archived))
+      endReport(p.asks, a.id, { now: g.facts.now });
   // Noted last, so a crash between ends them again.
   const { pid, started, lastUp } = recordOf(facts, kind) ?? {};
   if (started && lastUp !== started) writeRecord(p.sessions, kind, { lastUp: started }, { ifPid: pid });
@@ -148,9 +150,22 @@ function whenShut(facts: StepFacts, kind: string, shut: Shut, earlier: Earlier, 
   return filed;
 }
 
-/** Brings KIND's report to how it stands. Returns whether it filed. */
-function keepTrue(facts: StepFacts, { kind, stands, shut }: KeepDecision, earlier: Earlier, say: Say) {
-  if (stands === "open") whenOpen(facts, kind, earlier);
+/** The reports of every kind that is open, read once a tick, when first asked for (RISA-5667); a read that fails is made again. */
+function openReports({ p }: StepFacts, earlier: Earlier): () => Ask[] {
+  const askers = earlier.decisions.filter((d) => d.stands === "open").flatMap((d) => askersOf(d.kind));
+  let read: Ask[] | undefined;
+  return () => (read ??= reportsOf(p.asks, askers).filter(inScope(earlier)));
+}
+
+/** Brings KIND's report to how it stands, OPEN the open kinds' reports. Returns whether it filed. */
+function keepTrue(
+  facts: StepFacts,
+  { kind, stands, shut }: KeepDecision,
+  earlier: Earlier,
+  open: () => Ask[],
+  say: Say,
+) {
+  if (stands === "open") whenOpen(facts, kind, open);
   // Down with nothing in its way, or another machine's: no outage runs here, and its report isn't this one's to end.
   if (stands === "free" || stands === "elsewhere") setClock(facts, kind, null);
   return stands === "shut" && shut ? whenShut(facts, kind, shut, earlier, say) : false;
@@ -163,6 +178,7 @@ export const keptDownStep: Step<Earlier> = {
   fails: "said",
   step(facts, earlier, say) {
     let filed = false;
+    const open = openReports(facts, earlier);
     for (const d of earlier.decisions) {
       if (d.kind === "inbox") continue;
       if (facts.mode.dryRun) {
@@ -170,7 +186,7 @@ export const keptDownStep: Step<Earlier> = {
         continue;
       }
       try {
-        filed = keepTrue(facts, d, earlier, say) || filed;
+        filed = keepTrue(facts, d, earlier, open, say) || filed;
       } catch (e) {
         say(
           `kept down: ${d.kind}'s report wasn't brought up to date (${wordsOf(e)}); the next tick tries again`,

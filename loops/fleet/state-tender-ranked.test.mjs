@@ -58,6 +58,7 @@ async function rounds(
   const env = {
     HOME: home,
     RISA_HUB_URL: url,
+    RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, // stretched for the load (RISA-5674)
     RISA_MACHINE_CONFIG: config,
     RISA_MACHINE_NAME: machine,
     RISA_CLAUDE_BIN: "no-such-claude-for-the-test",

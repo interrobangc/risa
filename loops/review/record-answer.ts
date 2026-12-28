@@ -4,6 +4,7 @@ import { parseGoals } from "./card-goals.ts";
 import { blockerLines, parseFindings } from "./findings.ts";
 import { lastAnswer } from "./last-answer.ts";
 import type { SkepticDir } from "./record-store.ts";
+import { checkSpeaker, type Speaker } from "./past-rounds.ts";
 import { recordVerdict } from "./records.ts";
 import { codeRoundRefusal } from "./rounds.ts";
 import type { codeSlices } from "./skeptic-briefs.ts";
@@ -32,6 +33,8 @@ export type GivenVerdict = {
   pass: string | null;
   /** the model its run named */
   model: string | null;
+  /** who gave a past-rounds verdict */
+  reader: string | null;
   /** the reviewer's whole answer, a code verdict's */
   answer: (() => string) | null;
 };
@@ -46,6 +49,8 @@ export type RecordFacts = {
   listed: (topic: string, tip: string) => ListedSlices;
   /** the goals that brief listed */
   goals: (topic: string, tip: string) => string[];
+  /** what is known of this session */
+  speaker: () => Speaker;
 };
 
 /** Record GIVEN, or throw why it can't be; LINES: a blockers record's, what to do on each. */
@@ -69,6 +74,7 @@ export function recordAnswer(
     const refused = codeRoundRefusal(facts.records(), topic, tip!, facts.repo(), round);
     if (refused) refuse(`${refused.message}; nothing recorded`);
   }
+  checkSpeaker(given.reader, facts.speaker);
   if (read && !code) refuse("--findings is a code verdict's");
   if (code && (verdict === "go" || verdict === "blockers") && !read)
     refuse(
@@ -100,6 +106,7 @@ export function recordAnswer(
     goals,
     slices: listed.length ? listed.map((sl) => sl.n) : null,
     model: given.model,
+    reader: given.reader,
     repo: code && verdict === "override" ? facts.repo() : null,
   });
   const lines =

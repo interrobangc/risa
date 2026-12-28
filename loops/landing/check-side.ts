@@ -162,7 +162,9 @@ export async function sideBySide(
     const answer = go.ok
       ? passed(go.line, { ...(goals ? { goals } : {}), ...(round ? { round } : {}) })
       : onTheirWord
-        ? passed("no review is left to run past round-3 blockers: on the user's word (--by-user)")
+        ? passed(
+            "no review is left to run past round-3 blockers: on the word this call names (--by-user or --order)",
+          )
         : await child("code-review", f.reviewFile, [topic, "--dir", a.logs, "--refused", refusedFile()])(
             onStart,
           );

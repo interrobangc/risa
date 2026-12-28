@@ -412,6 +412,9 @@ export function usage(n: Names): string {
                               [--question <text> [--offer <a>]… --defaults|--waits]
                               [--trigger charters|running|sent-back]   (hard: Fable's HARD call)
                               [--tip <full sha> --action force|no-review|"decline <thread>"]
+                              [--tip <full sha> --action past-rounds --as coordinator|fable]   (land: a yes, go, or a
+                              no to landing that tip past round-3 blockers, from that one's own session; fable: with
+                              --model; the Opus skeptic's own run records its: skeptic run --past-rounds)
                               [--slice <n> --defaults|--waits]   (stall; --waits: a never-list step)
                               [--pass 1|2]   (plan; 1 by default, 2 only after a pass-1 redesign, no third)
                               [--topic <t> --tip <full sha> --round 1|2 --findings <file>]   (code; the round
@@ -428,13 +431,15 @@ export function usage(n: Names): string {
                               old .loops/.skeptic over (an id another machine took gets a new one, printed), then
                               rename it .skeptic.moved; until then a read of the records refuses, naming this
     skeptic run --kind <ask|land|plan|stall|hard|code> --brief <file> [--topic <t>] [--model <m>] [--out <file>]
-        [--minutes <n>]       run a saved brief as a skeptic of its own and print its answer: every skeptic is
+        [--minutes <n>] [--past-rounds <tip>]
+                              run a saved brief as a skeptic of its own and print its answer: every skeptic is
                               this run, never a session's agent. Its model is another program's than the
                               author's, unless --model, the machine's agents entry or the row's flag (--topic)
                               sets one; where that program is logged out, has used up its allowance or isn't
                               installed, the next reviewer's (the user is told once an outage). The choice, and
                               the model that answered, are said on stderr. It ends with no answer after --minutes
-                              ($RISA_SKEPTIC_MIN, else 30), exit 1
+                              ($RISA_SKEPTIC_MIN, else 30), exit 1. --past-rounds (land, Opus): it records the
+                              yes or no to landing that tip past its review rounds itself
 
   Notices (one-way lines for other sessions, in the main checkout's .loops/.notices; nothing waits on them)
     notice "<text>" [--for <min>] [--topic <t>]   post one line (400 characters at most); prints its id;
@@ -609,6 +614,10 @@ export function usage(n: Names): string {
                               every other one is filed as a backlog item
     check-and-land … --by-user   past round-3 blockers, where no review is left to run: the code review passes on
                               the user's word, the other checks still run
+    check-and-land … --order <p-id>   the same on a standing order of the user's (fleet prefs) in place of their
+                              word: refused unless it holds and the coordinator, the Fable reviewer and an Opus
+                              skeptic each recorded a yes to the tip (skeptic record … --action past-rounds), asked
+                              again before the merge; a topic's only; it files the user's report itself
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);

@@ -7,6 +7,10 @@
 //          [--question <text> [--offer <a>]… --defaults|--waits]   ask, hard: what it judged
 //          [--trigger charters|running|sent-back]           hard (Fable's HARD call)
 //          [--tip <full sha> --action force|no-review|"decline <thread>"]   land
+//          [--tip <full sha> --action past-rounds --as coordinator|fable]   land: a yes (go) or a no to
+//                                                          landing that tip past its used-up code review
+//                                                          rounds, from that one's own session; fable
+//                                                          with its --model
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
 //          [--pass 1|2]                                     plan (1 by default; 2 only after a
 //                                                          pass-1 redesign since the draft began)
@@ -39,6 +43,8 @@
 //                                                          card's goals, one answer line asked for each,
 //                                                          and the last review's answers past one
 //   goals --topic <t> --tip <sha>                          those goals, as a JSON list
+//   order <p-id>                                           whether that entry of the ledger of the user's words
+//                                                          holds for this project now: exit 0, else 1 and why
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -73,16 +79,23 @@ import {
   DESIGN_RETIRED,
   ANSWER_REFUSED,
   ANSWER_REFUSED_EXIT,
+  FULL_SHA,
+  PAST_ROUNDS,
+  PAST_ROUNDS_SKEPTIC,
   SkepticError,
   briefParts,
+  checkReader,
   formatMove,
   formatRecords,
   hubProject,
   joinParts,
+  landAnswer,
   listRecords,
   moveSkeptics,
+  pastRoundsQuestion,
   readRules,
   recordAnswer,
+  recordVerdict,
   runSkeptic,
 } from "../review/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
@@ -95,10 +108,12 @@ import {
   isBuilder,
   isHotfix,
   listedSlices,
+  orderRefused,
   planOf,
   prdOf,
   recordsDir,
   repoHere,
+  speaker,
 } from "./review-facts.ts";
 import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
 
@@ -130,7 +145,9 @@ type Valued =
   | "earlier"
   | "refused"
   | "model"
-  | "minutes";
+  | "minutes"
+  | "as"
+  | "past-rounds";
 type Flag = "defaults" | "waits" | "json" | "parts" | "builder";
 type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
 
@@ -174,6 +191,7 @@ function record(argv: string[]) {
       "pass",
       "findings",
       "model",
+      "as",
     ],
     ["defaults", "waits"],
   );
@@ -197,9 +215,16 @@ function record(argv: string[]) {
       round: opts.round ?? null,
       pass: opts.pass ?? null,
       model: opts.model ?? null,
+      reader: opts.as ?? null,
       answer: opts.findings == null ? null : () => readAnswer(opts.findings as string),
     },
-    { records: recordsDir, repo: repoHere, listed: listedSlices, goals: goalsAt },
+    {
+      records: recordsDir,
+      repo: repoHere,
+      listed: listedSlices,
+      goals: goalsAt,
+      speaker,
+    },
   );
   console.log(r.id);
   for (const line of lines) console.log(line);
@@ -238,13 +263,14 @@ const RUN_LIMIT_MIN = 30;
  * run, the answer to stdout.
  */
 async function run(argv: string[]) {
-  const { opts, rest } = parse(argv, ["kind", "brief", "out", "topic", "model", "minutes"]);
-  const usage = `usage: ${toolCmd.prd} skeptic run --kind <${Object.keys(RUN_AGENTS).join("|")}> --brief <file> [--topic <t>] [--model <m>] [--out <file>] [--minutes <n>]`;
+  const { opts, rest } = parse(argv, ["kind", "brief", "out", "topic", "model", "minutes", "past-rounds"]);
+  const usage = `usage: ${toolCmd.prd} skeptic run --kind <${Object.keys(RUN_AGENTS).join("|")}> --brief <file> [--topic <t>] [--model <m>] [--out <file>] [--minutes <n>] [--past-rounds <tip> (land)]`;
   const kind = opts.kind as keyof typeof RUN_AGENTS | undefined;
   if (rest.length || !opts.brief || !kind || !Object.hasOwn(RUN_AGENTS, kind)) fail(usage);
   const asked = opts.minutes ?? (process.env.RISA_SKEPTIC_MIN || undefined);
   const minutes = Number(asked ?? RUN_LIMIT_MIN);
   if (!(minutes > 0)) fail(`skeptic run: its limit is minutes above 0, not ${asked}; ${usage}`);
+  const pastRounds = opts["past-rounds"] ? pastRoundsAsked(opts, usage) : null;
   const { answer, model } = await runSkeptic({
     brief: opts.brief,
     out: opts.out,
@@ -252,13 +278,40 @@ async function run(argv: string[]) {
     agent: RUN_AGENTS[kind as keyof typeof RUN_AGENTS],
     role: kind === "code" ? "review" : "skeptic",
     flags: reviewFlags(opts.topic),
-    model: opts.model,
+    model: pastRounds?.model ?? opts.model,
+    question: pastRounds ? pastRoundsQuestion(pastRounds.topic, pastRounds.tip) : undefined,
     timeLimit: minutes * 60_000,
     launch: () => reviewerLaunch({ kind, topic: opts.topic }),
     say: (line) => console.error(line),
   });
   process.stdout.write(`${answer.trimEnd()}\n`);
-  console.error(`skeptic: ${model} gave this answer: record it with --model ${model}`);
+  if (!pastRounds)
+    return console.error(`skeptic: ${model} gave this answer: record it with --model ${model}`);
+  // Recorded here, by the run itself: no session stands between the skeptic and its yes or no (RISA-5627).
+  const { topic, tip } = pastRounds;
+  const session = process.env.RISA_SESSION || null;
+  const reader = PAST_ROUNDS_SKEPTIC;
+  const said = {
+    ...landAnswer(answer),
+    kind: "land",
+    action: PAST_ROUNDS,
+    topic,
+    tip,
+    session,
+    reader,
+    model,
+  };
+  console.error(`skeptic: ${model} gave this answer, recorded: ${recordVerdict(recordsDir(), said).id}`);
+}
+
+/** The topic, the tip and the model of a run on a landing past its review rounds, refused before it costs anything. */
+function pastRoundsAsked(opts: Opts, usage: string) {
+  const { topic, "past-rounds": tip = "", model = PAST_ROUNDS_SKEPTIC } = opts;
+  if (opts.kind !== "land" || !topic)
+    return fail(`--past-rounds is a land skeptic's, with --topic; ${usage}`);
+  if (!FULL_SHA.test(tip)) return fail("--past-rounds needs the full tip it judges");
+  checkReader({ action: PAST_ROUNDS, reader: PAST_ROUNDS_SKEPTIC, model });
+  return { topic, tip, model };
 }
 
 /** This machine's old records to the project's hub (skeptic-move.ts). */
@@ -275,6 +328,12 @@ function move(argv: string[]) {
 function gate(argv: string[]) {
   const { rest } = parse(argv, []);
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
+}
+
+async function order([id, ...more]: string[]) {
+  if (!id || more.length) return fail(`usage: ${toolCmd.prd} skeptic order <p-id>`);
+  const why = await orderRefused(id);
+  if (why) fail(why);
 }
 
 function goals(argv: string[]) {
@@ -371,6 +430,7 @@ export async function skepticCommand(words: string[]): Promise<void> {
     else if (cmd === "move") move(argv);
     else if (cmd === "gate") gate(argv);
     else if (cmd === "goals") goals(argv);
+    else if (cmd === "order") await order(argv);
     else list(words);
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;

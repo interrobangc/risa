@@ -133,6 +133,10 @@ const JOB: Record<Kind, (r: Rules, input: { plan?: BriefInput["plan"]; code?: Co
   hard: (r) => brief("job-hard", { never_list: r.neverList }),
 };
 
+/** The question of a run on landing TOPIC's TIP past its code review rounds, whatever its brief asks (RISA-5627). */
+export const pastRoundsQuestion = (topic: string, tip: string): string =>
+  brief("past-rounds", { topic, tip });
+
 /** A plan pass (RISA-1551): every fault, not the first. */
 export const EVERY_FAULT = () => brief("every-fault");
 

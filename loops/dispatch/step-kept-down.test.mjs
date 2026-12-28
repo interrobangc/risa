@@ -218,6 +218,23 @@ describe("which outage a report belongs to (c1)", () => {
     expect([all().length, open().length]).toEqual([2, 1]);
   });
 
+  it("ends its own report alone when it opens, and two that open in one tick each end theirs (RISA-5667)", () => {
+    const at = project();
+    const kinds = ["backlog", "coordinator", "tender"];
+    const tick = (/** @type {number} */ minutes) =>
+      at
+        .tick(minutes, USAGE, { kinds })
+        .map((a) => a.session.split(":")[1])
+        .sort();
+    tick(0);
+    expect(tick(10)).toEqual(kinds);
+    at.start(11, "backlog");
+    expect(tick(12)).toEqual(["coordinator", "tender"]);
+    at.start(13, "coordinator");
+    at.start(13, "tender");
+    expect(tick(14)).toEqual([]);
+  });
+
   it("isn't changed by an open that was tried and failed", () => {
     const at = project();
     at.start(-60);

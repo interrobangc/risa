@@ -13,12 +13,14 @@ import { checkFindings, findingCounts } from "./findings.ts";
 import { planStartOf } from "./marks.ts";
 import { type Document, type SkepticDir, listRecords, storeOf } from "./record-store.ts";
 import { isAncestor } from "../shared/is-main.mjs";
+import { checkReader } from "./past-rounds.ts";
 import { codeRecordsSince } from "./rounds.ts";
 import {
   BACKLOG_ID,
   CODE_ROUNDS,
   DESIGN_RETIRED,
   FULL_SHA,
+  PAST_ROUNDS,
   type Finding,
   SkepticError,
   type SkepticRecord,
@@ -29,7 +31,7 @@ import {
 } from "./verdict-values.ts";
 
 const isAction = (a: string | null | undefined): boolean =>
-  a === "force" || a === "no-review" || /^decline \S+$/.test(a ?? "");
+  a === "force" || a === "no-review" || a === PAST_ROUNDS || /^decline \S+$/.test(a ?? "");
 
 /** Throws a SkepticError unless the verdict is well formed for its kind. */
 function validate({
@@ -77,7 +79,7 @@ function validate({
   if (kind === "land") {
     if (!isAction(action))
       throw new SkepticError(
-        'a land verdict names its action: force, no-review or "decline <thread>"',
+        'a land verdict names its action: force, no-review, past-rounds or "decline <thread>"',
         "action",
       );
     if (!FULL_SHA.test(tip ?? ""))
@@ -153,7 +155,8 @@ function validate({
  * @param input pass: a plan verdict's, 1 by default; findings: a code go's or blockers' (parseFindings);
  *   goals: that answer's goal lines (parseGoals);
  *   slices: the slice numbers the code brief listed (codeSlices), each blocker naming one;
- *   repo: a checkout holding the tip, letting a code override follow a round-2 blockers tip's fix commits
+ *   repo: a checkout holding the tip, letting a code override follow a round-2 blockers tip's fix commits;
+ *   reader: who gave a past-rounds verdict (past-rounds.ts)
  */
 export function recordVerdict(
   dir: SkepticDir,
@@ -180,6 +183,7 @@ export function recordVerdict(
     wording?: string | null;
     /** the model that gave it */
     model?: string | null;
+    reader?: string | null;
     now?: number;
   },
 ): SkepticRecord {
@@ -204,6 +208,7 @@ export function recordVerdict(
     repo = null,
     wording = null,
     model = null,
+    reader = null,
     now,
   } = input;
   const pass = kind === "plan" ? (input.pass ?? 1) : (input.pass ?? null);
@@ -223,6 +228,7 @@ export function recordVerdict(
     round: kind === "code" ? round : null,
     pass,
   });
+  checkReader({ action, reader, model: model ?? undefined });
   if (kind === "plan" && pass === 2) {
     const start = planStartOf(dir, topic);
     const redesigned = listRecords(dir, { topic }).some(
@@ -276,6 +282,7 @@ export function recordVerdict(
     ...(goals.length ? { goals } : {}),
     ...(wording != null ? { wording } : {}),
     ...(model ? { model } : {}),
+    ...(reader != null ? { reader } : {}),
     at: new Date(now ?? Date.now()).toISOString(),
   };
   return storeOf(dir).record(base);
@@ -288,7 +295,7 @@ export function formatRecords(records: SkepticRecord[]): string {
     .map((r) => {
       const bound =
         r.kind === "land"
-          ? ` ${r.action} @${(r.tip as string).slice(0, 7)}`
+          ? ` ${r.action} @${(r.tip as string).slice(0, 7)}${r.reader ? ` as ${r.reader}` : ""}`
           : r.kind === "stall"
             ? ` slice ${r.slice}`
             : r.kind === "hard"

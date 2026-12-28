@@ -1,7 +1,7 @@
 // The process scan (sessions/state-scan.ts) over made-up process tables and environments, with
 // session and heartbeat records written into temp repos of fictional projects. No real
 // process is read: the table, environments, process start times and cwds are fakes.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readHeartbeats } from "./heartbeat.ts";
@@ -156,6 +156,24 @@ describe("scanSessions", () => {
       record(w.repos.beta, `beta-${pid}`, { pid, kind: "prd", started: at(30), dir: "/work/beta" });
     expect(scan(w, { cwds }).map((f) => f.dir)).toEqual(["/work/beta", "/work/beta"]);
     expect(reads).toEqual([[A, B]]);
+  });
+
+  it("reads an ended session's record once, and with KEEP false notes nothing in its folder (RISA-5647)", () => {
+    const w = world();
+    const dir = join(w.repos.beta, ".loops", ".sessions");
+    /** The ended session's record, of one length and time either way: only a read of it tells. */
+    const put = (/** @type {string} */ field) => {
+      record(w.repos.beta, "beta-old", { pid: A, kind: "prd", started: at(30), [field]: at(1) });
+      utimesSync(join(dir, "beta-old.json"), 1_700_000_000, 1_700_000_000);
+    };
+    const names = (keep = true) => scan(w, { keep }).map((f) => f.name);
+    put("ended");
+    expect(names(false)).toEqual([null, null]);
+    expect(existsSync(join(dir, ".ended-index"))).toBe(false);
+    expect(names()).toEqual([null, null]);
+    put("start");
+    expect(names()).toEqual([null, null]);
+    expect(existsSync(join(dir, ".ended-index"))).toBe(true);
   });
 
   it("opens the matched session's heartbeat folder alone (RISA-5297)", () => {

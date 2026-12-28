@@ -133,6 +133,7 @@ class ProgramOut extends Error {}
  * @param flags the topic row's flags
  * @param model the model a person asked for, which wins over all else
  * @param say takes the one line that tells which model was chosen and why, before the run
+ * @param question what it is asked, put below the brief by the caller, whatever the brief asks
  * @param timeLimit ms, over every program tried: past it the skeptic's whole process group ends, and so does this, with a
  *   SkepticError. With an agent or a time limit, interrupting this process ends that group too.
  */
@@ -147,6 +148,7 @@ export async function runSkeptic({
   model: asked,
   timeLimit,
   say,
+  question,
 }: {
   brief: string;
   out?: string;
@@ -158,6 +160,7 @@ export async function runSkeptic({
   model?: string;
   timeLimit?: number;
   say?: (line: string) => void;
+  question?: string;
 }): Promise<SkepticAnswer> {
   const { authors, machine, env, onOutage, onAnswer, ...how } = launch();
   const own = agent != null || timeLimit != null;
@@ -207,7 +210,7 @@ export async function runSkeptic({
         effort,
         agents: skepticAgents(),
         agent,
-        prompt: `${text.trimEnd()}\n\n${NO_HUB}\n`,
+        prompt: `${[text.trimEnd(), ...(question ? [question.trim()] : []), NO_HUB].join("\n\n")}\n`,
         cwd,
         sandbox: "read-only",
         lastMessage,

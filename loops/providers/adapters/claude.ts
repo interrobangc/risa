@@ -266,8 +266,20 @@ function agentsStrict(env: NodeJS.ProcessEnv): unknown {
 const ROWS_TTL_MS = 2000;
 /** How long it serves the records of its own pass (one readRecords), which may be slow over many. */
 const PASS_TTL_MS = 60_000;
-/** Each config folder's last read; SPAN: the dispatcher tick's it was made in (shared/tick-memo.ts), null for none. */
-const rowsRead = new Map<string, { at: number; span: object | null; rows?: unknown; error?: unknown }>();
+/** How long it serves the rounds after its own (shared/tick-memo.ts), each read about a second of processor time (RISA-5647). */
+const ROUNDS_TTL_MS = 60_000;
+/**
+ * Each config folder's last read; SPAN: the dispatcher tick's it was made in (shared/tick-memo.ts), null for none;
+ * BEFORE: the good reads before it, from the last one of an earlier round on, made AT; undefined for none.
+ */
+type Listing = {
+  at: number;
+  span: object | null;
+  rows?: unknown;
+  error?: unknown;
+  before?: { at: number; reads: unknown[] };
+};
+const rowsRead = new Map<string, Listing>();
 
 /**
  * ROWS with no pid on those whose process is gone now, by one ps: such a row can't make a later
@@ -282,6 +294,13 @@ function runningRows(rows: unknown): unknown {
   );
 }
 
+/** What a read made in SPAN has before it, HIT the one it replaces: one of the same round only adds to what that had. */
+function readsBefore(hit: Listing | undefined, span: object | null): Listing["before"] {
+  if (!hit?.rows) return hit?.before;
+  if (!inRound() || hit.span !== span) return { at: hit.at, reads: [hit.rows] };
+  return hit.before && { at: hit.before.at, reads: [...hit.before.reads, hit.rows] };
+}
+
 /**
  * agentsStrict's runningRows, the result (rows or failure) kept per config folder: ROWS_TTL_MS, or
  * PASS_TTL_MS for a record of the pass it was made in (PASS, its start). In a dispatcher's tick the rows
@@ -291,17 +310,21 @@ function runningRows(rows: unknown): unknown {
  * under a child (RISA-3458) reads live until then: only a new read could tell it from a live one, so its
  * reopening waits for the next tick. A read made before SINCE is not used. In a round (shared/tick-memo.ts, RISA-5652) the
  * rows serve all of it too, a failure as well: an account whose read fails is unknown for the round, not asked again.
+ * Rows read well serve the rounds after it too, for ROUNDS_TTL_MS (RISA-5647): `state` still looks at a live row's pid each
+ * time, and asks again at once when it is gone; one whose row is missing or older than its launch is asked about anew (speaksFor).
  */
 function agentsCached(env: NodeJS.ProcessEnv, since?: number, pass?: number): unknown {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
   let hit = rowsRead.get(key);
   const ttl = hit && pass !== undefined && hit.at >= pass ? PASS_TTL_MS : ROWS_TTL_MS;
   const span = tickSpan();
-  const kept = (h: NonNullable<typeof hit>) =>
-    (span === null || h.span === span) &&
-    ((span !== null && (!h.error || inRound())) || Date.now() - h.at <= ttl);
+  const kept = (h: NonNullable<typeof hit>) => {
+    const age = Date.now() - h.at;
+    if (inRound() && h.span !== span) return !h.error && age <= ROUNDS_TTL_MS;
+    return (span === null || h.span === span) && ((span !== null && (!h.error || inRound())) || age <= ttl);
+  };
   if (!hit || !kept(hit) || (since !== undefined && hit.at < since)) {
-    hit = { at: Date.now(), span };
+    hit = { at: Date.now(), span, before: readsBefore(hit, span) };
     try {
       hit.rows = runningRows(agentsStrict(env));
     } catch (e) {
@@ -404,17 +427,40 @@ function goneOf(record: RunnerRecord, at: number): RunnerState {
   return { state: "gone" };
 }
 
+/** The row of RECORD's bgId (else its sessionId) in LIST, with a pid that ran as LIST was read; null: none. */
+function runningRow(list: unknown, record: RunnerRecord): AgentRow | null {
+  const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
+  return row && Number.isInteger(row.pid) && (row.pid as number) > 0 ? row : null;
+}
+
+/**
+ * Whether the kept rows of KEY, ROW the one that shows RECORD running, may speak for it: any do but, in a round, an earlier
+ * round's (RISA-5647). Those must be of a time its row was surely there, or they are of the launch before it. And where they
+ * don't show it, neither may an earlier round's read before them, of such a time too, nor any since: the daemon may have
+ * been moving it just then, so the next round asks once more.
+ */
+function speaksFor(key: string, record: RunnerRecord, row: AgentRow | null): boolean {
+  const hit = rowsRead.get(key);
+  if (!inRound() || !hit || hit.span === tickSpan()) return true;
+  const from = saysFrom(record, Date.now());
+  if (hit.at < from) return false;
+  if (row) return true;
+  return !!hit.before && hit.before.at >= from && !hit.before.reads.some((rows) => runningRow(rows, record));
+}
+
 /** The daemon's row of RECORD's bgId (else its sessionId), from the kept read of its config folder. */
 function rowState(record: RunnerRecord, since?: number, pass?: number): RunnerState {
   if (!record?.bgId) return { state: "gone" };
-  let list;
+  const env = envFor(record.configDir);
+  let row;
   try {
-    list = agentsCached(envFor(record.configDir), since, pass);
+    row = runningRow(agentsCached(env, since, pass), record);
+    if (!speaksFor(env.CLAUDE_CONFIG_DIR ?? "", record, row))
+      row = runningRow(agentsCached(env, Date.now(), pass), record);
   } catch (e) {
     return { state: "unknown", cause: `claude agents failed: ${(e as Error)?.message ?? e}` };
   }
-  const row = rowFor(list, { bgId: record.bgId, sessionId: record.sessionId });
-  return row && Number.isInteger(row.pid) && (row.pid as number) > 0
+  return row
     ? { state: "live", pid: row.pid as number, status: row.status, waitingFor: row.waitingFor }
     : { state: "gone" };
 }
@@ -610,7 +656,13 @@ export const adapter: Adapter = {
     if (held) {
       const kept = { state: "live" as const, pid: record.pid as number };
       if (!record.bgId) return kept;
-      const first = read(record);
+      let first = read(record);
+      // A kept row of another process, ended since: the row is no word of this one (RISA-5647).
+      if (inRound() && first.state === "live" && first.pid !== record.pid) {
+        const listed = probe(first.pid);
+        if (listed.state === "unknown") return listed;
+        if (listed.state === "gone") first = read(record, { since: Date.now() });
+      }
       if (first.state !== "gone") return first.state === "live" ? kept : first;
       const again = read(record, { since: saysFrom(record, pass ?? Date.now()) });
       if (again.state === "live") return kept;
