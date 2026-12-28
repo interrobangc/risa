@@ -82,8 +82,8 @@ import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { liveMainRefusal } from "./live-main.ts";
-import { stopPid } from "./dispatch-tick.ts";
-import { pathsOf } from "./lock-holder.ts";
+import { startOf, stopPid } from "./dispatch-tick.ts";
+import { pathsOf, readStateFile } from "./lock-holder.ts";
 import { keepIntent, stamp, writeWatchdogState } from "./marks.ts";
 import { capAskerOf, capTick } from "./watchdog-cap.ts";
 import { collect, nowOf } from "./watchdog-facts.ts";
@@ -192,11 +192,7 @@ async function tellUsage({ main, env, log }: Run) {
  * A stuck dispatcher (its pid, and its start as it was SEEN stuck): keep the intent to reopen (recover's own file), then stop it, so recover
  * reopens one and there are never two. False when either fails: a failed recover.
  */
-async function stopStuck(
-  { main, env, log }: Run,
-  pid: number,
-  seen: string | null | undefined,
-): Promise<boolean> {
+async function stopStuck({ main, env, log }: Run, pid: number, seen: string | null): Promise<boolean> {
   try {
     keepIntent(main, { at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" });
   } catch (e) {
@@ -242,9 +238,10 @@ async function recoverStep(
   run: Run,
   act: Decision,
   facts: WatchdogFacts,
+  seen: string | null,
 ): Promise<{ code: number | null; failed: string[] }> {
   if (act.action !== "recover") return { code: null, failed: [] };
-  if (act.stop && !(await stopStuck(run, act.stop, facts.dispatcher.start))) return { code: 1, failed: [] };
+  if (act.stop && !(await stopStuck(run, act.stop, seen))) return { code: 1, failed: [] };
   return runRecover(run, act, facts);
 }
 
@@ -275,6 +272,8 @@ async function main() {
     await keepCourier(run);
     await followPause(run);
   }
+  // Before the facts: one that starts again meanwhile isn't the one found stuck (RISA-5585).
+  const seen = startOf(readStateFile(pathsOf(o.main, env).state, () => {})); // unreadable: collect says so
   const facts = await collect(o.main, env);
   const d = decide(facts);
   if (o.dry) {
@@ -293,7 +292,7 @@ async function main() {
     asker: () => capAskerOf(o.main, here, env),
   });
   for (const l of lines) run.log(l);
-  const { code, failed } = await recoverStep(run, act, facts);
+  const { code, failed } = await recoverStep(run, act, facts, seen);
   // Seen running: a live lock that isn't stuck (a stuck one's decision names it to stop).
   const running = facts.dispatcher.lock === "live" && d.stop === undefined;
   const next: WatchdogState = nextState(state, act, code, nowOf(env), { running, failed });

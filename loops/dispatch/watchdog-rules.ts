@@ -57,8 +57,6 @@ export type WatchdogFacts = {
     pid: number | null;
     paused: { at?: string; why?: string } | null;
     tickAge?: number | null;
-    /** when it started (dispatch-tick.ts startOf) */
-    start?: string | null;
     staleS?: number;
   };
   intent: boolean;

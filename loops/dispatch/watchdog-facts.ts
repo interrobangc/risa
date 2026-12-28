@@ -8,7 +8,7 @@ import { loadConfig } from "../config/config.ts";
 import { sessionsDirFor } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { usageFolder } from "../usage/door.ts";
-import { staleLimitS, startOf, tickAgeS } from "./dispatch-tick.ts";
+import { staleLimitS, tickAgeS } from "./dispatch-tick.ts";
 import { readDrain } from "../scheduling/door.ts";
 import {
   readDispatchLock,
@@ -92,7 +92,6 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
       ...lock,
       paused: ds?.paused ?? null,
       tickAge: tickAgeS(ds, now, lock.pid),
-      start: startOf(ds),
       staleS: staleLimitS(env),
     },
     intent: intent !== null,
