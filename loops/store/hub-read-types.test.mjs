@@ -42,9 +42,13 @@ const ROW_TYPES = {
   console_mail: "ConsoleMailRow",
   console_projects: "ConsoleProjectRow",
   couriers: "CourierRow",
+  run_turns: "RunTurnRow",
+  run_logs: "RunLogRow",
 };
 
 const phone = envelope();
+/** A published turn's time: the hub keeps one 30 days by its own clock. */
+const BAKED = new Date().toISOString();
 const digest = { v: 1, project: "bakery", machine: "galley", account: "crew", release: "0.6.8", at: T0 };
 const machine = { v: 1, machine: "galley", release: "0.6.8" };
 const session = {
@@ -494,6 +498,34 @@ const EXPECTED = {
       runs: [],
     },
   ],
+  run_turns: [
+    {
+      seq: 1,
+      project: "bakery",
+      session: "scout",
+      conversation: "talk-1",
+      machine: "galley",
+      run: "run-1",
+      entry: "entry-1",
+      block: 0,
+      role: "assistant",
+      text: "it is hot",
+      at: BAKED,
+      added_at: expect.any(String),
+    },
+  ],
+  run_logs: [
+    {
+      conversation: "talk-1",
+      project: "bakery",
+      session: "scout",
+      machine: "galley",
+      run: "run-1",
+      caught_up_at: "set",
+      closed_at: null,
+      published_at: "set",
+    },
+  ],
 };
 
 /** The timestamp columns, a string through JSON, normalized to ISO; `seen_at` (set by the tender's clock) only checked as a timestamp. */
@@ -512,7 +544,16 @@ const TIMES = [
   "updated_at",
 ];
 /** Phone chat's times, by the hub's own clock: only checked as timestamps. */
-const SET = ["queued_at", "claimed_at", "unanswered_at", "switched_at", "beat_at", "door_at"];
+const SET = [
+  "queued_at",
+  "claimed_at",
+  "unanswered_at",
+  "switched_at",
+  "beat_at",
+  "door_at",
+  "caught_up_at",
+  "published_at",
+];
 const normal = (/** @type {any} */ row) => {
   const out = { ...row };
   for (const k of SET) if (out[k] && !Number.isNaN(Date.parse(out[k]))) out[k] = "set";
@@ -625,6 +666,17 @@ describe("the hub read types and reader", () => {
       doorAt: T1,
       keyPrint: "ab12",
       runs: [],
+    });
+    await OPS["run_turns.append"](db, {
+      project: "bakery",
+      name: "scout",
+      machine: "galley",
+      run: "run-1",
+      conversation: "talk-1",
+      from: 0,
+      to: 40,
+      end: true,
+      entries: [{ entry: "entry-1", block: 0, role: "assistant", text: "it is hot", at: BAKED }],
     });
     await OPS["turns.draft"](db, {
       machine: "galley",

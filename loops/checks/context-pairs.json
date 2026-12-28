@@ -109,7 +109,7 @@
     "messaging -> config": 16,
     "messaging -> jobs": 3,
     "messaging -> providers": 1,
-    "messaging -> store": 24,
+    "messaging -> store": 25,
     "messaging -> test-support": 1,
     "planning -> backlog": 1,
     "planning -> config": 12,

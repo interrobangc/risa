@@ -67,6 +67,7 @@
     "releaseDelivered",
     "reply",
     "runCourier",
+    "runTurnsOps",
     "send",
     "sendResult",
     "sendResultHere",
