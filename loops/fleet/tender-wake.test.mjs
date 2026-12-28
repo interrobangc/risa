@@ -109,7 +109,13 @@ it("a woken tender has a session's new turn readable through session_tails in un
     return false;
   };
 
-  const tenderEnv = { ...env, RISA_HUB_URL: url, RISA_MACHINE_CONFIG: "", RISA_MACHINE_NAME: "galley" };
+  const tenderEnv = {
+    ...env,
+    RISA_HUB_URL: url,
+    RISA_HUB_CONNECT_SECS: process.env.RISA_HUB_CONNECT_SECS, // stretched for the load (RISA-5674)
+    RISA_MACHINE_CONFIG: "",
+    RISA_MACHINE_NAME: "galley",
+  };
   const cache = new Map();
   const tender = run(stubScanners(), {
     env: tenderEnv,
