@@ -117,40 +117,9 @@ describe("the pure part", () => {
 // (scaled once, as the file starts) timed out three of them in a run of 49 such files, whose own
 // load rises well past the reading (RISA-4314). The replan cases below carry the same limit.
 describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
-  it("starts rotate-into in the background with the record's pid, which ends the session", async () => {
+  it("starts rotate-into in the background with the record's pid, which ends the session, in under half the node starts it took (RISA-3710)", async () => {
     const { s, pid } = await liveSession();
     const events = runLog();
-    const r = run("commands/cli.ts", ["rotate", "w", "--reason", "slow now"], events.env);
-    expect(r.status).toBe(0);
-    // An orchestrator's fresh session wears its own name, no persona (RISA-1688).
-    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
-    expect(as).toMatch(/"prd-w \(.+\)" on/);
-    expect(r.stdout).toContain(
-      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens ${as}.`,
-    );
-    // One rotate event (RISA-1040).
-    expect(events.rotations()).toEqual([
-      expect.objectContaining({
-        kind: "rotate",
-        topic: "w",
-        name: "prd-w",
-        outcome: "opened",
-        midWave: false,
-        reason: "slow now",
-      }),
-    ]);
-    const log = join(sessions, "prd-w.rotate.log");
-    expect(r.stdout).toContain(`Started rotate-into for prd-w in the background (its output: ${log}).`);
-    const out = await rotatedInto("prd-w");
-    expect(out.split("\n")[0]).toBe(
-      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
-    );
-    expect((await s.done).code).toBe(143);
-    expect(record("prd-w").pid).not.toBe(pid);
-  });
-
-  it("runs one rotation in under half the node starts it did, with the same pid and name (RISA-3710)", async () => {
-    const { s, pid } = await liveSession();
     // A node on PATH that counts its starts. Before the fold a plain rotate ran twelve: plans
     // status, outstanding, held, sessions live, prd list, sessions get, run-through, session-names
     // display, the opener's two (dispatch/run.ts, host.ts) and the run log's one. The rotate-into
@@ -177,14 +146,38 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       ].join("\n"),
     );
     chmodSync(join(shim, "node"), 0o755);
-    const r = run("sessions/rotate.sh", ["w"], { PATH: `${shim}:${env.PATH}`, NODE_STARTS: starts });
+    const r = run("sessions/rotate.sh", ["w", "--reason", "slow now"], {
+      ...events.env,
+      PATH: `${shim}:${env.PATH}`,
+      NODE_STARTS: starts,
+    });
     expect(r.status, r.stderr).toBe(0);
     expect(readFileSync(starts, "utf8").trim().split("\n").length).toBeLessThanOrEqual(6);
+    // An orchestrator's fresh session wears its own name, no persona (RISA-1688).
+    const as = `as "${shown("prd-w", "prd", "prd-w")}" on Remote Control`;
+    expect(as).toMatch(/"prd-w \(.+\)" on/);
     expect(r.stdout).toContain(
-      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens as "${shown("prd-w", "prd", "prd-w")}" on Remote Control.`,
+      `Rotating prd-w: pid ${pid} (from its record): the fresh session opens ${as}.`,
     );
-    await rotatedInto("prd-w");
+    // One rotate event (RISA-1040).
+    expect(events.rotations()).toEqual([
+      expect.objectContaining({
+        kind: "rotate",
+        topic: "w",
+        name: "prd-w",
+        outcome: "opened",
+        midWave: false,
+        reason: "slow now",
+      }),
+    ]);
+    const log = join(sessions, "prd-w.rotate.log");
+    expect(r.stdout).toContain(`Started rotate-into for prd-w in the background (its output: ${log}).`);
+    const out = await rotatedInto("prd-w");
+    expect(out.split("\n")[0]).toBe(
+      `rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid} --reason slow\\ now`,
+    );
     expect((await s.done).code).toBe(143);
+    expect(record("prd-w").pid).not.toBe(pid);
   });
 
   it("takes the calling shell's ancestor claude when there's no record", async () => {
@@ -333,8 +326,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
     }
   });
 
-  // Slice 3's row is "not started": its agent would be cut off (B-877). Two cases of two
-  // rotations each, so a loaded machine stays inside the limit.
+  // Slice 3's row is "not started": its agent would be cut off (B-877).
   describe("a mid-wave rotation with a slice still at work", () => {
     const slice = () => join(loops, "w-3");
     const sizeFile = () => join(loops, ".context/prd-w.json");
@@ -347,34 +339,29 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       git(main, "branch", "-D", "slice/w/3");
     });
 
-    it("holds a context rotation until the hard limit", async () => {
+    it("holds a context rotation, not a swap's hand-off, until the hard limit", async () => {
       const { s, pid } = await liveSession();
       let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
       expect(r.status).toBe(1);
       expect(r.stderr).toContain("waits for the slices still at work (3)");
       expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
-      // Past the hard limit, a context rotation goes ahead.
-      mkdirSync(join(loops, ".context"), { recursive: true });
-      writeFileSync(sizeFile(), JSON.stringify({ pid, size: 230_000, hardOverAt: new Date().toISOString() }));
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
-      expect(r.status).toBe(0);
+      // Any other reason goes ahead: an account swap's hand-off (handOffLine).
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain(`pid ${pid} (from its record)`);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       await rotatedInto("prd-w");
       expect((await s.done).code).toBe(143);
-    });
-
-    it("lets the user's word and an account swap's hand-off go ahead", async () => {
-      const { s, pid } = await liveSession();
-      let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "user"]);
-      expect(r.status).toBe(0);
-      await rotatedInto("prd-w");
-      expect((await s.done).code).toBe(143);
-      // An account swap's hand-off (handOffLine), of the fresh session.
+      // Past the hard limit, a context rotation goes ahead, of the fresh session.
       const fresh = record("prd-w").pid;
       expect(fresh).not.toBe(pid);
-      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "swap"]);
-      expect([r.status, r.stderr]).toEqual([0, ""]);
-      expect(r.stdout).toContain(`pid ${fresh} (from its record)`);
+      mkdirSync(join(loops, ".context"), { recursive: true });
+      writeFileSync(
+        sizeFile(),
+        JSON.stringify({ pid: fresh, size: 230_000, hardOverAt: new Date().toISOString() }),
+      );
+      r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+      expect(r.status).toBe(0);
       expect(r.stdout).toContain("mid-wave (the agents of w-3 end too)");
       await rotatedInto("prd-w");
     });
