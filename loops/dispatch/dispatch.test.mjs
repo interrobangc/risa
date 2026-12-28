@@ -29,6 +29,7 @@ import {
   calls,
   openCalls,
   ok,
+  okRun,
   dstate,
   logText,
   setRows,
@@ -332,7 +333,8 @@ describe("one tick per action", () => {
       { topic: "a", state: "planned" },
       { topic: "b", state: "planned" },
     ]);
-    const res = dry({ RISA_ITERM_APP: join(root, "nowhere") });
+    // The whole command, its flags with it: every other tick here runs in the test's process.
+    const res = JSON.parse(okRun(["--dry-run", "--json"], { RISA_ITERM_APP: join(root, "nowhere") }));
     expect(res.pick).toMatchObject({ action: "start", topic: "a" });
     expect(passed(res)).toEqual(["b"]);
     expect(calls("new")).toEqual([]);

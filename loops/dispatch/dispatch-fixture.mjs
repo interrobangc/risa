@@ -7,6 +7,7 @@
 // clock file; `env` is the environment a tick runs in. A test file calls
 // useDispatchRepo() once: the repo is the file's own, and each test starts with
 // no worktrees, branches, records, asks or dispatcher state, the clock at T0.
+// ok()'s ticks run in the test's own process, dispatch()'s and okRun()'s as the command does.
 // Nothing here starts a real claude, opens a tab or reads the real load.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -17,15 +18,16 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { answerAsk } from "../attention/door.ts";
 import { carryOnPrompt } from "../sessions/open-choice.ts";
 import { adapterFor } from "../providers/door.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -144,6 +146,22 @@ switch (process.env.STUB_PICKUP || "same") {
 `;
 
 /**
+ * The stub claude a tick runs: its session list (`agents --json`, asked on most ticks) answered
+ * by the shell as bgClaudeStub's node one in DIR would, and anything else handed to that one.
+ */
+const claudeSh = (dir) => `#!/usr/bin/env bash
+if [[ $* == "agents --json" ]]; then
+  if [[ -n \${CLAUDE_CONFIG_DIR+x} ]]; then at="\\"$CLAUDE_CONFIG_DIR\\""; else at=null; fi
+  echo "{\\"args\\":[\\"agents\\",\\"--json\\"],\\"configDir\\":$at}" >> "${dir}/claude-bg.calls"
+  row=
+  if [[ -e "${dir}/claude-bg.row.json" ]]; then row=$(<"${dir}/claude-bg.row.json"); fi
+  echo "[$row]"
+  exit 0
+fi
+exec "${dir}/claude-bg-stub" "$@"
+`;
+
+/**
  * The stub claude's name, the fixture's own (RISA-1483): a tick reads the machine's whole
  * process table for a claude under `session.sh <session>`, so a name every fixture shared
  * let one test file's stand-in (dispatch-superseded's claude under `session.sh prd-a`),
@@ -186,12 +204,80 @@ export const dispatch = (args = ["--once"], extra = {}, timeout = dispatchLimit(
     timeout,
     killSignal: "SIGKILL",
   });
-export const ok = (args, extra) => {
+/** The fixture's dispatcher and what its command does round a tick, loaded into this process by the first tick here. */
+let loaded = null;
+/** Node's own loader, as the command has: Vitest's would transform the copy's six hundred modules first. */
+const load = createRequire(import.meta.url);
+const dispatcherHere = () =>
+  (loaded ??= {
+    ...load(scripts("dispatch.mjs")),
+    ...load(scripts("dispatch/log.ts")),
+    ...load(scripts("dispatch/cadence.ts")),
+  });
+/**
+ * One tick in this process with EXTRA in its environment, as the long-running dispatcher's are, printed and
+ * logged as the command does: its stdout and stderr. Most of a run as a process is Node loading the dispatcher.
+ * What the command does round a tick (its lock, its start and end) isn't run: that is okRun()'s and dispatch()'s.
+ * Fleet's door isn't handed in, as main loads none: the fixture project has no inbox.
+ */
+const tickHere = (args, extra) => {
+  const [stdout, stderr] = [[], []];
+  const saved = { env: { ...process.env }, cwd: process.cwd(), log: console.log, error: console.error };
+  const become = (vars) => {
+    for (const k of Object.keys(process.env)) if (!(k in vars)) delete process.env[k];
+    // An undefined one is left out, as a process started with it has none.
+    for (const [k, v] of Object.entries(vars)) if (v !== undefined) process.env[k] = v;
+  };
+  const json = args.includes("--json");
+  try {
+    become({ ...env, ...extra });
+    process.chdir(main);
+    console.log = (...words) => void stdout.push(words.join(" "));
+    console.error = (...words) => void stderr.push(words.join(" "));
+    const here = dispatcherHere();
+    const p = here.pathsOf(main);
+    const how = json ? { say: () => {} } : {};
+    if (args.includes("--dry-run")) {
+      const t = here.tick(p, { dryRun: true, ...how });
+      if (json) console.log(JSON.stringify(t.summary ?? null));
+    } else {
+      const now = here.nowOf();
+      const said = [];
+      const t = here.tick(p, { ...how, say: (l) => void said.push(l), watcher: null });
+      here.logEntry(p, t.lines, now);
+      console.log(json ? JSON.stringify(t.summary ?? null) : `${here.stamp(now)} ${said.join("\n")}`);
+    }
+  } finally {
+    Object.assign(console, { log: saved.log, error: saved.error });
+    process.chdir(saved.cwd);
+    become(saved.env);
+  }
+  const text = (lines) => lines.map((l) => `${l}\n`).join("");
+  return { stdout: text(stdout), stderr: text(stderr) };
+};
+/** Whether a case has put another module in the copy than the setup committed: one loaded already would not be read again. */
+const moduleSwapped = () =>
+  spawnSync("git", ["-C", main, "diff", "--quiet", "HEAD", "--", "*.ts", "*.mjs"]).status !== 0;
+/** Whether a run with ARGS and EXTRA is a tick for this process: no other flag, and the config and modules the dispatcher is loaded with. */
+const ticksHere = (args, extra) =>
+  !("RISA_CONFIG" in extra) &&
+  args.some((a) => a === "--once" || a === "--dry-run") &&
+  args.every((a) => ["--once", "--dry-run", "--json"].includes(a)) &&
+  !moduleSwapped();
+/** The dispatcher run with ARGS, nothing on its stderr: its stdout. A tick runs in this process, any other flag as the command. */
+export const ok = (args = ["--once"], extra = {}) => {
+  if (!ticksHere(args, extra)) return okRun(args, extra);
+  const r = tickHere(args, extra);
+  expect(r.stderr).toBe("");
+  return r.stdout;
+};
+/** The same, always as the command, in a process of its own: for a case about the command itself. */
+export const okRun = (args = ["--once"], extra = {}) => {
   const limit = dispatchLimit(); // read once: the limit applied is the one the error names
   const r = dispatch(args, extra, limit);
   if (r.error || r.signal)
     throw new Error(
-      `dispatch ${(args ?? ["--once"]).join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${limit / 1000} s)`.replace(
+      `dispatch ${args.join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${limit / 1000} s)`.replace(
         /\s+/g,
         " ",
       ),
@@ -267,11 +353,9 @@ export const worktree = (name, branch) => {
   if (!existsSync(join(loops, name)))
     git(main, "worktree", "add", "-q", "-b", branch, join(loops, name), "dev");
 };
+/** An ask answered at the fake clock's time, as `risa ask answer` does (attention's answerAsk; the command's own test is ask-front.test.mjs). */
 export const answer = (id, text) =>
-  execFileSync("node", [scripts("commands/ask-front.ts"), "answer", id, text], {
-    env: { ...env, RISA_ASKS_DIR: asks },
-    encoding: "utf8",
-  });
+  void answerAsk(asks, id, text, { now: Number(readFileSync(clock, "utf8")) * 1000 });
 export const askFile = (id) => JSON.parse(readFileSync(join(asks, `${id}.json`), "utf8"));
 // A poll's wait, scaled for the machine's load (scaledWait): the same at a load of
 // 15 or under, up to five times above it, so a loaded check's slow git and node
@@ -288,6 +372,7 @@ export const until = async (what, ms = 10_000) => {
 export function useDispatchRepo() {
   const compileCache = useCompileCache();
   beforeAll(() => {
+    loaded = null;
     root = realpathSync(tempDir("dispatch-test-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
@@ -301,7 +386,8 @@ export function useDispatchRepo() {
     mkdirSync(bin);
     // The stub claude answers the background launches (`--bg`, `agents --json`, `stop`) and
     // records them in bin (bg-claude-stub.ts); under the fixture's own name.
-    renameSync(bgClaudeStub(bin), join(bin, CLAUDE));
+    bgClaudeStub(bin);
+    writeFileSync(join(bin, CLAUDE), claudeSh(bin));
     writeFileSync(join(bin, "osascript"), "#!/bin/sh\nexit 0\n");
     // Each run once here: macOS checks a new executable on its first run, a second or
     // more under load, which the test whose tick first runs it would pay (RISA-1262).
@@ -332,6 +418,9 @@ export function useDispatchRepo() {
     writeFileSync(join(main, "loops/commands/backlog-front.ts"), BACKLOG);
     copyBacklog(main, { cli: false });
     stubBacklogRead(main);
+    // As Risa's own package.json says of these folders: without it Node parses each module twice to tell what it is.
+    for (const d of ["loops", "backlog", "ci"])
+      writeFileSync(join(main, d, "package.json"), '{ "type": "module" }\n');
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", ".");
     git(main, "commit", "-q", "-m", "chore: init");

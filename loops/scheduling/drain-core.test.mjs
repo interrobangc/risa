@@ -19,6 +19,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { pick } from "./pick.ts";
 import {
   configuredLines,
+  drainCheck,
   drainLineFor,
   drainSettings,
   planLabel,
@@ -977,10 +978,10 @@ describe("commands/new.sh slice while draining", () => {
   let root, main, loops, usage, env;
   const git = (cwd, ...a) =>
     execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
-  const newSlice = (extra = {}) => {
+  const newSlice = () => {
     const r = spawnSync("bash", [join(main, "loops/commands/new.sh"), "slice", "t", "1"], {
       cwd: main,
-      env: { ...env, ...extra },
+      env,
       encoding: "utf8",
     });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
@@ -1058,35 +1059,58 @@ describe("commands/new.sh slice while draining", () => {
   });
   afterAll(() => removeTemp(root));
 
-  it("refuses a new slice worktree while draining or limited, with the reason", () => {
-    for (const percent of [98, 99.7]) {
-      reading(percent);
-      try {
-        const r = newSlice();
-        expect(r.status, r.out).toBe(1);
-        expect(r.out).toMatch(
-          new RegExp(
-            `refused: slice t-1: usage is ${percent === 98 ? "draining" : "limited"}: 5h ${percent}%`,
-          ),
-        );
-        expect(r.out).toContain("no new slice worktree until it resets");
-        expect(existsSync(join(loops, "t-1"))).toBe(false);
-      } finally {
-        fresh();
-      }
+  it("refuses a new slice worktree while draining, with the reason", () => {
+    reading(98);
+    try {
+      const r = newSlice();
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain("refused: slice t-1: usage is draining: 5h 98%");
+      expect(r.out).toContain("no new slice worktree until it resets");
+      expect(existsSync(join(loops, "t-1"))).toBe(false);
+    } finally {
+      fresh();
     }
   });
 
-  // One start per --allow reading, never four in one (RISA-4127: four took 13.9 s at load 36).
-  // Alone, the start past the line took about 6 s and a refused case 1-2 s at load 8-9, so
-  // each case's limit is 40 s, grown with the load, as the under-the-line cases' (RISA-4111).
+  // What the command asks before it makes the worktree, asked in this process: drainCheck's refusal, or null. The
+  // command itself runs twice, for a refusal (above) and past an allowance (below); each run is seconds of children.
+  const allowFile = () => join(loops, ".drain-allow");
+  const refusal = (extra = {}) => {
+    for (const [k, v] of Object.entries({ RISA_USAGE_DIR: usage, RISA_USAGE_WATCH: "", ...extra }))
+      vi.stubEnv(k, v);
+    for (const k of ["RISA_USAGE_DRAIN", "RISA_USAGE_STOP", "RISA_USAGE_STALE_MIN"]) vi.stubEnv(k, "");
+    try {
+      return drainCheck("t", allowFile(), null);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+  const allowed = (/** @type {string} */ topic) => writeFileSync(allowFile(), `${topic}\n`);
+  afterEach(() => rmSync(allowFile(), { force: true }));
+
+  it("a limited reading refuses it, and an allowance ends at the stop", () => {
+    reading(99.7);
+    expect(refusal()).toContain("usage is limited: 5h 99.7%");
+    allowed("t");
+    expect(refusal()).toContain("usage is limited: 5h 99.7%");
+  });
+
+  it("while draining, the allowance of another topic doesn't let t past; t's own does", () => {
+    reading(98);
+    allowed("other");
+    expect(refusal()).toContain("usage is draining: 5h 98%");
+    allowed("t");
+    expect(refusal()).toBe(null);
+  });
+
+  // Alone, the start past the line took about 6 s at load 8-9, so each case's limit is 40 s, grown with
+  // the load (RISA-4111, RISA-4127).
   const dispatch = (...args) =>
     spawnSync("node", [join(HERE, "dispatch.mjs"), ...args], {
       cwd: main,
       env: { ...env, RISA_MAIN: main },
       encoding: "utf8",
     });
-  const allowFile = () => join(loops, ".drain-allow");
   const allowCase = (name, body) =>
     it(
       `--allow ${name}`,
@@ -1114,32 +1138,13 @@ describe("commands/new.sh slice while draining", () => {
     expect(existsSync(join(loops, "t-1"))).toBe(true);
   });
 
-  allowCase("of another topic doesn't let t past", () => {
-    reading(98);
-    dispatch("--allow", "t");
-    expect(dispatch("--allow", "other").stdout).toContain("(was t)");
-    const r = newSlice();
-    expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("refused: slice t-1: usage is draining");
-  });
-
-  allowCase("t ends at the stop", () => {
-    dispatch("--allow", "t");
-    reading(99.7);
-    const r = newSlice();
-    expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("refused: slice t-1: usage is limited");
-  });
-
   allowCase("none clears it", () => {
-    dispatch("--allow", "t");
+    allowed("t");
     const cleared = dispatch("--allow", "none");
     expect(cleared.stdout).toContain("drain allowance: none (was t)");
     expect(existsSync(allowFile())).toBe(false);
     reading(98);
-    const r = newSlice();
-    expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("refused: slice t-1: usage is draining");
+    expect(refusal()).toContain("usage is draining: 5h 98%");
   });
 
   allowCase("takes a topic, or none", () => {
@@ -1148,8 +1153,6 @@ describe("commands/new.sh slice while draining", () => {
     expect(bad.stderr).toContain("--allow takes a topic, or none");
   });
 
-  // One start per case, never four in one (RISA-4111: four took ~25 s at load 11-13). One
-  // start alone took 6-18 s at load 8-11, so each case's limit is 40 s, grown with the load.
   it.each([
     ["under the line", () => reading(50), {}],
     ["with RISA_USAGE_WATCH=off", () => reading(99), { RISA_USAGE_WATCH: "off" }],
@@ -1162,19 +1165,8 @@ describe("commands/new.sh slice while draining", () => {
       },
       {},
     ],
-  ])(
-    "makes it %s",
-    (_, setup, extra) => {
-      setup();
-      try {
-        const r = newSlice(extra);
-        expect(r.status, r.out).toBe(0);
-        expect(r.out).not.toContain("refused");
-        expect(existsSync(join(loops, "t-1"))).toBe(true);
-      } finally {
-        fresh();
-      }
-    },
-    scaledWait(40_000),
-  );
+  ])("refuses nothing %s", (_, setup, extra) => {
+    setup();
+    expect(refusal(extra)).toBe(null);
+  });
 });

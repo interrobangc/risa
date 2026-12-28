@@ -26,7 +26,7 @@ const ENDED = [
 /** Its argv: the release's loops/sessions folder, a folder of files both write in, then what the test hands on. */
 const HEAD = `
   const { join } = require("node:path");
-  const [code, base, ...rest] = process.argv.slice(1);
+  let [code, base, ...rest] = process.argv.slice(1);
   const from = (f) => import(join(code, "..", f));
   const fs = require("node:fs");
   /** The first of FILES (under loops/) this release has. */
@@ -188,6 +188,26 @@ const RESUME = `
   const said = command({ resume: true });
   return { said, lines: sync(), left: left() };
 `;
+/** The dispatchers a release leaves: each one's name, the lock the watchdog reads, and whether it is held. */
+const WORLDS = /** @type {const} */ ([
+  ["running", "live", true],
+  ["stale", "stale", false],
+  ["stuck", "live", true],
+  ["stuck, as an older release says it", "live", true],
+  ["paused", "live", true],
+  ["stopped", "none", false],
+]);
+/** BODY once in each world, in a folder of the world's own, all in one process: a start of a release is most of its time. */
+const inWorlds = (/** @type {string} */ body) => `
+  const top = base, pid = rest[0], left = {};
+  for (const world of ${JSON.stringify(WORLDS.map(([name]) => name))}) {
+    base = join(top, world);
+    process.env.RISA_CLOCK_FILE = join(base, "clock");
+    rest = [world, pid];
+    left[world] = await (async () => { ${body} })();
+  }
+  return left;
+`;
 /** What a release's dispatcher leaves for WORLD, with PID for a live one: its state, lock, cap and marks. */
 const WORLD = `
   fresh();
@@ -342,30 +362,35 @@ describe(`beside ${OLD}`, () => {
     expect(left[1]).toEqual(left[0]);
   });
 
-  it.each([
-    ["running", "live", true],
-    ["stale", "stale", false],
-    ["stuck", "live", true],
-    ["stuck, as an older release says it", "live", true],
-    ["paused", "live", true],
-    ["stopped", "none", false],
-  ])(
+  /** Each writer's worlds, then what each release's watchdog reads there and its dispatcher takes: once for the cases below. */
+  const worlds = (() => {
+    /** @type {{ wrote: any, reads: any[], takes: any[] }[] | undefined} */
+    let made;
+    const pid = String(process.pid);
+    const all = (/** @type {0 | 1} */ writer) => ({
+      wrote: run(writer, inWorlds(WORLD), pid),
+      reads: both(inWorlds(READ)),
+      takes: both(inWorlds(TAKE)),
+    });
+    return () => (made ??= [all(0), all(1)]);
+  })();
+
+  it.each(WORLDS)(
     "leaves a dispatcher %s that each release's watchdog and dispatcher take as its own",
     (world, lock, held) => {
-      const left = [];
-      for (const writer of /** @type {const} */ ([0, 1])) {
-        left.push(run(writer, WORLD, world, String(process.pid)));
-        const [before, now] = both(READ);
+      const left = worlds().map(({ wrote, reads, takes }) => {
+        const [before, now] = reads.map((r) => r[world]);
         expect(now).toEqual(before);
         expect(now.facts.dispatcher.lock).toBe(lock);
-        left.push(before);
-        const takes = both(TAKE).map((t) => ({ ...t, took: { ok: t.took.ok, by: t.took.pid ?? null } }));
-        expect(takes[1]).toEqual(takes[0]);
-        expect(takes[1].took).toEqual({ ok: !held, by: held ? process.pid : null });
-        // The next reader finds the lock as it was left, but for one that was taken.
-        left.push(takes[0]);
-      }
-      expect(left.slice(3)).toEqual(left.slice(0, 3));
+        const [old, own] = takes.map((r) => {
+          const t = r[world];
+          return { ...t, took: { ok: t.took.ok, by: t.took.pid ?? null } };
+        });
+        expect(own).toEqual(old);
+        expect(own.took).toEqual({ ok: !held, by: held ? process.pid : null });
+        return [wrote[world], before, old];
+      });
+      expect(left[1]).toEqual(left[0]);
     },
   );
 

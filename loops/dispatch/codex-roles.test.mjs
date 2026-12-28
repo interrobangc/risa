@@ -274,9 +274,11 @@ describe("the tick starts a Codex orchestrator headless", () => {
 
     it("one success after a failure clears its count", async () => {
       setRows([{ topic: "d", state: "planned" }]);
-      await tickOnce(FAILS());
-      expect(launched("d")).toBe(true);
-      expect(dstate().reopens["prd-d"]).toBe(1);
+      // The state one failed launch leaves (the case above counts them), written: a failure waits out the silent fake.
+      writeFileSync(
+        join(loops, ".dispatch.json"),
+        JSON.stringify({ reopens: { "prd-d": 1 }, codexFailed: { "prd-d": "headless: prd-d didn't start" } }),
+      );
       const r = await tickOnce({ FAKE_CODEX_SCRIPT: "", RISA_HEADLESS_WAIT: "10" });
       expect(r.lines.join("\n")).toContain("prd-d: started headless");
       expect(dstate().reopens?.["prd-d"]).toBeUndefined();
