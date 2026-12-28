@@ -107,58 +107,32 @@ describe("deadLaneStep", () => {
 });
 
 describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
-  const setup = () => {
+  it("is told alone, not as a dead lane too, and once: a message that couldn't be sent is sent again", () => {
     const state = join(testTempDir("dead-lane-"), "dispatch.json");
     writeFileSync(state, "{}");
     const told = [];
-    const tick = (landedUnread, min) => {
-      const how = { dryRun: false, tell: (t) => told.push(t), out: () => {}, now: later(min) };
-      deadLaneStep({ state }, [], { ...how, facts: { machine: "oven", landedUnread } });
-      const s = readState(state);
-      // The tick's other tells keep its key.
-      expect(coordinatorTells(s.coordinatorTold, facts()).told).toEqual(s.coordinatorTold ?? {});
-      return s.landedUnread;
+    let down = true;
+    const tell = (t) => {
+      if (down) throw new Error("no mailbox");
+      told.push(t);
     };
-    return { told, tick, state: () => readState(state) };
-  };
-  const one = { topics: { a: "git gone quiet" }, asked: ["a"] };
-  const all = { topics: { a: "no branches", b: "no branches" }, asked: ["a", "b"], all: "no branches" };
-
-  it("is told once after the whole window, and forgotten once git answers", () => {
-    const { told, tick, state } = setup();
-    for (const min of [0, 29, 30, 50]) tick(one, min);
-    expect(told).toEqual([expect.stringMatching(/a has landed can't be read on oven.*git gone quiet/)]);
-    tick({ topics: {}, asked: ["a"] }, 51);
-    expect(state()).toEqual({ coordinatorTold: {} });
-    tick(one, 52);
-    expect(told).toHaveLength(1);
-  });
-
-  it("one line stands for them all where they rest on one read", () => {
-    const { told, tick } = setup();
-    for (const min of [0, 30]) tick(all, min);
-    expect(told).toEqual([expect.stringMatching(/^Which topics have landed.*no branches/)]);
-  });
-
-  it("keeps a topic's time through ticks where the read they all rest on failed", () => {
-    const { told, tick } = setup();
-    tick(one, 0);
-    for (let min = 1; min < 30; min++) tick(all, min);
-    tick(one, 30);
-    expect(told).toEqual([expect.stringMatching(/^Whether a has landed/)]);
-  });
-
-  it("isn't told as a dead lane too, when the finish couldn't read what the pick called down", () => {
-    const state = join(testTempDir("dead-lane-"), "dispatch.json");
-    writeFileSync(state, "{}");
-    const told = [];
-    const down = [{ topic: "a", why: "landed: not reopened", down: true }];
-    for (const min of [0, 29, 30])
-      deadLaneStep({ state }, down, {
-        ...{ dryRun: false, tell: (t) => told.push(t), out: () => {}, now: later(min) },
-        facts: { machine: "oven", landedUnread: one },
+    // What the pick called down, and the finish's last look couldn't read.
+    const picked = [{ topic: "a", why: "landed: not reopened", down: true }];
+    const tick = (min, landedUnread) =>
+      deadLaneStep({ state }, picked, {
+        ...{ dryRun: false, tell, out: () => {}, now: later(min) },
+        facts: { machine: "oven", landedUnread },
       });
-    expect(told).toEqual([expect.stringMatching(/^Whether a has landed/)]);
+    const unread = { topics: { a: "git gone quiet" }, asked: ["a"] };
+    for (const min of [0, 30]) tick(min, unread);
+    down = false;
+    for (const min of [31, 32]) tick(min, unread);
+    expect(told).toEqual([expect.stringMatching(/a has landed can't be read on oven.*git gone quiet/)]);
+    expect(readState(state)).toEqual({
+      landedUnread: { a: { since: later(0), last: later(32), told: true } },
+    });
+    tick(33, { topics: {}, asked: ["a"] });
+    expect(readState(state).landedUnread).toBeUndefined();
   });
 
   it("isn't called at rest: it may have landed", () => {

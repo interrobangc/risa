@@ -1,6 +1,7 @@
-// The finish of a landed topic as a step of the tick (RISA-5075): after the pick, one
-// topic a tick. It reads each landed topic's facts, finish.ts decides and picks one, and its sessions are
-// ended and its worktree removed, or why not is reported, through the step's door.
+// The finish of a landed topic as two steps of the tick (RISA-5075). The first, before the resume and the pick, reads
+// each landed topic's facts and finish.ts decides, so that a topic git gives no answer on there is unread to both
+// (RISA-5617). The second, after the pick, finishes one topic a tick: its sessions are ended and its worktree
+// removed, or why not is reported, through the step's door.
 import { slotNames } from "../build/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
@@ -61,7 +62,7 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const trunk = env.TRUNK || kinds.trunk;
   const items = topicItemsNow(p.main, handed.sendNotices);
   // One git gives no answer on waits, alone; where they all rest on that, one line says so (RISA-5617).
-  // One the tick's facts have as unread isn't asked again: its pick was made on that. What fails here is added.
+  // One the tick's facts have as unread isn't asked again. What fails here is added, for the pick.
   const seen = (g.facts.landedUnread ??= { topics: {}, asked: [] });
   const unread = seen.topics;
   const boundsOn = (asked: string[]) =>
@@ -262,15 +263,23 @@ export function finishFirst(
   }
 }
 
-/** Returns whether it acted. Not while paused or draining. */
-export const finishStep: Step<{ drain: Drain }> = {
+/** Before the pick: the landed topics with something left, each decided. None while draining. */
+export const finishReadStep: Step<{ drain: Drain }, Candidate[]> = {
   name: "finish",
   runs: (mode) => !mode.paused && !mode.hubDown,
   fails: "said",
-  step(facts, { drain }, say) {
+  step: (facts, { drain }, say) =>
+    drain.state === "normal" ? readFinish(facts, readState(facts.p.state).finish?.reported ?? [], say) : [],
+};
+
+/** Finishes one of CANDIDATES (finishReadStep's). Returns whether it acted. Not while paused or draining. */
+export const finishStep: Step<{ drain: Drain; candidates: Candidate[] }> = {
+  name: "finish",
+  runs: (mode) => !mode.paused && !mode.hubDown,
+  fails: "said",
+  step(facts, { drain, candidates }, say) {
     if (drain.state !== "normal") return false;
     const reported = readState(facts.p.state).finish?.reported ?? [];
-    const candidates = readFinish(facts, reported, say);
     if (facts.mode.dryRun) {
       sayWould(candidates, finishPick(candidates, { reported }), say);
       return false;

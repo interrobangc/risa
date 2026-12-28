@@ -357,7 +357,7 @@ const unlandedOf = (
       unread.asked.push(t);
       return gitWithin(topicLimit(), () => holdsCode(main, t)) ? [t] : [];
     } catch (e) {
-      // Neither landed nor not: the pick leaves it as it is, and the coordinator is told (start-held.ts).
+      // Neither landed nor not: the pick leaves it as it is, and the coordinator is told (unread-landing.ts).
       unread.topics[t] = (e as Error).message;
       return [];
     }

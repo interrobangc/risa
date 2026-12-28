@@ -9,7 +9,7 @@ import { commandUnder } from "./dispatch-context.ts";
 import { SWAP_ERROR, landingUnder } from "../scheduling/door.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { DRAIN_SESSION } from "./step-end.ts";
-import { resumeDecision, resumingOf, sessionOfBranch, unreadLanding } from "./resume-decision.ts";
+import { resumeDecision, resumingOf, sessionOfBranch } from "./resume-decision.ts";
 import type { Claim, ResumeAct, ResumeDecision, ResumeJournal } from "./resume-decision.ts";
 import { headlessNames } from "./end-session.ts";
 import { alive, readState } from "./state.ts";
@@ -271,16 +271,7 @@ export const resumeActsStep: Step<{ acts: ResumeAct[] }, boolean, ResumeFacts> =
   name: "resume",
   runs: (mode) => !mode.dryRun,
   fails: "said",
-  step(facts, { acts: decided }, say) {
-    const { now, landedUnread } = facts.g.facts;
-    // The finish may have found one unread since it was decided (RISA-5617).
-    const acts = decided.filter((a) => {
-      const why = a.type === "open" && unreadLanding(a.session, landedUnread?.topics);
-      if (why) say(`resume: ${a.session} waits (${why})`);
-      return !why;
-    });
-    return (
-      acts.length > 0 && actOnResume(acts, { now, headless: headlessNames(facts.g) }, stepDoor(facts), say)
-    );
-  },
+  step: (facts, { acts }, say) =>
+    acts.length > 0 &&
+    actOnResume(acts, { now: facts.g.facts.now, headless: headlessNames(facts.g) }, stepDoor(facts), say),
 };

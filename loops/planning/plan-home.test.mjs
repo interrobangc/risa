@@ -250,15 +250,15 @@ describe("planFile", () => {
 });
 
 describe("a read bounded by fetchMs", () => {
-  /** A git first on the PATH whose network commands (or HANGS) hang, each noted in LOG. */
-  const hangingGit = (hangs = "fetch|ls-remote") => {
+  /** A git first on the PATH whose network commands (or HANGS) hang, FIRST run before, each noted in LOG. */
+  const hangingGit = (hangs = "fetch|ls-remote", first = "") => {
     const bin = join(root, "bin");
     const log = join(root, "network");
     mkdirSync(bin);
     const real = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
     writeFileSync(
       join(bin, "git"),
-      `#!/bin/sh\nfor a in "$@"; do case "$a" in ${hangs}) echo "$a" >> '${log}'; exec sleep 60 ;; esac; done\nexec '${real}' "$@"\n`,
+      `#!/bin/sh\n${first}for a in "$@"; do case "$a" in ${hangs}) echo "$a" >> '${log}'; exec sleep 60 ;; esac; done\nexec '${real}' "$@"\n`,
     );
     chmodSync(join(bin, "git"), 0o755);
     process.env.PATH = `${bin}:${saved.PATH}`;
@@ -284,27 +284,31 @@ describe("a read bounded by fetchMs", () => {
     expect(readFileSync(log, "utf8")).toContain("fetch\n");
   });
 
-  it("ends a local read of the store that hangs at its time, with an error and never as no plan (RISA-5617)", () => {
-    const main = mainWith({ "README.md": "r\n" });
+  it("ends each local git command of a read at BY, whose time gone fails a git that works (RISA-5617)", () => {
+    const main = mainWith({ "README.md": "r\n", [planFile(planned(), "t", "plan")]: "here\n" });
     store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
-    const log = hangingGit("rev-parse|show|for-each-ref");
-    // The hang outlives the test: only the time given ends it.
-    const read = { env, fetch: false, by: Date.now() + 2000 };
-    expect(() => planText(planned(), main, "t", "plan", read)).toThrow(/ETIMEDOUT/);
-    expect(readFileSync(log, "utf8")).not.toBe("");
+    const never = { ...env, RISA_INBOX_STORE: join(root, "never") };
+    const heard = [];
+    const by = Date.now() - 1;
+    const read = (more) => planText(planned(), main, "t", "plan", { by, ...more });
+    expect(() => read({ env, fetch: false })).toThrow(/ETIMEDOUT/);
+    expect(() => read({ env: never })).toThrow(/couldn't make.*ETIMEDOUT/s);
+    // The project's own copy, after the store: GITMS alone would read it.
+    const own = { env, gitMs: 60_000, unread: (e) => heard.push(e.code) };
+    expect(planText(configWith(undefined), main, "t", "plan", own)).toBe("here\n");
+    expect(planText(configWith(undefined), main, "t", "plan", { ...own, by })).toBeNull();
+    expect(heard).toEqual(["ETIMEDOUT"]);
   });
 
-  it("ends the making of a clone, and the project's own copy after the store, at the same time", () => {
+  it("ends one that ignores a TERM too", () => {
     const main = mainWith({ "README.md": "r\n" });
+    store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
     const never = { ...env, RISA_INBOX_STORE: join(root, "never") };
-    hangingGit("init|show");
-    const by = Date.now() + 1000;
-    expect(() => planText(planned(), main, "t", "plan", { env: never, by })).toThrow(/ETIMEDOUT/);
-    // GITMS alone would wait for the hang.
-    const heard = [];
-    const late = { env, fetch: false, by, gitMs: 600_000, unread: (e) => heard.push(e.code) };
-    expect(planText(configWith(undefined), main, "t", "plan", late)).toBeNull();
-    expect(heard).toEqual(["ETIMEDOUT"]);
+    hangingGit("rev-parse|show|init", "trap '' TERM; ");
+    // The hang outlives the test.
+    const read = (more) => planText(planned(), main, "t", "plan", { by: Date.now() + 500, ...more });
+    expect(() => read({ env, fetch: false })).toThrow(/ETIMEDOUT/);
+    expect(() => read({ env: never })).toThrow(/ETIMEDOUT/);
   });
 });
 

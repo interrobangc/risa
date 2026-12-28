@@ -1421,6 +1421,17 @@ describe("a topic git gives no answer on is neither landed nor not (RISA-5617)",
     expect(p.reasons.some((r) => r.down)).toBe(false);
   });
 
+  it("holds a lone urgent item's hotfix that waits on it, and lets another dead session come back", () => {
+    const urgent = { flags: ["standing"], after: ["a"], waiting: 1, waitingIds: ["RISA-5"] };
+    const rows = [row("a", "running"), row(URGENT_TOPIC, "planned", urgent)];
+    expect(go({ rows, landed: { a: { sha: "1" } } }).action).toBe("hotfix");
+    expect(go({ rows, landed: { a: { sha: "1" } }, landedUnread }).action).toBe("none");
+    const sessions = ["prd-a", "prd-b"].map((s) => session(s, { live: false }));
+    const worktrees = [prdWt("a"), prdWt("b")];
+    const p = go({ rows: [row("a", "running"), row("b", "running")], sessions, worktrees, landedUnread });
+    expect([p.action, p.topic]).toEqual(["reopen", "b"]);
+  });
+
   it("holds what waits on it though its row reads done", () => {
     const rows = [row("a", "done"), row("b", "planned", { after: ["a"] })];
     expect(go({ rows }).topic).toBe("b");

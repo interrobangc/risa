@@ -2,10 +2,9 @@
 // session. A whole tick of each is dispatch.test.mjs's.
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { actOnAsk, actOnReopen, reopenDeadStep, unreadSince } from "./step-act.ts";
+import { actOnAsk, actOnReopen } from "./step-act.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnStart, goSpent, orderFailed, startStep } from "./step-start.ts";
-import { resumeActsStep } from "./step-resume.ts";
+import { actOnStart, goSpent, orderFailed } from "./step-start.ts";
 import { jobOf, startDoor } from "./start-door.ts";
 import { pathsOf } from "./state.ts";
 
@@ -281,44 +280,4 @@ it("files the question about a session, keeps its id and starts its push, saying
     ["  filing the ask failed: failed (exit 1): x"],
     undefined,
   ]);
-});
-
-describe("a choice whose topic the finish couldn't read since (RISA-5617)", () => {
-  const landedUnread = { topics: { tide: "git gone quiet" }, asked: [] };
-  const facts = { now: NOW, rows: [row("ebb", { after: ["tide"] }), row("tide")], landedUnread };
-  const why = "whether tide has landed can't be read (git gone quiet)";
-  const about = (/** @type {object} */ choice) =>
-    unreadSince(/** @type {any} */ (facts), /** @type {any} */ ({ reasons: [], ...choice }));
-
-  it("isn't acted on, nor one that waits on it", () => {
-    expect(about({ action: "start", topic: "ebb" })).toBe(why);
-    expect(about({ action: "reopen", topic: "tide", session: "prd-tide" })).toBe(why);
-    expect(about({ action: "reopen", topic: "ebb", session: "prd-ebb", comeback: true })).toBe(why);
-    // A dead session of a topic already begun waits on none; a planner's reopen rests on no landing.
-    expect(about({ action: "reopen", topic: "ebb", session: "prd-ebb" })).toBeNull();
-    expect(about({ action: "reopen", topic: "tide", session: "plan-tide" })).toBeNull();
-  });
-
-  it("is said by each step, which starts nothing", () => {
-    /** @type {string[]} */ const lines = [];
-    const say = (/** @type {string} */ l) => void lines.push(l);
-    const state = `${testTempDir("unread-since-")}/dispatch.json`;
-    const tick = /** @type {any} */ ({
-      p: { state, loops: "/loops" },
-      g: { facts, records: [] },
-      mode: {},
-      env: {},
-    });
-    const start = { action: "start", topic: "ebb", reasons: [] };
-    startStep.step(tick, /** @type {any} */ ({ choice: start, account: {}, placed: null }), say);
-    const reopen = { action: "reopen", topic: "tide", session: "prd-tide", reasons: [] };
-    reopenDeadStep.step(tick, /** @type {any} */ ({ choice: reopen, maybeLive: new Set() }), say);
-    const open = { type: "open", session: "prd-tide", worktree: "tide", why: "" };
-    expect(resumeActsStep.step(tick, /** @type {any} */ ({ acts: [open] }), say)).toBe(false);
-    expect(lines).toEqual([
-      `  prd-ebb: ${why}, so nothing started`,
-      `  prd-tide: ${why}, so it isn't reopened`,
-      "resume: prd-tide waits (whether its topic has landed can't be read: git gone quiet)",
-    ]);
-  });
 });

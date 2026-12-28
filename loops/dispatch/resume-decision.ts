@@ -185,7 +185,7 @@ function waitForLanding(session: string, c: Claim, journals: ResumeJournal[], ou
 }
 
 /** Why SESSION, an orchestrator's, isn't resumed yet by UNREAD: git gives no answer on whether its topic landed. */
-export function unreadLanding(session: string, unread: Record<string, string> = {}): string | null {
+function unreadLanding(session: string, unread: Record<string, string> = {}): string | null {
   const topic = topicOfName(session, "prd");
   if (!topic || !Object.hasOwn(unread, topic)) return null;
   return `whether its topic has landed can't be read: ${unread[topic]}`;

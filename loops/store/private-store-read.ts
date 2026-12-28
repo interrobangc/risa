@@ -280,6 +280,12 @@ export function cloneOf(
   const within = (limit: number) =>
     state.by === undefined ? limit : Math.max(1, Math.min(limit, Math.ceil(state.by - Date.now())));
   /**
+   * What ends COMMAND at its time: in a bounded read a signal none can ignore, but for the two that write refs. git
+   * takes its ref locks down on a TERM; one left behind by a KILL would fail every later fetch.
+   */
+  const killsBy = (command: string) =>
+    state.by === undefined || command === "fetch" || command === "update-ref" ? "SIGTERM" : "SIGKILL";
+  /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
    * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only
    * read the store still reads it, RISA-4373) and given as stdin, and a call with none
@@ -308,6 +314,7 @@ export function cloneOf(
         maxBuffer: 64 * 1024 * 1024,
         stdio: [fd ?? "ignore", "pipe", "pipe"],
         timeout: within(limit),
+        killSignal: killsBy(args[0]),
       });
     } finally {
       if (fd !== null) closeSync(fd);
@@ -335,7 +342,11 @@ export function cloneOf(
     try {
       mkdirSync(tmp, { recursive: true });
       const make = (args: string[]) =>
-        execFileSync("git", args, { stdio: "pipe", timeout: within(LOCAL_TIMEOUT_MS) });
+        execFileSync("git", args, {
+          stdio: "pipe",
+          timeout: within(LOCAL_TIMEOUT_MS),
+          killSignal: "SIGKILL",
+        });
       make(["init", "-q", "--bare", tmp]);
       make(["-C", tmp, "remote", "add", REMOTE, repo]);
     } catch (e) {

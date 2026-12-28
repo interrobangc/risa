@@ -12,13 +12,13 @@ import { gitWithin, itemsLeft, planLeft, planOn } from "../landing/door.ts";
 import { downTopics } from "../scheduling/door.ts";
 import type { Reason } from "../scheduling/door.ts";
 import { namesNothing } from "../sessions/door.ts";
-import { tellLandedUnread } from "./start-held.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { topicItemsNow } from "./topic-items.ts";
+import { tellUnread } from "./unread-landing.ts";
 import { topicLimit } from "./worktrees.ts";
 
 /** How long a lane may be dead before the coordinator is told. */
@@ -146,8 +146,8 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
   runs: (mode) => !mode.paused && !mode.hubDown,
   fails: "said",
   step(facts, { reasons: picked }, say) {
-    const { now, landedUnread, machine } = facts.g.facts;
-    // One the finish couldn't read since the pick is unread, not down: told as that alone.
+    const { now, landedUnread } = facts.g.facts;
+    // One the finish's last look couldn't read is unread since the pick, not down: told as that alone.
     const reasons = picked.map((r) =>
       r.down && Object.hasOwn(landedUnread?.topics ?? {}, r.topic ?? "") ? { ...r, down: undefined } : r,
     );
@@ -157,8 +157,8 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
     if (!facts.mode.dryRun) {
       const door = stepDoor(facts);
       actOnDeadLanes(lanes, { was, now }, door, say);
-      // After the finish, whose own reads are in it (RISA-5617).
-      if (landedUnread) tellLandedUnread(facts, landedUnread, machine, say);
+      // After the finish, whose last look is in it (RISA-5617).
+      if (landedUnread) tellUnread(facts, landedUnread, say);
       // Every mark still on a record keeps its key, one passed over this tick too.
       const ends = new Set(
         (facts.g.facts.sessions ?? []).flatMap((s) =>

@@ -3,7 +3,7 @@
 import { HANDED } from "../test-support/dispatch-calls.ts";
 import type { Journal, Release } from "../landing/door.ts";
 import { deadLaneStep as deadLane } from "./dead-lane.ts";
-import { finishStep as finish } from "./step-finish.ts";
+import { finishStep as finish, finishReadStep } from "./step-finish.ts";
 import { holdStep as hold } from "./step-hold.ts";
 import { resumeStep } from "./step-resume.ts";
 import type { Resumed } from "./step-resume.ts";
@@ -60,7 +60,8 @@ export const watcherStep = (
 const at = (now: number) => ({ facts: { now } }) as Gathered;
 
 export const finishStep = (p: Paths, g: Gathered, drain: Drain, how: Call) =>
-  call(finish, { p, g }, { drain }, how) === true;
+  call(finish, { p, g }, { drain, candidates: call(finishReadStep, { p, g }, { drain }, how) ?? [] }, how) ===
+  true;
 
 export const resumePrep = (
   p: Paths,

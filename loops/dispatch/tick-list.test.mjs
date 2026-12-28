@@ -44,7 +44,15 @@ const HUB_DOWN = [
   "idle marks",
 ];
 /** Not while paused: each would start something, or end what a paused dispatcher leaves as it is. */
-const NOT_PAUSED = ["finish", "dead lanes", "land-idle", "lane-idle", "release cycle", "tidy"];
+const NOT_PAUSED = [
+  "finish facts",
+  "finish",
+  "dead lanes",
+  "land-idle",
+  "lane-idle",
+  "release cycle",
+  "tidy",
+];
 /** Not at the usage limit: each would have a session take a turn, or open one. */
 const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
 /** Not on a machine that isn't the project's lead: the lead does it, once. */
@@ -76,6 +84,14 @@ const ORDER = [
   ["claimed", "pick", "another machine's claim is applied before the pick, on every machine"],
   ["pick", "claim start", "the claim is made for the pick's topic, before its start"],
   ["claim start", "start", "nothing starts that its claim refused"],
+  ["finish facts", "resume", "a topic it finds unread isn't resumed"],
+  [
+    "finish facts",
+    "pick",
+    "a topic it finds unread is neither reopened nor what a start or a hotfix waited on",
+  ],
+  ["finish facts", "claimed", "every copy of the facts has what it found"],
+  ["finish", "dead lanes", "one its last look can't read is told as unread alone"],
   ["resuming", "pick", "a session about to resume is no death to the pick"],
   ...["start", "hotfix", "reopen", "ask", "resume acts"].map(
     (act) => /** @type {[string, string, string]} */ (["pick", act, "the choice comes before its act"]),

@@ -14,21 +14,6 @@ type Choice = { choice: DispatchPick };
 /** Its own conditions (a pause, a limit, another machine's home) are the pick's. */
 export const actsOnPick = ({ dryRun, hubDown }: Mode) => !dryRun && !hubDown;
 
-/**
- * Why CHOICE isn't acted on, though picked: since the pick the finish's own read of its topic, or of one its start or
- * comeback waits on, got no answer (RISA-5617). Null: go on. A planner's reopen rests on no landing.
- */
-export function unreadSince(
-  { rows, landedUnread }: Pick<StepFacts["g"]["facts"], "rows" | "landedUnread">,
-  { action, topic = "", session = "", comeback }: DispatchPick,
-): string | null {
-  if (action === "reopen" && topicOfName(session, "plan")) return null;
-  const after = action !== "reopen" || comeback ? (rows.find((r) => r.topic === topic)?.after ?? []) : [];
-  const unread = landedUnread?.topics ?? {};
-  const held = [topic, ...after].find((t) => Object.hasOwn(unread, t));
-  return held ? `whether ${held} has landed can't be read (${unread[held]})` : null;
-}
-
 /** A lone urgent item (RISA-1659). A failed one changes nothing: the item waits for a later tick. */
 export const hotfixStep: Step<Choice, void> = {
   name: "hotfix",
@@ -89,8 +74,6 @@ export const reopenDeadStep: Step<Choice & { maybeLive: Set<string> }, void> = {
   fails: "throws",
   step(facts, { choice, maybeLive }, say) {
     if (maybeLive.has(choice.session as string)) return;
-    const unread = unreadSince(facts.g.facts, choice);
-    if (unread) return say(`  ${choice.session}: ${unread}, so it isn't reopened`);
     actOnReopen(choice, facts.g.facts.codexFailed, stepDoor(facts), say);
   },
 };
