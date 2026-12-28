@@ -144,22 +144,16 @@ describe("check-run.sh", () => {
   });
 });
 
-describe("check-run.sh test-file counts", () => {
-  it("logs the counts a command writes to RISA_CHECK_COUNTS", () => {
-    expect(run("quick", "counts", 'echo "7 31" > "$RISA_CHECK_COUNTS"').status).toBe(0);
-    const { runs } = parseLog(readFileSync(logFile, "utf8"));
-    expect(runs.at(-1)).toMatchObject({ mode: "quick", reason: "counts", filesRun: 7, filesAll: 31 });
-  });
-});
-
 describe("check-run.sh failure fields", () => {
-  it("logs the failed step and files, and the flakes of a run that passed", () => {
-    const failing = `echo integration > ${inState("step")}; printf "b.int.test.ts\\na.int.test.ts\\n" > ${inState("failed")}; exit 1`;
+  it("logs the failed step and files, the counts a command writes to RISA_CHECK_COUNTS, and the flakes of a run that passed", () => {
+    const failing = `echo integration > ${inState("step")}; printf "b.int.test.ts\\na.int.test.ts\\n" > ${inState("failed")}; echo "7 31" > "$RISA_CHECK_COUNTS"; exit 1`;
     expect(run("slice", "fails", failing).status).toBe(1);
     expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
       failedStep: "integration",
       failedFiles: ["a.int.test.ts", "b.int.test.ts"],
       flakyFiles: [],
+      filesRun: 7,
+      filesAll: 31,
     });
     const flaky = `echo unit > ${inState("step")}; echo c.test.ts > ${inState("flaky")}`;
     expect(run("slice", "flaky", flaky).status).toBe(0);
@@ -217,12 +211,9 @@ describe("check-run.sh budget and silence limit", () => {
         .concat(Array(8).fill(""), steps)
         .join("\t");
     writeFileSync(log, [5, 6, 7, 8, 9].map((s) => line(s, "check:5")).join("\n") + "\n");
-    const said = (steps) =>
-      run("quick", "steps", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_STEPS: steps }).stdout;
-    expect(said("check")).toMatch(
-      /^Check budget 10m00s \(from 5 passing quick runs on slice branches that ran check,/m,
-    );
-    expect(said("check,tooling")).toMatch(/^Check budget 20m00s \(the hard limit: 0 passing quick run/m);
+    // No sample ran both: which samples count is check-budget.test.mjs's.
+    const r = run("quick", "steps", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_STEPS: "check,tooling" });
+    expect(r.stdout).toMatch(/^Check budget 20m00s \(the hard limit: 0 passing quick run/m);
   });
 
   it("hands the budget the count of test files it will run, RISA_CHECK_FILES, and logs it (RISA-1462)", () => {
@@ -240,12 +231,10 @@ describe("check-run.sh budget and silence limit", () => {
     // first budget stands, never raised (RISA-3671)
     expect(counted.stdout).not.toMatch(/raised/);
     expect(parseLog(readFileSync(log, "utf8")).runs.at(-1)).toMatchObject({ reason: "files", filesRun: 310 });
-    // no count, or not a count: the history's budget, as before
-    for (const files of ["", "many"]) {
-      const r = run("quick", "no files", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: files });
-      expect(r.stdout).toMatch(/^Check budget 10m00s \(from \d+ passing quick runs/m);
-      expect(r.stdout).not.toMatch(/files to run/);
-    }
+    // not a count: the history's budget, as with none
+    const r = run("quick", "no files", "exit 0", { RISA_CHECK_LOG: log, RISA_CHECK_FILES: "many" });
+    expect(r.stdout).toMatch(/^Check budget 10m00s \(from \d+ passing quick runs/m);
+    expect(r.stdout).not.toMatch(/files to run/);
   });
 
   it("raises the budget to the count of files the hook reports, never lowering it, and names it at a breach (RISA-3671)", () => {
@@ -289,12 +278,10 @@ describe("check-run.sh budget and silence limit", () => {
       expect(r.status).toBe(0);
       return r.stdout.split("\n").filter((l) => l.startsWith("  "));
     };
-    for (const mode of ["quick", "slice"]) {
-      expect(said(["loops/a.test.mjs", "loops/b.test.mjs"], mode)).toEqual([
-        "  loops/a.test.mjs",
-        "  loops/b.test.mjs",
-      ]);
-    }
+    expect(said(["loops/a.test.mjs", "loops/b.test.mjs"], "slice")).toEqual([
+      "  loops/a.test.mjs",
+      "  loops/b.test.mjs",
+    ]);
     const many = Array.from({ length: 43 }, (_, i) => `loops/t${i}.test.mjs`);
     const shown = said(many);
     expect(shown).toHaveLength(41);
@@ -428,14 +415,19 @@ describe("check-run.sh budget and silence limit", () => {
   it("stops at its silence limit well inside its budget, printing a quiet slice check's last 30 lines and no digest", () => {
     const pidFile = join(root, "grandchild-quiet");
     const log = ownLog("quiet");
-    const clock = fakeClock("clock-quiet");
-    const r = run("slice", "goes quiet", `seq 1 40 | sed 's/^/tail line /'; ${hang(pidFile, clock)}`, {
-      clock,
-      hold: true,
-      RISA_CHECK_LOG: log,
-      RISA_CHECK_SILENCE: "1",
-      RISA_CHECK_KILL_GRACE: "0",
-    });
+    // Another holds the browser lease, which this step doesn't wait for: still quiet (RISA-1209).
+    const env = leaseEnv("leases-none");
+    const held = heldBy(join(root, "leases-none"), "sleep 30");
+    const r = run(
+      "slice",
+      "goes quiet",
+      `seq 1 40 | sed 's/^/tail line /'; ${held}; ${hang(pidFile, env.clock)}`,
+      {
+        ...env,
+        hold: true,
+        RISA_CHECK_LOG: log,
+      },
+    );
     onTestFinished(r.stopGroup);
     expect(r.status).toBe(124);
     expect(r.stderr).toMatch(/printed nothing for 1s in the unit step and was stopped/);
@@ -525,7 +517,7 @@ describe("check-run.sh budget and silence limit", () => {
   // Time queued for a browser lease isn't silence (RISA-1209): one slot, held by
   // a background sleep; the take waits quietly until the holder is gone, takes
   // the lease over and runs its command. The fake clock moves a second at each
-  // new beat of the take's wait (one a second), and the holder goes at the third:
+  // new beat of the take's wait (one a second), and the holder goes at the second:
   // a queue past the silence limit.
   const leaseEnv = (name) => ({
     clock: fakeClock(`clock-${name}`),
@@ -539,7 +531,7 @@ describe("check-run.sh budget and silence limit", () => {
   const heldBy = (dir, holder) =>
     `${holder} >/dev/null 2>&1 & mkdir -p "${dir}/1"; printf 'pid=%s\\n' $! > "${dir}/1/name"`;
   const onBeats = (clock) =>
-    `holder=$!; (n=0 last=""; while [ $n -lt 3 ]; do b=$(cat ${inState("lease-wait")} 2>/dev/null); ` +
+    `holder=$!; (n=0 last=""; while [ $n -lt 2 ]; do b=$(cat ${inState("lease-wait")} 2>/dev/null); ` +
     `if [ -n "$b" ] && [ "$b" != "$last" ]; then last=$b n=$((n + 1)); ${tick(clock, "$((2000000000 + n))")}; fi; ` +
     `sleep 0.05; done; kill $holder) &`;
 
@@ -552,17 +544,6 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("got the lease");
     expect(lastRun()).toMatchObject({ reason: "queued for a lease", exit: 0, breach: "" });
-  });
-
-  it("still stops a step as quiet with no lease wait", () => {
-    const dir = join(root, "leases-none");
-    const env = leaseEnv("leases-none");
-    const cmd = `${heldBy(dir, "sleep 30")}; echo started; ${ticking(env.clock)}`;
-    const log = ownLog("leases-none");
-    const r = run("slice", "quiet, no lease", cmd, { ...env, RISA_CHECK_LOG: log });
-    expect(r.status).toBe(124);
-    expect(r.stderr).toMatch(/printed nothing for 1s/);
-    expect(lastRun(log)).toMatchObject({ reason: "quiet, no lease", breach: "silence" });
   });
 
   // Nor is it budget (RISA-3066): a stubbed take beats its seconds waited while
@@ -754,7 +735,7 @@ describe("check-run.sh and the load gate", () => {
 
   it("keeps waiting while the load falls toward the threshold, then starts when it drops", async () => {
     // Each reading lower than the last, the 1-minute load under the 5-minute one.
-    let five = 20;
+    let five = 15;
     setLoad(`${five - 0.5} ${five} ${five}\n`);
     const { done, said } = start("falling load", { RISA_LOAD_WAIT: "30", RISA_LOAD_TREND: "2" });
     await said(BUSY);

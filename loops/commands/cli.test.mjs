@@ -9,14 +9,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createNotice } from "../attention/door.ts";
-import { recordOf, unknownLine } from "./route.ts";
+import { parseRecord, recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { startLines } from "../test-support/start-lines.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
 
 const ARGS = ["alpha", "--beta"];
@@ -82,9 +82,9 @@ const gitRun = (/** @type {string[]} */ a) => {
 };
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => gitRun(["-C", cwd, ...a]);
 
-/** A temp root: `repo` (the fixture repo), `home`, `outside` (no repo), `stubs` (an empty bin folder). */
-function fixture({ warn = false, board = false } = {}) {
-  const root = realpathSync(testTempDir("cli-"));
+/** The temp root the cases copy: `repo` (the fixture repo, with the real notice board), `home`, `outside` (no repo), `stubs` (an empty bin folder). */
+function build() {
+  const root = realpathSync(tempDir("cli-base-"));
   const repo = join(root, "repo");
   mkdirSync(repo);
   gitRun(["init", "-q", "-b", NAMES.trunk, repo]);
@@ -102,17 +102,28 @@ function fixture({ warn = false, board = false } = {}) {
     writeFileSync(join(repo, rel), text, { mode: 0o755 });
   };
   for (const r of PASS) stub(r.file, r.runner === "script" ? SHELL_STUB(r.file) : NODE_STUB(r.file));
-  if (!board) stub("loops/attention/notice-gate.ts", NOTICE_STUB);
   stub("loops/testing/check-times.ts", NODE_STUB("loops/testing/check-times.ts"));
-  // A module that warns as it loads (config.ts, which the setup imports).
-  if (warn)
-    stub(
-      "loops/config/config.ts",
-      `${readFileSync(join(repo, "loops/config/config.ts"), "utf8")}\nconsole.warn("config: a warning as it loads");\n`,
-    );
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "init");
   for (const d of ["home", "outside", "stubs"]) mkdirSync(join(root, d));
+  return root;
+}
+
+/** @type {string | undefined} build's root, made once */
+let built;
+
+/** A case's copy of it, the notice board a stub unless BOARD; WARN: config.ts warns as it loads. */
+function fixture({ warn = false, board = false } = {}) {
+  built ??= build();
+  const root = copyFixture(built, "cli-", ["repo"]);
+  const repo = join(root, "repo");
+  if (!board) writeFileSync(join(repo, "loops/attention/notice-gate.ts"), NOTICE_STUB);
+  // A module that warns as it loads (config.ts, which the setup imports).
+  if (warn)
+    writeFileSync(
+      join(repo, "loops/config/config.ts"),
+      `${readFileSync(join(repo, "loops/config/config.ts"), "utf8")}\nconsole.warn("config: a warning as it loads");\n`,
+    );
   return { root, repo, home: join(root, "home"), outside: join(root, "outside"), stubs: join(root, "stubs") };
 }
 
@@ -188,17 +199,24 @@ const logOf = (/** @type {string} */ log) =>
 
 describe("the front door's pass starts", () => {
   it(
-    "every pass entry, under each spelling, with and without a route handed in, starts as its route says",
+    "every pass entry, under each spelling, starts as its route says; one of each shape with its route handed in, too",
     () => {
       const f = fixture();
       /** @type {{ want: string, args: string[] }[]} */
       const runs = [];
-      for (const r of PASS)
+      // A route handed in is read back whole, so one start of each shape shows it is used.
+      const shapes = new Set();
+      for (const r of PASS) {
+        expect(parseRecord(recordOf(r)), r.name).toEqual(r);
+        const shape = JSON.stringify([r.runner, r.passWord, r.main, r.words.length, r.defaults.length]);
+        if (!shapes.has(shape))
+          runs.push({ want: startLines(r, r.name, ARGS), args: ["--route", recordOf(r), r.name, ...ARGS] });
+        shapes.add(shape);
         for (const word of [r.name, ...r.spellings]) {
           const want = startLines(r, word, ARGS);
           runs.push({ want, args: [word, ...ARGS] });
-          runs.push({ want, args: ["--route", recordOf(r), word, ...ARGS] });
         }
+      }
       const results = runAll(
         f,
         runs.map((r) => r.args),
