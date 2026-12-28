@@ -27,7 +27,7 @@ import {
   recordChangedAt,
   writeRecord,
 } from "./door.ts";
-import { readUnended, takeBackEnd } from "./record.ts";
+import { markEnd, readUnended, takeBackEnd } from "./record.ts";
 
 /** Every field of SessionRecord, and the dispatcher's own, as a release writes them. */
 const FIELDS = {
@@ -316,7 +316,7 @@ describe("the un-ended records (RISA-5323)", () => {
   });
 });
 
-describe("an end taken back (RISA-5629)", () => {
+describe("an end's marks (RISA-5629)", () => {
   const at = "2026-12-28T05:00:00Z";
   const bye = "2026-12-28T04:59:59.500Z";
   const idle = { at, items: ["RISA-1"], self: true };
@@ -330,6 +330,32 @@ describe("an end taken back (RISA-5629)", () => {
     takeBackEnd(dir, "prd-x", "a");
     return readRecord(dir, "prd-x");
   };
+
+  it("marks an end with its rest, and takes all of it back", () => {
+    writeRecord(dir, "prd-x", { pid: 7, bye });
+    const end = { id: "a", at, pid: 7, ids: ["RISA-1"], rest: idle };
+    expect(markEnd(dir, "prd-x", end)).toEqual({ rests: true });
+    expect(readRecord(dir, "prd-x")).toEqual({
+      pid: 7,
+      bye,
+      selfEnded: at,
+      idleEnd: idle,
+      endMark: marked.endMark,
+    });
+    takeBackEnd(dir, "prd-x", "a");
+    expect(readRecord(dir, "prd-x")).toEqual({ pid: 7 });
+  });
+
+  it("marks no other process's record, and leaves the dispatcher's idle end in place of its rest", () => {
+    const theirs = { at, items: [], question: "a1" };
+    const was = { pid: 7, idleEnd: theirs };
+    writeRecord(dir, "prd-x", was);
+    const end = { id: "a", at, pid: 7, ids: ["RISA-1"], rest: idle };
+    expect(markEnd(dir, "prd-x", { ...end, pid: 8 })).toBeNull();
+    expect(readRecord(dir, "prd-x")).toEqual(was);
+    expect(markEnd(dir, "prd-x", end)).toEqual({ rests: false });
+    expect(readRecord(dir, "prd-x")).toMatchObject({ idleEnd: theirs, selfEndItems: '["RISA-1"]' });
+  });
 
   it("takes its own marks, its rest and the sign-off it found", () => {
     expect(after(marked)).toEqual({ pid: 7 });

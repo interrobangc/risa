@@ -34,12 +34,12 @@ import { processTable } from "../shared/processes.ts";
 import { endWaits } from "./chat-close.ts";
 import { processIdOf } from "./chat-run.ts";
 import { callerRecord } from "./record-target.ts";
-import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
+import { defaultDir, isHeadless, markEnd, readRecord } from "./record.ts";
 import { liveRecord } from "./liveness.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { idleBack } from "./idle-end.ts";
 import type { IdleEnd } from "./idle-end.ts";
-import type { EndMark, SessionRecord } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
 import { topicOfName } from "../roles/door.ts";
 
 type Facts = {
@@ -51,7 +51,7 @@ type Facts = {
   process?: string;
   later?: boolean;
   refused?: string;
-  /** The id of its mark as ending itself (record.ts EndMark). */
+  /** The id of its mark as ending itself (record.ts markEnd). */
   marked?: string;
 };
 /** Marks the session as ending itself: the mark's id, or null when nothing was marked. */
@@ -121,22 +121,20 @@ function markSelf(
   // Its topic's waiting ids now, as a JSON array (RISA-3324); an unreadable backlog costs the ids alone.
   const ids = topic ? quiet(() => given.waitingIds(main, topic)) : null;
   const idleEnd = topic ? restOf(main, topic, name, { at, ids }, given, caller) : undefined;
-  // A rest holds the ids itself. None read: the field goes, so an earlier end's ids never pass for this one's; nor
-  // does its rest.
-  const selfEndItems = ids && !idleEnd ? JSON.stringify(ids) : undefined;
   // Cut off during the look, nothing is left to end the session.
   if (process.ppid !== CALLER) return "taken";
   // An id of its own: two ends may mark in one second.
   const id = randomUUID();
+  let rests: boolean;
   try {
-    const endMark: EndMark = { id, bye: readRecord(dir, name)?.bye };
-    if (!writeRecord(dir, name, { selfEnded: at, selfEndItems, idleEnd, endMark }, { ifPid: ending.pid }))
-      return "taken";
+    const marked = markEnd(dir, name, { id, at, pid: ending.pid, ids, rest: idleEnd });
+    if (!marked) return "taken";
+    ({ rests } = marked);
   } catch (e) {
     console.error(`warning: couldn't mark ${name}'s record as ended by itself (${messageOf(e)})`);
     return { id: null };
   }
-  if (idleEnd)
+  if (idleEnd && rests)
     console.error(
       `${topic} is at rest, its lane free: a fresh session goes on with it once ${idleBack(idleEnd)}.`,
     );

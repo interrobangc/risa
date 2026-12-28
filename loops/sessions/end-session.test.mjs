@@ -19,7 +19,7 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const STUB = `#!/usr/bin/env bash
 case \${1:-} in
   agents) cat "$STUB_STATE/rows.json"; exit 0 ;;
-  stop) echo "$*" >> "$STUB_STATE/stops"; exit 0 ;;
+  stop) echo "$*" >> "$STUB_STATE/stops"; exit "\${STOP_EXIT:-0}" ;;
 esac
 if [[ -n \${STUB_END:-} ]]; then
   until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
@@ -91,12 +91,15 @@ await Promise.all([lane(), lane(), lane(), lane()]);
 writeFileSync(join(state, "out.json"), JSON.stringify(out));
 `;
 
-// ps as the machine's, but failing for a node whose command line has PS_FAILS in it: always, or with PS_ONCE the
-// first time alone.
+// ps as the machine's, but failing for a node whose command line has PS_FAILS in it, on those of its calls (1, 2, …)
+// that PS_CALLS matches.
 const PS = `#!/usr/bin/env bash
-if [[ -n \${PS_FAILS:-} && $(/bin/ps -o args= -p "$PPID") == *"$PS_FAILS"* && ! ( -n \${PS_ONCE:-} && -e $STUB_STATE/ps-failed ) ]]; then
-  touch "$STUB_STATE/ps-failed"
-  exit 2
+if [[ -n \${PS_FAILS:-} && $(/bin/ps -o args= -p "$PPID") == *"$PS_FAILS"* ]]; then
+  echo >> "$STUB_STATE/ps-calls"
+  if [[ $(($(wc -l < "$STUB_STATE/ps-calls"))) =~ ^($PS_CALLS)$ ]]; then
+    touch "$STUB_STATE/ps-failed"
+    exit 2
+  fi
 fi
 exec /bin/ps "$@"
 `;
@@ -349,7 +352,7 @@ describe("end-session.sh", () => {
       launchId: "launch-1",
       bgId: row.id,
       bye,
-      idleEnd: { at: bye, items: [] },
+      idleEnd: { at: bye, items: [], self: true },
     });
     const was = `launch-1.${gone.pid}`;
     const stopped = () => existsSync(join(state, "stops"));
@@ -407,25 +410,26 @@ wait $!
     expect([after?.pid, after?.selfEnded, after?.bye]).toEqual([stray.pid, undefined, undefined]);
   });
 
+  const HOSTED = { headless: true, bgId: "c50cd7df" };
+  const DRIVEN = { headless: true, cli: "codex", launchId: "l-1" };
+  const LATER = "[2-9]|[1-9][0-9]+";
   it.each([
-    [
-      "its state can't be told",
-      "headless.ts stop",
-      "",
-      { headless: true, bgId: "c50cd7df" },
-      /can't be told/,
-    ],
-    ["its process can't be read", "sessions.ts target", "plan-own", {}, /can't be told/],
-    ["no session is found to end", "end-front.ts own", "", {}, /no session to end/],
-  ])("refuses, leaving no mark, when %s", async (_, asker, args, fields, says) => {
+    ["its state can't be told", "headless.ts stop", "1", "", HOSTED, /can't be told/],
+    ["its stop fails and its process can't be read", "headless.ts stop", LATER, "", HOSTED, /couldn't stop/],
+    ["its driver can't be read before its stop", "headless.ts stop", LATER, "", DRIVEN, /couldn't stop/],
+    ["its process can't be read", "sessions.ts target", "1", "plan-own", {}, /can't be told/],
+    ["no session is found to end", "end-front.ts own", "1", "", {}, /no session to end/],
+  ])("refuses, leaving no mark, when %s", async (_, asker, calls, args, fields, says) => {
     const s = start(stub, [], {
       STUB_END: join(main, "loops/sessions/end-session.sh"),
       STUB_END_ARGS: args,
       PS_FAILS: asker,
-      PS_ONCE: "1",
+      PS_CALLS: calls,
+      STOP_EXIT: "1",
       NODE_OPTIONS: `--import ${join(root, "counter.mjs")}`,
     });
-    writeFileSync(join(state, "rows.json"), "[]");
+    const row = { pid: s.pid, id: HOSTED.bgId, kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify("bgId" in fields ? [row] : []));
     record("plan-own", s.pid, { kind: "plan", ...fields });
     writeFileSync(join(state, "go"), "");
     await s.done;
@@ -437,6 +441,19 @@ wait $!
     expect(starts().join("\n")).toContain("not-ended");
     const after = readRecord(sessions, "plan-own");
     expect([after?.pid, after?.selfEnded, after?.ended]).toEqual([s.pid, undefined, undefined]);
+  });
+
+  it("refuses to end a session its service moved to another pid when its stop fails", async () => {
+    const s = await session();
+    const gone = start("true", []);
+    await gone.done;
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", gone.pid, { headless: true, bgId: row.id });
+    const r = await end(["prd-own"], { STOP_EXIT: "1" });
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain(`it still runs as pid ${s.pid}`);
+    expect([alive(s.pid), readRecord(sessions, "prd-own")?.ended]).toEqual([true, undefined]);
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {
