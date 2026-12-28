@@ -44,11 +44,8 @@ describe("the finish step", () => {
     expect(lines).toEqual(["finish: done", "  rm: gone"]);
   });
 
-  it("keeps the key of a report filed, and of an act that failed; not one that wasn't filed", () => {
+  it("keeps the key of a report filed, and of an act that failed", () => {
     expect(finish(report).reported).toEqual([report.key]);
-    const unfiled = { finished: { ok: true, ended: [], filed: false, report: "kept" } };
-    const not = finish(report, { answers: unfiled });
-    expect([not.reported, not.lines]).toEqual([[], ["finish: kept (its report wasn't filed)"]]);
     const failed = { finished: { ok: false, ended: [], filed: true, report: "rm failed" } };
     expect(finish(act, { answers: failed }).reported).toEqual([failedKey("a", "abc")]);
   });

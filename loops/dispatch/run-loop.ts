@@ -17,7 +17,7 @@ import { stamp } from "./log.ts";
 import { hubOutage, runLoop, setOnEnd, sleepWake } from "./loop.ts";
 import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
 import { refreshHome } from "./project-load.ts";
-import { askedOf, dropSettled, settle } from "./restart-left.ts";
+import { dropSettled, settle, stopAskedOf } from "./restart-left.ts";
 import type { Log } from "./settings.ts";
 import { alreadyRunning, runningLine, startHead, startLines } from "./start-lines.ts";
 import type { Came } from "./start-lines.ts";
@@ -105,9 +105,8 @@ function onEnds(
   const stop = (sig: string) => {
     if (hasEnded()) return;
     // Its own file first: a heartbeat's write may have taken it out of the state (restart-left.ts).
-    const own = askedOf(p.loops);
-    const req = own?.pid === process.pid ? own : readState(p.state).stopRequest;
-    const by = req?.pid === process.pid ? req!.by : "";
+    const req = stopAskedOf(process.pid, p.loops, readState(p.state));
+    const by = req?.by ?? "";
     // A signal no stop request sent keeps the intent to reopen, so the watchdog's next
     // tick recovers it (RISA-3416), and so does a --restart's, so a successor that never
     // starts is reopened (RISA-4204); any other deliberate stop keeps none and drops one an

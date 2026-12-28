@@ -74,11 +74,22 @@ export async function stopPid(
   }: { graceMs?: number; env?: NodeJS.ProcessEnv; state?: string; seen?: string | null } = {},
 ): Promise<boolean> {
   const grace = graceMs ?? Math.max(0.1, Number(env.RISA_DISPATCH_STOP_SECS) || 10) * 1000;
-  // None: it can't be read now (said), or names none. That is no sign of another start.
-  const start = () => (state ? startOf(readStateFile<Starts>(state)) : null);
+  // Whose start stands now can't be told: nothing is sent, as it may be another's.
+  let unread = false;
+  const start = () => {
+    unread = false;
+    const said = (e: Error) => {
+      unread = true;
+      console.error(`state: ${state} unreadable: ${e.message}`);
+    };
+    return state ? startOf(readStateFile<Starts>(state, said)) : null;
+  };
   const was = seen === undefined ? start() : seen;
-  const another = (now: string | null) => now !== null && now !== was;
-  const ended = () => !pidAlive(pid) || another(start());
+  const ended = () => {
+    if (!pidAlive(pid)) return true;
+    const now = start();
+    return !unread && now !== null && now !== was;
+  };
   const gone = async (ms: number): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end;) {
       if (ended()) return true;
@@ -87,6 +98,7 @@ export async function stopPid(
     return ended();
   };
   if (ended()) return true;
+  if (unread) return false;
   try {
     process.kill(pid, "SIGTERM");
   } catch {
@@ -94,6 +106,7 @@ export async function stopPid(
     return !pidAlive(pid);
   }
   if (await gone(grace)) return true;
+  if (unread) return false;
   try {
     process.kill(pid, "SIGKILL");
   } catch {

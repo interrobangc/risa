@@ -98,7 +98,10 @@ const start = (at) => {
 };
 start("2026-01-05T08:00:00Z");
 let told = 0;
-process.on("SIGTERM", () => told++ || start("2026-01-05T09:00:00Z"));
+process.on("SIGTERM", () => {
+  writeFileSync(process.argv[1] + ".told", String(++told));
+  if (told === 1) start("2026-01-05T09:00:00Z");
+});
 setInterval(() => {}, 1000);
 console.log("up");`;
     const child = spawnGroup("node", ["-e", code, state], { stdio: ["ignore", "pipe", "ignore"] });
@@ -113,11 +116,15 @@ console.log("up");`;
     writeFileSync(state, again.replace("09:00:00", "09:00:01"));
     expect(await stopPid(pid, { ...grace, seen: startOf(JSON.parse(again)) })).toBe(true);
     expect(JSON.parse(readFileSync(state, "utf8")).started.at).toContain("09:00:01");
-    // A state that can't be read now is no sign of another start.
+    // Nor where the state can't be read now: whose start stands can't be told.
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     writeFileSync(state, "{");
-    expect(await stopPid(pid, { ...grace, graceMs: 200 })).toBe(true);
+    expect(await stopPid(pid, { ...grace, graceMs: 200 })).toBe(false);
     said.mockRestore();
+    expect(pidAlive(pid)).toBe(true);
+    expect(readFileSync(`${state}.told`, "utf8")).toBe("1");
+    // One that stays as it was is killed after the grace.
+    expect(await stopPid(pid, { graceMs: 200 })).toBe(true);
     expect(pidAlive(pid)).toBe(false);
   });
 });

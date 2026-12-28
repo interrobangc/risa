@@ -55,6 +55,20 @@ export function askedOf(loops: string): AskedStop | null {
   }
 }
 
+/**
+ * The stop asked of PID, as both PID and a restart's caller look for it: in its own file, else in the STATE, where an
+ * older release asks and where it stands alone if the file couldn't be written.
+ */
+export function stopAskedOf(
+  pid: number,
+  loops: string,
+  state: { stopRequest?: AskedStop | null },
+): AskedStop | null {
+  const own = askedOf(loops);
+  const asked = own?.pid === pid ? own : state.stopRequest;
+  return asked?.pid === pid ? asked : null;
+}
+
 /** Drops what earlier restarts settled and the stop they asked for, once a dispatcher has started. */
 export function dropSettled(loops: string) {
   for (const f of readdirSync(loops)) if (f.startsWith(PREFIX)) rmSync(join(loops, f), { force: true });

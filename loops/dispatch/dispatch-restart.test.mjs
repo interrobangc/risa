@@ -11,6 +11,7 @@ import { secs } from "../test-support/scaled-secs.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { stopHolder } from "./lock-holder.ts";
+import { stopAskedOf } from "./restart-left.ts";
 import { dispatcherPart } from "../commands/status-extra.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -222,6 +223,10 @@ describe("dispatch --restart (RISA-1009)", () => {
       id: "r1",
     });
     expect(said).toHaveBeenCalledTimes(1);
+    // Both sides find it there, by the same rule; one asked of another pid is none of theirs.
+    const kept = JSON.parse(readFileSync(at.state, "utf8"));
+    expect(stopAskedOf(Number(child.pid), dir, kept)?.id).toBe("r1");
+    expect(stopAskedOf(1, dir, kept)).toBeNull();
     said.mockRestore();
   });
 

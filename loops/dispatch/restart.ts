@@ -12,7 +12,7 @@ import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
 import { HERE } from "./code-stamp.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
-import { askedOf, settle } from "./restart-left.ts";
+import { settle, stopAskedOf } from "./restart-left.ts";
 import { keepIntent, signalIntent } from "./marks.ts";
 import type { Log } from "./settings.ts";
 import { everyOf, lockHolder, readState, stopHolder, updateState } from "./state.ts";
@@ -39,8 +39,8 @@ async function leaveTo(
 ): Promise<"left" | "gone" | "no"> {
   const { code } = readState(p.state);
   if (code?.pid !== was || !code.startsAgain) return "no";
-  // One that can't find this request by its id (it couldn't be kept) would end with none after it.
-  if (askedOf(p.loops)?.id !== id) return "no";
+  // It settles only a request it finds: one kept nowhere, or asked anew by another since, isn't left to it.
+  if (stopAskedOf(was, p.loops, readState(p.state))?.id !== id) return "no";
   const ending = settle(p.loops, id, { by: "left", every }).by === "ending";
   const goneWithin = async (ms: number) => {
     for (const end = Date.now() + ms; Date.now() < end;) {
@@ -55,7 +55,7 @@ async function leaveTo(
   // Its new start clears the request: that is the restart done, by itself.
   if (now.code?.pid === was && now.code.at !== code.at) return "left";
   // None: its new start has dropped it, about to say so in the state.
-  const last = askedOf(p.loops);
+  const last = stopAskedOf(was, p.loops, now);
   return !last || last.id === id ? "left" : "no";
 }
 

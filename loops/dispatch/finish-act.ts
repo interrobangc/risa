@@ -55,7 +55,7 @@ export function applyFinish(
     }
   } else if (d.kind === "report") {
     text = [
-      `${toolCmd.prd} finish ${d.topic}: kept it, nothing ended:`,
+      `${toolCmd.prd} finish ${d.topic}: kept it, nothing ended (at ${d.key.split("\t")[2]?.slice(0, 9)}):`,
       ...d.reasons.map((r) => `- ${r.why}${r.line ? ` (${r.line})` : ""}`),
     ];
   } else return { ok, ended, report: null, filed: false };
@@ -70,7 +70,8 @@ export function applyFinish(
       "finish",
       "--report",
       text.join("\n"),
-      // Tried again after a limit that ended it once it was filed, it is no second one (RISA-5585).
+      // Tried again after a limit that ended it once it was filed, it is no second one: a kept topic's names its tip,
+      // so another tip's is (RISA-5585).
       "--unless-same",
     ],
     {
