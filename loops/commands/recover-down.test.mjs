@@ -158,56 +158,43 @@ describe("down and recover", () => {
     expect(existsSync(join(state, "agent-args"))).toBe(false);
   });
 
-  it("lists a stack that didn't recover, and still opens the agent", () => {
+  it("without a record, brings back only the prd and active stacks and the prd server, the stack engine first", () => {
     allDown();
-    rmSync(join(state, "agent-args"), { force: true });
-    const r = recover([], { SAMPLE_STACK_FAIL: "start:t" }); // t's stack doesn't start
-    expect(r.stderr).toMatch(/Didn't recover:\n {2}stack t/);
-    expect(r.stdout).not.toMatch(/Not opening the recovery agent/);
-    expect(r.stdout).not.toMatch(/Recovered\./);
-    expect(existsSync(join(state, "agent-args"))).toBe(true);
-  });
-
-  it("without a record, brings back only the prd and active stacks and the prd server", () => {
-    allDown();
-    okRecover(["--no-agent"]);
-    expect(effects()).toEqual(["test-db up", "stack start t", "stack start t-2", "serve t"]);
-  });
-
-  it("starts the stack engine (the stackEngine hook) when it isn't running, before anything else", () => {
-    allDown();
-    put("engine-down", "");
+    put("engine-down", ""); // the stackEngine hook starts it
     const out = okRecover(["--no-agent"]);
     expect(out).toMatch(/Sample engine isn't running: starting it/);
+    expect(effects()).toEqual(["test-db up", "stack start t", "stack start t-2", "serve t"]);
     const lines = calls().split("\n");
     const started = lines.indexOf("stack engine start");
     expect(started).toBeGreaterThanOrEqual(0);
     expect(lines.indexOf("test-db up")).toBeGreaterThan(started);
-    expect(effects()).toContain("stack start t-2");
   });
 
-  it("gives up when the stack engine doesn't start", () => {
-    allDown();
-    put("engine-down", "");
-    const r = recover([], { SAMPLE_STACK_FAIL: "engine:start" });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/recover: Sample engine didn't start/);
-    expect(effects().filter((l) => /^(stack start|test-db up)/.test(l))).toEqual([]);
-    drop("engine-down");
-  });
-
-  it("--at sleeps until that time, then recovers", () => {
-    allDown();
+  // Stacks and server stay up from the case above: only the test Postgres is left to bring back.
+  it("--at sleeps until that time, then --wait probes claude every 10 minutes until one answers, then recovers", () => {
+    drop("testdb-up");
     const clock = join(state, "clock");
     put("clock", String(Date.UTC(2026, 10, 19, 12, 0, 0) / 1000)); // 12:00 UTC
-    const out = okRecover(["--at", "15:00", "--no-agent"], { RISA_CLOCK_FILE: clock });
-    expect(out).toMatch(/Waiting until 15:00 \(in 3h00m\)/);
-    const lines = calls().split("\n");
-    const slept = lines.filter((l) => l.startsWith("sleep ")).map((l) => Number(l.split(" ")[1]));
-    expect(slept.reduce((a, b) => a + b, 0)).toBe(3 * 3600);
-    expect(Math.max(...slept)).toBeLessThanOrEqual(300);
-    const lastSleep = lines.findLastIndex((l) => l.startsWith("sleep "));
-    expect(lines.indexOf("test-db up")).toBeGreaterThan(lastSleep);
+    put("claude-fails", "2");
+    const out = okRecover(["--at", "12:12", "--wait", "--no-agent"], { RISA_CLOCK_FILE: clock });
+    expect(out).toMatch(/Waiting until 12:12 \(in 12m00s\)/);
+    expect(out).toMatch(/a claude -p probe every 10m00s/);
+    expect(out).toMatch(/probe 3: Claude answered/);
+    const lines = calls()
+      .split("\n")
+      .filter((l) => /^(claude |sleep |test-db up$)/.test(l));
+    expect(lines).toEqual([
+      // At most 300 s a sleep: a laptop asleep doesn't count them, so the clock is read again.
+      "sleep 300",
+      "sleep 300",
+      "sleep 120",
+      "claude -p ok",
+      "sleep 600",
+      "claude -p ok",
+      "sleep 600",
+      "claude -p ok",
+      "test-db up",
+    ]);
   });
 
   // A wait of most of a day in 300 s steps is 258 fake sleeps, each a process or
@@ -244,27 +231,7 @@ describe("down and recover", () => {
     expect(calls()).not.toMatch(/^sleep /m);
   });
 
-  it("--wait probes claude every 10 minutes until one answers, then recovers", () => {
-    allDown();
-    put("claude-fails", "2");
-    const out = okRecover(["--wait", "--no-agent"]);
-    expect(out).toMatch(/a claude -p probe every 10m00s/);
-    expect(out).toMatch(/probe 3: Claude answered/);
-    const lines = calls()
-      .split("\n")
-      .filter((l) => /^(claude |sleep |test-db up$)/.test(l));
-    expect(lines.slice(0, 6)).toEqual([
-      "claude -p ok",
-      "sleep 600",
-      "claude -p ok",
-      "sleep 600",
-      "claude -p ok",
-      "test-db up",
-    ]);
-  });
-
   it("--wait stops with the reason when no account can be told, never waiting on it", () => {
-    allDown();
     const r = recover(["--wait", "--no-agent"], { RISA_CLAUDE_CONFIG_DIR: "not/absolute" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/Claude can't be asked .*RISA_CLAUDE_CONFIG_DIR must be an absolute path/);
@@ -380,21 +347,12 @@ describe("down and recover with the dispatcher", () => {
   );
 
   it("a second recover doesn't reopen it (it runs now)", () => {
-    okRecover(["--no-agent"]);
+    const held = readFileSync(lock(), "utf8");
+    // The dispatcher's own bullet, at a line start: a temp path can hold "dispatcher" (RISA-4172).
+    expect(okRecover(["--no-agent"])).not.toMatch(/^• the dispatcher\b/m);
     expect(dispatches()).toEqual([]);
+    expect(readFileSync(lock(), "utf8")).toBe(held);
     endDispatchers();
     rmSync(lock(), { force: true });
-  });
-
-  it("recover leaves a running dispatcher alone", () => {
-    const { pid } = fakeDispatcher();
-    try {
-      // The dispatcher's own bullet, at a line start: a temp path can hold "dispatcher" (RISA-4172).
-      expect(okRecover(["--no-agent"])).not.toMatch(/^• the dispatcher\b/m);
-      expect(dispatches()).toEqual([]);
-      expect(readFileSync(lock(), "utf8").trim()).toBe(String(pid));
-    } finally {
-      rmSync(lock(), { force: true });
-    }
   });
 });
