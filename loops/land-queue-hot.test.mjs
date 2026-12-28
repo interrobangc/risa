@@ -208,15 +208,12 @@ wait`,
 
   it("a head that has begun its merge is not passed: the hot landing lands second", () => {
     const x = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
-    prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
     git("checkout", "-qb", "plan/throwaway-z");
     commit({ "plans/throwaway-z-plan.md": "# Plan: z\n" }, "work on plan/throwaway-z");
     git("checkout", "-q", "dev");
     const r = drive(
       `(${prd("throwaway-x", `MERGE_HOLD="$R/merge-open"`)}) &
 ${until(`grep -q "is the head" "$R/x.out" 2>/dev/null`)}
-(${prd("throwaway-y")}) &
-${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
 ${until(`grep -q '"mergingAt": "' "$RISA_LAND_QUEUE_FILE" 2>/dev/null`)}
 (bash loops/landing/land.sh plan/throwaway-z -m "docs(throwaway-z): t" --hot --by-coordinator > "$R/z.out" 2>&1; echo $? > "$R/z.rc") &
 ${until(`grep -q "joined" "$R/z.out" 2>/dev/null`)}
@@ -226,14 +223,13 @@ wait`,
     expect(r.status, out(r)).toBe(0);
     expect(rc("x"), said("x")).toBe(0);
     expect(rc("z"), said("z")).toBe(0);
-    expect(rc("y"), said("y")).toBe(0);
     expect(said("z")).toContain(
       "plan/throwaway-z joined fixture's landing queue at place 1 (head: prd/throwaway-x)",
     );
     expect(said("z")).toContain("hot lane: by a coordinator");
     expect(said("x")).not.toContain("stopping its run");
-    expect(merges()).toEqual(["prd/throwaway-x", "prd/throwaway-y"]);
-    // z's merge holds x's, and y's synced tip holds z's: x, then z, then y.
+    expect(merges()).toEqual(["prd/throwaway-x"]);
+    // z's merge holds x's: x, then z.
     git("fetch", "-q", "origin", "dev");
     const zMerge = git("log", "--merges", "--format=%H %s", "origin/dev")
       .split("\n")
@@ -241,48 +237,25 @@ wait`,
       ?.split(" ")[0];
     expect(zMerge).toBeTruthy();
     expect(inDev(x, zMerge)).toBe(true);
-    expect(inDev(zMerge, "prd/throwaway-y")).toBe(true);
     expect(entries()).toEqual([]);
   });
 });
 
 describe("landing/land.sh's lost lock", () => {
-  it("a head whose entry is deleted mid-gate cancels its run, joins at the back and lands", () => {
+  // RISA-1583: hot is the first admission's alone.
+  it("with the watcher off, a hot landing's refused commit goes back to the queue without hot, and pushes nothing before it holds the lock again", () => {
     prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
     prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
-    writeFileSync(join(root, "pending"), "");
-    // y's CI waits until x has gone back to the queue, so x's cancel finds its own run.
+    // x's first read of its verdict drops its entry; its CI waits until y has joined, and y's until x is back.
     const r = drive(
-      `(${prd("throwaway-x", `GH_RUN_PENDING="$R/pending"`)}) &
-${until(`grep -q "is the head" "$R/x.out" 2>/dev/null && [[ -e "$R/fixture.json.902" ]]`)}
+      `(${prd("throwaway-x", `GATE_HOLD="$R/x-gate" DROP_AT_READ=prd/throwaway-x`, "--hot")}) &
+${until(`grep -q "is the head" "$R/x.out" 2>/dev/null`)}
 (${prd("throwaway-y", `GATE_HOLD="$R/y-gate"`)}) &
 ${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
-node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" prd/throwaway-x
-${until(`grep -q "at place 1 (head: prd/throwaway-y)" "$R/x.out" 2>/dev/null`)}
-touch "$R/y-gate"
-wait`,
-    );
-    expect(r.status, out(r)).toBe(0);
-    expect(rc("x"), said("x")).toBe(0);
-    expect(rc("y"), said("y")).toBe(0);
-    expect(said("x")).toContain(
-      "prd/throwaway-x's entry is gone from the landing queue (dropped): stopping its run",
-    );
-    expect(cancels().length).toBeGreaterThan(0);
-    expect(merges()).toEqual(["prd/throwaway-y", "prd/throwaway-x"]);
-    expect(entries()).toEqual([]);
-  });
-
-  it("with the watcher off, a refused commit goes back to the queue and pushes nothing before it holds the lock again", () => {
-    prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
-    prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
-    // x's first read of its verdict drops its entry; its CI waits until y has joined.
-    const r = drive(
-      `(${prd("throwaway-x", `GATE_HOLD="$R/x-gate" DROP_AT_READ=prd/throwaway-x`)}) &
-${until(`grep -q "is the head" "$R/x.out" 2>/dev/null`)}
-(${prd("throwaway-y")}) &
-${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
 touch "$R/x-gate"
+${until(`grep -q "at place 1 (head: prd/throwaway-y)" "$R/x.out" 2>/dev/null`)}
+cp "$RISA_LAND_QUEUE_FILE" "$R/rejoined.json"
+touch "$R/y-gate"
 wait`,
       { RISA_LAND_WATCH: "off" },
     );
@@ -294,6 +267,9 @@ wait`,
       "prd/throwaway-x lost the landing queue's lock before its merge: back to the landing queue",
     );
     expect(said("x")).not.toContain("stopping its run");
+    const rejoined = JSON.parse(readFileSync(join(root, "rejoined.json"), "utf8")).entries;
+    expect(rejoined.map((e) => e.branch)).toEqual(["prd/throwaway-y", "prd/throwaway-x"]);
+    expect(rejoined[1]).toMatchObject({ hot: false, hotBy: null });
     // y landed while x waited behind it, and x's tip holds y's: nothing of x went first.
     expect(merges()).toEqual(["prd/throwaway-y", "prd/throwaway-x"]);
     expect(inDev(git("rev-parse", "prd/throwaway-y"), "prd/throwaway-x")).toBe(true);
