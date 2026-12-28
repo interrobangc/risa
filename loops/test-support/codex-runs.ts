@@ -11,8 +11,12 @@ export function runningIn(pgids: number[]): { pid: number; pgid: number; stat: s
   if (ps.status !== 0) throw new Error(`codex-runs: ps failed: ${ps.error ?? ps.stderr}`);
   return String(ps.stdout)
     .split("\n")
-    .map((l) => l.trim().split(/\s+/))
-    .map(([pid, pgid, stat = "Z"]) => ({ pid: Number(pid), pgid: Number(pgid), stat }))
+    .filter((l) => l.trim())
+    .map((l) => {
+      const [pid, pgid, stat] = l.trim().split(/\s+/);
+      if (!stat) throw new Error(`codex-runs: a ps row with no state: "${l}"`);
+      return { pid: Number(pid), pgid: Number(pgid), stat };
+    })
     .filter((p) => pgids.includes(p.pgid) && !p.stat.startsWith("Z"));
 }
 
