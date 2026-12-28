@@ -36,6 +36,7 @@ import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { defaultDir, launchFolder, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { isLive, liveState } from "./liveness.ts";
+import type { LiveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
@@ -225,6 +226,27 @@ function runsStill(name: string, record: SessionRecord, said = ""): boolean {
   return p.state === "running" && isLive(record, p.proc);
 }
 
+/** How many looks `stop` takes at a session that moves during each. */
+const LOOKS = 3;
+
+/**
+ * NAME's record and whether its session runs, both still so once the look, about a second on a hosted one, is over:
+ * its service may have moved it meanwhile, and a stop by its job's id would end what runs now. A refusal where that
+ * can't be told.
+ */
+function steadyLook(name: string): { seen: SessionRecord | null; now: LiveState } {
+  for (let look = 0; look < LOOKS; look++) {
+    const seen = readRecord(defaultDir(), name);
+    const now = liveState(seen);
+    if (now.state === "unknown")
+      throw new Refusal(`whether ${name} runs can't be told (${now.cause}); nothing was stopped`);
+    const after = readRecord(defaultDir(), name);
+    const same = after?.pid === seen?.pid && after?.launchId === seen?.launchId && after?.bgId === seen?.bgId;
+    if (same && (now.state === "dead" || processProbe(now.pid).state === "running")) return { seen, now };
+  }
+  throw new Refusal(`${name} moves from one process to another; nothing was stopped`);
+}
+
 /** How long a signalled process has to go, before a kill and after it. */
 const GONE_MS = 5_000;
 
@@ -242,20 +264,19 @@ function stopHosted(name: string, record: SessionRecord & RunnerRecord) {
   );
   if (r.ok) return;
   // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
-  const husk = runsStill(name, record, `${r.said}; `);
-  let runs = husk;
+  let runs = runsStill(name, record, `${r.said}; `);
   for (const signal of ["SIGTERM", "SIGKILL"] as const) {
     if (!runs) break;
-    const left = terminateTree(record.pid as number, undefined, signal);
+    const left = terminateTree(record.pid as number, undefined, signal, process.pid);
     if (left) throw new Refusal(`couldn't stop ${name}: ${r.said}; ${left}`);
     const until = Date.now() + GONE_MS;
     while ((runs = runsStill(name, record, `${r.said}; `)) && Date.now() < until) sleep(100);
   }
-  // It may run on under a pid its service moved it to; with its own process ended here, no word is no life.
+  // It may run on under a pid its service moved it to, its own process ended here or not.
   const now = liveState(record);
   if (now.state === "live")
     throw new Refusal(`couldn't stop ${name}: ${r.said}; it still runs as pid ${now.pid}`);
-  if (now.state === "unknown" && !husk)
+  if (now.state === "unknown")
     throw new Refusal(`couldn't stop ${name}: ${r.said}; whether it runs can't be told (${now.cause})`);
 }
 
@@ -300,11 +321,8 @@ if (isMain(import.meta.url)) {
       const ifLive = rest[0] === "--if-live";
       const [only, pid, ...more] = ifLive ? rest.slice(1) : rest;
       if (more.length || only?.startsWith("--")) throw new Refusal(usage);
-      // One read for every question here: a second one, failing, would pass for an answer.
-      const seen = readRecord(defaultDir(), name);
-      const now = ifLive || pid ? liveState(seen) : null;
-      if (now?.state === "unknown")
-        throw new Refusal(`whether ${name} runs can't be told (${now.cause}); nothing was stopped`);
+      const { seen, now } =
+        ifLive || pid ? steadyLook(name) : { seen: readRecord(defaultDir(), name), now: null };
       if (ifLive && now?.state === "dead") {
         recordEnd(name, seen);
         process.exit(4);

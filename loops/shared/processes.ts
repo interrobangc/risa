@@ -255,12 +255,14 @@ export function workingIn(
 
 /**
  * SIGNAL (SIGTERM by default) to PID and its descendants, from one process table walked down the
- * ppid chain, never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests).
+ * ppid chain, never by pattern. Null when sent, else what failed. TABLE stands in for ps (tests). SPARE, a process
+ * under PID, and those between the two are left: they carry the end out, and end by themselves.
  */
 export function terminateTree(
   pid: number,
   table: () => Map<number, { ppid: number }> = processTable,
   signal: NodeJS.Signals = "SIGTERM",
+  spare?: number,
 ): string | null {
   let rows;
   try {
@@ -273,7 +275,9 @@ export function terminateTree(
   const tree = [pid];
   for (let i = 0; i < tree.length; i++)
     for (const c of children.get(tree[i] as number) ?? []) if (!tree.includes(c)) tree.push(c);
-  for (const p of tree)
+  const spared = new Set<number>();
+  for (let p = spare; p && p !== pid && !spared.has(p); p = rows.get(p)?.ppid) spared.add(p);
+  for (const p of tree.filter((t) => !spared.has(t)))
     try {
       process.kill(p, signal);
     } catch (e) {

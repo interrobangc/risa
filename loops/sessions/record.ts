@@ -386,13 +386,9 @@ export function markEnd(
     const endMark: EndMark = { id, bye: now.bye };
     // None read: the field goes, so an earlier end's ids never pass for this one's; nor does its rest.
     const selfEndItems = ids && !rests ? JSON.stringify(ids) : undefined;
-    merged(
-      dir,
-      name,
-      { selfEnded: at, selfEndItems, endMark, ...(theirs ? {} : { idleEnd: rest }) },
-      { ifPid: pid },
-    );
-    return { rests };
+    const fields = { selfEnded: at, selfEndItems, endMark, ...(theirs ? {} : { idleEnd: rest }) };
+    // Dropped or taken since the read above: nothing is marked.
+    return merged(dir, name, fields, { ifPid: pid }) && { rests };
   });
 }
 
