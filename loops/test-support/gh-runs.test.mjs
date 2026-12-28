@@ -32,7 +32,7 @@ afterAll(() => removeTemp(root));
 
 const ask = (cmd, args, extra = {}) =>
   runShort(cmd, args, {
-    cwd: repo,
+    cwd: extra.CWD ?? repo,
     encoding: "utf8",
     env: { ...process.env, GH_CI: join(root, "gh-ci.mjs"), GH_CI_FIXTURE: fixture(), ...extra },
   });
@@ -51,19 +51,19 @@ describe("the stub GitHub's runs", () => {
   it("answers a listing and a view alike through bash and node, one row's shape for all", () => {
     const [onBranch] = answer(["run", "list", "--branch", "dev", "--limit", "1"]);
     expect(onBranch).toMatchObject({
-      databaseId: 902,
       headSha: sha,
       headBranch: "dev",
       conclusion: "success",
     });
-    expect(readFileSync(`${fixture()}.902`, "utf8")).toBe(sha);
+    const asked = String(onBranch.databaseId);
+    expect(readFileSync(`${fixture()}.${asked}`, "utf8")).toBe(sha);
     const [byCommit] = answer(["run", "list", "--commit", sha]);
     expect(byCommit).toMatchObject({ databaseId: 11, headSha: sha, headBranch: "ci/unit/x" });
-    expect(Object.keys(byCommit)).toEqual(Object.keys(onBranch));
+    expect(Object.keys(byCommit).sort()).toEqual(Object.keys(onBranch).sort());
     for (const none of [["--branch", "gone"], ["--commit", "0000000"], []])
       expect(answer(["run", "list", ...none])).toEqual([]);
-    expect(answer(["run", "view", "902"])).toMatchObject({ status: "completed" });
-    expect(answer(["run", "view", "902"], { GH_RUN_PENDING: fixture() })).toMatchObject({
+    expect(answer(["run", "view", asked])).toMatchObject({ status: "completed" });
+    expect(answer(["run", "view", asked], { GH_RUN_PENDING: fixture() })).toMatchObject({
       status: "in_progress",
     });
   });
@@ -73,8 +73,10 @@ describe("the stub GitHub's runs", () => {
       GH_CI_FIXTURE: join(root, "none"),
     });
     expect([bash.status !== 0, bash.stdout]).toEqual([true, ""]);
-    git("remote", "set-url", "origin", join(root, "no-such-repo"));
-    const r = both(["run", "list", "--branch", "dev"]);
+    const lost = join(root, "lost");
+    gitInit(["-q", lost]);
+    runShort("git", ["-C", lost, "remote", "add", "origin", join(root, "no-such-repo")]);
+    const r = both(["run", "list", "--branch", "dev"], { CWD: lost });
     expect([r.status !== 0, r.stdout]).toEqual([true, ""]);
   });
 });

@@ -9,27 +9,28 @@
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The calls so far, one JSON object a line; and the row a `--bg` listed. */
+/**
+ * The calls so far, and the row a `--bg` listed. A call is its count of arguments, each argument, and
+ * CLAUDE_CONFIG_DIR as `set` or `unset` and its value, each ended by a NUL: no word needs escaping.
+ */
 const CALLS = "claude-bg.calls";
 const ROW = "claude-bg.row.json";
 const PROGRAM = "claude-bg-stub.cjs";
 
 const word = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
+// A call is written whole in a file of its own first, so two at once never mix in CALLS.
 const front = (dir: string) => `#!/usr/bin/env bash
 S=${word(dir)}
+folder=unset; [[ -z \${CLAUDE_CONFIG_DIR+x} ]] || folder=set
+printf '%s\\0' "$#" "$@" "$folder" "\${CLAUDE_CONFIG_DIR:-}" > "$S/call.$$" && cat "$S/call.$$" >> "$S/${CALLS}" && rm "$S/call.$$" || exit 1
 [[ \${1:-} == agents ]] || exec node "$S/${PROGRAM}" "$@"
-json() { local s=\${1//\\\\/\\\\\\\\}; s=\${s//\\"/\\\\\\"}; printf '"%s"' "$s"; }
-args=; for a in "$@"; do args+=\${args:+,}$(json "$a"); done
-folder=null; [[ -z \${CLAUDE_CONFIG_DIR+x} ]] || folder=$(json "$CLAUDE_CONFIG_DIR")
-echo "{\\"args\\":[$args],\\"configDir\\":$folder}" >> "$S/${CALLS}" || exit 1
 row=; if [[ -e "$S/${ROW}" ]]; then row=$(<"$S/${ROW}") || exit 1; fi
 echo "[$row]"
 `;
 
 const program = (dir: string) => `const fs = require("fs"), path = require("path");
 const S = ${JSON.stringify(dir)}, a = process.argv.slice(2);
-fs.appendFileSync(path.join(S, "${CALLS}"), JSON.stringify({ args: a, configDir: process.env.CLAUDE_CONFIG_DIR ?? null }) + "\\n");
 const rowFile = path.join(S, "${ROW}");
 const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
 if (a[0] === "--bg") {
@@ -66,10 +67,15 @@ export function forgetBgCalls(dir: string): void {
 export function bgCalls(dir: string): { args: string[]; configDir: string | null }[] {
   const file = join(dir, CALLS);
   if (!existsSync(file)) return [];
-  return readFileSync(file, "utf8")
-    .split("\n")
-    .filter(Boolean)
-    .map((l: string) => JSON.parse(l));
+  const words = readFileSync(file, "utf8").split("\0");
+  const calls = [];
+  // The last NUL leaves an empty word after it.
+  for (let at = 0; at < words.length - 1;) {
+    const args = words.slice(at + 1, (at += 1 + Number(words[at])));
+    calls.push({ args, configDir: words[at] === "set" ? words[at + 1] : null });
+    at += 2;
+  }
+  return calls;
 }
 
 /** The background launches among DIR's calls whose arguments name NAME (a session's --name). */

@@ -150,7 +150,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     planBranch("t", PLAN_T);
     planBranch("u", PLAN_U);
   });
-  beforeEach(() => at(copyFixture(built, "new-sh-cross-", ["home", "side", "offside"])));
+  beforeEach(() => at(copyFixture(built, "new-sh-cross-", REPOS)));
 
   it("makes the side's topic worktree from its trunk, the marker, then the slice from that branch", () => {
     const { r, ...where } = started();

@@ -19,14 +19,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { entries as queueEntries, put as queuePut } from "../attention/asks-queue.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
-import {
-  AskError,
-  DISPATCHER_SESSIONS,
-  answerAsk,
-  awaitsAnswer,
-  createAsk,
-  listAsks,
-} from "../attention/door.ts";
+import { DISPATCHER_SESSIONS, answerAsk, awaitsAnswer, createAsk, listAsks } from "../attention/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { MIGRATIONS_DIR, connect, migrate } from "../store/hub-db.ts";
 import { CONTEXT_SESSION } from "../dispatch/dispatch-context.ts";
@@ -36,10 +29,10 @@ import { LOGIN_SESSION } from "../dispatch/step-login.ts";
 import { CAP_SESSION } from "../dispatch/watchdog-rules.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
-import { SkepticError, recordVerdict } from "../review/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import { fileAsk } from "./ask-filing.ts";
 import { asks as asksOf } from "./asks-front.ts";
-import { inProcess } from "../test-support/in-process.ts";
+import { askHere } from "../test-support/ask-here.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -141,14 +134,14 @@ const atOnce = (calls) =>
  * have: the result as raw gives it. A refusal ends it as ask-front.ts does (`raw`'s cases prove that).
  */
 const here = ([cmd, ...argv], extra = {}, cwd = root) =>
-  inProcess(
+  askHere(
     () =>
       cmd === "ask"
         ? fileAsk(argv, async () => {
             throw new Error("a wait runs in a process of its own: raw or start");
           })
         : asksOf(argv),
-    { env: { ...env, ...extra }, cwd, refused: (e) => e instanceof AskError || e instanceof SkepticError },
+    { env: { ...env, ...extra }, cwd },
   );
 // The queue's own behavior, filed as the dispatcher (no skeptic); the skeptic's tests use here.
 const prd = (args, extra) =>

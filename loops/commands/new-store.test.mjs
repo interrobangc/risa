@@ -18,13 +18,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { CONFIG_NAME } from "../config/config.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { BRANCH } from "../store/private-store-read.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
@@ -82,34 +83,24 @@ Which PRDs exist.
     return cell === "—" ? [] : cell.split(", ");
   };
 
+  const identity = {
+    GIT_AUTHOR_NAME: "T",
+    GIT_AUTHOR_EMAIL: "t@example.com",
+    GIT_COMMITTER_NAME: "T",
+    GIT_COMMITTER_EMAIL: "t@example.com",
+  };
+  /** The repo and the store every case has a copy of its own of, and the store's path in it. */
+  let built;
+  const storeIn = (dir) => join(dir, "store.git");
   beforeAll(async () => {
-    root = realpathSync(tempDir("new-sh-store-"));
-    main = join(root, "repo");
-    loops = join(main, ".loops");
-    storeRemote = join(root, "store.git");
-    gitInit(["-q", "--bare", storeRemote]);
-    const identity = {
-      GIT_AUTHOR_NAME: "T",
-      GIT_AUTHOR_EMAIL: "t@example.com",
-      GIT_COMMITTER_NAME: "T",
-      GIT_COMMITTER_EMAIL: "t@example.com",
-    };
-    env = newShEnv(root, {
-      ...compileCache(root),
-      ...identity,
-      TRUNK: "dev",
-      BACKLOG_BY: "",
-      BACKLOG_PICKUP: "off",
-      RISA_MACHINE_CONFIG: join(root, "machine.json"),
-      RISA_INBOX_STORE: join(root, "clones"),
-      RISA_MAX_PRDS: "20",
-    });
-    env.RISA_CONFIG = makeRepo(main, {
+    built = realpathSync(tempDir("new-sh-store-built-"));
+    gitInit(["-q", "--bare", storeIn(built)]);
+    const repo = join(built, "repo");
+    makeRepo(repo, {
       tool: true,
-      config: (raw) => ({ ...raw, name: "sample", inbox: { repo: storeRemote, planning: true } }),
+      config: (raw) => ({ ...raw, name: "sample", inbox: { repo: storeIn(built), planning: true } }),
     });
-    git(main, "branch", "prd/s");
-    git(main, "checkout", "-q", "prd/s");
+    git(repo, "checkout", "-q", "-b", "prd/s");
     const { storeFor } = await import("../store/private-store-write.ts");
     const prev = Object.fromEntries(Object.keys(identity).map((k) => [k, process.env[k]]));
     Object.assign(process.env, identity);
@@ -123,7 +114,8 @@ Which PRDs exist.
         "sample/fixes-m-plan.md": STORE_MOVED_PLAN,
         "sample/backlog.md": STORE_BACKLOG,
       };
-      const store = storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } });
+      const seeding = tempDir("new-sh-store-seed-");
+      const store = storeFor(storeIn(built), { env: { RISA_INBOX_STORE: seeding } });
       store.writeFiles(Object.keys(seed), () => seed, "seed", { log: () => {} });
     } finally {
       for (const [k, v] of Object.entries(prev))
@@ -131,7 +123,29 @@ Which PRDs exist.
         else process.env[k] = v;
     }
   });
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
+  beforeEach(() => {
+    root = copyFixture(built, "new-sh-store-", ["repo"]);
+    main = join(root, "repo");
+    loops = join(main, ".loops");
+    storeRemote = storeIn(root);
+    // The config, committed, names the copy's own store, on the trunk as on the topic's branch.
+    const config = join(main, CONFIG_NAME);
+    writeFileSync(config, readFileSync(config, "utf8").replaceAll(storeIn(built), storeRemote));
+    git(main, "commit", "-q", "-am", "chore: the copy's store");
+    git(main, "branch", "-f", "dev", "prd/s");
+    env = newShEnv(root, {
+      ...compileCache(root),
+      ...identity,
+      TRUNK: "dev",
+      BACKLOG_BY: "",
+      BACKLOG_PICKUP: "off",
+      RISA_CONFIG: config,
+      RISA_MACHINE_CONFIG: join(root, "machine.json"),
+      RISA_INBOX_STORE: join(root, "clones"),
+      RISA_MAX_PRDS: "20",
+    });
+  });
+  afterEach(() => removeTemp(root));
 
   it("cuts slice 1 from the store's plan and pulls the plan and PRD into its worktree, clean", () => {
     const r = newSlice("s", 1);

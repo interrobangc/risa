@@ -17,15 +17,13 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
-import { inProcess } from "../test-support/in-process.ts";
+import { askHere } from "../test-support/ask-here.ts";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { noteOutage } from "../providers/door.ts";
-import { AskError } from "../attention/door.ts";
 import { fileAsk } from "../commands/ask-filing.ts";
 import { readAnswer } from "./ask-skeptic.ts";
 import { recordVerdict } from "./records.ts";
-import { SkepticError } from "./verdict-values.ts";
 
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
@@ -110,10 +108,9 @@ const asked = (answer, args, more = {}) =>
   });
 /** The same in this process, under that environment and folder: the result as `asked` gives it. */
 const ask = (answer, args, more = {}) =>
-  inProcess(() => fileAsk([...ON_GATE, ...args], async () => {}), {
+  askHere(() => fileAsk([...ON_GATE, ...args], async () => {}), {
     env: { ...env, FAKE_ANSWER: answer, ...more },
     cwd: repo,
-    refused: (e) => e instanceof AskError || e instanceof SkepticError,
   });
 const EVIDENCED = () => ["--question", "Fix the gate?", "--evidence", join(root, "evidence.md")];
 const DEFAULTS = ["--recommend", "Oil it", "--defaults"];
