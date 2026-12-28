@@ -25,7 +25,14 @@ export type LogEntry = {
 export type LogEntries = { entries: LogEntry[]; end: number; size: number };
 
 /** A finished answer to find: its HASH (saidAtStop's), the TURN it ended (null: the file's last), and the messages SETTLED before it; what is past END, how far the file is published, isn't there yet. */
-export type SaidAsk = { hash: string; turn: string | null; settled: string[]; end: number };
+export type SaidAsk = {
+  hash: string;
+  turn: string | null;
+  settled: string[];
+  end: number;
+  /** The note's own id: a program that gave the message's own there finds that message alone. */
+  stop?: string;
+};
 
 export type TailOptions = {
   turns?: number;
@@ -142,6 +149,11 @@ export interface Written {
     ((file: string, opts?: { from?: number; maxBytes?: number; tail?: boolean }) => LogEntries) | null;
   /** The id of the message in FILE that is the answer asked for, or null when it isn't there. Null as `entries` is. */
   readonly said: ((file: string, ask: SaidAsk) => string | null) | null;
+  /**
+   * Removes a conversation's FILE that is Risa's own copy, once nobody needs it. None for a program whose file is its
+   * own; a file that has it may be made anew under the same name.
+   */
+  readonly discard?: (file: string) => void;
   /** The last turns of a session's log, oldest first. Never throws: an unreadable one is [], told to LOG. */
   tail(file: string, opts?: TailOptions): Turn[];
   /** The context size a log ends on, null when it says none. AGENT: it is a subagent's. */

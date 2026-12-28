@@ -39,6 +39,8 @@ export interface ThreadResumeParams extends ThreadStartParams {
 export interface TurnStartParams {
   threadId: string;
   input: UserInput[];
+  /** Comes back as the `clientId` of the text's `userMessage` item, once it is in the thread. */
+  clientUserMessageId?: string;
   cwd?: string | null;
   model?: string | null;
   approvalPolicy?: string | null;
@@ -48,6 +50,8 @@ export interface TurnSteerParams {
   threadId: string;
   expectedTurnId: string;
   input: UserInput[];
+  /** As TurnStartParams'. */
+  clientUserMessageId?: string;
 }
 export interface TurnInterruptParams {
   threadId: string;
@@ -66,7 +70,13 @@ export interface TurnCompletedNotification {
 }
 /** A thread item of `item/completed`: a user message carries its input parts, an agent message its text. */
 export type ThreadItem =
-  | { type: "userMessage"; id: string; content: { type: string; text?: string }[] }
+  | {
+      type: "userMessage";
+      id: string;
+      content: { type: string; text?: string }[];
+      /** The `clientUserMessageId` its text was sent with; none: it had none. */
+      clientId?: string | null;
+    }
   | { type: "agentMessage"; id: string; text: string }
   | { type: string; id: string };
 export interface ItemCompletedNotification {
@@ -127,6 +137,9 @@ export interface RpcFault {
   message: string;
   line?: string;
 }
+
+/** App-server's own error reply: it took nothing. Any other failure of a request may have come after it did. */
+export class RpcRefusal extends Error {}
 
 /** The decline each approval kind takes (v2 items, v1 reviews, MCP elicitations); any other server request gets
  * an error reply, so app-server never waits on one. */
@@ -189,7 +202,7 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
       if (!p) return;
       pending.delete(msg.id);
       if (msg.error)
-        p.reject(new Error(`codex app-server: ${msg.error.message ?? JSON.stringify(msg.error)}`));
+        p.reject(new RpcRefusal(`codex app-server: ${msg.error.message ?? JSON.stringify(msg.error)}`));
       else p.resolve(msg.result);
     } else if (typeof msg.method === "string") {
       for (const fn of subs.get(msg.method) ?? []) fn(msg.params);

@@ -1,0 +1,129 @@
+// The conversation file of a launch (chat-file.ts), written on the real disk: what a fault of it costs.
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { completed, start, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
+import { scaledWait } from "../../test-support/test-limits.mjs";
+import { testTempDir } from "../../test-support/test-temp.mjs";
+import { saidHash } from "../said.ts";
+import { chatFileOf } from "./chat-file.ts";
+import { codexAsideSession, codexChatFile, codexTurnsSession } from "./files.ts";
+
+const CASE = { timeout: scaledWait(40_000) };
+const say = (id, text, turnId = "turn-1") => ({
+  threadId: "th",
+  turnId,
+  item: { type: "agentMessage", id, text },
+});
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => void vi.useRealTimers());
+
+/** A launch's file in a folder that `shut` closes to writing. */
+function launch() {
+  const dir = testTempDir("chat-file");
+  const file = join(dir, "scout.codex.chat-l1.jsonl");
+  const lost = [];
+  const make = () => chatFileOf({ file, log: () => {}, unsaved: (u) => lost.push(u) });
+  const lines = () => readFileSync(file, "utf8").trimEnd().split("\n");
+  const texts = () => lines().map((l) => JSON.parse(l).text);
+  return { dir, file, lost, make, lines, texts, shut: (on) => chmodSync(file, on ? 0o444 : 0o644) };
+}
+
+it("is made at the start, and keeps what comes while it can't be written, in order", () => {
+  const l = launch();
+  const chat = l.make();
+  expect(readFileSync(l.file, "utf8")).toBe("");
+  chat.completed(say("a1", "one"));
+  l.shut(true);
+  chat.completed(say("a2", "two"));
+  chat.completed(say("a3", "three"));
+  vi.advanceTimersByTime(3_000);
+  l.shut(false);
+  chat.completed(say("a4", "four"));
+  vi.advanceTimersByTime(1_000);
+  expect(l.texts()).toEqual(["one", "two", "three", "four"]);
+  expect(l.lost).toEqual([]);
+});
+
+it("gives a message up after 5 seconds, tells an agent's alone, and never writes it later", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  const user = { type: "userMessage", id: "u1", clientId: "c1", content: [{ type: "text", text: "hot?" }] };
+  chat.completed({ threadId: "th", turnId: "turn-1", item: user });
+  chat.completed(say("a1", "very hot"));
+  vi.advanceTimersByTime(4_000);
+  expect(l.lost).toEqual([]);
+  vi.advanceTimersByTime(2_000);
+  expect(l.lost).toMatchObject([{ turnId: "turn-1", id: "th/turn-1/a1", said: saidHash("very hot") }]);
+  l.shut(false);
+  chat.completed(say("a2", "later"));
+  vi.advanceTimersByTime(5_000);
+  expect(l.texts()).toEqual(["later"]);
+  l.shut(true);
+  chat.completed(say("a3", "the last"));
+  chat.close();
+  expect(l.lost.map((u) => u.id)).toEqual(["th/turn-1/a1", "th/turn-1/a3"]);
+});
+
+it("goes on after a torn last line, which costs itself alone", () => {
+  const l = launch();
+  writeFileSync(l.file, '{"thread":"th","tu');
+  l.make().completed(say("a1", "one"));
+  expect(l.lines()).toEqual(['{"thread":"th","tu', expect.stringContaining('"one"')]);
+});
+
+it("is none of the files the old scan takes for a session's turns", () => {
+  const file = codexChatFile("", "scout", "l1");
+  expect([codexTurnsSession(file), codexAsideSession(file)]).toEqual([null, null]);
+});
+
+it(
+  "from the driver has each message under its own ids, and what is lost is told until it is noted",
+  CASE,
+  async () => {
+    vi.useRealTimers();
+    const chatFile = join(testTempDir("cf-"), "scout.codex.chat-l1.jsonl");
+    const answer = (id, text) => ({
+      method: "item/completed",
+      params: { ...say(id, text), threadId: "thread-fake-1" },
+    });
+    const d = withCompanion([], { chatFile });
+    await d.running();
+    expect(existsSync(chatFile)).toBe(true);
+    d.cue([{ on: "turn/steer", send: [answer("a1", "very")] }]);
+    d.say({ say: "take", id: "t1", text: "is it hot?", once: true });
+    const lines = () =>
+      readFileSync(chatFile, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+    await wait(() => lines().length === 2, "both messages");
+    expect(lines()).toMatchObject([
+      {
+        thread: "thread-fake-1",
+        turn: "turn-1",
+        item: "u-t1",
+        client: "t1",
+        role: "user",
+        text: "is it hot?",
+      },
+      { thread: "thread-fake-1", turn: "turn-1", item: "a1", client: null, role: "assistant", text: "very" },
+    ]);
+    chmodSync(chatFile, 0o444);
+    d.cue([{ on: "turn/steer", send: [answer("a2", "lost"), completed("turn-1")] }]);
+    await d.ask({ op: "input", text: "more" });
+    await wait(() => d.told("unsaved").length === 1, "the loss");
+    expect(d.told("unsaved")[0]).toMatchObject({ turnId: "turn-1", id: "thread-fake-1/turn-1/a2" });
+    process.kill(d.pids()[0], "SIGKILL");
+    await wait(() => d.told("unsaved").length === 2, "the loss told again");
+  },
+);
+
+it("that can't be made is no end of the session", CASE, async () => {
+  vi.useRealTimers();
+  const d = start([], { chatFile: join(testTempDir("cn-"), "gone", "scout.codex.chat-l1.jsonl") });
+  await d.running();
+  expect(d.logged().some((l) => l.event === "conversation file not made")).toBe(true);
+});

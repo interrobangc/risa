@@ -418,7 +418,9 @@ export function companion({
           due = false;
           return;
         case "turn-end":
-          return;
+          return say({ say: "ended", turnId: t.turnId });
+        case "unsaved":
+          return say({ say: "noted", id: t.id });
         case "idle":
           idle = true;
           due = t.due;
