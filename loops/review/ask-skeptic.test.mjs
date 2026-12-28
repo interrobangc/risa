@@ -225,8 +225,8 @@ describe("ask --evidence", () => {
     }
   });
 
-  it("passes over no program whose run was ended by a signal, whatever it had said", async () => {
-    const r = await withEvidence("ask\nFine.\n", undefined, {
+  it("passes over no program whose run was ended by a signal, whatever it had said", () => {
+    const r = asked("ask\nFine.\n", [...EVIDENCED(), ...DEFAULTS], {
       RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
       FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
       FAKE_CODEX_KILLED: "1",
