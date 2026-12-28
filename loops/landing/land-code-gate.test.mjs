@@ -277,6 +277,17 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(passed(r)).toBe(false);
   });
 
+  it("asks for the order on a diff of Markdown only too, which has no code review (RISA-5627)", async (context) => {
+    const { expect, git, commit, landOn } = gate(context);
+    git("checkout", "-q", "-B", BRANCH, "dev");
+    commit({ "docs/a.md": "a" }, "docs");
+    git("push", "-q", "-f", "origin", BRANCH);
+    git("checkout", "-q", "dev");
+    const r = await landOn(["--by-user"], { RISA_LAND_ORDER: "p9" });
+    expect(r.status, out(r)).not.toBe(0);
+    expect(r.stderr).toContain("--order p9 doesn't land");
+  });
+
   // RISA-2802: a crash used to exit 1, read as a no-go (and passed under --by-user).
   it("refuses on a crash in land-skeptic.ts, naming it, even with --by-user", async (context) => {
     const { expect, root, landOn } = gate(context);

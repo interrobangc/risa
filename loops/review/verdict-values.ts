@@ -123,7 +123,7 @@ export const roundError = (round: number | null | undefined): SkepticError =>
 
 /** What comes before asking the user, past round-3 blockers (RISA-5627). */
 export const ORDER_FIRST =
-  "where an order of the user's covers it, the coordinator, the Fable reviewer and an Opus skeptic answer first, and the user is asked nothing unless one says no (_Past the review rounds_ in the landing skill)";
+  "where an order of the user's covers it, the coordinator, the Fable reviewer and an Opus skeptic answer first, and the user is asked only once one of them says no or can't answer (_Past the review rounds_ in the landing skill)";
 
 /** A fourth code review round is never run: the user decides (RISA-2916). */
 export const NO_ROUND_4 = `there is no round 4: a fix past round-3 blockers is the user's call. ${ORDER_FIRST.replace(/^w/, "W")}. Else ask the user: land it with --no-review on their word, or close the topic for a replan`;

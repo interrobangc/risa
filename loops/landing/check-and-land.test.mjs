@@ -1010,7 +1010,9 @@ describe("past round-3 blockers (RISA-4727)", () => {
       expect((await land(["--order", "p9", "--stop-at-ready"])).code).toBe(0);
       commit(wt, "notes.md", "more\n");
       await refused("no yes from the coordinator");
-      // Taken back, the tree is the approved one again; the commits still aren't merges alone.
+      // Taken back, the tree is the approved one again, the trunk unmoved since; no merge is on top.
+      all();
+      commit(wt, "notes.md", "yet more\n");
       git(wt, "revert", "--no-edit", "HEAD");
       await refused("no yes from the coordinator");
     });

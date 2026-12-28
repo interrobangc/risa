@@ -293,7 +293,8 @@ function main() {
     if (stage !== "code") throw new Error(`no stage ${stage}`);
     const facts = readings(o, o.branch.slice(o.branch.indexOf("/") + 1));
     const prd = o.branch.startsWith(loadConfig().config.branches.prefixes.prd);
-    return isTopicWave(prd, o.row, facts.docsOnly)
+    // A landing on an order asks for it whatever its diff: Markdown alone has no code review, but still its no.
+    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.docsOnly)
       ? facts.codeGate(o.verdicts, o.codexClean)
       : ({ outcome: "go", values: { verdicts: "" } } as const);
   };
