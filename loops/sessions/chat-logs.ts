@@ -88,7 +88,8 @@ const orNothing = <T>(list: T[]) => (list.length ? list : undefined);
 
 /**
  * RUN's CONVERSATION, held before, is done with. SEEN: what of it was read, its transcript's SIZE and its Stops; where
- * there is more by now, as the run went back to it and left it again, nothing goes and the answer is false.
+ * there is more by now, as the run went back to it and left it again, or the transcript is gone, nothing goes and the
+ * answer is false.
  */
 export const readLog = (
   run: Run,
@@ -99,8 +100,7 @@ export const readLog = (
     if (file.conversation === conversation) return true;
     const log = file.earlier?.find((e) => e.conversation === conversation);
     if (seen && log) {
-      // One that is gone has no more.
-      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size ?? seen.size;
+      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size;
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
       if (size !== seen.size || !(file.stops ?? []).every(known)) return false;
     }

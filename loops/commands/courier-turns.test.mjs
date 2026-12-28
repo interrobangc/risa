@@ -34,46 +34,39 @@ import {
 
 useCourierHub();
 
-/** The two seconds are never stretched for a busy machine: a test of them is tried again, and a courier too slow fails each time. */
-const PROMISED = { retry: 2 };
-
 describe("an answer in the file", () => {
-  it(
-    "is on the hub at once, and once, while the tender's own scan is held in the middle",
-    PROMISED,
-    async () => {
-      const m = await machine();
-      const scout = await talker(m, "scout", [typed("is it hot?")]);
-      await m.start();
-      await soon(() => textsOf(m)).toEqual(["is it hot?"]);
-      const { held, open } = gate();
-      const scan = publishTurns({
-        scanned: [[m.project, [{ name: "scout", transcript: scout.talk }]]],
-        dirs: new Map([[m.project, m.sessions]]),
-        machine: m.name,
-        cursors: new Map(),
-        call: async (op, args) => {
-          await held;
-          return call(db, op, args);
-        },
-      });
-      scout.add(answer("very"));
-      await promptly(() => textsOf(m)).toEqual(["is it hot?", "very"]);
-      open();
-      expect((await scan).failed).toBe(0);
-      const old = await db.query("select text from session_turns where project = $1 and role = 'assistant'", [
-        m.project,
-      ]);
-      expect(old).toEqual([{ text: "very" }]);
-      expect((await rowsOf(m))[1]).toMatchObject({
-        session: "scout",
-        conversation: scout.conversation,
-        machine: m.name,
-        run: scout.run.launch,
-        role: "assistant",
-      });
-    },
-  );
+  it("is on the hub at once, and once, while the tender's own scan is held in the middle", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("is it hot?")]);
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["is it hot?"]);
+    const { held, open } = gate();
+    const scan = publishTurns({
+      scanned: [[m.project, [{ name: "scout", transcript: scout.talk }]]],
+      dirs: new Map([[m.project, m.sessions]]),
+      machine: m.name,
+      cursors: new Map(),
+      call: async (op, args) => {
+        await held;
+        return call(db, op, args);
+      },
+    });
+    scout.add(answer("very"));
+    await promptly(() => textsOf(m)).toEqual(["is it hot?", "very"]);
+    open();
+    expect((await scan).failed).toBe(0);
+    const old = await db.query("select text from session_turns where project = $1 and role = 'assistant'", [
+      m.project,
+    ]);
+    expect(old).toEqual([{ text: "very" }]);
+    expect((await rowsOf(m))[1]).toMatchObject({
+      session: "scout",
+      conversation: scout.conversation,
+      machine: m.name,
+      run: scout.run.launch,
+      role: "assistant",
+    });
+  });
 
   it("is there once after the hub was down, after an append whose answer was lost, and after a restart", async () => {
     const m = await machine();
@@ -125,60 +118,52 @@ describe("an answer in the file", () => {
     expect(scout.conversation).toBe(again.conversation);
   });
 
-  it(
-    "behind much else, or beside a long conversation catching up, comes as soon; caught up is only the end",
-    PROMISED,
-    async () => {
-      const m = await machine();
-      const scout = await talker(m, "scout", [typed("one")]);
-      const { held, open } = gate();
-      let holding = false;
-      await m.start({
-        seam: async (on, op, args) => {
-          if (holding && op === "run_turns.append" && args.name === "baker" && args.from > 0) await held;
-          return call(on, op, args);
-        },
-      });
-      await soon(() => textsOf(m)).toEqual(["one"]);
-      scout.add(...Array.from({ length: 50 }, () => noise(100_000)), answer("two"));
-      await promptly(() => textsOf(m)).toEqual(["one", "two"]);
-      const long = Array.from({ length: 12 }, (_, i) => [noise(500_000), answer(`baker ${i}`)]).flat();
-      holding = true;
-      const baker = await talker(m, "baker", long);
-      await soon(async () => (await logOf(baker.conversation))?.position).toBeTruthy();
-      const log = await logOf(baker.conversation);
-      expect(Number(log.position)).toBeLessThan(statSync(baker.talk).size);
-      expect(log.caught_up_at).toBeNull();
-      scout.add(answer("three"));
-      open();
-      await promptly(() => textsOf(m)).toContain("three");
-      await soon(async () => (await logOf(baker.conversation)).caught_up_at).toBeTruthy();
-      const order = await textsOf(m);
-      expect(order.filter((/** @type {string} */ t) => t.startsWith("baker"))).toHaveLength(12);
-      expect(order.indexOf("three")).toBeLessThan(order.indexOf("baker 11"));
-    },
-  );
+  it("behind much else, or beside a long conversation catching up, comes as soon; caught up is only the end", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    const { held, open } = gate();
+    let holding = false;
+    await m.start({
+      seam: async (on, op, args) => {
+        if (holding && op === "run_turns.append" && args.name === "baker" && args.from > 0) await held;
+        return call(on, op, args);
+      },
+    });
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    scout.add(...Array.from({ length: 50 }, () => noise(100_000)), answer("two"));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    const long = Array.from({ length: 12 }, (_, i) => [noise(500_000), answer(`baker ${i}`)]).flat();
+    holding = true;
+    const baker = await talker(m, "baker", long);
+    await soon(async () => (await logOf(baker.conversation))?.position).toBeTruthy();
+    const log = await logOf(baker.conversation);
+    expect(Number(log.position)).toBeLessThan(statSync(baker.talk).size);
+    expect(log.caught_up_at).toBeNull();
+    scout.add(answer("three"));
+    open();
+    await promptly(() => textsOf(m)).toContain("three");
+    await soon(async () => (await logOf(baker.conversation)).caught_up_at).toBeTruthy();
+    const order = await textsOf(m);
+    expect(order.filter((/** @type {string} */ t) => t.startsWith("baker"))).toHaveLength(12);
+    expect(order.indexOf("three")).toBeLessThan(order.indexOf("baker 11"));
+  });
 
-  it(
-    "in a file made only after the session's first event comes as soon, and the wait for the file is no fault",
-    PROMISED,
-    async () => {
-      const m = await machine();
-      const scout = await talker(m, "scout");
-      const late = join(m.home, "late.jsonl");
-      const conversation = `late-${m.project}`;
-      chat.bindRun(scout.run, { conversation, transcript: late, socket: scout.socket }, "", {});
-      const { called, lines } = await m.start({ beatMs: 100 });
-      const passes = () => called.filter((op) => op === "console.queued").length;
-      await soon(passes).toBeGreaterThan(10);
-      await soon(async () =>
-        (await beatOf(m.name)).runs.map((/** @type {any} */ r) => r.behindSince),
-      ).toEqual([undefined]);
-      writeFileSync(late, jsonl([typed("one"), answer("two")]));
-      await promptly(() => textsOf(m)).toEqual(["one", "two"]);
-      expect(lines.join()).not.toContain("isn't published");
-    },
-  );
+  it("in a file made only after the session's first event comes as soon, and the wait for the file is no fault", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout");
+    const late = join(m.home, "late.jsonl");
+    const conversation = `late-${m.project}`;
+    chat.bindRun(scout.run, { conversation, transcript: late, socket: scout.socket }, "", {});
+    const { called, lines } = await m.start({ beatMs: 100 });
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    await soon(passes).toBeGreaterThan(10);
+    await soon(async () => (await beatOf(m.name)).runs.map((/** @type {any} */ r) => r.behindSince)).toEqual([
+      undefined,
+    ]);
+    writeFileSync(late, jsonl([typed("one"), answer("two")]));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    expect(lines.join()).not.toContain("isn't published");
+  });
 
   it("that can't be read as a line is told as that, and the turns after it come", async () => {
     const m = await machine();
@@ -212,40 +197,36 @@ describe("a phone message", () => {
     ]);
   });
 
-  it(
-    "is taken while every publishing call is held, and the beat says since when the session is behind",
-    PROMISED,
-    async () => {
-      const m = await machine();
-      const scout = await talker(m, "scout", [typed("one")]);
-      let { held, open } = gate();
-      open();
-      const { called } = await m.start({
-        beatMs: 100,
-        seam: async (on, op, args) => {
-          if (op.startsWith("run_turns.")) await held;
-          return call(on, op, args);
-        },
-      });
-      const behind = async () => (await beatOf(m.name)).runs[0]?.behindSince;
-      await soon(() => textsOf(m)).toEqual(["one"]);
-      await soon(behind).toBeUndefined();
-      ({ held, open } = gate());
-      const before = called.length;
-      const since = Date.now();
-      scout.add(answer("two"));
-      await soon(() => called.slice(before)).toContain("run_turns.append");
-      await m.send("hello");
-      // In the time the real hand waits.
-      expect(await scout.take({}, ANSWER_MS)).toEqual(["hello"]);
-      await soon(behind).toBeTruthy();
-      expect(Date.parse(await behind())).toBeGreaterThanOrEqual(since);
-      expect(await textsOf(m)).toEqual(["one"]);
-      open();
-      await soon(() => textsOf(m)).toEqual(["one", "two"]);
-      await soon(behind).toBeUndefined();
-    },
-  );
+  it("is taken while every publishing call is held, and the beat says since when the session is behind", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    let { held, open } = gate();
+    open();
+    const { called } = await m.start({
+      beatMs: 100,
+      seam: async (on, op, args) => {
+        if (op.startsWith("run_turns.")) await held;
+        return call(on, op, args);
+      },
+    });
+    const behind = async () => (await beatOf(m.name)).runs[0]?.behindSince;
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    await soon(behind).toBeUndefined();
+    ({ held, open } = gate());
+    const before = called.length;
+    const since = Date.now();
+    scout.add(answer("two"));
+    await soon(() => called.slice(before)).toContain("run_turns.append");
+    await m.send("hello");
+    // In the time the real hand waits.
+    expect(await scout.take({}, ANSWER_MS)).toEqual(["hello"]);
+    await soon(behind).toBeTruthy();
+    expect(Date.parse(await behind())).toBeGreaterThanOrEqual(since);
+    expect(await textsOf(m)).toEqual(["one"]);
+    open();
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    await soon(behind).toBeUndefined();
+  });
 });
 
 it("a project not switched on has no row in either table, and its run files keep nothing to be read", async () => {

@@ -9,7 +9,18 @@ import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { call, db, machine, soon, stateOf, useCourierHub } from "../test-support/courier-fixture.ts";
-import { typed, answer, jsonl, talker, rowsOf, textsOf, logOf, gate } from "../test-support/talk-fixture.ts";
+import {
+  typed,
+  answer,
+  jsonl,
+  talker,
+  rowsOf,
+  textsOf,
+  logOf,
+  gate,
+  noise,
+  promptly,
+} from "../test-support/talk-fixture.ts";
 
 useCourierHub();
 
@@ -24,11 +35,11 @@ describe("a conversation two names are on", () => {
     const cook = await m.session("cook", { conversation: scout.conversation, transcript: scout.talk });
     await soon(() => cook.file().owner).toMatchObject({ name: "scout" });
     scout.add(answer("two"));
-    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
     writeRecord(m.sessions, "cook", { ended: new Date().toISOString() });
     await soon(() => cook.file()).toBeNull();
     scout.add(answer("three"));
-    await soon(() => textsOf(m)).toEqual(["one", "two", "three"]);
+    await promptly(() => textsOf(m)).toEqual(["one", "two", "three"]);
     expect(new Set((await rowsOf(m)).map((/** @type {any} */ r) => r.session))).toEqual(new Set(["scout"]));
   });
 
@@ -45,10 +56,49 @@ describe("a conversation two names are on", () => {
     const cook = await m.session("cook", { conversation: scout.conversation, transcript });
     await soon(() => cook.file().owner).toMatchObject({ name: "scout" });
     scout.add(answer("two"));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+  });
+
+  it("keeps its owner's run file while the hub hasn't said whose it is", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one"), noise(1_100_000), answer("two")]);
+    const { conversation, talk: transcript } = scout;
+    await call(db, "console.bind", { project: m.project, name: "scout", conversation });
+    scout.end();
+    await m.session("cook", { conversation, transcript });
+    const { held, open } = gate();
+    const { called } = await m.start({
+      seam: async (on, op, args) => {
+        if (op === "run_turns.positions") await held;
+        return call(on, op, args);
+      },
+    });
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    await soon(passes).toBeGreaterThan(5);
+    expect(scout.file()).not.toBeNull();
+    open();
     await soon(() => textsOf(m)).toEqual(["one", "two"]);
   });
 
-  it("has no missing answer of that run's, known to be the owner's before or only by its first append", async () => {
+  it("is read from where the hub has it, when its owner's next run has it in another file", async () => {
+    const m = await machine();
+    const first = typed("one");
+    const scout = await talker(m, "scout", [first]);
+    const { called } = await m.start();
+    await soon(async () => (await logOf(scout.conversation))?.caught_up_at).toBeTruthy();
+    // Read past, with no turn in it for the hub.
+    scout.add(noise(5_000));
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 10);
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two"), noise(9_000)]));
+    const again = { conversation: scout.conversation, transcript: other, launch: "launch-again" };
+    await m.session("scout", again);
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+  });
+
+  it("has no missing answer of that run's, bound before or by the publisher", async () => {
     for (const bound of [true, false]) {
       const m = await machine();
       const conversation = `talk-${m.project}-scout`;
@@ -141,7 +191,7 @@ describe("a conversation that is over", () => {
     scout.stop("three");
     on(`other-${m.project}`, other);
     open();
-    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
     expect(scout.file().stops).toHaveLength(1);
     expect(scout.file().earlier).toHaveLength(1);
   });
@@ -172,6 +222,47 @@ describe("a conversation that is over", () => {
     await soon(() => scout.file()).toBeNull();
   });
 
+  it("whose file goes missing as it is closed is kept for, and what it says once it is back comes", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    scout.rest();
+    scout.end();
+    const away = `${scout.talk}.away`;
+    let gone = false;
+    const { called, lines } = await m.start({
+      seam: async (on, op, args) => {
+        const got = await call(on, op, args);
+        if (op === "run_turns.append" && args.closedAt && !gone) {
+          gone = true;
+          renameSync(scout.talk, away);
+        }
+        return got;
+      },
+    });
+    await soon(() => lines.join("\n")).toContain("can't be checked: ENOENT");
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 3);
+    expect(scout.file()).not.toBeNull();
+    appendFileSync(away, jsonl([answer("two")]));
+    renameSync(away, scout.talk);
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+  });
+
+  it("in a folder that can't be entered for 30 days is given up, and why is told", async () => {
+    const m = await machine();
+    const shut = join(m.home, "shut");
+    mkdirSync(shut, { mode: 0o000 });
+    onTestFinished(() => chmodSync(shut, 0o700));
+    const transcript = join(shut, "talk.jsonl");
+    const scout = await m.session("scout", { conversation: `shut-${m.project}`, transcript });
+    writeRecord(m.sessions, "scout", { ended: new Date().toISOString() });
+    const { lines } = await m.start({ now: () => Date.now() + 31 * DAY });
+    await soon(() => scout.file()).toBeNull();
+    expect(lines.join("\n")).toMatch(/can't be checked: EACCES.*shut\/talk\.jsonl/);
+    expect(lines.join("\n")).toContain("given up");
+  });
+
   it("in a folder that can't be entered holds up no other conversation, nor the pass", async () => {
     const m = await machine();
     const shut = join(m.home, "shut");
@@ -187,7 +278,7 @@ describe("a conversation that is over", () => {
     const { lines } = await m.start();
     await soon(() => textsOf(m)).toEqual(["one"]);
     scout.add(answer("two"));
-    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
     // The live one's too is told as what it is, never taken for a file not made yet.
     for (const name of ["baker", "cook"])
       await soon(() => lines.join("\n")).toMatch(

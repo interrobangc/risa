@@ -59,6 +59,24 @@ describe("a conversation before a clear", () => {
     expect([s.file().earlier, s.file().conversation]).toEqual([undefined, "talk-1"]);
   });
 
+  it("stays where its transcript is gone or longer than what was read, or it has a Stop not seen", () => {
+    const { sessions, scout } = folder();
+    const transcript = join(dirname(sessions), "talk.jsonl");
+    const s = scout();
+    chat.bindRun(s.run, { conversation: "talk-a", transcript, socket: "/s/launch-1" }, "", {});
+    s.stop("t1", "same", "talk-a");
+    s.bind("talk-b");
+    const stops = (s.file().stops ?? []).map((x) => x.id);
+    const read = (/** @type {any} */ seen) => logs.readLog(s.run, "talk-a", seen);
+    expect(read({ size: 3, stops })).toBe(false);
+    writeFileSync(transcript, "four");
+    expect(read({ size: 3, stops })).toBe(false);
+    expect(read({ size: 4, stops: [] })).toBe(false);
+    expect(s.file().earlier?.map((e) => e.conversation)).toContain("talk-a");
+    expect(read({ size: 4, stops })).toBe(true);
+    expect(s.file().earlier?.map((e) => e.conversation)).not.toContain("talk-a");
+  });
+
   it("is one of many, none dropped for their number, as none of its Stops is", () => {
     const { scout, read } = folder();
     const s = scout("launch-1", "talk-0");
