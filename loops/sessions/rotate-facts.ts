@@ -14,6 +14,8 @@
 //       (chat-close.ts closeRun); a line when it waited or gave up; exit 0 whatever happened, but
 //       3 when NAME's record is, or has become, another process's than PROCESS (chat-run.ts processIdOf), which is
 //       never closed.
+//   node rotate-facts.ts chat-reopen <name> [<process>]
+//       NAME's session, closed so, goes on after all: it takes phone chat again (chat-close.ts reopenRun); never fails
 //   node rotate-facts.ts rotation <topic> <name> <project> [<n>...]
 //       sessions/rotate.sh's reads for one rotation of a topic (RISA-3710: each was its own start, ~2 s a
 //       rotation), its plan's rows on stdin (JSON, commands/rotate-front.ts plan's): rotationFacts'
@@ -367,6 +369,14 @@ async function program() {
     const out = await waitHandoff(defaultDir(), name, Number(rest[0]), Number(rest[1]) || 0);
     if (out.why) console.log(out.why);
     process.exit(out.state === "started" ? 0 : out.state === "refused" ? 1 : 2);
+  } else if (cmd === "chat-reopen" && name) {
+    try {
+      const { reopenRun } = await import("./chat-close.ts");
+      reopenRun(defaultDir(), name, rest[0]);
+    } catch (e) {
+      // fallback: its mail waits until the mark runs out by itself, minutes from now
+      console.error(`${name} takes no phone chat for some minutes: ${e instanceof Error ? e.message : e}`);
+    }
   } else if (cmd === "chat-close" && name) {
     process.exitCode = (await chatClose(name, rest[0] ?? "")) ? 0 : 3;
   } else if (cmd === "rotation") {
@@ -394,7 +404,7 @@ async function program() {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<process>] | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
+      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<process>] | chat-reopen <name> [<process>] | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
     );
     process.exit(2);
   }

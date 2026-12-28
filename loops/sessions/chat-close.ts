@@ -54,6 +54,16 @@ export function closeRun(sessions: string, name: string, now = Date.now(), only 
   });
 }
 
+/** NAME's session, which closeRun closed, goes on after all: it takes mail again, if it is still ONLY's process. */
+export function reopenRun(sessions: string, name: string, only = "") {
+  const live = liveRun(sessions, name);
+  if (!live || (only && live.process !== only)) return;
+  change(live.run, undefined, (file) => {
+    file.closing = null;
+    file.waited = null;
+  });
+}
+
 /** Whether an end of NAME's session (ONLY: closeRun's) waits for its turn, as closeRun says; a fault costs the wait, never the end. */
 export function endWaits(sessions: string, name: string, only = ""): boolean {
   try {

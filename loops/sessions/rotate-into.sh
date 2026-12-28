@@ -251,6 +251,8 @@ ends_nothing() {
   release_slot
   # The same record where its service only moved it to another pid: it goes on, so no longer as one being replaced.
   [[ -z $rec_pid ]] || sessions set "$name" --if-pid "$rec_pid" rotating= >/dev/null 2>&1 || true
+  [[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
+    node "$bin/sessions/rotate-facts.ts" chat-reopen "$name" "$rec_process" || true
   die "rotate-into: $1; nothing was ended"
 }
 code=0

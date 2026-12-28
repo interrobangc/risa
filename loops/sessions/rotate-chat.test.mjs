@@ -317,6 +317,8 @@ exec /bin/ps "$@"
       const started = new Date().toISOString();
       writeRecord(sessions, name, { kind: "backlog", remote: name, dir: main, started, ...own });
       const run = { sessions, name, launch: "launch-1" };
+      chat.reserveRun(run);
+      chat.bindRun(run, { conversation: "talk-1", transcript: null, socket: "/s/old.sock" }, "", {});
       const r = rotateInto({ run, pid }, { RISA_CLAUDE_BIN: stub, PATH: `${bin}:${process.env.PATH}` });
       const { code: exit, stdout, stderr } = await r.done;
       expect(existsSync(join(state, "ps-failed"))).toBe(true);
@@ -326,6 +328,8 @@ exec /bin/ps "$@"
       if (code) {
         expect(stderr).toContain("nothing was ended");
         expect(readRecord(sessions, name)?.rotating).toBeFalsy();
+        // It goes on, so it takes mail as before.
+        expect(chat.readRun(run)?.closing).toBeNull();
       }
     },
   );
