@@ -902,14 +902,19 @@ describe("a skeptic before every ask", () => {
     expect((await here(question("--recommend", "keep", "--defaults", "--skeptic", id))).status).toBe(0);
     const again = raw(question("--recommend", "keep", "--defaults", "--skeptic", id));
     expect(again.status).toBe(1);
-    expect(again.stderr).toMatch(/already used/);
+    // The command's own end for a skeptic's refusal: the one line, no trace.
+    expect(again.stderr).toMatch(/^[^\n]*already used[^\n]*\n$/);
     expect((await here(question("--waits", "--skeptic", "s99"))).stderr).toMatch(/no such skeptic record/);
   });
 
   it("a question that can't be filed doesn't burn the verdict", async () => {
     const id = verdict();
     const bad = raw(question("--recommend", "neither", "--defaults", "--skeptic", id));
-    expect([bad.status, bad.stderr]).toEqual([1, expect.stringContaining("isn't one of the options")]);
+    // The command's own end for a filing's refusal: the one line, no trace.
+    expect([bad.status, bad.stderr]).toEqual([
+      1,
+      expect.stringMatching(/^[^\n]*isn't one of the options[^\n]*\n$/),
+    ]);
     expect(filed()).toBeNull();
     expect(existsSync(join(skepticDir, `${id}.used`))).toBe(false);
     expect((await here(question("--recommend", "keep", "--defaults", "--skeptic", id))).status).toBe(0);
