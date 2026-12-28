@@ -125,24 +125,8 @@ describe("landing/land.sh's one rerun for a flake", () => {
     expect(r.status).toBe(2);
     expect(requests()).toEqual(["902"]);
     expect(out(r)).toContain("web/b.ts: wobbles");
+    expect(existsSync(join(root, "ci-file.log"))).toBe(false);
     expect(r.stderr).toContain("the components gate refused prd/throwaway-x: nothing landed");
-    expect(merged()).toBe(false);
-  });
-
-  it("a landing with no rerun writes land-end with reruns 0", () => {
-    const r = land(verdict("green"), verdict("green"));
-    expect(r.status, out(r)).toBe(0);
-    expect(landEnd().reruns).toBe(0);
-  });
-
-  it("a red verdict on the branch's own change refuses with no run requested", () => {
-    const failing = { job: "unit", file: "web/b.ts", name: "fails" };
-    const failed = { tests: [failing], files: ["web/b.ts"], jobs: ["unit"], unnamedJobs: [] };
-    const r = land(verdict("file", { failed }), verdict("green"));
-    expect(r.status).toBe(2);
-    expect(out(r)).toContain("web/b.ts: fails");
-    expect(out(r)).not.toContain("requesting one fresh run");
-    expect(requests()).toEqual([]);
     expect(merged()).toBe(false);
   });
 

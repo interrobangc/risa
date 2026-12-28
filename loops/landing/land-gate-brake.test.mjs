@@ -28,18 +28,11 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const brake = { jobs: [], tests: [failing], files: [] };
     const fixture = (g) => ({ ...g.on(g.verdict("brake", { failed, brake })), devFails: [failing] });
 
-    it("refuses naming its item", async ({ expect, onTestFinished }) => {
-      const g = gate({ onTestFinished });
-      const r = await g.land(fixture(g));
-      expect(r.status).toBe(1);
-      expect(out(r)).toContain(`${TEST}: fails (B-77)`);
-      expect(g.merged()).toBe(false);
-    });
-
-    it("refuses --fixes with another item", async ({ expect, onTestFinished }) => {
+    it("refuses naming its item, --fixes with another one too", async ({ expect, onTestFinished }) => {
       const g = gate({ onTestFinished });
       const r = await g.land(fixture(g), ["--fixes", "B-8"]);
       expect(r.status).toBe(1);
+      expect(out(r)).toContain(`${TEST}: fails (B-77)`);
       expect(g.merged()).toBe(false);
     });
 

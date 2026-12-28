@@ -106,6 +106,11 @@ describe("landUnsynced", () => {
     expect((await landUnsynced(tip(), f)).outcome).toBe("go");
     const moves = facts({ trunkAgain: () => "d9" });
     expect(await landUnsynced(tip(), moves)).toEqual(synced("it moved again"));
+    // Moved onto a file the branch changed: the second judgement syncs, after the one typecheck.
+    const news = [facts().brought(), { goes: false, why: "dev changed a.ts" }];
+    const shared = facts({ trunkAgain: () => "d2", brought: () => news.shift() });
+    expect(await landUnsynced(tip(), shared)).toEqual(synced("dev changed a.ts"));
+    expect(shared.log).toEqual(["brake", "typecheck"]);
   });
   it("refuses a brake, a tip that moved and a trunk it can't read; syncs for a fixed brake", async () => {
     const braked = { ...NO_BRAKE, why: "braked" };
@@ -211,9 +216,20 @@ describe("syncTip", () => {
       refused("stale-head", "couldn't push it: rejected"),
     );
   });
+  it("with no commit to name, a sync that stops says nothing of a clash", async () => {
+    const { why } = await syncTip(tip(), ask(), with_({ sync: async () => ({ ok: false, said: "" }) }));
+    expect(why).toContain("land's sync stopped: finish the merge in /w");
+    expect(why).not.toContain("the clash");
+  });
+  it("syncs past a brake whose fix is on the trunk", async () => {
+    const f = with_({ brake: () => ({ ...NO_BRAKE, why: "braked", fixed: true }) });
+    expect((await syncTip(tip(), ask(), f)).outcome).toBe("go");
+    expect(f.log).toContain("sync");
+  });
   it("a live brake refuses before any sync", async () => {
     const f = with_({ brake: () => ({ ...NO_BRAKE, why: "braked" }) });
     expect(await syncTip(tip(), ask(), f)).toEqual(refused("brake", "braked"));
+    expect(f.log).toEqual([]);
   });
 });
 

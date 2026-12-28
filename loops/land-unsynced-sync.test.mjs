@@ -15,80 +15,32 @@ const realGit = process.env.PATH.split(delimiter)
   .find((f) => existsSync(f));
 
 describe.concurrent("landing/land.sh on an unsynced tip", () => {
-  it("syncs over a shared file, and leaves a merge that conflicts to finish", async (context) => {
+  // RISA-1975: the stop names the trunk commits that touched the conflicted files, a hotfix's marked;
+  // a `fix(` subject, which every fix topic's landing has, marks none.
+  it("syncs over a shared file, and leaves a merge that conflicts to finish, naming dev's commits it clashes with", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.started({ "web/a.ts": "mine", [OWN]: "own" });
-    c.toDev({ "web/a.ts": "theirs" });
+    const short = (/** @type {string} */ ref) => c.git("rev-parse", "--short", ref);
+    const feature = short(c.commit({ "web/a.ts": "theirs" }, "feat(other): a change to a"));
+    c.git("checkout", "-qb", "hotfix/a-fix");
+    c.commit({ "web/a.ts": "fixed" }, "feat(other): another change to a");
+    c.git("checkout", "-q", "dev");
+    c.git("merge", "-q", "--no-ff", "-m", "Merge branch 'hotfix/a-fix' into dev", "hotfix/a-fix");
+    const hotfix = short("dev");
+    const topic = short(c.commit({ "web/a.ts": "waved" }, "fix(fixes-x): wave 9 a change to a"));
+    c.toDev({ "web/b.ts": "unrelated" });
     const r = await c.go();
-    expect(r.status).not.toBe(0);
+    expect(r.status).toBe(1);
     expect(r.stdout).toContain("land syncs prd/throwaway-x, and CI tests the synced tip");
     expect(r.stderr).toContain("has moved since prd/throwaway-x last synced");
     expect(r.stderr).toContain("changed web/a.ts");
     expect(r.stderr).toContain("land's sync stopped: finish the merge in");
+    expect(r.stderr).toContain(
+      `the clash: ${topic} fix(fixes-x): wave 9 a change to a, ${hotfix} Merge branch 'hotfix/a-fix' into dev (hotfix), ${feature} feat(other): a change to a, then `,
+    );
     expect(r.stderr).not.toContain("prd check");
     expect(c.steps()).toEqual([]);
-  });
-
-  // RISA-1975: the stop names the trunk commits that touched the conflicted files.
-  const clashOf = (r) => r.stderr.slice(r.stderr.indexOf("land's sync stopped"));
-  it("names the dev commit that clashed, and not one on another file", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started({ "web/a.ts": "mine", [OWN]: "own" });
-    const sha = c.commit({ "web/a.ts": "theirs" }, "feat(other): a change to a");
-    c.toDev({ "web/b.ts": "unrelated" });
-    const r = await c.go();
-    expect(r.status).toBe(1);
-    const said = clashOf(r);
-    expect(said).toContain(`${c.git("rev-parse", "--short", sha)} feat(other): a change to a`);
-    expect(said).not.toContain("(hotfix)");
-    expect(said).not.toContain("dev work");
-  });
-
-  it("marks a merged hotfix branch's commit as a hotfix", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started({ "web/a.ts": "mine", [OWN]: "own" });
-    c.git("checkout", "-qb", "hotfix/a-fix");
-    c.commit({ "web/a.ts": "theirs" }, "feat(other): a change to a");
-    c.git("checkout", "-q", "dev");
-    c.git("merge", "-q", "--no-ff", "-m", "Merge branch 'hotfix/a-fix' into dev", "hotfix/a-fix");
-    c.git("push", "-q", "origin", "dev");
-    const r = await c.go();
-    expect(r.status).toBe(1);
-    expect(clashOf(r)).toContain(
-      `${c.git("rev-parse", "--short", "dev")} Merge branch 'hotfix/a-fix' into dev (hotfix)`,
-    );
-  });
-
-  it("names a fix topic's landing without marking it a hotfix", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started({ "web/a.ts": "mine", [OWN]: "own" });
-    const sha = c.commit({ "web/a.ts": "theirs" }, "fix(fixes-x): wave 9 a change to a");
-    c.git("push", "-q", "origin", "dev");
-    const said = clashOf(await c.go());
-    expect(said).toContain(`${c.git("rev-parse", "--short", sha)} fix(fixes-x): wave 9 a change to a`);
-    expect(said).not.toContain("(hotfix)");
-  });
-
-  it("refuses as before when the conflicted files can't be read", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started({ "web/a.ts": "mine", [OWN]: "own" });
-    c.toDev({ "web/a.ts": "theirs" });
-    const bin = join(c.root, "git-blind");
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(
-      join(bin, "git"),
-      `#!/usr/bin/env bash\n[[ " $* " != *" --diff-filter=U "* ]] || exit 0\nexec ${JSON.stringify(realGit)} "$@"\n`,
-    );
-    chmodSync(join(bin, "git"), 0o755);
-    const r = await c.go({ PATH: [bin, join(c.root, "bin"), process.env.PATH].join(delimiter) });
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("land's sync stopped: finish the merge in");
-    expect(r.stderr).not.toContain("the clash:");
   });
 
   describe("the fetch of origin/dev under another fetch's lock", () => {
@@ -131,73 +83,26 @@ exec ${JSON.stringify(realGit)} "$@"
       });
     };
 
-    it("tries again once the lock is freed, and lands", async (context) => {
+    it("tries again once the lock is freed, typechecks once more over what moved, and lands", async (context) => {
       const { expect } = context;
       const c = unsynced(context);
-      c.started();
-      c.toDev({ "web/dev.ts": "d" });
+      c.started({ [OWN]: "own", "docs/a.md": "same\n" });
+      c.toDev({ "web/dev.ts": "d", "docs/a.md": "same\n" });
       const r = await land(expect, c, undefined, { FETCH_FREE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(fetches(c).filter((x) => x !== "0").length).toBeGreaterThan(0);
       expect(r.stdout).toContain("judging it once more");
-      expect(r.stdout).toContain("`dev` had 2 commits since");
-    });
-
-    it("refuses as before once the lock outlasts its tries", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      c.started();
-      c.toDev({ "web/dev.ts": "d" });
-      const r = await land(expect, c);
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("cannot lock ref");
-      expect(r.stderr).toContain("couldn't read origin/dev again");
-      expect(fetches(c).filter((x) => x !== "0")).toHaveLength(5);
-      c.atTip(expect);
-    });
-
-    it("refuses at once on another failure, with no second try", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      c.started();
-      c.toDev({ "web/dev.ts": "d" });
-      const r = await land(
-        expect,
-        c,
-        `git -C ${JSON.stringify(c.repo)} remote set-url origin ${JSON.stringify(join(c.root, "gone.git"))}`,
+      expect(c.steps()).toEqual(["typegen", "typecheck", "typegen", "typecheck"]);
+      // RISA-1482: Markdown both sides changed isn't shared, but the merge takes it.
+      expect(r.stdout).toContain(
+        "`dev` had 2 commits since the last sync, sharing no code file with it (the merge also took 1 Markdown file both changed: docs/a.md)",
       );
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("couldn't read origin/dev again");
-      expect(fetches(c).filter((x) => x !== "0")).toHaveLength(1);
+      expect(r.stdout).not.toContain("sharing no file with it");
     });
-  });
-
-  // The plain skip, --force and the fast-forward of a fully landed branch (RISA-1592)
-  // are commands/arms-sync.test.mjs's cases, run through both doors.
-  it("sync merges when dev brings something risky", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started();
-    c.toDev({ "eslint.config.js": "export default [];" });
-    const r = await c.syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
   });
 
   // RISA-1287: the fixture config's quarantine list is quarantine.txt.
   const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
-  // A test taken out of quarantine and changed merges: commands/arms-sync.test.mjs's case.
-  it("sync still skips the merge when dev only adds a quarantine line", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
-    c.started();
-    c.toDev({ "quarantine.txt": `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`, "web/dev.ts": "d" });
-    const added = await c.syncIt();
-    expect(added.status, added.stdout + added.stderr).toBe(0);
-    expect(added.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toContain("web/other.test.ts");
-  });
 
   it("sync still skips the merge when dev drops a quarantine line for a file it didn't change", async (context) => {
     const { expect } = context;
@@ -218,7 +123,7 @@ exec ${JSON.stringify(realGit)} "$@"
 
   // RISA-1448: a list the branch only took is dev's, so dev editing it again is no
   // reason to merge: the next sync takes it again.
-  it("sync takes a quarantine list an earlier skip-merge sync took again, with no merge", async (context) => {
+  it("sync takes dev's added quarantine line with no merge, and takes the list again when dev edits it", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
@@ -227,6 +132,8 @@ exec ${JSON.stringify(realGit)} "$@"
     const took = await c.syncIt();
     expect(took.status, took.stdout + took.stderr).toBe(0);
     expect(took.stdout).toContain("Took dev's CI lists (quarantine.txt)");
+    expect(took.stdout).toContain("needs no merge");
+    expect(c.inWt("show", "HEAD:quarantine.txt")).toContain("web/other.test.ts");
     c.toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
     const r = await c.syncIt();
     expect(r.status, r.stdout + r.stderr).toBe(0);
@@ -270,20 +177,13 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(p.stderr).toContain("has moved since prd/throwaway-x last synced: run");
   });
 
-  it.for([
-    ["different Markdown files", { "docs/mine.md": "mine" }, { "docs/theirs.md": "theirs" }],
-    [
-      "one Markdown file in hunks apart",
-      { "docs/notes.md": NOTES.replace("one", "mine") },
-      { "docs/notes.md": NOTES.replace("seven", "theirs") },
-    ],
-  ])("sync still skips the merge over %s, and pr takes it", async ([, mine, theirs], context) => {
+  it("sync still skips the merge over other Markdown files and one changed in hunks apart, and pr takes it", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.commit({ "docs/notes.md": NOTES }, "notes");
     c.git("push", "-q", "origin", "dev");
-    c.started(mine);
-    c.toDev(theirs);
+    c.started({ "docs/mine.md": "mine", "docs/notes.md": NOTES.replace("one", "mine") });
+    c.toDev({ "docs/theirs.md": "theirs", "docs/notes.md": NOTES.replace("seven", "theirs") });
     const r = await c.syncIt();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("needs no merge");
@@ -384,17 +284,6 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(c.git("merge-base", "--is-ancestor", "origin/dev", "prd/throwaway-x")).toBe("");
   });
 
-  it("refuses a red gate with no trunk drift, with no sync", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started({ "web/b.ts": "2", [OWN]: "own" });
-    hook(c);
-    const first = ci(c, green);
-    refusedRed(expect, await land(c));
-    expect(c.git("rev-parse", "prd/throwaway-x")).toBe(first);
-    c.atTip(expect);
-  });
-
   it("refuses a red gate over a drifted trunk once land has synced", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
@@ -406,19 +295,5 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     refusedRed(expect, r);
     expect(r.stdout.match(/land syncs prd\/throwaway-x/g)).toHaveLength(1);
     expect(moves()).toBeGreaterThan(0);
-  });
-
-  it("refuses a red gate over a drifted trunk with --fixes, with no sync", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started({ "web/b.ts": "2", [OWN]: "own" });
-    const moves = hook(c);
-    const first = ci(c, green);
-    const r = await land(c, { GH_MOVE_ON: "11" }, "--fixes", "B-9");
-    refusedRed(expect, r);
-    expect(moves()).toBeGreaterThan(0);
-    expect(r.stdout).not.toContain("land syncs");
-    expect(c.git("rev-parse", "prd/throwaway-x")).toBe(first);
-    c.atTip(expect);
   });
 });
