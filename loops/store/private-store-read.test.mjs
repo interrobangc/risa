@@ -2,14 +2,26 @@
 // Codex session's sandbox may read the store but not write it, and a read still lists. The
 // fixture's temp bare repo and clone folders (private-store-fixture.mjs), never ~/.risa.
 // Tests ./private-store-read.ts
-import { chmodSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
+import { TRACKING, cloneName } from "./private-store-read.ts";
 import { storeFor } from "./private-store-write.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import {
   add,
+  ageClone,
   FILE,
   fast,
   remote,
@@ -162,5 +174,77 @@ describe("the fetches of a dispatcher's tick (RISA-5272)", () => {
       expect(s.renew()).toBe(false);
       expect(s.read(FILE, { strict: true })).toContain("one");
     });
+  });
+});
+
+describe("the last good fetch (RISA-5638)", () => {
+  const headOf = (/** @type {string} */ name) =>
+    join(root, `clones-${name}`, cloneName(remote), "FETCH_HEAD");
+  const branchOf = (/** @type {string} */ name) => join(headOf(name), "..", TRACKING);
+  /** The time the clone NAME's last fetch is set to, 20 minutes back. */
+  const aged = (/** @type {string} */ name) => {
+    const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 20 * 60_000);
+    ageClone(join(headOf(name), ".."), at);
+    return at.getTime();
+  };
+
+  it("is none before one, then that fetch's own time, and an emptied file is no word on it", () => {
+    const s = store("fetched");
+    expect(s.lastFetch()).toBeNull();
+    s.write(FILE, add("one"), "seed", fast);
+    s.renew();
+    const at = aged("fetched");
+    expect(s.lastFetch()).toBe(at);
+    // A fetch under way: git empties the file as it starts, its time then the start's.
+    writeFileSync(headOf("fetched"), "");
+    expect(s.lastFetch()).toBe(at);
+  });
+
+  it("is no newer for a fetch that couldn't move the branch", () => {
+    const s = store("stuck");
+    s.write(FILE, add("one"), "seed", fast);
+    s.renew();
+    const at = aged("stuck");
+    expect(s.lastFetch()).toBe(at);
+    store("elsewhere").write(FILE, add("three"), "another's", fast);
+    const lock = join(headOf("stuck"), "..", "refs/remotes/origin/main.lock");
+    mkdirSync(join(lock, ".."), { recursive: true });
+    writeFileSync(lock, "");
+    expect(s.renew()).toBe(false);
+    expect(statSync(headOf("stuck")).size).toBeGreaterThan(0);
+    expect(s.lastFetch()).toBe(at);
+    rmSync(lock);
+    expect(s.renew()).toBe(true);
+    expect(s.lastFetch()).toBe(statSync(headOf("stuck")).mtimeMs);
+  });
+
+  it("is a push's own time once it moved the branch, read for the first time after it, however old the fetch", () => {
+    const s = store("pushed");
+    s.write(FILE, add("one"), "seed", fast);
+    s.renew();
+    const from = Date.now();
+    s.write(FILE, add("two"), "more", fast);
+    // The fetch names the commit before the push, whenever it was made.
+    expect(readFileSync(headOf("pushed"), "utf8").startsWith(String(s.commit()))).toBe(false);
+    const old = new Date(from - 1_200_000);
+    utimesSync(headOf("pushed"), old, old);
+    expect(s.lastFetch()).toBe(statSync(branchOf("pushed")).mtimeMs);
+    // A file's time and the clock's may differ by less than a second.
+    expect(Number(s.lastFetch())).toBeGreaterThan(from - 1000);
+  });
+
+  it("stays the old one after a fetch that failed, and is the branch's own where no fetch was seen", () => {
+    for (const name of ["old", "new"]) {
+      store(name).write(FILE, add(name), "seed", fast);
+      store(name).renew();
+    }
+    const at = aged("old");
+    expect(store("old").lastFetch()).toBe(at);
+    renameSync(remote, `${remote}.away`);
+    for (const name of ["old", "new"]) expect(store(name).renew()).toBe(false);
+    expect([store("old").lastFetch(), store("new").lastFetch()]).toEqual([
+      at,
+      statSync(branchOf("new")).mtimeMs,
+    ]);
   });
 });

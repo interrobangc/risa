@@ -12,6 +12,7 @@ export {
   onHub,
   openTopics,
   openTopicsOn,
+  CLONE_FRESH_MS,
   queueFolder,
   readBacklog,
   stillQueued,

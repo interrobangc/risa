@@ -151,7 +151,7 @@ const wornIn = (flavor: string, session: string | null) => (session === CAPTAIN_
 /**
  * One row per live session in SESSIONS (the records' folder), in name order.
  * @param opts session: that one session alone; config: the project's, for the context limits
- *   (unset: limitsFor reads the cwd's); listing: SESSIONS' (listingOf), read already; proc, jobAlive: the process and job-runner checks (tests fake them)
+ *   (unset: limitsFor reads the cwd's); listing: SESSIONS' (listingOf), read already; keep: false writes no index of ended records; proc, jobAlive: the process and job-runner checks (tests fake them)
  */
 export function activityRows(
   sessions: string,
@@ -164,6 +164,7 @@ export function activityRows(
     flavor = machineFlavor(),
     session = null,
     listing,
+    keep = true,
     proc,
     jobAlive,
   }: {
@@ -175,11 +176,12 @@ export function activityRows(
     flavor?: string;
     session?: string | null;
     listing?: Listing;
+    keep?: boolean;
     proc?: (pid: number) => { startedMs: number } | null;
     jobAlive?: (job: any) => boolean;
   } = {},
 ) {
-  const { records, worn } = listing ?? listingOf(sessions, wornIn(flavor, session));
+  const { records, worn } = listing ?? listingOf(sessions, wornIn(flavor, session), keep);
   const asked = records.filter(({ name }) => session === null || name === session);
   // One ps for them all, not one each.
   const probe = proc

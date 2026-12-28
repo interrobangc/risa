@@ -5,6 +5,9 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { cloneName } from "../store/private-store-read.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { ageClone, makeRemote } from "../test-support/private-store-fixture.mjs";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { rankScan } from "./ask-rank-scan.ts";
 
@@ -177,16 +180,39 @@ it("takes one reading of the config: a store name changed while the hub answers 
   expect(await scan()).toEqual([factOf("bakery", [RANKED])]);
 });
 
-it("gives no fact where the topics can't be known current: a store whose clone holds no switch", async () => {
-  const inbox = { repo: join(root, "no-such-store.git"), planning: true };
-  checkout("bakery", { config: { inbox } });
-  hub.bakery = [ask()];
-  expect(await scan()).toEqual([]);
+/** A checkout of the project NAME, one question open, its backlog in a git store fetched just now; the store's clone. */
+function inGit(/** @type {string} */ name) {
+  const remote = join(root, "store.git");
+  makeRemote(remote);
+  const who = { NAME: "T", EMAIL: "t@example.com" };
+  for (const [key, value] of Object.entries(who))
+    for (const role of ["AUTHOR", "COMMITTER"]) vi.stubEnv(`GIT_${role}_${key}`, value);
+  onTestFinished(() => vi.unstubAllEnvs());
+  const store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones") } });
+  store.write(`${name}/backlog.md`, () => TOPICS, "seed", { log: () => {} });
+  store.renew();
+  checkout(name, { config: { inbox: { repo: remote, planning: true } } });
+  hub[name] = [ask()];
+  return join(root, "clones", cloneName(remote));
+}
+
+it("ranks a project whose backlog is in git by the store's clone, and leaves it out, saying so once in the same words, while that is old", async () => {
+  const clone = inGit("bakery");
+  const fact = { project: "bakery", questions: [RANKED] };
+  expect(await scan()).toEqual([{ kind: "asks-ranked", key: "bakery", fact }]);
   expect(log).toEqual([]);
+  for (const min of [6, 7]) {
+    const at = new Date(Date.now() - min * 60_000);
+    ageClone(clone, at);
+    expect(await scan()).toEqual([]);
+  }
+  expect(log).toEqual([expect.stringContaining("left out: its backlog's copy"), log[0]]);
+  // With no question open there is nothing to rank by it.
   hub.bakery = [];
   expect(await scan()).toEqual([
     { kind: "asks-ranked", key: "bakery", fact: { project: "bakery", questions: [] } },
   ]);
+  expect(log).toHaveLength(2);
 });
 
 const BREAKS = {

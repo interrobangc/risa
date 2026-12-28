@@ -235,8 +235,16 @@ function agents(env: NodeJS.ProcessEnv): AgentRow[] {
 /** How long one `agents --json` may take. */
 const AGENTS_MS = 15_000;
 
+/** How often this process has asked `agents --json` for a config folder's rows, by the folder ("": the default). */
+const asked = new Map<string, number>();
+const countAsk = (env: NodeJS.ProcessEnv) => {
+  const key = env.CLAUDE_CONFIG_DIR ?? "";
+  asked.set(key, (asked.get(key) ?? 0) + 1);
+};
+
 /** `agents --json`'s rows under ENV; throws when the call fails or its output doesn't parse. */
 function agentsStrict(env: NodeJS.ProcessEnv): unknown {
+  countAsk(env);
   const r = spawnSync(claudeBin(env), ["agents", "--json"], {
     env,
     encoding: "utf8",
@@ -311,6 +319,7 @@ async function agentsAhead(env: NodeJS.ProcessEnv): Promise<void> {
   const key = env.CLAUDE_CONFIG_DIR ?? "";
   // An older read never stands in for this one, should it fail.
   rowsRead.delete(key);
+  countAsk(env);
   try {
     const { stdout } = await promisify(execFile)(claudeBin(env), ["agents", "--json"], {
       env,
@@ -628,6 +637,7 @@ export const adapter: Adapter = {
     const folders = new Map(envs.map((env) => [env.CLAUDE_CONFIG_DIR ?? "", env]));
     await Promise.all([...folders.values()].map(agentsAhead));
   },
+  listings: () => new Map(asked),
   /**
    * One that runs the claude command, or, with BACKGROUND, Claude Code's versioned binary
    * (`…/claude/versions/<v> --resume …`: a background session's, whose argv[0] names no `claude`,
