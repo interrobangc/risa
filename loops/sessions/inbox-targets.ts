@@ -2,7 +2,7 @@
 // `inboxSocket`, whether it is live, the mailboxes it reads, and the post into its socket.
 //
 // Who reads what is the hook's rule (context.ts): the backlog session its own folder (each message
-// marked done once shown) and, with no coordinator live (coordinatorLiveIn), the project mailbox
+// marked done once shown) and, with no coordinator live (coordinatorLiveBy), the project mailbox
 // (ownMailbox); the coordinator the project mailbox, less the reports the tender holds; any other
 // session its own folder (sessionMailbox). A record named backlog or coordinator of another kind
 // reads neither (RISA-2388).
@@ -18,7 +18,7 @@ import { existsSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { backlogMailbox, ownMailbox, sessionMailbox } from "../messaging/door.ts";
 import type { PostResult, Reading, SweepTarget } from "../messaging/door.ts";
-import { coordinatorLiveIn } from "./coordinator-live.ts";
+import { coordinatorLiveBy } from "./coordinator-live.ts";
 import { inboxText, postToInbox } from "./inbox-post.ts";
 import type { MailBox } from "./inbox-post.ts";
 import type { liveState } from "./liveness.ts";
@@ -39,7 +39,7 @@ type Box = Omit<Reading, "post"> & { box: MailBox };
 /**
  * MAIN's sessions that take posts, each as the sweep takes it. ENV: the mailboxes' (RISA_MESSAGES_DIR
  * names the project's); OUT: a line for a record that can't take a moved socket; POST: the socket write;
- * DAEMON stands in for liveState's daemon read (tests).
+ * DAEMON stands in for liveState's daemon read (tests); STATE judges in its place, for one who sweeps on and on.
  */
 export function inboxTargets({
   main,
@@ -48,6 +48,7 @@ export function inboxTargets({
   out,
   post = postToInbox,
   daemon,
+  state,
 }: {
   main: string;
   env: Env;
@@ -55,9 +56,10 @@ export function inboxTargets({
   out: Out;
   post?: Post;
   daemon?: Daemon;
+  state?: typeof liveState;
 }): SweepTarget[] {
   const sessions = sessionsDirOf(main);
-  const facts = sessionFacts(sessions, { now, daemon });
+  const facts = sessionFacts(sessions, { now, daemon, state });
   return facts.seats
     .map(({ name }) => ({ name, record: facts.recordOf(name) as any }))
     .filter(({ record }) => record?.inboxSocket && !record.ended && record.started)
@@ -74,7 +76,7 @@ export function inboxTargets({
           return live.state !== "dead";
         },
         readings: () =>
-          readingOf(main, name, record, env, now).map(({ box, ...reading }) => ({
+          readingOf(main, name, record, env, now, state).map(({ box, ...reading }) => ({
             ...reading,
             post: async (messages: any[]) =>
               postTo(target, inboxText(messages, penv, now, { box, main }), {
@@ -140,14 +142,21 @@ async function postTo(
 }
 
 /** The mailboxes session NAME (its RECORD) reads now, by the hook's rule. */
-function readingOf(main: string, name: string, record: any, env: Env, now: number): Box[] {
+function readingOf(
+  main: string,
+  name: string,
+  record: any,
+  env: Env,
+  now: number,
+  state?: typeof liveState,
+): Box[] {
   const penv = env as NodeJS.ProcessEnv;
   if (name === "backlog" || name === "coordinator") {
     if (record.kind !== name) return [];
     const project = { dir: ownMailbox(main, penv), box: "project" as const };
     if (name === "coordinator") return [{ ...project, held: true }];
     const own = { dir: backlogMailbox(main), box: "backlog" as const, done: true };
-    return coordinatorLiveIn(sessionsDirOf(main), now) ? [own] : [own, project];
+    return coordinatorLiveBy(state)(sessionsDirOf(main), now) ? [own] : [own, project];
   }
   return [{ dir: sessionMailbox(main, name, penv), box: "session" }];
 }

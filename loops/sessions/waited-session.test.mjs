@@ -1,12 +1,14 @@
 // Whether the session a `messages --wait` is for still runs (waited-session.ts): on its own, and as the
 // wait asks it. Sessions are fictional.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { waitForMessages } from "../messaging/door.ts";
 import { createMessage, isShownTo, listMessages } from "../messaging/messages.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { RECORD_WAIT_MS, waitedSessionLive } from "./waited-session.ts";
+import { heardFile, takePlace } from "./heard.ts";
+import { DROPPED_MS, LISTED_MS, steadyState } from "./liveness.ts";
+import { HUSK_MS, RECORD_WAIT_MS, waitedSessionLive } from "./waited-session.ts";
 
 // The wait that quit on 2026-12-17 (18:35Z): the coordinator's wait stopped as "ended" while the
 // session ran, read live a minute later. Its pid ran; Claude Code's daemon listed no row for it a
@@ -47,17 +49,142 @@ describe("a wait whose session's daemon row flaps (RISA-4352)", () => {
     clock += 50_000;
     expect(live()).toBe(true);
     rows = "live";
+    clock += 10_000;
     expect(live()).toBe(true);
-    // Gone again: the grace starts over, and ends the wait once spent.
+    // Gone again: seen at the next look, where the grace starts over, and ends the wait once spent.
     rows = "gone";
+    clock += LISTED_MS;
     expect(live()).toBe(true);
     clock += 60_000;
     expect(live()).toBe(false);
     expect(warned).toHaveLength(1);
   });
+
+  it("asks the daemon of a running session once in a while, not on each pass, and at once when its pid goes (RISA-5646)", () => {
+    let clock = Date.parse("2026-12-17T18:35:00.000Z");
+    let asked = 0;
+    let state = /** @type {any} */ (running);
+    const live = /** @type {() => boolean} */ (
+      waitedSessionLive(
+        "/nowhere",
+        {},
+        { session: "coordinator", started },
+        {
+          read: () => record,
+          probe: () => state,
+          daemon: () => {
+            asked++;
+            return /** @type {any} */ (state === running ? { state: "live", pid: 4242 } : { state: "gone" });
+          },
+          now: () => clock,
+        },
+      )
+    );
+    for (let pass = 0; pass < 10; pass++) {
+      expect(live()).toBe(true);
+      clock += 15_000;
+    }
+    expect(asked).toBe(1);
+    clock += LISTED_MS;
+    expect(live()).toBe(true);
+    expect(asked).toBe(2);
+    state = { state: "gone" };
+    expect(live()).toBe(false);
+    expect(asked).toBeGreaterThan(2);
+  });
+
+  /** The passes, 15 s apart over MS, of a wait whose session's service answers ROW: its reads, and what each pass said. */
+  const passes = (/** @type {number} */ ms, /** @type {() => any} */ row, probe = () => running) => {
+    let clock = Date.parse("2026-12-17T18:35:00.000Z");
+    let asked = 0;
+    const live = /** @type {() => boolean} */ (
+      waitedSessionLive(
+        "/nowhere",
+        {},
+        { session: "coordinator", started },
+        {
+          ...{ read: () => record, probe: /** @type {any} */ (probe), warn: () => {}, now: () => clock },
+          daemon: () => (asked++, row()),
+        },
+      )
+    );
+    const said = [];
+    for (const end = clock + ms; clock < end; clock += 15_000) said.push(live());
+    return { asked: () => asked, said, live };
+  };
+
+  it("asks it no more often of one it moved to another process", () => {
+    const other = { state: "running", proc: { ...running.proc, startedMs: running.proc.startedMs + 1000 } };
+    const probe = /** @type {any} */ (
+      (/** @type {number} */ pid) => (pid === 5151 ? other : { state: "gone" })
+    );
+    const { asked, said } = passes(LISTED_MS, () => ({ state: "live", pid: 5151 }), probe);
+    expect(new Set(said)).toEqual(new Set([true]));
+    expect(asked()).toBe(1);
+  });
+
+  it("nor of one it lists no more while its pid runs, and ends the wait only by what it says then", () => {
+    const { asked, said, live } = passes(HUSK_MS, () => ({ state: "gone" }));
+    expect(new Set(said)).toEqual(new Set([true]));
+    // Two reads a look, as no row must be seen twice.
+    expect(asked()).toBeLessThanOrEqual((2 * HUSK_MS) / DROPPED_MS);
+    expect(live()).toBe(false);
+  });
+
+  it("nor, for a reader that names it by its record, of one it moved and then lists no more", () => {
+    let clock = Date.parse("2026-12-17T18:35:00.000Z");
+    let asked = 0;
+    let row = /** @type {any} */ ({ state: "live", pid: 5151 });
+    const other = { state: "running", proc: { ...running.proc, startedMs: running.proc.startedMs + 1000 } };
+    const state = steadyState(() => clock);
+    const ask = () =>
+      state(record, {
+        probe: /** @type {any} */ ((/** @type {number} */ pid) => (pid === 5151 ? other : { state: "gone" })),
+        daemon: () => (asked++, row),
+      }).state;
+    expect(ask()).toBe("live");
+    clock += LISTED_MS;
+    // One read that fails doesn't lose where it runs.
+    row = { state: "unknown", cause: "no answer" };
+    expect(ask()).toBe("unknown");
+    row = { state: "gone" };
+    expect(ask()).toBe("dead");
+    const before = asked;
+    for (const end = clock + DROPPED_MS - 15_000; clock < end;) {
+      clock += 15_000;
+      expect(ask()).toBe("dead");
+    }
+    expect(asked).toBe(before);
+    clock += DROPPED_MS;
+    ask();
+    expect(asked).toBeGreaterThan(before);
+  });
+
+  it("a row back just as the grace is spent keeps the wait", () => {
+    let row = { state: "gone" };
+    const { live } = passes(HUSK_MS, () => row);
+    row = /** @type {any} */ ({ state: "live", pid: 4242 });
+    expect(live()).toBe(true);
+  });
 });
 
 const fresh = () => testTempDir("waited-session-");
+
+it("a one wait whose place can't be read keeps it, and says so once (RISA-5646)", () => {
+  const main = fresh();
+  const taken = takePlace(main, "prd-demo", "whose");
+  const dir = dirname(heardFile(main, "prd-demo"));
+  const place = join(dir, readdirSync(dir)[0]);
+  rmSync(place);
+  mkdirSync(place);
+  const said = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect([taken(), taken()]).toEqual([false, false]);
+    expect(said.mock.calls).toEqual([[expect.stringContaining(place)]]);
+  } finally {
+    said.mockRestore();
+  }
+});
 /** Nothing held from the wait. */
 const none = (shown) => ({ shown, held: [], until: null });
 const mail = (text) => ({

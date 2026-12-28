@@ -98,6 +98,7 @@
     "heartbeatDirOf",
     "hookDecision",
     "hookSession",
+    "holdersWatch",
     "idleBack",
     "idleDownTopics",
     "idleEndOf",

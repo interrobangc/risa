@@ -24,6 +24,7 @@ import {
   backlogLiveIn,
   callerSession,
   coordinatorLiveIn,
+  holdersWatch,
   readRecord,
   restartLine,
   idleDownTopics,
@@ -32,6 +33,7 @@ import {
   sessionsDirOf,
   sliceIdle,
 } from "../sessions/door.ts";
+import type { HoldersWatch } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { liveBackend } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
@@ -390,13 +392,17 @@ export function isMainBacklog(main: string, env: NodeJS.ProcessEnv, waiting = fa
 
 /**
  * The caller's reader test: for the coordinator, a check of whether it is the mailbox's
- * reader now (its record live: coordinatorLiveIn, the hook's rule); for any other caller
+ * reader now (its record live by HOLDERS, the wait's: the hook's rule); for any other caller
  * null (it reads always; messages() gives the main backlog session its own).
  */
-export function readerTest(main: string, env: NodeJS.ProcessEnv): (() => boolean) | null {
+export function readerTest(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  holders: HoldersWatch = holdersWatch(),
+): (() => boolean) | null {
   if (env.RISA_SESSION_NAME !== "coordinator") return null;
   const sessions = sessionsDirFor(main, env);
-  return () => coordinatorLiveIn(sessions);
+  return () => holders.coordinator(sessions);
 }
 
 /**
@@ -414,10 +420,14 @@ export function namelessTest(name: string): (() => boolean) | null {
  * What of a list is held from the caller, in MAIN's checkout: the reports left to the tender
  * (pickup-facts.ts heldHere), until the first one's window ends.
  */
-export function heldOf(main: string, env: NodeJS.ProcessEnv): (list: any[], now: number) => Held {
+export function heldOf(
+  main: string,
+  env: NodeJS.ProcessEnv,
+  holders: HoldersWatch = holdersWatch(),
+): (list: any[], now: number) => Held {
   const min = reportMinOf(env);
   return (list, now) => {
-    const { shown, held } = heldHere(list, main, env, now);
+    const { shown, held } = heldHere(list, main, env, now, holders);
     return { shown, held, until: held.length ? Math.min(...held.map((m) => reportWindowEnd(m, min))) : null };
   };
 }

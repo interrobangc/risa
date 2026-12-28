@@ -398,22 +398,31 @@ describe("the Claude adapter", () => {
         const file = join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
         writeFileSync(file, JSON.stringify({ id: "e5d4c3b2", kind: "background", sessionId: CHOSEN, pid }));
         startRound();
-        return claude.state(
+        // The round's listing is an earlier record's, so one asked for after the row went is a new one.
+        ask(dir, 60);
+        const [before, at] = [reads(), Date.now() + 100];
+        vi.spyOn(Date, "now").mockImplementation(() => at);
+        const is = claude.state(
           {
             ...{ bgId: "e5d4c3b2", sessionId: CHOSEN, configDir: dir, pid: NOBODY },
             started: new Date(Date.now() - secs * 1000).toISOString(),
           },
           { pass: Date.now(), held, probe: () => (probed(file), { state: "gone" }) },
         ).state;
+        vi.restoreAllMocks();
+        return { is, listings: reads() - before };
       };
       for (const [secs, is] of /** @type {const} */ ([
         [0, "unknown"],
         [60, "gone"],
       ])) {
         // Every listing has the row, its process ended.
-        for (const held of [true, false]) expect(said(secs, NOBODY, held)).toBe(is);
+        for (const held of [true, false]) expect(said(secs, NOBODY, held).is).toBe(is);
         // The first lists it running, the pid ends, and the next has no row.
-        expect(said(secs, running, false, (file) => rmSync(file, { force: true }))).toBe(is);
+        expect(said(secs, running, false, (file) => rmSync(file, { force: true }))).toEqual({
+          is,
+          listings: 1,
+        });
       }
     });
 

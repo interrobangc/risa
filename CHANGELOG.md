@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A session has one `risa wait any` at a time:** a new one now takes the place of the session's earlier one, which ends itself and says so; before, each went on until its own end, and 19 piled up under one session. A wait also no longer runs `claude agents` on each pass: while the session's process runs it asks once in five minutes, so a session that Claude's daemon dropped with its process still running keeps its wait up to five minutes longer. A project does nothing (RISA-5646)
+- **The review of a branch that took a fix back out reads no finding into the revert:** a code review past an earlier go read only what changed since, so code put back as the trunk has it came up as missing. Such files are now left out, and the review's evidence says so. A project does nothing (RISA-5639)
+
 ## v0.57.0
 
 ### Other changes
