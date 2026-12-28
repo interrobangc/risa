@@ -573,6 +573,26 @@ describe("a conversation that is over", () => {
   });
 });
 
+it("a connection that opens only after the stop's time is asked nothing", async () => {
+  const m = await machine();
+  await talker(m, "scout", [typed("one")]);
+  const { held, open } = gate();
+  let connects = 0;
+  const { stop, called } = await m.start({
+    // The courier's own first, then the publisher's.
+    connectTo: async () => {
+      if (++connects > 1) await held;
+      return { ...db, end: async () => {}, abort: undefined };
+    },
+  });
+  await soon(() => connects).toBe(2);
+  const stopped = stop();
+  await new Promise((r) => setTimeout(r, 2_500));
+  open();
+  await stopped;
+  expect(called.filter((op) => op.startsWith("run_turns."))).toEqual([]);
+});
+
 describe("a finished turn's answer", () => {
   it("in the file leaves no row; one that never came leaves one, also over a restart", async () => {
     const m = await machine();

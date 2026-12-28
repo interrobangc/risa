@@ -150,9 +150,14 @@ export function startPublisher(
     said.set(of, line);
   };
 
+  /** The stop's time is up: nothing more is asked of the hub. */
+  let isCut = false;
   const call = async (op: CourierOp, args: unknown) => {
     outSince ??= now();
-    const answer = await hubCall(await link.open(), op, args);
+    const db = await link.open();
+    // A connection still opening at the cut had nothing to close then.
+    if (isCut) throw new Error("the courier is stopping");
+    const answer = await hubCall(db, op, args);
     link.served();
     outSince = null;
     said.delete("hub");
@@ -572,7 +577,11 @@ export function startPublisher(
 
   async function run() {
     let cut: NodeJS.Timeout | undefined;
-    signal.addEventListener("abort", () => (cut = setTimeout(() => void link.close(), STOP_MS)));
+    const cutOff = () => {
+      isCut = true;
+      void link.close();
+    };
+    signal.addEventListener("abort", () => (cut = setTimeout(cutOff, STOP_MS)));
     while (!signal.aborted) {
       let restMs = tickMs;
       try {

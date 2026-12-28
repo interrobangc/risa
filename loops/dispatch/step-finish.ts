@@ -106,7 +106,19 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const note = (topic: string, why: string) => {
     if (!noTable) unread[topic] ??= why;
   };
-  return landed.map((topic) => readOrWait(topic, read, all && unread[topic] ? quiet : tell, note));
+  const found = new Map(
+    fromAnywhere(landed).map((topic) => [
+      topic,
+      readOrWait(topic, read, all && unread[topic] ? quiet : tell, note),
+    ]),
+  );
+  return landed.flatMap((topic) => found.get(topic) ?? []);
+}
+
+/** TOPICS from any one of them on (AT: 0 to 1), each once: where those read first use up the time, the next tick starts elsewhere. */
+export function fromAnywhere(topics: string[], at = Math.random()): string[] {
+  const first = Math.floor(at * topics.length);
+  return [...topics.slice(first), ...topics.slice(0, first)];
 }
 
 /** TOPIC as READ finds it; one git gives no answer on waits, said and given to NOTE, and the others go on (RISA-5585). */

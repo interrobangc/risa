@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { failedKey, finishPick } from "./finish.ts";
 import { GitUnread } from "./finish-facts.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnFinish, finishFirst, leftTopics, readOrWait } from "./step-finish.ts";
+import { actOnFinish, finishFirst, fromAnywhere, leftTopics, readOrWait } from "./step-finish.ts";
 
 const act = /** @type {const} */ ({ kind: "act", topic: "a", end: ["prd-a"], rm: true, why: "landed" });
 const report = /** @type {any} */ ({
@@ -88,6 +88,13 @@ describe("the finish step", () => {
       throw new Error("a bug");
     };
     expect(() => readOrWait("a", broken)).toThrow("a bug");
+  });
+
+  it("reads the landed topics from any one on, so hung ones first in the rows never use up every tick's time", () => {
+    const topics = ["a", "b", "c"];
+    const orders = [0, 0.34, 0.99].map((at) => fromAnywhere(topics, at).join(""));
+    expect(orders).toEqual(["abc", "bca", "cab"]);
+    expect(fromAnywhere([])).toEqual([]);
   });
 
   it("drops a key whose topic is no candidate any more, with nothing to finish", () => {
