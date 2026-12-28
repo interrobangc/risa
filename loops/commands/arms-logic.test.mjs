@@ -1,5 +1,5 @@
 // What `risa start` starts (test-support/arms-logic-record.ts's harness: each case in a temp project
-// of its own, every program it starts a stub, run through both doors). Tests ./arms.ts and ./arms-checkout.ts through
+// of its own, every program it starts a stub, run through the front door, those in BOTH through bin/risa too). Tests ./arms.ts and ./arms-checkout.ts through
 // bin/risa and ./cli.ts.
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -199,11 +199,20 @@ describe("start with a path for a topic (PR #574)", () => {
   );
 });
 
+/** Run through bin/risa too: arguments with a space and an empty one, a config found from a worktree, an installed copy, a folder that is gone. */
+/** @type {[string, ...string[]]} */
+const BOTH = [
+  "the gate passes",
+  "the work switch on, from a worktree",
+  "an installed copy",
+  "a folder removed after the shell entered it",
+];
+
 describe("what start starts", () => {
   it(
-    "each case starts what it should, the same through both doors",
+    "each case starts what it should, those in BOTH the same through bin/risa",
     async () => {
-      await runCases("start", START);
+      await runCases("start", START, BOTH);
     },
     scaledWait(120_000),
   );

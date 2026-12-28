@@ -3,8 +3,8 @@
 // only: the side's topic worktree and marker, then its slice worktree; an unlisted side, one
 // with work off, a home that isn't Risa's own, or the side's PRD cap refuses, making nothing
 // (RISA-820). A Sonnet slice's --redo reruns it on opus in its kept worktree, in a side or at
-// home (RISA-2877, RISA-3444). Each case makes its own home and two sides (one with work
-// off), so any one runs alone; the stub stack hook and fake pnpm, lsof, nvm and claude (a home
+// home (RISA-2877, RISA-3444). The home and two sides (one with work
+// off) are built once and copied for each case, so any one runs alone; the stub stack hook and fake pnpm, lsof, nvm and claude (a home
 // slice's headless start launches the stub, a side's none: RISA-4095).
 // Tests ./new.sh
 import {
@@ -17,7 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { redoModel } from "../build/redo-log.ts";
 import {
   buildablePrompt,
@@ -30,7 +30,7 @@ import {
 } from "../test-support/new-sh-fixture.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, tempDir } from "../test-support/test-temp.mjs";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
 const PLAN_T = `# Plan: T
@@ -98,16 +98,24 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
   /** Slice t-1 in the side, making the side's topic worktree prd/home-t. */
   const sideTopic = () => expect(newSh("slice", "t", "1").status).toBe(0);
 
-  beforeEach(() => {
-    root = realpathSync(tempDir("new-sh-cross-"));
+  const at = (dir) => {
+    root = dir;
     home = join(root, "home");
     side = join(root, "side");
     off = join(root, "offside");
+  };
+  let template;
+  beforeAll(() => {
+    template = realpathSync(tempDir("new-sh-cross-template-"));
+    at(template);
     repo(home, "home", { self: true });
     repo(side, "side");
     repo(off, "offside");
     planBranch("t", PLAN_T);
     planBranch("u", PLAN_U);
+  });
+  beforeEach(() => {
+    at(copyFixture(template, "new-sh-cross-", ["home", "side", "offside"]));
     const machine = join(root, "machine.json");
     writeFileSync(
       machine,

@@ -1,5 +1,5 @@
 // What `risa test-db` starts (test-support/arms-logic-record.ts's harness: each case in a temp project
-// of its own, every program it starts a stub, run through both doors). Tests ./arms.ts and ./arms-checkout.ts through
+// of its own, every program it starts a stub, run through the front door, those in BOTH through bin/risa too). Tests ./arms.ts and ./arms-checkout.ts through
 // bin/risa and ./cli.ts.
 import { describe, it } from "vitest";
 import { nvmrc, runCases } from "../test-support/arms-logic-record.ts";
@@ -105,11 +105,15 @@ const TEST_DB = [
   },
 ];
 
+/** Run through bin/risa too: arguments with a space and an empty one, stdin and the exit code. */
+/** @type {[string, ...string[]]} */
+const BOTH = ["from a subfolder", "stdin passed, the exit code returned"];
+
 describe("what test-db starts", () => {
   it(
-    "each case starts what it should, the same through both doors",
+    "each case starts what it should, those in BOTH the same through bin/risa",
     async () => {
-      await runCases("test-db", TEST_DB);
+      await runCases("test-db", TEST_DB, BOTH);
     },
     scaledWait(120_000),
   );

@@ -26,10 +26,11 @@ import { describe, expect, it } from "vitest";
 import { BRANCH as STORE_BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { installTool } from "../test-support/sync-tool.ts";
 import { secs } from "../test-support/scaled-secs.ts";
 import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const POOL = Math.max(2, Math.min(poolCores(), 12));
@@ -80,34 +81,36 @@ exec ${JSON.stringify(NODE)} "$@"
 
 const CHANGELOG_BASE = "# Changelog\n\n## Unreleased\n\n### Added\n\n- the base's line\n";
 
-/**
- * A case's temp project: ROOT/repo (main on the trunk, the tool, the config with the CI lists
- * and opts.config over the sample's, the two CI lists and a changelog committed), .loops/t on
- * BRANCH, ROOT/home (nvm with a v23.1.0), ROOT/outside (no repo), ROOT/tmp, ROOT/store.git.
- */
-function project(
-  /** @type {{ config?: (c: any, f: { store: string }) => void, branch?: string }} */ opts = {},
-) {
-  const root = realpathSync(testTempDir("arms-sync-"));
-  const repo = join(root, "repo");
-  const home = join(root, "home");
-  const store = join(root, "store.git");
-  for (const d of [repo, home, join(root, "outside"), join(root, "tmp")]) mkdirSync(d);
-  run("git", ["init", "-q", "--bare", store]);
-  let tick = 0;
+/** git on fixed dates, a minute apart from the TICKth: every commit of a project on its own. */
+function gitFrom(/** @type {number} */ tick) {
   const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) => {
     const date = new Date(Date.UTC(2026, 0, 1, 0, tick++)).toISOString();
     return run("git", ["-C", cwd, ...a], {
       env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
     });
   };
+  return { git, tick: () => tick };
+}
+
+/**
+ * A project in ROOT with CONFIG: ROOT/repo (main on the trunk, the tool, the config, the two CI
+ * lists and a changelog committed), .loops/t on BRANCH, ROOT/home (nvm with a v23.1.0),
+ * ROOT/outside (no repo), ROOT/tmp, ROOT/store.git. Returns the date its next commit is on.
+ */
+function buildProject(
+  /** @type {string} */ root,
+  /** @type {object} */ config,
+  /** @type {string} */ branch,
+) {
+  const repo = join(root, "repo");
+  const home = join(root, "home");
+  const store = join(root, "store.git");
+  for (const d of [repo, home, join(root, "outside"), join(root, "tmp")]) mkdirSync(d);
+  run("git", ["init", "-q", "--bare", store]);
+  const { git, tick } = gitFrom(0);
   run("git", ["init", "-q", "-b", TRUNK, repo]);
   git(repo, "config", "commit.gpgsign", "false");
   installTool(repo);
-  const config = structuredClone(SAMPLE);
-  config.paths.brakeList = BRAKE;
-  config.paths.quarantine = QUARANTINE;
-  opts.config?.(config, { store });
   writeFileSync(join(repo, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
   // The check plan's rules and tiers, which say what dev brought that is risky.
   mkdirSync(join(repo, "tools"));
@@ -123,8 +126,51 @@ function project(
   writeFileSync(join(repo, ".gitignore"), ".loops/\n.nvmrc\n");
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "init");
+  git(repo, "worktree", "add", "-q", "-b", branch, join(repo, ".loops/t"));
+  const bin = join(home, "nvm/versions/node/v23.1.0/bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "node"), nvmNode("23.1.0"), { mode: 0o755 });
+  return tick();
+}
+
+/** The project built for each config and branch, and the date its next commit is on. @type {Map<string, { from: string, tick: number }>} */
+const built = new Map();
+
+/**
+ * A case's temp project (buildProject's), opts.config and the CI lists over the sample's config: a
+ * copy of the one built for its config and branch, but where the config names the project's own store.
+ */
+function project(
+  /** @type {{ config?: (c: any, f: { store: string }) => void, branch?: string }} */ opts = {},
+) {
+  const branch = opts.branch ?? `${PREFIX.prd}t`;
+  const configIn = (/** @type {string} */ root) => {
+    const config = structuredClone(SAMPLE);
+    config.paths.brakeList = BRAKE;
+    config.paths.quarantine = QUARANTINE;
+    opts.config?.(config, { store: join(root, "store.git") });
+    return config;
+  };
+  let root, next;
+  const key = JSON.stringify([configIn("<root>"), branch]);
+  if (key.includes("<root>")) {
+    root = realpathSync(testTempDir("arms-sync-"));
+    next = buildProject(root, configIn(root), branch);
+  } else {
+    let base = built.get(key);
+    if (!base) {
+      const from = realpathSync(tempDir("arms-sync-base-"));
+      base = { from, tick: buildProject(from, configIn(from), branch) };
+      built.set(key, base);
+    }
+    root = copyFixture(base.from, "arms-sync-", ["repo"]);
+    next = base.tick;
+  }
+  const repo = join(root, "repo");
+  const home = join(root, "home");
   const wt = join(repo, ".loops/t");
-  git(repo, "worktree", "add", "-q", "-b", opts.branch ?? `${PREFIX.prd}t`, wt);
+  const store = join(root, "store.git");
+  const { git } = gitFrom(next);
   const commitIn =
     (/** @type {string} */ cwd) =>
     (/** @type {Record<string, string | null>} */ files, /** @type {string} */ msg) => {
@@ -139,10 +185,6 @@ function project(
       }
       git(cwd, "commit", "-qm", msg);
     };
-  const bin = join(home, "nvm/versions/node/v23.1.0/bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "node"), nvmNode("23.1.0"), { mode: 0o755 });
-  const branch = opts.branch ?? `${PREFIX.prd}t`;
   return {
     root,
     repo,
@@ -481,6 +523,8 @@ const SYNC = [
   },
 ];
 
+const compileCache = useCompileCache();
+
 /** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, no machine config. */
 function baseEnv(/** @type {Project} */ f) {
   const env = Object.fromEntries(
@@ -494,6 +538,7 @@ function baseEnv(/** @type {Project} */ f) {
     TMPDIR: join(f.root, "tmp"),
     PATH: `${dirname(NODE)}:${process.env.PATH}`,
     CDPATH: f.root,
+    ...compileCache(f.root),
     NVM_DIR: join(f.home, "nvm"),
     RISA_MACHINE_CONFIG: "",
     RISA_NO_PIN: "1",

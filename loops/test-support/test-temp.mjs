@@ -15,7 +15,7 @@
 //   waits until every case running when it was made has ended (its own among them).
 //   Outside a running case it throws.
 // - copyFixture(template, prefix, repos): a tempDir holding a copy of a fixture dir
-//   built once per file, each named repo's .git/config moved to the copy's paths, so a
+//   built once per file, each named repo's .git/config and worktrees moved to the copy's paths, so a
 //   test starts from a fresh fixture without paying its git commands again (RISA-2560).
 // - runGroup(cmd, args, opts): spawnSync in a process group of its own, with a time
 //   limit (opts.limit seconds, default 120). When it returns the whole group is
@@ -39,7 +39,16 @@
 //   the test that started last, so another case's end killed this one's group
 //   (RISA-2241).
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TestRunner, onTestFinished } from "vitest";
@@ -110,15 +119,25 @@ export async function stopGroupsUnder(dir, waitMs = 5000) {
 
 /**
  * A copy of TEMPLATE (a fixture dir built once) in a new tempDir, realpath'd; in each of
- * REPOS (paths in it), .git/config's mentions of TEMPLATE name the copy instead.
+ * REPOS (paths in it), the mentions of TEMPLATE in .git/config and in both ends of its worktrees
+ * under TEMPLATE name the copy instead.
  * @param {string} template @param {string} prefix @param {string[]} [repos]
  */
 export function copyFixture(template, prefix, repos = []) {
   const dir = realpathSync(tempDir(prefix));
   cpSync(template, dir, { recursive: true });
+  const move = (/** @type {string} */ file) => {
+    const text = readFileSync(file, "utf8").replaceAll(template, dir);
+    writeFileSync(file, text);
+    return text;
+  };
   for (const repo of repos) {
-    const config = join(dir, repo, ".git", "config");
-    writeFileSync(config, readFileSync(config, "utf8").replaceAll(template, dir));
+    move(join(dir, repo, ".git", "config"));
+    const worktrees = join(dir, repo, ".git", "worktrees");
+    for (const name of existsSync(worktrees) ? readdirSync(worktrees) : []) {
+      const pointer = move(join(worktrees, name, "gitdir")).trim();
+      if (pointer.startsWith(`${dir}/`)) move(pointer);
+    }
   }
   return dir;
 }
