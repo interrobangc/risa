@@ -35,12 +35,15 @@ function entriesOf(line: string): LogEntry[] {
   return [{ id: idOf(m), block: 0, role, text, at: Number.isNaN(Date.parse(m.at)) ? null : m.at }];
 }
 
+/** A file's size; one that isn't there, as none of it could be written, has nothing in it. */
+const sizeOf = (file: string) => statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+
 /** FILE's entries after byte FROM, of its whole lines, and with TAIL of a last one cut off. Throws when it can't be read. */
 export function entriesAfter(
   file: string,
   opts: { from?: number; maxBytes?: number; tail?: boolean } = {},
 ): LogEntries {
-  const { size } = statSync(file);
+  const size = sizeOf(file);
   const { turns, end } = linesAfter(file, opts, entriesOf);
   return { entries: turns, end, size };
 }
@@ -50,12 +53,15 @@ export function entriesAfter(
  * where the ask's STOP names one message, that one alone.
  */
 export function saidIn(file: string, { hash, turn, settled, end, stop }: SaidAsk): string | null {
-  const { size } = statSync(file);
+  const size = sizeOf(file);
   if (!end || !size) return null;
-  const { turns: messages } = linesAfter(file, { maxBytes: Math.min(end, size), tail: true }, (line) => {
+  const read = linesAfter(file, { maxBytes: Math.min(end, size), tail: true }, (line) => {
     const m = messageIn(line);
     return m ? [m] : [];
   });
+  // It reads on to a first line's end: that line is past END.
+  if (read.end > end) return null;
+  const messages = read.turns;
   const wanted = turn ?? messages.at(-1)?.turn;
   const found = messages.findLast(
     (m) =>

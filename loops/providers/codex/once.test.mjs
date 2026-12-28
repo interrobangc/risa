@@ -1,9 +1,11 @@
 // A text the companion hands over to be taken once: what the driver (`driver.ts`) does with it whatever becomes of Codex's
 // answer, and what it tells of it, over the real driver on the fake app-server.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { completed, sleep, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
 import { userItem } from "../../test-support/fake-codex-app-server.ts";
 import { scaledWait } from "../../test-support/test-limits.mjs";
+import { testTempDir } from "../../test-support/test-temp.mjs";
 
 const CASE = { timeout: scaledWait(40_000) };
 const refusal = (message) => ({ code: -32600, message });
@@ -60,6 +62,7 @@ describe("a text taken once", CASE, () => {
 
   it.each([
     ["garbled", { raw: [over, GARBLED] }, {}],
+    ["an error that says nothing", { raw: [over, '{"id":%id,"error":true}'] }, {}],
     ["past its deadline", { raw: [over] }, LATE],
   ])(
     "whose answer is %s starts no turn though the turn is over, and is told as unsure",
@@ -73,6 +76,15 @@ describe("a text taken once", CASE, () => {
       expect(d.given()).toHaveLength(1);
     },
   );
+
+  it("whose line the conversation file never got is none that entered, and its turn's end says so", async () => {
+    const chatFile = join(testTempDir("on-"), "gone", "scout.codex.chat-l1.jsonl");
+    const d = await busy([{ on: "turn/steer", send: [completed("turn-1")] }], { chatFile });
+    d.take("t1");
+    await wait(() => d.told("turn-end").length > 0, "the turn's end");
+    expect(d.told("turn-end")).toMatchObject([{ turnId: "turn-1", texts: [{ id: "t1", entered: false }] }]);
+    expect(d.of("t1")).not.toContain("entered");
+  });
 
   it("is refused, starting none, when another turn runs than the one it names", async () => {
     const d = await busy([

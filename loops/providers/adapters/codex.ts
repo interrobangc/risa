@@ -341,6 +341,7 @@ function startDriver(
         bgId: "",
         configDir: "",
         chat: chatOf(spec),
+        chatFile: spec.chatFile,
       };
     }
     if (!running(pid))

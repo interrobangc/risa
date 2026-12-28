@@ -4,8 +4,10 @@
 // scan reads that one.
 //
 // A line that can't be written is kept and tried again each second, in order, for KEEP_MS, then given up for good:
-// written later, it might come after it was told as missing. An agent's message given up is told (UNSAVED), so its
-// loss is recorded without another write here.
+// written later, it might come after it was told as missing. An agent's message is told (UNSAVED) at its first failed
+// write, not once given up: the driver may be killed before then. Whoever hears it looks for the message in the file
+// first, after longer than it is tried here (the publisher's SETTLE_MS). A text handed over is told once its line is in
+// the file (SAVED): the file is where the hub learns that it was seen.
 import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { saidHash } from "../said.ts";
 import { messageIdOf, type ChatLine } from "./files.ts";
@@ -17,13 +19,13 @@ export const KEEP_MS = 5_000;
 const RETRY_MS = 1_000;
 const NEWLINE = 0x0a;
 
-/** An agent's message the file never got: its turn, its id (files.ts messageIdOf), the hash of what it said (said.ts). */
+/** An agent's message the file may never get: its turn, its id (files.ts messageIdOf), the hash of what it said (said.ts). */
 export type Unsaved = { turnId: string; id: string; said: string; at: number };
 
 export interface ChatFile {
   /** Keeps P's message; any other item is none. */
   completed(p: ItemCompletedNotification): void;
-  /** Tries what is kept once more, and tells what is left. */
+  /** Tries what is kept once more. */
   close(): void;
 }
 
@@ -32,12 +34,16 @@ export function chatFileOf({
   file,
   log,
   unsaved,
+  saved,
 }: {
   file: string;
   log: (event: string, data?: Record<string, unknown>) => void;
   unsaved: (u: Unsaved) => void;
+  /** The text handed over under CLIENT is in the file. */
+  saved: (client: string) => void;
 }): ChatFile {
-  const kept: { line: ChatLine; since: number }[] = [];
+  type Kept = { line: ChatLine; since: number; told?: true };
+  const kept: Kept[] = [];
   let timer: NodeJS.Timeout | null = null;
   let failed = false;
 
@@ -53,22 +59,26 @@ export function chatFileOf({
       closeSync(fd);
     }
   };
-  const giveUp = ({ line, since }: { line: ChatLine; since: number }) => {
+  const giveUp = ({ line }: Kept) =>
     log("message not saved", { turnId: line.turn, item: line.item, role: line.role });
-    if (line.role === "assistant" && line.text.trim())
-      unsaved({
-        turnId: line.turn,
-        id: messageIdOf(line.thread, line.turn, line.item),
-        said: saidHash(line.text),
-        at: since,
-      });
+  /** Tells each answer that waits, once. */
+  const tellKept = () => {
+    for (const k of kept) {
+      const { line, since } = k;
+      if (k.told || line.role !== "assistant" || !line.text.trim()) continue;
+      k.told = true;
+      const id = messageIdOf(line.thread, line.turn, line.item);
+      unsaved({ turnId: line.turn, id, said: saidHash(line.text), at: since });
+    }
   };
   /** Writes what is kept, oldest first, as far as it goes. */
   const write = () => {
     try {
       while (kept[0]) {
-        append(`${JSON.stringify(kept[0].line)}\n`);
+        const { line } = kept[0];
+        append(`${JSON.stringify(line)}\n`);
         kept.shift();
+        if (line.role === "user" && line.client) saved(line.client);
       }
       failed = false;
     } catch (e) {
@@ -81,8 +91,11 @@ export function chatFileOf({
     if (timer || !kept.length) return;
     timer = setTimeout(() => {
       timer = null;
-      while (kept[0] && Date.now() - kept[0].since >= KEEP_MS) giveUp(kept.shift()!);
+      const age = () => (kept[0] ? Date.now() - kept[0].since : 0);
+      // A process held up this long is too late for even a last try.
+      while (age() >= KEEP_MS + 2 * RETRY_MS) giveUp(kept.shift()!);
       write();
+      while (age() >= KEEP_MS) giveUp(kept.shift()!);
       later();
     }, RETRY_MS);
   };
@@ -90,7 +103,7 @@ export function chatFileOf({
   try {
     append("");
   } catch (e) {
-    // fallback: the first message's write makes it, or is told as unsaved
+    // fallback: the first message's write makes it, or it is told as unsaved
     log("conversation file not made", { file, error: (e as Error).message });
   }
   return {
@@ -102,6 +115,7 @@ export function chatFileOf({
       kept.push({ line: { ...line, at: new Date().toISOString() }, since: Date.now() });
       // One waits: this one comes after it.
       if (!timer) write();
+      tellKept();
       later();
     },
     close() {

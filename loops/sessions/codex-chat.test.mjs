@@ -124,6 +124,19 @@ describe("a phone message to a Codex session", CASE, () => {
     expect(s.texts("turn/start")).toHaveLength(2);
   });
 
+  it("refused before the end of the turn before is told isn't left by that end either", async () => {
+    const s = await phoned();
+    await wait(() => s.file()?.turn?.id === "turn-1", "the prompt's turn");
+    s.cue([
+      { on: "turn/steer", error: { code: -32600, message: "no active turn to steer" } },
+      { on: "turn/start", send: [completed("turn-1")] },
+    ]);
+    s.send("m1");
+    await wait(() => s.entered("m1") === 1 && s.file()?.turn?.id === "turn-2", "it in the next turn");
+    await sleep(300);
+    expect([s.claimed(), s.left(), s.given("m1")]).toEqual([["m1"], [], 2]);
+  });
+
   it("in a turn that is cut off is left, though it was in the conversation", async () => {
     const s = await phoned({ cues: [{ on: "turn/steer", send: [completed("turn-1", "interrupted")] }] });
     s.send("m1");
@@ -274,6 +287,27 @@ describe("its waits, the driver played by the test", CASE, () => {
     await p.taken(2);
     expect(p.file().left).toEqual(["m1"]);
     expect(p.of("settled").map((s) => s.id)).toContain(token);
+  });
+
+  it.each([
+    ["taken", chat.HELD_MS],
+    ["unsure", UNSURE_MS],
+  ])("a companion started again waits for a text %s only as long as is left", async (state, ms) => {
+    const at = Date.now() - ms + 60_000 * (ms > 60_000 ? 1 : 0.5);
+    const text = { id: "k1", note: { chat: "k1" }, state, at };
+    const p = await played({ texts: [text] }, (/** @type {chat.Run} */ run) => {
+      chat.bindRun(run, { conversation: THREAD, transcript: "/chat.jsonl", socket: null, pid: 41 }, "", {});
+      chat.openTurn(run, "turn-1");
+      chat.beginTake(run, "k1");
+      chat.settleTake(run, "k1", ["m1"]);
+      chat.holdTake(run, "k1", state === "taken" ? at : Date.now());
+    });
+    p.send("m2");
+    await sleep(200);
+    expect(p.file().left).toEqual([]);
+    p.time.ahead = 61_000;
+    await p.taken(1);
+    expect(p.file().left).toEqual(["m1"]);
   });
 
   it("an unsure text that never entered is left at its turn's end", async () => {

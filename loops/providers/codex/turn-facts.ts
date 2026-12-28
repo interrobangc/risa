@@ -1,7 +1,8 @@
 // What a driver knows of each turn until it is told as over (companion.ts `turn-end`): the texts handed over ONCE that
 // were given to it, which of them the thread took in, and its last answer. A text belongs to the turn it was steered
 // into, or to the one started with it; its `userMessage` item, which names the text by the id it was sent with, says
-// that it is in the thread, and in which turn.
+// that it is in the thread, and in which turn. It counts as entered once that is in the conversation file too
+// (`saved`), as the hub learns it from there: one whose line is lost is told as never entered.
 import { saidHash } from "../said.ts";
 import { messageIdOf } from "./files.ts";
 import type { ItemCompletedNotification } from "./rpc.ts";
@@ -26,6 +27,8 @@ export interface TurnFacts {
   /** TURNID: the turn it began; null: none, as far as is known. */
   started(id: string, turnId: string | null): void;
   item(p: ItemCompletedNotification): void;
+  /** The text ID, whose item came, is in the launch's conversation file, or there is none: it has entered. */
+  saved(id: string): void;
   /** TURNID is over. LATEST is the last turn the driver knew it had started. */
   completed(turnId: string, status: string, latest: string | null): void;
 }
@@ -86,7 +89,12 @@ export function turnFacts(ended: (end: TurnEnd) => void, entered: (id: string) =
       const id = (item as { clientId?: string | null }).clientId;
       if (!id || !out.delete(id)) return;
       for (const t of turns.values()) t.texts.delete(id);
-      turn(turnId).texts.set(id, true);
+      turn(turnId).texts.set(id, false);
+    },
+    saved(id) {
+      const its = [...turns.values()].find((t) => t.texts.has(id));
+      if (!its) return;
+      its.texts.set(id, true);
       entered(id);
     },
     completed(turnId, status, latest) {

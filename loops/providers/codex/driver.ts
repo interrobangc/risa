@@ -146,6 +146,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
         file: spec.chatFile,
         log,
         unsaved: (u) => companion?.tell({ tell: "unsaved", ...u }),
+        saved: (id) => facts.saved(id),
       })
     : null;
   let finishing = false;
@@ -406,8 +407,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
     });
     rpc.on<ItemCompletedNotification>("item/completed", (p) => {
       turns.completed(p);
-      chatFile?.completed(p);
       facts.item(p);
+      const { clientId } = p.item as { clientId?: string | null };
+      if (chatFile) chatFile.completed(p);
+      else if (clientId) facts.saved(clientId);
       tellDenial(p);
     });
     rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", turns.delta);

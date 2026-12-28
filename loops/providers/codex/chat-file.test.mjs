@@ -24,10 +24,12 @@ function launch() {
   const dir = testTempDir("chat-file");
   const file = join(dir, "scout.codex.chat-l1.jsonl");
   const lost = [];
-  const make = () => chatFileOf({ file, log: () => {}, unsaved: (u) => lost.push(u) });
+  const kept = [];
+  const make = () =>
+    chatFileOf({ file, log: () => {}, unsaved: (u) => lost.push(u), saved: (id) => kept.push(id) });
   const lines = () => readFileSync(file, "utf8").trimEnd().split("\n");
   const texts = () => lines().map((l) => JSON.parse(l).text);
-  return { dir, file, lost, make, lines, texts, shut: (on) => chmodSync(file, on ? 0o444 : 0o644) };
+  return { dir, file, lost, kept, make, lines, texts, shut: (on) => chmodSync(file, on ? 0o444 : 0o644) };
 }
 
 it("is made at the start, and keeps what comes while it can't be written, in order", () => {
@@ -43,24 +45,43 @@ it("is made at the start, and keeps what comes while it can't be written, in ord
   chat.completed(say("a4", "four"));
   vi.advanceTimersByTime(1_000);
   expect(l.texts()).toEqual(["one", "two", "three", "four"]);
-  expect(l.lost).toEqual([]);
+  // Told at once, so that a driver killed meanwhile leaves word of them: whoever hears it looks in the file first.
+  expect(l.lost.map((u) => u.id)).toEqual(["th/turn-1/a2", "th/turn-1/a3", "th/turn-1/a4"]);
 });
 
-it("gives a message up after 5 seconds, tells an agent's alone, and never writes it later", () => {
+it("tries a last time as the 5 seconds are over, but for a process held up long past them", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  chat.completed(say("a1", "one"));
+  vi.advanceTimersByTime(4_500);
+  l.shut(false);
+  vi.advanceTimersByTime(600);
+  expect(l.texts()).toEqual(["one"]);
+  l.shut(true);
+  chat.completed(say("a2", "two"));
+  l.shut(false);
+  vi.setSystemTime(Date.now() + 9_000);
+  vi.advanceTimersByTime(1_000);
+  chat.completed(say("a3", "three"));
+  expect(l.texts()).toEqual(["one", "three"]);
+});
+
+it("tells an agent's message at once, a text's only once it is saved, and writes none after 5 seconds", () => {
   const l = launch();
   const chat = l.make();
   l.shut(true);
   const user = { type: "userMessage", id: "u1", clientId: "c1", content: [{ type: "text", text: "hot?" }] };
   chat.completed({ threadId: "th", turnId: "turn-1", item: user });
   chat.completed(say("a1", "very hot"));
-  vi.advanceTimersByTime(4_000);
-  expect(l.lost).toEqual([]);
-  vi.advanceTimersByTime(2_000);
+  vi.advanceTimersByTime(6_000);
   expect(l.lost).toMatchObject([{ turnId: "turn-1", id: "th/turn-1/a1", said: saidHash("very hot") }]);
   l.shut(false);
   chat.completed(say("a2", "later"));
   vi.advanceTimersByTime(5_000);
-  expect(l.texts()).toEqual(["later"]);
+  expect([l.texts(), l.kept]).toEqual([["later"], []]);
+  chat.completed({ threadId: "th", turnId: "turn-1", item: { ...user, id: "u2", clientId: "c2" } });
+  expect(l.kept).toEqual(["c2"]);
   l.shut(true);
   chat.completed(say("a3", "the last"));
   chat.close();

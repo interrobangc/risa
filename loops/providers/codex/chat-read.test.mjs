@@ -26,7 +26,10 @@ it("gives each message an id of its own, the same at every read", () => {
   expect(new Set(entries.map((e) => e.id)).size).toBe(3);
   expect([end, size]).toEqual([statSync(file).size, statSync(file).size]);
   expect(wrote.entries(file).entries).toEqual(entries);
-  expect(() => wrote.entries(`${file}.none`)).toThrow("ENOENT");
+  // One that never could be made is empty, so that what was lost with it can still be told.
+  const none = `${file}.none`;
+  expect(wrote.entries(none)).toEqual({ entries: [], end: 0, size: 0 });
+  expect(wrote.said(none, { hash: "h", turn: null, settled: [], end: 5 })).toBeNull();
 });
 
 it("tells phone mail by its mark; what else Risa handed over is a hook's, and the prompt the user's", () => {
@@ -73,6 +76,8 @@ it("finds a turn's last answer, never one settled, past the end, of another turn
   expect(ask({ stop: "th/t1/a1" })).toBe(wrote.entries(file).entries[0].id);
   appendFileSync(file, line("t3", "a4", "done"));
   expect(ask({ turn: "t3" })).toBeNull();
+  // An end inside the first line, which is read whole.
+  expect(ask({ turn: null, end: 1 })).toBeNull();
 });
 
 it("discards a conversation file alone", () => {

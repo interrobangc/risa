@@ -80,6 +80,12 @@ type Followed = {
   retry: ReturnType<typeof backoff>;
 };
 
+/** RUN's transcript on the disk. Risa's own copy may never have been made, where the disk took none of it: it is empty. */
+const statFile = ({ transcript, rereads, writtenAt }: LogRun) => {
+  const stat = statSync(transcript, { throwIfNoEntry: !rereads });
+  return { size: stat?.size ?? 0, mtimeMs: stat?.mtimeMs ?? writtenAt };
+};
+
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const iso = (ms: number) => new Date(ms).toISOString();
 const unsettled = (log: LogHere) => log.stops.filter((s) => s.entry === undefined);
@@ -217,10 +223,11 @@ export function startPublisher(
   }
 
   /** RUN's transcript as the disk has it; null where it is gone or can't be asked, which is told. */
-  function statOf({ name, transcript }: LogRun) {
+  function statOf(run: LogRun) {
+    const { name, transcript } = run;
     const of = `stat ${transcript}`;
     try {
-      const stat = statSync(transcript);
+      const stat = statFile(run);
       said.delete(of);
       return stat;
     } catch (e) {
@@ -354,7 +361,7 @@ export function startPublisher(
     if (got.end < got.size && !(await takeTail(p, log, f))) return false;
     f.behind = null;
     if (!(await settleStops(p, log, f)) || log.held || f.done) return false;
-    const { mtimeMs, size } = statSync(log.read.transcript);
+    const { mtimeMs, size } = statFile(log.read);
     if (now() - mtimeMs < SETTLE_MS || size !== f.read) return false;
     const seen = { size, stops: log.stops.map((s) => s.id) };
     if (f.closed || (await append(p, log, f, { to: f.read, end: true, entries: [], closedAt: iso(mtimeMs) })))

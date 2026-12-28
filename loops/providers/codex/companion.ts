@@ -21,13 +21,17 @@ import { RpcRefusal } from "./rpc.ts";
 import type { TurnEnd } from "./turn-facts.ts";
 
 /** How far a text came: held only, being given to the thread, or given to it or refused. */
-export type HandedText =
+export type HandedText = (
   | { id: string; note: unknown; state: "held" | "taking" }
   | { id: string; note: unknown; state: "taken"; via: string }
   | { id: string; note: unknown; state: "refused"; error: string }
   /** Once texts only: sent, and no refusal came; and in the thread, as the program itself says. */
   | { id: string; note: unknown; state: "unsure"; error: string }
-  | { id: string; note: unknown; state: "entered" };
+  | { id: string; note: unknown; state: "entered" }
+) & {
+  /** When it came to that state, ms; a driver of an older release tells none. */
+  at?: number;
+};
 
 /** What the driver tells, one line each. */
 export type DriverTell =
@@ -49,7 +53,7 @@ export type DriverTell =
     }
   | { tell: "turn-start"; turnId: string }
   | ({ tell: "turn-end" } & TurnEnd)
-  /** An agent's message that couldn't be kept in the conversation file. */
+  /** An agent's message that couldn't be written to the conversation file at once, and may never be in it. */
   | ({ tell: "unsaved" } & Unsaved)
   /** The thread is idle; `due` once it has been for its wake interval. */
   | { tell: "idle"; due: boolean }
@@ -60,7 +64,7 @@ export type DriverTell =
   | { tell: "taken"; id: string; via: string }
   | { tell: "refused"; id: string; error: string }
   | { tell: "unsure"; id: string; error: string }
-  /** It may come before `taken`, which isn't told then. */
+  /** It is in the thread, and in the conversation file where one is kept. It may come before `taken`, which isn't told then. */
   | { tell: "entered"; id: string };
 
 /** What the companion says, one line each. */
@@ -146,7 +150,7 @@ export function companionOf(opts: CompanionOpts): Companion {
   const write = (t: DriverTell) => void child?.stdin?.write(`${JSON.stringify(t)}\n`);
 
   const outcome = (text: HandedText) => {
-    texts.set(text.id, text);
+    texts.set(text.id, { ...text, at: Date.now() });
     if (text.state === "taken") write({ tell: "taken", id: text.id, via: text.via });
     else if (text.state === "refused" || text.state === "unsure")
       write({ tell: text.state, id: text.id, error: text.error });

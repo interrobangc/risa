@@ -201,9 +201,12 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
       const p = pending.get(msg.id);
       if (!p) return;
       pending.delete(msg.id);
-      if (msg.error)
-        p.reject(new RpcRefusal(`codex app-server: ${msg.error.message ?? JSON.stringify(msg.error)}`));
-      else p.resolve(msg.result);
+      const { error } = msg;
+      if (error === undefined || error === null) p.resolve(msg.result);
+      else if (typeof error.code === "number" && typeof error.message === "string")
+        p.reject(new RpcRefusal(`codex app-server: ${error.message}`));
+      // No refusal can be read in it: the request may have been taken.
+      else p.reject(new Error(`codex app-server: a garbled error: ${JSON.stringify(error)}`));
     } else if (typeof msg.method === "string") {
       for (const fn of subs.get(msg.method) ?? []) fn(msg.params);
     }

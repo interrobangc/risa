@@ -1,10 +1,11 @@
 // Phone chat with a Codex session, whole: the phone's message on the hub, this machine's courier (`courier-facts.ts`), the session's real
 // driver and companion on the fake app-server, and its replies back on the hub. All of it is fictional.
-import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { takeMark } from "../messaging/door.ts";
 import { closeRun } from "../sessions/chat-close.ts";
+import { noteStop } from "../sessions/chat-logs.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
 import {
@@ -84,9 +85,7 @@ describe("a phone message to a Codex session", CASE, () => {
         ["assistant", "very hot"],
       ]);
       const [, reply] = await rowsOf(m);
-      expect(new Date(reply.added_at).getTime() - Date.parse(s.lines()[1].at)).toBeLessThan(
-        scaledWait(2_000),
-      );
+      expect(new Date(reply.added_at).getTime() - Date.parse(s.lines()[1].at)).toBeLessThan(2_000);
       expect(s.given("is the oven hot?")).toBe(1);
       // Its turn's end settles it: nothing is told as unanswered, and no answer as missing.
       await wait(() => !s.file()?.turn && !s.file()?.claimed.length, "the turn's end");
@@ -132,6 +131,7 @@ it(
     s.answers("turn/steer", "turn-1", "one moment", "very hot");
     s.send("is it hot?");
     await wait(() => s.file()?.stops?.length === 2, "both noted");
+    await wait(() => s.logged("message not saved").length === 2, "both given up");
     chmodSync(s.talk, 0o644);
     ahead = 60_000;
     await soon(() => rolesOf(m)).toEqual([
@@ -196,6 +196,20 @@ describe("a Codex launch that is over", CASE, () => {
       "three",
       "four",
     ]);
+  });
+
+  it("whose conversation file could never be made has its answer told as missing, once, and is done with", async () => {
+    const m = await machine();
+    const old = launched(m);
+    rmSync(old.talk);
+    const answer = { turn: "t1", said: "a-hash", id: "th-1/t1/a1" };
+    noteStop(old.run, old.conversation, answer, Date.now() - 60_000);
+    await m.session("scout");
+    const { lines } = await m.start({ now: () => Date.now() + 60_000 });
+    await soon(() => rolesOf(m)).toEqual([["uncaptured", null]]);
+    await soon(() => old.file()).toBeNull();
+    expect((await logOf(old.conversation)).closed_at).toBeTruthy();
+    expect(lines.join()).not.toContain("ENOENT");
   });
 
   it("in a project not switched on goes with its conversation file at once", async () => {

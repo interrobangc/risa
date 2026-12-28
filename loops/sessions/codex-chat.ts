@@ -88,7 +88,7 @@ export function codexChat({
   let bound = false;
   /** The text on its way, and until when it may still enter. */
   let out: { token: string; until: number } | null = null;
-  /** The turn that ran at the start, until the run file is free for it. */
+  /** The turn that ran at the start, until it is opened. */
   let running = hello.turnId ?? null;
   let takeAt = 0;
   /** The turns told as over: the driver may tell a short one's start after its end. */
@@ -103,10 +103,11 @@ export function codexChat({
     chat.dropTake(run, token);
     settled(token);
   };
-  const outcome = (token: string, was: Outcome) => {
+  /** TOKEN's outcome WAS, since AT. */
+  const outcome = (token: string, was: Outcome, at: number) => {
     if (out?.token !== token) return;
     if (was === "refused") return drop(token);
-    if (was === "unsure") return void (out.until = now() + UNSURE_MS);
+    if (was === "unsure") return void (out.until = Math.min(out.until, at + UNSURE_MS));
     // Taken: its wait runs since it was handed over.
     if (was !== "entered") return;
     chat.gaveTake(run, token);
@@ -125,19 +126,17 @@ export function codexChat({
   /** What a companion before this one left, once bound. */
   const recover = () => {
     for (; texts[0]; texts.shift()) {
-      const { id, state } = texts[0];
-      out = { token: id, until: now() + chat.HELD_MS };
+      const { id, state, at = now() } = texts[0];
+      // Its wait goes on from when it was handed over, never anew.
+      const since = chat.readRun(run)?.claimed.find((c) => c.token === id)?.held ?? at;
+      out = { token: id, until: since + chat.HELD_MS };
       if (state === "held" || state === "refused") drop(id);
-      else if (state !== "taking") outcome(id, state);
+      else if (state !== "taking") outcome(id, state, at);
     }
   };
-  /** The turn that ran at the start is opened once no turn before it is: that one's end is still to be told. */
-  const openRunning = () => {
-    if (!running) return;
-    const open = chat.readRun(run)?.turn?.id;
-    if (open && open !== running) return;
-    if (!ended.has(running)) chat.openTurn(run, running);
-    running = null;
+  /** TURNID opens. One before it whose end is still to be told keeps its messages: that end settles them. */
+  const open = (turnId: string) => {
+    if (!ended.has(turnId)) chat.openTurn(run, turnId, now(), { keep: true });
   };
 
   let acts: Promise<void> = Promise.resolve();
@@ -150,8 +149,9 @@ export function codexChat({
           bound ||= bind();
           if (bound) {
             recover();
+            if (running) open(running);
+            running = null;
             act();
-            openRunning();
             failing = "";
             return;
           }
@@ -211,10 +211,7 @@ export function codexChat({
 
   return {
     owns,
-    turnStart: (turnId) =>
-      then(() => {
-        if (!ended.has(turnId)) chat.openTurn(run, turnId);
-      }),
+    turnStart: (turnId) => then(() => open(turnId)),
     turnEnd: ({ turnId, status, texts: given, last }) =>
       then(() => {
         const answers = status === "completed";
@@ -232,7 +229,10 @@ export function codexChat({
         noteStop(run, thread, { turn: turnId, said, id });
         say({ say: "noted", id });
       }),
-    heard: (id, was) => then(() => outcome(id, was)),
+    heard(id, was) {
+      const at = now();
+      then(() => outcome(id, was, at));
+    },
     async end() {
       over = true;
       clearInterval(timer);

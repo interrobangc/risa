@@ -284,11 +284,14 @@ export const setOwner = (run: Run, conversation: string, owner: ChatOwner, ours:
     if (file.conversation === conversation) file.owner = ours ? "ours" : owner;
   });
 
-/** A prompt: turn ID opens. The open turn's own id again is a message held during it; any other came after a turn that ended unseen. */
-export const openTurn = (run: Run, id: string | null, now = Date.now()) =>
+/**
+ * A prompt: turn ID opens. The open turn's own id again is a message held during it; any other came after a turn that
+ * ended unseen, but with KEEP, for a hand that hears each turn's end, if late (endTurnOf).
+ */
+export const openTurn = (run: Run, id: string | null, now = Date.now(), { keep = false } = {}) =>
   change(run, undefined, (file) => {
     if (file.turn && id !== null && file.turn.id === id) return;
-    if (file.turn) cut(file);
+    if (file.turn && !keep) cut(file);
     file.turn = { id, at: now };
     file.asking = null;
     dropStops(run);

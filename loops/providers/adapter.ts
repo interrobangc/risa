@@ -74,6 +74,8 @@ export type Launched = {
   configDir: string;
   /** Set for a program with a companion that takes phone chat: 1 where this launch's does, "" (a former launch's cleared) where not. */
   chat?: 1 | "";
+  /** Its conversation file, where Risa keeps one: for the caller, no field of the record. */
+  chatFile?: string;
 };
 
 /** A session's state by its program: live under a pid, gone, or unknown (the read failed). */
