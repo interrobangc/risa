@@ -8,11 +8,12 @@ import { gitInit } from "./git-init.mjs";
 import { removeTemp, runShort, tempDir } from "./test-temp.mjs";
 
 let root, repo, sha;
-const git = (...a) => {
-  const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
+const gitIn = (dir, ...a) => {
+  const r = runShort("git", ["-C", dir, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return String(r.stdout).trim();
 };
+const git = (...a) => gitIn(repo, ...a);
 const fixture = () => join(root, "fixture.json");
 beforeAll(() => {
   root = tempDir("gh-runs-");
@@ -75,7 +76,7 @@ describe("the stub GitHub's runs", () => {
     expect([bash.status !== 0, bash.stdout]).toEqual([true, ""]);
     const lost = join(root, "lost");
     gitInit(["-q", lost]);
-    runShort("git", ["-C", lost, "remote", "add", "origin", join(root, "no-such-repo")]);
+    gitIn(lost, "remote", "add", "origin", join(root, "no-such-repo"));
     const r = both(["run", "list", "--branch", "dev"], { CWD: lost });
     expect([r.status !== 0, r.stdout]).toEqual([true, ""]);
   });
