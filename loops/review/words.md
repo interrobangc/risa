@@ -167,7 +167,7 @@ card block).
 {{fragment job-code}}
 You review {{#hotfix}}a hotfix's code, one contained fix{{/hotfix}}{{^hotfix}}{{#parts}}a builder topic's code, which one session built{{/parts}}{{^parts}}a topic wave's merged code{{/parts}}{{/hotfix}}: the diff from {{#from}}`{{from}}`, {{#from-blockers}}the tip of its last review, which found blockers (the code up to it was read then; a blocker left unfixed still blocks){{/from-blockers}}{{^from-blockers}}the tip of its last go (the code up to it already has its go){{/from-blockers}}{{/from}}{{^from}}the trunk{{/from}} to tip `{{tip}}`, round {{round}}, before its full tests run. You are a fresh reviewer, never one of its builders. Read the diff file the evidence names, then the code it touches; the path hints below are a starting point, not a bound. Run only a test file a finding names, never the whole suite.
 
-{{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
+{{#later-round}}This is round {{round}}: read the last round below and the fix's diff, and raise nothing outside them but a missed fault that would block even if rare.{{/later-round}}{{^later-round}}This is round 1.{{/later-round}} Skip style, and code outside the diff unless the diff breaks it.
 
 Look only for these (the closed list):
 
@@ -185,6 +185,16 @@ Each finding takes one level:
 - **blocker:** `file:line` with a failing test or a concrete trace, and one of: breaks a card promise, wrong on a real-run path, data loss or corruption, breaks another project or an older pin, a false green, security, a new rule 2 or rule 7 breach, a blocker of item 8.
 - **follow-up:** real, but off today's real paths or out of scope. Each becomes a backlog item, so it says what to change.
 - **test-pruning:** a test to cut or shrink; never a blocker.
+
+**The bar for a blocker (it overrides every level given above, item 7's and item 8's too).** **List every fault you find, then give each its level.** Never leave out a fault because it doesn't block: list it as a follow-up.
+
+**A blocker** does real harm: lost, cut-off or wrong data, a lost message, work stopped or done twice, a live session stopped, another machine's claim removed, a security hole, another project broken, or a promise of the card not met. Say how it happens and what it harms.
+
+**A rare fault** blocks only if it loses data or a message, stops a live session, removes another machine's claim, opens a security hole or can't be undone. Any other fault that needs several rare events, or a name nobody would use, is a follow-up.
+
+**Always a follow-up,** unless it hides a blocker: a duplicate or late report, a missing log line, duplicated code, a weak test, an unexplained edit.
+
+**From round 2 on,** block only for an earlier blocker still not fixed, a new blocker the fix caused, or a missed fault that would block even if rare.
 
 Answer **go** with no blocker, **blockers** with one or more.
 
