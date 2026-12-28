@@ -382,6 +382,52 @@ export interface CourierRow {
   runs: unknown[];
 }
 
+/**
+ * One text of an agent's conversation as its machine's courier published it (`fleet_read.run_turns`, kept 30 days by
+ * its own time), in projects of `console_projects` alone: notifies channel `run_turns` with the project. The reader's
+ * function reads every row; a console paging one conversation queries `where conversation = … and seq > …` itself.
+ * ENTRY is the program's id for the message, BLOCK the text's place in it. Two rows under one ENTRY and BLOCK are a
+ * conflict: show both. A forked conversation's copied entries stand under the conversation that had them first.
+ * RUN is the launch's id, where `session_turns` has the conversation there. ROLE `mail` is a phone message that
+ * entered here, TEXT its ids joined by a comma; `unreadable` a line that couldn't be read and `uncaptured` a finished
+ * answer that never reached the file, both with no TEXT. TEXT is at most 64 KB (cut with a marker).
+ *
+ * Which store to read, for each conversation one and never both: this one once its `run_logs` row has a
+ * `caught_up_at`, else `session_turns`. But `session_turns` too while that row has a `closed_at` and `session_turns`
+ * has a turn of the conversation (its `run`) with an `at` after it: someone resumed it by hand, outside Risa, and
+ * only `session_turns` follows it until a run of Risa's holds it again.
+ */
+export interface RunTurnRow {
+  seq: number;
+  project: string;
+  session: string;
+  conversation: string;
+  machine: string;
+  run: string;
+  entry: string;
+  block: number;
+  role: "user" | "assistant" | "mail" | "unreadable" | "uncaptured";
+  text: string | null;
+  at: string | null;
+  added_at: string;
+}
+
+/**
+ * A conversation of `run_turns` (`fleet_read.run_logs`): CAUGHT_UP_AT is when its file was first read to the end, null
+ * until then; CLOSED_AT the file's last write once its run was over and all of it read, null while a run holds it;
+ * PUBLISHED_AT the last time anything of it came. How far behind a live one is: `behindSince` in its courier's `runs`.
+ */
+export interface RunLogRow {
+  conversation: string;
+  project: string;
+  session: string;
+  machine: string;
+  run: string;
+  caught_up_at: string | null;
+  closed_at: string | null;
+  published_at: string;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -416,6 +462,8 @@ export interface HubReader {
   console_mail(filter?: ConsoleFilter): Promise<ConsoleMailRow[]>;
   console_projects(): Promise<ConsoleProjectRow[]>;
   couriers(): Promise<CourierRow[]>;
+  run_turns(filter?: ConsoleFilter): Promise<RunTurnRow[]>;
+  run_logs(filter?: ConsoleFilter): Promise<RunLogRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;

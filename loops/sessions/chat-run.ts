@@ -16,13 +16,37 @@
 // A message is `claimed` while the open turn holds it. The turn's own Stop clears it, when its text went out; any
 // other end of that turn (cut off, a restart, a process gone), or a hand gone before it printed, moves it to `left`, which the courier tells as "may not have been
 // answered". So nothing here is ever dropped unsaid.
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { withLock } from "../shared/lock.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { liveState, pidLive, rotatingNow } from "./liveness.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
+
+/** A conversation the launch held before a clear, not yet read to its end. */
+export type EarlierLog = { conversation: string; transcript: string };
+/**
+ * A turn that ended with an answer: what it SAID as a hash (providers' saidAtStop), kept until the answer is found in
+ * the conversation's file. ENTRY, once it is settled: the message that is it, or null, none was.
+ */
+export type StopNote = {
+  id: string;
+  conversation: string;
+  turn: string | null;
+  at: number;
+  said: string;
+  entry?: string | null;
+};
 
 /** How long an end waits for the turn that holds a message. It stays under ROTATING_GRACE_MS with the stop and the start. */
 export const CLOSE_WAIT_MS = 3 * 60_000;
@@ -71,6 +95,9 @@ export type RunFile = {
   closing: number | null;
   /** When an ask to end it was last told to wait; null: the last one wasn't. */
   waited: number | null;
+  /** What is still to be read (chat-logs.ts); a release before them wrote neither. */
+  earlier?: EarlierLog[];
+  stops?: StopNote[];
 };
 /** What a hook's event says of itself. */
 export type HandEvent = {
@@ -149,7 +176,7 @@ const locked = <T>(sessions: string, name: string, fn: () => T): T =>
   withLock(join(folderOf(sessions, name), "lock"), fn, { what: `${name}'s chat`, waitMs: LOCK_WAIT_MS });
 
 /** FN's change made to RUN's file under the lock (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */
-function change<T>(run: Run, without: T, fn: (file: RunFile, remove: () => void) => T): T {
+export function change<T>(run: Run, without: T, fn: (file: RunFile, remove: () => void) => T): T {
   if (!existsSync(fileOf(run))) return without;
   return locked(run.sessions, run.name, () => {
     const file = readRun(run);
@@ -233,7 +260,14 @@ export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.
       // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
       if (file.socket !== socket) file.closing = null;
     }
-    if (file.conversation !== conversation) file.owner = null;
+    if (file.conversation !== conversation) {
+      file.owner = null;
+      const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
+      if (file.conversation !== null && file.transcript)
+        earlier.push({ conversation: file.conversation, transcript: file.transcript });
+      if (earlier.length) file.earlier = earlier;
+      else delete file.earlier;
+    }
     Object.assign(file, { conversation, transcript, socket, pid: record()?.pid ?? null });
     return true;
   });
@@ -432,23 +466,30 @@ export function closeDue(sessions: string, name: string, now = Date.now()): bool
   return !live || closeAnswer(live.file, now) !== "wait";
 }
 
-/** Every run file of the sessions of SESSIONS' folder. */
-export function chatRuns(sessions: string): { run: Run; file: RunFile }[] {
+/** The runs of SESSIONS' folder that have a file. */
+export function runsIn(sessions: string): Run[] {
   const root = join(dirname(sessions), CHAT_FOLDER);
   const list = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir) : []);
   return list(root).flatMap((name) =>
     list(join(root, name))
       .filter((f) => f.endsWith(".json"))
-      .flatMap((f) => {
-        const run = { sessions, name, launch: f.slice(0, -".json".length) };
-        const file = readRun(run);
-        return file ? [{ run, file }] : [];
-      }),
+      .map((f) => ({ sessions, name, launch: f.slice(0, -".json".length) })),
   );
 }
 
+/** Every run file of the sessions of SESSIONS' folder. */
+export const chatRuns = (sessions: string): { run: Run; file: RunFile }[] =>
+  runsIn(sessions).flatMap((run) => {
+    const file = readRun(run);
+    return file ? [{ run, file }] : [];
+  });
+
+/** When RUN's file was last written (ms); null: it is gone. */
+export const runWrittenAt = (run: Run): number | null =>
+  statSync(fileOf(run), { throwIfNoEntry: false })?.mtimeMs ?? null;
+
 /** Whether RUN's session is over: its record's own launch gone, or another launch's record in its place. */
-function isOver(run: Run, file: RunFile, now: number, live: (r: SessionRecord) => boolean): boolean {
+export function isOver(run: Run, file: RunFile, now: number, live: (r: SessionRecord) => boolean): boolean {
   const record = readRecord(run.sessions, run.name);
   if (record && launchOf(record) === run.launch) return !!record.ended || !live(record);
   // Its own record may not be written yet: the file is older than the record in its place, or too old to be starting.
@@ -457,12 +498,21 @@ function isOver(run: Run, file: RunFile, now: number, live: (r: SessionRecord) =
 
 /**
  * The messages NAME's runs left with no answer known, those of a session that is over among them and those whose
- * hand was gone before their text was out, and each run file that has nothing more to tell removed. LIVE says whether a record's session runs.
+ * hand was gone before their text was out, and each run file that has nothing more to tell removed. LIVE says whether a
+ * record's session runs, KEEP whether something else still needs the file of one that is over.
  */
 export function leftOf(
   sessions: string,
   name: string,
-  { now = Date.now(), live = pidLive }: { now?: number; live?: (record: SessionRecord) => boolean } = {},
+  {
+    now = Date.now(),
+    live = pidLive,
+    keep = () => false,
+  }: {
+    now?: number;
+    live?: (record: SessionRecord) => boolean;
+    keep?: (run: Run, file: RunFile) => boolean;
+  } = {},
 ): string[] {
   const left = chatRunsOf(sessions, name).flatMap(({ run, file: read }) => {
     if (!isOver(run, read, now, live)) {
@@ -475,7 +525,7 @@ export function leftOf(
     }
     return change(run, [], (file, remove) => {
       cut(file);
-      if (!file.left.length && !Object.keys(file.takes).length) remove();
+      if (!file.left.length && !Object.keys(file.takes).length && !keep(run, file)) remove();
       return file.left;
     });
   });
