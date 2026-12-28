@@ -280,6 +280,14 @@ describe("taking over a stale lock (B-454)", () => {
     expect(lockHolder(lock)).toBe(A);
   });
 
+  it("a re-exec's own lock is kept as it stands, never gone for a moment (RISA-5585)", () => {
+    writeFileSync(lock, `${A}\n`);
+    const { ino, mtimeMs } = statSync(lock);
+    expect(takeLock(lock, { pid: A })).toEqual({ ok: true });
+    expect(statSync(lock)).toMatchObject({ ino, mtimeMs });
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
   it("a live holder's lock is never taken", () => {
     writeFileSync(lock, `${B}\n`);
     expect(takeLock(lock, { pid: A })).toEqual({ ok: false, pid: B });

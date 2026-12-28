@@ -39,6 +39,8 @@ export const unreadHere = (why: string): void => {
 /** The time left to the gitWithin this runs under; undefined with none. */
 export const msLeftHere = (): number | undefined =>
   within ? Math.max(1, within.until - Date.now()) : undefined;
+/** How many of tryGit's calls have failed: a read made over one isn't kept for the tick. */
+let failures = 0;
 export const tryGit = (repo: string, args: string[]): string | null => {
   try {
     return git(repo, args);
@@ -47,6 +49,7 @@ export const tryGit = (repo: string, args: string[]): string | null => {
     const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
     if (status !== 1 && !gitMissingPath(stderr ?? "")) {
       console.error(`landed: git ${args[0]} failed: ${message}`);
+      failures++;
       unreadHere(`git ${args[0]} failed`);
     }
     return null;
@@ -130,7 +133,12 @@ function readBranches(repo: string): Map<string, string> {
 export function trunkFactsAt(repo: string, trunk: string, heads: Map<string, string>): TrunkFacts {
   const sha = heads.get(trunk);
   if (!sha) return { ...trunkFacts(repo, trunk), heads };
-  return { ...tickRead(`trunk-facts\0${repo}\0${sha}`, () => trunkFacts(repo, sha)), heads };
+  const key = `trunk-facts\0${repo}\0${sha}`;
+  const before = failures;
+  const facts = tickRead(key, () => trunkFacts(repo, sha));
+  // Kept, the next topic would take what failed for a trunk with no merges (RISA-5585).
+  if (failures !== before) tickForget(key);
+  return { ...facts, heads };
 }
 
 /**

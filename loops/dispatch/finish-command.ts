@@ -6,7 +6,8 @@ import { toolCmd } from "../config/config.ts";
 import { recordRescue } from "../landing/door.ts";
 import { addReported, applyFinish, readReported } from "./finish-act.ts";
 import { finishDecision, formatDecision } from "./finish.ts";
-import { gatherFinish, tryGit } from "./finish-facts.ts";
+import type { FinishDecision, FinishFacts } from "./finish.ts";
+import { gatherFinish, tryGit, waitUnread } from "./finish-facts.ts";
 import type { Handed } from "./handed.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -36,16 +37,26 @@ function asked(argv: string[]) {
   return { topic: topic as string, dry, json };
 }
 
+/** What is decided of TOPIC, from which facts, in which checkout; one git gives no answer on waits, with no facts. */
+function decided(topic: string): { mainDir: string; facts: FinishFacts | null; d: FinishDecision | null } {
+  let mainDir = process.env.RISA_MAIN ?? "";
+  try {
+    mainDir ||= (tryGit(HERE, ["worktree", "list", "--porcelain"]) ?? "")
+      .split("\n")[0]
+      .replace(/^worktree /, "");
+    const facts = gatherFinish(topic, { main: mainDir, reported: readReported(mainDir) });
+    return { mainDir, facts, d: finishDecision(facts) };
+  } catch (e) {
+    return { mainDir, facts: null, d: waitUnread(topic, e) };
+  }
+}
+
 /** `finish <topic>`: prints what it decided and did. SIGNALREPORT reports a third rescue by hand in 7 days. */
 export function finishCommand(argv: string[], { signalReport }: Pick<Handed, "signalReport">) {
   const o = asked(argv);
   if (!o) return;
   const { topic: named, dry, json } = o;
-  const mainDir =
-    process.env.RISA_MAIN ||
-    (tryGit(HERE, ["worktree", "list", "--porcelain"]) ?? "").split("\n")[0].replace(/^worktree /, "");
-  const facts = gatherFinish(named, { main: mainDir, reported: readReported(mainDir) });
-  const d = finishDecision(facts);
+  const { mainDir, facts, d } = decided(named);
   if (dry || !d || !["act", "report"].includes(d.kind)) {
     if (json) console.log(JSON.stringify({ decision: d }, null, 2));
     else console.log(formatDecision(d, named).join("\n"));
@@ -59,7 +70,7 @@ export function finishCommand(argv: string[], { signalReport }: Pick<Handed, "si
     } catch {
       // fallback: a signal never fails its caller
     }
-  const did = applyFinish(d, { main: mainDir, name: facts.worktree?.name ?? named });
+  const did = applyFinish(d, { main: mainDir, name: facts?.worktree?.name ?? named });
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
   if (json) console.log(JSON.stringify({ decision: d, ...did }, null, 2));
   else console.log(did.report ?? formatDecision(d, named).join("\n"));

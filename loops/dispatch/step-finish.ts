@@ -10,7 +10,7 @@ import { liveState, readRecord } from "../sessions/door.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
-import { gatherFinish } from "./finish-facts.ts";
+import { gatherFinish, waitUnread } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
 import { readState } from "./state.ts";
@@ -44,7 +44,7 @@ export function leftTopics(rows: Row[], trees: Set<string>, slots: Set<string>):
 }
 
 /** The landed topics with something left, each with its decision. */
-function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: Say): Candidate[] {
+function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], say: Say): Candidate[] {
   const kinds = branchKinds();
   const rows: Row[] = g.facts.rows;
   const trees = new Set(
@@ -72,11 +72,28 @@ function readFinish({ p, g, env, handed }: StepFacts, reported: string[], say: S
       // gatherFinish reads it itself
       say(`resume: the process list couldn't be read: ${messageOf(e)}`);
     }
-  return landed.map((topic) => {
+  const read = (topic: string) => {
     const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
-  });
+  };
+  // A dry run says every wait itself (sayWould).
+  return landed.map((topic) => readOrWait(topic, read, mode.dryRun ? () => {} : say));
+}
+
+/** TOPIC as READ finds it; one git gives no answer on waits, said, and the others go on (RISA-5585). */
+export function readOrWait<T extends Candidate | null>(
+  topic: string,
+  read: (topic: string) => T,
+  say: Say = () => {},
+): T | Candidate {
+  try {
+    return read(topic);
+  } catch (e) {
+    const decision = waitUnread(topic, e);
+    say(`finish: ${topic} waits (${decision.why})`);
+    return { topic, name: topic, decision };
+  }
 }
 
 /** What finishing C does, as one value; null: it is no act. */
@@ -98,6 +115,30 @@ export function stillFinishes(picked: Candidate | null, again: () => Candidate |
   return null;
 }
 
+/** The first of CANDIDATES to finish that still stands as AGAIN finds it: one that doesn't holds up none behind it (RISA-5585). */
+export function firstThatStands(
+  candidates: Candidate[],
+  { reported }: { reported: string[] },
+  again: (topic: string) => Candidate | null,
+  say: Say,
+): Candidate | null {
+  let left = candidates;
+  for (;;) {
+    const picked = finishPick(left, { reported });
+    if (!picked) return null;
+    let unread = false;
+    const now = () => {
+      const c = again(picked.topic);
+      unread = c === null;
+      return c;
+    };
+    const still = stillFinishes(picked, now, say);
+    // With the store not fetched, the next one's look would find no more.
+    if (still || unread) return still;
+    left = left.slice(left.indexOf(picked) + 1);
+  }
+}
+
 /** D, or that it waits: one of the sessions it would end can't be judged by STATEOF, which the facts count as live. */
 export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => LiveState) {
   for (const name of d?.kind === "act" ? d.end : []) {
@@ -112,7 +153,7 @@ export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => 
 
 /**
  * What FACTS decide, on the records in SESSIONS: for the tick's pick and again just before the act. A topic that
- * would wait only the second time is picked every tick, and holds up those behind it.
+ * would wait only the second time is picked every tick, and passed over for those behind it.
  */
 const decisionOn = (facts: Parameters<typeof finishDecision>[0], sessions: string) =>
   sureEnd(finishDecision(facts), (name) => liveState(readRecord(sessions, name)));
@@ -174,6 +215,28 @@ export function actOnFinish(
   return picked !== null;
 }
 
+/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
+export function finishFirst(
+  next: (left: Candidate[]) => Candidate | null,
+  { candidates, reported }: { candidates: Candidate[]; reported: string[] },
+  door: StepDoor,
+  say: Say,
+): boolean {
+  let left = candidates;
+  for (;;) {
+    const picked = next(left);
+    let unfiled = false;
+    const finish: StepDoor["finish"] = (d, name) => {
+      const did = door.finish(d, name);
+      unfiled = d.kind === "report" && !did.filed;
+      return did;
+    };
+    const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);
+    if (!picked || !unfiled) return acted || left !== candidates;
+    left = left.slice(left.findIndex((c) => c.topic === picked.topic) + 1);
+  }
+}
+
 /** Returns whether it acted. Not while paused or draining. */
 export const finishStep: Step<{ drain: Drain }> = {
   name: "finish",
@@ -183,13 +246,12 @@ export const finishStep: Step<{ drain: Drain }> = {
     if (drain.state !== "normal") return false;
     const reported = readState(facts.p.state).finish?.reported ?? [];
     const candidates = readFinish(facts, reported, say);
-    const picked = finishPick(candidates, { reported });
-    if (!facts.mode.dryRun) {
-      const again = () => picked && decideAgain(facts, picked.topic, reported);
-      const still = stillFinishes(picked, again, say);
-      return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
+    if (facts.mode.dryRun) {
+      sayWould(candidates, finishPick(candidates, { reported }), say);
+      return false;
     }
-    sayWould(candidates, picked, say);
-    return false;
+    const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
+    const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
+    return finishFirst(next, { candidates, reported }, stepDoor(facts), say);
   },
 };

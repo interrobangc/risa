@@ -1,7 +1,7 @@
 // What finish.ts decides from, for one topic: git, the registry, the session records, the process table
 // (the providers' oursIn), the heartbeat folder and the landing journals.
-import { execFileSync, spawnSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { slotOf } from "../build/door.ts";
@@ -11,6 +11,7 @@ import {
   JournalDown,
   blockedOf,
   forgetLocalBranches,
+  gitWithin,
   inProgressOf,
   itemsLeft,
   itemsOf,
@@ -27,25 +28,65 @@ import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { IDLE_MIN } from "./finish.ts";
-import type { FinishFacts } from "./finish.ts";
+import type { FinishFacts, FinishWait } from "./finish.ts";
+import { run } from "./run.ts";
+import { runLimit } from "./worktrees.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr). */
-export const tryGit = (repo: string, args: string[]) => {
+/** Git gave no answer a topic could be judged on: the topic waits, and holds up no other (RISA-5585). */
+export class GitUnread extends Error {
+  override name = "GitUnread";
+}
+
+/** What a finish of TOPIC waits on after E, git giving no answer on it; any other E is thrown on. */
+export function waitUnread(topic: string, e: unknown): FinishWait {
+  if (!(e instanceof GitUnread)) throw e;
+  const why = `it can't be read: ${e.message}`;
+  return { kind: "wait", topic, why, waits: [why] };
+}
+
+/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr; STRICT: that throws GitUnread). One killed at its limit throws GitUnread. */
+export const tryGit = (repo: string, args: string[], { strict = false } = {}) => {
   try {
     return execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
+      timeout: runLimit(),
+      killSignal: "SIGKILL",
     }).trim();
   } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT")
+      throw new GitUnread(`git ${args[0]} in ${repo} gave no answer in ${runLimit() / 1000} s`, { cause: e });
     // git's exit 1 is "no such ref" (rev-parse --verify --quiet): a normal absence.
-    if ((e as { status?: number }).status !== 1)
-      console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
+    const absent = (e as { status?: number }).status === 1;
+    if (strict && !absent)
+      throw new GitUnread(`git ${args[0]} in ${repo} failed: ${(e as Error).message.split("\n")[0]}`, {
+        cause: e,
+      });
+    if (!absent) console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
     return null;
   }
 };
+
+/** What FN reads of one topic by landing's git calls, all within the limit; one that failed or ran out of it throws GitUnread. */
+function landingRead<T>(topic: string, fn: () => T): T {
+  let own: unknown;
+  try {
+    return gitWithin(runLimit(), () => {
+      try {
+        return fn();
+      } catch (e) {
+        own = e;
+        throw e;
+      }
+    });
+  } catch (e) {
+    if (own !== undefined) throw own;
+    throw new GitUnread(`what ${topic} landed: ${(e as Error).message}`, { cause: e });
+  }
+}
 
 const real = (p: string) => {
   try {
@@ -56,10 +97,30 @@ const real = (p: string) => {
   }
 };
 
-/** `git worktree list --porcelain` as { path, branch } rows. */
+/** Whether nothing stands at DIR; a folder that can't be looked at does. */
+const gone = (dir: string) => {
+  try {
+    statSync(dir);
+    return false;
+  } catch (e) {
+    if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) return true;
+    console.error(`finish: ${dir} can't be looked at, so it counts as there: ${(e as Error).message}`);
+    return false;
+  }
+};
+
+/** The worktree DIR as facts: whether it holds work not committed, or that git can't say (one that is gone holds none). */
+function treeIn(dir: string) {
+  const status = gone(dir) ? "" : tryGit(dir, ["status", "--porcelain"]);
+  return { dir, dirty: !!status, ...(status === null ? { unread: true } : {}) };
+}
+
+/** `git worktree list --porcelain` as { path, branch } rows; throws when git can't list them: none listed isn't none there. */
 function worktreeList(main: string) {
   const out: { path: string; branch: string }[] = [];
-  for (const block of (tryGit(main, ["worktree", "list", "--porcelain"]) ?? "").split("\n\n")) {
+  const listed = tryGit(main, ["worktree", "list", "--porcelain"]);
+  if (listed === null) throw new GitUnread(`git couldn't list the worktrees of ${main}`);
+  for (const block of listed.split("\n\n")) {
     const path = /^worktree (.+)$/m.exec(block)?.[1];
     const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1] ?? "";
     if (path) out.push({ path, branch });
@@ -102,19 +163,16 @@ type GatherOpts = {
 
 /** The registry's rows, or why they couldn't be read. */
 function rowsNow(main: string, env: NodeJS.ProcessEnv): { rows: Rows; registryError?: string } {
-  const r = spawnSync(
-    process.execPath,
-    [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), "prd", "list", "--json"],
-    { cwd: main, env, encoding: "utf8" },
-  );
+  const args = [...TS_HOOK_ARGS, join(HERE, "commands/backlog-front.ts"), "prd", "list", "--json"];
+  const r = run(process.execPath, args, { cwd: main, env });
   let rows: Rows = null;
   try {
-    rows = r.status === 0 ? JSON.parse(r.stdout) : null;
+    rows = r.ok ? JSON.parse(r.out) : null;
   } catch (e) {
     console.error(`finish: couldn't parse the PRD list: ${(e as Error).message}`);
   }
   if (rows) return { rows };
-  const why = (r.stderr || r.stdout || "").trim();
+  const why = r.err || r.out;
   return { rows: null, registryError: `${toolCmd.backlog} prd list failed: ${why}` };
 }
 
@@ -185,7 +243,8 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const trunk = env.TRUNK || kinds.trunk;
   const loops = join(main, ".loops");
   const branch = kinds.branch("prd", topic);
-  const tip = tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) || null;
+  const tip =
+    tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { strict: true }) || null;
   // The decision reads the branches as they are now, not as the tick's gather found them (RISA-4427).
   forgetLocalBranches(main);
 
@@ -193,19 +252,22 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const row = rows?.find((r) => r.topic === topic) ?? null;
 
   const standing = !!row?.flags?.includes("standing");
-  const readItems = opts.items ?? ((t: string) => itemsOf(main, t, env));
-  const plain =
-    !standing && tip ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
-  const code = !standing && tip && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
-  const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
+  const readItems = opts.items ?? ((t: string) => itemsOf(main, t, env, runLimit()));
+  // With the registry unread the topic waits whatever the rest says: nothing more is asked of it (RISA-5585).
+  const judged = !standing && !!tip && !reg.registryError;
   const items = () => readItems(topic);
-  const work = tip && (plain || code) ? workFacts(main, topic, { branch, trunk, items }) : {};
+  const { plain, code, tail, work } = landingRead(topic, () => {
+    const plain = judged ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
+    const code = judged && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
+    const tail = plain || code ? tailOf(main, branch, trunk, topic) : null;
+    const work = plain || code ? workFacts(main, topic, { branch, trunk, items }) : {};
+    return { plain, code, tail, work };
+  });
 
   const listed = worktreeList(main);
   const own = listed.find((w) => w.branch === branch);
   const dir = own ? real(own.path) : null;
-  const worktree =
-    own && dir ? { name: basename(own.path), dir, dirty: !!tryGit(dir, ["status", "--porcelain"]) } : null;
+  const worktree = own && dir ? { name: basename(own.path), ...treeIn(dir) } : null;
   const sliceWorktrees = listed
     .filter((w) => kinds.sliceOf(w.branch)?.topic === topic)
     .map((w) => basename(w.path));

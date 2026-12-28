@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toRows } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { readBacklogOf } from "../test-support/dispatch-calls.ts";
@@ -15,7 +15,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { zombie } from "../test-support/zombie.ts";
-import { pidAlive } from "./dispatch-tick.ts";
+import { pidAlive, startOf, stopPid } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { applyRanks } from "../scheduling/rank-overlay.ts";
 import {
@@ -87,6 +87,47 @@ function logNodeChildren() {
   chmodSync(node, 0o755);
   onTestFinished(() => rmSync(node, { force: true }));
 }
+
+describe("stopPid", () => {
+  it("never kills one that started again under its pid as it was told to stop (RISA-5585)", async () => {
+    const state = join(testTempDir("stop-pid"), "state.json");
+    const code = `const { renameSync, writeFileSync } = require("node:fs");
+const start = (at) => {
+  writeFileSync(process.argv[1] + ".new", JSON.stringify({ started: { pid: process.pid, at } }));
+  renameSync(process.argv[1] + ".new", process.argv[1]);
+};
+start("2026-01-05T08:00:00Z");
+let told = 0;
+process.on("SIGTERM", () => {
+  writeFileSync(process.argv[1] + ".told", String(++told));
+  if (told === 1) start("2026-01-05T09:00:00Z");
+});
+setInterval(() => {}, 1000);
+console.log("up");`;
+    const child = spawnGroup("node", ["-e", code, state], { stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((up) => child.stdout.once("data", up));
+    const pid = Number(child.pid);
+    const seen = startOf(JSON.parse(readFileSync(state, "utf8")));
+    const grace = { state, seen, graceMs: scaledWait(5000) };
+    expect(await stopPid(pid, grace)).toBe(true);
+    expect(pidAlive(pid)).toBe(true);
+    // One that did so between the look that found it stuck and the stop is sent nothing.
+    const again = readFileSync(state, "utf8");
+    writeFileSync(state, again.replace("09:00:00", "09:00:01"));
+    expect(await stopPid(pid, { ...grace, seen: startOf(JSON.parse(again)) })).toBe(true);
+    expect(JSON.parse(readFileSync(state, "utf8")).started.at).toContain("09:00:01");
+    // Nor where the state can't be read now: whose start stands can't be told.
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    writeFileSync(state, "{");
+    expect(await stopPid(pid, { ...grace, graceMs: 200 })).toBe(false);
+    said.mockRestore();
+    expect(pidAlive(pid)).toBe(true);
+    expect(readFileSync(`${state}.told`, "utf8")).toBe("1");
+    // One that stays as it was is killed after the grace.
+    expect(await stopPid(pid, { graceMs: 200 })).toBe(true);
+    expect(pidAlive(pid)).toBe(false);
+  });
+});
 
 describe("a tick's node children (RISA-3725)", () => {
   it("reads the real PRD list in its own process, with no backlog.mjs child (RISA-4473)", () => {

@@ -160,5 +160,12 @@ export async function gather(p: ReturnType<typeof tendPaths>, env = process.env,
     waiting: waitingSessions(p.sessions, { now, live: liveRecords }),
     mail: (own?.mail ?? []).map(({ fresh: _, ...m }) => m),
   };
-  return { facts, live: whoIsLive(sessions).tender, coordinator: facts.coordinator === true, asksError, own };
+  return {
+    facts,
+    live: whoIsLive(sessions).tender,
+    coordinator: facts.coordinator === true,
+    asksError,
+    own,
+    start: here.start,
+  };
 }

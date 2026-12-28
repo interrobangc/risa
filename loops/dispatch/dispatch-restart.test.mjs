@@ -6,11 +6,12 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { secs } from "../test-support/scaled-secs.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { stopHolder } from "./lock-holder.ts";
+import { stopAskedOf } from "./restart-left.ts";
 import { dispatcherPart } from "../commands/status-extra.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -209,6 +210,26 @@ describe("dispatch --restart (RISA-1009)", () => {
     expect(await stopHolder(at, Number(child.pid), "--restart", scaledWait(20_000) / 1000)).toBe(true);
   });
 
+  it("asks in the state too where the request's own file can't be written (RISA-5585)", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const dir = join(root, "unkept");
+    mkdirSync(join(dir, ".dispatch-left.asked.json"), { recursive: true });
+    const child = spawnGroup("node", ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const at = { lock: join(dir, "lock"), state: join(dir, "state.json") };
+    expect(await stopHolder(at, Number(child.pid), "--restart", 1, { id: "r1" })).toBe(true);
+    expect(JSON.parse(readFileSync(at.state, "utf8")).stopRequest).toEqual({
+      pid: child.pid,
+      by: "--restart",
+      id: "r1",
+    });
+    expect(said).toHaveBeenCalledTimes(1);
+    // Both sides find it there, by the same rule; one asked of another pid is none of theirs.
+    const kept = JSON.parse(readFileSync(at.state, "utf8"));
+    expect(stopAskedOf(Number(child.pid), dir, kept)?.id).toBe("r1");
+    expect(stopAskedOf(1, dir, kept)).toBeNull();
+    said.mockRestore();
+  });
+
   it(
     "ends the running one and starts one new one detached, keeping its --every and keep-alive (no tab backend: none is needed)",
     async () => {
@@ -258,6 +279,193 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect(again.stdout).toContain(`pid ${now} -> ${third}`);
       expect(dstate().code).toMatchObject({ pid: third, every: 7 });
       expect(dstate().keepAlive.inbox).toEqual({ stopped: true });
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "leaves the restart to one that won't end in time: never killed, it starts again in its own place (RISA-5585)",
+    async () => {
+      const pre = join(root, "hang-restart.mjs");
+      writeFileSync(
+        pre,
+        `if (process.argv[1]?.endsWith("/backlog-front.ts")) setInterval(() => {}, 1000);\n`,
+      );
+      const items = join(root, "items-restart.json");
+      writeFileSync(items, JSON.stringify([{ id: "RISA-7", status: "blocked", waits: "SAMPLE-3" }]));
+      // Its tick waits on a command that hangs until its limit, so its TERM isn't read before that.
+      const d = spawnGroup("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
+        cwd: main,
+        env: {
+          ...env,
+          NODE_OPTIONS: `--import ${pre}`,
+          STUB_ITEMS: items,
+          RISA_DISPATCH_RUN_SECS: String(scaledWait(8_000) / 1000),
+        },
+        stdio: "ignore",
+      });
+      const pid = Number(d.pid);
+      const until = async (/** @type {() => unknown} */ ok, /** @type {string} */ what) => {
+        for (const end = Date.now() + scaledWait(40_000); !ok();) {
+          if (Date.now() > end) throw new Error(`never: ${what}`);
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      await until(
+        () => table().some((r) => r.args.includes("/backlog-front.ts") && r.args.includes(root)),
+        "a hung child",
+      );
+      const before = dstate().code;
+      const args = [join(main, "loops/dispatch.mjs"), "--restart", "--every", "2"];
+      const opts = {
+        cwd: main,
+        encoding: /** @type {const} */ ("utf8"),
+        env: { ...env, RISA_DISPATCH_STOP_SECS: "1" },
+        timeout: scaledWait(30_000),
+      };
+      const r = spawnSync("node", args, opts); // raw-child: synchronous, ended by its own timeout
+      expect([r.status, r.stdout]).toEqual([1, ""]);
+      expect(r.stderr).toMatch(new RegExp(`pid ${pid}\\).*it starts again by itself, under the same pid`));
+      expect(lockHolder(lock)).toBe(pid);
+      // A heartbeat that read the state before the request came writes it back without: the restart still stands.
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ ...dstate(), stopRequest: null }));
+      // Its tick may still end by an error: the watchdog's to reopen then.
+      expect(existsSync(join(loops, ".dispatch-intent.json"))).toBe(true);
+
+      await until(() => dstate().code.at !== before.at, "its new start");
+      expect(lockHolder(lock)).toBe(pid);
+      expect(dstate()).toMatchObject({ stopped: null, stopRequest: null, code: { pid, every: 2 } });
+    },
+    scaledWait(120_000),
+  );
+
+  it.each([
+    ["the old one's end", "after"],
+    ["the caller's giving up", "before"],
+  ])(
+    "with both at it in the same moment, %s first: never none and never two (RISA-5585)",
+    async (_, when) => {
+      // Whoever is second waits at the file that settles it until the first has made it; the old one, first, then
+      // takes 6 s more to end, past the caller's own 1 s wait.
+      const pre = join(root, `slow-${when}.mjs`);
+      const made = join(root, `made-${when}`);
+      writeFileSync(
+        pre,
+        `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const link = fs.linkSync;
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const old = !process.argv.includes("--restart");
+// What the state says as the old one's new code begins to load.
+if (process.argv.includes("--reexec")) fs.copyFileSync(${JSON.stringify(join(loops, ".dispatch.json"))}, ${JSON.stringify(`${made}.state`)});
+fs.linkSync = (from, to) => {
+  if (!String(to).includes(".dispatch-left.")) return link(from, to);
+  const first = old === ${when === "after"};
+  const end = Date.now() + ${scaledWait(40_000)};
+  while (!first && !fs.existsSync(${JSON.stringify(made)})) {
+    if (Date.now() > end) throw new Error("the " + (old ? "caller" : "old dispatcher") + " never settled the restart");
+    nap(20);
+  }
+  link(from, to);
+  if (first) fs.writeFileSync(${JSON.stringify(made)}, "");
+  if (first && old) nap(6000);
+};
+syncBuiltinESMExports();
+`,
+      );
+      const d = spawnGroup("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
+        cwd: main,
+        env: { ...env, NODE_OPTIONS: `--import ${pre}` },
+        stdio: "ignore",
+      });
+      const pid = Number(d.pid);
+      const until = async (/** @type {() => unknown} */ ok, /** @type {string} */ what) => {
+        for (const end = Date.now() + scaledWait(40_000); !ok();) {
+          if (Date.now() > end) throw new Error(`never: ${what}`);
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      };
+      await until(() => existsSync(join(loops, ".dispatch.json")) && dstate().lastTickAt, "a tick");
+      const { code: before, started } = dstate();
+      const opts = {
+        cwd: main,
+        encoding: /** @type {const} */ ("utf8"),
+        env: { ...env, NODE_OPTIONS: `--import ${pre}`, RISA_DISPATCH_STOP_SECS: "1" },
+        timeout: scaledWait(60_000),
+      };
+      const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], opts); // raw-child: synchronous, ended by its own timeout
+      if (when === "after") {
+        expect([r.status, r.stderr]).toEqual([0, ""]);
+        expect(r.stdout).toContain(`pid ${pid} -> ${lockHolder(lock)}`);
+        expect(lockHolder(lock)).not.toBe(pid);
+        await until(() => !alive(pid), "the old one's end");
+      } else {
+        expect(r.status).toBe(1);
+        expect(r.stderr).toContain("it starts again by itself");
+        await until(() => dstate().code.at !== before.at, "its new start");
+        expect([lockHolder(lock), dstate().code.pid]).toEqual([pid, pid]);
+        // Marked before its new code loads: whoever is stopping the start it found stuck lets this one be.
+        const loading = JSON.parse(readFileSync(`${made}.state`, "utf8")).started;
+        expect(loading.pid).toBe(pid);
+        expect(loading.at).not.toBe(started.at);
+        expect(calls("pnpm")).toEqual([]);
+      }
+      expect(alive(lockHolder(lock) ?? 0)).toBe(true);
+    },
+    scaledWait(120_000),
+  );
+
+  it(
+    "asks again one that started anew as it was told, its TERM lost on the way (RISA-5585)",
+    async () => {
+      // The first TERM finds it in its re-exec: a new start under the same pid, that heard nothing.
+      const code = `const fs = require("node:fs");
+const [lock, state] = process.argv.slice(1);
+const start = (at) => {
+  fs.writeFileSync(state + ".new", JSON.stringify({ code: { pid: process.pid, at, every: 5, startsAgain: true } }));
+  fs.renameSync(state + ".new", state);
+};
+fs.writeFileSync(lock, process.pid + "\\n");
+start("2026-01-05T08:00:00Z");
+let told = 0;
+process.on("SIGTERM", () => {
+  if (++told === 1) return start("2026-01-05T08:00:09Z");
+  fs.unlinkSync(lock);
+  process.exit(0);
+});
+setInterval(() => {}, 1000);
+console.log("up");`;
+      const child = spawnGroup("node", ["-e", code, lock, join(loops, ".dispatch.json")], {
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      await new Promise((up) => child.stdout.once("data", up));
+      const r = dispatch(["--restart"]);
+      expect([r.status, r.stderr]).toEqual([0, ""]);
+      expect(r.stdout).toContain(`pid ${child.pid} -> ${lockHolder(lock)}`);
+      expect(lockHolder(lock)).not.toBe(child.pid);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
+    "says none was started where the one still there is of an older release (RISA-5585)",
+    async () => {
+      const code = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); console.log("up")';
+      const child = spawnGroup("node", ["-e", code, root], { stdio: ["ignore", "pipe", "ignore"] });
+      await new Promise((up) => child.stdout.once("data", up));
+      writeFileSync(lock, `${child.pid}\n`);
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ code: { pid: child.pid, every: 5 } }));
+      const opts = {
+        cwd: main,
+        encoding: /** @type {const} */ ("utf8"),
+        env: { ...env, RISA_DISPATCH_STOP_SECS: "1" },
+        timeout: scaledWait(30_000),
+      };
+      const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], opts); // raw-child: synchronous, ended by its own timeout
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("none was started: run this again once it has exited");
+      expect(alive(child.pid)).toBe(true);
+      expect(calls("pnpm")).toEqual([]);
     },
     scaledWait(60_000),
   );
