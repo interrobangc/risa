@@ -76,12 +76,6 @@ export function onPath(cmd: string, env = process.env) {
 export const runBounded = (cmd: string, args: string[], seconds: number): Promise<string> =>
   new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(cmd, args, { detached: true, stdio: ["ignore", "ignore", "inherit"] });
-    } catch (e) {
-      resolve(`failed: ${e instanceof Error ? e.message : String(e)}`);
-      return;
-    }
     const killGroup = () => {
       try {
         process.kill(-(child.pid as number), "SIGKILL");
@@ -93,6 +87,15 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
       killGroup();
       process.exit(143);
     };
+    // Before the start: a signal that comes as CMD starts would end this process and leave it running.
+    process.once("SIGTERM", told);
+    try {
+      child = spawn(cmd, args, { detached: true, stdio: ["ignore", "ignore", "inherit"] });
+    } catch (e) {
+      process.off("SIGTERM", told);
+      resolve(`failed: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
     const settle = (result: string) => {
       clearTimeout(timer);
       process.off("SIGTERM", told);
@@ -102,7 +105,6 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
       killGroup();
       settle("timed out");
     }, seconds * 1000);
-    process.once("SIGTERM", told);
     child.once("error", (e: Error) => settle(`failed: ${e.message}`));
     child.once("exit", (code: number | null, signal: string | null) =>
       settle(code === 0 ? "ok" : `exit ${code ?? signal}`),

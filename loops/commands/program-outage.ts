@@ -8,16 +8,18 @@
 // hangs holds up nobody's review.
 // Its limits, kept on purpose (RISA-5713): where no note can be made nothing says when the outage began, so it is
 // once a day in each project, a second outage that day untold; and one whose first project's checkout has gone from
-// the machine is told in the project that finds it, again if the first had filed it.
+// the machine is told in the project that finds it, again if the first had filed it. One not marked as told within
+// the days a done message is kept goes to the user alone, as nothing says any more whether the coordinator had it.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { asksDirOf } from "../attention/door.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
+import { DONE_KEEP_MS, MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { clearOutage, noteOutage, outageKey, outageTold } from "../providers/door.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
+import { terminateTree } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** The topic its report is filed under, and the sender its message names. */
@@ -34,8 +36,8 @@ type Told = { main: string; env: NodeJS.ProcessEnv; stop: AbortSignal };
 
 /**
  * Runs SCRIPT, a command of this folder, with ARGS in TOLD's project; throws saying why it failed. It runs
- * beside its caller, whose own work it doesn't hold up: at its limit, or once told to stop, it gets a TERM, which its
- * own commands' children get from it, and nothing of it holds this process any more.
+ * beside its caller, whose own work it doesn't hold up: at its limit, or once told to stop, it and all it started
+ * get a TERM, and nothing of it holds this process any more.
  */
 async function run(script: string, args: string[], { main, env, stop }: Told): Promise<void> {
   stop.throwIfAborted();
@@ -49,7 +51,14 @@ async function run(script: string, args: string[], { main, env, stop }: Told): P
   const ends = AbortSignal.any([stop, AbortSignal.timeout(LIMIT_MS)]);
   const [status, signal] = await new Promise<[number | null, string | null]>((done, failed) => {
     ends.addEventListener("abort", () => {
-      child.kill("SIGTERM");
+      // A hub call of its own waits in a process of its own, whose limit is its caller's to keep: both end.
+      const unsent = child.pid === undefined ? null : terminateTree(child.pid);
+      if (unsent) {
+        child.kill("SIGTERM");
+        console.error(`skeptic: what ${script} started may go on: ${unsent}`);
+      }
+      // What it had warned of by then is said too.
+      if (said.trim()) console.error(said.trimEnd());
       child.stderr.destroy();
       child.unref();
       failed(new Error(stop.aborted ? "stopped with the review" : `no end in ${LIMIT_MS / 1000} s`));
@@ -112,7 +121,12 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
       const told = { ...toldIn(news?.by, main, env), stop };
       await report(told, text, key);
       step = "the user is told, but the coordinator's message";
-      await run(SELF, [told.main, text, key], told);
+      // One sent when it began may be done and gone from the mailbox by now, its key with it: never a second one.
+      if (news && Date.now() - Date.parse(news.since) >= DONE_KEEP_MS)
+        console.error(
+          `skeptic: the coordinator isn't told of the outage of ${news.since}: it may have been, days ago`,
+        );
+      else await run(SELF, [told.main, text, key], told);
       step = "both are told, but noting that";
       if (news) outageTold(env, program, news.since);
     } catch (e) {

@@ -214,6 +214,15 @@ describe("ask --evidence", () => {
       expect(mail()).toHaveLength(before + 2);
       expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
     }
+    // Left unmarked for longer than a done message is kept, it may have been sent: the user alone is told.
+    const since = new Date(Date.now() - 6 * 24 * 60 * 60_000);
+    writeFileSync(join(notes, note), JSON.stringify({ ...JSON.parse(left), since: since.toISOString() }));
+    utimesSync(join(notes, note), since, since);
+    const r = await withEvidence("ask\nIt costs money.\n", undefined, out);
+    expect(r.stderr).toContain("the coordinator isn't told of the outage");
+    expect(reports()).toBe(3);
+    expect(mail()).toHaveLength(before + 2);
+    expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
   });
 
   it("tells of an outage another project noted, whose teller died, in that project", async () => {
@@ -280,7 +289,8 @@ describe("ask --evidence", () => {
     });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain("stopped with the review");
-    expect(filed()).not.toBeNull();
+    const ids = readdirSync(asks).filter((f) => /^a\d+\.json$/.test(f));
+    expect(ids.map((f) => stored(asks, f.replace(".json", "")).kind).sort()).toEqual(["question", "report"]);
     await expect.poll(() => alive(Number(readFileSync(pid, "utf8")))).toBe(false);
   });
 
