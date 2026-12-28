@@ -6,11 +6,11 @@
 // remote (root and remote, live bindings), the commit identity set; after it both are gone.
 // Each remote is made by makeRemote: no git process outlives a push into it (RISA-4165).
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { realpathSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach } from "vitest";
 import { removeTemp, tempDir } from "./test-temp.mjs";
-import { BRANCH } from "../store/private-store-read.ts";
+import { BRANCH, TRACKING } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 const IDENTITY = {
@@ -62,3 +62,8 @@ export const useStoreFixture = () => {
     removeTemp(root);
   });
 };
+
+/** Sets the time CLONE's tip was last known to be the store's to AT: its last fetch's, and its last fetch's or push's that moved the branch. */
+export function ageClone(/** @type {string} */ clone, /** @type {Date} */ at) {
+  for (const file of ["FETCH_HEAD", TRACKING]) utimesSync(join(clone, file), at, at);
+}

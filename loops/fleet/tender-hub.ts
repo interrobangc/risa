@@ -18,7 +18,7 @@ import { NEXT_KIND, TENDER_KIND, stageFromHub } from "../store/hub-rotate.ts";
 import type { Fact } from "./state-facts.ts";
 import { withHubFacts } from "./tender-facts.ts";
 import type { Scanned, Scanners } from "./tender-facts.ts";
-import { message, scrub } from "./tender-text.ts";
+import { message, scrub, toldOnce } from "./tender-text.ts";
 
 export function tenderHub({
   call,
@@ -42,7 +42,7 @@ export function tenderHub({
   let tenderFault = "";
   let turnsFault = "";
   let held: Fact[] = [];
-  let rankFault = "";
+  const tellRank = toldOnce(log);
 
   return {
     /** The facts as published: the tender fact carrying the hub's fingerprints, then what rank held. */
@@ -64,9 +64,7 @@ export function tenderHub({
       } catch (e) {
         faults.push(`the ranking failed: ${message(e)}`);
       }
-      const line = faults.map(scrub).join("; ");
-      if (line && line !== rankFault) log(line);
-      rankFault = line;
+      tellRank(faults);
     },
 
     async scan(db: any) {

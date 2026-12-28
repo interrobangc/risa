@@ -139,7 +139,7 @@ export function wornNow({
   live?: (record: SessionRecord) => boolean;
   flavor?: string;
   own?: { dir: string; records: { name: string; record: SessionRecord }[] };
-  read?: typeof readUnended;
+  read?: (dir: string) => ReturnType<typeof readUnended>;
 } = {}): Worn {
   const ownDir = own && real(own.dir);
   const dirs = new Set(
@@ -180,13 +180,13 @@ export function wornNow({
 /** What a listing of a folder's sessions reads first: its un-ended records, and the names worn unless none are asked for. */
 export type Listing = { records: { name: string; record: SessionRecord }[]; worn?: Worn };
 
-/** SESSIONS' listing. Read before any is judged live: all then share one read of the sessions' service (RISA-5323). */
-export function listingOf(sessions: string, flavor: string): Listing {
-  const records = readUnended(sessions);
+/** SESSIONS' listing. Read before any is judged live: all then share one read of the sessions' service (RISA-5323). KEEP: readUnended's. */
+export function listingOf(sessions: string, flavor: string, keep = true): Listing {
+  const read = (dir: string) => readUnended(dir, { keep });
+  const records = read(sessions);
   return {
     records,
-    worn:
-      flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records }, read: readUnended }),
+    worn: flavor === "none" ? undefined : wornNow({ flavor, own: { dir: sessions, records }, read }),
   };
 }
 

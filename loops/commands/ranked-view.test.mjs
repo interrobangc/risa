@@ -11,6 +11,8 @@ import { publishFacts } from "../fleet/state-facts.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
+import { storeFor } from "../store/private-store-write.ts";
+import { makeRemote } from "../test-support/private-store-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { relayFacts } from "./ask-facts.ts";
@@ -26,7 +28,7 @@ const GO_BETWEEN = { backlog: live("backlog") };
 
 /**
  * Each case: ASKS, filed in turn as a1, a2, … by `plan-bun` an hour ago unless they say otherwise; the session
- * RECORDS; TYPED, minutes since the user typed to the go-between; AFTER, topics that come after `oven`; and what both
+ * RECORDS; INGIT: the backlog is a file of a git store, fetched just now; TYPED, minutes since the user typed to the go-between; AFTER, topics that come after `oven`; and what both
  * must give, in order, as [id, urgency, how many reasons, push].
  */
 const CASES = {
@@ -65,6 +67,19 @@ const CASES = {
     after: ["bread", "cake"],
     want: [
       ["a2", "now", 2, true],
+      ["a1", "now", 0, true],
+    ],
+  },
+  "a topic others come after, the backlog in the store's git": {
+    asks: [
+      { topic: "tray", blocks: "now" },
+      { topic: "oven", blocks: "soon" },
+    ],
+    records: GO_BETWEEN,
+    after: ["bread"],
+    inGit: true,
+    want: [
+      ["a2", "now", 1, true],
       ["a1", "now", 0, true],
     ],
   },
@@ -144,7 +159,7 @@ describe("the open questions, by the command's rule and by the hub's view", () =
   afterEach(() => vi.unstubAllEnvs());
 
   /** The checkout of a case, named PROJECT, its asks filed on the hub; its main folder. */
-  async function checkout(project, { asks, records, typed, after = [] }) {
+  async function checkout(project, { asks, records, typed, after = [], inGit = false }) {
     const main = join(folder, project);
     const loops = join(main, ".loops");
     for (const d of [".asks", ".sessions", ".heartbeat/backlog"])
@@ -152,19 +167,24 @@ describe("the open questions, by the command's rule and by the hub's view", () =
     mkdirSync(join(main, "work"));
     const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
     delete sample.inbox;
-    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name: project }));
+    const remote = join(folder, `${project}.git`);
+    const inbox = inGit ? { inbox: { repo: remote, planning: true } } : {};
+    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name: project, ...inbox }));
     writeFileSync(join(loops, ".asks/.on-hub"), "");
-    writeFileSync(
-      join(main, "work/backlog.md"),
-      [
-        "## Topics\n",
-        "| PRD | Flags | After | Hot files | Doc and notes |",
-        "| --- | ----- | ----- | --------- | ------------- |",
-        "| `oven` | — | — | — | — |",
-        ...after.map((t) => `| \`${t}\` | — | \`oven\` | — | — |`),
-        "\n## Items\n",
-      ].join("\n"),
-    );
+    const backlog = [
+      "## Topics\n",
+      "| PRD | Flags | After | Hot files | Doc and notes |",
+      "| --- | ----- | ----- | --------- | ------------- |",
+      "| `oven` | — | — | — | — |",
+      ...after.map((t) => `| \`${t}\` | — | \`oven\` | — | — |`),
+      "\n## Items\n",
+    ].join("\n");
+    if (inGit) {
+      makeRemote(remote);
+      const store = storeFor(remote);
+      store.write(`${project}/backlog.md`, () => backlog, "seed", { log: () => {} });
+      store.renew();
+    } else writeFileSync(join(main, "work/backlog.md"), backlog);
     for (const [name, record] of Object.entries(records))
       writeFileSync(join(loops, ".sessions", `${name}.json`), JSON.stringify(record));
     if (typed !== undefined)
@@ -204,6 +224,11 @@ describe("the open questions, by the command's rule and by the hub's view", () =
 
   it.each(Object.entries(CASES))("agree on %s", async (name, c) => {
     const project = `case-${Object.keys(CASES).indexOf(name)}`;
+    vi.stubEnv("RISA_INBOX_STORE", join(folder, "clones"));
+    for (const role of ["AUTHOR", "COMMITTER"]) {
+      vi.stubEnv(`GIT_${role}_NAME`, "T");
+      vi.stubEnv(`GIT_${role}_EMAIL`, "t@example.com");
+    }
     const main = await checkout(project, c);
     const child = c.waits ? await waiter(c.waits) : null;
     vi.stubEnv("RISA_MACHINE_NAME", "galley");
@@ -230,7 +255,7 @@ describe("the open questions, by the command's rule and by the hub's view", () =
         checkouts: [[`${project}-repo`, main]],
         machine: "galley",
         now: NOW,
-        env: { HOME: folder },
+        env: { HOME: folder, RISA_INBOX_STORE: join(folder, "clones") },
         call,
         log: (line) => log.push(line),
       });

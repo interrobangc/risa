@@ -1,14 +1,15 @@
 // Backlog's reads for other areas (reads.ts, through the door): the same rows and items from each
 // home, files on the trunk, the git store and the hub, on the config handed in. A temp bare repo
 // stands in for the store and a database on the test Postgres for the hub; all of it is fictional.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { SAMPLE_CONFIG } from "../loops/sample-project/repo.mjs";
 import { connect } from "../loops/store/hub-db.ts";
 import { OPS } from "../loops/store/hub-ops.ts";
 import { hubCall } from "../loops/store/hub.ts";
+import { ageClone } from "../loops/test-support/private-store-fixture.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../loops/test-support/test-temp.mjs";
 import { put, queueDir } from "./storage/queue.ts";
@@ -24,6 +25,7 @@ import {
   topicState,
   unfiledEntries,
 } from "./door.ts";
+import { cloneName } from "../loops/store/private-store-read.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { FORM } from "./test-form.mjs";
 
@@ -256,21 +258,89 @@ describe("openTopicsOn", () => {
     expect(await openTopicsOn(trunk(), main, none)).toEqual(OPEN);
   });
 
-  it("can't tell for a store whose clone holds no switch, and never fetches to find out", async () => {
+  /** The store's clone, its last fetch, and that fetch's time set AGO ms back. */
+  const clone = () => join(String(env.RISA_INBOX_STORE), cloneName(remote));
+  const fetched = (/** @type {number} */ ago) => {
+    expect(storeFor(remote, { env }).renew()).toBe(true);
+    const at = new Date(Date.now() - ago);
+    ageClone(clone(), at);
+  };
+  const MIN = 60_000;
+  const elsewhere = (/** @type {Record<string, string>} */ files) =>
+    storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(root, "clones-b") } }).writeFiles(
+      Object.keys(files),
+      () => files,
+      "another machine's",
+      { log: () => {} },
+    );
+
+  it("reads a store's clone holding no switch as last fetched, with no hub call and no fetch", async () => {
     const config = planning();
-    // Never cloned here: nothing is cloned either.
+    inStore({ "sample/backlog.md": BACKLOG, "sample/backlog-archive.md": ARCHIVE });
+    fetched(4 * MIN);
+    elsewhere({ "sample/backlog-on-hub.json": "{}" });
+    expect(await openTopicsOn(config, main, none, { env })).toEqual(OPEN);
+    // The switch on the remote stays unseen: nothing fetched it.
+    expect(onHub(config, { fetch: false, env })).toBe(false);
+  });
+
+  it("can't tell for a clone last fetched 5 minutes ago or more, nor for a store never cloned here", async () => {
+    const config = planning();
     expect(await openTopicsOn(config, main, none, { env })).toBeNull();
     expect(existsSync(/** @type {string} */ (env.RISA_INBOX_STORE))).toBe(false);
     inStore({ "sample/backlog.md": BACKLOG });
-    const elsewhere = { ...env, RISA_INBOX_STORE: join(root, "clones-b") };
-    storeFor(remote, { env: elsewhere }).writeFiles(
-      ["sample/backlog-on-hub.json"],
-      () => ({ "sample/backlog-on-hub.json": "{}" }),
-      "another machine moved it",
-      { log: () => {} },
+    fetched(0);
+    const at = statSync(join(clone(), "FETCH_HEAD")).mtimeMs;
+    expect(await openTopicsOn(config, main, none, { env, now: at + 5 * MIN - 1 })).not.toBeNull();
+    expect(await openTopicsOn(config, main, none, { env, now: at + 5 * MIN })).toBeNull();
+  });
+
+  it("answers from the hub for a clone that holds the switch, however long ago it was fetched", async () => {
+    inStore({ "sample/backlog-on-hub.json": "{}" });
+    fetched(60 * MIN);
+    const call = vi.fn(async () => {
+      throw new Error("the hub was asked");
+    });
+    await expect(openTopicsOn(planning(), main, call, { env })).rejects.toThrow("the hub was asked");
+  });
+
+  it("parses an unchanged commit once, and a new one again", async () => {
+    const config = planning();
+    inStore({ "sample/backlog.md": BACKLOG, "sample/backlog-archive.md": ARCHIVE });
+    const parsed = vi.fn();
+    const read = () => openTopicsOn(config, main, none, { env, parsed });
+    fetched(0);
+    expect(await read()).toEqual(OPEN);
+    fetched(0);
+    expect(await read()).toEqual(OPEN);
+    expect(parsed).toHaveBeenCalledTimes(1);
+    elsewhere({ "sample/backlog.md": BACKLOG.replace("| `pond` |", "| `brook` |") });
+    fetched(0);
+    expect((await read())?.map((t) => t.topic)).toEqual(["garden", "brook"]);
+    expect(parsed).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads one commit whole, though another is fetched while it reads, and that one next", async () => {
+    const config = planning();
+    inStore({ "sample/backlog.md": BACKLOG, "sample/backlog-archive.md": ARCHIVE });
+    fetched(0);
+    elsewhere({ "sample/backlog.md": BACKLOG.replace("| `pond` |", "| `brook` |") });
+    const parsed = vi.fn(() => fetched(0));
+    const read = () => openTopicsOn(config, main, none, { env, parsed });
+    expect(await read()).toEqual(OPEN);
+    expect((await read())?.map((t) => t.topic)).toEqual(["garden", "brook"]);
+    expect((await read())?.map((t) => t.topic)).toEqual(["garden", "brook"]);
+    expect(parsed).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects for a clone git can't read, where a plain read finds no topic", async () => {
+    inStore({ "sample/backlog.md": BACKLOG });
+    fetched(0);
+    rmSync(join(clone(), "objects"), { recursive: true });
+    mkdirSync(join(clone(), "objects"));
+    await expect(openTopicsOn(planning(), main, none, { env })).rejects.toThrow(
+      "couldn't read the store's clone",
     );
-    expect(await openTopicsOn(config, main, none, { env })).toBeNull();
-    expect(onHub(config, { fetch: true, env })).toBe(true);
   });
 });
 

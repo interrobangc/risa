@@ -358,6 +358,7 @@ const EXPECTED = {
       machine: "galley",
       questions: [{ ...ranking.questions[0], text: "bake it?" }],
       seen_at: "seen",
+      home: true,
     },
   ],
   reports_held: [
