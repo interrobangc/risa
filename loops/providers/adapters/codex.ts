@@ -21,7 +21,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Effort } from "../../config/machine.ts";
-import { codexFileOf, effortArgs, launchFiles, readDriverState, type DriverSpec } from "../codex/files.ts";
+import {
+  codexChatFile,
+  codexFileOf,
+  effortArgs,
+  launchFiles,
+  readDriverState,
+  type DriverSpec,
+} from "../codex/files.ts";
 import { CODEX } from "../codex/home.ts";
 import { codexHooks } from "../codex/hooks.ts";
 import { account } from "../codex/login.ts";
@@ -247,6 +254,9 @@ function specOf(record: RunnerRecord): DriverSpec {
   }
 }
 
+/** Whether SPEC's driver takes phone chat, as a record's field: one of an older release keeps no conversation file. */
+const chatOf = (spec: DriverSpec): 1 | "" => (spec.chatFile ? 1 : "");
+
 /** The driver a launch left running, whose command line names the spec the launch wrote. */
 function find({ name, files, table }: LeftLaunch): LaunchFound {
   const { specFile, state } = launchFiles(files, name);
@@ -267,6 +277,7 @@ function find({ name, files, table }: LeftLaunch): LaunchFound {
       launchId: spec.env?.RISA_SESSION_ID,
       cli: CODEX,
       model: spec.model,
+      chat: chatOf(spec) || undefined,
     },
   };
 }
@@ -329,6 +340,7 @@ function startDriver(
         // A Claude record's, cleared: none of them is a Codex session's.
         bgId: "",
         configDir: "",
+        chat: chatOf(spec),
       };
     }
     if (!running(pid))
@@ -407,12 +419,18 @@ export const adapter: Adapter = {
       hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
       writable,
       companion,
+      chatFile: codexChatFile(launch.files, name, launchId),
       ...files,
     };
     mkdirSync(dirname(spec.log), { recursive: true });
     // A fresh log; the driver appends to it itself.
     writeFileSync(spec.log, "");
-    return startDriver(name, spec, specFile, env);
+    try {
+      return startDriver(name, spec, specFile, env);
+    } catch (e) {
+      wrote.discard?.(spec.chatFile as string);
+      throw e;
+    }
   },
   /** TEXT as `input` on the driver's socket: it steers a running turn or starts one on an idle thread. */
   send(record, text) {
@@ -432,7 +450,8 @@ export const adapter: Adapter = {
   /**
    * A new driver in place of a dead one: the spec rewritten with only the thread to resume (the
    * record's sessionId) and the prompt changed, its env (RISA_SESSION_ID the record's launchId)
-   * kept, and the companion the caller names (a spec an older release wrote has none), started as
+   * kept, and the companion the caller names and that id's conversation file (a spec an older release wrote has
+   * neither), started as
    * `launch` does, the log appended to. Whether the old one is dead is the
    * caller's to know (its pid and start), as a dead driver's pid may be another process's by now.
    */
@@ -449,13 +468,16 @@ export const adapter: Adapter = {
     // The login of the Codex home the driver runs on, the spec's (RISA-4269).
     const out = account.refusal(null, { env });
     if (out) throw new Refusal(out);
+    const files = record.files as string;
+    const launchId = spec.env?.RISA_SESSION_ID;
     const next: DriverSpec = {
       ...spec,
+      chatFile: launchId ? codexChatFile(files, name, launchId) : undefined,
       threadId: record.sessionId,
       prompt,
       companion: record.companion ?? spec.companion,
     };
-    return startDriver(name, next, launchFiles(record.files as string, name).specFile, env);
+    return startDriver(name, next, launchFiles(files, name).specFile, env);
   },
   /**
    * `stop` on the driver's socket (its spec names it), then its exit

@@ -8,6 +8,7 @@ import { processOf } from "../shared/processes.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { closeDue, closeRun, endWaits, endsWaiting } from "./chat-close.ts";
 import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
@@ -30,7 +31,7 @@ function scout({ record = true, launch = "launch-1" } = {}) {
       ...over,
     });
   if (record) write();
-  chat.reserveRun(run, NOW);
+  chat.reserveRun(run, { now: NOW });
   const env = { RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "scout", RISA_SESSION_ID: launch };
   /** An event of CONVERSATION from SOCKET. @param {any} [over] */
   const bind = (conversation = "talk-1", socket = "/s/1.sock", over = {}) =>
@@ -44,7 +45,7 @@ function scout({ record = true, launch = "launch-1" } = {}) {
     return began;
   };
   const left = (/** @type {any} */ opts = {}) => chat.leftOf(sessions, "scout", { now: NOW, ...opts });
-  const close = (after = 0) => chat.closeRun(sessions, "scout", NOW + after);
+  const close = (after = 0) => closeRun(sessions, "scout", NOW + after);
   return { sessions, run, env, write, bind, take, left, close, file: () => chat.readRun(run) };
 }
 /** A scout bound, with turn t1 open. */
@@ -199,6 +200,72 @@ describe("a take whose hand gave up", () => {
   });
 });
 
+describe("a launch told by its pid, as its program has no socket", () => {
+  const at = (/** @type {any} */ s, /** @type {number} */ pid) =>
+    chat.bindRun(s.run, { conversation: "talk-1", transcript: "/logs/talk-1", socket: null, pid }, "", s.env);
+
+  it("is the same one at every event; another pid is the process started again, which takes mail", () => {
+    const s = scout();
+    expect(at(s, 41)).toBe(true);
+    chat.openTurn(s.run, "t1", NOW);
+    s.take("k", "m1");
+    expect(at(s, 41)).toBe(true);
+    expect(s.file()).toMatchObject({ turn: { id: "t1" }, claimed: [{ id: "m1" }], left: [], pid: 41 });
+    expect(s.close()).toBe("wait");
+    expect(at(s, 42)).toBe(true);
+    expect(s.file()).toMatchObject({ turn: null, claimed: [], left: ["m1"], closing: null, pid: 42 });
+    expect(chat.beginTake(s.run, "k2", NOW)).toBe("ok");
+  });
+
+  it("waits an hour for a text its program has, and a minute for a hand to come back; its turn's end and its own leave it at once", () => {
+    const held = () => {
+      const s = scout();
+      at(s, 41);
+      chat.openTurn(s.run, "t1", NOW);
+      chat.beginTake(s.run, "k", NOW);
+      chat.settleTake(s.run, "k", ["m1"], NOW);
+      chat.holdTake(s.run, "k", NOW);
+      return s;
+    };
+    const s = held();
+    expect(s.left({ now: NOW + chat.HAND_GONE_MS })).toEqual([]);
+    expect(s.left({ now: NOW + chat.HELD_MS + chat.HAND_BACK_MS - 1 })).toEqual([]);
+    expect(s.left({ now: NOW + chat.HELD_MS + chat.HAND_BACK_MS })).toEqual(["m1"]);
+    const ended = held();
+    chat.endTurnOf(ended.run, "t1", { answered: [], left: ["k"] });
+    expect(ended.left()).toEqual(["m1"]);
+    expect(held().left({ live: () => false })).toEqual(["m1"]);
+  });
+
+  it("hears an earlier turn's end late, which touches neither the open turn nor its message", () => {
+    const s = scout();
+    at(s, 41);
+    chat.openTurn(s.run, "t2", NOW);
+    s.take("k1", "m1");
+    s.take("k2", "m2");
+    chat.endTurnOf(s.run, "t1", { answered: ["k1"], left: [] });
+    expect(s.file()).toMatchObject({ turn: { id: "t2" }, claimed: [{ id: "m2" }], left: [] });
+    chat.endTurnOf(s.run, "t2", { answered: ["k2"], left: [] });
+    expect(s.file()).toMatchObject({ turn: null, claimed: [], left: [] });
+  });
+});
+
+it("a run file whose program's own can't go first stays, and is tried again", () => {
+  const s = scout();
+  const gone = { live: () => false };
+  expect(
+    s.left({
+      ...gone,
+      discard: () => {
+        throw new Error("the folder is closed");
+      },
+    }),
+  ).toEqual([]);
+  expect(s.file()).not.toBeNull();
+  s.left(gone);
+  expect(s.file()).toBeNull();
+});
+
 describe("closing a run", () => {
   it("is over for the process started again on the conversation, not for a /clear in the same one", () => {
     const s = inTurn();
@@ -211,7 +278,7 @@ describe("closing a run", () => {
   });
 
   it("is clear with no message, and waits for the turn that holds one, or for a take begun before it", () => {
-    expect(chat.closeRun(join(testTempDir("no-run"), ".sessions"), "scout")).toBe("clear");
+    expect(closeRun(join(testTempDir("no-run"), ".sessions"), "scout")).toBe("clear");
     expect(inTurn().close()).toBe("clear");
     const s = inTurn();
     chat.beginTake(s.run, "k", NOW);
@@ -220,14 +287,14 @@ describe("closing a run", () => {
     chat.settleTake(s.run, "k", ["m1"]);
     chat.gaveTake(s.run, "k");
     expect(s.close()).toBe("wait");
-    expect(chat.closeDue(s.sessions, "scout", NOW)).toBe(false);
+    expect(closeDue(s.sessions, "scout", NOW)).toBe(false);
     chat.endTurn(s.run);
     // Put off, whether or not its turn is over by the time it is asked.
-    expect(chat.endsWaiting(s.sessions, NOW)).toEqual(["scout"]);
-    expect(chat.endsWaiting(s.sessions, NOW + 1)).toEqual([]);
+    expect(endsWaiting(s.sessions, NOW)).toEqual(["scout"]);
+    expect(endsWaiting(s.sessions, NOW + 1)).toEqual([]);
     expect(s.close()).toBe("clear");
-    expect(chat.endsWaiting(s.sessions, NOW)).toEqual([]);
-    expect(chat.closeDue(s.sessions, "scout", NOW)).toBe(true);
+    expect(endsWaiting(s.sessions, NOW)).toEqual([]);
+    expect(closeDue(s.sessions, "scout", NOW)).toBe(true);
   });
 
   it("is late after 3 minutes, and no later ask waits again, though mail is taken again after 5", () => {
@@ -236,7 +303,7 @@ describe("closing a run", () => {
     expect(s.close()).toBe("wait");
     expect(s.close(3 * MINUTE - 1)).toBe("wait");
     for (const minutes of [3, 6, 20]) expect(s.close(minutes * MINUTE)).toBe("late");
-    expect(chat.closeDue(s.sessions, "scout", NOW + 3 * MINUTE)).toBe(true);
+    expect(closeDue(s.sessions, "scout", NOW + 3 * MINUTE)).toBe(true);
     expect(chat.beginTake(s.run, "k2", NOW + 4 * MINUTE)).toBe("closing");
     expect(chat.beginTake(s.run, "k2", NOW + 5 * MINUTE)).toBe("ok");
     expect(s.close(61 * MINUTE)).toBe("wait");
@@ -245,13 +312,13 @@ describe("closing a run", () => {
   it("asked for one process leaves another under its name alone, its own launch resumed too", () => {
     const s = inTurn();
     s.take("k", "m1");
-    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-0.1")).toBe("clear");
-    expect(chat.closeRun(s.sessions, "scout", NOW, "launch-1.1")).toBe("clear");
+    expect(closeRun(s.sessions, "scout", NOW, "launch-0.1")).toBe("clear");
+    expect(closeRun(s.sessions, "scout", NOW, "launch-1.1")).toBe("clear");
     expect(s.file()?.closing).toBeNull();
-    expect(chat.endWaits(s.sessions, "scout", "launch-1.1")).toBe(false);
+    expect(endWaits(s.sessions, "scout", "launch-1.1")).toBe(false);
     expect(s.file()?.closing).toBeNull();
     const own = chat.processIdOf(/** @type {any} */ (readRecord(s.sessions, "scout")));
-    expect(chat.closeRun(s.sessions, "scout", NOW, own)).toBe("wait");
+    expect(closeRun(s.sessions, "scout", NOW, own)).toBe("wait");
   });
 
   it("leaves alone a process that took over while the ask waited for the lock", async () => {
@@ -265,7 +332,7 @@ describe("closing a run", () => {
         require("node:fs").writeFileSync(asked, "");
         console.log(m.closeRun(r.sessions, r.name));
       });`;
-    const args = ["-e", script, join(import.meta.dirname, "chat-run.ts"), JSON.stringify(s.run), asked];
+    const args = ["-e", script, join(import.meta.dirname, "chat-close.ts"), JSON.stringify(s.run), asked];
     const pause = (/** @type {number} */ ms) =>
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     let out = "";
@@ -297,13 +364,13 @@ describe("closing a run", () => {
   });
 
   it("raced by a take from another process never has both win", () => {
-    const module = join(import.meta.dirname, "chat-run.ts");
+    const modules = ["chat-run.ts", "chat-close.ts"].map((f) => join(import.meta.dirname, f)).join();
     const script = `
-      const [module, run, what] = process.argv.slice(1);
-      import(module).then((m) => {
+      const [modules, run, what] = process.argv.slice(1);
+      Promise.all(modules.split(",").map((m) => import(m))).then(([m, closing]) => {
         const r = JSON.parse(run);
         while (Date.now() % 1000 > 20) ;
-        console.log(what === "take" ? m.beginTake(r, "k") : m.closeRun(r.sessions, r.name));
+        console.log(what === "take" ? m.beginTake(r, "k") : closing.closeRun(r.sessions, r.name));
       });`;
     for (let i = 0; i < 3; i++) {
       const s = inTurn();
@@ -311,7 +378,7 @@ describe("closing a run", () => {
         .map((what) => `"$0" -e "$1" "$2" "$3" ${what} > "$4/${what}" &`)
         .join("\n");
       const out = testTempDir("chat-race");
-      const args = ["-c", `${line}\nwait`, process.execPath, script, module, JSON.stringify(s.run), out];
+      const args = ["-c", `${line}\nwait`, process.execPath, script, modules, JSON.stringify(s.run), out];
       const r = runGroup("bash", args, { encoding: "utf8", env: childEnv({ PATH: process.env.PATH }) });
       expect(r.stderr).toBe("");
       const said = runGroup("cat", [join(out, "take"), join(out, "close")], { encoding: "utf8" });

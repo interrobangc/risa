@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { adapterFor } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { launchFolder } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
 /** The hook events at which it looks. */
@@ -39,7 +40,7 @@ export function reportGoneCompanion(
 ): boolean {
   if (!record.headless || !record.pid || !event || !EVENTS.has(event)) return false;
   try {
-    const dir = join(sessions, ".headless");
+    const dir = launchFolder(sessions);
     const adapter = adapterFor(record);
     if (!adapter.can.companion) return false;
     const mark = join(dir, `${name}.companion-gone`);

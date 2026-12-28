@@ -2,7 +2,7 @@
 // and the control socket's path limit. Node built-ins only, so the adapter (adapters/codex.ts) reads them without
 // loading the driver (driver.ts) and what it imports.
 import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Effort } from "../../config/machine.ts";
 
 /** The reasoning effort of a Codex run whose role names none (the user's pick, RISA-4428). */
@@ -39,6 +39,8 @@ export interface DriverSpec {
   log: string;
   state: string;
   socket: string;
+  /** The launch's conversation file (chat-file.ts). None: a spec an older release wrote. */
+  chatFile?: string;
   /** A thread to resume (`thread/resume`) in place of a new one. */
   threadId?: string;
   /** Each request's deadline, ms (default 60 s). */
@@ -129,6 +131,35 @@ export function codexAsideSession(file: string): string | null {
   const at = file.lastIndexOf(mark);
   return at > 0 && file.endsWith(".jsonl") ? file.slice(0, at) : null;
 }
+
+/** The ext of a launch's conversation file, up to the launch's id. */
+const CHAT_EXT = "chat-";
+
+/** The conversation file of NAME's launch LAUNCHID (chat-file.ts): apart from the turns file, so no scan of those takes it. */
+export function codexChatFile(dir: string, name: string, launchId: string): string {
+  return codexFileOf(dir, name, `${CHAT_EXT}${launchId}.jsonl`);
+}
+
+/** Whether FILE is named as a conversation file is. */
+export const isCodexChatFile = (file: string): boolean =>
+  basename(file).includes(codexFileOf("", "", CHAT_EXT)) && file.endsWith(".jsonl");
+
+/** A line of a conversation file: one finished message of the thread. */
+export interface ChatLine {
+  thread: string;
+  turn: string;
+  /** The item's own id, one of its turn's. */
+  item: string;
+  /** The id the driver handed the text over with; null: none, or an agent's message. */
+  client: string | null;
+  role: "user" | "assistant";
+  text: string;
+  at: string;
+}
+
+/** A message's id over every launch: the same however often it is told. */
+export const messageIdOf = (thread: string, turn: string, item: string): string =>
+  `${thread}/${turn}/${item}`;
 
 /** One completed message of a session's turns file. */
 export interface TurnLine {

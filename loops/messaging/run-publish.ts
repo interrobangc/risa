@@ -14,14 +14,13 @@ import type { CourierFacts, CourierOp, TakeId } from "./courier.ts";
 import type { Owner } from "./hub-console.ts";
 import { RETRY_MS, backoff, hubLink } from "./hub-link.ts";
 import type { AppendAnswer, LogPosition, RunTurnEntry } from "./hub-run-turns.ts";
-import { KEEP_DAYS } from "./hub-turns.ts";
+import { KEEP_DAYS, KEEP_MS } from "./hub-turns.ts";
 
 const TICK_MS = 500;
 /** The most of one file read at a time: the others have their turn between two reads. */
 const READ_BYTES = 1024 * 1024;
 /** How long after a Stop its answer may still come to the file, and how long a file is left alone before it counts as over. */
 const SETTLE_MS = 10_000;
-const KEEP_MS = KEEP_DAYS * 24 * 60 * 60_000;
 /** A hub call out longer than this holds every conversation up. */
 const HELD_UP_MS = 2_000;
 
@@ -42,6 +41,8 @@ export type LogRun = RunRef & {
   transcript: string;
   /** When the run's file was last written (ms). */
   writtenAt: number;
+  /** Its transcript may be removed and made anew under the same name. */
+  rereads: boolean;
   /** TAIL: a last line with no newline too. */
   entries(opts: { from: number; maxBytes: number; tail?: boolean }): LogEntries;
   said(ask: SaidAsk): string | null;
@@ -61,7 +62,7 @@ type Followed = {
   /** The hub's position (null: not asked), and how far the file is read: past it only where no turn was in between. */
   stored: number | null;
   read: number;
-  /** The transcript READ is of; null: not opened since the hub was asked. */
+  /** The transcript READ is of (fileOf); null: not opened since the hub was asked. */
   reader: string | null;
   /** The launch in whose file the hub's position is. */
   storedBy: string | null;
@@ -78,9 +79,19 @@ type Followed = {
   retry: ReturnType<typeof backoff>;
 };
 
+/** RUN's transcript on the disk. Risa's own copy may never have been made, where the disk took none of it: it is empty. */
+const statFile = ({ transcript, rereads, writtenAt }: LogRun) => {
+  const stat = statSync(transcript, { throwIfNoEntry: !rereads });
+  return { size: stat?.size ?? 0, mtimeMs: stat?.mtimeMs ?? writtenAt };
+};
+
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const iso = (ms: number) => new Date(ms).toISOString();
 const unsettled = (log: LogHere) => log.stops.filter((s) => s.entry === undefined);
+
+/** RUN's transcript, told apart from one made anew under its name where that may be. */
+const fileOf = ({ transcript, rereads }: LogRun) =>
+  rereads ? `${transcript}#${statSync(transcript, { throwIfNoEntry: false })?.ino}` : transcript;
 
 /** ENTRIES as the hub takes them: of a hook's texts only phone mail is the conversation's, and only by its ids. */
 const published = (entries: LogEntry[]): RunTurnEntry[] =>
@@ -211,10 +222,11 @@ export function startPublisher(
   }
 
   /** RUN's transcript as the disk has it; null where it is gone or can't be asked, which is told. */
-  function statOf({ name, transcript }: LogRun) {
+  function statOf(run: LogRun) {
+    const { name, transcript } = run;
     const of = `stat ${transcript}`;
     try {
-      const stat = statSync(transcript);
+      const stat = statFile(run);
       said.delete(of);
       return stat;
     } catch (e) {
@@ -272,7 +284,14 @@ export function startPublisher(
       if (age < SETTLE_MS) return false;
       let entry: string | null = null;
       if (age >= KEEP_MS) tell(`an answer of ${iso(stop.at)} of ${p.project}/${stop.run.name} is given up`);
-      else entry = log.read.said({ hash: stop.said, turn: stop.turn, settled: used, end: f.read });
+      else
+        entry = log.read.said({
+          hash: stop.said,
+          turn: stop.turn,
+          settled: used,
+          end: f.read,
+          stop: stop.id,
+        });
       if (entry !== null) used.push(entry);
       else if (age < KEEP_MS) {
         const missing: RunTurnEntry = {
@@ -306,11 +325,12 @@ export function startPublisher(
   /** One read of LOG and what follows from it. Whether there is more to do at once. */
   async function step(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
     if (f.stored === null) return false;
-    if (f.reader !== log.read.transcript) {
+    const file = fileOf(log.read);
+    if (f.reader !== file) {
       // The hub's position may be another file's, where no answer is to be skipped: this one is read from its start,
-      // and what the hub has of it is added no second time.
-      const same = f.reader === null && f.storedBy === log.read.launch;
-      f.reader = log.read.transcript;
+      // and what the hub has of it is added no second time. One that may have been made anew is never known to be the same.
+      const same = f.reader === null && f.storedBy === log.read.launch && !log.read.rereads;
+      f.reader = file;
       f.read = same ? f.stored : 0;
     }
     // A program makes its file only after its first hook: until a turn has ended there is nothing to read.
@@ -340,7 +360,7 @@ export function startPublisher(
     if (got.end < got.size && !(await takeTail(p, log, f))) return false;
     f.behind = null;
     if (!(await settleStops(p, log, f)) || log.held || f.done) return false;
-    const { mtimeMs, size } = statSync(log.read.transcript);
+    const { mtimeMs, size } = statFile(log.read);
     if (now() - mtimeMs < SETTLE_MS || size !== f.read) return false;
     const seen = { size, stops: log.stops.map((s) => s.id) };
     if (f.closed || (await append(p, log, f, { to: f.read, end: true, entries: [], closedAt: iso(mtimeMs) })))

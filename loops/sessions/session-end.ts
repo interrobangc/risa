@@ -31,7 +31,8 @@
 import { randomUUID } from "node:crypto";
 import { oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
-import { endWaits, processIdOf } from "./chat-run.ts";
+import { endWaits } from "./chat-close.ts";
+import { processIdOf } from "./chat-run.ts";
 import { callerRecord } from "./record-target.ts";
 import { defaultDir, isHeadless, readRecord, writeRecord } from "./record.ts";
 import { liveRecord } from "./liveness.ts";

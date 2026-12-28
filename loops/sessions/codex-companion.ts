@@ -22,6 +22,8 @@
 // too. Before a claim the driver holds a note of it, so a companion started after one that died knows each claim
 // not settled: it releases what the driver never took, and marks shown what it did.
 //
+// Phone chat is codex-chat.ts's: the turns, a text it handed over, and a text whose held note is its own go there.
+//
 // Before each hand-over, and before it lets an idle thread that is due carry on, it reads the session's record:
 // ended, or past the start's slack gone or naming another pid (within it the start's own write may still be to
 // come), the session is over, which it says while the thread is idle (a running one is left its turn). A look that
@@ -48,6 +50,7 @@ import { wakeTender } from "../fleet/door.ts";
 import { adapterFor, adapters } from "../providers/door.ts";
 import type { CompanionSay, DriverTell, HandedText } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { codexChat, type CodexChat } from "./codex-chat.ts";
 import { writeCodexSize } from "./context-size.ts";
 import { inboxText } from "./inbox-post.ts";
 import { START_SLACK_MS } from "./liveness.ts";
@@ -277,6 +280,7 @@ export function companion({
 }): { hear(t: DriverTell): void; end(): Promise<void> } {
   const sessions = env.RISA_SESSIONS_DIR || "";
   let driver: Hello | null = null;
+  let chat: CodexChat | null = null;
   let idle = false;
   let due = false;
   let ended = false;
@@ -314,6 +318,10 @@ export function companion({
     return {
       mine: typeof record.started === "string" ? { session: session(), started: record.started } : null,
     };
+  };
+  const isMine = () => {
+    const says = recordSays();
+    return says !== "unsure" && "mine" in says;
   };
   // A look that may wake the thread or hand mail over reads the record afresh; any other, at most every RUNNING_RECORD_MS.
   const recordNow = recordGate(recordSays, (says) => says !== "unsure");
@@ -410,15 +418,18 @@ export function companion({
           driver = t;
           idle = t.idle;
           due = t.due;
-          if (t.texts.length) recovered = Promise.all(t.texts.map((text) => mail.recover(text)));
+          chat = codexChat({ hello: t, env, cli, mine: isMine, say, log });
+          recovered = Promise.all(t.texts.filter((x) => !chat?.owns(x)).map((text) => mail.recover(text)));
           timer = setInterval(startLook, pollMs);
           return startLook();
         case "turn-start":
           idle = false;
           due = false;
-          return;
+          return chat?.turnStart(t.turnId);
         case "turn-end":
-          return;
+          return chat?.turnEnd(t);
+        case "unsaved":
+          return chat?.unsaved(t);
         case "idle":
           idle = true;
           due = t.due;
@@ -433,9 +444,15 @@ export function companion({
         case "denial":
           return report(t);
         case "taken":
+          chat?.heard(t.id, "taken");
           return mail.heard(t.id, { via: t.via });
         case "refused":
+          chat?.heard(t.id, "refused");
           return mail.heard(t.id, { error: t.error });
+        case "unsure":
+        case "confirmed":
+        case "entered":
+          return chat?.heard(t.id, t.tell);
       }
     },
     async end() {
@@ -443,7 +460,11 @@ export function companion({
       if (timer) clearInterval(timer);
       mail.driverGone();
       // Not a recovery that waits to try again: the look, and what is settled at once.
-      await Promise.all([look, Promise.race([recovered, new Promise((r) => setTimeout(r, 1_000))])]);
+      await Promise.all([
+        chat?.end(),
+        look,
+        Promise.race([recovered, new Promise((r) => setTimeout(r, 1_000))]),
+      ]);
     },
   };
 }

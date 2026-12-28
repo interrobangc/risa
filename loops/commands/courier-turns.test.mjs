@@ -4,7 +4,7 @@ import { existsSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { publishTurns, takeMark } from "../messaging/door.ts";
-import { ANSWER_MS } from "../sessions/chat-hand.ts";
+import { ANSWER_MS } from "../sessions/chat-take.ts";
 import { logsOf } from "../sessions/chat-logs.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { HubDown, connect } from "../store/hub-db.ts";

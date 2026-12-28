@@ -32,9 +32,15 @@ export function endSessions(): void {
 }
 
 /** The fake's message that ends TURNID. */
-export const completed = (turnId: string) => ({
+export const completed = (turnId: string, status = "completed", threadId = THREAD) => ({
   method: "turn/completed",
-  params: { threadId: THREAD, turn: { id: turnId, status: "completed" } },
+  params: { threadId, turn: { id: turnId, status } },
+});
+
+/** The fake's message that the thread said TEXT, item ID, in TURNID. */
+export const said = (turnId: string, id: string, text: string, threadId = THREAD) => ({
+  method: "item/completed",
+  params: { threadId, turnId, item: { type: "agentMessage", id, text } },
 });
 
 /** Polls COND until true, failing past a wait's bound naming WHAT. */
@@ -56,18 +62,21 @@ export function startSession({
   slackMs,
   env: extra = {},
   companion = [process.execPath, COMPANION, "--cli", "codex"],
+  main: given,
 }: {
   cues?: object[];
   wakeMs?: number;
   slackMs?: number;
   env?: Record<string, string>;
   companion?: string[];
+  /** The project's checkout, in place of one of its own. */
+  main?: string;
 } = {}) {
   // Its own: a socket whose folder's path is too long is named by it, in the temp folder.
   const launchId = randomUUID();
   // A short dir: the control socket's path has a limit.
   const dir = testTempDir("cs-");
-  const main = join(dir, "m");
+  const main = given ?? join(dir, "m");
   const sessions = join(main, ".loops", ".sessions");
   const bin = join(dir, "bin");
   for (const d of [sessions, bin, join(dir, ".risa")]) mkdirSync(d, { recursive: true });
