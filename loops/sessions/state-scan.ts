@@ -28,7 +28,7 @@ import { join, resolve } from "node:path";
 import { activityOf } from "./activity.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isLive, liveState, passProbe } from "./liveness.ts";
-import { isHeadless, readRecords, sessionsDirOf } from "./record.ts";
+import { isHeadless, readUnended, sessionsDirOf } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { envOf } from "./session-processes.ts";
 import { accountsOf } from "../config/machine.ts";
@@ -109,7 +109,9 @@ export function scanSessions({
   table = processTable(),
   env = envOf,
   cwds = cwdsOf,
-  records = readRecords,
+  keep = true,
+  // An ended record is no process's: its file isn't read again (RISA-5647).
+  records = (dir) => readUnended(dir, { keep }),
   heartbeats = readHeartbeats,
   proc,
   seen,
@@ -123,6 +125,8 @@ export function scanSessions({
   env?: (pid: number) => Record<string, string | undefined>;
   cwds?: CwdsRead;
   records?: (dir: string) => { name: string; record: SessionRecord }[];
+  /** False: no index of the ended records is written (readUnended's). */
+  keep?: boolean;
   heartbeats?: typeof readHeartbeats;
   proc?: (pid: number, now: number) => { startedMs: number } | null;
   /** Kept by a caller that scans again and again. */
