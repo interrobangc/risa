@@ -53,7 +53,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { AskError } from "./ask-record.ts";
-import { DRAIN_CALL_MS, QueueFull, drain, entries, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
+import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { withRetry } from "../store/hub-db.ts";
 import { defaultHub, hereHub, hubEnv, thisMachine } from "../store/live-backend.ts";
@@ -661,14 +661,14 @@ function hubStore(
       const doc = key ? { ...docOf(ask), queueKey: key } : docOf(ask);
       const queued = () => {
         try {
-          const waits = once ? entries(dir).find((e) => e.key === once && e.refused == null) : null;
-          if (waits) return { ...waits.doc, id: waits.id, machine, queued: true };
           const entry = put(dir, doc, {
             machine,
             ...(key ? { key } : {}),
+            once: once !== null,
             now: Date.parse(doc.askedAt) || Date.now(),
           });
-          return { ...doc, id: entry.id, machine, queued: true };
+          const reused = entry.doc !== doc ? { reused: true } : {};
+          return { ...entry.doc, id: entry.id, machine, queued: true, ...reused };
         } catch (e) {
           if (e instanceof QueueFull) throw new AskError(e.message);
           throw e;

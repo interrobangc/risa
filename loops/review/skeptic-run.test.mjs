@@ -6,6 +6,7 @@ import { adapterFor } from "../providers/door.ts";
 import { describe as roleGets } from "../roles/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { listRecords } from "./record-store.ts";
@@ -281,7 +282,12 @@ describe("runSkeptic told of a program that is out", () => {
     const { dir } = setup();
     vi.stubEnv("RISA_CLAUDE_BIN", join(dir, "claude"));
     onTestFinished(() => void vi.unstubAllEnvs());
-    const onOutage = vi.fn(() => new Promise(() => {}));
+    /** @type {AbortSignal | undefined} */
+    let stop;
+    const onOutage = vi.fn((_program, _why, _model, signal) => {
+      stop = signal;
+      return new Promise(() => {});
+    });
     const got = await runSkeptic({
       brief: join(dir, "brief.md"),
       cwd: dir,
@@ -289,16 +295,17 @@ describe("runSkeptic told of a program that is out", () => {
       launch: () => ({
         ...{ authors: ["claude"], machine: null, permissionMode: "auto", turnLine: ONE_SHOT_TURN_LINE },
         ...{ hook: DEFAULT_HOOK, hookLink: CONTEXT_LINK, onOutage },
-        env: {
+        env: childEnv({
           PATH: `${dir}${delimiter}${process.env.PATH}`,
           FAKE_ARGV: join(dir, "argv.json"),
           FAKE_ANSWER: "decide: keep",
           FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
-        },
+        }),
       }),
     });
     expect(got.answer).toBe("decide: keep");
     expect(onOutage).toHaveBeenCalledOnce();
+    expect(stop?.aborted).toBe(true);
   });
 });
 

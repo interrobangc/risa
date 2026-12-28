@@ -122,14 +122,23 @@ export const newKey = (machine: string) => `${machine}-${Math.random().toString(
 
 /**
  * Queue DOC (an ask's document) in DIR: the entry, with its new id q<n> and KEY (the one the
- * create that failed already sent, else a new one). Past MAX_UNFILED unfiled entries, QueueFull.
+ * create that failed already sent, else a new one). ONCE: an entry that has KEY already, but one the hub refused, is
+ * the one returned, and nothing is queued. Past MAX_UNFILED unfiled entries, QueueFull.
  */
 export function put(
   dir: string,
   doc: any,
-  { machine, key = newKey(machine), now = Date.now() }: { machine: string; key?: string; now?: number },
+  {
+    machine,
+    key = newKey(machine),
+    once = false,
+    now = Date.now(),
+  }: { machine: string; key?: string; once?: boolean; now?: number },
 ): QueueEntry {
   const q = queueOf(dir);
+  const same = () => (once ? entries(dir).find((e) => e.key === key && e.refused == null) : undefined);
+  const before = same();
+  if (before) return before;
   const waiting = entries(dir).filter(unfiled).length;
   if (waiting >= MAX_UNFILED)
     throw new QueueFull(
@@ -143,6 +152,9 @@ export function put(
   };
   let n = Math.max(readSeq(q), ...numbersIn(q, ENTRY_FILE)) + 1;
   for (;;) {
+    // Looked for again once the number is chosen, and when another took it: of two at once, one queues.
+    const had = same();
+    if (had) return had;
     const entry = { id: `q${n}`, ...base };
     const tmp = tmpName(q);
     writeFileSync(tmp, `${JSON.stringify(entry, null, 2)}\n`);

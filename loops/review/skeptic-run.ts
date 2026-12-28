@@ -25,8 +25,8 @@ export type ReviewerLaunch = Pick<OneShot, "permissionMode" | "hook" | "hookLink
   machine: { cli: string; model?: string; effort?: Effort } | null;
   /** its whole environment */
   env: NodeJS.ProcessEnv;
-  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing */
-  onOutage?: (program: string, why: string, model: string) => Promise<void>;
+  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing, and leaves nothing running once STOP is aborted */
+  onOutage?: (program: string, why: string, model: string, stop: AbortSignal) => Promise<void>;
   /** told of a program that answered */
   onAnswer?: (program: string) => void;
 };
@@ -121,7 +121,7 @@ const runChild = (
 const waited = (ms: number) =>
   ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${ms / 1000} seconds`;
 
-/** DONE's end, or UNTIL where that comes first (null: no limit): what it does goes on. */
+/** DONE's end, or UNTIL where that comes first (null: no limit). */
 async function within(until: number | null, done: Promise<unknown>): Promise<void> {
   if (until == null) return void (await done);
   let timer: NodeJS.Timeout | undefined;
@@ -185,10 +185,13 @@ export async function runSkeptic({
   const choose = () => skepticModel({ role, authors, asked, machine, flags, out: passed });
   let choice = choose();
   const telling: (Promise<void> | undefined)[] = [];
+  const stop = new AbortController();
   try {
     return await answered();
   } finally {
     await within(until, Promise.all(telling));
+    // What still tells would keep this process up past its limit.
+    stop.abort();
   }
 
   /** The answer of the first reviewer whose program is there. */
@@ -210,7 +213,7 @@ export async function runSkeptic({
         notes.push(e.message);
         choice = choose();
         say?.(`skeptic: ${e.message}: running on ${choice.model} instead`);
-        telling.push(onOutage?.(cli, e.message, choice.model));
+        telling.push(onOutage?.(cli, e.message, choice.model, stop.signal));
       }
     }
   }

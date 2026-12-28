@@ -1,5 +1,5 @@
 // The programs that are out: one file an account and machine, `program-outages/<account>.json` beside
-// the account state file, { since, why, told? }. It is there from the first run that found the program out to
+// the account state file, { since, why, by?, told? }. It is there from the first run that found the program out to
 // the next one that program answers, so whoever tells of an outage tells once. A note nobody was told of
 // a while after it was made is its teller's that died: the next run tells.
 import { existsSync, linkSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -10,6 +10,9 @@ import { readRecordFile, updateRecord } from "../shared/update-record.ts";
 
 /** How long a teller has before its note counts as told by nobody. */
 const TELLING_MS = 2 * 60_000;
+
+/** An outage to tell of: when it began, and the project that noted it first. */
+type OutageNews = { since: string; by?: string };
 
 /** What names PROGRAM's outage under ENV: its account, else the program. */
 export const outageKey = (env: NodeJS.ProcessEnv, program: string): string =>
@@ -40,14 +43,15 @@ function made(file: string, text: string): boolean {
 /**
  * Notes that PROGRAM is out, for WHY. News, with when the outage began, for the one run that is to tell of it;
  * null while an earlier note stands. One whose teller died, in a note that can't be changed now, is news to each
- * run, under its own start still. Throws where there is no note and none can be made.
+ * run, under its own start still. BY is the caller's project, and the news names the one that first noted it, whose
+ * report may be filed already. Throws where there is no note and none can be made.
  */
 export function noteOutage(
   env: NodeJS.ProcessEnv,
   program: string,
   why: string,
-  now = Date.now(),
-): { since: string } | null {
+  { now = Date.now(), by }: { now?: number; by?: string } = {},
+): OutageNews | null {
   const file = fileOf(env, program);
   if (!file) throw new Error("no machine folder to note it in");
   const since = new Date(now).toISOString();
@@ -56,25 +60,26 @@ export function noteOutage(
   if (!note) {
     mkdirSync(dirname(file), { recursive: true });
     // Exclusive: of two runs that find it at once, one tells.
-    if (made(file, `${JSON.stringify({ since, why })}\n`)) return { since };
+    if (made(file, `${JSON.stringify({ since, why, by })}\n`)) return { since, by };
     note = readRecordFile(file);
   }
   // One removed meanwhile is an outage that is over: nobody's to tell.
   const left = (was: any) =>
     !was?.told && now - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? now) >= TELLING_MS;
   if (!left(note)) return null;
-  let news: { since: string } | null = null;
+  let news: OutageNews | null = null;
   try {
     updateRecord(file, (was) => {
       // Judged again under the lock: another run may have taken it over, or it may be over.
       if (!left(was)) return undefined;
-      news = { since: was?.since ?? since };
+      news = { since: was?.since ?? since, by: was?.by ?? by };
       return { ...was, ...news, why };
     });
   } catch (e) {
     // Its start still names it, so what was filed of it isn't filed anew.
     if (!note?.since) throw e;
-    return { since: note.since };
+    console.error(`${file} couldn't be taken over: ${e instanceof Error ? e.message : e}`);
+    return { since: note.since, by: note.by ?? by };
   }
   return news;
 }

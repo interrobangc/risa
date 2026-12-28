@@ -19,6 +19,7 @@ import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { askHere } from "../test-support/ask-here.ts";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { asksDirOf } from "../attention/door.ts";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { noteOutage } from "../providers/door.ts";
 import { fileAsk } from "../commands/ask-filing.ts";
@@ -191,12 +192,15 @@ describe("ask --evidence", () => {
     // The notes' folder is a file here, so none can be written.
     const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
     writeFileSync(notes, "");
+    const mail = () => listMessages(ownMailbox(repo, env)).filter((m) => m.text.includes("logged out"));
+    const before = mail().length;
     for (const _ of [1, 2]) {
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(1);
+      expect(mail()).toHaveLength(before + 1);
     }
     rmSync(notes);
-    noteOutage({ ...env }, "codex", "Codex is logged out", Date.now());
+    noteOutage({ ...env }, "codex", "Codex is logged out");
     const [note] = readdirSync(notes);
     const old = new Date(Date.now() - 600_000);
     utimesSync(join(notes, note), old, old);
@@ -204,6 +208,30 @@ describe("ask --evidence", () => {
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(2);
     }
+  });
+
+  it("tells of an outage another project noted, whose teller died, in that project", async () => {
+    const other = join(dirname(env.RISA_ACCOUNT_STATE), "other");
+    makeRepo(other, { files: sampleData() });
+    noteOutage({ ...env }, "codex", "Codex is logged out", { by: other });
+    const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
+    const old = new Date(Date.now() - 600_000);
+    utimesSync(join(notes, readdirSync(notes)[0]), old, old);
+    const r = await withEvidence("ask\nIt costs money.\n", undefined, {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const kindsIn = (/** @type {string} */ dir) =>
+      readdirSync(dir)
+        .filter((f) => /^a\d+\.json$/.test(f))
+        .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")).kind);
+    expect(kindsIn(asksDirOf(other, {}))).toEqual(["report"]);
+    expect(kindsIn(asks)).toEqual(["question"]);
+    expect(
+      listMessages(ownMailbox(other, {})).map((m) => m.text),
+      r.stderr,
+    ).toEqual([expect.stringContaining("logged out")]);
   });
 
   it("tells once an outage though no run can note it, whatever the session and the program's own line", async () => {

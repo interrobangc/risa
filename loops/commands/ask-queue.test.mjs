@@ -368,6 +368,16 @@ describe("wave 1's review fixes", () => {
     expect(sent.map((a) => a.key)).toEqual(["outage oven 1", "outage oven 1"]);
   });
 
+  it("of two that queue a report under one key at once, one does", () => {
+    const { dir } = checkout();
+    const once = { machine: "galley", key: "outage oven 1", once: true };
+    let other;
+    // Written once the first has looked for the key and chosen its number: the other is queued then.
+    const doc = { toJSON: () => ((other ??= put(dir, { text: "Out." }, once)), { text: "Out too." }) };
+    expect(put(dir, doc, once)).toEqual(other);
+    expect(entries(dir)).toHaveLength(1);
+  });
+
   it("a folder with no hub files it once under a key too, a dismissed one counted", () => {
     const dir = join(root, "plain-once");
     const file = (/** @type {string} */ once) =>
