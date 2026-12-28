@@ -413,6 +413,26 @@ describe("the Claude adapter", () => {
         expect(round(again, 7, sleeperPid, true, 1)).toEqual({ is: "gone", listings: 1 });
       });
 
+      it("nor do two listings of one round make up for the next round's, one that showed it or not", () => {
+        for (const shown of [false, true]) {
+          const dir = configDir();
+          if (shown) {
+            expect(round(dir, 0).is).toBe("gone");
+            list(dir, sleeperPid);
+          }
+          expect(round(dir, 20)).toEqual({ is: shown ? "live" : "gone", listings: 1 });
+          rmSync(rowOf(dir), { force: true });
+          // Another session of the account, only just begun, has it listed again in the same round.
+          const before = reads();
+          vi.spyOn(Date, "now").mockImplementation(() => zero + 20_000);
+          ask(dir, 0);
+          vi.restoreAllMocks();
+          expect(reads()).toBeGreaterThan(before);
+          list(dir, sleeperPid);
+          expect(round(dir, 25)).toEqual({ is: "live", listings: 1 });
+        }
+      });
+
       it("nor does a row of another process, ended since, while the session's own runs", () => {
         const dir = configDir();
         const first = standIn();
@@ -421,6 +441,8 @@ describe("the Claude adapter", () => {
         rmSync(rowOf(dir));
         const gone = (/** @type {number} */ pid) =>
           pid === first.pid ? { state: "gone" } : { state: "running", proc: { startedMs: 0 } };
+        const unread = () => ({ state: "unknown", cause: "ps failed" });
+        expect(round(dir, 10, sleeperPid, true, -3600, unread)).toEqual({ is: "unknown", listings: 0 });
         expect(round(dir, 20, sleeperPid, true, -3600, gone)).toEqual({ is: "gone", listings: 1 });
       });
 
