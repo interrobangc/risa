@@ -72,6 +72,8 @@ export type Launched = {
   sessionId: string | undefined;
   bgId: string | undefined;
   configDir: string;
+  /** Set for a program with a companion that takes phone chat: 1 where this launch's does, "" (a former launch's cleared) where not. */
+  chat?: 1 | "";
 };
 
 /** A session's state by its program: live under a pid, gone, or unknown (the read failed). */

@@ -26,16 +26,20 @@ const runOf = ({ folder, name, launch }: RunRef): chat.Run => ({
 
 const refOf = ({ sessions, name, launch }: chat.Run): RunRef => ({ folder: sessions, name, launch });
 
+/** What RUN's program wrote, null for one unknown here: its launch's own record's, else the one its run file names (PROGRAM), else the default one. */
+function wroteOf(run: chat.Run, program?: string) {
+  const record = readRecord(run.sessions, run.name);
+  const of = record && chat.launchOf(record) === run.launch ? record : { cli: program };
+  return unknownProgram(of) ? null : adapterFor(of).wrote;
+}
+
 /**
- * LOG with each run's program's reading of its file; a run whose program gives none is left out. Its program is its
- * launch's own record's, else the default one.
+ * LOG with each run's program's reading of its file; a run whose program gives none is left out.
  */
 function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
   const read = runs.flatMap((run): LogHere["runs"] => {
     const { held, transcript, writtenAt } = run;
-    const record = readRecord(run.sessions, run.name);
-    const of = record && chat.launchOf(record) === run.launch ? record : null;
-    const { entries, said } = unknownProgram(of) ? { entries: null, said: null } : adapterFor(of).wrote;
+    const { entries, said, discard } = wroteOf(run, run.program) ?? {};
     if (!entries || !said) return [];
     return [
       {
@@ -43,6 +47,7 @@ function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
         held,
         transcript,
         writtenAt,
+        rereads: !!discard,
         entries: (opts) => entries(transcript, opts),
         said: (ask) => said(transcript, ask),
       },
@@ -109,7 +114,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
           name,
           launch,
           program: adapter.label,
-          chat: adapter.can.posts,
+          // By the record, not the run file: that may be gone just after a resume.
+          chat: adapter.can.posts || !!record.chat,
           conversation: file?.conversation ?? null,
           owner: file?.owner ?? null,
           socket: socket && (movedSocket(socket, pid) ?? socket),
@@ -133,6 +139,11 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
           now,
           live,
           keep: (run, file) => logs.logsIn(run, file, true).flatMap(readable).some(keep),
+          discard: (run, file) => {
+            const { discard } = wroteOf(run, file.program) ?? {};
+            for (const log of discard ? logs.logsIn(run, file, true).flatMap((l) => l.runs) : [])
+              discard?.(log.transcript);
+          },
         }),
       }))
       .filter(({ ids }) => ids.length);

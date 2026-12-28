@@ -8,8 +8,8 @@ import type { EarlierLog, Run, RunFile, StopNote } from "./chat-run.ts";
 import { pidLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 
-/** A launch whose file names a conversation: HELD, it is on it now; its TRANSCRIPT there, and its file's last write (ms). */
-export type LogRun = Run & { held: boolean; transcript: string; writtenAt: number };
+/** A launch whose file names a conversation: HELD, it is on it now; its TRANSCRIPT there, its file's last write (ms), and its program by its file. */
+export type LogRun = Run & { held: boolean; transcript: string; writtenAt: number; program?: string };
 /** A conversation to be read, and the launches whose files name it, the newest first. */
 export type Log = {
   conversation: string;
@@ -17,18 +17,22 @@ export type Log = {
   stops: (StopNote & { run: Run })[];
 };
 
-/** CONVERSATION's turn TURN (null: the one RUN has open) ended with an answer whose hash is SAID; with none there is nothing to keep. */
+/**
+ * CONVERSATION's turn TURN (null: the one RUN has open) ended with an answer whose hash is SAID; with none there is
+ * nothing to keep. ID: the answer's own, where its program gives one; a Stop told again under it is the same one.
+ */
 export const noteStop = (
   run: Run,
   conversation: string,
-  { turn, said }: { turn: string | null; said: string | null },
+  { turn, said, id = randomUUID() }: { turn: string | null; said: string | null; id?: string },
   now = Date.now(),
 ) =>
   said === null
     ? undefined
     : change(run, undefined, (file) => {
+        if (file.stops?.some((s) => s.id === id)) return;
         const of = turn ?? file.turn?.id ?? null;
-        file.stops = [...(file.stops ?? []), { id: randomUUID(), conversation, turn: of, at: now, said }];
+        file.stops = [...(file.stops ?? []), { id, conversation, turn: of, at: now, said }];
       });
 
 /** The conversations FILE names, with their transcripts: its own, then those before it. */
@@ -45,7 +49,7 @@ export const logsIn = (run: Run, file: RunFile, over: boolean): Log[] =>
     const held = !over && conversation === file.conversation;
     return {
       conversation,
-      runs: [{ ...run, held, transcript, writtenAt: runWrittenAt(run) ?? file.made }],
+      runs: [{ ...run, held, transcript, writtenAt: runWrittenAt(run) ?? file.made, program: file.program }],
       stops: (file.stops ?? []).filter((s) => s.conversation === conversation).map((s) => ({ ...s, run })),
     };
   });

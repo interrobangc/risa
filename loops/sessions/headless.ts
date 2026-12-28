@@ -88,11 +88,12 @@ function launch(
   });
   // A program that writes no settings file clears the one a former record of the name has.
   const other = program.id === DEFAULT_PROGRAM ? {} : { cli: program.id };
-  // Its first hook event can come before its record is written: the reserved run file is what knows it then.
+  // Its first hook event can come before its record is written: the reserved run file is what knows it then,
+  // and which program's it is once another launch has the record.
   const run = { sessions: dir, name, launch: launchId };
-  if (program.can.posts) reserveRun(run);
+  if (program.can.posts || program.can.companion) reserveRun(run, { program: program.id });
   try {
-    return { settingsFile: "", ...program.launch(asked), ...other, launchId };
+    return { settingsFile: "", chat: "", ...program.launch(asked), ...other, launchId };
   } catch (e) {
     dropRun(run);
     throw e;
@@ -131,6 +132,8 @@ function resume(name: string, words: string[]) {
     bgId: fields.bgId ?? record.bgId,
     configDir: record.configDir ?? fields.configDir,
     settingsFile: record.settingsFile,
+    // Unsaid (a live session's input, a program with none), the record's stays.
+    chat: fields.chat,
   });
   // Live by its pid, or under the one its program's service moved it to (RISA-3329).
   const now = liveState(record);

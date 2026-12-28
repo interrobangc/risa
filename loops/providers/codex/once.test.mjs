@@ -1,5 +1,5 @@
-// A text the companion hands over to be taken once: what the driver does with it whatever becomes of Codex's answer,
-// and what it tells of it, over the real driver on the fake app-server.
+// A text the companion hands over to be taken once: what the driver (`driver.ts`) does with it whatever becomes of Codex's
+// answer, and what it tells of it, over the real driver on the fake app-server.
 import { describe, expect, it } from "vitest";
 import { completed, sleep, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
 import { userItem } from "../../test-support/fake-codex-app-server.ts";

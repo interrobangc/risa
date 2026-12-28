@@ -11,7 +11,7 @@
 //       one process (RISA-3719's budget, RISA-4573); exit 0 either way.
 //   node rotate-facts.ts chat-close <name> [<process>]
 //       closes NAME's session to phone chat and waits while its turn holds a message, to the limit
-//       (chat-run.ts closeRun); a line when it waited or gave up; exit 0 whatever happened, but
+//       (chat-close.ts closeRun); a line when it waited or gave up; exit 0 whatever happened, but
 //       3 when NAME's record is, or has become, another process's than PROCESS (chat-run.ts processIdOf), which is
 //       never closed.
 //   node rotate-facts.ts rotation <topic> <name> <project> [<n>...]
@@ -333,7 +333,7 @@ async function shownFact(name: string, project: string) {
 /** chat-close: waits until NAME's session, about to be ended, may be; false when it isn't ONLY's, a process (any, with none). */
 async function chatClose(name: string, only: string): Promise<boolean> {
   try {
-    const { closeRun } = await import("./chat-run.ts");
+    const { closeRun } = await import("./chat-close.ts");
     const dir = defaultDir();
     const same = () => {
       const record = only ? readRecord(dir, name) : null;

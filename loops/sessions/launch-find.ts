@@ -22,6 +22,8 @@ export const STARTED = {
   rotating: undefined,
   lander: undefined,
   plain: undefined,
+  // A former launch's: what was found says its own.
+  chat: undefined,
   headless: true,
 };
 

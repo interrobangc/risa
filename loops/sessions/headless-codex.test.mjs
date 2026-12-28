@@ -10,16 +10,20 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { endCodexRun } from "../providers/adapters/codex.ts";
+import { findLaunch } from "../providers/door.ts";
+import { processTable } from "../shared/processes.ts";
+import { readRun } from "./chat-run.ts";
 import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./liveness.ts";
@@ -241,6 +245,20 @@ describe("session.sh --headless --cli codex", () => {
       RISA_CONTEXT_HOOK: join(tool, "loops/sessions/slice-context.ts"),
       RISA_SESSION_PID: "",
     });
+    // It takes phone chat: the record says so, and its run file whose program it is.
+    expect(rec.chat).toBe("1");
+    expect(s.chatFile).toBe(headlessFile(`chat-${rec.launchId}.jsonl`));
+    expect(readFileSync(s.chatFile, "utf8")).toBe("");
+    const run = { sessions, name: NAME, launch: rec.launchId };
+    expect(readRun(run)).toMatchObject({ program: "codex" });
+
+    // Found again after its caller died, it says the same; by a spec of an older release, that it takes none.
+    const found = () =>
+      findLaunch({ name: NAME, cwd: project, files: dirname(s.log), homes: [], table: processTable() });
+    expect(found()).toMatchObject({ state: "live", fields: { chat: 1, launchId: rec.launchId } });
+    const { chatFile: _, ...older } = s;
+    writeFileSync(headlessFile("spec.json"), JSON.stringify(older));
+    expect(found()).toMatchObject({ state: "live", fields: { chat: undefined } });
 
     // Only app-server ran: never `codex exec` for a long run.
     const argvs = received()
@@ -354,6 +372,7 @@ describe("session.sh --headless --cli codex", () => {
     const r = startCodex({ RISA_HEADLESS_WAIT: String(scaledSecs(2_000)) });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("no thread from codex in time");
+    expect(readdirSync(join(sessions, ".headless")).filter((f) => f.includes(".chat-"))).toEqual([]);
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
     // Gone by the time the launch says so: the dispatcher reads the process table next (RISA-4744).
     // A killed one its parent hasn't reaped yet is a zombie, and gone as the launch reads it (RISA-5598).
@@ -419,5 +438,6 @@ describe("a Claude headless launch", () => {
       bgId: CHOSEN.slice(0, 8),
     });
     expect(rec.cli).toBeUndefined();
+    expect(rec.chat).toBeUndefined();
   });
 });

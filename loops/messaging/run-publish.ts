@@ -42,6 +42,8 @@ export type LogRun = RunRef & {
   transcript: string;
   /** When the run's file was last written (ms). */
   writtenAt: number;
+  /** Its transcript may be removed and made anew under the same name. */
+  rereads: boolean;
   /** TAIL: a last line with no newline too. */
   entries(opts: { from: number; maxBytes: number; tail?: boolean }): LogEntries;
   said(ask: SaidAsk): string | null;
@@ -61,7 +63,7 @@ type Followed = {
   /** The hub's position (null: not asked), and how far the file is read: past it only where no turn was in between. */
   stored: number | null;
   read: number;
-  /** The transcript READ is of; null: not opened since the hub was asked. */
+  /** The transcript READ is of (fileOf); null: not opened since the hub was asked. */
   reader: string | null;
   /** The launch in whose file the hub's position is. */
   storedBy: string | null;
@@ -81,6 +83,10 @@ type Followed = {
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const iso = (ms: number) => new Date(ms).toISOString();
 const unsettled = (log: LogHere) => log.stops.filter((s) => s.entry === undefined);
+
+/** RUN's transcript, told apart from one made anew under its name where that may be. */
+const fileOf = ({ transcript, rereads }: LogRun) =>
+  rereads ? `${transcript}#${statSync(transcript, { throwIfNoEntry: false })?.ino}` : transcript;
 
 /** ENTRIES as the hub takes them: of a hook's texts only phone mail is the conversation's, and only by its ids. */
 const published = (entries: LogEntry[]): RunTurnEntry[] =>
@@ -272,7 +278,14 @@ export function startPublisher(
       if (age < SETTLE_MS) return false;
       let entry: string | null = null;
       if (age >= KEEP_MS) tell(`an answer of ${iso(stop.at)} of ${p.project}/${stop.run.name} is given up`);
-      else entry = log.read.said({ hash: stop.said, turn: stop.turn, settled: used, end: f.read });
+      else
+        entry = log.read.said({
+          hash: stop.said,
+          turn: stop.turn,
+          settled: used,
+          end: f.read,
+          stop: stop.id,
+        });
       if (entry !== null) used.push(entry);
       else if (age < KEEP_MS) {
         const missing: RunTurnEntry = {
@@ -306,11 +319,12 @@ export function startPublisher(
   /** One read of LOG and what follows from it. Whether there is more to do at once. */
   async function step(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
     if (f.stored === null) return false;
-    if (f.reader !== log.read.transcript) {
+    const file = fileOf(log.read);
+    if (f.reader !== file) {
       // The hub's position may be another file's, where no answer is to be skipped: this one is read from its start,
-      // and what the hub has of it is added no second time.
-      const same = f.reader === null && f.storedBy === log.read.launch;
-      f.reader = log.read.transcript;
+      // and what the hub has of it is added no second time. One that may have been made anew is never known to be the same.
+      const same = f.reader === null && f.storedBy === log.read.launch && !log.read.rereads;
+      f.reader = file;
       f.read = same ? f.stored : 0;
     }
     // A program makes its file only after its first hook: until a turn has ended there is nothing to read.
