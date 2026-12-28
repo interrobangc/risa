@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -97,6 +98,8 @@ function fixture() {
   return { root, repo, home, machine, log: join(root, "stub.log") };
 }
 
+const compileCache = useCompileCache();
+
 /** `bin/risa ARGS…` for each of RUNS in F's repo, GROUP at once: each one's code, stdout, stderr. */
 function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[][]} */ runs) {
   const env = Object.fromEntries(
@@ -124,6 +127,7 @@ function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[]
         RISA_MACHINE_CONFIG: f.machine,
         RISA_HUB_URL: "",
         RISA_NO_PIN: "1",
+        ...compileCache(f.root),
         STUB_LOG: f.log,
       },
       limit: 90,
@@ -150,6 +154,19 @@ const logOf = (/** @type {ReturnType<typeof fixture>} */ f) => {
     return [];
   }
 };
+
+/** TEXT is the lines of the pair CMD SUB, one at least, and no other's. */
+function onlyIts(/** @type {string} */ text, /** @type {string} */ cmd, /** @type {string} */ sub) {
+  const opens = text.split("\n").filter((l) => /^ {2,4}\S/.test(l));
+  expect(opens.length, `${cmd} ${sub}`).toBeGreaterThan(0);
+  for (const l of opens) {
+    const [word, subs = ""] = l.trim().split(/[ \t]+/);
+    expect([word, subs.split("|").includes(sub)], `${cmd} ${sub}: only the pair's lines`).toEqual([
+      cmd,
+      true,
+    ]);
+  }
+}
 
 describe("--help after a subcommand prints its lines", () => {
   const { list, skipped } = pairs();
@@ -180,24 +197,14 @@ describe("--help after a subcommand prints its lines", () => {
     `each pair, alone and with an argument, starting nothing: ${list.map((p) => p.join(" ")).join(", ")}`,
     () => {
       const f = fixture();
-      const runs = list.flatMap(([cmd, sub]) => [
-        [cmd, sub, "--help"],
-        [cmd, sub, "x1", "--help"],
-      ]);
-      runs.push(["job", "start", "-h"], ["prompt", "skeptic", "ask", "--help"]);
+      // Each pair's text; through the front door one pair of each command (help-every has every word).
+      for (const [cmd, sub] of list) onlyIts(commandUsage(NAMES, cmd, sub), cmd, sub);
+      const runs = [...new Map(list.map((p) => [p[0], p])).values()].map((p) => [...p, "--help"]);
+      runs.push([...list[0], "x1", "--help"], ["job", "start", "-h"], ["prompt", "skeptic", "ask", "--help"]);
       for (const res of runAll(f, runs)) {
         const what = res.args.join(" ");
         expect(res.status, `${what}: ${res.err}`).toBe(0);
         expect(res.out, what).toBe(commandUsage(NAMES, res.args[0], res.args[1]));
-        const opens = res.out.split("\n").filter((l) => /^ {2,4}\S/.test(l));
-        expect(opens.length, what).toBeGreaterThan(0);
-        for (const l of opens) {
-          const [cmd, sub = ""] = l.trim().split(/[ \t]+/);
-          expect([cmd, sub.split("|").includes(res.args[1])], `${what}: only the pair's lines`).toEqual([
-            res.args[0],
-            true,
-          ]);
-        }
       }
       expect(logOf(f)).toEqual([]);
     },
