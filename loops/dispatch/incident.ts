@@ -268,7 +268,7 @@ export const defaultRun: Run = (cmd, args, opts) => {
 
 const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "commands", "ask-front.ts");
 
-/** File through RUN in MAIN's asks: the ask's id, or null (one line on OUT, as WHO). */
+/** File through RUN in MAIN's asks: the ask's id, one queued till the hub is back too (`q<n>`), or null (one line on OUT, as WHO). */
 export async function file(
   main: string,
   env: NodeJS.ProcessEnv,
@@ -283,7 +283,7 @@ export async function file(
     env: { ...env, RISA_ASKS_DIR: asks },
   });
   const id = (r.out ?? "").split("\n")[0].trim();
-  if (r.status !== 0 || !/^a\d+$/.test(id)) {
+  if (r.status !== 0 || !/^[aq]\d+$/.test(id)) {
     out(`${who}: filing failed (exit ${r.status ?? "none"}): ${(r.out ?? "").split("\n").pop()}`);
     return null;
   }

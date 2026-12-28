@@ -7,8 +7,8 @@ import { LASTING_MS, OTHERS_MS, followCourier } from "./courier-fault.ts";
 
 const T0 = Date.parse("2026-11-30T09:00:00.000Z");
 
-/** A machine whose reports end with the exits in ENDS, then well. */
-function machine(/** @type {number[]} */ ends = []) {
+/** A machine whose reports end with the exits in ENDS, then well, each under an id of the letter IDS. */
+function machine(/** @type {number[]} */ ends = [], ids = "a") {
   const home = testTempDir("courier-fault");
   const env = { HOME: home, RISA_MACHINE_NAME: "galley" };
   /** @type {string[][]} */
@@ -18,7 +18,7 @@ function machine(/** @type {number[]} */ ends = []) {
   const run = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
     const status = ends.shift() ?? 0;
     if (!status) filed.push(args);
-    return { status, out: status ? "no store" : `a${filed.length}` };
+    return { status, out: status ? "no store" : `${ids}${filed.length}` };
   };
   const at = (/** @type {number} */ ms, did = "failed", project = "bakery") =>
     followCourier({
@@ -82,4 +82,11 @@ it("is told in the project that noted it first, and in another only where that o
   for (const ms of [OTHERS_MS, OTHERS_MS + 1, OTHERS_MS + 2])
     await Promise.all(["mill", "forge"].map((project) => gone.at(ms, "failed", project)));
   expect(gone.filed).toHaveLength(1);
+});
+
+it("is told once queued, the hub out of reach: no other project tells of it too", async () => {
+  const m = machine([], "q");
+  for (const ms of [0, LASTING_MS, LASTING_MS + 1]) await m.at(ms);
+  for (const ms of [OTHERS_MS, OTHERS_MS + 1]) await m.at(ms, "failed", "mill");
+  expect(m.filed).toHaveLength(1);
 });
