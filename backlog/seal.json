@@ -13,6 +13,7 @@
   ],
   "exports": [
     "BacklogError",
+    "CLONE_FRESH_MS",
     "RANKS_FILE",
     "backlogFiles",
     "checkRank",
@@ -40,8 +41,8 @@
     "sliceRead",
     "stillQueued",
     "subjectIds",
-    "tickRead",
     "telling",
+    "tickRead",
     "told",
     "topicItems",
     "topicState",

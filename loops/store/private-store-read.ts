@@ -32,6 +32,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -540,6 +541,9 @@ export interface ReadOpts {
   fetchMs?: number;
 }
 
+/** Each clone's last fetch that worked, as this process has seen it (lastFetch). */
+const LAST_FETCH = new Map<string, number>();
+
 /** The clones a tick has fetched; outside one, none. */
 const fetchedNow = () => tickRead("stores fetched", () => new Set<string>());
 
@@ -592,7 +596,33 @@ export function readsOf(clone: Clone) {
     ensure();
     return true;
   };
+  /** The last fetched commit; null with no clone or no branch. A clone git can't read throws. */
+  const commit = (): string | null => (present(false, true) ? tip(true) : null);
   return {
+    /**
+     * When AT (commit's) was last known to be the store's tip, by any process or release; null when never seen. No
+     * git call beside AT's: the later time of two files, each counted only while it names AT. FETCH_HEAD is written
+     * by each fetch, one that couldn't move the branch included, which then names another commit; git empties it as
+     * a fetch starts, and leaves it so when that fails. The branch's own file is written only as a fetch or a push
+     * from here moves it. With neither, the last good time this process saw stands.
+     */
+    lastFetch(at: string | null = commit()): number | null {
+      const times = ["FETCH_HEAD", TRACKING].flatMap((name) => {
+        const file = join(dir, name);
+        // The time first: a file replaced meanwhile only makes it older than it is.
+        const seen = statSync(file, { throwIfNoEntry: false });
+        return at && seen?.size && readFileSync(file, "utf8").startsWith(at) ? [seen.mtimeMs] : [];
+      });
+      if (times.length) LAST_FETCH.set(dir, Math.max(...times));
+      return LAST_FETCH.get(dir) ?? null;
+    },
+    commit,
+    /** `readMany` at the commit AT (commit's), strictly and with no fetch: one state, whatever is fetched meanwhile. */
+    readAt(at: string, files: string[]): Record<string, string | null> {
+      files.forEach(checkFile);
+      present(false, true);
+      return showMany(at, files, true);
+    },
     /**
      * Fetches, whatever the tick has fetched already: for a caller about to act on what the store says now
      * (RISA-5272). False when it couldn't: what is read next is an older copy.

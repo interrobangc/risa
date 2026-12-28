@@ -1,7 +1,8 @@
 // The state tender's scan of each project's open questions (hub-ask-views-2, RISA-5543, RISA-5544): their
 // order, urgency, reasons and push mark, by attention's own rule (rankedQuestions) over the facts `risa asks
 // --relay` reads, for the hub's fleet_read.asks_ranked. A project it can't vouch for gives no fact, and the
-// view's reader then runs the command: so, unlike the command, a failed read here is never "none".
+// view's reader has no row to go by: so, unlike the command, a failed read here is never "none". A backlog
+// still in git is read from the store's clone as last fetched; one not fetched lately can't be vouched for.
 import {
   asksConfigOf,
   asksDirOf,
@@ -22,6 +23,8 @@ import { askersOf, relayFactsOf, relayTimes } from "./ask-facts.ts";
 export type RankedFact = { project: string; questions: RankedQuestion[] };
 
 type Scan = Parameters<Scanners["ranked"]>[0];
+/** PARSED: told of each backlog the scan parses (state-tender-try.ts counts them). */
+type Watch = { parsed?: () => void };
 type Config = ReturnType<typeof asksConfigOf>;
 /** A project of the machine: KEY its name in the machine's facts, CONFIG its checkout's as read once for the scan. */
 type Project = { key: string; main: string; dir: string; config: Config; store: string };
@@ -41,7 +44,7 @@ type Asked =
 /** A project's open questions, and the topics where there is one. */
 async function askedOf(
   { main, dir, config, store: project }: Project,
-  { env, call, log }: Pick<Scan, "env" | "call" | "log">,
+  { env, call, log, parsed }: Pick<Scan, "env" | "call" | "log"> & Watch,
 ): Promise<Asked> {
   const moved = onHub(dir);
   const hub = call as (op: string, args?: any) => Promise<any>;
@@ -55,8 +58,12 @@ async function askedOf(
   if (!open.length) return { project, questions: [] };
   if (!onStandardTimes(env)) return null;
   // Loaded for an open question alone: the backlog is large, and most rounds have none.
-  const { openTopicsOn } = await import("../../backlog/door.ts");
-  const rows = await openTopicsOn(config, main, hub, { env, warn: log });
+  const { CLONE_FRESH_MS, openTopicsOn } = await import("../../backlog/door.ts");
+  const rows = await openTopicsOn(config, main, hub, { env, warn: log, parsed });
+  if (!rows)
+    log(
+      `not ranked, left out: its backlog's copy here wasn't fetched in the last ${CLONE_FRESH_MS / 60_000} minutes`,
+    );
   return rows && { project, main, open, rows };
 }
 
@@ -72,7 +79,7 @@ function rankedOf(
 }
 
 /** One `asks-ranked` fact, keyed by the project's name in the machine's facts, for each of CHECKOUTS it can vouch for. */
-export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) => {
+export async function rankScan({ checkouts, log, ...scan }: Scan & Watch) {
   const facts: { kind: string; key: string; fact: RankedFact }[] = [];
   const say = (key: string, main: string) => (line: string) =>
     log(`the questions of ${key} (${main}): ${line}`);
@@ -115,4 +122,4 @@ export const rankScan: Scanners["ranked"] = async ({ checkouts, log, ...scan }) 
       told(leftOut(e));
     }
   return facts;
-};
+}
