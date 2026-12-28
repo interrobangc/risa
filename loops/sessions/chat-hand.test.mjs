@@ -130,8 +130,9 @@ describe("the hand", () => {
     s.flag();
     const text = await s.at("tool");
     expect(text).toContain("[c:m1-0] is the oven hot?");
+    expect(text.split("\n")[0]).toMatch(/^\[phone-chat take=\S+ ids=m1-0\] /);
+    expect(s.file().claimed).toMatchObject([{ id: "m1-0" }]);
     const [claimed] = s.file().claimed;
-    expect(claimed).toMatchObject({ id: "m1-0" });
     // The courier's publisher knows the text by its first line, and no text that quotes it.
     expect(readTakeMark(text)).toEqual({ token: claimed.token, ids: ["m1-0"] });
     expect(readTakeMark(`It said: ${text}`)).toBeNull();

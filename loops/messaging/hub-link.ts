@@ -5,11 +5,24 @@ import type { Db, connect as connectHub } from "../store/hub-db.ts";
 import { hubEnv } from "../store/live-backend.ts";
 
 /** The first and the longest wait after a lost connection, and the wait on a hub below the migration. */
-const RETRY_MS = 1_000;
+export const RETRY_MS = 1_000;
 const MAX_RETRY_MS = 30_000;
 const OLD_HUB_MS = 60_000;
 /** The seconds a hub call may take: far more than a take's own limit. */
 const CALL_SECONDS = "20";
+
+/** A wait that doubles each time it is asked for, until it is reset. */
+export function backoff() {
+  let ms = RETRY_MS;
+  return {
+    next() {
+      const wait = ms;
+      ms = Math.min(ms * 2, MAX_RETRY_MS);
+      return wait;
+    },
+    reset: () => void (ms = RETRY_MS),
+  };
+}
 
 export type HubLink = {
   /** The connection there is, or null. */
@@ -34,7 +47,7 @@ export function hubLink({
   log: (line: string) => void;
 }): HubLink {
   let hub: Db | null = null;
-  let retryMs = RETRY_MS;
+  const retry = backoff();
   const close = async () => {
     const db = hub;
     hub = null;
@@ -58,14 +71,12 @@ export function hubLink({
       }
       return db;
     },
-    served: () => void (retryMs = RETRY_MS),
+    served: retry.reset,
     async lost(e) {
       if (e instanceof HubOld) return OLD_HUB_MS;
       if (!(e instanceof HubDown)) return null;
       await close();
-      const wait = retryMs;
-      retryMs = Math.min(retryMs * 2, MAX_RETRY_MS);
-      return wait;
+      return retry.next();
     },
     close,
   };

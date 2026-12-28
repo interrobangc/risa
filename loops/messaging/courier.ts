@@ -76,8 +76,8 @@ export type CourierFacts = {
   wake(run: RunHere, text: string): Promise<PostResult>;
   /** The conversations the run files in FOLDER name, for those whose program's file can be read so; FAULTS: what couldn't be read. */
   logs(folder: string): { logs: LogHere[]; faults: string[] };
-  /** CONVERSATION, which RUN held before, is read to its end. */
-  readLog(run: RunRef, conversation: string): void;
+  /** CONVERSATION, which RUN held before, is done with; false: there is more of it than was SEEN. */
+  readLog(run: RunRef, conversation: string, seen: { size: number; stops: string[] } | null): boolean;
   /** STOP is settled: by the message ENTRY, or null, its answer never came. */
   stopTold(stop: StopHere, entry: string | null): void;
   /** No conversation in FOLDER is to be read. */

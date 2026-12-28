@@ -165,6 +165,14 @@ describe("which table serves a conversation", () => {
     expect(await storeOf(conversation)).toBe("run_turns");
   });
 
+  it("moves nowhere for entries that are no list", async () => {
+    const project = await switchedProject(db);
+    const ask = appendAsk(project, { to: 10, end: true });
+    for (const entries of [undefined, null, { e1: said("e1", "a") }])
+      await expect(append({ ...ask, entries })).rejects.toThrow("entries is not a list");
+    expect(await logOf(ask.conversation)).toBeUndefined();
+  });
+
   it("is told on the channel once for what changed, and not where nothing did", async () => {
     const project = await switchedProject(db);
     /** @type {string[]} */

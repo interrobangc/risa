@@ -2,21 +2,22 @@
 // (realtime-chat-turns-2): those a launch held, and the answers its turns ended with. Each goes once it is dealt with,
 // and none for being one too many.
 import { randomUUID } from "node:crypto";
+import { statSync } from "node:fs";
 import { change, chatRuns, isOver, readRun, runWrittenAt, runsIn } from "./chat-run.ts";
 import type { EarlierLog, Run, RunFile, StopNote } from "./chat-run.ts";
 import { pidLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 
-/** A conversation to be read: RUNS, the launches whose files name it, the newest first; HELD, one of them is on it now. */
+/** A conversation to be read: RUNS, the launches whose files name it, the newest first; HELD, whether it is on it now, or one of them is. */
 export type Log = EarlierLog & {
-  runs: Run[];
+  runs: (Run & { held: boolean })[];
   held: boolean;
   /** The newest file's last write (ms). */
   writtenAt: number;
   stops: (StopNote & { run: Run })[];
 };
 
-/** CONVERSATION's turn TURN ended with an answer whose hash is SAID; with none there is nothing to keep. */
+/** CONVERSATION's turn TURN (null: the one RUN has open) ended with an answer whose hash is SAID; with none there is nothing to keep. */
 export const noteStop = (
   run: Run,
   conversation: string,
@@ -26,7 +27,8 @@ export const noteStop = (
   said === null
     ? undefined
     : change(run, undefined, (file) => {
-        file.stops = [...(file.stops ?? []), { id: randomUUID(), conversation, turn, at: now, said }];
+        const of = turn ?? file.turn?.id ?? null;
+        file.stops = [...(file.stops ?? []), { id: randomUUID(), conversation, turn: of, at: now, said }];
       });
 
 /** The conversations FILE names, with their transcripts: its own, then those before it. */
@@ -39,13 +41,18 @@ const namedIn = (file: RunFile): EarlierLog[] => [
 
 /** What RUN's FILE alone keeps to be read; OVER: its session is. */
 export const logsIn = (run: Run, file: RunFile, over: boolean): Log[] =>
-  namedIn(file).map((log) => ({
-    ...log,
-    runs: [run],
-    held: !over && log.conversation === file.conversation,
-    writtenAt: runWrittenAt(run) ?? file.made,
-    stops: (file.stops ?? []).filter((s) => s.conversation === log.conversation).map((s) => ({ ...s, run })),
-  }));
+  namedIn(file).map((log) => {
+    const held = !over && log.conversation === file.conversation;
+    return {
+      ...log,
+      runs: [{ ...run, held }],
+      held,
+      writtenAt: runWrittenAt(run) ?? file.made,
+      stops: (file.stops ?? [])
+        .filter((s) => s.conversation === log.conversation)
+        .map((s) => ({ ...s, run })),
+    };
+  });
 
 /**
  * Every conversation the run files of SESSIONS' folder name, once each, however many files do; and FAULTS, the files
@@ -84,12 +91,26 @@ export function logsOf(
 
 const orNothing = <T>(list: T[]) => (list.length ? list : undefined);
 
-/** RUN's CONVERSATION, held before, is read to its end. */
-export const readLog = (run: Run, conversation: string) =>
-  change(run, undefined, (file) => {
-    if (file.conversation === conversation) return;
+/**
+ * RUN's CONVERSATION, held before, is done with. SEEN: what of it was read, its transcript's SIZE and its Stops; where
+ * there is more by now, as the run went back to it and left it again, nothing goes and the answer is false.
+ */
+export const readLog = (
+  run: Run,
+  conversation: string,
+  seen: { size: number; stops: string[] } | null = null,
+): boolean =>
+  change(run, true, (file) => {
+    if (file.conversation === conversation) return true;
+    const log = file.earlier?.find((e) => e.conversation === conversation);
+    if (seen && log) {
+      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size;
+      const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
+      if (size !== seen.size || !(file.stops ?? []).every(known)) return false;
+    }
     file.earlier = orNothing((file.earlier ?? []).filter((e) => e.conversation !== conversation));
     file.stops = orNothing((file.stops ?? []).filter((s) => s.conversation !== conversation));
+    return true;
   });
 
 /**

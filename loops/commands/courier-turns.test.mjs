@@ -4,15 +4,17 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  mkdirSync,
   renameSync,
   statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { publishTurns, takeMark } from "../messaging/door.ts";
 import { saidAtStop } from "../providers/door.ts";
+import { ANSWER_MS } from "../sessions/chat-hand.ts";
 import { logsOf, noteStop } from "../sessions/chat-logs.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
@@ -27,66 +29,24 @@ import {
   stateOf,
   useCourierHub,
 } from "../test-support/courier-fixture.ts";
+import {
+  typed,
+  answer,
+  noise,
+  jsonl,
+  talker,
+  rowsOf,
+  textsOf,
+  line,
+  logOf,
+  promptly,
+  gate,
+} from "../test-support/talk-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 
 useCourierHub();
 
 const DAY = 24 * 60 * 60_000;
-let n = 0;
-const line = (/** @type {any} */ v) => ({
-  uuid: `line-${process.pid}-${++n}`,
-  timestamp: new Date().toISOString(),
-  isSidechain: false,
-  ...v,
-});
-const typed = (/** @type {string} */ content, promptId = "t1") =>
-  line({ type: "user", promptId, promptSource: "typed", origin: { kind: "human" }, message: { content } });
-const answer = (/** @type {string} */ text) =>
-  line({ type: "assistant", message: { id: `m-${n}`, content: [{ type: "text", text }] } });
-const noise = (/** @type {number} */ bytes) => line({ type: "system", content: "x".repeat(bytes) });
-const jsonl = (/** @type {any[]} */ lines) =>
-  lines.map((l) => `${typeof l === "string" ? l : JSON.stringify(l)}\n`).join("");
-
-/** M's session NAME with a conversation file, which holds LINES. */
-async function talker(/** @type {any} */ m, name = "scout", /** @type {any[]} */ lines = [], over = {}) {
-  const conversation = `talk-${m.project}-${name}`;
-  const file = join(m.home, `${conversation}.jsonl`);
-  writeFileSync(file, jsonl(lines));
-  const s = await m.session(name, { conversation, transcript: file, ...over });
-  return {
-    ...s,
-    conversation,
-    talk: file,
-    add: (/** @type {any[]} */ ...more) => appendFileSync(file, jsonl(more)),
-    /** Its turn TURN ended AGO ms before now, saying TEXT. */
-    stop: (/** @type {string} */ text, turn = "t1", ago = 0) =>
-      noteStop(
-        s.run,
-        conversation,
-        { turn, said: saidAtStop(JSON.stringify({ last_assistant_message: text })) },
-        Date.now() - ago,
-      ),
-    end: () => writeRecord(m.sessions, name, { ended: new Date().toISOString() }),
-    /** The file last written AGO ms before now. */
-    rest: (ago = 60_000) => utimesSync(file, new Date(), new Date(Date.now() - ago)),
-  };
-}
-const rowsOf = (/** @type {any} */ m) =>
-  db.query("select * from run_turns where project = $1 order by seq", [m.project]);
-const textsOf = async (/** @type {any} */ m) =>
-  (await rowsOf(m)).map((/** @type {any} */ r) => r.text ?? r.role);
-const logOf = async (/** @type {string} */ conversation) =>
-  (await db.query("select * from run_logs where conversation = $1", [conversation]))[0];
-/** Seen within the two seconds promised, as far as this machine's load lets it say. */
-const promptly = (/** @type {() => any} */ read) =>
-  expect.poll(read, { timeout: scaledWait(2_000), interval: 50 });
-/** A gate: `held` waits until `open` is called. */
-function gate() {
-  /** @type {() => void} */
-  let open = () => {};
-  const held = new Promise((done) => (open = () => done(null)));
-  return { held, open };
-}
 
 describe("an answer in the file", () => {
   it("is on the hub at once, and once, while the tender's own scan is held in the middle", async () => {
@@ -109,10 +69,10 @@ describe("an answer in the file", () => {
     await promptly(() => textsOf(m)).toEqual(["is it hot?", "very"]);
     open();
     expect((await scan).failed).toBe(0);
-    const old = await db.query("select count(*)::int as n from session_turns where project = $1", [
+    const old = await db.query("select text from session_turns where project = $1 and role = 'assistant'", [
       m.project,
     ]);
-    expect(old[0].n).toBeGreaterThan(0);
+    expect(old).toEqual([{ text: "very" }]);
     expect((await rowsOf(m))[1]).toMatchObject({
       session: "scout",
       conversation: scout.conversation,
@@ -193,8 +153,9 @@ describe("an answer in the file", () => {
     const log = await logOf(baker.conversation);
     expect(Number(log.position)).toBeLessThan(statSync(baker.talk).size);
     expect(log.caught_up_at).toBeNull();
-    open();
     scout.add(answer("three"));
+    open();
+    await promptly(() => textsOf(m)).toContain("three");
     await soon(async () => (await logOf(baker.conversation)).caught_up_at).toBeTruthy();
     const order = await textsOf(m);
     expect(order.filter((/** @type {string} */ t) => t.startsWith("baker"))).toHaveLength(12);
@@ -207,9 +168,12 @@ describe("an answer in the file", () => {
     const late = join(m.home, "late.jsonl");
     const conversation = `late-${m.project}`;
     chat.bindRun(scout.run, { conversation, transcript: late, socket: scout.socket }, "", {});
-    const { called, lines } = await m.start();
+    const { called, lines } = await m.start({ beatMs: 100 });
     const passes = () => called.filter((op) => op === "console.queued").length;
     await soon(passes).toBeGreaterThan(10);
+    await soon(async () => (await beatOf(m.name)).runs.map((/** @type {any} */ r) => r.behindSince)).toEqual([
+      undefined,
+    ]);
     writeFileSync(late, jsonl([typed("one"), answer("two")]));
     await promptly(() => textsOf(m)).toEqual(["one", "two"]);
     expect(lines.join()).not.toContain("isn't published");
@@ -220,6 +184,24 @@ describe("an answer in the file", () => {
     await talker(m, "scout", ['{"type":"user","mess', answer("still here")]);
     await m.start();
     await soon(() => textsOf(m)).toEqual(["unreadable", "still here"]);
+  });
+});
+
+describe("a conversation two names are on", () => {
+  it("is published as its owner's, whatever newer run of another name is on it too", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    await m.start();
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    const cook = await m.session("cook", { conversation: scout.conversation, transcript: scout.talk });
+    await soon(() => cook.file().owner).toMatchObject({ name: "scout" });
+    scout.add(answer("two"));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    writeRecord(m.sessions, "cook", { ended: new Date().toISOString() });
+    await soon(() => cook.file()).toBeNull();
+    scout.add(answer("three"));
+    await promptly(() => textsOf(m)).toEqual(["one", "two", "three"]);
+    expect(new Set((await rowsOf(m)).map((/** @type {any} */ r) => r.session))).toEqual(new Set(["scout"]));
   });
 });
 
@@ -268,7 +250,8 @@ describe("a phone message", () => {
     scout.add(answer("two"));
     await soon(() => called.slice(before)).toContain("run_turns.append");
     await m.send("hello");
-    expect(await scout.take()).toEqual(["hello"]);
+    // In the time the real hand waits.
+    expect(await scout.take({}, scaledWait(ANSWER_MS))).toEqual(["hello"]);
     await soon(behind).toBeTruthy();
     expect(Date.parse(await behind())).toBeGreaterThanOrEqual(since);
     expect(await textsOf(m)).toEqual(["one"]);
@@ -305,6 +288,81 @@ describe("a conversation that is over", () => {
     expect((await textsOf(m)).sort()).toEqual(["before the clear", "new", "one", "the last word"]);
     for (const c of [scout.conversation, next])
       expect(await logOf(c)).toMatchObject({ closed_at: expect.any(Date), caught_up_at: expect.any(Date) });
+  });
+
+  it("has a last line with no newline read before it is closed: an answer as that, a torn one as unreadable", async () => {
+    for (const [last, row] of [
+      [JSON.stringify(answer("two")), "two"],
+      ['{"type":"assistant","mess', "unreadable"],
+    ]) {
+      const m = await machine();
+      const scout = await talker(m, "scout", [typed("one")]);
+      appendFileSync(scout.talk, String(last));
+      scout.stop("two", "t1", 60_000);
+      scout.rest();
+      scout.end();
+      await m.start();
+      await soon(() => scout.file()).toBeNull();
+      const lost = row === "two" ? [] : ["uncaptured"];
+      expect(await textsOf(m)).toEqual(["one", row, ...lost]);
+      expect((await logOf(scout.conversation)).closed_at).toBeTruthy();
+    }
+  });
+
+  it("isn't dropped where the run went back to it and left it again while its closing append was out", async () => {
+    const m = await machine();
+    const scout = await talker(m, "scout", [typed("one")]);
+    scout.rest();
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, "");
+    const on = (/** @type {string} */ conversation, /** @type {string} */ transcript) =>
+      chat.bindRun(scout.run, { conversation, transcript, socket: scout.socket }, "", {});
+    on(`other-${m.project}`, other);
+    const { held, open } = gate();
+    let closing = false;
+    await m.start({
+      seam: async (hubDb, op, args) => {
+        if (op === "run_turns.append" && args.closedAt && !closing) {
+          closing = true;
+          await held;
+        }
+        return call(hubDb, op, args);
+      },
+    });
+    await soon(() => closing).toBe(true);
+    on(scout.conversation, scout.talk);
+    scout.add(answer("two"));
+    scout.stop("three");
+    on(`other-${m.project}`, other);
+    open();
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    expect(scout.file().stops).toHaveLength(1);
+    expect(scout.file().earlier).toHaveLength(1);
+  });
+
+  it("in a folder that can't be entered holds up no other conversation, nor the pass", async () => {
+    const m = await machine();
+    const shut = join(m.home, "shut");
+    mkdirSync(shut);
+    const file = join(shut, "talk.jsonl");
+    writeFileSync(file, jsonl([typed("lost")]));
+    const gone = await m.session("baker", { conversation: `shut-${m.project}`, transcript: file });
+    writeRecord(m.sessions, "baker", { ended: new Date().toISOString() });
+    const alive = await m.session("cook", { conversation: `shut-too-${m.project}`, transcript: file });
+    chmodSync(shut, 0o000);
+    onTestFinished(() => chmodSync(shut, 0o700));
+    const scout = await talker(m, "scout", [typed("one")]);
+    const { lines } = await m.start();
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    scout.add(answer("two"));
+    await promptly(() => textsOf(m)).toEqual(["one", "two"]);
+    // The live one's too is told as what it is, never taken for a file not made yet.
+    for (const name of ["baker", "cook"])
+      await soon(() => lines.join("\n")).toMatch(
+        new RegExp(`${name}'s conversation .* isn't published now: EACCES`),
+      );
+    expect(lines.join("\n")).not.toContain("part of the pass failed");
+    expect([gone.file(), alive.file()]).not.toContain(null);
   });
 
   it("is open again once a run of Risa's holds it, and its claimed message is told in the first pass", async () => {
@@ -390,6 +448,36 @@ describe("a finished turn's answer", () => {
     await soon(() => scout.file().stops?.map((s) => s.entry)).toEqual([null]);
     expect(await textsOf(m)).toEqual(["one", "OK", "two", "uncaptured"]);
   });
+});
+
+it("a message that was one launch's answer is no answer of the next one's in the same turn", async () => {
+  const m = await machine();
+  const scout = await talker(m, "scout", [typed("one", "t1"), answer("OK")]);
+  scout.stop("OK", "t1", 60_000);
+  const first = await m.start();
+  await soon(() => scout.file().stops?.map((s) => typeof s.entry)).toEqual(["string"]);
+  const again = await m.session("scout", {
+    conversation: scout.conversation,
+    transcript: scout.talk,
+    launch: "launch-again",
+  });
+  // Made too long ago to be a launch that is just starting: it is over.
+  const path = join(dirname(m.sessions), chat.CHAT_FOLDER, "scout", `${scout.run.launch}.json`);
+  writeFileSync(path, JSON.stringify({ ...scout.file(), made: Date.now() - DAY }));
+  const passes = first.called.length;
+  await soon(() => first.called.slice(passes).filter((op) => op === "console.queued").length).toBeGreaterThan(
+    3,
+  );
+  await first.stop();
+  const said = saidAtStop(JSON.stringify({ last_assistant_message: "OK" }));
+  noteStop(again.run, scout.conversation, { turn: "t1", said }, Date.now() - 30_000);
+  await m.start();
+  await soon(() => textsOf(m)).toEqual(["one", "OK", "uncaptured"]);
+  // A later turn's settling frees the earlier launch's file.
+  scout.add(typed("two", "t2"), answer("yes"));
+  const yes = saidAtStop(JSON.stringify({ last_assistant_message: "yes" }));
+  noteStop(again.run, scout.conversation, { turn: "t2", said: yes }, Date.now() - 20_000);
+  await soon(() => scout.file()).toBeNull();
 });
 
 it("a project not switched on has no row in either table, and its run files keep nothing to be read", async () => {

@@ -56,8 +56,11 @@ function entriesOf(line: string): LogEntry[] {
   return texts.map((t) => ({ id: value.uuid, ...t, text: clean(t.text), at }));
 }
 
-/** FILE's entries after byte FROM, of its whole lines alone. Throws when it can't be read. */
-export function entriesAfter(file: string, opts: { from?: number; maxBytes?: number } = {}): LogEntries {
+/** FILE's entries after byte FROM, of its whole lines alone, and with TAIL of a last one cut off. Throws when it can't be read. */
+export function entriesAfter(
+  file: string,
+  opts: { from?: number; maxBytes?: number; tail?: boolean } = {},
+): LogEntries {
   const { size } = statSync(file);
   const { turns, end } = linesAfter(file, opts, entriesOf);
   return { entries: turns, end, size };
@@ -110,12 +113,12 @@ function linesIn(buffer: ReturnType<typeof Buffer.alloc>, cut: boolean): any[] {
 
 /**
  * The first message of the turn that ended a run of work, isn't settled yet, and says what HASH does, in its last
- * text or in all of them together. A message that calls a tool ends none.
+ * text or in all of them together. A message that calls a tool ends none. Only what is before END is looked at.
  */
-export function saidIn(file: string, { hash, turn, settled }: SaidAsk): string | null {
+export function saidIn(file: string, { hash, turn, settled, end }: SaidAsk): string | null {
   const fd = openSync(file, "r");
   try {
-    const { size } = fstatSync(fd);
+    const size = Math.min(fstatSync(fd).size, end);
     for (let want = SAID_BYTES; ; want *= 2) {
       const n = Math.min(want, size);
       const buffer = Buffer.alloc(n);

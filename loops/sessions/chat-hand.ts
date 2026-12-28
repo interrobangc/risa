@@ -16,7 +16,7 @@ import * as chat from "./chat-run.ts";
 import { say } from "./hook-say.ts";
 
 /** How long the hand waits for the courier: a budget, not a rollback, as the take may still be made. */
-const ANSWER_MS = 2_000;
+export const ANSWER_MS = 2_000;
 /** What a hook may add to a conversation, and what of it the line that names the take may use beside the ids. */
 const HOOK_MAX = 10_000;
 const HEAD_MAX = 500;

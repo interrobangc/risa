@@ -103,7 +103,8 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
   need("run_turns.append", a, "project", "name", "machine", "run", "conversation");
   if (!isOffset(a.from) || !isOffset(a.to)) throw new Error("run_turns.append: from and to are byte offsets");
   if (a.closedAt != null && !isTime(a.closedAt)) throw new Error("run_turns.append: closedAt is not a time");
-  const entries = Array.isArray(a.entries) ? a.entries : [];
+  if (!Array.isArray(a.entries)) throw new Error("run_turns.append: entries is not a list");
+  const { entries } = a;
   const rows = entries.map(rowOf);
   await needRunTurns(db);
   return db.tx(async (t) => {
@@ -151,7 +152,8 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
 }
 
 async function positions(db: Db, a: any): Promise<Record<string, LogPosition>> {
-  const asked = Array.isArray(a?.conversations) ? a.conversations : [];
+  const asked = a?.conversations;
+  if (!Array.isArray(asked)) throw new Error("run_turns.positions: conversations is not a list");
   await needRunTurns(db);
   const rows = await db.query(
     `select conversation, position, caught_up_at is not null as caught_up, closed_at is not null as closed

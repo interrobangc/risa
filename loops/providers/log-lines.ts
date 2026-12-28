@@ -22,12 +22,12 @@ export const clean = (text: string) => text.replaceAll("\u0000", "").replace(LON
 /**
  * FILE's turns after byte FROM, each whole line's as TURNS reads it (WHERE: the file and the
  * offset, for its log lines), and the offset just past the last whole line read: a half-written
- * last line is left for the next read. At most MAXBYTES are read a call, more when one line is
+ * last line is left for the next read, unless TAIL says it is all there will be. At most MAXBYTES are read a call, more when one line is
  * longer. A missing file is no turns, END FROM; any other read error throws. A turn is whatever TURNSOF makes of a line.
  */
 export function linesAfter<T>(
   file: string,
-  { from = 0, maxBytes = 8 * MIB }: TurnsOptions,
+  { from = 0, maxBytes = 8 * MIB, tail = false }: TurnsOptions,
   turnsOf: (line: string, where: string) => T[],
 ): { turns: T[]; end: number } {
   let fd: number;
@@ -54,8 +54,13 @@ export function linesAfter<T>(
       buffer = readFrom(length);
       last = buffer.lastIndexOf(NEWLINE);
     }
-    if (last < 0) return { turns: [], end: from };
     const where = `${file}@${from}`;
+    if (last < 0) {
+      const line = buffer.toString("utf8");
+      return tail && line.trim()
+        ? { turns: turnsOf(line, where), end: from + buffer.length }
+        : { turns: [], end: from };
+    }
     const turns = buffer
       .subarray(0, last)
       .toString("utf8")

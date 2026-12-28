@@ -111,14 +111,14 @@ export async function machine({ key = true, on = true } = {}) {
           JSON.stringify(file),
         );
       },
-      /** Its hook's take: the texts given, or why none. */
-      take: async (over = {}) => {
+      /** Its hook's take, answered within TIMEOUTMS: the texts given, or why none. */
+      take: async (over = {}, timeoutMs = 20_000) => {
         const token = `token-${name}-${++took}-${project}`;
         const begun = chat.beginTake(run, token);
         if (begun !== "ok") return begun;
         const { sessions: folder, launch } = run;
         const ask = { folder, name, launch, conversation, token, room: 9_000, ...over };
-        const answer = await askCourier({ ask: "take", ...ask }, { timeoutMs: 20_000, env });
+        const answer = await askCourier({ ask: "take", ...ask }, { timeoutMs, env });
         if ("refused" in answer) return answer.refused;
         chat.gaveTake(run, token);
         return answer.messages.map((m: any) => m.text);

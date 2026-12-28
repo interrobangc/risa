@@ -36,7 +36,7 @@ function readable({ runs, stops, ...log }: logs.Log): LogHere[] {
   return [
     {
       ...log,
-      runs: runs.map(refOf),
+      runs: runs.map((r) => ({ ...refOf(r), held: r.held })),
       stops: stops.map((s) => ({ ...s, run: refOf(s.run) })),
       entries: (opts) => entries(log.transcript, opts),
       said: (ask) => said(log.transcript, ask),
@@ -155,7 +155,7 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
       const found = logs.logsOf(folder, { live });
       return { logs: found.logs.flatMap(readable), faults: found.faults };
     },
-    readLog: (run, conversation) => logs.readLog(runOf(run), conversation),
+    readLog: (run, conversation, seen) => logs.readLog(runOf(run), conversation, seen),
     stopTold: (stop, entry) => logs.stopTold(runOf(stop.run), stop.id, entry),
     forgetLogs: logs.forgetLogs,
     flag: ({ folder, name }, up) => {

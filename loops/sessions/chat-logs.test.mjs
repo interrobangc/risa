@@ -83,6 +83,14 @@ describe("a turn that ended", () => {
     ]);
   });
 
+  it("is of the turn its run has open, where its Stop names none", () => {
+    const { scout } = folder();
+    const s = scout();
+    chat.openTurn(s.run, "t7", NOW);
+    logs.noteStop(s.run, "talk-1", { turn: null, said: "a-hash" }, NOW);
+    expect(s.file().stops).toMatchObject([{ turn: "t7" }]);
+  });
+
   it("is settled in its own file, its message known as used until a later turn's is", () => {
     const { scout, read } = folder();
     const [old, now] = [scout("launch-1", "talk-1", 60_000), scout("launch-2")];

@@ -111,16 +111,28 @@ describe("a log's entries", () => {
     expect(entriesAfter(file, { from: whole })).toEqual({ entries: [], end: whole, size: whole + 30 });
     appendFileSync(file, next.slice(30));
     expect(entriesAfter(file, { from: whole }).entries.map((e) => e.text)).toEqual(["two"]);
+    const all = entriesAfter(file).end;
+    appendFileSync(file, JSON.stringify(assistant("m3", text("three"))));
+    expect(entriesAfter(file, { from: all }).entries).toEqual([]);
+    const last = entriesAfter(file, { from: all, tail: true });
+    expect([last.entries.map((e) => e.text), last.end]).toEqual([["three"], last.size]);
     expect(() => entriesAfter(`${file}.gone`)).toThrow("ENOENT");
   });
 });
 
 describe("a finished answer", () => {
-  const find = (/** @type {string} */ file, /** @type {string} */ said, turn = "p1", settled = []) =>
+  const find = (
+    /** @type {string} */ file,
+    /** @type {string} */ said,
+    turn = "p1",
+    settled = [],
+    end = Infinity,
+  ) =>
     saidIn(file, {
       hash: String(saidAtStop(JSON.stringify({ last_assistant_message: said }))),
       turn,
       settled,
+      end,
     });
 
   it("is found as a message's last text or all of them together, whatever its white space", () => {
@@ -140,8 +152,17 @@ describe("a finished answer", () => {
         hash: String(saidAtStop('{"last_assistant_message":"Done."}')),
         turn: null,
         settled: [],
+        end: Infinity,
       }),
     ).toBe("m2");
+  });
+
+  it("is not there yet where the file is published only as far as before it", () => {
+    const file = log(prompt("go", "p1"));
+    const { end } = entriesAfter(file);
+    appendFileSync(file, JSON.stringify(assistant("m1", text("Done."))));
+    expect(find(file, "Done.", "p1", [], end)).toBeNull();
+    expect(find(file, "Done.", "p1", [])).toBe("m1");
   });
 
   it("is none of another turn, beside a tool call, or settled already", () => {
