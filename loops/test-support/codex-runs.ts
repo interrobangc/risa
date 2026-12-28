@@ -5,16 +5,25 @@ import { CHAT_FOLDER } from "../sessions/chat-run.ts";
 import { scaledWait } from "./test-limits.mjs";
 import { runShort } from "./test-temp.mjs";
 
-/** Those of the process groups PGIDS with a member that still runs: a zombie, which a container's init may never reap, doesn't. */
-function running(pgids: number[]): number[] {
-  const ps = runShort("ps", ["-A", "-o", "pgid=,stat="], { encoding: "utf8" });
+/** The processes of the groups PGIDS that still run: a zombie, which a container's init may never reap, is none. */
+export function runningIn(pgids: number[]): { pid: number; pgid: number; stat: string }[] {
+  const ps = runShort("ps", ["-A", "-o", "pid=,pgid=,stat="], { encoding: "utf8" });
   if (ps.status !== 0) throw new Error(`codex-runs: ps failed: ${ps.error ?? ps.stderr}`);
-  const live = new Set<number>();
-  for (const line of String(ps.stdout).split("\n")) {
-    const [pgid, stat] = line.trim().split(/\s+/);
-    if (stat && !stat.startsWith("Z")) live.add(Number(pgid));
+  return String(ps.stdout)
+    .split("\n")
+    .map((l) => l.trim().split(/\s+/))
+    .map(([pid, pgid, stat = "Z"]) => ({ pid: Number(pid), pgid: Number(pgid), stat }))
+    .filter((p) => pgids.includes(p.pgid) && !p.stat.startsWith("Z"));
+}
+
+/** SIGKILL to PID's group. One gone, or left only zombies (EPERM on macOS), is ended; any other failure throws. */
+function killGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch (e) {
+    const { code } = e as NodeJS.ErrnoException;
+    if (code !== "ESRCH" && !(code === "EPERM" && !runningIn([pid]).length)) throw e;
   }
-  return pgids.filter((p) => live.has(p));
 }
 
 /**
@@ -23,15 +32,11 @@ function running(pgids: number[]): number[] {
  * chat's lock, which would refuse the name's next start for 30 s (RISA-5712).
  */
 export async function endCodexRuns(drivers: number[], loops: string): Promise<void> {
-  for (const pid of drivers)
-    try {
-      process.kill(-pid, "SIGKILL");
-    } catch {
-      // fallback: gone already
-    }
+  for (const pid of drivers) killGroup(pid);
   const end = Date.now() + scaledWait(10_000);
-  for (let left = drivers; left.length && (left = running(left)).length;) {
-    if (Date.now() > end) throw new Error(`codex-runs: still running after SIGKILL: ${left.join(", ")}`);
+  for (let left = runningIn(drivers); left.length; left = runningIn(drivers)) {
+    if (Date.now() > end)
+      throw new Error(`codex-runs: still running after SIGKILL: ${left.map((p) => p.pid).join(", ")}`);
     await new Promise((r) => setTimeout(r, 50));
   }
   rmSync(join(loops, CHAT_FOLDER), { recursive: true, force: true });
