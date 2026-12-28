@@ -5,8 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 import { adapterFor } from "../providers/door.ts";
 import { describe as roleGets } from "../roles/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { listRecords } from "./record-store.ts";
+import { ANSWER_REFUSED_EXIT } from "./verdict-values.ts";
 import { skepticAgents } from "./skeptic-agents.ts";
 
 const SKEPTIC = fileURLToPath(new URL("../commands/skeptic-front.ts", import.meta.url));
@@ -97,6 +100,28 @@ describe("risa skeptic run", () => {
     expect(prompt).toContain("Judge this question.");
     expect(prompt).toContain(ONE_SHOT_TURN_LINE);
     expect(prompt.trimEnd().split("\n").at(-1)).toMatch(/reads of the hub aren't available/);
+  });
+
+  it("records an Opus skeptic's yes to a landing past its review rounds itself, of the tip its brief names (RISA-5627)", () => {
+    const { dir, run } = setup(CLAUDE);
+    const TIP = "a".repeat(40);
+    const records = join(dir, "records");
+    const evidence = join(dir, "land.md");
+    writeFileSync(evidence, `Judge ${TIP}.\n`);
+    const ask = (answer, more = [], tip = TIP) =>
+      run(["--kind", "land", "--topic", "t", "--brief", evidence, "--past-rounds", tip, ...more], {
+        ...{ RISA_CONFIG: FIXTURE_CONFIG, RISA_HUB_URL: "", RISA_SKEPTIC_DIR: records },
+        FAKE_ANSWER: answer,
+      });
+    expect(ask("go\nit holds", [], "b".repeat(40)).status).toBe(1);
+    expect(ask("go\nit holds", ["--model", "sonnet"]).status).toBe(1);
+    expect(ask("go\nit holds\nbut read this").status).toBe(ANSWER_REFUSED_EXIT);
+    expect(listRecords(records)).toEqual([]);
+    const r = ask("go\nit holds");
+    expect(r.status, r.stderr).toBe(0);
+    expect(listRecords(records)).toMatchObject([
+      { kind: "land", action: "past-rounds", reader: "opus", verdict: "go", tip: TIP, topic: "t" },
+    ]);
   });
 
   it("fails on an empty answer or a failed run, naming why and writing no --out", () => {

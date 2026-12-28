@@ -121,9 +121,9 @@ On **ask**, when the wording or the options would mislead the user, add a last p
 {{/fragment}}
 
 {{fragment job-land}}
-A session wants to take a risky step on a landing: the action named in the evidence (`--force` past the check gate, `--no-review` without Codex's verdict, or declining a Codex finding). Decide whether the evidence really supports it.
+A session wants to take a risky step on a landing: the action named in the evidence (`--force` past the check gate, `--no-review` without Codex's verdict, declining a Codex finding, or landing past used-up code review rounds). Decide whether the evidence really supports it.
 
-Answer **go** when it does: the failure is unrelated or already covered, or the finding is really not a bug. Answer **no** when the evidence is thin, a real bug could be behind it, or you can't tell. For a declined finding, read the code it points at yourself.
+Answer **go** when it does: the failure is unrelated or already covered, or the finding is really not a bug. Answer **no** when the evidence is thin, a real bug could be behind it, or you can't tell. For a declined finding, read the code it points at yourself. For a landing past its review rounds, read the last blockers and the code they point at: a blocker still standing is a **no**, and a **go** is those two lines alone.
 
 **A go never covers the never list**, and never stands in for the go-ahead to land at all. Never list: {{never_list}}.
 {{/fragment}}

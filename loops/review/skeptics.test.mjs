@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { markPlanStart } from "./marks.ts";
-import { pastRoundsYes, yesesLine } from "./past-rounds.ts";
+import { checkSpeaker, landAnswer, pastRoundsYes, yesesLine } from "./past-rounds.ts";
 import { getRecord, listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
 import { skepticDir } from "./skeptic-dir.ts";
@@ -503,6 +503,33 @@ describe("the three yeses to a landing past its review rounds (RISA-5627)", () =
     say("fable", { verdict: "no" });
     say("fable");
     expect(refusal(yes)).toBe("said-no");
+  });
+
+  it("are recorded only from the session that may give them, the skeptic's from none, nor two from one", () => {
+    const coordinator = { coordinator: true, researcher: false, model: "fable" };
+    const fable = { coordinator: false, researcher: true, model: "claude-fable-5-2" };
+    const builder = { coordinator: false, researcher: false, model: "fable" };
+    const may = (who, speaker) => refusal(() => checkSpeaker(who, () => speaker)) === null;
+    const READERS = ["coordinator", "fable", "opus"];
+    const mayGive = (speaker) => READERS.filter((who) => may(who, speaker));
+    expect(mayGive(coordinator)).toEqual(["coordinator"]);
+    expect(mayGive(fable)).toEqual(["fable"]);
+    for (const none of [builder, { ...fable, model: "opus" }, null]) expect(mayGive(none)).toEqual([]);
+  });
+
+  it("read from the skeptic's own answer only a verdict and its why: a go with more said is none", () => {
+    expect(landAnswer("**go**\n\nthe fix holds\n")).toEqual({ verdict: "go", why: "the fix holds" });
+    expect(landAnswer("no\nit still loses mail\nsee a.ts:3")).toMatchObject({ verdict: "no" });
+    for (const said of [
+      "go",
+      "I think\ngo\nfine",
+      "go\nfine\nbut one blocker stands",
+      "go\nfine\nno\nit isn't",
+    ])
+      expect(
+        refusal(() => landAnswer(said)),
+        said,
+      ).toBe("answer");
   });
 
   it("come only from one of the three, a reviewer's with its own family's model", () => {

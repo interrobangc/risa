@@ -147,11 +147,12 @@ describe("rounds and the brief, in a repo", () => {
     wave2 = commit("wave2.txt");
   });
 
-  it("only the project's coordinator, by its own record, records its yes; an order that can't be read doesn't hold (RISA-5627)", () => {
+  it("a yes is recorded only from its own giver's session, by Risa's record of it; an order that can't be read doesn't hold (RISA-5627)", () => {
     const sessions = join(dir, "sessions");
     mkdirSync(sessions);
     writeRecord(sessions, "coordinator", { kind: "coordinator" });
-    writeRecord(sessions, "prd-t", { kind: "orchestrator" });
+    writeRecord(sessions, "prd-t", { kind: "prd", builder: true, model: "fable" });
+    writeRecord(sessions, "backlog-lamp", { kind: "backlog", role: "researcher", model: "fable" });
     const words = ["record", "--kind", "land", "--action", "past-rounds", "--as", "coordinator"];
     const say = (own) =>
       runAs(
@@ -166,6 +167,18 @@ describe("rounds and the brief, in a repo", () => {
     expect(listRecords(dir)).toEqual([]);
     expect(say({ RISA_SESSION_NAME: "coordinator" })).toMatchObject({ code: 0 });
     expect(listRecords(dir)).toMatchObject([{ reader: "coordinator", verdict: "go" }]);
+    const other = (own, who, model) =>
+      runAs(
+        { RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: own },
+        ...["record", "--kind", "land", "--action", "past-rounds", "--as", who, "--model", model],
+        ...["--topic", "t", "--tip", "a".repeat(40), "--verdict", "go", "--why", "it holds"],
+      ).code;
+    expect(other("prd-t", "fable", "fable")).toBe(1);
+    expect(other("prd-t", "opus", "opus")).toBe(1);
+    expect(other("coordinator", "fable", "fable")).toBe(1);
+    expect(other("backlog-lamp", "coordinator", "fable")).toBe(1);
+    expect(other("backlog-lamp", "fable", "fable")).toBe(0);
+    expect(listRecords(dir).map((r) => r.reader)).toEqual(["coordinator", "fable"]);
     const held = run("order", "p9");
     expect(held).toMatchObject({ code: 1, out: "" });
     expect(held.err).toContain("p9 can't be read");

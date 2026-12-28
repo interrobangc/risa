@@ -52,7 +52,7 @@ import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
-import { ORDER_WORD, onOrder } from "./on-order.ts";
+import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { type Place, TIMED_OUT, TRUNK_CHECK, sideBySide } from "./check-side.ts";
 import { lateLines, lateOf } from "./codex-late.ts";
 import { type OpenFinding, fileFindings, openFindings } from "./file-findings.ts";
@@ -247,6 +247,9 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     if ("no" in said) throw new Refused(`nothing landed: ${said.no}`);
     return said.word;
   };
+  // A hotfix's review stands in for Codex's, so an order would pass more than the review rounds.
+  if (o.order && hotfix)
+    throw new Refused("--order lands a topic; a hotfix past its review rounds goes to the user (--by-user)");
   orderWord(at, { cwd: d.dir, env: d.env });
   let fixed = fixedOf(readRunLog(runLog), branch);
   /** The small findings to file once the tip AT has landed. */
@@ -417,7 +420,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     const late = lateFiled(readRunLog(runLog), branch);
     const code = await groups.run(d.risa, land, {
       cwd: dir,
-      env: landsOn ? { ...a.landEnv, [ORDER_WORD]: landsOn } : a.landEnv,
+      env: landsOn ? { ...a.landEnv, [LAND_ORDER]: o.order } : a.landEnv,
       land: true,
     });
     d.out(
@@ -431,6 +434,22 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     if (code !== 0) d.out(`risa land ended with exit ${code}: its words are above`);
     // `land` can merge and still end non-zero (a flake it couldn't file): its run log's end says which.
     const landed = code === 0 || landings() > earlier;
+    if (landed && landsOn) {
+      const text = `${branch} landed past its code review rounds ("${o.subject}", ${tip.slice(0, 7)}), on ${landsOn}`;
+      const args = ["--no-pin", "ask", "--topic", topic, "--report", text];
+      const told = spawnSync(d.risa, args, {
+        cwd: d.dir,
+        env: backlogEnv,
+        encoding: "utf8",
+        timeout: 120_000,
+      });
+      const why = told.stderr?.trim() || told.error?.message || `exit ${told.status}`;
+      d.out(
+        told.status === 0
+          ? `Told the user: ${text}`
+          : `NOT TOLD the user (${why}): file it yourself, risa ask --topic ${topic} --report "<this>": ${text}`,
+      );
+    }
     if (toFile.length && !landed) d.out("It didn't land, so the small findings above aren't filed.");
     else if (toFile.length) {
       // Read now: the landing marks the row of a topic it was the last of done. One that merged and
@@ -477,15 +496,6 @@ export const goalsIn: Deps["goals"] = (topic, tip, { cwd, env }) => {
   if (r.status !== 0)
     throw new Error(`${topic}'s goals can't be read: ${(r.stderr || `exit ${r.status}`).trim()}`);
   return JSON.parse(r.stdout) as string[];
-};
-
-/** Whether an order of the user's holds, asked at a place of the command that reads their ledger: null, or why not. */
-export const orderRefusedIn: Deps["orderRefused"] = (order, { cwd, env }) => {
-  const args = [join(LOOPS, "commands", "skeptic-front.ts"), "order", order];
-  const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 120_000 });
-  return r.status === 0
-    ? null
-    : r.stderr.trim() || r.error?.message || `skeptic order ended with exit ${r.status}`;
 };
 
 if (isMain(import.meta.url)) {

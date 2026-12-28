@@ -1076,6 +1076,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
     };
     beforeEach(() => {
       on("land", `printf '%s|' "$@" > "$CASE/landed"; printf '%s' "$RISA_LAND_ORDER" > "$CASE/word"`);
+      on("ask", `printf '%s|' "$@" > "$CASE/told"`);
     });
     const refused = async (why, more = {}) => {
       const r = await land(["--order", "p9"], more);
@@ -1090,8 +1091,20 @@ describe("past round-3 blockers (RISA-4727)", () => {
       const r = await land(["--order", "p9"]);
       expect(r.code, r.text).toBe(0);
       expect(landed()).toBe("land|t|--by-user|-m|feat(t): two|");
-      const word = readFileSync(join(kase, "word"), "utf8");
-      for (const said of ["order p9", ...ids]) expect(word).toContain(said);
+      expect(readFileSync(join(kase, "word"), "utf8")).toBe("p9");
+      const told = readFileSync(join(kase, "told"), "utf8");
+      for (const said of ["prd/t", "order p9", ...ids]) expect(told).toContain(said);
+    });
+
+    it("says so when the user couldn't be told of it, and tells them nothing where it didn't land", async () => {
+      spent();
+      all();
+      on("ask", "echo 'the hub is down' >&2; exit 1");
+      const r = await land(["--order", "p9"]);
+      expect(r.code, r.text).toBe(0);
+      expect(r.text).toContain("NOT TOLD the user (the hub is down)");
+      on("land", "exit 1");
+      expect((await land(["--order", "p9"])).text).not.toContain("TOLD");
     });
 
     it("refuses before any work with a round left, a yes missing or an order that doesn't hold", async () => {

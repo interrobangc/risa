@@ -4,6 +4,7 @@ import { parseGoals } from "./card-goals.ts";
 import { blockerLines, parseFindings } from "./findings.ts";
 import { lastAnswer } from "./last-answer.ts";
 import type { SkepticDir } from "./record-store.ts";
+import { checkSpeaker, type Speaker } from "./past-rounds.ts";
 import { recordVerdict } from "./records.ts";
 import { codeRoundRefusal } from "./rounds.ts";
 import type { codeSlices } from "./skeptic-briefs.ts";
@@ -48,8 +49,8 @@ export type RecordFacts = {
   listed: (topic: string, tip: string) => ListedSlices;
   /** the goals that brief listed */
   goals: (topic: string, tip: string) => string[];
-  /** whether this session is the project's coordinator */
-  coordinator: () => boolean;
+  /** what is known of this session */
+  speaker: () => Speaker;
 };
 
 /** Record GIVEN, or throw why it can't be; LINES: a blockers record's, what to do on each. */
@@ -73,8 +74,7 @@ export function recordAnswer(
     const refused = codeRoundRefusal(facts.records(), topic, tip!, facts.repo(), round);
     if (refused) refuse(`${refused.message}; nothing recorded`);
   }
-  if (given.reader === "coordinator" && !facts.coordinator())
-    refuse("only the coordinator's own session records its yes or no; nothing recorded");
+  checkSpeaker(given.reader, facts.speaker);
   if (read && !code) refuse("--findings is a code verdict's");
   if (code && (verdict === "go" || verdict === "blockers") && !read)
     refuse(

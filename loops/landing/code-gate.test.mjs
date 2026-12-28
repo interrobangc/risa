@@ -55,10 +55,17 @@ describe("codeGate", () => {
     expect(added(codeGate(review(NO, { byUser: true, noted: `- else\n${added(first)}` })))).toBe("");
   });
 
-  it("names the order it lands on in place of the user's word (RISA-5627)", () => {
-    const line = added(codeGate(review(NO, { byUser: true, word: "the user's order p9" })));
+  it("on an order of the user's, names it, and refuses once it doesn't hold, whatever Codex passed (RISA-5627)", () => {
+    const onOrder = { byUser: true, order: () => ({ word: "the user's order p9" }) };
+    const line = added(codeGate(review(NO, onOrder)));
     expect(line).toContain("the user's order p9");
     expect(line).not.toContain("--by-user");
+    const dropped = { ...onOrder, order: () => ({ no: "it was dropped" }) };
+    for (const more of [{}, { unread: "the row is unread", codexClean: true }])
+      expect(codeGate(review(NO, { ...dropped, ...more }))).toMatchObject({
+        outcome: "refuse",
+        why: "it was dropped",
+      });
   });
 });
 

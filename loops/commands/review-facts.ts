@@ -16,6 +16,7 @@ import {
   codeSlices,
   gitOut,
   namedSkepticDir,
+  type Speaker,
   trunkRef,
 } from "../review/door.ts";
 import { mergedSlices } from "../shared/slice-subjects.ts";
@@ -47,12 +48,14 @@ export const recordsDir = (): string =>
 /** The checkout this runs in: where a code record's tip is read. */
 export const repoHere = (): string => checkoutRoot(process.cwd()) ?? process.cwd();
 
-/** Whether the session this runs in is this project's coordinator: by the record Risa keeps of it, never by a name. */
-export function coordinator(): boolean {
+/** What this project's own record of the session this runs in says of it, never its name; null: it has none here. */
+export function speaker(): Speaker {
   const name = process.env.RISA_SESSION_NAME?.trim();
-  if (!name) return false;
-  const kind = readRecord(sessionsDirFor(mainOf(repoHere(), name), process.env), name)?.kind;
-  return Boolean(kind) && countsAs(kind as string).project === "coordinator";
+  if (!name) return null;
+  const own = readRecord(sessionsDirFor(mainOf(repoHere(), name), process.env), name);
+  if (!own?.kind) return null;
+  const { kind, role, model } = own;
+  return { coordinator: countsAs(kind).project === "coordinator", researcher: role === "researcher", model };
 }
 
 type Order = Pick<Ledger["prefs"][number], "id" | "scope" | "droppedAt">;

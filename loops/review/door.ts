@@ -20,10 +20,18 @@ export {
   questionHash,
   type Finding,
   type SkepticRecord,
+  PAST_ROUNDS,
 } from "./verdict-values.ts";
 export { getRecord, hubProject, listRecords, type SkepticDir } from "./record-store.ts";
 export { formatRecords, recordVerdict } from "./records.ts";
-export { pastRoundsYes, yesesLine } from "./past-rounds.ts";
+export {
+  checkReader,
+  landAnswer,
+  PAST_ROUNDS_SKEPTIC,
+  pastRoundsYes,
+  type Speaker,
+  yesesLine,
+} from "./past-rounds.ts";
 export { checkFable, checkRecord, useRecord, type Wanted } from "./spending.ts";
 export { lastLanded, markLanded, markPlanStart, planVerdict } from "./marks.ts";
 export { codeNextRound, codeRecordsSince } from "./rounds.ts";

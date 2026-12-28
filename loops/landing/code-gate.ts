@@ -14,8 +14,6 @@ export const isTopicWave = (prd: boolean, row: Row, docsOnly: () => boolean): bo
 export type Review = {
   tip: string;
   byUser: boolean;
-  /** whose word byUser is, where it is an order of the user's (on-order.ts) */
-  word?: string;
   /** the landing report's verdict lines so far: a line already there isn't added again */
   noted: string;
   /** `land-skeptic.ts code` (or `credits`) on the tip: 0 passes, 1 a no-go, past it a gate that couldn't be read */
@@ -33,16 +31,20 @@ const unreadable = (code: number, out: string) =>
   refuse(
     `the code gate couldn't be read (landing/land-skeptic.ts code exited ${code}: ${out || "no output"}); not a no-go: rerun once it reads`,
   );
-const wordOf = (r: Review) => r.word || "the user's word (--by-user)";
-const onTheUsersWord = (r: Review) => r.say(`code review: none for ${short(r.tip)}: landing on ${wordOf(r)}`);
+const USERS_WORD = "the user's word (--by-user)";
+const onTheWord = (r: Review, word = USERS_WORD) =>
+  r.say(`code review: none for ${short(r.tip)}: landing on ${word}`);
 
 /**
  * A topic wave lands only on its code review for the tip: a go or an override passes, an override's
  * line joining the report; else, with the topic's row unread (UNREAD says why), Codex's clean verdict
  * on this very tip; else the user's word, noted. Asked afresh every time: a sync moves the tip, and
- * blockers can be recorded for the same tip while the landing waits (RISA-2247).
+ * blockers can be recorded for the same tip while the landing waits (RISA-2247). ORDER, where the user's word
+ * is an order of theirs (on-order.ts), is asked afresh too, and its no stops even what Codex passed (RISA-5627).
  */
-export function codeGate(r: Review & { unread: string; codexClean: boolean }): PhaseResult {
+export function codeGate(
+  r: Review & { unread: string; codexClean: boolean; order?: () => { word: string } | { no: string } },
+): PhaseResult {
   const { code, out } = r.ask();
   if (code === 0) {
     const line = r.unread ? `${out}; ${r.unread}` : out;
@@ -50,13 +52,19 @@ export function codeGate(r: Review & { unread: string; codexClean: boolean }): P
     return go(r, line.startsWith("code review: override ") ? line : "");
   }
   if (code !== 1) return unreadable(code, out);
+  const ordered = r.byUser ? r.order?.() : undefined;
+  let word = USERS_WORD;
+  if (ordered) {
+    if ("no" in ordered) return refuse(ordered.no);
+    word = ordered.word;
+  }
   if (r.unread && r.codexClean) {
     r.say(`code review: none for ${short(r.tip)}; landing on Codex's clean verdict: ${r.unread}`);
     return go(r);
   }
   if (r.byUser) {
-    onTheUsersWord(r);
-    return go(r, `code review: none for ${short(r.tip)}, landed on ${wordOf(r)}`);
+    onTheWord(r, word);
+    return go(r, `code review: none for ${short(r.tip)}, landed on ${word}`);
   }
   return refuse(r.unread ? `${out} (${r.unread}: a clean Codex verdict on the tip would pass it too)` : out);
 }
@@ -75,10 +83,10 @@ export function creditsGate(r: Review & { because: string; branch: string; noRev
   }
   if (code !== 1) return unreadable(code, out);
   if (r.byUser) {
-    onTheUsersWord(r);
+    onTheWord(r);
     return go(
       r,
-      `${flag}${r.because} and no code review is recorded for ${short(r.tip)}: landed on ${wordOf(r)}`,
+      `${flag}${r.because} and no code review is recorded for ${short(r.tip)}: landed on ${USERS_WORD}`,
     );
   }
   const instead = `${r.because}, so ${r.branch} lands on the code skeptic's go for its tip instead`;
