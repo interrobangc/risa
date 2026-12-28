@@ -17,7 +17,7 @@ import { stamp } from "./log.ts";
 import { hubOutage, runLoop, setOnEnd, sleepWake } from "./loop.ts";
 import { dropIntent, keepIntent, signalIntent } from "./marks.ts";
 import { refreshHome } from "./project-load.ts";
-import { dropSettled, settle } from "./restart-left.ts";
+import { askedOf, dropSettled, settle } from "./restart-left.ts";
 import type { Log } from "./settings.ts";
 import { alreadyRunning, runningLine, startHead, startLines } from "./start-lines.ts";
 import type { Came } from "./start-lines.ts";
@@ -104,7 +104,9 @@ function onEnds(
 ) {
   const stop = (sig: string) => {
     if (hasEnded()) return;
-    const req = readState(p.state).stopRequest;
+    // Its own file first: a heartbeat's write may have taken it out of the state (restart-left.ts).
+    const own = askedOf(p.loops);
+    const req = own?.pid === process.pid ? own : readState(p.state).stopRequest;
     const by = req?.pid === process.pid ? req!.by : "";
     // A signal no stop request sent keeps the intent to reopen, so the watchdog's next
     // tick recovers it (RISA-3416), and so does a --restart's, so a successor that never
@@ -145,6 +147,7 @@ function onEnds(
 
 /** Records this start in the state and the log, prints it, and stops a watcher left on the old code. */
 function recordStart(p: Paths, o: Run, came: Came, follows: boolean, log: Log) {
+  dropSettled(p.loops);
   // A start begins again after "stop keeping it alive" (a re-exec or a --restart is no start).
   updateState(p.state, (s) => {
     if (s.keepAlive && !came.reexeced && came.restarted === null) s.keepAlive = clearKeepStops(s.keepAlive);
@@ -162,7 +165,6 @@ function recordStart(p: Paths, o: Run, came: Came, follows: boolean, log: Log) {
       startsAgain: true,
     };
   });
-  dropSettled(p.loops);
   const pin = pinWarningAt(OWN_ROOT);
   log(startLines(startHead(came, CODE_AT_START, process.pid, o.every), pin), nowOf());
   // A live watcher runs the old code: stopped, the next tick starts it on this one.

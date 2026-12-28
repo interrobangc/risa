@@ -42,6 +42,11 @@ export function tickAgeS(state: any, now: number, pid: number | null = null): nu
   return Math.max(0, Math.floor((now - Math.max(...known, ...until)) / 1000));
 }
 
+type Starts = { started?: { at?: string }; code?: { at?: string } };
+/** When the dispatcher STATE names last started (an older release's: its `code`), or null. Pure. */
+export const startOf = (state: Starts | null | undefined): string | null =>
+  state?.started?.at ?? state?.code?.at ?? null;
+
 /** Whether a live dispatcher is stuck: its tick older than LIMIT. An unknown age never is. Pure. */
 export const isStuck = (alive: boolean, ageS: number | null | undefined, limitS = STALE_S): boolean =>
   alive && typeof ageS === "number" && ageS > limitS;
@@ -55,17 +60,22 @@ export { pidAlive, pidDying } from "./lock-holder.ts";
 /**
  * Stop PID: TERM, then KILL after the grace if it's still there (a stuck event loop
  * never runs its TERM handler). Resolves to whether it's gone. STATE, the dispatcher's
- * state file: one that started again under the same pid since is gone too, and never
- * killed, as its new start may be landing (a --restart left to it, RISA-5585).
+ * state file, and SEEN, its start (startOf) when it was found stuck: one that started again
+ * under the same pid since is gone too, and never signalled, as its new start may be landing
+ * (a --restart left to it, RISA-5585).
  */
 export async function stopPid(
   pid: number,
-  { env = process.env, graceMs, state }: { graceMs?: number; env?: NodeJS.ProcessEnv; state?: string } = {},
+  {
+    env = process.env,
+    graceMs,
+    state,
+    seen,
+  }: { graceMs?: number; env?: NodeJS.ProcessEnv; state?: string; seen?: string | null } = {},
 ): Promise<boolean> {
   const grace = graceMs ?? Math.max(0.1, Number(env.RISA_DISPATCH_STOP_SECS) || 10) * 1000;
-  const start = (): string | undefined =>
-    state ? readStateFile<{ started?: { at?: string } }>(state).started?.at : undefined;
-  const was = start();
+  const start = () => (state ? startOf(readStateFile<Starts>(state)) : null);
+  const was = seen === undefined ? start() : seen;
   const ended = () => !pidAlive(pid) || start() !== was;
   const gone = async (ms: number): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end;) {
@@ -74,6 +84,7 @@ export async function stopPid(
     }
     return ended();
   };
+  if (ended()) return true;
   try {
     process.kill(pid, "SIGTERM");
   } catch {

@@ -25,6 +25,7 @@ export {
   pidAlive,
   pidDying,
   staleLimitS,
+  startOf,
   stopPid,
   tickAgeS,
 } from "./dispatch-tick.ts";

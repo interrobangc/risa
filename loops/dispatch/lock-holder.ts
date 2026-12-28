@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { keepAsked } from "./restart-left.ts";
 
 /** The dispatcher's paths but the landing folder and the wave's files (state.ts adds them through their doors, which aren't light). */
 export function pathsOf(main: string, env = process.env) {
@@ -139,6 +140,8 @@ export async function stopHolder(
   { id, moot = () => false }: { id?: string; moot?: () => boolean } = {},
 ) {
   try {
+    keepAsked(dirname(state), { pid: holder, by, ...(id ? { id } : {}) });
+    // An older release's dispatcher reads it here.
     updateStateFile<{ stopRequest?: { pid: number; by: string; id?: string } | null }>(state, (s) => {
       s.stopRequest = { pid: holder, by, ...(id ? { id } : {}) };
     });

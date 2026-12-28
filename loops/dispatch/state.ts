@@ -97,7 +97,8 @@ export type DispatchState = PauseState & {
   fleet?: DigestState;
   machine?: MachineState;
   resume?: { claimed?: Record<string, Claim> };
-  finish?: { reported?: string[] };
+  /** The keys of what finish told of or failed at (finish.ts), and its reports that couldn't be filed yet. */
+  finish?: { reported?: string[]; unfiled?: { topic: string; text: string }[] };
   landIdle?: LandIdleState;
   laneIdle?: LaneIdleState;
   /** The running one's code and start; `startsAgain`: it settles a restart with its caller (an older release's doesn't). */

@@ -12,7 +12,7 @@ import type { Asked } from "./args.ts";
 import { nowOf } from "./cadence.ts";
 import { HERE } from "./code-stamp.ts";
 import * as dispatcherService from "./dispatcher-service.ts";
-import { settle } from "./restart-left.ts";
+import { askedOf, settle } from "./restart-left.ts";
 import { keepIntent, signalIntent } from "./marks.ts";
 import type { Log } from "./settings.ts";
 import { everyOf, lockHolder, readState, stopHolder, updateState } from "./state.ts";
@@ -25,7 +25,7 @@ import type { pathsOf } from "./state.ts";
 const RESTART_STOP_SECS = 180;
 /** How long the old dispatcher may take from reading its TERM to its end. */
 const ENDING_MS = RESTART_STOP_SECS * 1000;
-/** How long a restart left to the old dispatcher is watched, so that it is sure to know whose TERM it got. */
+/** How long a restart left to the old dispatcher is watched, for one that was ending by itself. */
 const LEFT_WAIT_MS = 2_000;
 
 /**
@@ -52,11 +52,9 @@ async function leaveTo(
   const now = readState(p.state);
   // Its new start clears the request: that is the restart done, by itself.
   if (now.code?.pid === was && now.code.at !== code.at) return "left";
-  if (now.stopRequest) return now.stopRequest.id === id ? "left" : "no";
-  // A write of its own that began before the request's took it out: without it, it would end as told by no one.
-  updateState(p.state, (s) => void (s.stopRequest ??= { pid: was, by: "--restart", id }));
-  // It may have read the state before this write, and ended.
-  return (await goneWithin(LEFT_WAIT_MS)) ? "gone" : "left";
+  // None: its new start has dropped it, about to say so in the state.
+  const last = askedOf(p.loops);
+  return !last || last.id === id ? "left" : "no";
 }
 
 /**

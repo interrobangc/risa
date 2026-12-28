@@ -189,17 +189,21 @@ async function tellUsage({ main, env, log }: Run) {
 }
 
 /**
- * A stuck dispatcher (its pid): keep the intent to reopen (recover's own file), then stop it, so recover
+ * A stuck dispatcher (its pid, and its start as it was SEEN stuck): keep the intent to reopen (recover's own file), then stop it, so recover
  * reopens one and there are never two. False when either fails: a failed recover.
  */
-async function stopStuck({ main, env, log }: Run, pid: number): Promise<boolean> {
+async function stopStuck(
+  { main, env, log }: Run,
+  pid: number,
+  seen: string | null | undefined,
+): Promise<boolean> {
   try {
     keepIntent(main, { at: stamp(nowOf(env)), why: "the watchdog stopped a stuck dispatcher" });
   } catch (e) {
     log(`couldn't keep the dispatcher's intent: ${said(e)}`);
     return false;
   }
-  const gone = await stopPid(pid, { env, state: pathsOf(main).state });
+  const gone = await stopPid(pid, { env, state: pathsOf(main).state, seen });
   log(gone ? `stopped the stuck dispatcher (pid ${pid})` : `the stuck dispatcher (pid ${pid}) didn't stop`);
   return gone;
 }
@@ -240,7 +244,7 @@ async function recoverStep(
   facts: WatchdogFacts,
 ): Promise<{ code: number | null; failed: string[] }> {
   if (act.action !== "recover") return { code: null, failed: [] };
-  if (act.stop && !(await stopStuck(run, act.stop))) return { code: 1, failed: [] };
+  if (act.stop && !(await stopStuck(run, act.stop, facts.dispatcher.start))) return { code: 1, failed: [] };
   return runRecover(run, act, facts);
 }
 

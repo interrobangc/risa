@@ -3,7 +3,10 @@
 // by whichever is first, settles it: the other finds it there and does what is left to do.
 //   .loops/.dispatch-left.<id>.json   { by: "ending" }          the old one reads its TERM and ends: the caller starts one
 //                                     { by: "left", every }     the caller gave up: the old one starts again itself
-import { linkSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+// The stop it asks for has a file of its own too: the state is written whole on every heartbeat, by a write that may
+// have read it before the request came and so takes it out.
+//   .loops/.dispatch-left.asked.json  { pid, by, id }           the last stop asked of PID (state.ts StopRequest)
+import { linkSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const PREFIX = ".dispatch-left.";
@@ -29,7 +32,30 @@ export function settle(loops: string, id: string, mine: Settled): Settled {
   }
 }
 
-/** Drops what earlier restarts settled, once a dispatcher has started. */
+const askedFile = (loops: string) => join(loops, `${PREFIX}asked.json`);
+/** The last stop asked for: of whom, by what, and a --restart's id. */
+export type AskedStop = { pid: number; by: string; id?: string };
+
+/** Keeps ASKED as the last stop asked for in LOOPS. */
+export function keepAsked(loops: string, asked: AskedStop) {
+  const tmp = `${askedFile(loops)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(asked));
+  renameSync(tmp, askedFile(loops));
+}
+
+/** The last stop asked for in LOOPS since its dispatcher started, or null; one that can't be read is said. */
+export function askedOf(loops: string): AskedStop | null {
+  try {
+    return JSON.parse(readFileSync(askedFile(loops), "utf8")) as AskedStop;
+  } catch (e) {
+    // fallback: none asked for
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`state: ${askedFile(loops)} unreadable: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+/** Drops what earlier restarts settled and the stop they asked for, once a dispatcher has started. */
 export function dropSettled(loops: string) {
   for (const f of readdirSync(loops)) if (f.startsWith(PREFIX)) rmSync(join(loops, f), { force: true });
 }

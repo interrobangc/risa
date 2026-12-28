@@ -46,7 +46,7 @@ import { launchBin } from "./launch-bin.ts";
 import { launchHelper } from "./session-line.ts";
 import { accountStateAt } from "./drain-reading.ts";
 import { endSuperseded, noPushWhy, pushLineOf } from "./facts.ts";
-import { applyFinish } from "./finish-act.ts";
+import { applyFinish, fileReport } from "./finish-act.ts";
 import type { FinishDecision } from "./finish.ts";
 import { endSession } from "./end-session.ts";
 import { openHotfix } from "./open-hotfix.ts";
@@ -149,6 +149,8 @@ export interface StepDoor {
   openKept(kind: string): Outcome;
   /** Ends a landed topic's sessions and removes its worktree, or files why not. */
   finish(d: FinishDecision, name: string): ReturnType<typeof applyFinish>;
+  /** Files TEXT as TOPIC's report from finish; whether it did. */
+  fileFinish(topic: string, text: string): boolean;
   /** Opens a hotfix of the dispatcher's own; whether it opened. A failed one is told to the coordinator once. */
   hotfix(h: Parameters<typeof openHotfix>[1], now: number, say: Say): boolean;
   /** Tells the coordinator's mailbox TEXT once per KEY. */
@@ -325,7 +327,8 @@ type Sessions =
   | "accountAt"
   | "recordKept"
   | "openKept"
-  | "finish";
+  | "finish"
+  | "fileFinish";
 
 /** The sessions it opens, wakes and ends, and a landed topic's end. */
 function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
@@ -371,6 +374,8 @@ function sessionDoor({ p, g, env }: DoorFacts): Pick<StepDoor, Sessions> {
     writeRecord: (session, fields) => void writeRecord(p.sessions, session, fields),
     clearIdleEnd: (session, at) =>
       writeRecord(p.sessions, session, { idleEnd: undefined }, { ifIdleEnd: at }) !== null,
+    fileFinish: (topic, text) =>
+      fileReport(topic, text, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks } }),
     finish(d, name) {
       const did = applyFinish(d, { main: p.main, env: { ...env, RISA_ASKS_DIR: p.asks }, name });
       // An act ends sessions and removes the worktree: later steps read ps again (RISA-3046).

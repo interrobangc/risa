@@ -15,7 +15,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { zombie } from "../test-support/zombie.ts";
-import { pidAlive, stopPid } from "./dispatch-tick.ts";
+import { pidAlive, startOf, stopPid } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { applyRanks } from "../scheduling/rank-overlay.ts";
 import {
@@ -103,8 +103,15 @@ console.log("up");`;
     const child = spawnGroup("node", ["-e", code, state], { stdio: ["ignore", "pipe", "ignore"] });
     await new Promise((up) => child.stdout.once("data", up));
     const pid = Number(child.pid);
-    expect(await stopPid(pid, { state, graceMs: scaledWait(5000) })).toBe(true);
+    const seen = startOf(JSON.parse(readFileSync(state, "utf8")));
+    const grace = { state, seen, graceMs: scaledWait(5000) };
+    expect(await stopPid(pid, grace)).toBe(true);
     expect(pidAlive(pid)).toBe(true);
+    // One that did so between the look that found it stuck and the stop is sent nothing.
+    const again = readFileSync(state, "utf8");
+    writeFileSync(state, again.replace("09:00:00", "09:00:01"));
+    expect(await stopPid(pid, { ...grace, seen: startOf(JSON.parse(again)) })).toBe(true);
+    expect(JSON.parse(readFileSync(state, "utf8")).started.at).toContain("09:00:01");
     // One that doesn't start again is killed after the grace.
     expect(await stopPid(pid, { graceMs: 200 })).toBe(true);
     expect(pidAlive(pid)).toBe(false);

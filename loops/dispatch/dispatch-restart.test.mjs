@@ -306,6 +306,8 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect([r.status, r.stdout]).toEqual([1, ""]);
       expect(r.stderr).toMatch(new RegExp(`pid ${pid}\\).*it starts again by itself, under the same pid`));
       expect(lockHolder(lock)).toBe(pid);
+      // A heartbeat that read the state before the request came writes it back without: the restart still stands.
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ ...dstate(), stopRequest: null }));
       // Its tick may still end by an error: the watchdog's to reopen then.
       expect(existsSync(join(loops, ".dispatch-intent.json"))).toBe(true);
 
@@ -322,19 +324,24 @@ describe("dispatch --restart (RISA-1009)", () => {
   ])(
     "with both at it in the same moment, %s first: never none and never two (RISA-5585)",
     async (_, when) => {
-      // The old one stops for 6 s right before or right after it settles, past the caller's own 3 s wait.
+      // Whoever is second waits at the file that settles it until the first has made it; the old one, first, then
+      // takes 6 s more to end, past the caller's own 1 s wait.
       const pre = join(root, `slow-${when}.mjs`);
-      const nap = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);";
+      const made = join(root, `made-${when}`);
       writeFileSync(
         pre,
         `import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 const link = fs.linkSync;
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const old = !process.argv.includes("--restart");
 fs.linkSync = (from, to) => {
   if (!String(to).includes(".dispatch-left.")) return link(from, to);
-  ${when === "before" ? nap : ""}
+  const first = old === ${when === "after"};
+  while (!first && !fs.existsSync(${JSON.stringify(made)})) nap(20);
   link(from, to);
-  ${when === "after" ? nap : ""}
+  if (first) fs.writeFileSync(${JSON.stringify(made)}, "");
+  if (first && old) nap(6000);
 };
 syncBuiltinESMExports();
 `,
@@ -356,7 +363,7 @@ syncBuiltinESMExports();
       const opts = {
         cwd: main,
         encoding: /** @type {const} */ ("utf8"),
-        env: { ...env, RISA_DISPATCH_STOP_SECS: "3" },
+        env: { ...env, NODE_OPTIONS: `--import ${pre}`, RISA_DISPATCH_STOP_SECS: "1" },
         timeout: scaledWait(60_000),
       };
       const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], opts); // raw-child: synchronous, ended by its own timeout
