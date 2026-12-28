@@ -23,10 +23,13 @@ import {
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { checkoutArms } from "./arms-checkout.ts";
+import { prefixesOf } from "./here.ts";
 import { BRANCH as STORE_BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { installTool } from "../test-support/sync-tool.ts";
 import { secs } from "../test-support/scaled-secs.ts";
 import { poolCores, scaledWait } from "../test-support/test-limits.mjs";
@@ -345,27 +348,6 @@ const SYNC = [
     },
   },
   { name: "an unknown option", want: { code: 1, head: "before" }, args: ["sync", "--bogus"], setup: own },
-  {
-    name: "a branch without a topic prefix",
-    want: { code: 1, head: "before" },
-    args: ["sync"],
-    branch: "other",
-    setup: own,
-  },
-  {
-    name: "a slice's branch",
-    want: { code: 1, head: "before" },
-    args: ["sync"],
-    branch: `${PREFIX.slice}t/1`,
-    setup: own,
-  },
-  {
-    name: "outside a worktree, in the main checkout",
-    want: { code: 1, head: "before" },
-    args: ["sync"],
-    at: "main",
-    setup: own,
-  },
   { name: "up to date", want: UP_TO_DATE, args: ["sync"], setup: own },
   {
     name: "up to date, only a backlog commit newer",
@@ -696,4 +678,43 @@ describe("what sync does", () => {
     },
     scaledWait(120_000),
   );
+});
+
+// Where sync won't run, in-process on a small repo: it refuses there before it reads or runs anything
+// of the project's, and a door's child adds nothing to that.
+describe("where sync refuses", () => {
+  it("is the main checkout, a slice's branch and one with no topic prefix, the branch unmoved", () => {
+    const main = realpathSync(testTempDir("arms-sync-refused-"));
+    const loops = join(main, ".loops");
+    const { git } = gitFrom(0);
+    git(main, "init", "-q", "-b", TRUNK);
+    git(main, "commit", "-q", "--allow-empty", "-m", "init");
+    const arm = checkoutArms.find(([w]) => w === "sync")?.[1];
+    if (!arm) throw new Error("no sync arm");
+    const sync = (/** @type {string} */ dir) => {
+      /** @type {import("./here.ts").Here} */
+      const h = {
+        main,
+        loops,
+        dir,
+        env: /** @type {Record<string, string>} */ (childEnv({ PATH: process.env.PATH ?? "" })),
+        config: SAMPLE,
+        prefixes: prefixesOf(SAMPLE),
+      };
+      return arm("sync", [], h, (file) => {
+        throw new Error(`started ${file}`);
+      });
+    };
+    expect(sync(main), "the main checkout").toBe(1);
+    for (const [name, branch] of [
+      ["other", "other"],
+      ["t-1", `${PREFIX.slice}t/1`],
+    ]) {
+      git(main, "worktree", "add", "-q", "-b", branch, join(loops, name));
+      git(main, "commit", "-q", "--allow-empty", "-m", "feat: the trunk's own");
+      const tip = git(main, "rev-parse", branch);
+      expect(sync(join(loops, name)), branch).toBe(1);
+      expect(git(main, "rev-parse", branch), branch).toBe(tip);
+    }
+  });
 });

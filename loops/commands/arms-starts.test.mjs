@@ -262,7 +262,8 @@ for (const place of ["main", "topic"])
 // with no topic (the topic argument), metrics (a plain Node start), slice (a script start).
 const RULES = [["ask", "x"], ["watch"], ["metrics", "x"], ["slice", "x"]];
 for (const place of ["main", "plan", "topic", "slice", "sub", "outside", "installed"])
-  for (const args of RULES) add({ fx: "base", args, place, both: true });
+  // bin/risa hands every command on alike (EVERY, above): in each other place one is enough for it.
+  for (const args of RULES) add({ fx: "base", args, place, both: args[0] === "ask" });
 // The gone folder (one case: its folder is the fixture's), for the rule command the route table marks gone (ask).
 add({ fx: "base", args: ["ask", "x"], place: "gone", both: true });
 
@@ -299,30 +300,33 @@ add({ fx: "base", args: ["wait", "--json"], place: "main" });
 // The session's one wait is a program of its own.
 add({ fx: "base", args: ["wait", "any", "--timeout", "5"], place: "topic" });
 
-// The work switch.
-for (const cmd of ["queue", "slice"])
-  for (const place of ["main", "topic"]) {
-    for (const [note, env] of [
-      ["work off", { RISA_MACHINE_CONFIG: "{root}/machine/off.json" }],
-      ["work on", { RISA_MACHINE_CONFIG: "{root}/machine/on.json" }],
-      ["work off, RISA_WORK_SELF=1", { RISA_MACHINE_CONFIG: "{root}/machine/off.json", RISA_WORK_SELF: "1" }],
-    ])
-      add({ fx: "base", args: [cmd, "x"], place, env, note });
-    add({
-      fx: "self",
-      args: [cmd, "x"],
-      place,
-      env: { RISA_MACHINE_CONFIG: "{root}/machine/listed.json" },
-      note: 'no "work", the config sets tool.self',
-    });
-  }
+// The work switch: both commands' in the main checkout, one's in a topic's worktree too.
+for (const [cmd, place] of [
+  ["queue", "main"],
+  ["slice", "main"],
+  ["slice", "topic"],
+]) {
+  for (const [note, env] of [
+    ["work off", { RISA_MACHINE_CONFIG: "{root}/machine/off.json" }],
+    ["work on", { RISA_MACHINE_CONFIG: "{root}/machine/on.json" }],
+    ["work off, RISA_WORK_SELF=1", { RISA_MACHINE_CONFIG: "{root}/machine/off.json", RISA_WORK_SELF: "1" }],
+  ])
+    add({ fx: "base", args: [cmd, "x"], place, env, note });
+  add({
+    fx: "self",
+    args: [cmd, "x"],
+    place,
+    env: { RISA_MACHINE_CONFIG: "{root}/machine/listed.json" },
+    note: 'no "work", the config sets tool.self',
+  });
+}
 
 // The Node on PATH: an .nvmrc naming 23, held by the stub nvm folder, and not installed.
 for (const [note, env] of [
   [`.nvmrc 23, nvm holds ${NVM_VERSION}`, {}],
   [".nvmrc 23, not installed", { NVM_DIR: "{root}/nvm-none" }],
 ]) {
-  for (const args of RULES) add({ fx: "nvm", args, place: "main", env, note, both: true });
+  for (const args of RULES) add({ fx: "nvm", args, place: "main", env, note, both: args[0] === "ask" });
   add({ fx: "nvm", args: ["watch"], place: "topic", env, note });
 }
 

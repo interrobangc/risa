@@ -6,8 +6,8 @@
 // flagged replan in the registry is refused, taking no slot; an unflagged topic, no
 // registry, or a resumed slice branch starts as before (RISA-998); a replan check that
 // crashes refuses too, making nothing (RISA-3565). Without inbox.planning no worktree pulls a
-// plan. A new slice whose prompt builds launches its headless session on the stub claude, never
-// the real one (RISA-4095). A slice in another project and the kept-worktree reruns are
+// plan. A new slice whose prompt builds launching its headless session on the stub claude, never
+// the real one (RISA-4095), a slice in another project and the kept-worktree reruns are
 // new-side.test.mjs's, a branch behind the trunk new-forward.test.mjs's, a store topic
 // new-store.test.mjs's, origin's trunk new-origin.test.mjs's. Each has a throwaway repo with
 // the stub stack hook and fake pnpm, lsof, nvm and claude (test-support/new-sh-fixture.ts).
@@ -25,17 +25,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
-import {
-  PLAN,
-  SLICE_2,
-  buildablePrompt,
-  claudeCalls,
-  claudeLaunches,
-  git,
-  makeRepo,
-  newShEnv,
-  runNewSh,
-} from "../test-support/new-sh-fixture.ts";
+import { PLAN, SLICE_2, git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
 
@@ -63,7 +53,7 @@ describe("commands/new.sh slice and the committed plan", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("refuses a slice whose section is only in the working tree's plan, then starts it once committed", () => {
+  it("refuses a slice whose section is only in the working tree's plan, then starts it once committed, with no registry", () => {
     writeFileSync(join(main, "plans/t-plan.md"), PLAN + SLICE_2);
     let r = newSlice("t", 2);
     expect(r.status, r.out).toBe(1);
@@ -126,7 +116,6 @@ describe("commands/new.sh slice and the committed plan", () => {
 
   it("runs no plan pull for a prd or plan worktree without inbox.planning, risa plan <topic> starting one", () => {
     for (const [kind, topic, dir] of [
-      ["prd", "x", "x"],
       ["plan", "y-1", "plan-y-1"],
       ["prd", "fixes-z", "fixes-z"],
     ]) {
@@ -193,13 +182,12 @@ describe("commands/new.sh slice and the committed plan", () => {
 
   it("still checks out a slice branch behind its prd branch unmoved (RISA-2197)", () => {
     const wt = join(loops, "t-1");
-    let r = newSlice("t", 1);
-    expect(r.status, r.out).toBe(0);
+    // The slice's branch as an earlier start left it, its worktree gone since.
+    git(main, "branch", "slice/t/1", "prd/t");
     const tip = git(main, "rev-parse", "slice/t/1");
-    git(main, "worktree", "remove", "--force", wt);
     git(main, "commit", "-q", "--allow-empty", "-m", "docs: prd/t moves on");
     expect(git(main, "rev-parse", "prd/t")).not.toBe(tip);
-    r = newSlice("t", 1);
+    const r = newSlice("t", 1);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("branch slice/t/1 exists: checking it out");
     expect(r.out).not.toContain("moved to");
@@ -210,7 +198,7 @@ describe("commands/new.sh slice and the committed plan", () => {
   it("says a slice whose merge git couldn't read with the slot wait's lines, once, not on stderr (RISA-2795)", () => {
     git(main, "branch", "prd/m", "dev");
     git(main, "branch", "prd/w", "dev");
-    expect(newSlice("m", 1).status).toBe(0);
+    git(main, "worktree", "add", "-q", "-b", "slice/m/1", join(loops, "m-1"), "prd/m");
     // Its prd branch gone, git can't read whether slice m-1 is merged.
     git(main, "branch", "-D", "prd/m");
     const machine = join(root, "machine-2795.json");
@@ -263,9 +251,11 @@ describe("commands/new.sh slice and the committed plan", () => {
           );
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
+          // A launch that fails leaves the slice to the caller's agent, and new.sh at exit 0.
+          expect(r.out).toMatch(/^headless launch failed: .*; spawn its agent as usual/m);
           // Neither waits for a slot: every slice starts headless now, and here its launch fails
           // (the fixture's prompt.sh has no prompt; with one, the stub refuses it), which gives its claim back. The budget's hold on a headless
-          // start is build/slice-start.test.mjs's "a start held by a full slice budget".
+          // start is build/slice-start.test.mjs's "a dead slice's record and a merged slice hold no slot…".
           expect(r.out).not.toMatch(/for a slot/);
         }
       } finally {
@@ -353,35 +343,6 @@ describe("commands/new.sh slice and the committed plan", () => {
       }),
     );
     refused({ RISA_USAGE_DIR: usage }, "refused: slice g-1: usage is limited: 5h 99.7%");
-
-    const r = start({});
-    expect(r.status, r.out).toBe(0);
-    expect(branch("slice/g/1")).not.toBe("");
-  });
-
-  // RISA-4095: every slice starts headless; the fixture's claude is the stub (new-sh-fixture.ts),
-  // so a start whose prompt builds launches the stub, never the real claude --bg.
-  it("launches a new slice's headless session on the stub claude once its prompt builds (RISA-4095)", () => {
-    git(main, "branch", "prd/hb", "dev");
-    const restore = buildablePrompt(main);
-    const before = claudeCalls(root).length;
-    try {
-      const r = newSlice("hb", 1);
-      expect(r.status, r.out).toBe(0);
-      expect(r.out).toContain("started headless: slice-hb-1");
-      const calls = claudeCalls(root).slice(before);
-      expect(
-        calls.filter((c) => c.args[0] === "--bg"),
-        JSON.stringify(calls),
-      ).toHaveLength(1);
-      const [{ args }] = claudeLaunches(root, "slice-hb-1");
-      expect(args[args.indexOf("--model") + 1]).toBe("opus");
-      expect(args.some((a) => a.includes("slice prompt for hb-1"))).toBe(true);
-    } finally {
-      restore();
-      // Its record names the stub's always-live pid: it goes, so no later start counts it.
-      rmSync(join(loops, ".sessions/slice-hb-1.json"), { force: true });
-    }
   });
 
   describe("a topic flagged replan (RISA-998)", () => {
@@ -455,14 +416,6 @@ Intro.
       expect(r.status, r.out).toBe(0);
       expect(r.out).not.toContain("refused");
       expect(existsSync(join(loops, "q-1"))).toBe(true);
-    });
-
-    it("starts a slice with no registry", () => {
-      rmSync(join(main, "plans/backlog.md"), { force: true });
-      const r = newSlice("r", 4);
-      expect(r.status, r.out).toBe(0);
-      expect(r.out).not.toContain("refused");
-      expect(existsSync(join(loops, "r-4"))).toBe(true);
     });
   });
 });

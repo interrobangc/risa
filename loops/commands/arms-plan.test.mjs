@@ -1,6 +1,6 @@
 // What plan and inbox start (ddd-command-router-1-3-3 slice 1, US 5), each case through the front
 // door (`node loops/commands/cli.ts`), and one of each command's (BOTH) through bin/risa too, which
-// must print the same: that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
+// must print the same (what each refuses before it starts anything runs in-process, last): that the doors hand on alike is arms-starts.test.mjs's. The harness, its temp project and
 // markers are test-support/arms-record.ts's; the stubs are this file's: commands/new.sh (it makes the planner's folder),
 // prompt.sh, open-session.sh and session.sh (exit STUB_OPEN_EXIT), captain.ts (STUB_CAPTAIN=fail
 // fails) and planning/planner-model.ts (STUB_PLANNER: a model, or fail), each printing or logging
@@ -13,13 +13,17 @@
 // inbox re-run from the keeper's checkout starts the session with the keeper as its project, never
 // the hop's own program. No output is compared as text.
 // Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { prefixesOf } from "./here.ts";
+import { startArms } from "./start-arms.ts";
 import { SAMPLE, git, installed, launches, runs } from "../test-support/arms-record.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
+import { testTempDir } from "../test-support/test-temp.mjs";
 
 /** @typedef {import("../test-support/arms-record.ts").Project} Project */
 /** @typedef {import("../test-support/arms-record.ts").Case} Case */
@@ -189,15 +193,6 @@ const keeper = (/** @type {Project} */ f) => {
   );
 };
 
-/** A folder under ROOT holding FILE, and the inbox folder inside it. */
-const under = (/** @type {string} */ file) => ({
-  setup: (/** @type {Project} */ f) => {
-    mkdirSync(join(f.root, "held/in"), { recursive: true });
-    writeFileSync(join(f.root, "held", file), "# rules\n");
-  },
-  env: (/** @type {Project} */ f) => ({ RISA_INBOX_DIR: join(f.root, "held/in") }),
-});
-
 /** An inbox folder that is there already. */
 const kept = (/** @type {Project} */ f) => mkdirSync(join(f.root, "inbox"));
 const keptEnv = (/** @type {Project} */ f) => ({ RISA_INBOX_DIR: join(f.root, "inbox") });
@@ -224,7 +219,6 @@ const PLAN = [
     },
     args: ["plan", "--model", "sonnet"],
   },
-  { name: "no topic, more after --open", want: { code: 1 }, args: ["plan", "--open", "p"] },
   {
     name: "no topic, the captain failing",
     want: { code: 1, ran: [RAN_CAPTAIN] },
@@ -291,14 +285,6 @@ const PLAN = [
     args: ["plan", "p", "--open", "--model", "gpt-test"],
     env: () => ({ RISA_OPEN_HERE: "1" }),
   },
-  {
-    name: "--model nobody runs: refused, no folder made",
-    want: { code: 1 },
-    args: ["plan", "p", "--model", "warble-3"],
-  },
-  { name: "--model with no name", want: { code: 1 }, args: ["plan", "p", "--model"] },
-  { name: "--model followed by a flag", want: { code: 1 }, args: ["plan", "p", "--model", "--open"] },
-  { name: "--model= empty", want: { code: 1 }, args: ["plan", "p", "--model="] },
   {
     name: "the planner's model failing",
     want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "opus"], ran: [RAN_MODEL, RAN_NEW] },
@@ -415,15 +401,6 @@ const INBOX = [
     setup: kept,
     env: keptEnv,
   },
-  { name: "--model with no name", want: { code: 1 }, args: ["inbox", "--model"], setup: kept, env: keptEnv },
-  {
-    name: "--model followed by a flag",
-    want: { code: 1 },
-    args: ["inbox", "--model", "--managed"],
-    setup: kept,
-    env: keptEnv,
-  },
-  { name: "--model= empty", want: { code: 1 }, args: ["inbox", "--model="], setup: kept, env: keptEnv },
   {
     name: "--dir and --managed",
     want: {
@@ -435,17 +412,6 @@ const INBOX = [
     args: ["inbox", "--dir", "in box", "--managed"],
     at: "outside",
   },
-  { name: "--dir with no folder", want: { code: 1 }, args: ["inbox", "--dir"] },
-  { name: "an unknown argument", want: { code: 1 }, args: ["inbox", "--open"], setup: kept, env: keptEnv },
-  { name: "a folder inside a git repo", want: { code: 1 }, args: ["inbox", "--dir", "sub/in"] },
-  { name: "a folder under a CLAUDE.md", want: { code: 1 }, args: ["inbox"], ...under("CLAUDE.md") },
-  {
-    name: "a folder under a CLAUDE.local.md",
-    want: { code: 1 },
-    args: ["inbox"],
-    ...under("CLAUDE.local.md"),
-  },
-  { name: "a folder under an AGENTS.md", want: { code: 1 }, args: ["inbox"], ...under("AGENTS.md") },
   // RISA-4100: rotate-into.sh's check before it ends the old inbox session; nothing started.
   {
     name: "--check, a folder that passes",
@@ -453,12 +419,6 @@ const INBOX = [
     args: ["inbox", "--check"],
     setup: kept,
     env: keptEnv,
-  },
-  {
-    name: "--check, a folder under a CLAUDE.md",
-    want: { code: 1 },
-    args: ["inbox", "--check"],
-    ...under("CLAUDE.md"),
   },
   {
     name: "the machine config's inbox model",
@@ -473,13 +433,6 @@ const INBOX = [
     args: ["inbox"],
     setup: kept,
     env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "gpt-test" })(f) }),
-  },
-  {
-    name: "the machine config's inbox model, one nobody runs",
-    want: { code: 1 },
-    args: ["inbox"],
-    setup: kept,
-    env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "warble-3" })(f) }),
   },
   {
     name: "an inbox group, no machine config",
@@ -604,4 +557,87 @@ describe("what plan and inbox start", () => {
     },
     scaledWait(150_000),
   );
+});
+
+// What the two commands refuse before they start or make anything, in-process: a door's child adds
+// nothing to them. Each is code 1 with nothing started; the folder an inbox is refused in is told apart
+// by the same command in a folder that passes.
+describe("plan's and inbox's refusals", () => {
+  const project = () => {
+    const root = testTempDir("arms-plan-args-");
+    const main = join(root, "repo");
+    mkdirSync(main);
+    git(main, "init", "-q");
+    const inbox = join(root, "inbox");
+    mkdirSync(inbox);
+    /** The code of `risa WORD ARGS` with ENV, and whether it started a session. */
+    const run = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) => {
+      const starts = [];
+      const arm = startArms.find(([w]) => w === args[0])?.[1];
+      if (!arm) throw new Error(`no ${args[0]} arm`);
+      /** @type {import("./here.ts").Here} */
+      const h = {
+        main,
+        loops: join(main, ".loops"),
+        dir: main,
+        env: /** @type {Record<string, string>} */ (
+          childEnv({
+            PATH: process.env.PATH ?? "",
+            HOME: root,
+            RISA_MACHINE_CONFIG: "",
+            RISA_INBOX_DIR: inbox,
+            ...env,
+          })
+        ),
+        config: SAMPLE,
+        prefixes: prefixesOf(SAMPLE),
+      };
+      const code = arm(args[0], args.slice(1), h, (file) => {
+        starts.push(file);
+        return 0;
+      });
+      return [code, starts.length];
+    };
+    return { root, main, inbox, run };
+  };
+  const REFUSED = [1, 0];
+
+  it("each refused argument ends with 1, starting nothing and making no folder", () => {
+    const { root, main, run } = project();
+    for (const args of [
+      ["plan", "p", "--model"],
+      ["plan", "p", "--model", "--open"],
+      ["plan", "p", "--model="],
+      // A model no program runs, refused where it is named.
+      ["plan", "p", "--model", "warble-3"],
+      ["plan", "--open", "p"],
+      ["inbox", "--model"],
+      ["inbox", "--model", "--managed"],
+      ["inbox", "--model="],
+      ["inbox", "--dir"],
+      ["inbox", "--open"],
+    ])
+      expect(run(args), args.join(" ")).toEqual(REFUSED);
+    // The machine config's inbox model, one nobody runs.
+    const machine = join(root, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: main }], sessions: { inboxModel: "warble-3" } }));
+    expect(run(["inbox"], { RISA_MACHINE_CONFIG: machine })).toEqual(REFUSED);
+    expect(existsSync(join(main, ".loops"))).toBe(false);
+  });
+
+  it("inbox refuses a folder in a git repo or under a CLAUDE.md, CLAUDE.local.md or AGENTS.md, --check too", () => {
+    const { root, inbox, run } = project();
+    expect(run(["inbox", "--dir", "sub/in"]), "in a git repo").toEqual(REFUSED);
+    // The one that passes, which the rest differ from by the file above them.
+    expect(run(["inbox", "--check"], { RISA_INBOX_DIR: inbox })).toEqual([0, 0]);
+    for (const file of ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"]) {
+      const held = join(root, `held-${file}`);
+      mkdirSync(join(held, "in"), { recursive: true });
+      writeFileSync(join(held, file), "# rules\n");
+      for (const args of [["inbox"], ["inbox", "--check"]])
+        expect(run(args, { RISA_INBOX_DIR: join(held, "in") }), `${args.join(" ")} under ${file}`).toEqual(
+          REFUSED,
+        );
+    }
+  });
 });

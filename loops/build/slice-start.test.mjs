@@ -260,27 +260,12 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     expect(launcher(["live", "t", "2"]).status).toBe(0);
   });
 
-  it("restart stops the session, then launches one with the --continue prompt, keeping the hand-off", () => {
+  // RISA-4485: the store's copy of the brief is a network call of seconds, up to 20 s, which held
+  // the start's line back. The stubbed store command keeps what stdout already said when it was called.
+  it("live exits 1 once the record has ended; a fresh start removes the old hand-off and prints started headless before its post-start work runs", () => {
     const handoff = handoffPath(main, "t", 2);
     mkdirSync(join(handoff, ".."), { recursive: true });
     writeFileSync(handoff, "{}\n");
-    const bgId = record("slice-t-2").bgId;
-    const before = calls().length;
-    const r = newSh(["slice", "t", "2", "--restart"]);
-    expect(r.status, r.out).toBe(0);
-    expect(r.stdout).toContain("started headless: slice-t-2");
-    const after = calls().slice(before);
-    const stopAt = after.findIndex((c) => c.args[0] === "stop" && c.args[1] === bgId);
-    const bgAt = after.findIndex((c) => c.args[0] === "--bg");
-    expect(stopAt).toBeGreaterThanOrEqual(0);
-    expect(bgAt).toBeGreaterThan(stopAt);
-    expect(after[bgAt].args.at(-1).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
-    expect(existsSync(handoff)).toBe(true);
-    expect(launcher(["live", "t", "2"]).status).toBe(0);
-  });
-
-  it("live exits 1 once the record has ended; a fresh start removes the old hand-off", () => {
-    const handoff = handoffPath(main, "t", 2);
     expect(
       run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-t-2"], {
         RISA_SESSIONS_DIR: join(loops, ".sessions"),
@@ -288,27 +273,46 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     ).toBe(0);
     expect(launcher(["live", "t", "2"]).status).toBe(1);
     expect(existsSync(handoff)).toBe(true);
-    const r = launcher(["start", "t", "2"]);
-    expect(r.status, r.out).toBe(0);
-    expect(r.stdout).toContain("started headless: slice-t-2");
+    const briefHome = join(main, "loops/store/brief-home.ts");
+    const real = readFileSync(briefHome, "utf8");
+    const out = join(root, "start-out");
+    const seen = join(root, "said-at-drop");
+    writeFileSync(
+      briefHome,
+      `import { copyFileSync } from "node:fs";\nif (process.argv[2] === "drop") copyFileSync(${JSON.stringify(out)}, ${JSON.stringify(seen)});\n`,
+    );
+    const fd = openSync(out, "w");
+    try {
+      const r = runGroup("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "2"], {
+        cwd: main,
+        env,
+        encoding: "utf8",
+        stdio: ["ignore", fd, "pipe"],
+      });
+      expect(r.status, String(r.stderr)).toBe(0);
+      expect(readFileSync(seen, "utf8")).toContain("started headless: slice-t-2");
+    } finally {
+      closeSync(fd);
+      writeFileSync(briefHome, real);
+    }
     expect(existsSync(handoff)).toBe(false);
     expect(bgCalls().at(-1).args.at(-1).startsWith("PROMPT slice t 2\n")).toBe(true);
-    // A start while it is live starts nothing, and commands/new.sh's says so too (RISA-3511).
-    const held = `nothing started: slice-t-2 is already live (session ${record("slice-t-2").bgId}`;
-    for (const again of [
-      launcher(["start", "t", "2", "--continue"]),
-      newSh(["slice", "t", "2", "--continue"]),
-    ]) {
-      expect(again.status, again.out).toBe(3);
-      expect(again.stdout).toContain(held);
-    }
+    // A start while it is live starts nothing, and commands/new.sh says so and exits 3 too (RISA-3511).
+    const again = newSh(["slice", "t", "2", "--continue"]);
+    expect(again.status, again.out).toBe(3);
+    expect(again.stdout).toContain(
+      `nothing started: slice-t-2 is already live (session ${record("slice-t-2").bgId}`,
+    );
   });
 
-  it("a --bg that fails prints headless launch failed, and commands/new.sh still exits 0", () => {
-    const r = newSh(["slice", "t", "4"], { STUB_BG_FAIL: "1" });
-    expect(r.status, r.out).toBe(0);
-    expect(existsSync(join(loops, "t-4"))).toBe(true);
-    expect(r.stdout).toMatch(/headless launch failed: .*Workspace not trusted.*; spawn its agent as usual/);
+  // Through the launcher alone, on a bare worktree: that commands/new.sh still exits 0 after a failed
+  // launch is commands/new.test.mjs's "starts slices in a row on a busy load…".
+  it("a --bg that fails prints headless launch failed and leaves no record", () => {
+    git(main, "worktree", "add", "-q", "-b", "slice/t/4", join(loops, "t-4"), "prd/t");
+    const r = run("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "4"], {
+      STUB_BG_FAIL: "1",
+    });
+    expect(r.out).toMatch(/headless launch failed: .*Workspace not trusted.*; spawn its agent as usual/);
     expect(existsSync(join(loops, ".sessions/slice-t-4.json"))).toBe(false);
     expect(launcher(["live", "t", "4"]).status).toBe(1);
   });
@@ -316,63 +320,9 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   // RISA-2664: a fixed 6 s wait raced its own polls (each a node child, seconds under load), so
   // a loaded run gave up before a second poll and printed no repeat line. The wait's bound is now
   // a scaled ceiling: the start runs until both repeat lines are out, then t-2's slot frees.
-  it("a wait past the repeat interval says it is still waiting, with the seconds waited and the holders (RISA-2487)", async () => {
-    expect(launcher(["live", "t", "2"]).status).toBe(0);
-    const bound = Math.ceil(scaledWait(30_000) / 1000);
-    const child = spawnGroup("bash", [join(main, "loops/commands/new.sh"), "slice", "t", "6"], {
-      cwd: main,
-      limit: bound + 60,
-      env: {
-        ...env,
-        RISA_LOAD_GATE: "",
-        RISA_LEASES: "",
-        RISA_LOAD_BUSY: "100000",
-        RISA_MAX_SLICES: "1",
-        RISA_SLICE_WAIT: String(bound),
-        RISA_LOAD_POLL: "1",
-        RISA_SLICE_WAIT_EVERY: "1",
-        // The slot it takes is claimed in a queue of its own: the cases after it read none.
-        RISA_SLICE_QUEUE: join(root, "queue-repeat"),
-      },
-    });
-    let stdout = "";
-    let stderr = "";
-    const repeatOut = /^Still waiting for a slice slot after .*$/m;
-    // The same line reaches stderr through progress, for a caller whose stdout is held.
-    const repeatErr = /slice t-6: still waiting for a slice slot after \d+s/;
-    const exited = new Promise((resolve) => child.on("close", resolve));
-    /** @type {Promise<void>} */
-    const said = new Promise((resolve, reject) => {
-      const look = () => repeatOut.test(stdout) && repeatErr.test(stderr) && resolve();
-      child.stdout?.on("data", (d) => ((stdout += d), look()));
-      child.stderr?.on("data", (d) => ((stderr += d), look()));
-      child.on("close", () =>
-        reject(new Error(`new.sh ended before both repeat lines:\n${stdout}${stderr}`)),
-      );
-    });
-    // The slots' holders (t-2), their records as they stand.
-    const sessions = join(loops, ".sessions");
-    const kept = new Map(
-      readdirSync(sessions)
-        .filter((f) => /^slice-t-\d+\.json$/.test(f) && f !== "slice-t-6.json")
-        .map((f) => [join(sessions, f), readFileSync(join(sessions, f), "utf8")]),
-    );
-    try {
-      await said;
-      expect(stdout.match(repeatOut)?.[0]).toMatch(/after \d+s \(\d+ of 1 live, held by .*t-2.*\)/);
-      // The holders' sessions end: the slots free, and the start goes on at its next poll.
-      const ended = new Date().toISOString();
-      for (const [f, text] of kept) writeFileSync(f, JSON.stringify({ ...JSON.parse(text), ended }));
-      expect(await exited, `${stdout}${stderr}`).toBe(0);
-      expect(stdout).toContain("started headless: slice-t-6");
-    } finally {
-      for (const [f, text] of kept) writeFileSync(f, text);
-    }
-    expect(launcher(["live", "t", "2"]).status).toBe(0);
-  });
-
   // RISA-2722: dead and merged slices' records held slots ("8 of 6 live"), so starts sat for minutes.
-  it("a dead slice's record and a merged slice hold no slot; live ones do, and a full wait names them before the start", () => {
+  // The wait's own rules (its bound, a wait too short to repeat its line) are slot-wait.test.mjs's.
+  it("a dead slice's record and a merged slice hold no slot; a live one does, and a wait past the repeat interval says it is still waiting, with the seconds waited and the holders (RISA-2487), until it frees", async () => {
     // t-4's session is gone; t-6 has landed on prd/t by a --no-ff merge; t-2 is live.
     const dead = spawnSync("true").pid;
     // Unknown to the daemon too: a row there would read it moved, and live (RISA-3458).
@@ -386,29 +336,85 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       sessionId: "0dead000-0000-4000-8000-000000000004",
     };
     writeFileSync(join(loops, ".sessions/slice-t-4.json"), JSON.stringify(gone));
+    // t-6 as a start leaves it, its session live in the daemon's list: only its merge frees its slot.
     const t6 = join(loops, "t-6");
+    const sid = "06600660-0000-4000-8000-000000000006";
+    git(main, "worktree", "add", "-q", "-b", "slice/t/6", t6, "prd/t");
+    const merged = {
+      ...record("slice-t-2"),
+      name: "slice-t-6",
+      slice: "6",
+      dir: t6,
+      bgId: sid.slice(0, 8),
+      sessionId: sid,
+    };
+    writeFileSync(join(loops, ".sessions/slice-t-6.json"), JSON.stringify(merged));
+    const rowFile = join(state, "rows.json");
+    const rows = JSON.parse(readFileSync(rowFile, "utf8"));
+    const row = { ...rows[0], id: merged.bgId, sessionId: sid, name: "slice-t-6", cwd: t6 };
+    writeFileSync(rowFile, JSON.stringify([...rows, row]));
     writeFileSync(join(t6, "six.txt"), "six\n");
     git(t6, "add", "six.txt");
     git(t6, "commit", "-q", "-m", "feat(t): six");
-    git(main, "merge", "-q", "--no-ff", "-m", "feat(t): merge six", git(t6, "branch", "--show-current"));
-    expect(launcher(["live", "t", "2"]).status).toBe(0);
+    git(main, "merge", "-q", "--no-ff", "-m", "feat(t): merge six", "slice/t/6");
     expect(launcher(["live", "t", "6"]).status).toBe(0);
+
     const gate = { RISA_LOAD_GATE: "", RISA_LEASES: "", RISA_LOAD_BUSY: "100000", RISA_LOAD_POLL: "1" };
-    // A budget of one: t-2 alone fills it, and the wait names it as the holder, not t-4 or t-6.
-    const full = newSh(["slice", "t", "7"], { ...gate, RISA_MAX_SLICES: "1", RISA_SLICE_WAIT: "1" });
-    expect(full.status, full.out).toBe(0);
-    const lines = full.stdout.split("\n").filter(Boolean);
-    const waitLine = lines.find((l) => /waiting up to 1s/.test(l));
-    expect(waitLine, full.out).toMatch(/\b1 live slices, held by t-2\b/);
-    expect(waitLine).not.toMatch(/t-4|t-6/);
-    expect(waitLine).toMatch(/number 1 in the queue/);
-    expect(full.stdout).toMatch(/Not counted.*t-4.*t-6/);
-    // The wait is said before the start, which goes ahead at the bound; its last line names the wait.
-    const startedAt = lines.findIndex((l) => l.startsWith("started headless: slice-t-7"));
-    expect(startedAt, full.out).toBeGreaterThan(lines.indexOf(String(waitLine)));
+    const bound = Math.ceil(scaledWait(30_000) / 1000);
+    // A budget of one: t-2 alone fills it.
+    const child = spawnGroup("bash", [join(main, "loops/commands/new.sh"), "slice", "t", "7"], {
+      cwd: main,
+      limit: bound + 60,
+      env: {
+        ...env,
+        ...gate,
+        RISA_MAX_SLICES: "1",
+        RISA_SLICE_WAIT: String(bound),
+        RISA_SLICE_WAIT_EVERY: "1",
+        // The slot it takes is claimed in a queue of its own: the cases after it read none.
+        RISA_SLICE_QUEUE: join(root, "queue-repeat"),
+      },
+    });
+    let stdout = "";
+    let stderr = "";
+    const repeatOut = /^Still waiting for a slice slot after .*$/m;
+    // The same line reaches stderr through progress, for a caller whose stdout is held.
+    const repeatErr = /slice t-7: still waiting for a slice slot after \d+s/;
+    const exited = new Promise((resolve) => child.on("close", resolve));
+    /** @type {Promise<void>} */
+    const said = new Promise((resolve, reject) => {
+      const look = () => repeatOut.test(stdout) && repeatErr.test(stderr) && resolve();
+      child.stdout?.on("data", (d) => ((stdout += d), look()));
+      child.stderr?.on("data", (d) => ((stderr += d), look()));
+      child.on("close", () =>
+        reject(new Error(`new.sh ended before both repeat lines:\n${stdout}${stderr}`)),
+      );
+    });
+    const holder = join(loops, ".sessions/slice-t-2.json");
+    const kept = readFileSync(holder, "utf8");
+    try {
+      await said;
+      const waitLine = stdout.split("\n").find((l) => l.includes(`waiting up to ${bound}s`));
+      // The wait names t-2 as the holder, not t-4 or t-6, which it says aren't counted.
+      expect(waitLine, stdout).toMatch(/\b1 live slices, held by t-2\b.*budget 1; RISA_MAX_SLICES/);
+      expect(waitLine).not.toMatch(/t-4|t-6/);
+      expect(waitLine).toMatch(/number 1 in the queue/);
+      expect(stdout).toMatch(/Not counted.*t-4.*t-6/);
+      expect(stdout.match(repeatOut)?.[0]).toMatch(/after \d+s \(1 of 1 live, held by t-2\b.*\)/);
+      // Waiting, it has made nothing yet.
+      expect(existsSync(join(loops, "t-7"))).toBe(false);
+      // The holder's session ends: the slot frees, and the start goes on at its next poll.
+      writeFileSync(holder, JSON.stringify({ ...JSON.parse(kept), ended: new Date().toISOString() }));
+      expect(await exited, `${stdout}${stderr}`).toBe(0);
+    } finally {
+      writeFileSync(holder, kept);
+    }
+    // The start comes after the wait, and its last line names the wait.
+    const lines = stdout.split("\n").filter(Boolean);
+    const freed = lines.findIndex((l) => /A slice slot came free \(0 of 1\)/.test(l));
+    expect(freed, stdout).toBeGreaterThan(-1);
+    expect(lines.findIndex((l) => l.startsWith("started headless: slice-t-7"))).toBeGreaterThan(freed);
     expect(lines.at(-1)).toMatch(/slice slot/);
-    // A wait ending before the repeat interval (60s by default) prints no repeat line.
-    expect(full.out).not.toMatch(/still waiting/i);
     // t-7, cut from prd/t after the merge with no commits of its own, isn't merged: it holds one.
     // A budget of three: t-2 and t-7 are live, so the reading new.sh's wait polls is ok, not full
     // (RISA-3109: read here, not through a second full start, which cost the case its time limit).
@@ -416,8 +422,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       ...gate,
       RISA_MAX_SLICES: "3",
     }).stdout.trim();
-    const [state, count, , , holders] = reading.split(" ");
-    expect([state, count], reading).toEqual(["ok", "2"]);
+    const [word, count, , , holders] = reading.split(" ");
+    expect([word, count], reading).toEqual(["ok", "2"]);
     expect(
       holders
         .replace(/\(\w+\)/g, "")
@@ -441,7 +447,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     });
 
     it("through commands/new.sh, holding its own claim with the budget full of others, waits no second time", () => {
-      expect(launcher(["live", "t", "2"]).status).toBe(0);
       const queue = join(root, "queue-held");
       claimSlot(queue, join(loops, "t-3"), () => ({ state: "ok", budget: 1, held: [] }));
       expect(readClaims(queue).map((c) => c.path)).toEqual([slicePath(join(loops, "t-3"))]);
@@ -468,36 +473,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(r.stdout).toContain("started headless: slice-t-4");
       expect(r.stderr).toMatch(/slice t-4: waiting up to 1s for a slice slot/);
     });
-  });
-
-  // RISA-4485: the store's copy of the brief is a network call of seconds, up to 20 s, which held
-  // the line back. The stubbed store command keeps what stdout already said when it was called.
-  it("a headless start prints started headless before its post-start work runs", () => {
-    run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-t-2"], {
-      RISA_SESSIONS_DIR: join(loops, ".sessions"),
-    });
-    const briefHome = join(main, "loops/store/brief-home.ts");
-    const real = readFileSync(briefHome, "utf8");
-    const out = join(root, "start-out");
-    const seen = join(root, "said-at-drop");
-    writeFileSync(
-      briefHome,
-      `import { copyFileSync } from "node:fs";\nif (process.argv[2] === "drop") copyFileSync(${JSON.stringify(out)}, ${JSON.stringify(seen)});\n`,
-    );
-    const fd = openSync(out, "w");
-    try {
-      const r = runGroup("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "2"], {
-        cwd: main,
-        env,
-        encoding: "utf8",
-        stdio: ["ignore", fd, "pipe"],
-      });
-      expect(r.status, String(r.stderr)).toBe(0);
-      expect(readFileSync(seen, "utf8")).toContain("started headless: slice-t-2");
-    } finally {
-      closeSync(fd);
-      writeFileSync(briefHome, real);
-    }
   });
 
   // RISA-4554: a start ran `prd list`, `plans show`, `plans pull` and `list --prd` as a backlog
@@ -594,7 +569,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     }
   });
 
-  it("restarts and reruns a slice v0.43.1 started", () => {
+  it("restarts a slice v0.43.1 started, stopping its session first, with the --continue prompt and its hand-off kept, then reruns it", () => {
     const old = realpathSync(unpackRelease("v0.43.1"));
     try {
       run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-t-2"], {
@@ -607,13 +582,26 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(launcher(["live", "t", "2"]).status).toBe(0);
       expect(launcher(["holder", "t", "2"]).stdout.trim()).toBe(first.bgId);
 
+      const handoff = handoffPath(main, "t", 2);
+      mkdirSync(join(handoff, ".."), { recursive: true });
+      writeFileSync(handoff, "{}\n");
+      const before = calls().length;
       const again = newSh(["slice", "t", "2", "--restart"]);
       expect(again.status, again.out).toBe(0);
-      expect(calls().map((c) => c.args.slice(0, 2))).toContainEqual(["stop", first.bgId]);
+      expect(again.stdout).toContain("started headless: slice-t-2");
+      const after = calls().slice(before);
+      const stopAt = after.findIndex((c) => c.args[0] === "stop" && c.args[1] === first.bgId);
+      const bgAt = after.findIndex((c) => c.args[0] === "--bg");
+      expect(stopAt).toBeGreaterThanOrEqual(0);
+      expect(bgAt).toBeGreaterThan(stopAt);
+      expect(after[bgAt].args.at(-1).startsWith("PROMPT slice t 2 --continue\n")).toBe(true);
+      expect(existsSync(handoff)).toBe(true);
+      expect(launcher(["live", "t", "2"]).status).toBe(0);
       const second = record("slice-t-2");
       expect(second.bgId).not.toBe(first.bgId);
       expect(second.release ?? "").not.toBe("0.43.1");
 
+      // The rerun, here of a slice whose session this Risa started and is live.
       const rerun = newSh(["slice", "t", "2", "--redo", "check-failed-twice"]);
       expect(rerun.status, rerun.out).toBe(0);
       expect(rerun.out).toContain("slice 2 of t reruns on opus (check-failed-twice)");

@@ -248,6 +248,13 @@ const lane = () => {
     git(main, "worktree", "add", "-q", "-b", branch, join(loops, name), from);
     return join(loops, name);
   };
+  // One with a stack, as `stack up` in it makes it, for a test of what comes after: commands/new.sh's
+  // own stack is its own tests'.
+  const stacked = async (name, branch, from) => {
+    const dir = bare(name, branch, from);
+    await ok("commands/stack.sh", ["up"], { cwd: dir });
+    return dir;
+  };
   // A finished test's worktree gone with its branch and slot, where rm.sh isn't what is tested.
   const drop = (name) => {
     const dir = join(loops, name);
@@ -277,6 +284,7 @@ const lane = () => {
     leases,
     setRunning,
     bare,
+    stacked,
     drop,
     prdTree,
     started,
@@ -311,7 +319,7 @@ describe("feedStdin (RISA-4281)", () => {
 const inOrder = { concurrent: false, timeout: scaledWait(BASE.testTimeout * 2) };
 
 describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
-  const { root, main, loops, env, sh, ok, calls, leases, setRunning, bare, drop } = lane();
+  const { root, main, loops, env, sh, ok, calls, leases, setRunning, bare, stacked, drop } = lane();
 
   describe("commands/new.sh slice", inOrder, () => {
     it("makes a Stack: no slice stackless, with its own test database", async () => {
@@ -452,7 +460,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
 
   describe("rm.sh", inOrder, () => {
     it("keeps the worktree when its stack down hook fails", async () => {
-      await ok("commands/new.sh", ["--stack", "slice", "t", "5"]);
+      await stacked("t-5", "slice/t/5", "prd/t");
       const r = await sh("commands/rm.sh", ["t-5"], { env: { SAMPLE_STACK_FAIL: "down:t-5" } });
       expect(r.status).not.toBe(0);
       expect(r.stderr).toMatch(/couldn't take down t-5's stack; the worktree stays/);
@@ -480,13 +488,13 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
 });
 
 describe("lane: status and gc", { concurrent: true }, () => {
-  const { main, loops, ok, calls, leases, setRunning, bare, drop, prdTree } = lane();
+  const { main, loops, ok, calls, leases, setRunning, bare, stacked, drop, prdTree } = lane();
 
   // t-1 a fresh slice, t-2 one whose stack holds slot 1 (sample-loop1): commands/new.sh's own
   // lane makes them that way; bare worktrees and stack up stand in here.
   beforeAll(async () => {
     bare("t-1", "slice/t/1", "prd/t");
-    await ok("commands/stack.sh", ["up"], { cwd: bare("t-2", "slice/t/2", "prd/t") });
+    await stacked("t-2", "slice/t/2", "prd/t");
   });
 
   describe("status and gc", inOrder, () => {
@@ -585,7 +593,7 @@ describe("lane: status and gc", { concurrent: true }, () => {
 });
 
 describe("lane: the run log and a slice's place", { concurrent: true }, () => {
-  const { root, main, loops, log, env, sh, ok, calls, leases, bare, drop, prdTree } = lane();
+  const { root, main, loops, log, env, sh, ok, calls, leases, bare, stacked, drop, prdTree } = lane();
 
   describe("the run log", inOrder, () => {
     it("records a slice's start at commands/new.sh and its end at rm.sh, the config rm reads being the worktree's own (RISA-972)", async () => {
@@ -659,8 +667,7 @@ describe("lane: the run log and a slice's place", { concurrent: true }, () => {
     });
 
     it("a hand-off's read takes its stack down, quiet with none, and stack up takes it again for a fix (RISA-3108)", async () => {
-      await ok("commands/new.sh", ["--stack", "slice", "t", "7"]);
-      const dir = join(loops, "t-7");
+      const dir = await stacked("t-7", "slice/t/7", "prd/t");
       expect(stack(dir)).toMatch(/^slot=[0-9]/m);
       const leased = leases().length;
       const atHandoff = () =>
@@ -863,7 +870,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
           resolve({ signal, out: f("out"), code: f("code").trim(), pid: Number(f("pid")) });
         });
       });
-    beforeAll(() => ok("commands/new.sh", ["--no-stack", "prd", "u"]));
+    beforeAll(() => void bare("u", "prd/u", "dev"));
     beforeEach(() => rmSync(sessions(), { recursive: true, force: true }));
 
     it("refuses another caller inside it, with the line to run from the main checkout", async () => {
@@ -898,12 +905,11 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
 });
 
 describe("lane: serve and the browser checks", { concurrent: true }, () => {
-  const { root, main, loops, log, env, state, sh, ok, calls } = lane();
+  const { root, main, log, env, state, sh, calls, stacked } = lane();
 
   describe("serve and the browser checks on a stack whose migrations trail (RISA-1179)", inOrder, () => {
     it("refuse with the hook's line and the reset, starting no server; current or with no hook, both run", async () => {
-      await ok("commands/new.sh", ["slice", "t", "8"]);
-      const dir = join(loops, "t-8");
+      const dir = await stacked("t-8", "slice/t/8", "prd/t");
       expect(stack(dir)).toMatch(/^web_port=[0-9]+$/m);
       // A browser check the sample's browser hook runs from the worktree's top.
       mkdirSync(join(dir, "tools/browser-checks"), { recursive: true });
