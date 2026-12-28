@@ -33,7 +33,7 @@ const NEVER = [...STEPS, "tick.ts", "tick-list.ts", "main.ts", "run-loop.ts", ".
 
 /** The door's own light modules: what a taker of the door pays for it. One more is said with every taker's new load. */
 const LIGHT = [
-  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names"],
+  ...["code-stamp", "dispatch-tick", "door", "lock", "lock-holder", "names", "restart-left"],
   ...["state-words", "worktrees", "../shared/dispatch-names"],
 ].map((f) => resolve(HERE, `${f}.ts`));
 

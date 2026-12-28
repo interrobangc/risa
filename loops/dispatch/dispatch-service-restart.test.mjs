@@ -249,6 +249,25 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
   );
 
   it(
+    "--restart says to run it again where a loose dispatcher in a long tick keeps the service out (RISA-5585)",
+    async () => {
+      const code = 'process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); console.log("up")';
+      const child = spawnGroup("node", ["-e", code, root], { stdio: ["ignore", "pipe", "ignore"] });
+      await new Promise((up) => child.stdout.once("data", up));
+      writeFileSync(lock, `${child.pid}\n`);
+      const at = "2026-01-05T08:00:00Z";
+      const running = { code: { pid: child.pid, at, every: 5, startsAgain: true } };
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify(running));
+      const r = dispatch(["--restart"], { RISA_DISPATCH_STOP_SECS: "1" });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("run this again once that tick has ended");
+      expect(r.stderr).not.toContain("nothing more to do");
+      expect([alive(child.pid), verbs().includes("bootstrap")]).toEqual([true, false]);
+    },
+    scaledWait(60_000),
+  );
+
+  it(
     "a plain start reloads the unit and takes no lock itself",
     async () => {
       const r = dispatch([]);

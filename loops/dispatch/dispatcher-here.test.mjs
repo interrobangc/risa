@@ -8,7 +8,7 @@ import { dispatcherHere } from "./dispatcher-here.ts";
 
 const none = {
   ...{ pid: null, alive: false, paused: false, drain: null },
-  ...{ tickAge: null, stale: false, cap: null, stopped: null, stuck: {} },
+  ...{ start: null, tickAge: null, stale: false, cap: null, stopped: null, stuck: {} },
 };
 const alive = (/** @type {number} */ pid) => pid === 4242;
 
@@ -72,6 +72,10 @@ describe("dispatcherHere", () => {
       tickAge: null,
       stale: false,
     });
+    const start = (/** @type {any} */ state) =>
+      dispatcherHere(checkout("4242\n", JSON.stringify(state)), { alive, now }).start;
+    expect(start({ started: from(2), code: from(16) })).toBe(from(2).at);
+    expect(start({ code: from(16) })).toBe(from(16).at);
     // An older release run after this one writes its `code` alone.
     expect(said(4242, { lastTickAt, started: { ...from(90), pid: 999 }, code: from(60) }).stale).toBe(true);
   });

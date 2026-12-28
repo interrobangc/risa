@@ -170,6 +170,8 @@ export function takeLock(
       // Re-read under the guard: a racing taker may have taken it since.
       const now = lockHolder(lock);
       if (now && now !== pid) return { ok: false, pid: now };
+      // Its own, from before a re-exec: it stays, as a --restart takes a lock gone for a dispatcher gone (RISA-5585).
+      if (now) return { ok: true };
       try {
         unlinkSync(lock);
       } catch {

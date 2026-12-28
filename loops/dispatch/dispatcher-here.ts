@@ -3,7 +3,7 @@
 // are handed it (dispatcherVerdict, RISA-5063), the tender plans over it. Reads only, and light: lock-holder.ts,
 // the heartbeat and Node built-ins.
 import { readFileSync } from "node:fs";
-import { isStuck, staleLimitS, tickAgeS } from "./dispatch-tick.ts";
+import { isStuck, staleLimitS, startOf, tickAgeS } from "./dispatch-tick.ts";
 import { pathsOf, pidAlive, storedCap } from "./lock-holder.ts";
 import type { DispatchState } from "./state.ts";
 
@@ -23,6 +23,8 @@ export type DispatcherFacts = {
 };
 
 export type DispatcherHere = DispatcherFacts & {
+  /** When it last started (startOf). */
+  start: string | null;
   tickAge: number | null;
   stale: boolean;
   cap: number | null;
@@ -60,6 +62,7 @@ export function dispatcherHere(
     alive: live,
     paused: live && Boolean(state.paused),
     drain: (live && state.drain?.state) || null,
+    start: startOf(state),
     tickAge,
     stale: isStuck(live, tickAge, staleLimitS(env)),
     // Read when asked for: most takers never do, and one that doesn't is told nothing of it.
