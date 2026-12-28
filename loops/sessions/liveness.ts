@@ -77,6 +77,13 @@ export type LiveOpts = {
   daemon?: StateOpts["read"];
 };
 
+/** What RECORD's own pid says, P being its process: live while it is the one the record names; STARTLESS, one with no `started` too. */
+function ownState(record: SessionRecord, p: ProcessState, now: number, startless: boolean): LiveState {
+  const proc = p.state === "running" ? p.proc : null;
+  const held = !!proc && ((startless && !record.started) || isLive(record, proc, now));
+  return held ? { state: "live", pid: record.pid as number, startedMs: proc.startedMs } : { state: "dead" };
+}
+
 /**
  * Whether RECORD's session runs now, the one reader for every caller that probes (RISA-3329).
  * A record is live by isLive on its pid's process; with STARTLESS, a record with no `started`
@@ -98,11 +105,8 @@ export function liveState(
   const odd = unknownProgram(record);
   if (odd) return { state: "unknown", cause: odd };
   const adapter = adapterFor(record);
-  const proc = p.state === "running" ? p.proc : null;
-  const held = !!proc && ((adapter.can.hosted && startless && !record.started) || isLive(record, proc, now));
-  const own: LiveState = held
-    ? { state: "live", pid: record.pid, startedMs: proc.startedMs }
-    : { state: "dead" };
+  const own = ownState(record, p, now, adapter.can.hosted && startless);
+  const held = own.state === "live";
   if (!isHosted(record)) return own;
   const s = adapter.state(record, {
     pass: passOf.get(record),
@@ -113,6 +117,52 @@ export function liveState(
   if (held) return s.state === "gone" ? { state: "dead" } : own;
   if (s.state === "live") return { state: "live", pid: s.pid, startedMs: s.startedMs as number };
   return s.state === "unknown" ? s : { state: "dead" };
+}
+
+/** How long a running session's program is taken at its last word by a reader that asks again and again (steadyState). */
+export const LISTED_MS = 300_000;
+/** The same for one whose program lists it no more while its pid runs on: its rows flap (RISA-4352). */
+export const DROPPED_MS = 60_000;
+
+/**
+ * A liveState for one reader that asks on and on, as a wait does on each pass (RISA-5646): the program's
+ * service, about a second of processor time a read, is asked again only LISTED_MS after it said live, or
+ * DROPPED_MS after it said dead, while the pid that answer rests on runs since its start: the one the service
+ * moved the session to, where it did. Each call still looks at that process, and one gone asks the service at
+ * once. So a session the service drops while its pid runs on reads live for up to LISTED_MS more, and one it
+ * lists again dead for up to DROPPED_MS.
+ */
+export function steadyState(clock: () => number = Date.now): typeof liveState {
+  const last = new Map<string, { until: number; said: LiveState; rests: SessionRecord }>();
+  const keyOf = (r: SessionRecord) => `${r.bgId} ${r.pid} ${r.started}`;
+  return (record, opts = {}) => {
+    if (!record || record.ended || !record.pid || !isHosted(record)) return liveState(record, opts);
+    const { now = Date.now(), startless = false, probe = processProbe } = opts;
+    const runs = (r: SessionRecord) =>
+      ownState(r, probe(r.pid as number, now), now, startless).state === "live";
+    const kept = last.get(keyOf(record));
+    if (kept && clock() < kept.until && runs(kept.rests)) return kept.said;
+    const asked = clock();
+    const said = liveState(record, opts);
+    /** Keeps the answer for MS, for a caller that names the session by its record or by RESTS, where it runs. */
+    const keep = (ms: number, rests: SessionRecord) => {
+      const entry = { until: asked + ms, said, rests };
+      for (const r of [record, rests]) last.set(keyOf(r), entry);
+    };
+    if (said.state === "live") {
+      const { pid, startedMs } = said;
+      const moved = { ...record, pid, started: new Date(startedMs).toISOString() };
+      keep(LISTED_MS, pid === record.pid ? record : moved);
+      return said;
+    }
+    // No answer: the next call asks again, and still knows where the session last ran.
+    if (said.state === "unknown") return said;
+    // The process it last ran as may run on, its row gone: the record's, or the one it was moved to.
+    const rests = [record, kept?.rests].find((r) => r && runs(r));
+    if (rests) keep(DROPPED_MS, rests);
+    else last.delete(keyOf(record));
+    return said;
+  };
 }
 
 /**

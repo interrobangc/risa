@@ -59,7 +59,7 @@ export function codePart(of: CodeTip, round: string, whole: boolean): CodePart {
     start == null
       ? null
       : whole
-        ? fixDiff(repo, base ?? start, tip, from, { stat: true })
+        ? fixDiff(repo, base ?? start, tip, from, { stat: true, pastGo: reviewed?.verdict === "go" })
         : gitOut(repo, "diff", "--stat", `${start}...${tip}`);
   if (diffStat == null)
     throw new SkepticError(`can't read git diff --stat ${from ?? trunk}...${tip.slice(0, 7)} in ${repo}`);

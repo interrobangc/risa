@@ -17,7 +17,10 @@
 // sent TERM (KILL after KILL_MS) and read to their end: a child stopped as it took a message still
 // prints it, and that is a result too. All are printed, and only then recorded.
 //
-// Exits: 0 something came; 75 the timeout, nothing recorded; 3 the session has ended, or this
+// A session has one at a time: one started later takes its place (heard.ts takePlace), and the earlier ends
+// itself, telling what its children took (RISA-5646).
+//
+// Exits: 0 something came, or a later wait took its place; 75 the timeout, nothing recorded; 3 the session has ended, or this
 // wait's shell is gone; 1 a child failed with no result, its output printed. A signal stops the
 // children, then exits with its usual code, nothing recorded.
 import { spawn } from "node:child_process";
@@ -48,7 +51,16 @@ import {
 import type { JobRecord, Jobs } from "../jobs/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { callerSession } from "./caller-session.ts";
-import { HEARD_MS, ONE_WAIT_CHILD, heardFile, readHeard, recordHeard, startHeard, watched } from "./heard.ts";
+import {
+  HEARD_MS,
+  ONE_WAIT_CHILD,
+  heardFile,
+  readHeard,
+  recordHeard,
+  startHeard,
+  takePlace,
+  watched,
+} from "./heard.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { HUB_TIMEOUT_MS, callLimit } from "../store/hub-db.ts";
@@ -296,6 +308,13 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   const owner = callerOwner(env, process.cwd());
   const checkout = checkoutOf(process.cwd());
 
+  // By the conversation, else the launch, wherever its shell stands; one that names neither by its checkout.
+  const placeTaken = takePlace(
+    main,
+    session,
+    env.CLAUDE_CODE_SESSION_ID || env.RISA_SESSION_ID || (checkout ?? process.cwd()),
+  );
+
   let wake = (): void => {};
   /** Resolves at the next child's end, signal or orphaning, or after MS. */
   const next = (wait: number): Promise<void> =>
@@ -313,9 +332,11 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       wake();
     });
   let alone = false;
+  let replaced = false;
   const look = setInterval(() => {
     alone ||= Boolean(orphaned?.());
-    if (alone) wake();
+    replaced ||= placeTaken();
+    if (alone || replaced) wake();
   }, ORPHAN_MS);
 
   const children: Child[] = [];
@@ -369,7 +390,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     let lookAt = 0;
     let looking = false;
     let failed: { error: unknown } | null = null;
-    while (!signal && !alone && !came.length && Date.now() < deadline) {
+    while (!signal && !alone && !replaced && !came.length && Date.now() < deadline) {
       // Beside the wait, never in its way: a hub that hangs holds up no timeout, signal or child.
       if (!looking && Date.now() >= lookAt) {
         looking = true;
@@ -387,7 +408,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
     }
     // What was over before this wait saw it is told with the first: its child is on its way out.
     const until = Date.now() + SETTLE_MS;
-    while (!signal && !alone && came.length && Date.now() < until) {
+    while (!signal && !alone && !replaced && came.length && Date.now() < until) {
       if (!running().some((c) => c.thing.over)) break;
       await next(until - Date.now());
     }
@@ -430,7 +451,13 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       results.flatMap((r) => r.heard),
       since,
     );
-    console.log(`Start the next wait: ${toolCmd.prd} wait any`);
+    if (!replaced) console.log(`Start the next wait: ${toolCmd.prd} wait any`);
+  }
+  if (replaced) {
+    console.log(
+      "wait any: a later wait any of this session took this one's place and tells what comes next: start another only if that one has ended",
+    );
+    return 0;
   }
   if (failed.length) return 1;
   return results.length ? 0 : TIMED_OUT;

@@ -159,7 +159,7 @@ import {
 } from "../messaging/door.ts";
 import {
   callerSession,
-  coordinatorLiveIn,
+  holdersWatch,
   sessionsDirFor,
   waitCommand,
   waitedSessionLive,
@@ -168,7 +168,7 @@ import { askHub, hereHub, unserved } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { cliTo, heldOf, isMainBacklog, namelessTest, readerOf, readerTest } from "./message-facts.ts";
 import { consoleTo, reply, sendResultHere, sentList, threadLines } from "./message-send.ts";
-import { pickupFacts, heldHere } from "./pickup-facts.ts";
+import { pickupFacts, pickupFactsFor, heldHere } from "./pickup-facts.ts";
 import { heldLine, heldRows, reportMinOf } from "../attention/door.ts";
 
 const fail = (msg: string, code = 1): never => {
@@ -260,18 +260,20 @@ async function messages(argv: string[], main: string) {
   // No watcher live (its dispatcher stopped): this reader picks up itself (RISA-2567).
   // A one-shot read's hub calls run in this process (RISA-4482); a wait's stay children, so a
   // signal's exit (endOnSignal) never cuts a pass between its turns.
+  const holders = opts.wait ? holdersWatch() : null;
+  const facts = holders ? pickupFactsFor(holders) : pickupFacts;
   const pass = async () =>
-    nextPassSec(await pickupPass({ main, facts: pickupFacts, ...(opts.wait ? {} : { hub: hereHub() }) }));
+    nextPassSec(await pickupPass({ main, facts, ...(opts.wait ? {} : { hub: hereHub() }) }));
   // Its parent as it starts, before the pass, which can take seconds.
   const orphaned = opts.wait ? orphanTest() : null;
   const passIn = await pass();
-  if (opts.wait) {
+  if (holders) {
     // The main backlog session waits on its own folder always, on the project's only while
     // no coordinator is live (RISA-2616); the coordinator only while it is; a caller with no
     // session never (RISA-2703, RISA-2728). None takes its own sends (RISA-2699).
     const reads = own
-      ? () => !coordinatorLiveIn(sessions)
-      : (readerTest(main, process.env) ?? namelessTest(name));
+      ? () => !holders.coordinator(sessions)
+      : (readerTest(main, process.env, holders) ?? namelessTest(name));
     // On the hub the wait's own first pass reads it, riding out a hub that is down.
     if (own && !movedBox(own) && !orphaned?.() && takeOwn(own)) return;
     // A wait whose session has ended stops with a line and its own exit code (RISA-2744).
@@ -279,7 +281,7 @@ async function messages(argv: string[], main: string) {
     const live = waitedSessionLive(main, process.env, name ? { session: name, started: who?.started } : null);
     const how = await waitForMessages({
       dir,
-      held: heldOf(main, process.env),
+      held: heldOf(main, process.env, holders),
       reads,
       own,
       who,
