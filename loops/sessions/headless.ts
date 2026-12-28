@@ -33,7 +33,7 @@ import { toolCmd } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { defaultDir, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
+import { defaultDir, launchFolder, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
 import { isLive, liveRecord, liveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
@@ -104,7 +104,7 @@ function launch(
 const asLaunched = (name: string, record: Record<string, any>) => ({
   ...record,
   name,
-  files: join(defaultDir(), ".headless"),
+  files: launchFolder(defaultDir()),
 });
 
 /** A headless record woken on its conversation with one prompt, or, live, sent it where its program takes one. */

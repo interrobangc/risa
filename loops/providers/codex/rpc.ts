@@ -138,6 +138,9 @@ export interface RpcFault {
   line?: string;
 }
 
+/** A reply with neither a result nor an error. */
+export class NoAnswer extends Error {}
+
 /** App-server's own error reply: it took nothing. Any other failure of a request may have come after it did. */
 export class RpcRefusal extends Error {}
 
@@ -207,6 +210,8 @@ export async function connect(child: CodexChild, opts: { version?: string } = {}
       else if (!answered && typeof error?.code === "number" && typeof error.message === "string")
         p.reject(new RpcRefusal(`codex app-server: ${error.message}`));
       // Neither an answer nor a refusal alone: the request may have been taken.
+      else if (!answered && error === null)
+        p.reject(new NoAnswer(`codex app-server: a reply that says nothing: ${JSON.stringify(msg)}`));
       else p.reject(new Error(`codex app-server: a garbled reply: ${JSON.stringify(msg).slice(0, 200)}`));
     } else if (typeof msg.method === "string") {
       for (const fn of subs.get(msg.method) ?? []) fn(msg.params);

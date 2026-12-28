@@ -44,7 +44,7 @@ import { NotSent, companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
 import { snapshotLimits } from "./log.ts";
-import { RpcRefusal } from "./rpc.ts";
+import { NoAnswer, RpcRefusal } from "./rpc.ts";
 import type {
   AccountRateLimitsUpdatedNotification,
   AgentMessageDeltaNotification,
@@ -343,6 +343,11 @@ export async function drive(spec: DriverSpec): Promise<void> {
         return { via: "steer", turnId };
       } catch (e) {
         const error = (e as Error).message;
+        // For any text but a once one, a reply that says nothing counts as taken: never given a second time for it.
+        if (!of?.once && e instanceof NoAnswer) {
+          log("steered", { turnId, reply: error });
+          return { via: "steer", turnId };
+        }
         const refused = e instanceof RpcRefusal;
         if (of?.once) facts.steered(of.id, turnId, refused);
         const known = of?.once ? refused : !(e instanceof Deadline);
@@ -411,6 +416,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       const { clientId } = p.item as { clientId?: string | null };
       if (chatFile) chatFile.completed(p);
       else if (clientId) facts.saved(clientId, true);
+      if (clientId && facts.isSaving(clientId)) companion?.confirmed(clientId);
       tellDenial(p);
     });
     rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", turns.delta);

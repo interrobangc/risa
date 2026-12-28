@@ -19,6 +19,8 @@ import { messageOf } from "./turns.ts";
 /** How long a line that can't be written is tried again: less than the publisher waits for an answer (SETTLE_MS). */
 export const KEEP_MS = 5_000;
 const RETRY_MS = 1_000;
+/** How long before a line's time is up its last try is made. */
+const LAST_MS = 100;
 const NEWLINE = 0x0a;
 
 /** An agent's message the file may never get: its turn, its id (files.ts messageIdOf), the hash of what it said (said.ts). */
@@ -68,6 +70,23 @@ export function chatFileOf({
     log("message not saved", { turnId: line.turn, item: line.item, role: line.role });
     settled(line, false);
   };
+  /** The notes of lost answers that couldn't be left either: tried until they are, as they come too late at no time. */
+  let notes: { conversation: string; lost: Unsaved }[] = [];
+  let noting: NodeJS.Timeout | null = null;
+  const leaveNotes = () => {
+    notes = notes.filter(({ conversation, lost }) => {
+      try {
+        noteLost(file, conversation, lost);
+        return false;
+      } catch (e) {
+        // fallback: tried again; a companion that is up has its word
+        if (!noting) log("lost answer not noted", { id: lost.id, error: (e as Error).message });
+        return true;
+      }
+    });
+    if (noting) clearTimeout(noting);
+    noting = notes.length ? setTimeout(leaveNotes, RETRY_MS) : null;
+  };
   /** Tells each answer that waits, once. */
   const tellKept = () => {
     for (const k of kept) {
@@ -76,17 +95,14 @@ export function chatFileOf({
       k.told = true;
       const id = messageIdOf(line.thread, line.turn, line.item);
       const lost: Unsaved = { turnId: line.turn, id, said: saidHash(line.text), at: since };
-      try {
-        noteLost(file, line.thread, lost);
-      } catch (e) {
-        // fallback: the companion's word of it is all there is
-        log("lost answer not noted", { id, error: (e as Error).message });
-      }
+      notes.push({ conversation: line.thread, lost });
       unsaved(lost);
     }
+    if (notes.length && !noting) leaveNotes();
   };
-  /** Writes what is kept, oldest first, as far as it goes. */
+  /** Writes what is kept, oldest first, as far as it goes; a line whose time is up is given up, never written. */
   const write = () => {
+    while (kept[0] && Date.now() - kept[0].since >= KEEP_MS) giveUp(kept.shift()!);
     try {
       while (kept[0]) {
         const { line } = kept[0];
@@ -103,20 +119,14 @@ export function chatFileOf({
   };
   const later = () => {
     if (timer || !kept[0]) return;
-    // The last try is made as the oldest line's time is up.
+    // Tried a last time just before the oldest line's time is up, then given up as it is.
     const left = kept[0].since + KEEP_MS - Date.now();
-    timer = setTimeout(
-      () => {
-        timer = null;
-        const age = () => (kept[0] ? Date.now() - kept[0].since : 0);
-        // A process held up this long is too late for even a last try.
-        while (age() >= KEEP_MS + RETRY_MS) giveUp(kept.shift()!);
-        write();
-        while (age() >= KEEP_MS) giveUp(kept.shift()!);
-        later();
-      },
-      Math.min(RETRY_MS, Math.max(left, 0)),
-    );
+    const wait = left > LAST_MS ? Math.min(RETRY_MS, left - LAST_MS) : Math.max(left, 0);
+    timer = setTimeout(() => {
+      timer = null;
+      write();
+      later();
+    }, wait);
   };
 
   try {
@@ -142,6 +152,8 @@ export function chatFileOf({
       timer = null;
       write();
       for (const k of kept.splice(0)) giveUp(k);
+      if (notes.length) leaveNotes();
+      if (noting) clearTimeout(noting);
     },
   };
 }

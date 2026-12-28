@@ -3,7 +3,7 @@
 // this machine's courier and hands each take to the thread as one text, ONCE: the take's token is the text's id.
 //
 // What became of a text is the driver's to tell: `entered`, Codex has it in the conversation, which is all that
-// counts as given; `refused`, it never had it; `taken` and `unsure`, it may enter yet, which is waited for until its
+// counts as given (`confirmed`: it has, and only its line is still to be written, so no wait ends it); `refused`, it never had it; `taken` and `unsure`, it may enter yet, which is waited for until its
 // turn's end or HELD_MS and UNSURE_MS. A text that never entered is told as "may not have been answered", and none is
 // handed over a second time. One text is out at a time.
 //
@@ -27,7 +27,7 @@ const RETRY_MS = 1_000;
 const END_MS = 3_000;
 
 type Told<T extends DriverTell["tell"]> = Extract<DriverTell, { tell: T }>;
-type Outcome = "taken" | "refused" | "unsure" | "entered";
+type Outcome = "taken" | "refused" | "unsure" | "confirmed" | "entered";
 
 /** Whether NOTE, held with a text, is this module's: the text's token. */
 const isChatNote = (note: unknown): boolean => typeof (note as { chat?: unknown } | null)?.chat === "string";
@@ -108,6 +108,12 @@ export function codexChat({
     if (out?.token !== token) return;
     if (was === "refused") return drop(token);
     if (was === "unsure") return void (out.until = Math.min(out.until, at + UNSURE_MS));
+    if (was === "confirmed") {
+      // `entered` or its turn's end comes within seconds, whatever was left of its wait.
+      chat.holdTake(run, token, at);
+      out.until = at + chat.HELD_MS;
+      return;
+    }
     // Taken: its wait runs since it was handed over.
     if (was !== "entered") return;
     chat.gaveTake(run, token);
@@ -182,14 +188,15 @@ export function codexChat({
       return settled(token);
     }
     if (over) return drop(token);
+    const at = now();
     try {
-      chat.holdTake(run, token);
+      chat.holdTake(run, token, at);
     } catch (e) {
       drop(token);
       throw e;
     }
-    out = { token, until: now() + chat.HELD_MS };
-    say({ say: "take", id: token, text: got.text, once: true });
+    out = { token, until: at + chat.HELD_MS };
+    say({ say: "take", id: token, text: got.text, once: true, at });
   };
   /** A look for mail is queued: one at a time. */
   let looking = false;

@@ -39,16 +39,20 @@ let threads = 0;
 
 /**
  * M's Codex session, recorded as its launch would be, on a thread of its own, as the hub gives a conversation one
- * session. ENDS: its prompt's turn ends at once.
+ * session. ENDS: its prompt's turn ends at once; FIRST: other cues for it.
  */
-function codex(/** @type {any} */ m, ends = false) {
+function codex(
+  /** @type {any} */ m,
+  ends = false,
+  /** @type {(thread: string) => object[]} */ first = () => [],
+) {
   const thread = `thread-${m.project}-${++threads}`;
   const env = {
     ...Object.fromEntries(ENV.map((k) => [k, String(m.env[k])])),
     FAKE_THREAD_ID: thread,
   };
   const over = (/** @type {string} */ turn) => completed(turn, "completed", thread);
-  const cues = ends ? [{ on: "turn/start", send: [over("turn-1")] }] : [];
+  const cues = ends ? [{ on: "turn/start", send: [over("turn-1")] }] : first(thread);
   const s = startSession({ main: join(m.home, "bakery"), cues, env });
   const launch = String(s.env.RISA_SESSION_ID);
   const started = new Date().toISOString();
@@ -126,6 +130,25 @@ describe("a phone message to a Codex session", CASE, () => {
     await soon(() => [s.file(), existsSync(s.talk)]).toEqual([null, false]);
   });
 });
+
+it(
+  "a reply of a launch whose first turn never got its answer is on the hub in 2 seconds, with no companion up",
+  CASE,
+  async () => {
+    const m = await machine();
+    // The courier's own look is far off: the publisher finds it.
+    await m.start({ passMs: 60_000 });
+    const s = codex(m, false, (thread) => [
+      { on: "turn/start", before: [said("turn-1", "a1", "ready", thread)], raw: [] },
+    ]);
+    chat.reserveRun(s.run, { program: "codex" });
+    await soon(() => rolesOf(m)).toEqual([["assistant", "ready"]]);
+    const [reply] = await rowsOf(m);
+    expect(new Date(reply.added_at).getTime() - Date.parse(s.lines()[0].at)).toBeLessThan(2_000);
+    expect(s.logged("turn started")).toEqual([]);
+    expect(s.file()?.conversation).toBe(s.thread);
+  },
+);
 
 it(
   "an answer that couldn't be saved, a turn's last or an earlier one, is told as missing, once",
@@ -225,6 +248,24 @@ describe("a Codex launch that is over", CASE, () => {
       ["uncaptured", null],
     ]);
     await soon(() => [chat.readRun(run), readdirSync(dirname(file))]).toEqual([null, []]);
+  });
+
+  it("whose conversation can't be asked for yet is kept until it can", async () => {
+    const m = await machine();
+    const run = { sessions: m.sessions, name: "scout", launch: "codex-1" };
+    chat.reserveRun(run, { program: "codex", now: Date.now() - 86_400_000 });
+    const file = join(m.sessions, ".headless", "scout.codex.chat-codex-1.jsonl");
+    mkdirSync(dirname(file));
+    writeFileSync(file, `${JSON.stringify(line("a1", "one", { thread: `th-${m.project}` }))}\n`, {
+      mode: 0o000,
+    });
+    const { called, lines } = await m.start({ now: () => Date.now() + 60_000 });
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    await soon(passes).toBeGreaterThan(3);
+    expect(chat.readRun(run)).not.toBeNull();
+    await soon(() => lines.join("\n")).toContain("isn't taken in: EACCES");
+    chmodSync(file, 0o600);
+    await soon(() => rolesOf(m)).toEqual([["assistant", "one"]]);
   });
 
   it("whose conversation file could never be made has its answer told as missing, once, and is done with", async () => {

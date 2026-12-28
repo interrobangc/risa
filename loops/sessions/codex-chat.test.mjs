@@ -264,6 +264,8 @@ describe("its waits, the driver played by the test", CASE, () => {
     p.time.ahead = 30 * 60_000;
     await sleep(200);
     expect(p.of("take")).toHaveLength(1);
+    // One time of its handing over, for the driver, the run file and this wait.
+    expect(p.of("take")[0].at).toBe(p.file().claimed[0]?.held);
     expect(p.of("take")[0]).toMatchObject({ once: true, text: expect.stringContaining("message m1") });
     expect(chat.leftOf(p.run.sessions, NAME, { live: () => true, now: Date.now() + 30_000 })).toEqual([]);
     p.c.heard(token, "entered");
@@ -315,6 +317,22 @@ describe("its waits, the driver played by the test", CASE, () => {
     p.time.ahead = 61_000;
     await p.taken(1);
     expect(p.file().left).toEqual(["m1"]);
+  });
+
+  it("a text Codex has said it has, its line still to be written, isn't left as its wait ends", async () => {
+    const p = await played();
+    p.send("m1");
+    const token = await p.taken(1);
+    p.c.heard(token, "unsure");
+    p.time.ahead = UNSURE_MS - 1_000;
+    p.c.heard(token, "confirmed");
+    p.time.ahead = UNSURE_MS + 1_000;
+    await sleep(200);
+    expect(p.of("settled")).toEqual([]);
+    p.c.heard(token, "entered");
+    p.end("turn-1", [{ id: token, entered: true }]);
+    await wait(() => p.of("ended").length === 1, "the turn's end");
+    expect(p.file()).toMatchObject({ left: [], claimed: [] });
   });
 
   it("an unsure text that never entered is left at its turn's end", async () => {

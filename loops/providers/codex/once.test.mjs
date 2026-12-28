@@ -99,6 +99,8 @@ describe("a text taken once", CASE, () => {
     await wait(() => d.logged().some((l) => l.event === "turn completed"), "the turn over");
     await sleep(200);
     expect(d.told("turn-end")).toEqual([]);
+    expect(d.of("t1")).not.toContain("entered");
+    expect(d.told("confirmed")).toEqual([{ tell: "confirmed", id: "t1" }]);
     chmodSync(chatFile, 0o644);
     await wait(() => d.told("turn-end").length > 0, "the turn's end");
     expect(d.told("turn-end")).toMatchObject([{ texts: [{ id: "t1", entered: true }] }]);
@@ -123,7 +125,9 @@ describe("a text taken once", CASE, () => {
     await d.ask({ op: "input", text: "more" });
     await wait(() => d.of("t1").length === 2, "the text entered");
     expect(d.of("t1")).toEqual(["unsure", "entered"]);
-    expect((await kill(d)).texts).toMatchObject([{ id: "t1", note: { of: "t1" }, state: "entered" }]);
+    expect((await kill(d)).texts).toEqual([
+      { id: "t1", note: { of: "t1" }, state: "entered", since: expect.any(Number) },
+    ]);
   });
 
   it("entered before its answer that never comes stays entered", async () => {
@@ -165,6 +169,18 @@ it(
     await kill(d);
     await sleep(200);
     expect(d.told("turn-end")).toHaveLength(2);
+  },
+);
+
+it(
+  "a text that isn't once is taken by a reply that says nothing, and given no second time",
+  CASE,
+  async () => {
+    const d = await busy([{ on: "turn/steer", raw: [over, '{"id":%id}'] }]);
+    d.take("t1", false);
+    await wait(() => d.of("t1").length > 0, "its outcome");
+    await sleep(200);
+    expect([d.of("t1"), d.given().length]).toEqual([["taken"], 1]);
   },
 );
 

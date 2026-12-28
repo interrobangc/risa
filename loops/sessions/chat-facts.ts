@@ -1,7 +1,7 @@
 // What the machine's courier is told of the sessions of a records folder (realtime-chat-courier-1): messaging's
 // CourierFacts, as far as sessions knows them, from the records and the run files (chat-run.ts).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import type { CourierFacts, HandAsk, LogHere, RunHere, RunRef, TakeId } from "../messaging/door.ts";
 import { adapterFor, unknownProgram } from "../providers/door.ts";
 import * as logs from "./chat-logs.ts";
@@ -9,11 +9,14 @@ import * as chat from "./chat-run.ts";
 import { postToInbox } from "./inbox-post.ts";
 import { movedSocket } from "./inbox-targets.ts";
 import { isHosted, isLive, liveState, passProbe, pidLive, readAhead } from "./liveness.ts";
-import { readRecord, readRecords } from "./record.ts";
+import { launchFolder, readRecord, readRecords } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
 /** How long a session's life is taken as read: asking its program's service takes a second or more. */
 const LIVE_MS = 20_000;
+
+/** How long a run whose conversation can't be asked for is kept: as long as the publisher keeps one it can't read. */
+const UNREAD_MS = 30 * 24 * 60 * 60_000;
 
 type Row = { name: string; record: SessionRecord };
 /** Whether a session ran when it was last asked, and under which pid. */
@@ -96,29 +99,33 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
 
   /**
    * What the drivers of FOLDER's launches left on the disk is put in their run files: which conversation a launch is on,
-   * where neither a hook nor a companion was up to say it, and the answers that may be missing in its file.
+   * where neither a hook nor a companion was up to say it, and the answers that may be missing in its file. The runs
+   * for which that failed, by their name and launch, and why: they are tried again at the next call.
    */
-  function takeIn(folder: string) {
-    for (const { run, file } of chat.chatRuns(folder))
+  function takeIn(folder: string): Map<string, string> {
+    const failed = new Map<string, string>();
+    for (const run of chat.runsIn(folder))
       try {
-        const { launchLog, lost } = wroteOf(run, file.program) ?? {};
-        if (file.conversation === null) {
-          const log = launchLog?.(join(folder, ".headless"), run.name, run.launch);
-          if (log) chat.bindRun(run, { ...log, socket: null }, "", {});
-        }
-        const { transcript } = chat.readRun(run) ?? {};
-        for (const a of (transcript && lost?.(transcript)) || []) {
+        const file = chat.readRun(run);
+        const { launchLog, lost } = (file && wroteOf(run, file.program)) ?? {};
+        if (!file || !lost) continue;
+        const log =
+          file.conversation === null ? launchLog?.(launchFolder(folder), run.name, run.launch) : null;
+        if (log) chat.bindRun(run, { ...log, socket: null }, "", {});
+        const transcript = log?.transcript ?? file.transcript;
+        for (const a of transcript ? lost(transcript) : []) {
           logs.noteStop(run, a.conversation, a, a.at);
           a.noted();
         }
       } catch (e) {
-        // fallback: the next look tries again
-        console.error(`${run.name}'s conversation isn't taken in: ${e instanceof Error ? e.message : e}`);
+        // fallback: the run is kept (`look`) and told (`logs`), and the next call tries again
+        failed.set(`${run.name}/${run.launch}`, e instanceof Error ? e.message : String(e));
       }
+    return failed;
   }
 
   async function look(folder: string, now: number, keep: (log: LogHere) => boolean) {
-    takeIn(folder);
+    const failed = takeIn(folder);
     const rows = readRecords(folder).filter(
       ({ record }) => record.pid && !record.ended && !unknownProgram(record),
     );
@@ -162,7 +169,9 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
         ids: chat.leftOf(folder, name, {
           now,
           live,
-          keep: (run, file) => logs.logsIn(run, file, true).flatMap(readable).some(keep),
+          keep: (run, file) =>
+            (failed.has(`${run.name}/${run.launch}`) && now - file.made < UNREAD_MS) ||
+            logs.logsIn(run, file, true).flatMap(readable).some(keep),
           discard: (run, file) => {
             const { discard } = wroteOf(run, file.program) ?? {};
             for (const log of discard ? logs.logsIn(run, file, true).flatMap((l) => l.runs) : [])
@@ -195,8 +204,10 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     logs: (folder) => {
       // As the last look read them: a session that has just started runs.
       const live = (record: SessionRecord) => lives.get(keyOf(folder, { record }))?.pid !== null;
+      // First, on the publisher's own beat: a launch nobody bound is read as soon as any other.
+      const failed = [...takeIn(folder)].map(([run, why]) => `${run}'s conversation isn't taken in: ${why}`);
       const found = logs.logsOf(folder, { live });
-      return { logs: found.logs.flatMap(readable), faults: found.faults };
+      return { logs: found.logs.flatMap(readable), faults: [...found.faults, ...failed] };
     },
     readLog: (run, conversation, seen) => logs.readLog(runOf(run), conversation, seen),
     stopTold: (stop, entry) => logs.stopTold(runOf(stop.run), stop.id, entry),

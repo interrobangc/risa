@@ -25,9 +25,9 @@ export type HandedText = (
   | { id: string; note: unknown; state: "held" | "taking" }
   | { id: string; note: unknown; state: "taken"; via: string }
   | { id: string; note: unknown; state: "refused"; error: string }
-  /** Once texts only: sent, and no refusal came; and in the thread, as the program itself says. */
+  /** Once texts only: sent, and no refusal came; in the thread, as the program itself says, its line still to be written; and in the conversation file too. */
   | { id: string; note: unknown; state: "unsure"; error: string }
-  | { id: string; note: unknown; state: "entered" }
+  | { id: string; note: unknown; state: "confirmed" | "entered" }
 ) & {
   /** When it was handed over, and when it came to that state, ms; a driver of an older release tells neither. */
   since?: number;
@@ -66,14 +66,16 @@ export type DriverTell =
   | { tell: "refused"; id: string; error: string }
   | { tell: "unsure"; id: string; error: string }
   /** It is in the thread, and in the conversation file where one is kept. It may come before `taken`, which isn't told then. */
-  | { tell: "entered"; id: string };
+  | { tell: "entered"; id: string }
+  /** It is in the thread, but its line can't be written yet: `entered` or its turn's end follows within seconds. */
+  | { tell: "confirmed"; id: string };
 
 /** What the companion says, one line each. */
 export type CompanionSay =
   /** Keep NOTE under the text's id until it is settled. */
   | { say: "hold"; id: string; note: unknown }
-  /** ONCE: never handed over a second time, whatever comes of it. */
-  | { say: "take"; id: string; text: string; once?: true }
+  /** ONCE: never handed over a second time, whatever comes of it. AT: when it was handed over, ms, by the companion's word. */
+  | { say: "take"; id: string; text: string; once?: true; at?: number }
   | { say: "settled"; id: string }
   /** An idle thread that is due may carry on. */
   | { say: "wake" }
@@ -98,9 +100,13 @@ const STEADY_MS = 60_000;
 export interface Companion {
   /** Starts it; what is told before then is told at its start, where it still matters. */
   start(): void;
-  tell(t: Exclude<DriverTell, { tell: "hello" | "taken" | "refused" | "unsure" | "entered" }>): void;
+  tell(
+    t: Exclude<DriverTell, { tell: "hello" | "taken" | "refused" | "unsure" | "entered" | "confirmed" }>,
+  ): void;
   /** The once text ID is in the thread. */
   entered(id: string): void;
+  /** The once text ID is in the thread, its line not yet in the conversation file. */
+  confirmed(id: string): void;
   /** Starts one given up once more: `back` once it says a word, else `gone` again. False, starting none, when one runs or is about to. */
   retry(): boolean;
   /** Closes its stdin: it ends by itself. */
@@ -159,7 +165,7 @@ export function companionOf(opts: CompanionOpts): Companion {
   /** The outcome of a text taken once: none for one settled, or in the thread already. */
   const onceOutcome = (text: HandedText) => {
     const known = texts.get(text.id);
-    if (known && known.state !== "entered") outcome(text);
+    if (known && known.state !== "entered" && known.state !== "confirmed") outcome(text);
   };
 
   const hear = (m: CompanionSay) => {
@@ -174,7 +180,7 @@ export function companionOf(opts: CompanionOpts): Companion {
       case "take": {
         const { id } = m;
         const note = texts.get(id)?.note ?? null;
-        texts.set(id, { id, note, state: "taking", since: Date.now() });
+        texts.set(id, { id, note, state: "taking", since: m.at ?? Date.now() });
         if (m.once)
           return void opts.take(m.text, { id, once: true }).then(
             ({ via }) => onceOutcome({ id, note, state: "taken", via }),
@@ -273,6 +279,12 @@ export function companionOf(opts: CompanionOpts): Companion {
       if (!known) return;
       texts.set(id, { id, note: known.note, state: "entered", since: known.since });
       write({ tell: "entered", id });
+    },
+    confirmed(id) {
+      const known = texts.get(id);
+      if (!known) return;
+      texts.set(id, { id, note: known.note, state: "confirmed", since: known.since, at: Date.now() });
+      write({ tell: "confirmed", id });
     },
     retry() {
       if (child || timer) return false;

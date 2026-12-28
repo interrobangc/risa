@@ -450,6 +450,7 @@ export function companion({
           chat?.heard(t.id, "refused");
           return mail.heard(t.id, { error: t.error });
         case "unsure":
+        case "confirmed":
         case "entered":
           return chat?.heard(t.id, t.tell);
       }

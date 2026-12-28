@@ -32,6 +32,8 @@ export interface TurnFacts {
    * entered. Its turn's end isn't told before this is known.
    */
   saved(id: string, isIn: boolean): void;
+  /** Whether the text ID is in the thread, and its line still on its way to the file. */
+  isSaving(id: string): boolean;
   /** TURNID is over. LATEST is the last turn the driver knew it had started. */
   completed(turnId: string, status: string, latest: string | null): void;
 }
@@ -103,6 +105,7 @@ export function turnFacts(ended: (end: TurnEnd) => void, entered: (id: string) =
       turn(turnId).texts.set(id, false);
       saving.add(id);
     },
+    isSaving: (id) => saving.has(id),
     saved(id, isIn) {
       if (!saving.delete(id)) return;
       for (const [turnId, { texts }] of turns)

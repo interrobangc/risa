@@ -86,6 +86,36 @@ it("gives each message its own 5 seconds, not those of the one it waits behind",
   expect(l.lines()).toEqual([""]);
 });
 
+it("writes nothing once its time is up, on a late timer or at the end", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  chat.completed(say("a1", "one"));
+  l.shut(false);
+  // Held up: the timer due after a second comes after 5.5.
+  vi.setSystemTime(Date.now() + 4_500);
+  vi.advanceTimersByTime(1_000);
+  l.shut(true);
+  chat.completed(say("a2", "two"));
+  l.shut(false);
+  vi.setSystemTime(Date.now() + 5_500);
+  chat.close();
+  expect(l.lines()).toEqual([""]);
+});
+
+it("goes on trying to leave word of a lost answer, long after the answer itself is given up", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  chmodSync(l.dir, 0o500);
+  chat.completed(say("a1", "one"));
+  vi.advanceTimersByTime(20_000);
+  chmodSync(l.dir, 0o700);
+  expect(wrote.lost(l.file)).toEqual([]);
+  vi.advanceTimersByTime(1_000);
+  expect(wrote.lost(l.file)).toMatchObject([{ id: "th/turn-1/a1" }]);
+});
+
 it("leaves word of an answer it can't write beside the file, for a reader to note, and takes it along when discarded", () => {
   const l = launch();
   const chat = l.make();
