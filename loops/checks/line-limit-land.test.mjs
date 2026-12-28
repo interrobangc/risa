@@ -154,7 +154,7 @@ describe("land's splits step", () => {
         ),
         { cwd: repo, encoding: "utf8", env: { ...env, ADD_LOG: addLog() } },
       );
-    writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: {} }));
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ type: "module", scripts: {} }));
     expect(splits()).toMatchObject({ status: 0, stdout: "", stderr: "" });
     expect(adds()).toEqual([]);
     git("checkout", "-q", "--", "package.json");
