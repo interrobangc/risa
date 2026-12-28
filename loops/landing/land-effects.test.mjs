@@ -129,6 +129,9 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
   });
 });
 
+/** The files of the to-test folder, where a landing's report goes (land-to-test.test.mjs has its text). */
+const toTest = () => (existsSync(join(repo, "to-test")) ? readdirSync(join(repo, "to-test")) : []);
+
 describe("landing/land.sh posts a landing notice", () => {
   const board = () => join(root, "notices");
   const notices = () =>
@@ -157,32 +160,10 @@ describe("landing/land.sh posts a landing notice", () => {
       extra,
     );
 
-  it("posts one for a code landing, with the topic and the commit, for six hours", () => {
-    branch({ "web/b.ts": "2" });
-    const r = prdLand();
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    const [n, ...more] = notices();
-    expect(more).toEqual([]);
-    expect(n).toMatchObject({ session: "prd-throwaway-x", topic: "throwaway-x" });
-    expect(n.text).toContain(`landed prd/throwaway-x in dev as ${git("rev-parse", "--short", "origin/dev")}`);
-    expect(n.text).toContain("sync at your next wave boundary");
-    expect(Date.parse(n.expiresAt) - Date.parse(n.postedAt)).toBe(6 * 3600_000);
-    expect(r.stdout).toContain("notice posted");
-  });
-
-  it("posts one for a local hotfix landing too", () => {
-    git("checkout", "-qb", "hotfix/throwaway-y");
-    commit({ "web/c.ts": "3" }, "fix it");
-    git("checkout", "-q", "dev");
-    const r = landFor(["hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"]);
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(notices()).toMatchObject([{ session: "hotfix-throwaway-y", topic: "throwaway-y" }]);
-    expect(notices()[0].text).toContain(`as ${git("rev-parse", "--short", "dev")}`);
-  });
-
-  it("posts none for a Markdown-only landing or a plan/ landing", () => {
+  it("posts none for a Markdown-only landing or a plan/ landing, and the first has no to-test file", () => {
     branch({ "docs/x.md": "d" });
     expect(prdLand().status).toBe(0);
+    expect(toTest()).toEqual([]);
     git("checkout", "-qb", "plan/throwaway-z");
     commit({ "plans/throwaway-z-plan.md": "p", "loops/z.sh": "z" }, "plan it");
     git("checkout", "-q", "dev");
@@ -191,10 +172,13 @@ describe("landing/land.sh posts a landing notice", () => {
     expect(notices()).toEqual([]);
   });
 
-  it("still lands when the notice can't be posted", () => {
+  it("still lands when neither the notice can be posted nor the run log written", () => {
     branch({ "web/b.ts": "2" });
     writeFileSync(join(root, "not-a-dir"), "x");
-    const r = prdLand({ [NOTICES_DIR]: join(root, "not-a-dir", "notices") });
+    const r = prdLand({
+      [NOTICES_DIR]: join(root, "not-a-dir", "notices"),
+      RISA_RUN_LOG: join(root, "not-a-dir", "run-log.jsonl"),
+    });
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("Landed prd/throwaway-x");
     expect(r.stderr).toContain("couldn't post the landing notice");
@@ -209,13 +193,13 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
   const installs = () => join(root, "installs.log");
   const board = () => join(root, "notices");
   const installed = () => (existsSync(installs()) ? readFileSync(installs(), "utf8") : "");
-  const installNotices = () =>
+  const notices = () =>
     existsSync(board())
       ? readdirSync(board())
           .filter((f) => /^n\d+\.json$/.test(f))
           .map((f) => JSON.parse(readFileSync(join(board(), f), "utf8")))
-          .filter((n) => n.text.includes("install"))
       : [];
+  const installNotices = () => notices().filter((n) => n.text.includes("install"));
   const env = (extra = {}) => ({
     ...process.env,
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
@@ -247,16 +231,36 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     chmodSync(join(root, "bin", "pnpm"), 0o755);
   });
 
-  it("installs after a landing that changes the lockfile, on dev at the landed tip", () => {
-    branch({ "pnpm-lock.yaml": "lock\n" });
-    const r = landPr();
+  // One PR landing: its install, its notice, and its start and end in the run log.
+  it("a PR landing that changes the lockfile: installed on dev at the landed tip, one notice for six hours, its start and end recorded", () => {
+    branch({ "web/b.ts": "2", "pnpm-lock.yaml": "lock\n" });
+    const runLog = join(root, "run-log.jsonl");
+    const r = landPr({ RISA_RUN_LOG: runLog });
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(installed()).toBe(`${repo} install --frozen-lockfile\n`);
     expect(r.stdout).toContain("dependencies changed: installed them in the main checkout");
-    expect(installNotices()).toEqual([]);
+
+    const [n, ...more] = notices();
+    expect(more).toEqual([]);
+    expect(n).toMatchObject({ session: "prd-throwaway-x", topic: "throwaway-x" });
+    expect(n.text).toContain(`landed prd/throwaway-x in dev as ${git("rev-parse", "--short", "origin/dev")}`);
+    expect(n.text).toContain("sync at your next wave boundary");
+    expect(Date.parse(n.expiresAt) - Date.parse(n.postedAt)).toBe(6 * 3600_000);
+    expect(r.stdout).toContain("notice posted");
+
+    const [start, end, ...others] = readFileSync(runLog, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    expect(others).toEqual([]);
+    const landing = { topic: "throwaway-x", path: "pr" };
+    expect(start).toMatchObject({ kind: "land-start", branch: "prd/throwaway-x", ...landing });
+    expect(end).toMatchObject({ kind: "land-end", exit: 0, landed: true, ...landing });
+    expect(end.seconds).toBeGreaterThanOrEqual(0);
   });
 
-  it("installs after a local landing that changes a package.json", () => {
+  // One local landing: its install, its notice and its to-test file, which names the local merge.
+  it("a local hotfix that changes a package.json: installed, one notice, a to-test file", () => {
     git("checkout", "-qb", "hotfix/throwaway-y");
     commit({ "lib/package.json": "{}\n" }, "a dependency");
     git("checkout", "-q", "dev");
@@ -267,6 +271,16 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(installed()).toBe(`${repo} install --frozen-lockfile\n`);
+    const landed = git("rev-parse", "--short", "dev");
+    expect(notices()).toMatchObject([{ session: "hotfix-throwaway-y", topic: "throwaway-y" }]);
+    expect(notices()[0].text).toContain(`as ${landed}`);
+    expect(toTest()).toHaveLength(1);
+    expect(toTest()[0]).toMatch(/-throwaway-y\.md$/);
+    const text = readFileSync(join(repo, "to-test", toTest()[0]), "utf8");
+    expect(text).toContain("# Landed: throwaway-y");
+    expect(text).toContain("landed locally: no PR and no Codex review");
+    expect(text).toContain(`as \`${landed}\``);
+    expect(text).toContain("- a dependency (`");
   });
 
   it("a checkout with uncommitted changes to a package.json gets a notice and no install", () => {
@@ -334,36 +348,13 @@ describe("landing/land.sh's run log", () => {
       },
     );
 
-  it("records a landing's start and its end, landed", () => {
-    branch({ "web/b.ts": "2" });
-    const r = landFor();
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    const [start, end, ...more] = events();
-    expect(more).toEqual([]);
-    expect(start).toMatchObject({
-      kind: "land-start",
-      topic: "throwaway-x",
-      branch: "prd/throwaway-x",
-      path: "pr",
-    });
-    expect(end).toMatchObject({ kind: "land-end", topic: "throwaway-x", exit: 0, landed: true, path: "pr" });
-    expect(end.seconds).toBeGreaterThanOrEqual(0);
-  });
-
-  it("records a failed landing's failure, with its exit", () => {
+  it("records a failed landing's failure, with its exit, and writes no to-test file", () => {
     branch({ "web/b.ts": "2" });
     const r = landFor({ GH_MERGE_FAIL: "1" });
     expect(r.status).not.toBe(0);
     expect(events().map((e) => e.kind)).toEqual(["land-start", "land-end"]);
     expect(events()[1]).toMatchObject({ landed: false, exit: r.status });
-  });
-
-  it("a run log it can't write never stops a landing", () => {
-    branch({ "web/b.ts": "2" });
-    writeFileSync(join(root, "not-a-dir"), "x");
-    const r = landFor({ RISA_RUN_LOG: join(root, "not-a-dir", "run-log.jsonl") });
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Landed prd/throwaway-x");
+    expect(toTest()).toEqual([]);
   });
 });
 

@@ -22,7 +22,7 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 4. **A check still out (exit 75)** is named: the same call again joins what still runs and keeps what passed. Out twice: ask the user.
 5. **A refusal of `land`** (its own words and exit code): answer it as _The landing_ says, then the same call again.
 6. **Where the landing waits for the user's word:** add `--stop-at-ready`, show them what is ready, and on their word run the call without it: what still holds isn't run again.
-7. **Blockers past round 3** are the user's call: once the report's other checks pass, ask them; on their word the same call with `--by-user` lands it, else close for a replan.
+7. **Blockers past round 3** are the user's call: once the report's other checks pass, ask them; on their word the same call with `--by-user` lands it, else close for a replan. Where an order of theirs covers it (`risa fleet prefs`), it goes by _Past the review rounds_ instead, asking them nothing.
 8. **Once landed:** read what it filed. File each line reading NOT FILED yourself; for each that looks like an existing item, `note` that item if it covers the finding, else `risa backlog add … --anyway`. Copy the times, the goals' answers and Codex's filed findings it prints into the landing report (_The landing_, _The report_), mark the parts `landed`, then _Docs at landing_.
 9. **Landed without the call** (`land --resume`, a hotfix landed by hand after it was reviewed): file the last report's open findings by hand, unless the call that stopped printed them as backlog items already.
 
@@ -44,13 +44,22 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 3. **The brief:** `risa prompt skeptic code --topic <topic> --tip <tip> --round <n> --evidence <file>`. Run it as _Running a skeptic_ says, `--kind code`.
 4. **Record it:** `risa skeptic record --kind code --topic <topic> --tip <tip> --round <n> --verdict go|blockers --why "<its why line>" --findings <its answer file> --model <the model its run says answered>`.
 
-**Rounds:** `--round 1` for the first review since the topic's last landing. `--round 2` for any later review of a tip descending from a reviewed one (a blocker fix, a red-CI fix, a fix for a Codex finding, the coordinator's one more fix). `--round 3` for a fix past round-2 blockers once two round-2 reviews found blockers (the brief refuses a third round 2). There is no round 4: past round-3 blockers, ask the user (land it with `--no-review` on their word, or close for a replan). `land`'s refusal names the round to run.
+**Rounds:** `--round 1` for the first review since the topic's last landing. `--round 2` for any later review of a tip descending from a reviewed one (a blocker fix, a red-CI fix, a fix for a Codex finding, the coordinator's one more fix). `--round 3` for a fix past round-2 blockers once two round-2 reviews found blockers (the brief refuses a third round 2). There is no round 4: past round-3 blockers go by _Past the review rounds_ where an order of the user's covers them; else ask the user (land it with `--no-review` on their word, or close for a replan). `land`'s refusal names the round to run.
 
 **On blockers:** run each `risa slice … --redo` line the record prints, as printed, with no judgement, after committing _Status_: the rerun's fix merges on top before round 2. Every other blocker goes to the agent whose slice it names (a fix request, as your prompt says), or to a fresh fix agent in that slice's worktree; the fix reruns only that slice's `Check:` file, never the full tests. Merge it, then run round 2 on the fix's diff (`git diff <the reviewed tip>...<tip>` as the diff file) with the round-1 answer as `--earlier <file>`: it raises nothing outside them but a missed fault that would block even if rare.
 
 **A blocker standing after round 2** goes to the coordinator, whose three moves are: one more fix with a named approach (then round 2 again, or round 3 after two round-2 blockers); an override, recorded only after the finding is filed urgent (`risa backlog add bug … --prd fixes-urgent --status triaged`): `risa skeptic record --kind code --topic <topic> --tip <tip> --verdict override --why "<the urgent item's id>: <the blocker>"`, listed in the landing report in one line; or a replan close (your prompt's replan bar).
 
 **After the go:** file each follow-up (`risa backlog add … --prd <topic> --status triaged`), and decide each test-pruning finding: fix it now on its slice, or file it. Then run the wave's CI once. A fix for red CI moves the tip: it gets a round-2 review of that fix's diff before the landing.
+
+### Past the review rounds
+
+An order of the user's in the ledger (`risa fleet prefs`; its scope this project or all) may let finished work past round-3 blockers land without asking them. It stands on three yeses to the very tip, the report's other checks passed; whether the order holds now (some are for a night only) is the coordinator's to say.
+
+1. **Send the coordinator** the tip, the last blockers with your answer to each, and the order's id. It asks the Fable reviewer; you run the Opus skeptic: a land brief on the same facts, the full tip in it, _Running a skeptic_ with `--kind land --past-rounds <tip>`, which records its answer itself.
+2. **The other two record their own,** each from its own session, a yes as `go`: `risa skeptic record --kind land --action past-rounds --as coordinator|fable --topic <topic> --tip <tip> --verdict go|no --why "<one line>"` (the Fable reviewer with `--model <m>`). Nobody records another's.
+3. **File no question to the user before the three have answered.** A no, or a yes that can't be had, then becomes one, as a landing with no order does. A new commit needs three new yeses; a plain merge of the trunk doesn't.
+4. **With all three:** the landing call again with `--order <p-id>`, never `--by-user`. It checks the order and the three as it starts and up to the merge, and refuses naming what is missing. The order replaces the review rounds only: the tests and Codex gate as ever. It tells the user of the landing itself; a line reading NOT TOLD is yours to file. A hotfix goes to the user instead.
 
 ### Running a skeptic
 

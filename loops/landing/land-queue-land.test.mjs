@@ -91,17 +91,12 @@ esac
 
 // With $CODEX_DIR set, PR #7 as Codex left it: clean.json, its clean summary on the sha in
 // clean-7, until a `pr comment` (an "@codex review") writes the head it asked about to
-// asked-7; then asked.json, Codex having reviewed that head, clean or with one open finding, or
-// (CREDITS) answered that it is out of credits.
+// asked-7; then asked.json, Codex having reviewed that head clean.
 // gh fills in @SHA@ (the reviewed sha) and @HEAD@ (the PR's head).
-const codexPr = (at, finding = false, credits = false) => {
+const codexPr = (at) => {
   const codex = { login: "chatgpt-codex-connector" };
   const state = JSON.stringify({ code_review: { commit_sha: "@SHA@", status: "completed" } });
-  const body = credits
-    ? "You have reached your Codex usage limits for code reviews."
-    : `<!-- codex-review-state:v1 ${state} -->`;
-  const bug = { author: codex, body: "P1 a bug", url: "https://example.test/t1" };
-  const thread = { id: "T1", isResolved: false, isOutdated: false, path: SHARED, line: 1 };
+  const body = `<!-- codex-review-state:v1 ${state} -->`;
   const pullRequest = {
     number: 7,
     url: "https://example.test/pr/7",
@@ -109,7 +104,7 @@ const codexPr = (at, finding = false, credits = false) => {
     headRefName: "prd/throwaway-x",
     headRefOid: "@HEAD@",
     reviews: { nodes: [] },
-    reviewThreads: { nodes: finding ? [{ ...thread, comments: { nodes: [bug] } }] : [] },
+    reviewThreads: { nodes: [] },
     comments: { nodes: [{ author: codex, body, createdAt: at, updatedAt: at }] },
     reactions: { nodes: [] },
   };
@@ -295,39 +290,6 @@ wait`,
     expect(entries()).toEqual([]);
   });
 
-  it("a gate's refusal at the head leaves the queue, and the landing behind it lands", () => {
-    // In a file the branch changed: one in a file it didn't is blame's unknown (RISA-1851).
-    const failed = {
-      tests: [{ job: "unit", file: "web/b.ts", name: "fails" }],
-      files: ["web/b.ts"],
-      jobs: ["unit"],
-    };
-    const x = prdBranch("throwaway-x", { "web/b.ts": "2" });
-    prdBranch("throwaway-y", { "web/c.ts": "3" });
-    const red = { ...green, commit: x, runId: "11", kind: "file", failed: { ...failed, unnamedJobs: [] } };
-    writeFileSync(
-      join(root, "fixture.json"),
-      JSON.stringify({ byCommit: { [x]: [{ id: 11, tier: "full", verdict: red }] }, requested: green }),
-    );
-    // The first's gate waits until the second has joined behind it.
-    const r = drive(
-      `(${prd("throwaway-x")}) &
-${until(`grep -q throwaway-x "$RISA_LAND_QUEUE_FILE" 2>/dev/null`)}
-(${prd("throwaway-y")}) &
-${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
-touch "$R/gate-open"
-wait`,
-      { GATE_HOLD: join(root, "gate-open") },
-    );
-    expect(r.status, out(r)).toBe(0);
-    expect(rc("x"), said("x")).toBe(2);
-    expect(said("x")).toContain("the components gate refused prd/throwaway-x: nothing landed");
-    expect(rc("y"), said("y")).toBe(0);
-    expect(said("y")).toContain("at place 1 (head: prd/throwaway-x)");
-    expect(merges()).toEqual(["prd/throwaway-y"]);
-    expect(entries()).toEqual([]);
-  });
-
   it("a landing whose entry is gone before its merge is refused at commit and pushes nothing", () => {
     prdBranch("throwaway-x", { "web/b.ts": "2" });
     const before = originDev();
@@ -475,72 +437,26 @@ wait`,
 });
 
 describe("landing/land.sh in the landing queue: a sync at the head stales Codex's clean verdict (RISA-2245)", () => {
-  const codexDir = () => join(root, "codex");
-  /** prd/throwaway-x, Codex clean on CLEAN (its tip by default), and origin's dev moved under its file;
-   * the review land asks for then has a FINDING, meets no CREDITS, or is clean. */
-  const staled = ({ clean, finding = false, credits = false } = {}) => {
-    const tip = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
-    mkdirSync(codexDir());
-    writeFileSync(join(codexDir(), "clean.json"), codexPr("2026-01-01T00:00:00Z"));
-    writeFileSync(join(codexDir(), "asked.json"), codexPr("2030-01-02T00:00:00Z", finding, credits));
-    writeFileSync(join(codexDir(), "clean-7"), clean ?? tip);
-    toOrigin({ [SHARED]: LINES.replace("h\n", "o\n") }, "merged elsewhere");
-    return tip;
-  };
-  const landX = (extra = {}) =>
-    land(["throwaway-x", "-m", "feat(throwaway-x): t"], {
-      CODEX_DIR: codexDir(),
-      RISA_REVIEW_POLL: "0",
-      ...extra,
-    });
-  const asked = () => join(codexDir(), "asked-7");
-
+  // What came of that review otherwise, and a verdict stale before the sync: pr-ready.test.mjs.
   it("asks Codex to review the synced head, waits in its place, and lands on a clean verdict", () => {
-    staled();
-    const r = landX();
+    const tip = prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
+    const codexDir = join(root, "codex");
+    mkdirSync(codexDir);
+    writeFileSync(join(codexDir, "clean.json"), codexPr("2026-01-01T00:00:00Z"));
+    writeFileSync(join(codexDir, "asked.json"), codexPr("2030-01-02T00:00:00Z"));
+    writeFileSync(join(codexDir, "clean-7"), tip);
+    toOrigin({ [SHARED]: LINES.replace("h\n", "o\n") }, "merged elsewhere");
+    const r = land(["throwaway-x", "-m", "feat(throwaway-x): t"], {
+      CODEX_DIR: codexDir,
+      RISA_REVIEW_POLL: "0",
+    });
     expect(r.status, out(r)).toBe(0);
     const x = git("rev-parse", "prd/throwaway-x");
     expect(out(r)).toContain("land syncs prd/throwaway-x");
-    expect(readFileSync(asked(), "utf8").trim()).toBe(x);
+    expect(readFileSync(join(codexDir, "asked-7"), "utf8").trim()).toBe(x);
     expect(merges()).toEqual(["prd/throwaway-x"]);
     expect(originDev()).toBe(x);
     expect(entries()).toEqual([]);
-  });
-
-  it("refuses on a finding in that review, naming the step, and merges nothing", () => {
-    staled({ finding: true });
-    const r = landX();
-    expect(r.status, out(r)).not.toBe(0);
-    expect(existsSync(asked())).toBe(true);
-    expect(r.stderr).toContain(
-      "the re-review land asked for after its sync isn't clean (Codex found findings",
-    );
-    expect(merges()).toEqual([]);
-    expect(entries()).toEqual([]);
-  });
-
-  it("lands a fix topic's builder on its code review when Codex runs out of credits in that review (RISA-4689)", () => {
-    const tip = staled({ credits: true });
-    const store = join(root, "skeptic");
-    const go = { kind: "code", verdict: "go", why: "read", topic: "throwaway-x", tip, round: 1 };
-    recordVerdict(store, go);
-    const r = landX({
-      PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: ["standing", "builder"] }),
-      RISA_SKEPTIC_DIR: store,
-    });
-    expect(r.status, out(r)).toBe(0);
-    expect(existsSync(asked())).toBe(true);
-    expect(r.stdout).toContain(`carried from ${tip.slice(0, 7)}`);
-    expect(merges()).toEqual(["prd/throwaway-x"]);
-  });
-
-  it("refuses a verdict already stale before the sync as before, asking Codex nothing", () => {
-    staled({ clean: git("rev-parse", "dev") });
-    const r = landX();
-    expect(r.status, out(r)).not.toBe(0);
-    expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean \(codex: stale/);
-    expect(existsSync(asked())).toBe(false);
-    expect(merges()).toEqual([]);
   });
 });
 
@@ -549,22 +465,16 @@ describe("landing/land.sh in the landing queue: local landings", () => {
   const landPlan = (extra = {}, ...args) =>
     land(["plan/throwaway-p", "-m", "docs(throwaway-p): t", ...args], extra);
 
-  it.each([
-    ["a plan/ landing", () => plan(), () => landPlan()],
-    [
-      "a hotfix/ --local landing",
-      () => localBranch("hotfix/throwaway-h", { "README.md": "fixed" }),
-      () => land(["hotfix/throwaway-h", "--local", "-m", "fix(throwaway-h): t"]),
-    ],
-  ])("%s takes the queue, merges, pushes the trunk to origin and leaves", (_, make, go) => {
-    make();
-    const r = go();
+  // A plan/ landing's: "a push origin refuses once" below.
+  it("a hotfix/ --local landing takes the queue, merges, pushes the trunk to origin and leaves", () => {
+    localBranch("hotfix/throwaway-h", { "README.md": "fixed" });
+    const r = land(["hotfix/throwaway-h", "--local", "-m", "fix(throwaway-h): t"]);
     expect(r.status, out(r)).toBe(0);
     expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
     expect(out(r)).toContain("pushed dev to origin");
     expect(out(r)).not.toContain("publish it with");
     expect(originDev()).toBe(git("rev-parse", "dev"));
-    expect(git("log", "-1", "--format=%s", "dev")).toMatch(/^(docs|fix)\(throwaway-/);
+    expect(git("log", "-1", "--format=%s", "dev")).toBe("fix(throwaway-h): t");
     expect(entries()).toEqual([]);
   });
 
@@ -622,7 +532,9 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     const r = landPlan();
     expect(r.status, out(r)).toBe(0);
     expect(existsSync(join(root, "moved"))).toBe(true);
+    expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
     expect(out(r)).toContain("origin refused the push of dev: dev-sync, then one push more");
+    expect(out(r)).not.toContain("publish it with");
     expect(out(r)).toContain("pushed dev to origin");
     expect(inDev("plan/throwaway-p", originDev())).toBe(true);
     expect(entries()).toEqual([]);

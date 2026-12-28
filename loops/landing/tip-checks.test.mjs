@@ -1,10 +1,12 @@
 // The checks of a tip that no CI tier makes, on values: each refusal with its cause and exit, what is
 // read in place of a run, and the sync a tip that lacks the trunk gets first. The program and its
 // lease are land-queue-tooling.test.mjs's and land-tooling-record.test.mjs's.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
-import { testTempDir } from "../test-support/test-temp.mjs";
-import { checkRecord, contextGate, recordLine, runRecord, toolingGate } from "./tip-checks.ts";
+import { runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { checkRecord, contextChecks, contextGate, recordLine, runRecord, toolingGate } from "./tip-checks.ts";
 
 const TIP = "abcdef0123456789";
 const OK = { ok: true, out: "fine" };
@@ -36,6 +38,26 @@ describe("the context gate", () => {
       exit,
       why: expect.stringContaining(why),
     });
+  });
+});
+
+it("a tip cut before the map's format check lands on the context check alone (RISA-2449)", () => {
+  const main = testTempDir("tip-checks-");
+  const git = (...a) => {
+    const r = runShort("git", ["-C", main, ...a], { encoding: "utf8", limit: 60 });
+    if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    return String(r.stdout).trim();
+  };
+  mkdirSync(join(main, "loops"));
+  writeFileSync(join(main, "loops", "context-map.ts"), 'console.log("contexts: stub");\n');
+  git("init", "-q", "-b", "dev");
+  git("add", "-A");
+  git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "the reader alone");
+  const tip = git("rev-parse", "HEAD");
+  const at = { branch: "prd/x", tip, base: "dev", main, loops: "", worktree: main };
+  expect(contextChecks({ ...at, ref: "dev", home: main, synced: false })).toEqual({
+    outcome: "go",
+    values: { checkline: `context check passed on ${tip.slice(0, 7)} (contexts: stub)` },
   });
 });
 
@@ -139,9 +161,18 @@ describe("the tooling gate", () => {
     }
   });
 
-  it("asks for a sync on a tip that lacks the trunk, once", async () => {
+  it("asks for a sync on a tip that lacks the trunk, once, whatever pass it has recorded (RISA-2813)", async () => {
     const lacks = { record: record({ holdsTrunk: () => false }) };
-    expect(await toolingGate(facts(lacks))).toMatchObject({ outcome: "sync" });
+    for (const pass of [
+      {},
+      { checkedLine: () => `${TIP} full trunk` },
+      { checkedLine: () => `${TIP} quick trunk hand-off` },
+      { ranLine: () => "t pass pnpm tools" },
+    ]) {
+      const f = facts({ ...lacks, ...pass });
+      expect(await toolingGate(f)).toMatchObject({ outcome: "sync" });
+      expect(f.log).not.toHaveBeenCalled();
+    }
     const changed = vi.fn();
     expect((await toolingGate(facts({ ...lacks, synced: true, changed }))).outcome).toBe("go");
     expect(changed).not.toHaveBeenCalled();

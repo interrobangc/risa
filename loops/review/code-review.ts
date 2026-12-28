@@ -20,6 +20,7 @@ import {
   FIX_FIRST,
   type Finding,
   NO_ROUND_4,
+  ORDER_FIRST,
   PREPARE_TRAILER,
   ANSWER_REFUSED,
   SkepticError,
@@ -136,7 +137,7 @@ export function unfixed(
 
 /** Past the round-3 blockers of the review ID, with a commit on top: what is left to do. */
 export const usersCall = (id: string): string =>
-  `a commit is on top of ${id}'s round-3 blockers, and there is no round 4 to review it: it is the user's call. Once the other checks pass, ask them; on their word the same command with --by-user lands it, else close it for a replan`;
+  `a commit is on top of ${id}'s round-3 blockers, and there is no round 4 to review it: it is the user's call. Once the other checks pass: ${ORDER_FIRST}. Else ask them; on their word the same command with --by-user lands it, else close it for a replan`;
 
 /** What a review of a diff is told, and what does what review doesn't know how to. */
 export type CodeReviewAsk = {

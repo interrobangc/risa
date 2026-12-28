@@ -54,6 +54,7 @@ describe("verdictSays", () => {
     [5, "verdict: unknown (no run)", "none"],
     [127, "", "unread"],
     [0, "verdict: green", "none"],
+    [2, "verdict: something-new · unit · aaaaaaaa · run 1", "none"],
   ])("exit %i, %s: %s", (code, out, says) => expect(verdictSays(code, out, SHA)).toBe(says));
 });
 

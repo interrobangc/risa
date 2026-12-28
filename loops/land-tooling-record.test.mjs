@@ -1,8 +1,9 @@
 // landing/land.sh's tooling gate reads a passing check already recorded (RISA-1980): at tier
 // none, with the landing queue live, a tooling change whose worktree's check record
 // (checked_file, `check`'s) names the same tip runs no tooling tests and says it read
-// the record; a changed tip runs them, and a tip lacking the trunk is synced first (RISA-2813). On test-support/land-fixture.mjs's throwaway repo with the queue on a file, as
-// land-queue-tooling.test.mjs.
+// the record. Which record counts is landing/tip-checks.test.mjs's, on values; here a landing reads
+// each kind of record, and one runs the tests past one. On test-support/land-fixture.mjs's throwaway
+// repo with the queue on a file, as land-queue-tooling.test.mjs.
 //
 // The cases run concurrently (RISA-3869): each is a landing of land.sh end to end, most with
 // a job before it, all node and git starts with no fixed wait to cut. Each has its own copy
@@ -169,11 +170,6 @@ function tooling(context) {
       git("push", "-q", "origin", BRANCH);
       return tip();
     },
-    /** The trunk moves past the branch, on a file the branch doesn't touch, and is pushed. */
-    trunkMoves: () => {
-      commit({ "web/b.ts": "2" }, "the trunk moves");
-      git("push", "-q", "origin", "dev");
-    },
   };
 }
 
@@ -191,25 +187,6 @@ describe.concurrent("landing/land.sh's tooling gate reads a passing check record
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it.for([
-    ["quick", (/** @type {string} */ base) => `quick ${base} --capped slice hand-off`],
-    ["full", () => "full --capped"],
-  ])(
-    "a capped %s pass recorded on the tip runs them and says so: it left tests to CI (RISA-2174)",
-    async ([, rest], context) => {
-      const { expect } = context;
-      const c = tooling(context);
-      const { git, ran, merges, land, record } = c;
-      const tip = c.tip();
-      await record(`${tip} ${rest(git("rev-parse", "dev"))}`);
-      const r = await land();
-      expect(r.status, out(r)).toBe(0);
-      expect(ran()).toEqual([tip]);
-      expect(out(r)).toContain("was capped");
-      expect(merges()).toEqual(["prd/throwaway-x"]);
-    },
-  );
-
   it("a quick pass on a tip with a merge since the trunk runs them: its check began at the merge", async (context) => {
     const { expect } = context;
     const c = tooling(context);
@@ -226,88 +203,12 @@ describe.concurrent("landing/land.sh's tooling gate reads a passing check record
     expect(ran()).toEqual([tip]);
     expect(out(r)).not.toContain("read the passing");
   });
-
-  it("a record on another tip runs them", async (context) => {
-    const { expect } = context;
-    const c = tooling(context);
-    const { git, ran, merges, land, record } = c;
-    const tip = c.tip();
-    await record(`${git("rev-parse", "dev")} full`);
-    const r = await land();
-    expect(r.status, out(r)).toBe(0);
-    expect(ran()).toEqual([tip]);
-    expect(merges()).toEqual(["prd/throwaway-x"]);
-  });
-
-  it("a full pass on the tip, the trunk moved past it, syncs and runs them on the synced tip (RISA-2813)", async (context) => {
-    const { expect } = context;
-    const c = tooling(context);
-    const { git, ran, land, record, trunkMoves } = c;
-    const tip = c.tip();
-    await record(`${tip} full`);
-    trunkMoves();
-    const r = await land();
-    expect(r.status, out(r)).toBe(0);
-    expect(ran(), out(r)).toEqual([c.tip()]);
-    expect(git("rev-parse", `${ran()[0]}^1`)).toBe(tip);
-  });
-
-  it("a quick pass on a tip the trunk moved past runs them: its diff began at the old trunk", async (context) => {
-    const { expect } = context;
-    const c = tooling(context);
-    const { git, ran, land, record, trunkMoves } = c;
-    const tip = c.tip();
-    await record(`${tip} quick ${git("rev-parse", "dev")} hand-off`);
-    trunkMoves();
-    const r = await land();
-    expect(ran(), out(r)).toHaveLength(1);
-    expect(out(r)).not.toContain("read the passing");
-  });
 });
 
 describe.concurrent(
   "landing/land.sh's tooling gate reads a passing tooling run by its tree (RISA-2374, RISA-2426)",
   LANDING,
   () => {
-    it("a pass on an uncommitted tree, then committed unchanged, isn't run again", async (context) => {
-      const { expect } = context;
-      const { ran, merges, land, toolingJob, change, commitWt } = tooling(context);
-      change("throwaway-more.sh");
-      expect((await toolingJob()).status).toBe(0);
-      const tip = commitWt();
-      const r = await land();
-      expect(r.status, out(r)).toBe(0);
-      expect(ran()).toEqual([]);
-      expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
-      expect(merges()).toEqual(["prd/throwaway-x"]);
-    });
-
-    it("a pass on a tree that differs from the tip's by one file runs them", async (context) => {
-      const { expect } = context;
-      const { ran, land, toolingJob, change, commitWt } = tooling(context);
-      change("throwaway-more.sh");
-      expect((await toolingJob()).status).toBe(0);
-      change("throwaway-later.sh");
-      const tip = commitWt();
-      const r = await land();
-      expect(r.status, out(r)).toBe(0);
-      expect(ran()).toEqual([tip]);
-    });
-
-    it("a pass on the tip's tree, the trunk moved past it, syncs and runs them on the synced tip (RISA-2813)", async (context) => {
-      const { expect } = context;
-      const c = tooling(context);
-      const { git, ran, land, toolingJob, change, commitWt, trunkMoves } = c;
-      change("throwaway-more.sh");
-      expect((await toolingJob()).status).toBe(0);
-      const tip = commitWt();
-      trunkMoves();
-      const r = await land();
-      expect(r.status, out(r)).toBe(0);
-      expect(ran(), out(r)).toEqual([c.tip()]);
-      expect(git("rev-parse", `${ran()[0]}^1`)).toBe(tip);
-    });
-
     it("a run stopped halfway, even killed, leaves no pass to read, an older one on the same tree included", async (context) => {
       const { expect } = context;
       const c = tooling(context);
@@ -329,18 +230,14 @@ describe.concurrent(
     });
 
     it.for([
-      ["failed", { TOOLING_FAIL: "1" }, 1],
+      ["fail", { TOOLING_FAIL: "1" }, 1],
       ["capped", { TOOLING_CAP: "1" }, 0],
-    ])("a %s run on the tip's tree isn't read", async ([, extra, status], context) => {
+    ])("a %s run is recorded as no pass", async ([state, extra, status], context) => {
       const { expect } = context;
-      const { ran, land, toolingJob, change, commitWt } = tooling(context);
+      const { toolingJob, change, runFile } = tooling(context);
       change("throwaway-more.sh");
       expect((await toolingJob(extra)).status).toBe(status);
-      const tip = commitWt();
-      const r = await land();
-      expect(r.status, out(r)).toBe(0);
-      expect(ran()).toEqual([tip]);
-      expect(out(r)).not.toContain("not run again");
+      expect(lines(runFile()).join()).toMatch(new RegExp(`^\\S+ ${state} `));
     });
   },
 );
@@ -352,10 +249,11 @@ describe.concurrent("a full check run before the commit counts by its tree (RISA
     startedProject(config);
     change("throwaway-more.sh");
     expect((await toolingJob({}, { cmd: ["sh", "-c", `${START} && ${CHECK}`] })).status).toBe(0);
-    commitWt();
+    const tip = commitWt();
     const r = await land();
     expect(r.status, out(r)).toBe(0);
     expect(ran(), out(r)).toEqual([]);
+    expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
@@ -368,21 +266,15 @@ describe.concurrent("a full check run before the commit counts by its tree (RISA
     expect(existsSync(runFile())).toBe(false);
   });
 
-  it.for([
-    ["full", false, 0],
-    ["full --capped", false, 1],
-    ["full", true, 1],
-  ])("a `%s` record on a commit since amended (edited: %s) runs %i", async ([mode, edit, runs], context) => {
+  it("a full pass recorded on a commit since amended, its tree the same, isn't run again", async (context) => {
     const { expect } = context;
-    const { git, inWt, tip, ran, land, record, change } = tooling(context);
-    await record(`${tip()} ${mode}`);
-    if (edit) change("throwaway-later.sh");
-    inWt("add", "-A");
+    const { git, inWt, tip, ran, land, record } = tooling(context);
+    await record(`${tip()} full`);
     inWt("commit", "-q", "--amend", "-m", "the same work, reworded");
     git("push", "-qf", "origin", BRANCH);
     const r = await land();
     expect(r.status, out(r)).toBe(0);
-    expect(ran(), out(r)).toHaveLength(runs);
+    expect(ran(), out(r)).toEqual([]);
   });
 });
 

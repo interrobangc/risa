@@ -1,0 +1,64 @@
+// A landing past its code review rounds on an order of the user's (RISA-5627): `check-and-land --order <p-id>` is
+// `--by-user` where the order, an entry of the ledger of their words, holds now, and the coordinator, the Fable
+// reviewer and an Opus skeptic have each recorded a yes to the tip. Asked as the landing starts, before `land`, and by
+// `land` itself up to its last look before the merge (code-gate.ts): the order may be dropped, or one of them say no,
+// while the checks run or the landing waits its turn.
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { codeNextRound, listRecords, pastRoundsYes, SkepticError, yesesLine } from "../review/door.ts";
+import { carryReport } from "./carry.ts";
+
+/** In `land`'s environment: the order its --by-user stands on, where that isn't the user's word on that very landing. */
+export const LAND_ORDER = "RISA_LAND_ORDER";
+
+/** No file: a yes stands past a plain merge of the trunk, never past a commit, its files docs or not. */
+const NO_DOCS = "(?!)";
+
+export type OnOrder = {
+  order: string;
+  topic: string;
+  tip: string;
+  trunk: string;
+  /** a checkout that holds the tip and the trunk */
+  repo: string;
+  /** where the skeptic's records are */
+  records: string;
+};
+
+/** Why the user's order ORDER doesn't hold now, or null, asked at a place of the command that reads their ledger. */
+export function orderRefusedIn(
+  order: string,
+  { cwd, env }: { cwd: string; env: NodeJS.ProcessEnv },
+): string | null {
+  const args = [join(import.meta.dirname, "..", "commands", "skeptic-front.ts"), "order", order];
+  const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 120_000 });
+  return r.status === 0
+    ? null
+    : r.stderr.trim() || r.error?.message || `skeptic order ended with exit ${r.status}`;
+}
+
+/** The word O lands on, for its report, or why it doesn't. REFUSED: why the order doesn't hold, null where it does. */
+export function onOrder(
+  o: OnOrder,
+  refused: (order: string) => string | null,
+): { word: string } | { no: string } {
+  const { order, topic, tip, trunk, repo, records } = o;
+  const no = (why: string) => ({ no: `--order ${order} doesn't land ${tip.slice(0, 7)}: ${why}` });
+  if (codeNextRound(records, topic, tip, repo) !== 4)
+    return no("it isn't past round-3 blockers, so its code review is still to run: call without --order");
+  const why = refused(order);
+  if (why) return no(why);
+  const stands = (from: string) => {
+    if (from === tip) return true;
+    const since = carryReport(repo, trunk, from, tip, NO_DOCS, { overlap: true });
+    // Merges alone: a carry on an unchanged tree, or on a commit of a CI list, counts none, or one that is no merge.
+    return !since.why && since.merges > 0 && since.docs === 0 && !since.renames.length;
+  };
+  try {
+    const yes = pastRoundsYes(listRecords(records, { topic }), stands);
+    return { word: `the user's order ${order}, past its code review rounds: ${yesesLine(yes)}` };
+  } catch (e) {
+    if (!(e instanceof SkepticError)) throw e;
+    return no(e.message);
+  }
+}
