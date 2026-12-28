@@ -14,7 +14,7 @@
 //   (landing's appendEvent, to --run-log FILE, else MAIN's).
 // - --slice-record NAME --sessions DIR: a slice's session record, read with RISA_SESSIONS_DIR
 //   set to DIR (the last step). A dead one's end is
-//   recorded (RISA-3500), as `sessions.ts mark-dead` does; a live one exits 10, for rm to end
+//   recorded (RISA-3500); a live one exits 10, for rm to end
 //   through end-session.sh (RISA-2110).
 // - --fate 1 with rm-fate.ts' flags: what becomes of the branch (rm-fate.ts runFate), in this
 //   Node for a slice, which has nothing between its steps and that; not when its session is live
@@ -51,7 +51,7 @@ async function sliceRecord(steps: Steps, env: NodeJS.ProcessEnv, err: (line: str
   const record = steps["slice-record"];
   if (!record || !steps.sessions) return false;
   try {
-    // As `RISA_SESSIONS_DIR=<dir> sessions.ts live|mark-dead` read it: the last step, so no other sees it.
+    // As `RISA_SESSIONS_DIR=<dir> sessions.ts live` reads it: the last step, so no other sees it.
     env.RISA_SESSIONS_DIR = steps.sessions;
     const { liveState, readRecord, writeRecord } = await import("../sessions/door.ts");
     const r = readRecord(steps.sessions, record);

@@ -15,7 +15,7 @@
 //   end_later     --after-turn: 1 when the caller's turn holds a phone message: nothing is marked yet
 //   end_process   --after-turn: the process whose end that is, now or later (chat-run.ts processIdOf)
 //   end_refused   --after-turn: why not, for a session that isn't surely the caller's own
-//   end_marked    the time the session was marked with as ending itself: an end that fails takes that mark back
+//   end_marked    the id of this end's mark on the session ending itself: an end that fails takes that mark back
 //                 (sessions.ts not-ended). Printed after the others, once the mark stands
 // --turn-over: that end, come: NAME is marked as ended by itself when its record is still that process's; else
 // end_found is empty.
@@ -28,6 +28,7 @@
 //
 // These are only the first reads. What guards a signal or a stop is read again by the script
 // right before it: sessions.ts target (the pid is the session's claude), sessions.ts live.
+import { randomUUID } from "node:crypto";
 import { oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { endWaits, processIdOf } from "./chat-run.ts";
@@ -37,7 +38,7 @@ import { liveRecord } from "./liveness.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { idleBack } from "./idle-end.ts";
 import type { IdleEnd } from "./idle-end.ts";
-import type { SessionRecord } from "./record.ts";
+import type { EndMark, SessionRecord } from "./record.ts";
 import { topicOfName } from "../roles/door.ts";
 
 type Facts = {
@@ -49,10 +50,10 @@ type Facts = {
   process?: string;
   later?: boolean;
   refused?: string;
-  /** The time it was marked with as ending itself. */
+  /** The id of its mark as ending itself (record.ts EndMark). */
   marked?: string;
 };
-/** Marks the session as ending itself: the mark's time, or null when nothing was marked. */
+/** Marks the session as ending itself: the mark's id, or null when nothing was marked. */
 type Mark = () => string | null;
 
 /** FN's answer with its stderr lines dropped, or null when it throws: a read whose failure reads as none. */
@@ -102,7 +103,7 @@ const mayRest = (record: SessionRecord | null): record is SessionRecord =>
 /**
  * Marks NAME's RECORD as ended by itself (RISA-3188), its topic's waiting ids with it; and, for the calling session's
  * own (CALLER gives no reason why it isn't), that its topic is at rest (RISA-5225), which the dispatcher then takes as an idle end. Never fails the
- * end: what goes wrong is said, and leaves no mark of a rest. The mark's time, null for one that couldn't be written;
+ * end: what goes wrong is said, and leaves no mark of a rest. The mark's id, null for one that couldn't be written;
  * "taken" when NAME is another process's by then, or the script this answers is gone: the record is left as it is.
  */
 function markSelf(
@@ -111,7 +112,7 @@ function markSelf(
   ending: SessionRecord,
   given: EndGiven,
   caller: () => string | null,
-): { at: string | null } | "taken" {
+): { id: string | null } | "taken" {
   const dir = defaultDir();
   // Before the first read, so what comes while it looks counts as new; to the second, as a go is written.
   const at = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -124,18 +125,21 @@ function markSelf(
   const selfEndItems = ids && !idleEnd ? JSON.stringify(ids) : undefined;
   // Cut off during the look, nothing is left to end the session.
   if (process.ppid !== CALLER) return "taken";
+  // An id of its own: two ends may mark in one second.
+  const id = randomUUID();
   try {
-    if (!writeRecord(dir, name, { selfEnded: at, selfEndItems, idleEnd }, { ifPid: ending.pid }))
+    const endMark: EndMark = { id, bye: readRecord(dir, name)?.bye };
+    if (!writeRecord(dir, name, { selfEnded: at, selfEndItems, idleEnd, endMark }, { ifPid: ending.pid }))
       return "taken";
   } catch (e) {
     console.error(`warning: couldn't mark ${name}'s record as ended by itself (${messageOf(e)})`);
-    return { at: null };
+    return { id: null };
   }
   if (idleEnd)
     console.error(
       `${topic} is at rest, its lane free: a fresh session goes on with it once ${idleBack(idleEnd)}.`,
     );
-  return { at };
+  return { id };
 }
 
 /** markSelf's second mark: what TOPIC, at rest, waits for, looked at once; undefined, said, when it isn't at rest. */
@@ -182,8 +186,8 @@ function restOf(
   return mayRest(recordNow()) ? { at, items: ids, self: true, ...rest } : undefined;
 }
 
-/** markSelf's time, for a mark made after the answer: a session taken meanwhile has none. */
-const markedAt = (marked: ReturnType<typeof markSelf>) => (marked === "taken" ? null : marked.at);
+/** markSelf's id, for a mark made after the answer: a session taken meanwhile has none. */
+const markOf = (marked: ReturnType<typeof markSelf>) => (marked === "taken" ? null : marked.id);
 
 /** The record of a session named to `end`; MARK when it is the caller's own. */
 function named(main: string, name: string, twins: boolean, given: EndGiven): Facts & { mark?: Mark } {
@@ -203,7 +207,7 @@ function named(main: string, name: string, twins: boolean, given: EndGiven): Fac
     }
   };
   return launchedAs(name, record) || (record.pid && own() === record.pid)
-    ? { ...facts, mark: () => markedAt(markSelf(main, name, record, given, () => null)) }
+    ? { ...facts, mark: () => markOf(markSelf(main, name, record, given, () => null)) }
     : facts;
 }
 
@@ -221,7 +225,7 @@ function own(main: string, session: string, given: EndGiven): Facts & { mark?: M
       return caller.name === session ? null : `it is ${caller.name}'s`;
     };
     // By the pid the record has: the one it is live under may be another, where the daemon moved it.
-    const mark = () => markedAt(markSelf(main, session, record, given, other));
+    const mark = () => markOf(markSelf(main, session, record, given, other));
     return { found: "record", name: session, pid: null, headless: isHeadless(here), mark };
   }
   let pid: number | null = null;
@@ -239,7 +243,7 @@ function own(main: string, session: string, given: EndGiven): Facts & { mark?: M
     name: hit?.name ?? "",
     pid,
     headless: !!hit && isHeadless(hit.record),
-    ...(hit ? { mark: () => markedAt(markSelf(main, hit.name, hit.record, given, () => null)) } : {}),
+    ...(hit ? { mark: () => markOf(markSelf(main, hit.name, hit.record, given, () => null)) } : {}),
   };
 }
 
@@ -265,7 +269,7 @@ function afterTurn(main: string, name: string, given: EndGiven): Facts {
   if (endWaits(dir, mine.name, facts.process)) return { ...facts, later: true };
   const marked = markSelf(main, mine.name, mine.record, given, () => null);
   if (marked === "taken") return { ...none, refused: `${mine.name} is another process's now` };
-  return { ...facts, marked: marked.at ?? "" };
+  return { ...facts, marked: marked.id ?? "" };
 }
 
 /** --turn-over: NAME, whose turn is over, marked as ended by itself while its record is still that of WHOSE, a process. */
@@ -276,7 +280,7 @@ function turnOver(main: string, name: string, whose: string, given: EndGiven): F
   if (!record || processIdOf(record) !== whose) return none;
   const marked = markSelf(main, name, record, given, () => null);
   if (marked === "taken") return none;
-  return { ...none, found: "1", headless: isHeadless(record), marked: marked.at ?? "" };
+  return { ...none, found: "1", headless: isHeadless(record), marked: marked.id ?? "" };
 }
 
 /** What ARGV asks for, or null: a bad call. */

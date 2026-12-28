@@ -27,7 +27,7 @@ import {
   recordChangedAt,
   writeRecord,
 } from "./door.ts";
-import { readUnended } from "./record.ts";
+import { readUnended, takeBackEnd } from "./record.ts";
 
 /** Every field of SessionRecord, and the dispatcher's own, as a release writes them. */
 const FIELDS = {
@@ -313,5 +313,37 @@ describe("the un-ended records (RISA-5323)", () => {
     indexed();
     expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toEqual(["prd-old.json", "prd-oven.json"]);
     expect(readRecords(dir)).toHaveLength(2);
+  });
+});
+
+describe("an end taken back (RISA-5629)", () => {
+  const at = "2026-12-28T05:00:00Z";
+  const bye = "2026-12-28T04:59:59.500Z";
+  const idle = { at, items: ["RISA-1"], self: true };
+  const marked = { pid: 7, selfEnded: at, selfEndItems: "[]", idleEnd: idle, bye, endMark: { id: "a", bye } };
+  let dir;
+  beforeEach(() => {
+    dir = realpathSync(testTempDir("end-mark-"));
+  });
+  const after = (/** @type {Record<string, unknown>} */ now) => {
+    writeRecord(dir, "prd-x", now);
+    takeBackEnd(dir, "prd-x", "a");
+    return readRecord(dir, "prd-x");
+  };
+
+  it("takes its own marks, its rest and the sign-off it found", () => {
+    expect(after(marked)).toEqual({ pid: 7 });
+  });
+
+  it("leaves the marks of another end in the same second", () => {
+    const other = { ...marked, endMark: { id: "b", bye } };
+    expect(after(other)).toEqual(other);
+  });
+
+  it("leaves the dispatcher's own idle end, and a later sign-off", () => {
+    const theirs = { at, items: [], question: "a1" };
+    expect(after({ ...marked, idleEnd: theirs })).toEqual({ pid: 7, idleEnd: theirs });
+    const later = "2026-12-28T05:00:01.000Z";
+    expect(after({ ...marked, bye: later })).toMatchObject({ bye: later });
   });
 });

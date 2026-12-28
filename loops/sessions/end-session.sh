@@ -137,14 +137,11 @@ stop_headless() {
   local rc=0
   node "$bin/sessions/headless.ts" stop "$1" --if-live ${turn_over:+"$turn_over" "${turn_over##*.}"} || rc=$?
   ((rc != 4)) || {
-    # Its end recorded, if known dead: an endless record is probed by every later reader (RISA-3500).
-    node "$bin/sessions/sessions.ts" mark-dead "$1" ||
-      echo "warning: couldn't record $1's end" >&2
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"
     exit 0
   }
-  # Not stopped, or only moved to another pid by its service: it goes on.
+  # Not stopped, not known to run or not, or only moved to another pid by its service: it goes on.
   ((rc == 0)) || {
     not_ended
     exit 1
@@ -238,8 +235,10 @@ else
       }
       exit 0
     fi
-    [[ -n $end_found ]] ||
+    [[ -n $end_found ]] || {
+      not_ended
       die "end: no session to end: no live record${session:+ for $session}, and this shell isn't under a claude process"
+    }
     pid=$end_pid
     name="this shell's claude" how="the calling shell's ancestor"
   fi

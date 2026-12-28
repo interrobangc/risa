@@ -22,7 +22,7 @@
 //       runs under another pid than PID, its program's service having started it again) the program's own stop (failing, under each of the machine's account folders and the default:
 //       stopDirs, RISA-4382), then the record's `ended`; when the stop fails and the record's own process still
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
-//       With --if-live (`end`'s): exit 4 when it isn't live, else it says first that it ends it, as stopping the
+//       With --if-live (`end`'s): exit 4 when it is dead, its end recorded, and exit 1 when that can't be told; else it says first that it ends it, as stopping the
 //       caller's own session may take this output with it. In one start with the stop (RISA-5225).
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach
@@ -34,7 +34,8 @@ import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { defaultDir, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
-import { isLive, liveRecord, liveState } from "./liveness.ts";
+import type { SessionRecord } from "./record.ts";
+import { isLive, liveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
@@ -207,6 +208,16 @@ function headlessRecord(name: string): Record<string, any> {
   return record;
 }
 
+/** The end of NAME's session, known dead, on its RECORD: an endless one is probed by every later reader (RISA-3500). */
+function recordEnd(name: string, record: SessionRecord | null) {
+  if (!record?.pid || record.ended) return;
+  try {
+    writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+  } catch (e) {
+    console.error(`warning: couldn't record ${name}'s end: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
@@ -234,7 +245,16 @@ if (isMain(import.meta.url)) {
       const ifLive = rest[0] === "--if-live";
       const [only, pid, ...more] = ifLive ? rest.slice(1) : rest;
       if (more.length || only?.startsWith("--")) throw new Refusal(usage);
-      if (ifLive && !liveRecord(defaultDir(), name)) process.exit(4);
+      if (ifLive) {
+        const known = readRecord(defaultDir(), name);
+        const now = liveState(known);
+        if (now.state === "unknown")
+          throw new Refusal(`whether ${name} runs can't be told (${now.cause}); nothing was stopped`);
+        if (now.state === "dead") {
+          recordEnd(name, known);
+          process.exit(4);
+        }
+      }
       const record = headlessRecord(name);
       const now = pid ? liveState(record) : null;
       if ((only && processIdOf(record) !== only) || (now?.state === "live" && now.pid !== Number(pid))) {

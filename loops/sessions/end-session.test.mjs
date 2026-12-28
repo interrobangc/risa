@@ -91,6 +91,16 @@ await Promise.all([lane(), lane(), lane(), lane()]);
 writeFileSync(join(state, "out.json"), JSON.stringify(out));
 `;
 
+// ps as the machine's, but failing for a node whose command line has PS_FAILS in it: always, or with PS_ONCE the
+// first time alone.
+const PS = `#!/usr/bin/env bash
+if [[ -n \${PS_FAILS:-} && $(/bin/ps -o args= -p "$PPID") == *"$PS_FAILS"* && ! ( -n \${PS_ONCE:-} && -e $STUB_STATE/ps-failed ) ]]; then
+  touch "$STUB_STATE/ps-failed"
+  exit 2
+fi
+exec /bin/ps "$@"
+`;
+
 const compileCache = useCompileCache();
 let root, main, sessions, state, stub, env;
 /** @type {ReturnType<typeof spawnGroup>[]} */
@@ -137,6 +147,9 @@ beforeAll(async () => {
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
   writeFileSync(join(root, "counter.mjs"), COUNTER);
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin/ps"), PS);
+  chmodSync(join(root, "bin/ps"), 0o755);
   const git = (/** @type {string[]} */ ...args) => {
     const by = ["-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null"];
     const r = runShort("git", ["-C", main, ...by, ...args], { encoding: "utf8" });
@@ -158,6 +171,7 @@ beforeAll(async () => {
     RISA_CLAUDE_BIN: stub,
     RISA_SESSIONS_DIR: sessions,
     STUB_STATE: state,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
     CLAUDE_JOB_DIR: "",
     CLAUDE_PID: "",
     CLAUDE_CODE_SESSION_ID: "",
@@ -391,6 +405,38 @@ wait $!
     expect(starts().join("\n")).toContain("not-ended");
     const after = readRecord(sessions, "plan-own");
     expect([after?.pid, after?.selfEnded, after?.bye]).toEqual([stray.pid, undefined, undefined]);
+  });
+
+  it.each([
+    [
+      "its state can't be told",
+      "headless.ts stop",
+      "",
+      { headless: true, bgId: "c50cd7df" },
+      /can't be told/,
+    ],
+    ["its process can't be read", "sessions.ts target", "plan-own", {}, /can't be told/],
+    ["no session is found to end", "end-front.ts own", "", {}, /no session to end/],
+  ])("refuses, leaving no mark, when %s", async (_, asker, args, fields, says) => {
+    const s = start(stub, [], {
+      STUB_END: join(main, "loops/sessions/end-session.sh"),
+      STUB_END_ARGS: args,
+      PS_FAILS: asker,
+      PS_ONCE: "1",
+      NODE_OPTIONS: `--import ${join(root, "counter.mjs")}`,
+    });
+    writeFileSync(join(state, "rows.json"), "[]");
+    record("plan-own", s.pid, { kind: "plan", ...fields });
+    writeFileSync(join(state, "go"), "");
+    await s.done;
+    const out = readFileSync(join(state, "end.out"), "utf8");
+    expect(existsSync(join(state, "ps-failed")), out).toBe(true);
+    expect(out).toMatch(says);
+    expect(out).toMatch(/^exit 1$/m);
+    // It was marked, and is no more.
+    expect(starts().join("\n")).toContain("not-ended");
+    const after = readRecord(sessions, "plan-own");
+    expect([after?.pid, after?.selfEnded, after?.ended]).toEqual([s.pid, undefined, undefined]);
   });
 
   it("refuses a record whose pid changed after the first read, signalling neither process", async () => {

@@ -318,8 +318,7 @@ export function liveDirRefusal(
  * one whose fields carry a `rotatingAt` too keeps that stamp (a live Codex reopen, headless.ts resume).
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session). With `ifIdleEnd`, only while the
- * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it. With
- * `ifSelfEnded`, the same of its `selfEnded`.
+ * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it.
  * Every write of an `idleEnd` holds the record's lock from its read on, so none is undone by another's; one of
  * `lastUp` does too, so dropRecordIf never drops it unseen.
  */
@@ -327,12 +326,12 @@ export function writeRecord(
   dir: string,
   name: string,
   fields: Record<string, unknown>,
-  { ifPid, ifIdleEnd, ifSelfEnded }: { ifPid?: number; ifIdleEnd?: string; ifSelfEnded?: string } = {},
+  { ifPid, ifIdleEnd }: { ifPid?: number; ifIdleEnd?: string } = {},
 ): Record<string, unknown> | null {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
-  const write = () => merged(dir, name, fields, { ifPid, ifIdleEnd, ifSelfEnded });
+  const write = () => merged(dir, name, fields, { ifPid, ifIdleEnd });
   return "idleEnd" in fields || "lastUp" in fields ? underLock(fileOf(dir, name), write) : write();
 }
 
@@ -341,13 +340,12 @@ function merged(
   dir: string,
   name: string,
   fields: Record<string, unknown>,
-  { ifPid, ifIdleEnd, ifSelfEnded }: { ifPid?: number; ifIdleEnd?: string; ifSelfEnded?: string },
+  { ifPid, ifIdleEnd }: { ifPid?: number; ifIdleEnd?: string },
 ): Record<string, unknown> | null {
   const current = readRecord(dir, name);
   if (ifPid !== undefined && current?.pid !== ifPid) return null;
   const idleEnd = current?.idleEnd as { at?: unknown } | undefined;
   if (ifIdleEnd !== undefined && idleEnd?.at !== ifIdleEnd) return null;
-  if (ifSelfEnded !== undefined && current?.selfEnded !== ifSelfEnded) return null;
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields)
     next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
@@ -357,6 +355,33 @@ function merged(
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
   renameSync(tmp, f);
   return next;
+}
+
+/** Which end marked a record as ended by itself (`endMark`), and the sign-off it found there. */
+export type EndMark = { id: string; bye?: string };
+
+/**
+ * Takes back what the end ID marked on NAME's record in DIR, its session not ended after all (RISA-5629): its
+ * `selfEnded` and ids, the rest it wrote and the sign-off it found. What another wrote since stays: a later end's
+ * marks, the dispatcher's idle end, a later sign-off.
+ */
+export function takeBackEnd(dir: string, name: string, id: string): void {
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  underLock(fileOf(dir, name), () => {
+    const now = readRecord(dir, name);
+    const mark = now?.endMark as EndMark | undefined;
+    if (!now || mark?.id !== id) return;
+    const rest = now.idleEnd as { at?: unknown; self?: unknown } | undefined;
+    const gone: Record<string, unknown> = {
+      selfEnded: undefined,
+      selfEndItems: undefined,
+      endMark: undefined,
+    };
+    if (rest?.self === true && rest.at === now.selfEnded) gone.idleEnd = undefined;
+    if (now.bye === mark.bye) gone.bye = undefined;
+    merged(dir, name, gone, {});
+  });
 }
 
 /** Drops NAME's record in DIR; none there is no fault. */
