@@ -18,7 +18,7 @@ import {
 import { workSwitch } from "../config/machine.ts";
 import { idleOf } from "./finish.ts";
 import { wordsSince } from "../messaging/door.ts";
-import { holdsCode } from "../landing/door.ts";
+import { gitWithin, holdsCode } from "../landing/door.ts";
 import { sessionsMayHaveChanged, withTickMemo } from "../shared/tick-memo.ts";
 import {
   URGENT_TOPIC,
@@ -46,8 +46,8 @@ import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
 import { landedNow, topicOn } from "./landed-now.ts";
 import type { TopicItems } from "./topic-items.ts";
-import { worktreesOf } from "./worktrees.ts";
-import type { Drain, PickFacts, UrgentItem } from "../scheduling/door.ts";
+import { tickBounds, topicLimit, worktreesOf } from "./worktrees.ts";
+import type { Drain, LandedUnread, PickFacts, UrgentItem } from "../scheduling/door.ts";
 
 /** A tick's scope for the landed guard's trunk facts (landed.ts withTickMemo, RISA-3585). */
 export { withTickMemo };
@@ -343,11 +343,18 @@ type Tree = { branch: string };
  * The fix topics with work still to land: their builder marks fixes done before their landing (RISA-4689), so
  * only the branch says so. Read for the marked rows with a worktree alone.
  */
-const unlandedOf = (main: string, rows: Row[], worktrees: Tree[]) =>
+const unlandedOf = (main: string, rows: Row[], worktrees: Tree[], unread: LandedUnread) =>
   worktrees.flatMap((w) => {
     const t = topicOn(w);
     const flags = rows.find((r) => r.topic === t)?.flags ?? [];
-    return t && flags.includes("standing") && flags.includes("builder") && holdsCode(main, t) ? [t] : [];
+    if (!t || !flags.includes("standing") || !flags.includes("builder")) return [];
+    try {
+      return gitWithin(topicLimit(), () => holdsCode(main, t)) ? [t] : [];
+    } catch (e) {
+      // Neither landed nor not: the pick leaves it as it is, and the coordinator is told (dead-lane.ts).
+      unread.topics[t] = (e as Error).message;
+      return [];
+    }
   });
 
 /**
@@ -402,6 +409,14 @@ export function gather(
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
+  const landedUnread: LandedUnread = { topics: {} };
+  const bounds = {
+    ...tickBounds(() => {}),
+    unread: (why: string, topics: string[], all: boolean) => {
+      for (const t of topics) landedUnread.topics[t] = why;
+      if (all) landedUnread.all = why;
+    },
+  };
   const memory = readBacklog ? standingMemory(standing, { rows, worktrees }) : memoryKept(standing);
   const gathered = {
     state,
@@ -419,8 +434,9 @@ export function gather(
       parked: memory.parked,
       rows,
       worktrees,
-      unlanded: unlandedOf(p.main, rows, worktrees),
-      landed: readBacklog ? landedNow(p.main, { rows, worktrees, items: narrow }) : {},
+      unlanded: unlandedOf(p.main, rows, worktrees, landedUnread),
+      landed: readBacklog ? landedNow(p.main, { rows, worktrees, items: narrow, bounds }) : {},
+      landedUnread,
       sessions: sessionFacts(p.sessions, records, psFailed),
       asks: asks ? listAsks(p.asks, { owed: isLateCard }) : [],
       machine: thisMachine(env),

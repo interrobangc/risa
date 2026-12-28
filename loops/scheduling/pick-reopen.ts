@@ -31,6 +31,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     reopensOf,
     flags,
     landedWhy,
+    unreadWhy,
     whyOfHeld,
     holds,
     reopenAskOf,
@@ -147,6 +148,9 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       }
     } else if (landed && !s?.live)
       why = staysDown(`${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`);
+    // Neither landed nor not: a reopen could start a finished topic again (RISA-5617).
+    else if (w.kind === "prd" && unreadWhy(w.topic) && !s?.live && !s?.unknown)
+      why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
     // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
     // ended before the worktree went (rm's own end of its caller, or rm stopped part way) is no death.
     else if (s?.removing && !s.live)

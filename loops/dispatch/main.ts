@@ -158,6 +158,7 @@
 // is gone, with no reopen, resume or ask to come (the pick's `down` reasons), holds its lane and
 // its fleet claim. One still so after DEAD_LANE_MIN (30) minutes is told once to the
 // coordinator's mailbox, with the line that clears it. State: .dispatch.json `deadLanes`.
+// So is a topic git gives no answer on, landed or not (RISA-5617). State: `landedUnread`.
 //
 // A start held by a fault (start-held.ts, RISA-5484): a plan or a machine's record that can't be read, or a
 // claim that can't be made, for HELD_START_MIN (30) minutes is told once to the coordinator's

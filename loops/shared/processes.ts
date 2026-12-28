@@ -8,11 +8,16 @@ import { basename } from "node:path";
 /** A process table: pid to its parent and command line. */
 export type ProcTable = Map<number, { ppid: number; args: string }>;
 
-/** ps -A's pid, ppid and command lines. */
+/** How long one ps over every process may take: a hung one held the dispatcher's tick (RISA-5617). */
+const PS_LIMIT_MS = 20_000;
+
+/** ps -A's pid, ppid and command lines. Throws when ps fails, or gives no answer in PS_LIMIT_MS. */
 export function processTable(): ProcTable {
   const out = execFileSync("ps", ["-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    timeout: PS_LIMIT_MS,
+    killSignal: "SIGKILL",
   });
   const table: ProcTable = new Map();
   for (const line of out.split("\n")) {

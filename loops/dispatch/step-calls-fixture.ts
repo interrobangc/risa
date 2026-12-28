@@ -69,8 +69,11 @@ export const resumePrep = (
   { journal, ...how }: Call & { journal?: Pick<Journal, "list"> },
 ): Resumed | null => call(resumeStep, { p, g }, { drain, journal }, how);
 
-export const deadLaneStep = (p: Paths, reasons: Reason[], { now, ...how }: Call & { now: number }) =>
-  void call(deadLane, { p, g: at(now) }, { reasons }, how);
+export const deadLaneStep = (
+  p: Paths,
+  reasons: Reason[],
+  { now, facts, ...how }: Call & { now: number; facts?: object },
+) => void call(deadLane, { p, g: { facts: { now, ...facts } } as Gathered }, { reasons }, how);
 
 export const tenderWaitStep = (p: Paths, { now, ...how }: Call & { now: number }) =>
   call(tenderWait, { p, g: at(now) }, {}, how) === true;

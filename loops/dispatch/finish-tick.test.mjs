@@ -277,7 +277,35 @@ cp.execFileSync = (file, args, ...rest) => {
 syncBuiltinESMExports();
 `;
 
+/** A node hook under which git's reading of doc's branch line runs out of its time. */
+const UNREAD = `import { createRequire, syncBuiltinESMExports } from "node:module";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.execFileSync;
+cp.execFileSync = (file, args, ...rest) => {
+  if (file === "git" && args?.includes("rev-list") && args.includes("prd/doc"))
+    throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+  return real(file, args, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
 describe.concurrent("finishStep (dispatch.mjs)", () => {
+  it(
+    "a topic git gives no answer on is left as it is, and the one behind it is finished (RISA-5617)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      c.landedTopic("code", { "docs/more.md": "# More\n" });
+      const hook = join(c.root, "unread.mjs");
+      writeFileSync(hook, UNREAD);
+      const r = await c.dispatch(["--once"], { NODE_OPTIONS: `--import=${hook}` });
+      expect(r.stdout, r.stderr).toMatch(/finish: doc waits \(it can't be read: git rev-list gave no answer/);
+      expect(["doc", "code"].map((t) => existsSync(join(c.loops, t)))).toEqual([true, false]);
+      expect(Object.keys(c.dstate().landedUnread)).toEqual(["doc"]);
+    },
+  );
+
   it(
     "a session that can't be judged is not ended, and the topic behind it is finished in the same tick (RISA-5272)",
     TICKS,

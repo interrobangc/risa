@@ -10,7 +10,7 @@ import { liveState, readRecord } from "../sessions/door.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
-import { gatherFinish, waitUnread } from "./finish-facts.ts";
+import { GitUnread, gatherFinish, waitUnread } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
 import { readState } from "./state.ts";
@@ -18,6 +18,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { storeNow, topicItemsNow } from "./topic-items.ts";
+import { tickBounds } from "./worktrees.ts";
 
 type Row = { topic: string; flags: string[] };
 /** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
@@ -59,26 +60,40 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const topics = leftTopics(rows, trees, slots);
   const trunk = env.TRUNK || kinds.trunk;
   const items = topicItemsNow(p.main, handed.sendNotices);
-  const plain = landedTopics(p.main, topics, trunk, { rows, items });
-  const rest = topics.filter((t) => !plain[t]);
-  const code = landedWithCode(p.main, rest, trunk);
-  const landed = topics.filter((t) => plain[t] || code[t]);
+  // One git gives no answer on waits, alone; where they all rest on that, one line says so (RISA-5617).
+  const unread: Record<string, string> = {};
+  let all = "";
+  const boundsOn = (asked: string[]) =>
+    tickBounds((why, topic) => {
+      if (!topic) all = why;
+      for (const t of topic ? [topic] : asked) unread[t] = why;
+    });
+  const plain = landedTopics(p.main, topics, trunk, { rows, items, bounds: boundsOn(topics) });
+  const rest = topics.filter((t) => !plain[t] && !unread[t]);
+  const code = landedWithCode(p.main, rest, trunk, boundsOn(rest));
+  const landed = topics.filter((t) => plain[t] || code[t] || unread[t]);
+  const quiet = () => {};
+  // A dry run says every wait itself (sayWould).
+  const tell = mode.dryRun ? quiet : say;
+  if (all) tell(`finish: which topics have landed can't be read: ${all}`);
   // Only gatherFinish reads the table, so ps runs only when a landed topic needs it (RISA-3677).
   let table: ReturnType<typeof g.processes> | undefined;
-  if (landed.length)
+  let noTable = "";
+  if (landed.some((t) => !unread[t]))
     try {
       table = g.processes();
     } catch (e) {
-      // gatherFinish reads it itself
-      say(`resume: the process list couldn't be read: ${messageOf(e)}`);
+      // Read again for each topic, a hung ps would take its limit as many times.
+      noTable = `the process list couldn't be read: ${messageOf(e).split("\n")[0]}`;
     }
   const read = (topic: string) => {
+    const why = unread[topic] ?? noTable;
+    if (why) throw new GitUnread(why);
     const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   };
-  // A dry run says every wait itself (sayWould).
-  return landed.map((topic) => readOrWait(topic, read, mode.dryRun ? () => {} : say));
+  return landed.map((topic) => readOrWait(topic, read, all && unread[topic] ? quiet : tell));
 }
 
 /** TOPIC as READ finds it; one git gives no answer on waits, said, and the others go on (RISA-5585). */

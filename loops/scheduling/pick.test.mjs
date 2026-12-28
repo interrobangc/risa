@@ -1383,6 +1383,33 @@ describe("rule 8: a landed topic is never started or reopened", () => {
   });
 });
 
+describe("a topic git gives no answer on is neither landed nor not (RISA-5617)", () => {
+  const landedUnread = { topics: { a: "git rev-list gave no answer in time" } };
+
+  it("isn't started, and what waits on it waits; the next topic starts", () => {
+    const rows = [row("a", "planned"), row("b", "planned", { after: ["a"] }), row("c", "planned")];
+    const p = go({ rows, landedUnread });
+    expect(p).toMatchObject({ action: "start", topic: "c" });
+    for (const t of ["a", "b"]) expect(whyOf(p, t)).toContain(landedUnread.topics.a);
+    // Its items all landed and its row left planned: nobody is told to mark it done on that.
+    const spent = go({ rows: [row("a", "planned", { waiting: 0, open: 0 })], landedUnread });
+    expect(whyOf(spent, "a")).toContain(landedUnread.topics.a);
+  });
+
+  it("isn't reopened while its session is gone, nor called down; a live one goes on", () => {
+    const at = (live) =>
+      go({
+        rows: [row("a", "running")],
+        worktrees: [prdWt("a")],
+        sessions: [session("prd-a", { live })],
+        landedUnread,
+      });
+    expect(at(false).action).toBe("none");
+    expect(at(false).reasons).toEqual([{ topic: "a", why: expect.stringContaining("isn't reopened") }]);
+    expect(whyOf(at(true), "a")).toBe("running");
+  });
+});
+
 // RISA-998: a row flagged replan goes back to its planner; no topic starts beside its plan worktree.
 describe("rule 6: a replan row", () => {
   const replan = (topic, extra = {}) => row(topic, "replan", { flags: ["replan"], ...extra });

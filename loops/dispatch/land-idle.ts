@@ -47,7 +47,8 @@ import { idleOf } from "./finish.ts";
 import type { Heartbeat } from "./finish.ts";
 import { heartbeatDirOf, readHeartbeats } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
-import { holdsCode, noRotation, readRunLog, runLogPath } from "../landing/door.ts";
+import { gitWithin, holdsCode, noRotation, readRunLog, runLogPath } from "../landing/door.ts";
+import { topicLimit } from "./worktrees.ts";
 
 /** The window: idle this many minutes after a landing, a nudge; twice it, the rotate. */
 export const LAND_IDLE_MIN = 10;
@@ -289,7 +290,7 @@ export function standingIdleRead(
   {
     claimed,
     main = ".",
-    unlanded = (t) => holdsCode(main, t),
+    unlanded = (t) => gitWithin(topicLimit(), () => holdsCode(main, t)),
   }: { claimed?: (topic: string) => string[]; main?: string; unlanded?: (topic: string) => boolean } = {},
 ): string | null {
   const flags: string[] = (pickFacts.rows ?? []).find((r) => r.topic === topic)?.flags ?? [];

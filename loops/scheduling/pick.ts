@@ -116,7 +116,9 @@
 //      landing is in dev with only docs past it and no slice left in its
 //      plan) is never started or reopened, whatever its row says: the guard
 //      beside the `done` flag (B-431: planner-3 landed with its row still
-//      planned, and was started nine times). A standing topic is never one.
+//      planned, and was started nine times). A standing topic is never one. One git gives no
+//      answer on (facts.landedUnread, RISA-5617) is neither: not started, not reopened, and what
+//      waits on it waits, till it is read.
 //   9. The work switch off (machine.ts; facts.work): no start and no plan,
 //      each planned, to-write and replan row's reason naming it (reopens still happen).
 //  10. Retired: a `design` row once waited on a design review's go; it starts on
@@ -149,6 +151,7 @@ export function pick(facts: PickFacts): Pick {
     planRestarts,
     flags,
     landedWhy,
+    unreadWhy,
     whyOfHeld,
     heldKind,
     holds,
@@ -203,6 +206,8 @@ export function pick(facts: PickFacts): Pick {
     else if (r.state === "planned" && parkedRow(r)) why = "only blocked items";
     else if (r.state === "planned" && landedWhy(r.topic))
       why = `${landedWhy(r.topic)}: never started again (mark it done: ${toolCmd.backlog} prd set ${r.topic} flags=done)`;
+    else if (r.state === "planned" && unreadWhy(r.topic) && spent(r))
+      why = `no waiting items left, and ${unreadWhy(r.topic)}`;
     else if (r.state === "planned" && spent(r))
       why = `no waiting items left: mark it done (${toolCmd.backlog} prd set ${r.topic} flags+=done) or add items`;
     else if (r.state === "idle") why = "no waiting items";

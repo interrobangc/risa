@@ -78,9 +78,9 @@ export function coordinatorTells(
     if (kind === "park") return parks.some((t) => t.key === key);
     if (kind === "start") return !running.has(name) && coordinatorOrdered(facts, name);
     if (kind === "hotfix") return lone?.name === name;
-    // A pin bump's failed opening, a dead lane, a start held by a fault, a topic at rest on nothing: kept here,
-    // dropped by their own steps (step-pin.ts, dead-lane.ts, start-held.ts).
-    if (kind === "pin" || kind === "dead" || kind === "held" || kind === "rest") return true;
+    // A pin bump's failed opening, a dead lane, a start held by a fault, a topic at rest on nothing, one git gives no
+    // answer on: kept here, dropped by their own steps (step-pin.ts, dead-lane.ts, start-held.ts).
+    if (["pin", "dead", "held", "rest", "landed"].includes(kind)) return true;
     // A wait past its hold that a topic ended idle still waits on (RISA-5240): until the wait is gone.
     if (kind === "idle-wait") return !facts.laneWaits || facts.laneWaits.some((w) => w.id === name);
     return false;
