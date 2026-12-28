@@ -2,8 +2,9 @@
 // CourierFacts, as far as sessions knows them, from the records and the run files (chat-run.ts).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import type { CourierFacts, HandAsk, RunHere, TakeId } from "../messaging/door.ts";
+import type { CourierFacts, HandAsk, LogHere, RunHere, RunRef, TakeId } from "../messaging/door.ts";
 import { adapterFor, unknownProgram } from "../providers/door.ts";
+import * as logs from "./chat-logs.ts";
 import * as chat from "./chat-run.ts";
 import { postToInbox } from "./inbox-post.ts";
 import { movedSocket } from "./inbox-targets.ts";
@@ -17,11 +18,39 @@ const LIVE_MS = 20_000;
 type Row = { name: string; record: SessionRecord };
 /** Whether a session ran when it was last asked, and under which pid. */
 type Life = { at: number; pid: number | null };
-const runOf = ({ folder, name, launch }: Pick<TakeId, "folder" | "name" | "launch">): chat.Run => ({
+const runOf = ({ folder, name, launch }: RunRef): chat.Run => ({
   sessions: folder,
   name,
   launch,
 });
+
+const refOf = ({ sessions, name, launch }: chat.Run): RunRef => ({ folder: sessions, name, launch });
+
+/**
+ * LOG with each run's program's reading of its file; a run whose program gives none is left out. Its program is its
+ * launch's own record's, else the default one.
+ */
+function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
+  const read = runs.flatMap((run): LogHere["runs"] => {
+    const { held, transcript, writtenAt } = run;
+    const record = readRecord(run.sessions, run.name);
+    const of = record && chat.launchOf(record) === run.launch ? record : null;
+    const { entries, said } = unknownProgram(of) ? { entries: null, said: null } : adapterFor(of).wrote;
+    if (!entries || !said) return [];
+    return [
+      {
+        ...refOf(run),
+        held,
+        transcript,
+        writtenAt,
+        entries: (opts) => entries(transcript, opts),
+        said: (ask) => said(transcript, ask),
+      },
+    ];
+  });
+  if (!read.length) return [];
+  return [{ conversation, runs: read, stops: stops.map((s) => ({ ...s, run: refOf(s.run) })) }];
+}
 
 /** Why ASK's session may take no mail, by its record: it is being replaced or over, or its name has a newer launch. */
 function whyNot({ folder, name, launch }: HandAsk): string | null {
@@ -36,8 +65,8 @@ function whyNot({ folder, name, launch }: HandAsk): string | null {
 /** The facts sessions gives. The lives it has read are kept between the passes of one courier. */
 export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holders"> {
   const lives = new Map<string, Life>();
-  const keyOf = (folder: string, { name, record }: Row) =>
-    `${folder}/${name}/${record.pid}/${record.started}`;
+  const keyOf = (folder: string, { record }: Pick<Row, "record">) =>
+    `${folder}/${record.pid}/${record.started}`;
 
   /** Reads the lives of ROWS that are due. */
   async function readLives(folder: string, rows: Row[], now: number) {
@@ -60,7 +89,7 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     }
   }
 
-  async function look(folder: string, now: number) {
+  async function look(folder: string, now: number, keep: (log: LogHere) => boolean) {
     const rows = readRecords(folder).filter(
       ({ record }) => record.pid && !record.ended && !unknownProgram(record),
     );
@@ -98,7 +127,14 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     };
     const names = [...new Set(chat.chatRuns(folder).map(({ run }) => run.name))];
     const left = names
-      .map((name) => ({ name, ids: chat.leftOf(folder, name, { now, live }) }))
+      .map((name) => ({
+        name,
+        ids: chat.leftOf(folder, name, {
+          now,
+          live,
+          keep: (run, file) => logs.logsIn(run, file, true).flatMap(readable).some(keep),
+        }),
+      }))
       .filter(({ ids }) => ids.length);
     return { runs, left };
   }
@@ -121,6 +157,15 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
         .map(({ run, ...take }) => ({ folder, name: run.name, launch: run.launch, ...take })),
     setOwner: (run, conversation, owner, ours) => chat.setOwner(runOf(run), conversation, owner, ours),
     clearLeft: chat.clearLeft,
+    logs: (folder) => {
+      // As the last look read them: a session that has just started runs.
+      const live = (record: SessionRecord) => lives.get(keyOf(folder, { record }))?.pid !== null;
+      const found = logs.logsOf(folder, { live });
+      return { logs: found.logs.flatMap(readable), faults: found.faults };
+    },
+    readLog: (run, conversation, seen) => logs.readLog(runOf(run), conversation, seen),
+    stopTold: (stop, entry) => logs.stopTold(runOf(stop.run), stop.id, entry),
+    forgetLogs: logs.forgetLogs,
     flag: ({ folder, name }, up) => {
       const file = chat.mailFlag(folder, name);
       if (up === existsSync(file)) return;

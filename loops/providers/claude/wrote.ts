@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { claudeProjects, projectFolder } from "./home.ts";
 import type { Written } from "../transcripts.ts";
 import { agentRunOf, refusedIn } from "./agent-run.ts";
+import { entriesAfter, saidIn } from "./entries.ts";
 import {
   agentLog,
   agentLogs,
@@ -31,6 +32,8 @@ export const wrote: Written = {
   turnsFile: ({ transcript }) => logOf(transcript),
   turnFiles: null,
   turns: turnsAfter,
+  entries: entriesAfter,
+  said: saidIn,
   tail: tailOf,
   size: sizeOf,
   loginSigns(file) {

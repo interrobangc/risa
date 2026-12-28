@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { keepAsked } from "./restart-left.ts";
 
 /** The dispatcher's paths but the landing folder and the wave's files (state.ts adds them through their doors, which aren't light). */
 export function pathsOf(main: string, env = process.env) {
@@ -128,25 +129,38 @@ export function lockHolder(lock: string) {
 /**
  * Sends HOLDER TERM and waits RISA_DISPATCH_STOP_SECS (else SECS) for it to free the lock:
  * true once it has. It releases the lock on its way out (a zombie still answers kill 0).
- * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037).
+ * BY (--stop, --restart) goes in the state first, for the stop mark's why (RISA-1037), with a --restart's ID.
+ * MOOT, asked meanwhile, ends the wait early: the TERM has nothing left to stop.
  */
 export async function stopHolder(
   { lock, state }: { lock: string; state: string },
   holder: number,
   by: string,
   secs = 10,
+  { id, moot = () => false }: { id?: string; moot?: () => boolean } = {},
 ) {
+  const asked = { pid: holder, by, ...(id ? { id } : {}) };
+  // In its own file, and in the state, where an older release's dispatcher reads it. With neither the TERM still
+  // stops it; its mark just won't say who sent it.
+  const keeps = [
+    () => keepAsked(dirname(state), asked),
+    () => updateStateFile<{ stopRequest?: typeof asked | null }>(state, (s) => void (s.stopRequest = asked)),
+  ];
+  for (const keep of keeps)
+    try {
+      keep();
+    } catch (e) {
+      console.error(`state: the stop request failed to save: ${(e as Error).message}`);
+    }
   try {
-    updateStateFile<{ stopRequest?: { pid: number; by: string } | null }>(state, (s) => {
-      s.stopRequest = { pid: holder, by };
-    });
+    process.kill(holder, "SIGTERM");
   } catch (e) {
-    // the TERM still stops it; its mark just won't say who sent it
-    console.error(`state: the stop request failed to save: ${(e as Error).message}`);
+    // One that ended by itself meanwhile is stopped.
+    if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
   }
-  process.kill(holder, "SIGTERM");
   const held = () => lockHolder(lock) === holder;
-  const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || secs) * 10));
-  for (let i = 0; i < waits && held(); i++) await new Promise((r) => setTimeout(r, 100));
+  // By the clock: each look runs a ps, slow on a busy machine.
+  const end = Date.now() + Math.max(0.1, Number(process.env.RISA_DISPATCH_STOP_SECS || secs)) * 1000;
+  while (Date.now() < end && held() && !moot()) await new Promise((r) => setTimeout(r, 100));
   return !held();
 }

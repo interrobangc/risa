@@ -25,6 +25,8 @@
 // - turns.append, turns.last, turns.draft: the turn log of every session's turns and a reply's
 //   text so far (loops/messaging/hub-turns.ts turnsOps), each answering HubOld on a hub below its
 //   migration (session-turns; turns.draft session-drafts).
+// - run_turns.append, run_turns.positions: the agents' conversations as each machine's courier publishes them
+//   (loops/messaging/hub-run-turns.ts).
 // - facts.publish, facts.list: the machines' facts (fleet's factOps, loops/fleet/state-facts.ts).
 // - notes.add({ project, text }): files one coordinator note (agent-roles: loops/sessions/coordinator.ts)
 //   and returns its id; refuses an empty text or one over NOTE_MAX characters.
@@ -115,7 +117,7 @@ import type { Db, Tx } from "./hub-db.ts";
 import { REQUEST_OPS } from "./hub-requests.ts";
 import { SKEPTIC_OPS } from "../review/hub-skeptics.ts";
 import { answersOps, asksOps } from "../attention/door.ts";
-import { consoleOps, mailOps, turnsOps } from "../messaging/door.ts";
+import { consoleOps, mailOps, runTurnsOps, turnsOps } from "../messaging/door.ts";
 import { JOURNAL_OPS } from "../landing/hub-journal.ts";
 import { LINE_RULES, NOTE_MAX, noteText } from "../landing/land-note.ts";
 import { lineOps } from "../queueing/door.ts";
@@ -637,6 +639,7 @@ export const OPS = {
   ...mailOps,
   ...turnsOps,
   ...consoleOps,
+  ...runTurnsOps,
   ...factOps,
   ...leadOps,
   "notes.add": addNote,

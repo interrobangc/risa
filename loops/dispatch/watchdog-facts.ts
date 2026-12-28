@@ -9,6 +9,7 @@ import { sessionsDirFor } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { usageFolder } from "../usage/door.ts";
 import { staleLimitS, tickAgeS } from "./dispatch-tick.ts";
+import type { DispatchState } from "./state.ts";
 import { readDrain } from "../scheduling/door.ts";
 import {
   readDispatchLock,
@@ -71,8 +72,12 @@ export function pathsOf(main: string, env = process.env) {
   };
 }
 
-/** Gather the facts. Read-only. */
-export async function collect(main: string, env: NodeJS.ProcessEnv = process.env): Promise<WatchdogFacts> {
+/** Gather the facts. Read-only. ONSTATE is handed the dispatcher's state they were read from. */
+export async function collect(
+  main: string,
+  env: NodeJS.ProcessEnv = process.env,
+  onState: (state: DispatchState | null) => void = () => {},
+): Promise<WatchdogFacts> {
   const now = nowOf(env);
   const p = pathsOf(main, env);
   const { readRecords, recordLive } = await import("../sessions/door.ts");
@@ -80,6 +85,7 @@ export async function collect(main: string, env: NodeJS.ProcessEnv = process.env
   loadConfig();
   const lock = readDispatchLock(main);
   const ds = readMark(p.dispatchState, unreadable);
+  onState(ds);
   const stayDown = readStayDown(main, unreadable);
   const down = readDownRecord(main);
   const intent = readIntent(main);

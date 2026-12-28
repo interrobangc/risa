@@ -9,6 +9,24 @@ export type Turn = { role: "user" | "assistant"; text: string; at: string | null
 /** One turn of a session's run: RUN the program's own id for it. N: its number in the run, where the program counts them. */
 export type RunTurn = Turn & { run: string; n?: number };
 
+/**
+ * One text of a conversation's file, for a publisher: ID the program's own id for the message, BLOCK the text's place
+ * in it. ROLE `hook` is what a hook added to the conversation, `unreadable` a line that couldn't be read (no text).
+ */
+export type LogEntry = {
+  id: string;
+  block: number;
+  role: "user" | "assistant" | "hook" | "unreadable";
+  text: string;
+  at: string | null;
+};
+
+/** The entries of a file's whole lines after byte FROM, the offset past the last one read, and the file's size before it was read. */
+export type LogEntries = { entries: LogEntry[]; end: number; size: number };
+
+/** A finished answer to find: its HASH (saidAtStop's), the TURN it ended (null: the file's last), and the messages SETTLED before it; what is past END, how far the file is published, isn't there yet. */
+export type SaidAsk = { hash: string; turn: string | null; settled: string[]; end: number };
+
 export type TailOptions = {
   turns?: number;
   chars?: number;
@@ -17,7 +35,8 @@ export type TailOptions = {
   log?: (line: string) => void;
 };
 
-export type TurnsOptions = { from?: number; maxBytes?: number; log?: (line: string) => void };
+/** TAIL: a last line with no newline counts as one, where nothing else is left: its writer is gone. */
+export type TurnsOptions = { from?: number; maxBytes?: number; tail?: boolean; log?: (line: string) => void };
 
 /** What a session's log says of its account's login, in ms, and that account's folder. */
 export type LoginSigns = { refusedAt: number | null; goodAt: number | null };
@@ -118,6 +137,11 @@ export interface Written {
    * there is none). A missing file is no turns; any other read error throws.
    */
   turns(file: string, opts?: TurnsOptions): { turns: RunTurn[]; end: number };
+  /** FILE's entries after byte FROM. Throws when it can't be read, a missing one too. Null for a program whose file gives none. */
+  readonly entries:
+    ((file: string, opts?: { from?: number; maxBytes?: number; tail?: boolean }) => LogEntries) | null;
+  /** The id of the message in FILE that is the answer asked for, or null when it isn't there. Null as `entries` is. */
+  readonly said: ((file: string, ask: SaidAsk) => string | null) | null;
   /** The last turns of a session's log, oldest first. Never throws: an unreadable one is [], told to LOG. */
   tail(file: string, opts?: TailOptions): Turn[];
   /** The context size a log ends on, null when it says none. AGENT: it is a subagent's. */

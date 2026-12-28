@@ -54,6 +54,7 @@
     "refusalOf",
     "restoreMemory",
     "retireMemory",
+    "saidAtStop",
     "sessionPids",
     "setFleetMode",
     "setUpAccount",

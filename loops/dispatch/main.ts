@@ -1,4 +1,4 @@
-// loops/dispatch/main.ts (moved from loops/dispatch.mjs): the front, each command in its order; --help prints lines 2 to 33.
+// loops/dispatch/main.ts (moved from loops/dispatch.mjs): the front, each command in its order; --help prints it down to its actions.
 // dispatch: the dispatcher. Started once in a terminal tab of its own
 // and left there; every tick it gathers the facts, asks the pick
 // (scheduling/pick.ts) for one action and does it, then logs the action and
@@ -22,7 +22,9 @@
 //                                           terminal; its output in .loops/.dispatch.log), keeping
 //                                           its --every and keep-alive state; none running: starts one.
 //                                           With the dispatcher service installed (autostart install),
-//                                           it, and a plain start, reload the service instead
+//                                           it, and a plain start, reload the service instead. One still
+//                                           in its tick then is never killed: it starts again in its own
+//                                           place once the tick ends, and this exits 1 (restart.ts leaveTo)
 //   dispatch --cap <n>|default     the PRD cap (lanes), read every tick: running PRDs finish
 //   dispatch --allow <topic>|none  between the drain line and the stop, TOPIC still starts, plans,
 //                                           reopens and resumes (read every tick; scheduling's drainHolds)
@@ -362,12 +364,12 @@ function asked(argv: string[]): Asked {
   }
 }
 
-/** --help: this file's own head, lines 2 to 33. */
+/** --help: this file's own head, down to its list of the actions. */
 function printHelp() {
   const text = readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n");
   console.log(
     text
-      .slice(1, 33)
+      .slice(1, text.indexOf("// The actions:"))
       .map((l: string) => l.replace(/^\/\/ ?/, ""))
       .join("\n"),
   );

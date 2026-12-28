@@ -2,7 +2,7 @@
 // The cases run in turn on one checkout. Every node start is seconds on a busy Mac, so only what a
 // case tests is one: the backlog's rows are read and seeded in-process, and the starts share a
 // compile cache (RISA-4580).
-import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { add, addRow, parse, render, rowsOf, withRows } from "../test-support/backlog-text.ts";
@@ -83,6 +83,25 @@ describe("prd finish", () => {
     expect(existsSync(join(loops, "doc"))).toBe(true);
     expect(existsSync(join(state, "term-prd-doc"))).toBe(false);
     expect(filedFor()).toEqual([]);
+  });
+
+  it("waits, said as any decision is, where git can't list the worktrees (RISA-5585)", () => {
+    const bin = join(root, "no-list");
+    mkdirSync(bin);
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\ncase "$*" in *"worktree list"*) exit 128 ;; esac\nexec ${real} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const args = [join(main, "loops/landing/finish.ts"), "doc", "--json"];
+    const r = runGroup(process.execPath, args, {
+      ...{ cwd: main, encoding: "utf8", limit: scaledSecs(120) },
+      env: { ...env, PATH: `${bin}:${env.PATH}` },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ decision: { kind: "wait", topic: "doc" } });
+    expect(existsSync(join(loops, "doc"))).toBe(true);
   });
 
   it("ends an idle session of a topic landed with a docs tail, removes its worktree and slot, marks it done, files one report", () => {

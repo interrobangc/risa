@@ -32,6 +32,8 @@ const wrote: Written = {
     turns: from ? [] : lines(log).map((text) => ({ run: basename(log), role: "user", text, at: null })),
     end: readFileSync(log).length,
   }),
+  entries: null,
+  said: null,
   tail: (log, { turns = 1 } = {}) => lines(log).slice(-turns).map((text) => ({ role: "user", text, at: null })),
   size: (log) => lines(log).length,
   loginSigns: (log) => ({ home: dirname(log), refusedAt: null, goodAt: 1 }),

@@ -185,9 +185,14 @@ export function workItemsLeft(
 
 /**
  * The topic's items (`backlog list --all --prd <topic> --json`, run in REPO as a child), or null
- * when the list can't be read.
+ * when the list can't be read, or takes longer than LIMITMS.
  */
-export function itemsOf(repo: string, topic: string, env: NodeJS.ProcessEnv = process.env): Item[] | null {
+export function itemsOf(
+  repo: string,
+  topic: string,
+  env: NodeJS.ProcessEnv = process.env,
+  limitMs?: number,
+): Item[] | null {
   try {
     const out: string = execFileSync(
       process.execPath,
@@ -198,6 +203,7 @@ export function itemsOf(repo: string, topic: string, env: NodeJS.ProcessEnv = pr
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         maxBuffer: 64 * 1024 * 1024,
+        ...(limitMs === undefined ? {} : { timeout: limitMs, killSignal: "SIGKILL" as const }),
       },
     );
     return JSON.parse(out);
