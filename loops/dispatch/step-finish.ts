@@ -284,11 +284,9 @@ export const finishStep: Step<{ drain: Drain; candidates: Candidate[] }> = {
       sayWould(candidates, finishPick(candidates, { reported }), say);
       return false;
     }
-    const note = (topic: string, why: string) => {
-      (facts.g.facts.landedUnread ??= { topics: {}, asked: [] }).topics[topic] = why;
-    };
-    const again = (topic: string) =>
-      readOrWait(topic, (t) => decideAgain(facts, t, reported), undefined, note);
+    // One this look can't read waits, said, and stays landed to this tick: the facts read that it is, and what the
+    // pick made of it stands. The next tick asks again.
+    const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
     const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
     return finishFirst(next, { candidates, reported }, stepDoor(facts), say);
   },

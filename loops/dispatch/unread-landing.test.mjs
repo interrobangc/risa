@@ -39,8 +39,14 @@ describe("a topic git gives no answer on", () => {
   });
 
   it("is told of in time when a read they all rest on fails just then, and not twice when that ends", () => {
-    expect(told([0, one], [29, one], [30, all], [31, none])).toEqual([[30, "a", "b"]]);
+    expect(told([0, one], [29, one], [30, all], [31, none])).toEqual([[30, "a"]]);
     expect(told([0, all], [30, all], [31, one], [90, one])).toEqual([[30, "a", "b"]]);
+    // One the message didn't name has its own once it is due.
+    const other = { topics: { b: "git gone quiet" }, asked: ["a", "b"] };
+    expect(told([0, one], [30, all], [59, other], [60, other])).toEqual([
+      [30, "a"],
+      [60, "b"],
+    ]);
     expect(told([0, one], [1, all], [29, all], [30, one])).toEqual([[30, "a"]]);
   });
 

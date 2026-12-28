@@ -1421,6 +1421,12 @@ describe("a topic git gives no answer on is neither landed nor not (RISA-5617)",
     expect(p.reasons.some((r) => r.down)).toBe(false);
   });
 
+  it("isn't planned", () => {
+    const rows = [row("a", "to-write", { waiting: 1, waitingIds: ["RISA-5"] })];
+    expect(go({ rows }).action).toBe("plan");
+    expect(go({ rows, landedUnread }).action).toBe("none");
+  });
+
   it("holds a lone urgent item's hotfix that waits on it, and lets another dead session come back", () => {
     const urgent = { flags: ["standing"], after: ["a"], waiting: 1, waitingIds: ["RISA-5"] };
     const rows = [row("a", "running"), row(URGENT_TOPIC, "planned", urgent)];

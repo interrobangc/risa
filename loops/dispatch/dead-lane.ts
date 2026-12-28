@@ -145,19 +145,14 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
   name: "dead lane",
   runs: (mode) => !mode.paused && !mode.hubDown,
   fails: "said",
-  step(facts, { reasons: picked }, say) {
+  step(facts, { reasons }, say) {
     const { now, landedUnread } = facts.g.facts;
-    // One the finish's last look couldn't read is unread since the pick, not down: told as that alone.
-    const reasons = picked.map((r) =>
-      r.down && Object.hasOwn(landedUnread?.topics ?? {}, r.topic ?? "") ? { ...r, down: undefined } : r,
-    );
     const was = readState(facts.p.state);
     const lanes = deadLanes(was.deadLanes, reasons, now);
     const rests = restsOnNothing(facts.g.facts, reasons);
     if (!facts.mode.dryRun) {
       const door = stepDoor(facts);
       actOnDeadLanes(lanes, { was, now }, door, say);
-      // After the finish, whose last look is in it (RISA-5617).
       if (landedUnread) tellUnread(facts, landedUnread, say);
       // Every mark still on a record keeps its key, one passed over this tick too.
       const ends = new Set(

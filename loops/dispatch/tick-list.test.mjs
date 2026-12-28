@@ -91,7 +91,6 @@ const ORDER = [
     "a topic it finds unread is neither reopened nor what a start or a hotfix waited on",
   ],
   ["finish facts", "claimed", "every copy of the facts has what it found"],
-  ["finish", "dead lanes", "one its last look can't read is told as unread alone"],
   ["resuming", "pick", "a session about to resume is no death to the pick"],
   ...["start", "hotfix", "reopen", "ask", "resume acts"].map(
     (act) => /** @type {[string, string, string]} */ (["pick", act, "the choice comes before its act"]),

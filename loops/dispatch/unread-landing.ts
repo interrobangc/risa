@@ -49,7 +49,7 @@ export function unreadWords(
     return [
       {
         text: `Which topics have landed can't be read on ${machine}: ${all}. Unread for ${UNREAD_MIN} min or more: ${due.map((t) => `${t} (${minutes(t)})`).join(", ")}. Till then none that may have landed is started, reopened or finished, and what waits on one waits. They go on by themselves once git answers.`,
-        covers: Object.keys(topics),
+        covers: due,
       },
     ];
   return due.map((t) => ({

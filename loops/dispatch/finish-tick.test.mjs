@@ -331,6 +331,23 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
   );
 
   it(
+    "one the finish can't read again just before its act is left for the next tick, landed all the same (RISA-5617)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      const hook = join(c.root, "unread.mjs");
+      writeFileSync(hook, UNREAD_TREE.replace('"status")', '"status" && ++hung === 2)'));
+      const r = await c.dispatch(["--once"], { NODE_OPTIONS: `--import=${hook}` });
+      expect(r.stdout, r.stderr).toMatch(/finish: doc left as it is/);
+      expect(existsSync(join(c.loops, "doc"))).toBe(true);
+      expect(c.dstate().landedUnread).toBeUndefined();
+      await c.dispatch(["--once"]);
+      expect(existsSync(join(c.loops, "doc"))).toBe(false);
+    },
+  );
+
+  it(
     "a session that can't be judged is not ended, and the topic behind it is finished in the same tick (RISA-5272)",
     TICKS,
     async (context) => {

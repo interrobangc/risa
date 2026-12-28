@@ -107,7 +107,7 @@ describe("deadLaneStep", () => {
 });
 
 describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
-  it("is told alone, not as a dead lane too, and once: a message that couldn't be sent is sent again", () => {
+  it("is told once: a message that couldn't be sent is sent again", () => {
     const state = join(testTempDir("dead-lane-"), "dispatch.json");
     writeFileSync(state, "{}");
     const told = [];
@@ -116,10 +116,8 @@ describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
       if (down) throw new Error("no mailbox");
       told.push(t);
     };
-    // What the pick called down, and the finish's last look couldn't read.
-    const picked = [{ topic: "a", why: "landed: not reopened", down: true }];
     const tick = (min, landedUnread) =>
-      deadLaneStep({ state }, picked, {
+      deadLaneStep({ state }, [], {
         ...{ dryRun: false, tell, out: () => {}, now: later(min) },
         facts: { machine: "oven", landedUnread },
       });
