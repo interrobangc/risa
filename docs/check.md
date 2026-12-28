@@ -18,6 +18,13 @@ Printed at the end of the check skill (`risa doc check`).
 - A type error in a file not on `tsconfig.json`'s `checkJsSkip` is fixed, never added to the list, which only shrinks, except that a topic cut before the type check landed may add its own failing files once, naming them in its landing report.
 - The contexts on `tsconfig.json`'s `strictContexts` key type-check their `.ts` files under `--strict --noImplicitAny`; the list only grows, and the check names a context to add.
 
+## A test that runs a copy of Risa
+
+Most of a process test's seconds are Node starts, so a copy must load as fast as the checkout does (RISA-5657):
+
+- Its env takes the run's compile cache: `useCompileCache()` (`loops/test-support/compile-cache.ts`), called once a file, with each copy's root.
+- Its folders say they hold ES modules: `copyLoops`, `copyLoopsFolders` and `copyBacklog` do it, and a copy made by hand calls `sayModules(repo)` (`loops/test-support/test-backlog-files.mjs`).
+
 ## The durations table
 
 `ci/test-times.json` holds:
