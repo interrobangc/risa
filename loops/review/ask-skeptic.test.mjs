@@ -50,7 +50,8 @@ beforeAll(() => {
   repo = join(root, "repo");
   makeRepo(repo, { files: { ...sampleData(), "work/backlog.md": `# Backlog\n\n## Items\n${ITEM}` } });
   mkdirSync(join(root, "bin"));
-  for (const [name, text] of Object.entries({ claude: FAKE, osascript: "#!/bin/sh\n" })) {
+  const noted = '#!/bin/sh\necho "$2" >> "$NOTED"\n';
+  for (const [name, text] of Object.entries({ claude: FAKE, osascript: "#!/bin/sh\n", noted })) {
     writeFileSync(join(root, "bin", name), text);
     chmodSync(join(root, "bin", name), 0o755);
   }
@@ -211,6 +212,7 @@ describe("ask --evidence", () => {
         (f) => /^a\d+\.json$/.test(f) && JSON.parse(readFileSync(join(asks, f), "utf8")).kind === "report",
       ).length;
     writeFileSync(join(dirname(env.RISA_ACCOUNT_STATE), "program-outages"), "");
+    const notified = join(dirname(env.RISA_ACCOUNT_STATE), "notified");
     for (const [session, at] of [
       ["prd-gate", "9:40 AM"],
       ["prd-barn", "2:15 PM"],
@@ -218,11 +220,15 @@ describe("ask --evidence", () => {
       const r = await withEvidence("ask\nIt costs money.\n", undefined, {
         RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
         RISA_SESSION: session,
+        RISA_ASK_NOTIFY: "noted",
+        NOTED: notified,
         FAKE_CODEX_SAYS: `ERROR: You've hit your usage limit. Try again at ${at}.`,
       });
       expect(r.status, r.stderr).toBe(0);
       expect(reports(), r.stderr).toBe(1);
     }
+    const heard = readFileSync(notified, "utf8").trim().split("\n");
+    expect(heard.filter((kind) => kind === "report")).toHaveLength(1);
   });
 
   it("passes over no program whose run was ended by a signal, whatever it had said", () => {

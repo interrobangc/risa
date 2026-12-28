@@ -362,9 +362,9 @@ describe("wave 1's review fixes", () => {
     const sent = [];
     const up = (/** @type {string} */ _op, /** @type {any} */ args) => {
       sent.push(args);
-      return { id: "a3" };
+      return { id: "a3", ...(sent.length > 1 ? { had: true } : {}) };
     };
-    expect(file(up, "The oven is out.").id).toBe("a3");
+    expect(file(up, "The oven is out.")).toMatchObject({ id: "a3", reused: true });
     expect(sent.map((a) => a.key)).toEqual(["outage oven 1", "outage oven 1"]);
   });
 
@@ -375,7 +375,8 @@ describe("wave 1's review fixes", () => {
     const first = file("outage oven 1");
     mkdirSync(join(dir, "archive"), { recursive: true });
     renameSync(join(dir, "a1.json"), join(dir, "archive", "a1.json"));
-    expect(file("outage oven 1")).toMatchObject({ id: first.id, text: first.text });
+    expect(file("outage oven 1")).toMatchObject({ id: first.id, text: first.text, reused: true });
+    expect(first.reused).toBeUndefined();
     expect(file("outage oven 2").id).toBe("a2");
   });
 

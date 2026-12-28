@@ -247,6 +247,11 @@ export async function fileAsk(
     now: nowOf(),
   });
   console.log(record.id);
+  if (record.reused) {
+    // Whoever filed it told of it: a repeat notifies nobody.
+    console.log("A report was filed under that key before: nothing was filed.");
+    return;
+  }
   if (opts.replaces != null) console.log(retireCard(dir, opts.replaces, record, replacedAnswer));
   if (record.queued) {
     console.log(QUEUED_LINE);

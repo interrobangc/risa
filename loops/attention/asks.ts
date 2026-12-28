@@ -41,7 +41,7 @@ type WriteOpts = { now?: number; lockWaitMs?: number };
  * (`--no-wait`, a `no-card-wait` row). Each stored only when set.
  * queue: on a folder on the hub that can't reach it (HubDown), queue the ask on this machine
  * (asks-queue.ts) and return it with its q<n> id and `queued: true`; off by default.
- * once: a key it is filed under at most once in the project: the ask that has it already is returned.
+ * once: a key it is filed under at most once in the project: the ask that has it already is returned, `reused`.
  */
 export function createAsk(
   dir: string,

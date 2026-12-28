@@ -409,7 +409,7 @@ export interface AsksStore {
   /** SESSIONS: only the asks these filed. */
   list: (opts?: { archived?: boolean; sessions?: string[] }) => Stored[];
   read: (id: string) => Stored | null;
-  /** once: a key; an ask filed under it before, archived too, is the one returned, and nothing is filed. */
+  /** once: a key; an ask filed under it before, archived too, is the one returned, `reused`, and nothing is filed. */
   create: (ask: any, opts?: { queue?: boolean; once?: string | null }) => any;
   change: (id: string, fn: (ask: any) => any, opts?: { lockWaitMs?: number }) => any;
   archive: (
@@ -474,7 +474,7 @@ function filesStore(dir: string, { env, hub }: { env: Env; hub?: HubCall }): Ask
           storeFor(dir, { env, hub })
             .list({ archived: true })
             .find((s) => s.ask.queueKey === once);
-        if (had) return had.ask;
+        if (had) return { ...had.ask, reused: true };
         const id = `a${n}`;
         const record = { id, ...ask, ...(once ? { queueKey: once } : {}) };
         const tmp = tmpName(dir);
@@ -680,8 +680,8 @@ function hubStore(
         throw out;
       }
       try {
-        const { id } = hub("asks.create", { project, machine, ask: doc, ...(key ? { key } : {}) });
-        return { id, ...doc, machine };
+        const { id, had } = hub("asks.create", { project, machine, ask: doc, ...(key ? { key } : {}) });
+        return { id, ...doc, machine, ...(once && had ? { reused: true } : {}) };
       } catch (e) {
         if (queue && (e as Error | null)?.name === "HubDown") return queued();
         throw e;

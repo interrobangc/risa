@@ -123,7 +123,7 @@ async function createAsk(db: Db, a: any) {
         "select id from asks where project = $1 and ask->>'queueKey' = $2 limit 1",
         [project, key],
       );
-      if (had) return { id: had.id };
+      if (had) return { id: had.id, had: true };
     }
     const [s] = await t.query(
       `insert into ask_seq (project, n) values ($1, 1)
