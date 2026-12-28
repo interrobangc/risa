@@ -19,6 +19,9 @@ import { forgetLocalBranches, landingsOf } from "../landing/door.ts";
 import { nameWriter } from "../shared/processes.ts";
 import { installTool } from "../test-support/sync-tool.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const TRUNK = SAMPLE.branches.trunk;
@@ -60,7 +63,7 @@ function syncWith(
   const git_ = { GIT_AUTHOR_NAME: "Test", GIT_AUTHOR_EMAIL: "test@example.com" };
   Object.assign(git_, { GIT_COMMITTER_NAME: "Test", GIT_COMMITTER_EMAIL: "test@example.com" });
   const env = {
-    ...{ ...Object.fromEntries(kept), ...own, ...git_ },
+    ...{ ...Object.fromEntries(kept), ...own, ...git_, ...compileCache(root) },
     ...{ RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1", RISA_INBOX_STORE: join(root, "clones") },
     ...more,
   };
