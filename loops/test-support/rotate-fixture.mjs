@@ -123,6 +123,14 @@ if (a[0] === "--bg") {
 }
 `;
 
+/** seededSession's wrapper: the record at the stub's own pid as it starts, its end added once it is gone. */
+const SEEDED = `bash -c 'r=$(<"$1"); printf "%s" "\${r/\\"@pid@\\"/$$}" >"$1"; exec "$0" x' "$1" "$2"
+code=$?
+sed '$ s/}$/,"ended":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","exit":'"$code"'}/' "$2" >"$2.part" && mv "$2.part" "$2"
+exit "$code"`;
+/** stubStarts' rotate-into.sh: its real one is rotate-into.test.mjs's. */
+const INTO_STUB = `#!/usr/bin/env bash\necho "$1 rotated into a fresh headless session (stubbed)"\n`;
+
 /** Ends the background sessions BG_STUB started under STATE (its rows), before STATE goes. */
 export const stopBackground = (/** @type {string} */ state) => {
   try {
@@ -328,6 +336,67 @@ const helpersOn = (at, onFinished = undefined) => {
       await until(() => existsSync(join(at().state, "ready")));
       return { s, pid: pid() };
     },
+    /**
+     * A live session of NAME in DIR as session.sh in the foreground leaves one, its record FIELDS at
+     * its pid, without that start's own node starts: for a case that tests what ends or replaces it.
+     * `self` runs `rotate --self` with ARGS from inside it, as selfSession.
+     */
+    seededSession: async (
+      /** @type {string} */ name,
+      /** @type {Record<string, unknown>} */ fields = {},
+      /** @type {{ dir?: string, args?: string, extra?: Record<string, string> }} */ {
+        dir = at().main,
+        args,
+        extra = {},
+      } = {},
+    ) => {
+      const self = args !== undefined;
+      const file = join(at().sessions, `${name}.json`);
+      mkdirSync(at().sessions, { recursive: true });
+      const started = new Date().toISOString();
+      const rec = { pid: "@pid@", started, command: "claude-stub x", auto: false, managed: false, dir };
+      writeFileSync(file, JSON.stringify({ ...rec, ...fields }));
+      const s = startIn(
+        "bash",
+        ["-c", SEEDED, "_", at().stub, file],
+        {
+          STUB_MODE: self ? "self" : "wait",
+          STUB_STAY: "1",
+          STUB_NAME: name,
+          STUB_ARGS: args ?? "",
+          RISA_SESSIONS_DIR: at().sessions,
+          ...extra,
+        },
+        dir,
+      );
+      let ended = false;
+      void s.done.then(() => (ended = true));
+      const has = (f) => existsSync(join(at().state, f));
+      await until(() => (self ? has("rotate.code") && (ended || has("ready")) : has("ready")));
+      const said = self ? { out: stateOf("rotate.out"), code: stateOf("rotate.code").trim() } : {};
+      return { s, pid: pid(), ...said };
+    },
+    /**
+     * Until the calling describe ends, the scripts none of its cases reads do no work: the cost
+     * sweep a start leaves behind, with PROMPT prompt.sh (it prints its arguments), and with INTO
+     * rotate-into.sh, which then ends nothing and says only that it ran: a case of what `rotate`
+     * itself decides reads its line in the log (rotatedInto).
+     */
+    stubStarts: ({ prompt = false, into = false } = {}) => {
+      /** @type {[string, string][]} */ let real = [];
+      beforeAll(() => {
+        const stubs = {
+          "commands/cost-front.ts": "export {};\n",
+          ...(prompt ? { "prompt.sh": '#!/usr/bin/env bash\necho "prompt.sh $*"\n' } : {}),
+          ...(into ? { "sessions/rotate-into.sh": INTO_STUB } : {}),
+        };
+        real = Object.keys(stubs).map((f) => [f, readFileSync(scriptsOf(f), "utf8")]);
+        for (const [f, text] of Object.entries(stubs)) writeFileSync(scriptsOf(f), text);
+      });
+      afterAll(() => {
+        for (const [f, text] of real) writeFileSync(scriptsOf(f), text);
+      });
+    },
     briefs: briefsOf,
     briefFile: (name = "backlog") => join(briefsOf(), `${name}.md`),
     /** A recorded session that runs `rotate --self` from inside itself, then stays up. */
@@ -392,6 +461,8 @@ export const {
   backlog,
   start,
   liveSession,
+  seededSession,
+  stubStarts,
   briefs,
   briefFile,
   selfSession,

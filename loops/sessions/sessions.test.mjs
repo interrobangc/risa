@@ -461,7 +461,13 @@ describe.concurrent("session.sh", () => {
     ]);
     expect(record("plan-m")).toMatchObject({ managed: true, exit: 0 });
     expect((await run("sessions/session.sh", ["plan-m", "--", "x"], { STUB_NAME: "plan-m" })).status).toBe(0);
-    expect(record("plan-m")).toMatchObject({ managed: false, auto: false });
+    expect(record("plan-m")).toMatchObject({
+      kind: "plan",
+      topic: "m",
+      auto: false,
+      managed: false,
+      exit: 0,
+    });
   });
 
   // RISA-3252, RISA-3359: both stubs outlive any start (afterEach kills them), and each start
@@ -494,16 +500,9 @@ describe.concurrent("session.sh", () => {
     scaledWait(90_000),
   );
 
-  it("takes the kind and topic from a planner's name, and refuses a name it can't type", async (context) => {
-    const { record, run } = await setup(context);
-    expect((await run("sessions/session.sh", ["plan-u", "--", "x"], { STUB_NAME: "plan-u" })).status).toBe(0);
-    expect(record("plan-u")).toMatchObject({
-      kind: "plan",
-      topic: "u",
-      auto: false,
-      managed: false,
-      exit: 0,
-    });
+  // A planner's kind and topic from its name: the case of --managed.
+  it("refuses a name it can't type", async (context) => {
+    const { run } = await setup(context);
     const r = await run("sessions/session.sh", ["other", "--", "x"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery/);
@@ -515,7 +514,7 @@ describe.concurrent("session.sh", () => {
   });
 
   it.for([
-    ["hotfix-trim", "hotfix", "trim"],
+    // A hotfix's: session.test.mjs's node starts.
     ["slice-trim-2", "slice", "trim"],
     ["recover", "recovery", undefined],
   ])("records %s as kind %s, with its model", async ([name, kind, topic], context) => {

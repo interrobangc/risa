@@ -96,6 +96,14 @@ const stored = () =>
       '{"files":{}}',
   ).files;
 const seen = () => JSON.parse(readFileSync(join(state, "seen.json"), "utf8"));
+/** The project's sync as session.sh's WHEN step runs it, in this process. */
+const sync = (/** @type {Record<string, unknown>} */ opts = {}) =>
+  syncMemory({ name: "acme", inbox: { repo: storeRemote } }, project, {
+    env,
+    configDir: join(root, "acct"),
+    sleep: () => {},
+    ...opts,
+  }).status;
 /** session.sh NAME in DIR, with EXTRA env and session.sh OPTS. */
 const session = (/** @type {string} */ dir, extra = {}, /** @type {string[]} */ opts = []) =>
   runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", ...opts, "--", "a prompt"], {
@@ -208,7 +216,7 @@ describe("session.sh's memory sync", () => {
   });
 
   it("a second start within ten minutes with nothing changed, and an end with nothing changed, read no store", () => {
-    expect(session(project).status).toBe(0);
+    expect(sync({ when: "start" })).toBe("synced");
     expect(existsSync(clones)).toBe(true);
     rmSync(clones, { recursive: true, force: true });
     const r = session(project);
@@ -219,15 +227,13 @@ describe("session.sh's memory sync", () => {
   });
 
   it("a start past ten minutes, or an end after a change, reads the store again", () => {
-    expect(session(project).status).toBe(0);
-    const config = { name: "acme", inbox: { repo: storeRemote } };
-    const opts = { env, configDir: join(root, "acct"), sleep: () => {} };
+    expect(sync({ when: "start" })).toBe("synced");
     const later = () => new Date(Date.now() + 11 * 60_000);
-    expect(syncMemory(config, project, { ...opts, when: "start" }).status).toBe("fresh");
-    expect(syncMemory(config, project, { ...opts, when: "end" }).status).toBe("unchanged");
-    expect(syncMemory(config, project, { ...opts, when: "start", now: later }).status).toBe("synced");
+    expect(sync({ when: "start" })).toBe("fresh");
+    expect(sync({ when: "end" })).toBe("unchanged");
+    expect(sync({ when: "start", now: later })).toBe("synced");
     writeFileSync(join(memoryOf(project), "late.md"), "a late change\n");
-    expect(syncMemory(config, project, { ...opts, when: "end" }).status).toBe("synced");
+    expect(sync({ when: "end" })).toBe("synced");
     expect(stored()["late.md"]).toBe("a late change\n");
   });
 
@@ -242,16 +248,19 @@ describe("session.sh's memory sync", () => {
       const lockFile = join(dirname(memoryOf(project)), "memory.risa-lock");
       const pids = join(state, "pids.json");
       rmSync(pids, { force: true });
-      const child = `const fs = require("fs"), { execFileSync } = require("child_process");
-fs.mkdirSync(${JSON.stringify(dirname(lockFile))}, { recursive: true });
-fs.writeFileSync(${JSON.stringify(lockFile)}, process.pid + "\\n", { flag: "wx" });
-const both = [process.ppid, process.pid];
-const pgids = both.map((p) => Number(execFileSync("ps", ["-o", "pgid=", "-p", String(p)], { encoding: "utf8" }).trim()));
-fs.writeFileSync(${JSON.stringify(pids)}, JSON.stringify({ both, pgids }));
-setInterval(() => {}, 1 << 30);`;
+      // One node start and one ps: all it does before it hangs, its child a plain sleep.
       writeFileSync(
         join(held, "loops/commands/backlog-front.ts"),
-        `import { spawn } from "node:child_process";\nspawn(process.execPath, ["-e", ${JSON.stringify(child)}], { stdio: "ignore" });\nsetInterval(() => {}, 1 << 30);\n`,
+        `import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+const child = spawn("sleep", ["600"], { stdio: "ignore" });
+mkdirSync(${JSON.stringify(dirname(lockFile))}, { recursive: true });
+writeFileSync(${JSON.stringify(lockFile)}, child.pid + "\\n", { flag: "wx" });
+const both = [process.pid, child.pid];
+const pgids = execFileSync("ps", ["-o", "pgid=", "-p", both.join(",")], { encoding: "utf8" }).trim().split(/\\s+/).map(Number);
+writeFileSync(${JSON.stringify(pids)}, JSON.stringify({ both, pgids }));
+setInterval(() => {}, 1 << 30);
+`,
       );
       const running = (/** @type {number} */ pid) => {
         try {
@@ -264,29 +273,27 @@ setInterval(() => {}, 1 << 30);`;
         );
       };
       // The session's group is held to the end: a process left in it still counts. The
-      // bound is wide (10 s) so the fixture's two node starts record their pids well
-      // before it, even on a loaded runner: no barrier can hold the watchdog's clock.
+      // bound (4 s, scaled for the load) is many times the fixture's one node start, which records
+      // its pids well before it: no barrier can hold the watchdog's clock.
+      const bound = Math.ceil(scaledWait(4000) / 1000);
       const r = runGroup("bash", [join(held, "loops/sessions/session.sh"), "prd-quay", "--", "a prompt"], {
         cwd: project,
         encoding: "utf8",
         hold: true,
-        env: { ...env, STUB_MEMORY: memoryOf(project), RISA_START_STEP_TIMEOUT: "10" },
+        env: { ...env, STUB_MEMORY: memoryOf(project), RISA_START_STEP_TIMEOUT: String(bound) },
       });
       /** @type {number[]} */ let both = [];
       try {
-        expect(r.stderr).toMatch(/start step memory gave no answer in 10s/);
+        expect(r.stderr).toContain(`start step memory gave no answer in ${bound}s`);
         expect(r.status).toBe(0);
         if (!existsSync(pids))
-          throw new Error(`the fixture recorded no pids before the 10 s bound: ${pids} is missing`);
+          throw new Error(`the fixture recorded no pids before the ${bound} s bound: ${pids} is missing`);
         const got = JSON.parse(readFileSync(pids, "utf8"));
         both = got.both;
         // runGroup's command leads its group: the session's group is its pid.
         expect(got.pgids).toEqual([r.pid, r.pid]);
         expect(both.filter(running)).toEqual([]);
-        const config = { name: "acme", inbox: { repo: storeRemote } };
-        expect(
-          syncMemory(config, project, { env, configDir: join(root, "acct"), sleep: () => {} }).status,
-        ).toBe("synced");
+        expect(sync()).toBe("synced");
       } finally {
         r.stopGroup();
         for (const pid of both) if (running(pid)) process.kill(pid, "SIGKILL");
