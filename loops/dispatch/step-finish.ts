@@ -19,7 +19,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { storeNow, topicItemsNow } from "./topic-items.ts";
-import { tickBounds } from "./worktrees.ts";
+import { runLimit, tickBounds, topicLimit } from "./worktrees.ts";
 
 type Row = { topic: string; flags: string[] };
 /** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
@@ -92,10 +92,14 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
       // Read again for each topic, a hung ps would take its limit as many times.
       noTable = `the process list couldn't be read: ${messageOf(e).split("\n")[0]}`;
     }
+  // The resume and the pick wait for this read: a topic's git calls get its share, and all topics' the tick's limit (RISA-5694).
+  const until = Date.now() + runLimit();
   const read = (topic: string) => {
     const why = unread[topic] ?? noTable;
     if (why) throw new GitUnread(why);
-    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
+    const limit = Math.min(topicLimit(), until - Date.now());
+    const { main } = p;
+    const facts = gatherFinish(topic, { main, env, now: g.facts.now, reported, rows, items, table, limit });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   };

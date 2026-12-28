@@ -48,18 +48,18 @@ export function waitUnread(topic: string, e: unknown): FinishWait {
 }
 
 /** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr; STRICT: that throws GitUnread). One killed at its limit throws GitUnread. */
-export const tryGit = (repo: string, args: string[], { strict = false } = {}) => {
+export const tryGit = (repo: string, args: string[], { strict = false, timeout = runLimit() } = {}) => {
   try {
     return execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       maxBuffer: 64 * 1024 * 1024,
-      timeout: runLimit(),
+      timeout,
       killSignal: "SIGKILL",
     }).trim();
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT")
-      throw new GitUnread(`git ${args[0]} in ${repo} gave no answer in ${runLimit() / 1000} s`, { cause: e });
+      throw new GitUnread(`git ${args[0]} in ${repo} gave no answer in ${timeout / 1000} s`, { cause: e });
     // git's exit 1 is "no such ref" (rev-parse --verify --quiet): a normal absence.
     const absent = (e as { status?: number }).status === 1;
     if (strict && !absent)
@@ -71,11 +71,11 @@ export const tryGit = (repo: string, args: string[], { strict = false } = {}) =>
   }
 };
 
-/** What FN reads of one topic by landing's git calls, all within the limit; one that failed or ran out of it throws GitUnread. */
-function landingRead<T>(topic: string, fn: () => T): T {
+/** What FN reads of one topic by landing's git calls, all within MS; one that failed or ran out of it throws GitUnread. */
+function landingRead<T>(topic: string, ms: number, fn: () => T): T {
   let own: unknown;
   try {
-    return gitWithin(runLimit(), () => {
+    return gitWithin(ms, () => {
       try {
         return fn();
       } catch (e) {
@@ -111,15 +111,15 @@ const gone = (dir: string) => {
 };
 
 /** The worktree DIR as facts: whether it holds work not committed, or that git can't say (one that is gone holds none). */
-function treeIn(dir: string) {
-  const status = gone(dir) ? "" : tryGit(dir, ["status", "--porcelain"]);
+function treeIn(dir: string, timeout: number) {
+  const status = gone(dir) ? "" : tryGit(dir, ["status", "--porcelain"], { timeout });
   return { dir, dirty: !!status, ...(status === null ? { unread: true } : {}) };
 }
 
 /** `git worktree list --porcelain` as { path, branch } rows; throws when git can't list them: none listed isn't none there. */
-function worktreeList(main: string) {
+function worktreeList(main: string, timeout: number) {
   const out: { path: string; branch: string }[] = [];
-  const listed = tryGit(main, ["worktree", "list", "--porcelain"]);
+  const listed = tryGit(main, ["worktree", "list", "--porcelain"], { timeout });
   if (listed === null) throw new GitUnread(`git couldn't list the worktrees of ${main}`);
   for (const block of listed.split("\n\n")) {
     const path = /^worktree (.+)$/m.exec(block)?.[1];
@@ -160,6 +160,8 @@ type GatherOpts = {
   live?: Parameters<typeof recordLive>[1];
   /** the landing journal; default the project's (journalOf) */
   journal?: Journal;
+  /** What all its git calls together may take, ms; default the tick's limit for each. */
+  limit?: number;
 };
 
 /** The registry's rows, or why they couldn't be read. */
@@ -244,8 +246,16 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const trunk = env.TRUNK || kinds.trunk;
   const loops = join(main, ".loops");
   const branch = kinds.branch("prd", topic);
-  const tip =
-    tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { strict: true }) || null;
+  const until = opts.limit === undefined ? null : Date.now() + opts.limit;
+  /** What the next git call may take, ms. */
+  const left = () => {
+    if (until === null) return runLimit();
+    const ms = until - Date.now();
+    if (ms <= 0) throw new GitUnread(`git's reads of ${topic} ran out of their time`);
+    return ms;
+  };
+  const ref = ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`];
+  const tip = tryGit(main, ref, { strict: true, timeout: left() }) || null;
   // The decision reads the branches as they are now, not as the tick's gather found them (RISA-4427).
   forgetLocalBranches(main);
 
@@ -257,7 +267,7 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   // With the registry unread the topic waits whatever the rest says: nothing more is asked of it (RISA-5585).
   const judged = !standing && !!tip && !reg.registryError;
   const items = () => readItems(topic);
-  const { plain, code, tail, work } = landingRead(topic, () => {
+  const { plain, code, tail, work } = landingRead(topic, left(), () => {
     const plain = judged ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
     const code = judged && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
     const tail = plain || code ? tailOf(main, branch, trunk, topic) : null;
@@ -265,10 +275,10 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
     return { plain, code, tail, work };
   });
 
-  const listed = worktreeList(main);
+  const listed = worktreeList(main, left());
   const own = listed.find((w) => w.branch === branch);
   const dir = own ? real(own.path) : null;
-  const worktree = own && dir ? { name: basename(own.path), ...treeIn(dir) } : null;
+  const worktree = own && dir ? { name: basename(own.path), ...treeIn(dir, left()) } : null;
   const sliceWorktrees = listed
     .filter((w) => kinds.sliceOf(w.branch)?.topic === topic)
     .map((w) => basename(w.path));

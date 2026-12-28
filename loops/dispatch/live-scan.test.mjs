@@ -80,9 +80,10 @@ describe("a claude whose folder can't be read", () => {
     git("commit", "-q", "--allow-empty", "-m", "chore: init");
     mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
     git("worktree", "add", "-q", "-b", "prd/sample", join(main, ".loops/sample"));
-    return (cwds) =>
+    return (cwds, limit) =>
       finishDecision({
         ...gatherFinish("sample", {
+          limit,
           main,
           env: {
             ...process.env,
@@ -134,6 +135,18 @@ describe("a claude whose folder can't be read", () => {
     stubGit("status", "exec sleep 60");
     vi.stubEnv("RISA_DISPATCH_RUN_SECS", "3");
     expect(() => decide(none)).toThrow(/git status in .* gave no answer in 3 s/);
+  });
+
+  it("takes no more than the time given for one topic, all its git calls together (RISA-5694)", () => {
+    const decide = landed();
+    const none = () => new Map([[process.pid, "/elsewhere"]]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(decide(none, 20_000)?.kind).toBe("act");
+    stubGit("status", "exec sleep 60");
+    const before = Date.now();
+    expect(() => decide(none, 3_000)).toThrow(/git status in .* gave no answer in/);
+    expect(Date.now() - before).toBeLessThan(8_000);
+    expect(() => decide(none, 0)).toThrow(GitUnread);
   });
 
   it.each([
