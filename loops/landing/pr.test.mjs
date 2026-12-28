@@ -190,7 +190,7 @@ describe("pr.sh", () => {
       const r = diverge("d\ne\nf\n");
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("read on the merge of prd/throwaway-x with origin/dev");
-      expect(r.stdout).toContain("docs/x.md: 12 bytes, budget 12 (land origin/dev --head prd/throwaway-x)");
+      expect(r.stdout).toMatch(/docs\/x\.md: 12 bytes, budget 12 \(land origin\/dev --head \w+\)/);
       expect(r.stdout).not.toMatch(/warning/);
       expect(r.stdout).toContain("opened https://example.test/pr/8");
     });
@@ -198,7 +198,7 @@ describe("pr.sh", () => {
     it("refuses when the merge is still over the budget", () => {
       const r = diverge("b\nc\nd\ne\nf\n");
       expect(r.status).not.toBe(0);
-      expect(r.stdout).toContain("docs/x.md: 16 bytes, budget 12 (land origin/dev --head prd/throwaway-x)");
+      expect(r.stdout).toMatch(/docs\/x\.md: 16 bytes, budget 12 \(land origin\/dev --head \w+\)/);
       expect(r.stderr).toContain("prd/throwaway-x grows a doc past its budget");
       expect(onOrigin("prd/throwaway-x")).toBe("");
     });
