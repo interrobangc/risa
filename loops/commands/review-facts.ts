@@ -27,7 +27,6 @@ import { countsAs, DocError, roleDoc } from "../roles/door.ts";
 import { LEDGER_FILE, type Ledger, parseLedger } from "../scheduling/door.ts";
 import { readRecord, sessionsDirFor } from "../sessions/door.ts";
 import { runningTopics } from "./card-facts.ts";
-import { recordsStore } from "./fleet-args.ts";
 import { itemTexts } from "./item-texts.ts";
 
 type Config = Record<string, any>;
@@ -69,8 +68,10 @@ export function orderRefusal(order: Order | undefined, id: string, project: stri
 }
 
 /** orderRefusal of ID in the ledger as the store has it now; an older copy says nothing of an order dropped since. */
-export function orderRefused(id: string): string | null {
+export async function orderRefused(id: string): Promise<string | null> {
   try {
+    // Loaded here: it brings the backlog, which the gate every start runs does without.
+    const { recordsStore } = await import("./fleet-args.ts");
     const { store } = recordsStore(repoHere(), process.env);
     if (!store.renew()) return `the user's order ${id} can't be read: the store can't be fetched now`;
     const { prefs } = parseLedger(store.read(LEDGER_FILE, { fetch: false, strict: true }));

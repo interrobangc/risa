@@ -120,7 +120,7 @@
     "queueing -> store": 2,
     "review -> config": 10,
     "review -> planning": 2,
-    "review -> providers": 2,
+    "review -> providers": 3,
     "review -> roles": 4,
     "review -> store": 6,
     "roles -> config": 8,

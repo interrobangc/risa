@@ -102,23 +102,25 @@ describe("risa skeptic run", () => {
     expect(prompt.trimEnd().split("\n").at(-1)).toMatch(/reads of the hub aren't available/);
   });
 
-  it("records an Opus skeptic's yes to a landing past its review rounds itself, of the tip its brief names (RISA-5627)", () => {
-    const { dir, run } = setup(CLAUDE);
+  it("records an Opus skeptic's yes to a landing past its review rounds itself, asked that whatever its brief asks (RISA-5627)", () => {
+    const { dir, run, argv } = setup(CLAUDE);
     const TIP = "a".repeat(40);
     const records = join(dir, "records");
     const evidence = join(dir, "land.md");
-    writeFileSync(evidence, `Judge ${TIP}.\n`);
+    writeFileSync(evidence, "May this Codex finding be declined?\n");
     const ask = (answer, more = [], tip = TIP) =>
       run(["--kind", "land", "--topic", "t", "--brief", evidence, "--past-rounds", tip, ...more], {
         ...{ RISA_CONFIG: FIXTURE_CONFIG, RISA_HUB_URL: "", RISA_SKEPTIC_DIR: records },
         FAKE_ANSWER: answer,
       });
-    expect(ask("go\nit holds", [], "b".repeat(40)).status).toBe(1);
+    expect(ask("go\nit holds", [], "bbbbbbb").status).toBe(1);
     expect(ask("go\nit holds", ["--model", "sonnet"]).status).toBe(1);
     expect(ask("go\nit holds\nbut read this").status).toBe(ANSWER_REFUSED_EXIT);
     expect(listRecords(records)).toEqual([]);
     const r = ask("go\nit holds");
     expect(r.status, r.stderr).toBe(0);
+    const asked = argv().join("\n");
+    expect(asked.indexOf(TIP)).toBeGreaterThan(asked.indexOf("be declined?"));
     expect(listRecords(records)).toMatchObject([
       { kind: "land", action: "past-rounds", reader: "opus", verdict: "go", tip: TIP, topic: "t" },
     ]);

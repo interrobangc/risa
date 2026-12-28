@@ -60,12 +60,19 @@ describe("codeGate", () => {
     const line = added(codeGate(review(NO, onOrder)));
     expect(line).toContain("the user's order p9");
     expect(line).not.toContain("--by-user");
+    // Whatever else would pass it, the report names the order.
+    for (const [answer, more] of [
+      [OVERRIDE, {}],
+      [NO, { unread: "the row is unread", codexClean: true }],
+    ])
+      expect(added(codeGate(review(answer, { ...onOrder, ...more })))).toContain("the user's order p9");
     const dropped = { ...onOrder, order: () => ({ no: "it was dropped" }) };
     for (const more of [{}, { unread: "the row is unread", codexClean: true }])
-      expect(codeGate(review(NO, { ...dropped, ...more }))).toMatchObject({
-        outcome: "refuse",
-        why: "it was dropped",
-      });
+      for (const answer of [NO, OVERRIDE])
+        expect(codeGate(review(answer, { ...dropped, ...more }))).toMatchObject({
+          outcome: "refuse",
+          why: "it was dropped",
+        });
   });
 });
 

@@ -1103,8 +1103,10 @@ describe("past round-3 blockers (RISA-4727)", () => {
       const r = await land(["--order", "p9"]);
       expect(r.code, r.text).toBe(0);
       expect(r.text).toContain("NOT TOLD the user (the hub is down)");
+      on("ask", "echo 'a9 Queued on this machine'");
+      expect((await land(["--order", "p9"])).text).toContain("Queued on this machine");
       on("land", "exit 1");
-      expect((await land(["--order", "p9"])).text).not.toContain("TOLD");
+      expect((await land(["--order", "p9"])).text).not.toMatch(/user's report|TOLD/);
     });
 
     it("refuses before any work with a round left, a yes missing or an order that doesn't hold", async () => {
@@ -1129,14 +1131,30 @@ describe("past round-3 blockers (RISA-4727)", () => {
       expect((await land(["--order", "p9", "--stop-at-ready"])).code).toBe(0);
       commit(wt, "notes.md", "more\n");
       await refused("no yes from the coordinator");
+      // Taken back, the tree is the approved one again; the commits still aren't merges alone.
+      git(wt, "revert", "--no-edit", "HEAD");
+      await refused("no yes from the coordinator");
     });
 
     it("asks again before it merges: a no, or an order dropped, while the checks ran", async () => {
+      blocked(2);
       spent();
       all();
       let asked = 0;
       await refused("it was dropped", { orderRefused: () => (++asked > 1 ? "it was dropped" : null) });
       expect(asked).toBe(2);
+      // An override recorded meanwhile would pass the review: the order named is still what it lands on.
+      asked = 0;
+      await refused("it was dropped", {
+        orderRefused: () => {
+          if (++asked > 1) return "it was dropped";
+          recordVerdict(env.RISA_SKEPTIC_DIR, {
+            ...{ kind: "code", verdict: "override", why: "RISA-9: filed", topic: "t", tip: tip(), repo: wt },
+          });
+          return null;
+        },
+      });
+      asked = 2;
       await refused("said no", {
         orderRefused: () => {
           if (++asked === 3) say("fable", { verdict: "no" });

@@ -1,5 +1,6 @@
 // A landing past its used-up code review rounds, on an order of the user's (RISA-5627): the three who must say yes,
 // each to the very tip. The order is the caller's to read (landing/on-order.ts).
+import { modelFamily } from "../providers/door.ts";
 import { ANSWER_REFUSED, PAST_ROUNDS, SkepticError, type SkepticRecord } from "./verdict-values.ts";
 
 /** Who must say yes, as `--as` names them, and as the record's line does. The last two are read from the model's name. */
@@ -16,8 +17,7 @@ type Reader = (typeof NAMES)[number];
 /** The model the skeptic's own run answers on, its verdict recorded by that run alone. */
 export const PAST_ROUNDS_SKEPTIC = "opus" satisfies Reader;
 
-const ofFamily = (who: Reader, model: string | null | undefined) =>
-  new RegExp(`\\b${who}\\b`, "i").test(model ?? "");
+const ofFamily = (who: Reader, model: string | null | undefined) => modelFamily(model) === who;
 
 /** What is known of a session that records a verdict; null: it has no record. */
 export type Speaker = { coordinator: boolean; researcher: boolean; model?: string } | null;

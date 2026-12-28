@@ -121,9 +121,12 @@ export const roundError = (round: number | null | undefined): SkepticError =>
     ? new SkepticError(NO_ROUND_4, "round-4")
     : new SkepticError(ROUND_USAGE, "round");
 
+/** What comes before asking the user, past round-3 blockers (RISA-5627). */
+export const ORDER_FIRST =
+  "where an order of the user's covers it, the coordinator, the Fable reviewer and an Opus skeptic answer first, and the user is asked nothing unless one says no (_Past the review rounds_ in the landing skill)";
+
 /** A fourth code review round is never run: the user decides (RISA-2916). */
-export const NO_ROUND_4 =
-  "there is no round 4: a fix past round-3 blockers is the user's call, unless an order of theirs covers it (_Past the review rounds_ in the landing skill). Ask the user: land it with --no-review on their word, or close the topic for a replan";
+export const NO_ROUND_4 = `there is no round 4: a fix past round-3 blockers is the user's call. ${ORDER_FIRST.replace(/^w/, "W")}. Else ask the user: land it with --no-review on their word, or close the topic for a replan`;
 
 /** Round 2 is spent and the tip is its blockers' own: a fix comes before round 3 (RISA-3137). */
 export const FIX_FIRST =

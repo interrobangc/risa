@@ -51,7 +51,8 @@ export function onOrder(
   const stands = (from: string) => {
     if (from === tip) return true;
     const since = carryReport(repo, trunk, from, tip, NO_DOCS, { overlap: true });
-    return !since.why && !since.renames.length;
+    // Merges alone: a carry on an unchanged tree, or on a commit of a CI list, counts none, or one that is no merge.
+    return !since.why && since.merges > 0 && since.docs === 0 && !since.renames.length;
   };
   try {
     const yes = pastRoundsYes(listRecords(records, { topic }), stands);

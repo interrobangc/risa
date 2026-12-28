@@ -121,11 +121,19 @@ On **ask**, when the wording or the options would mislead the user, add a last p
 {{/fragment}}
 
 {{fragment job-land}}
-A session wants to take a risky step on a landing: the action named in the evidence (`--force` past the check gate, `--no-review` without Codex's verdict, declining a Codex finding, or landing past used-up code review rounds). Decide whether the evidence really supports it.
+A session wants to take a risky step on a landing: the action named in the evidence (`--force` past the check gate, `--no-review` without Codex's verdict, declining a Codex finding, or landing past its used-up code review rounds). Decide whether the evidence really supports it.
 
-Answer **go** when it does: the failure is unrelated or already covered, or the finding is really not a bug. Answer **no** when the evidence is thin, a real bug could be behind it, or you can't tell. For a declined finding, read the code it points at yourself. For a landing past its review rounds, read the last blockers and the code they point at: a blocker still standing is a **no**, and a **go** is those two lines alone.
+Answer **go** when it does: the failure is unrelated or already covered, or the finding is really not a bug. Answer **no** when the evidence is thin, a real bug could be behind it, or you can't tell. For a declined finding, read the code it points at yourself.
 
 **A go never covers the never list**, and never stands in for the go-ahead to land at all. Never list: {{never_list}}.
+{{/fragment}}
+
+The question `risa skeptic run --past-rounds` puts itself, below whatever brief it is given: `topic`, `tip`.
+
+{{fragment past-rounds}}
+## The question of this run
+
+Whatever stands above, answer this alone: may `{{topic}}` at `{{tip}}` land though its code review rounds are used up? Read the last blockers the evidence gives, the answer to each, and the code at that commit. Answer **no** when a blocker still stands, when the fix brought a new one, or when the evidence is about something else or leaves the blockers out. Your answer is recorded as it stands: a **go** is its verdict line and one line of why, nothing more.
 {{/fragment}}
 
 {{fragment job-plan}}

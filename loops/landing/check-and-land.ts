@@ -411,10 +411,11 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
       ...(hotfix ? ["--pr"] : []),
       ...(noReview ? ["--no-review"] : []),
     ];
-    if (onTheirWord) land.push("--by-user");
+    // An order named stays the ground it lands on, whatever is recorded meanwhile (an override, say).
+    if (onTheirWord || o.order) land.push("--by-user");
     land.push("-m", o.subject);
     // Again: the order may be dropped, or one who said yes say no, while the checks ran.
-    const landsOn = onTheirWord ? orderWord(tip, { cwd: dir, env: a.env }) : "";
+    const landsOn = orderWord(tip, { cwd: dir, env: a.env });
     const landings = () => landingsOf(readRunLog(runLog), branch);
     const earlier = landings();
     const late = lateFiled(readRunLog(runLog), branch);
@@ -443,11 +444,12 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
         encoding: "utf8",
         timeout: 120_000,
       });
-      const why = told.stderr?.trim() || told.error?.message || `exit ${told.status}`;
+      // Its own words, whole: with the hub down it queues the report, which the user can't see yet.
+      const said = [told.stdout, told.stderr, told.error?.message].map((t) => t?.trim()).filter(Boolean);
       d.out(
         told.status === 0
-          ? `Told the user: ${text}`
-          : `NOT TOLD the user (${why}): file it yourself, risa ask --topic ${topic} --report "<this>": ${text}`,
+          ? [`The user's report: ${text}`, ...said].join("\n")
+          : `NOT TOLD the user (${said.join("; ") || `exit ${told.status}`}): file it yourself, risa ask --topic ${topic} --report "<this>": ${text}`,
       );
     }
     if (toFile.length && !landed) d.out("It didn't land, so the small findings above aren't filed.");

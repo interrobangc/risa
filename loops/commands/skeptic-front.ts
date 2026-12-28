@@ -79,6 +79,7 @@ import {
   DESIGN_RETIRED,
   ANSWER_REFUSED,
   ANSWER_REFUSED_EXIT,
+  FULL_SHA,
   PAST_ROUNDS,
   PAST_ROUNDS_SKEPTIC,
   SkepticError,
@@ -91,6 +92,7 @@ import {
   landAnswer,
   listRecords,
   moveSkeptics,
+  pastRoundsQuestion,
   readRules,
   recordAnswer,
   recordVerdict,
@@ -277,6 +279,7 @@ async function run(argv: string[]) {
     role: kind === "code" ? "review" : "skeptic",
     flags: reviewFlags(opts.topic),
     model: pastRounds?.model ?? opts.model,
+    question: pastRounds ? pastRoundsQuestion(pastRounds.topic, pastRounds.tip) : undefined,
     timeLimit: minutes * 60_000,
     launch: () => reviewerLaunch({ kind, topic: opts.topic }),
     say: (line) => console.error(line),
@@ -306,9 +309,7 @@ function pastRoundsAsked(opts: Opts, usage: string) {
   const { topic, "past-rounds": tip = "", model = PAST_ROUNDS_SKEPTIC } = opts;
   if (opts.kind !== "land" || !topic)
     return fail(`--past-rounds is a land skeptic's, with --topic; ${usage}`);
-  if (!/^[0-9a-f]{40}$/.test(tip)) return fail("--past-rounds needs the full tip it judges");
-  if (!textOf(opts.brief!, "brief file").includes(tip))
-    return fail(`the brief doesn't name the tip ${tip}: its evidence says what it judges`);
+  if (!FULL_SHA.test(tip)) return fail("--past-rounds needs the full tip it judges");
   checkReader({ action: PAST_ROUNDS, reader: PAST_ROUNDS_SKEPTIC, model });
   return { topic, tip, model };
 }
@@ -329,9 +330,9 @@ function gate(argv: string[]) {
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
 }
 
-function order([id, ...more]: string[]) {
+async function order([id, ...more]: string[]) {
   if (!id || more.length) return fail(`usage: ${toolCmd.prd} skeptic order <p-id>`);
-  const why = orderRefused(id);
+  const why = await orderRefused(id);
   if (why) fail(why);
 }
 
@@ -429,7 +430,7 @@ export async function skepticCommand(words: string[]): Promise<void> {
     else if (cmd === "move") move(argv);
     else if (cmd === "gate") gate(argv);
     else if (cmd === "goals") goals(argv);
-    else if (cmd === "order") order(argv);
+    else if (cmd === "order") await order(argv);
     else list(words);
   } catch (e) {
     if (!(e instanceof SkepticError)) throw e;
