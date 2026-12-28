@@ -2,11 +2,21 @@
 // bare origin. Nothing here reaches the real repository.
 // Tests ./shared/lib.sh
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
-import { testTempDir } from "./test-support/test-temp.mjs";
+import { sayModules } from "./test-support/test-backlog-files.mjs";
+import { copyFixture, removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const INBOX = "plans/inbox.md";
@@ -48,10 +58,19 @@ const read = (path = INBOX) => readFileSync(join(repo, path), "utf8");
 const committed = (path = INBOX) => git("show", `dev:${path}`);
 const state = () => [git("rev-parse", "dev"), git("status", "--porcelain"), read()];
 
-beforeEach(() => {
-  root = realpathSync(testTempDir("dev-sync-"));
+const at = (dir) => {
+  root = dir;
   repo = join(root, "repo");
   other = join(root, "other");
+};
+/**
+ * The origin, the checkout and the second clone, built once: each case works on a copy. The scripts
+ * are one copy for the file, linked into the checkout and ignored there: 1,300 files no case changes.
+ */
+let template;
+beforeAll(() => {
+  template = realpathSync(tempDir("dev-sync-template-"));
+  at(template);
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", join(root, "origin.git")]);
   execFileSync("git", ["init", "-q", "-b", "dev", repo]);
   for (const [k, v] of [
@@ -61,18 +80,34 @@ beforeEach(() => {
   ])
     git("config", k, v);
   git("remote", "add", "origin", join(root, "origin.git"));
-  for (const dir of ["loops", "backlog"])
-    cpSync(join(HERE, "..", dir), join(repo, dir), {
+  const tool = realpathSync(tempDir("dev-sync-tool-"));
+  for (const dir of ["loops", "backlog"]) {
+    cpSync(join(HERE, "..", dir), join(tool, dir), {
       recursive: true,
       filter: (src) => !src.endsWith(".test.mjs"),
     });
-  write(repo, { ".gitignore": "scripts/\n" });
+    sayModules(tool);
+    // The folder itself is the checkout's own: lib.sh finds its repo by where loops/ is.
+    mkdirSync(join(repo, dir));
+    for (const name of readdirSync(join(tool, dir)))
+      symlinkSync(join(tool, dir, name), join(repo, dir, name));
+  }
+  write(repo, { ".gitignore": "/loops/\n/backlog/\n" });
   commitIn(repo, { [INBOX]: inbox(["First"]), "plans/backlog.md": "b\n", "a.txt": "a\n" }, "base");
   git("push", "-q", "origin", "dev");
   execFileSync("git", ["clone", "-q", "-b", "dev", join(root, "origin.git"), other]);
   gitIn(other, "config", "user.email", "t@example.com");
   gitIn(other, "config", "user.name", "T");
   gitIn(other, "config", "core.hooksPath", "/dev/null");
+});
+beforeEach(() => {
+  // Each copy's two repos name its own origin.
+  at(copyFixture(template, "dev-sync-", ["repo", "other"]));
+});
+afterEach(() => removeTemp(root));
+
+it("the scripts take the case's checkout for their repo", () => {
+  expect(run('echo "$main"').stdout.trim()).toBe(repo);
 });
 
 describe("dev-sync and the inbox", () => {

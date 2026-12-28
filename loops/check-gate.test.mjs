@@ -8,11 +8,11 @@ import "./test-support/config-fixture.mjs";
 import { sharedNames } from "./config/config.ts";
 import { ROOT } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
-import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { runGroup, runShort, tempDir } from "./test-support/test-temp.mjs";
 
 let repo;
 const git = (...a) => {
-  const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
+  const r = runShort("git", ["-C", repo, ...a], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
   return r.stdout.trim();
 };

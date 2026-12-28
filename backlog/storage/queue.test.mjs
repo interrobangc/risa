@@ -1,6 +1,9 @@
 // The filing queue (fleet-backlog slice 4), with the hub up or down: a fictional moved
 // project on a PGlite hub (test-backlog-queue-fixture.mjs). The hub's faults (slow, lossy,
-// stale, old) are queue-faults.test.mjs's.
+// stale, old) are queue-faults.test.mjs's. A command runs in this process
+// (test-backlog-inproc.mjs), as a child only where two run at once or the command must
+// be gone.
+import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,14 +11,16 @@ import { scaledWait } from "../../loops/test-support/test-limits.mjs";
 import { runGroup, spawnGroup } from "../../loops/test-support/test-temp.mjs";
 import { markRefused, put, putResult, refused, refusedText } from "./queue.ts";
 import {
+  BACKLOG,
   DAY,
   QUEUE_MODULE,
   T0,
-  backlog,
+  backlog as backlogChild,
   backlogSync,
   down,
   entry,
   entryFiles,
+  envOf,
   git,
   hubItems,
   notesOf,
@@ -27,6 +32,13 @@ import {
 } from "../test-backlog-queue-fixture.mjs";
 
 useQueueFixture("backlog-queue-");
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../test-backlog-inproc.mjs");
+/** `backlog …` run in this process, as the fixture's child would. */
+const backlog = (/** @type {string[]} */ args, { env = {}, cwd = side.dir } = {}) =>
+  runInProc(BACKLOG, args, { cwd, env: envOf(env) });
 
 describe("the six on a moved project", () => {
   it(
@@ -296,10 +308,10 @@ describe("draining", () => {
       writeFileSync(lock, `${holder.pid}\n`);
       const old = new Date(Date.now() - 120_000);
       utimesSync(lock, old, old);
-      // One command waits its full lock wait (a short one here): the order of filing is the
+      // One command waits its full lock wait (a short one here, five looks at the lock): the order of filing is the
       // hub-down case's.
       expect(
-        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "2000" } })).out,
+        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "1000" } })).out,
       ).toBe("queued f1: note B-1 first (another filing is running; filed with the next)");
       expect(readFileSync(lock, "utf8").trim()).toBe(String(holder.pid));
       const ended = new Promise((done) => holder.on("exit", done));
@@ -314,12 +326,13 @@ describe("draining", () => {
   it(
     "a refused entry is marked, told once, listed by doctor, the rest filed, and gone after seven days",
     async () => {
+      // Children: a refused entry is told of only once the command that queued it is gone.
       for (const args of [
         ["set", "B-2", "prd=gone"],
         ["add", "bug", "Gate creaks in the wind at night"],
         ["note", "B-1", "after the refused one"],
       ])
-        expect((await backlog(args, { env: down })).out).toMatch(/^queued f\d: /);
+        expect((await backlogChild(args, { env: down })).out).toMatch(/^queued f\d: /);
       setClock(T0 + 60);
       const r = await backlog(["list"]);
       expect(r.status, r.err).toBe(0);
@@ -409,7 +422,7 @@ describe("a refused entry whose command ran it elsewhere", () => {
       writeFileSync(join(side.queue, ".draining"), `${holder.pid}\n`);
       // An entry already waits: the command loads its sender, as one started second does.
       put(side.queue, entry(["note", "B-1", "queued before"]));
-      const run = backlog(["set", "B-2", "prd=gone"]);
+      const run = backlogChild(["set", "B-2", "prd=gone"]);
       for (let i = 0; i < 600 && entryFiles().length < 2; i++) await new Promise((r) => setTimeout(r, 50));
       expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
       // Another command's drain ran it while this one waited: refused, the outcome left for it.

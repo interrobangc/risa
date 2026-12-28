@@ -2,7 +2,7 @@
 // repository (the inbox, in its own directory) takes its project from RISA_MAIN,
 // which `risa inbox` passes; inside a repo it goes by the current directory as
 // before. Against two throwaway repos, a tool's (these scripts copied in) and a
-// project's, both listed in a throwaway machine config, and a stub claude that
+// project's (the later cases start in the project with no RISA_MAIN), both listed in a throwaway machine config, and a stub claude that
 // writes down the config folder it was given.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -57,6 +57,31 @@ const session = (cwd, extra = {}) =>
     env: { ...env, ...extra },
   });
 
+/** The environment the stub claude was given. */
+const stubEnv = () =>
+  Object.fromEntries(
+    readFileSync(join(state, "env"), "utf8")
+      .split("\n")
+      .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
+  );
+/**
+ * The stub claude, started last as NAME with the prompt "a prompt", got Risa's skills from this release, and may run
+ * `risa doc` alone without a prompt, a backlog session Risa's and read-only git's commands (RISA-4683).
+ */
+const expectSkills = (/** @type {string} */ name) => {
+  const given = readFileSync(join(state, "args"), "utf8").split("\n");
+  expect(given[given.indexOf("--plugin-dir") + 1], name).toBe(join(tool, "loops/plugin"));
+  const flags = given.filter((a) => a.startsWith("--allowedTools="));
+  expect(flags, name).toHaveLength(1);
+  // The prompt is still claude's own argument, not swallowed by the list.
+  expect(given, name).toContain("a prompt");
+  if (!name.startsWith("backlog")) expect(flags, name).toEqual(["--allowedTools=Bash(risa doc *)"]);
+  else
+    expect(flags[0]?.split("=").slice(1).join("=").split(",")).toEqual(
+      expect.arrayContaining(["Bash(risa *)", "Bash(git status *)", "Bash(git log *)"]),
+    );
+};
+
 beforeAll(() => {
   root = realpathSync(tempDir("session-test-"));
   tool = join(root, "tool");
@@ -106,28 +131,30 @@ describe("session.sh's project", () => {
     expect(existsSync(join(tool, ".loops/.sessions/inbox.json"))).toBe(false);
   });
 
-  it("inside a repo without RISA_MAIN, goes by the current directory as before", () => {
-    const r = session(project);
-    expect(r.status).toBe(0);
-    expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/project");
-    expect(record(project)).toMatchObject({ kind: "inbox", dir: project, exit: 0 });
-    expect(existsSync(join(tool, ".loops/.sessions/inbox.json"))).toBe(false);
-  });
-
-  it("inside a repo, the current directory wins over an inherited RISA_MAIN", () => {
-    const r = session(tool, { RISA_MAIN: project });
+  it("inside a repo, the current directory wins over an inherited RISA_MAIN; by a relative path with CDPATH set, it finds its own folder, not CDPATH's match, and gets past sourcing lib.sh (RISA-1052)", () => {
+    // A decoy folder that also holds a loops/sessions/: CDPATH's match for `cd loops/sessions/..`.
+    const decoy = join(root, "decoy");
+    mkdirSync(join(decoy, "loops", "sessions"), { recursive: true });
+    const r = spawnSync("bash", ["loops/sessions/session.sh", "inbox", "--", "a prompt"], {
+      cwd: tool,
+      encoding: "utf8",
+      env: { ...env, RISA_MAIN: project, CDPATH: decoy },
+    });
+    expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/tool");
-    expect(record(tool)).toMatchObject({ kind: "inbox", dir: tool });
+    expect(record(tool)).toMatchObject({ kind: "inbox", dir: tool, exit: 0 });
     expect(existsSync(join(project, ".loops/.sessions/inbox.json"))).toBe(false);
   });
 
-  it("goes on with the account its record names, not the current one; one with none gets the current one", () => {
+  // The machine config's permission mode too (RISA-1391); auto when it names none is the node starts' case.
+  it("goes on with the account its record names, not the current one; one with none gets the current one; it gets the config's sessions.permissionMode, and keeps one the args give", () => {
     const machine = join(root, "machine-accounts.json");
     writeFileSync(
       machine,
       JSON.stringify({
         repos: [{ path: project }],
+        sessions: { permissionMode: "acceptEdits" },
         accounts: [
           { name: "harbor", dir: "/acct/harbor" },
           { name: "lantern", dir: "/acct/lantern" },
@@ -136,11 +163,22 @@ describe("session.sh's project", () => {
     );
     const extra = { RISA_MACHINE_CONFIG: machine, RISA_ACCOUNT_STATE: join(root, "no-account.json") };
     const folder = () => readFileSync(join(state, "config-dir"), "utf8").trim();
-    expect(session(project, extra).status).toBe(0);
-    expect(folder()).toBe("/acct/harbor");
+    const start = (/** @type {string[]} */ ...given) =>
+      spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "inbox", "--", ...given, "a prompt"], {
+        cwd: project,
+        encoding: "utf8",
+        env: { ...env, ...extra },
+      });
+    /** The modes claude was given. */
+    const modes = () => {
+      const args = readFileSync(join(state, "args"), "utf8").split("\n");
+      return args.filter((_, i) => args[i - 1] === "--permission-mode");
+    };
+    expect(start().status).toBe(0);
+    expect([folder(), modes()]).toEqual(["/acct/harbor", ["acceptEdits"]]);
     writeRecord(join(project, ".loops/.sessions"), "inbox", { kind: "inbox", account: "lantern" });
-    expect(session(project, extra).status).toBe(0);
-    expect(folder()).toBe("/acct/lantern");
+    expect(start("--permission-mode", "plan").status).toBe(0);
+    expect([folder(), modes()]).toEqual(["/acct/lantern", ["plan"]]);
   });
 
   it("outside any repo without RISA_MAIN, falls back to the tool's own checkout", () => {
@@ -150,40 +188,9 @@ describe("session.sh's project", () => {
   });
 });
 
-describe("session.sh by a relative path with CDPATH set (RISA-1052)", () => {
-  it("finds its own folder, not CDPATH's match, and gets past sourcing lib.sh", () => {
-    // A decoy folder that also holds a loops/sessions/: CDPATH's match for `cd loops/sessions/..`.
-    const decoy = join(root, "decoy");
-    mkdirSync(join(decoy, "loops", "sessions"), { recursive: true });
-    const r = spawnSync("bash", ["loops/sessions/session.sh", "inbox", "--", "a prompt"], {
-      cwd: tool,
-      encoding: "utf8",
-      env: { ...env, CDPATH: decoy },
-    });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(record(tool)).toMatchObject({ kind: "inbox", dir: tool, exit: 0 });
-  });
-});
-
-describe("the topic in a session's record (RISA-4803)", () => {
-  it.each([
-    ["slice-quay-2", "quay"],
-    ["backlog-quay", undefined],
-  ])("%s works on %s: a label named as a topic is not that topic's session", (name, topic) => {
-    const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", "a prompt"], {
-      cwd: project,
-      encoding: "utf8",
-      env,
-    });
-    expect(r.status, r.stderr).toBe(0);
-    const rec = JSON.parse(readFileSync(join(project, ".loops/.sessions", `${name}.json`), "utf8"));
-    expect(rec.topic || undefined).toBe(topic);
-  });
-});
-
 describe("session.sh's first record (RISA-1064)", () => {
-  it("a user-started hotfix carries the persona its display name wears when stepped off its hash; one on its hash keeps none", () => {
+  // One on its hash keeps no persona: the node starts' case.
+  it("a user-started hotfix carries the persona its display name wears when stepped off its hash", () => {
     const name = "hotfix-harbor-docks";
     const hashed = /** @type {{ name: string }} */ (personaFor("hotfix", name)).name;
     // The tool repo's live session of the same name holds the hashed officer.
@@ -207,71 +214,41 @@ describe("session.sh's first record (RISA-1064)", () => {
     expect(rec.persona).toBeTruthy();
     expect(rec.persona).not.toBe(hashed);
     expect(readFileSync(join(state, "args"), "utf8")).toContain(`Lcdr ${rec.persona} · ${name} (project)`);
-    // Nothing held: the hash, and no persona kept.
-    expect(run("hotfix-lantern-wicks").status).toBe(0);
-    const plain = JSON.parse(
-      readFileSync(join(project, ".loops/.sessions/hotfix-lantern-wicks.json"), "utf8"),
-    );
-    expect(plain.persona).toBeUndefined();
-    expect(readFileSync(join(state, "args"), "utf8")).toContain(
-      `Lcdr ${personaFor("hotfix", "hotfix-lantern-wicks")?.name} · hotfix-lantern-wicks (project)`,
-    );
   });
 });
 
-describe("session.sh's conversation id for a hotfix (RISA-1186)", () => {
-  const hotfix = (/** @type {string[]} */ args) =>
-    spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "hotfix-trim", "--", ...args], {
-      cwd: project,
-      encoding: "utf8",
-      env,
-    });
-  const rec = () => JSON.parse(readFileSync(join(project, ".loops/.sessions/hotfix-trim.json"), "utf8"));
-  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
-
-  it("gives a fresh hotfix an id and records it; --continue keeps it, --resume <id> records that one", () => {
-    expect(hotfix(["--model", "opus", "a prompt"]).status).toBe(0);
-    const id = rec().session;
-    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    expect(args()[args().indexOf("--session-id") + 1]).toBe(id);
-    expect(hotfix(["--model", "opus", "--continue"]).status).toBe(0);
-    expect(args()).not.toContain("--session-id");
-    expect(rec().session).toBe(id);
-    const other = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
-    expect(hotfix(["--resume", other]).status).toBe(0);
-    expect(args()).not.toContain("--session-id");
-    expect(rec().session).toBe(other);
-  });
-});
-
-describe("session.sh and the last session's hand-off (RISA-1635)", () => {
+describe("session.sh and the last session's conversation id (RISA-1186) and hand-off (RISA-1635)", () => {
   const sessions = () => join(project, ".loops/.sessions");
-  const run = (/** @type {string[]} */ args, /** @type {string[]} */ opts = []) =>
-    runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", ...opts, "--", ...args], {
+  const run = (/** @type {string} */ name, /** @type {string[]} */ args) =>
+    runGroup("bash", [join(tool, "loops/sessions/session.sh"), name, "--", ...args], {
       cwd: project,
       encoding: "utf8",
       env,
     });
-  const rec = () => JSON.parse(readFileSync(join(sessions(), "prd-quay.json"), "utf8"));
+  const rec = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(sessions(), `${name}.json`), "utf8"));
+  const handed = ["/r/.loops/quay-3", "slice/quay/4"];
 
-  it("a fresh start clears handedOff; --continue and --resume keep it", () => {
-    const handed = ["/r/.loops/quay-3", "slice/quay/4"];
-    writeRecord(sessions(), "prd-quay", { kind: "prd", handedOff: handed });
-    expect(run(["a prompt"]).status).toBe(0);
-    expect(rec().handedOff).toBeUndefined();
-    for (const args of [
-      ["--continue", "carry on"],
-      ["--resume", "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21"],
+  // A fresh start's: a new id, recorded, in the node starts' case; the hand-off cleared in the next one.
+  it("--continue keeps a hotfix's id, --resume <id> records that one, and both keep handedOff", () => {
+    const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
+    const id = "7d1b0c5e-3f2a-4c8d-9e6b-5a4f3e2d1c0b";
+    const other = "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21";
+    writeRecord(sessions(), "hotfix-trim", { kind: "hotfix", session: id, handedOff: handed });
+    for (const [given, session] of [
+      [["--model", "opus", "--continue"], id],
+      [["--resume", other], other],
     ]) {
-      writeRecord(sessions(), "prd-quay", { handedOff: handed });
-      expect(run(args).status).toBe(0);
-      expect(rec().handedOff).toEqual(handed);
+      expect(run("hotfix-trim", given).status).toBe(0);
+      expect(args()).not.toContain("--session-id");
+      expect(rec("hotfix-trim")).toMatchObject({ session, handedOff: handed });
     }
   });
 
-  it("a tab start over a former headless record drops its headless fields and records its own pid (RISA-3745)", () => {
+  it("a fresh tab start over a former headless record clears handedOff, drops its headless fields and records its own pid (RISA-3745)", () => {
     const old = {
       kind: "prd",
+      handedOff: handed,
       pid: 9_999_999,
       headless: "true",
       sessionId: "2c9f1e7a-4b3d-4e6f-8a1c-9d0b7e5f3a21",
@@ -281,12 +258,14 @@ describe("session.sh and the last session's hand-off (RISA-1635)", () => {
       settingsFile: "/acct/former/settings.json",
     };
     writeRecord(sessions(), "prd-quay", old);
-    expect(run(["a prompt"]).status).toBe(0);
-    const r = rec();
-    for (const key of ["headless", "sessionId", "bgId", "launchId", "configDir", "settingsFile"])
+    expect(run("prd-quay", ["a prompt"]).status).toBe(0);
+    const r = rec("prd-quay");
+    for (const key of ["handedOff", "headless", "sessionId", "bgId", "launchId", "configDir", "settingsFile"])
       expect(r).not.toHaveProperty(key);
     expect(r.pid).toEqual(expect.any(Number));
     expect(r.pid).not.toBe(old.pid);
+    // A Claude session of another kind than the backlog's: Risa's skills, and `risa doc` alone allowed.
+    expectSkills("prd-quay");
   });
 });
 
@@ -329,96 +308,52 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
       RISA_FLEET_NOTE: "kept",
       RISA_NO_HAND_OVER: "1",
     };
-    for (const kind of ["prd-harbor-docks", "hotfix-trim"]) {
-      const r = spawnSync("bash", [join(tool, "loops/sessions/session.sh"), kind, "--", "a prompt"], {
-        cwd: project,
-        encoding: "utf8",
-        env: { ...env, ...parent },
-      });
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-      const seen = Object.fromEntries(
-        readFileSync(join(state, "env"), "utf8")
-          .split("\n")
-          .filter((l) => l.includes("="))
-          .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
-      );
-      for (const gone of [
-        "CLAUDECODE",
-        "CLAUDE_CODE_CHILD_SESSION",
-        "CLAUDE_CODE_SESSION_ID",
-        "CLAUDE_CODE_SESSION_ATTENDED",
-        "CLAUDE_CODE_CHILD_NOTES_DIR",
-        "CLAUDE_PID",
-        "CLAUDE_CODE_MESSAGING_TOKEN",
-        // Risa's own call's mark (hand-over.ts): the session's own requests are handed over.
-        "RISA_NO_HAND_OVER",
-      ])
-        expect(seen[gone], gone).toBeUndefined();
-      // The project's account (host.ts), not the parent's; settings and RISA_* pass through.
-      expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/project");
-      expect(seen.CLAUDE_CODE_USE_BEDROCK).toBe("1");
-      expect(seen.RISA_FLEET_NOTE).toBe("kept");
-      expect(seen.RISA_SESSION_PID).toMatch(/^\d+$/);
-    }
-  });
-});
-
-describe("session.sh's permission mode (RISA-1391)", () => {
-  const args = () => readFileSync(join(state, "args"), "utf8").split("\n");
-  const mode = () => args()[args().indexOf("--permission-mode") + 1];
-  const plan = (/** @type {string[]} */ claudeArgs, extra = {}) =>
-    spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "plan-harbor", "--", ...claudeArgs], {
+    const r = spawnSync("bash", [join(tool, "loops/sessions/session.sh"), "hotfix-trim", "--", "a prompt"], {
       cwd: project,
       encoding: "utf8",
-      env: { ...env, ...extra },
+      env: { ...env, ...parent },
     });
-
-  it("gives claude --permission-mode auto when the machine config names none", () => {
-    expect(plan(["--model", "opus", "a prompt"]).status).toBe(0);
-    expect(mode()).toBe("auto");
-  });
-
-  it("gives it the machine config's sessions.permissionMode, and keeps one the args give", () => {
-    const machine = join(root, "machine-permission.json");
-    writeFileSync(
-      machine,
-      JSON.stringify({ repos: [{ path: project }], sessions: { permissionMode: "acceptEdits" } }),
+    expect(r.stderr).toBe("");
+    expect(r.status).toBe(0);
+    const seen = Object.fromEntries(
+      readFileSync(join(state, "env"), "utf8")
+        .split("\n")
+        .filter((l) => l.includes("="))
+        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
     );
-    expect(plan(["a prompt"], { RISA_MACHINE_CONFIG: machine }).status).toBe(0);
-    expect(mode()).toBe("acceptEdits");
-    expect(plan(["--permission-mode", "plan", "a prompt"], { RISA_MACHINE_CONFIG: machine }).status).toBe(0);
-    expect(args().filter((a) => a === "--permission-mode")).toHaveLength(1);
-    expect(mode()).toBe("plan");
+    for (const gone of [
+      "CLAUDECODE",
+      "CLAUDE_CODE_CHILD_SESSION",
+      "CLAUDE_CODE_SESSION_ID",
+      "CLAUDE_CODE_SESSION_ATTENDED",
+      "CLAUDE_CODE_CHILD_NOTES_DIR",
+      "CLAUDE_PID",
+      "CLAUDE_CODE_MESSAGING_TOKEN",
+      // Risa's own call's mark (hand-over.ts): the session's own requests are handed over.
+      "RISA_NO_HAND_OVER",
+    ])
+      expect(seen[gone], gone).toBeUndefined();
+    // The project's account (host.ts), not the parent's; settings and RISA_* pass through.
+    expect(seen.CLAUDE_CONFIG_DIR).toBe("/acct/project");
+    expect(seen.CLAUDE_CODE_USE_BEDROCK).toBe("1");
+    expect(seen.RISA_FLEET_NOTE).toBe("kept");
+    expect(seen.RISA_SESSION_PID).toMatch(/^\d+$/);
   });
 });
 
 describe("session.sh's temp folder (RISA-2522)", () => {
-  const stubEnv = () =>
-    Object.fromEntries(
-      readFileSync(join(state, "env"), "utf8")
-        .split("\n")
-        .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
-    );
-
-  it("gives claude TMPDIR and CLAUDE_CODE_TMPDIR at <RISA_TMP_ROOT>/<name>, made 0700", () => {
-    const tmpRoot = join(root, "tmp-root");
-    const r = session(project, { RISA_TMP_ROOT: tmpRoot });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    const dir = join(tmpRoot, "inbox");
-    expect(stubEnv()).toMatchObject({ TMPDIR: dir, CLAUDE_CODE_TMPDIR: dir });
-    expect(statSync(dir).mode & 0o777).toBe(0o700);
-  });
-
-  it("gives claude a compile cache of its own, never another session's or the caller's default; one set on purpose is kept (RISA-3915)", () => {
+  it("gives claude TMPDIR and CLAUDE_CODE_TMPDIR at <RISA_TMP_ROOT>/<name>, made 0700, and a compile cache of its own, never another session's or the caller's default; one set on purpose is kept (RISA-3915)", () => {
     const tmpRoot = join(root, "tmp-root");
     const cacheFrom = (/** @type {string | undefined} */ NODE_COMPILE_CACHE) => {
-      expect(session(project, { RISA_TMP_ROOT: tmpRoot, NODE_COMPILE_CACHE }).status).toBe(0);
+      const r = session(project, { RISA_TMP_ROOT: tmpRoot, NODE_COMPILE_CACHE });
+      expect([r.status, r.stderr]).toEqual([0, ""]);
       return stubEnv().NODE_COMPILE_CACHE;
     };
-    const own = join(tmpRoot, "inbox", "node-compile-cache");
+    const dir = join(tmpRoot, "inbox");
+    const own = join(dir, "node-compile-cache");
     expect(cacheFrom(join(tmpRoot, "prd-ended", "node-compile-cache"))).toBe(own);
+    expect(stubEnv()).toMatchObject({ TMPDIR: dir, CLAUDE_CODE_TMPDIR: dir });
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
     expect(cacheFrom(`${env.TMPDIR}/node-compile-cache`)).toBe(own);
     expect(cacheFrom(undefined)).toBe(own);
     const chosen = join(root, "chosen", "node-compile-cache");
@@ -438,16 +373,6 @@ describe("session.sh's temp folder (RISA-2522)", () => {
     start("2");
     expect(existsSync(join(cache, "entry-1"))).toBe(false);
     await vi.waitFor(() => expect(readdirSync(dir).filter((f) => f.includes(".old-"))).toEqual([]), 10_000);
-  });
-
-  it("one it can't make leaves the inherited TMPDIR and says so", () => {
-    const blocked = join(root, "tmp-blocked");
-    writeFileSync(blocked, "a file, not a folder");
-    const r = session(project, { RISA_TMP_ROOT: blocked });
-    expect(r.status).toBe(0);
-    expect(r.stderr).toContain(`couldn't make ${join(blocked, "inbox")}`);
-    expect(stubEnv().TMPDIR).toBe(env.TMPDIR);
-    expect(stubEnv().CLAUDE_CODE_TMPDIR).toBe(env.CLAUDE_CODE_TMPDIR);
   });
 });
 
@@ -636,12 +561,16 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     expect(JSON.parse(readFileSync(join(caller, ".claude.json"), "utf8"))).toEqual({ userID: "u-2" });
   });
 
-  it("an unwritable .claude.json is one stderr line naming it and the cause, and the session still starts", () => {
+  it("an unwritable .claude.json is one stderr line naming it and the cause, and a temp folder it can't make another, the inherited TMPDIR left (RISA-2522); the session still starts", () => {
     const { acct, wt, e } = setup("locked");
+    const blocked = join(root, "tmp-blocked");
+    writeFileSync(blocked, "a file, not a folder");
     chmodSync(acct, 0o555);
     try {
-      const r = start("prd-quay", wt, e);
+      const r = start("prd-quay", wt, { ...e, RISA_TMP_ROOT: blocked });
       expect(r.status).toBe(0);
+      expect(r.stderr).toContain(`couldn't make ${join(blocked, "prd-quay")}`);
+      expect([stubEnv().TMPDIR, stubEnv().CLAUDE_CODE_TMPDIR]).toEqual([env.TMPDIR, env.CLAUDE_CODE_TMPDIR]);
       expect(r.stderr).toContain(`couldn't record ${wt} trusted in ${join(acct, ".claude.json")}: `);
       expect(r.stderr).toMatch(/EACCES|permission denied/i);
       expect(args()).toContain("a prompt");
@@ -650,28 +579,15 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     }
   });
 
-  it("a backlog launch carries the allow flag for Risa's and read-only git's commands", () => {
-    expect(start("backlog-quay", project, env).status).toBe(0);
-    const flag = args().find((a) => a.startsWith("--allowedTools="));
-    expect(flag?.split("=").slice(1).join("=").split(",")).toEqual(
-      expect.arrayContaining(["Bash(risa *)", "Bash(git status *)", "Bash(git log *)"]),
-    );
-    // The prompt is still claude's own argument, not swallowed by the list.
-    expect(args()).toContain("a prompt");
-  });
-
-  // RISA-4683: every Claude session gets Risa's skills from this release, and may run `risa doc`
-  // alone without a prompt (the backlog's own list covers it); nothing is written in the project.
-  it("every Claude session gets this release's skills folder, and the allow rule for `risa doc` alone", () => {
-    for (const name of ["prd-quay", "hotfix-quay", "inbox", "backlog-quay"]) {
+  // Its other kinds' (expectSkills): a prd session's in the hand-off's case, a hotfix's in the node starts'.
+  it("a backlog and an inbox session get this release's skills folder, the inbox the allow rule for `risa doc` alone, the backlog one Risa's and read-only git's commands", () => {
+    for (const name of ["inbox", "backlog-quay"]) {
       expect(start(name, project, env).status, name).toBe(0);
-      const given = args();
-      const at = given.indexOf("--plugin-dir");
-      expect(given[at + 1], name).toBe(join(tool, "loops/plugin"));
-      const flags = given.filter((a) => a.startsWith("--allowedTools="));
-      expect(flags, name).toHaveLength(1);
-      if (name !== "backlog-quay") expect(flags, name).toEqual(["--allowedTools=Bash(risa doc *)"]);
+      expectSkills(name);
     }
+    // A label named as a topic is not that topic's session (RISA-4803; slice-<topic>-<n>'s topic: sessions.test.mjs).
+    const label = JSON.parse(readFileSync(join(project, ".loops/.sessions/backlog-quay.json"), "utf8"));
+    expect(label.topic || undefined).toBeUndefined();
   });
 
   it("every launcher reaches session.sh, whose one start answers what it opens with", () => {
@@ -706,12 +622,8 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
       env: e,
     });
 
-  it("gives claude no agent definitions of Risa's: a skeptic is a run of its own; a caller's own is kept, never doubled", () => {
-    const r = start(["--model", "opus", "a prompt"]);
-    expect(r.status).toBe(0);
-    const given = args();
-    expect(given.at(-1)).toBe("a prompt");
-    expect(given).not.toContain("--agents");
+  // None of Risa's own: the node starts' case.
+  it("keeps a caller's own agent definitions, never doubled", () => {
     for (const own of [["--agents", '{"mine":{}}'], ['--agents={"mine":{}}']]) {
       expect(start([...own, "a prompt"]).status).toBe(0);
       expect(args().slice(-3)).toEqual(["a prompt", "--agents", '{"mine":{}}']);
@@ -719,7 +631,7 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     }
   });
 
-  it("the real claude's version gates the start: too old stops it, named in the trace; the minimum or later starts", () => {
+  it("the real claude's version gates the start: too old stops it, named in the trace (the minimum starts: the RISA-2310 case of a real claude)", () => {
     // `claude` on PATH, no RISA_CLAUDE_BIN: the stub answering --version as CLAUDE_VERSION says.
     const bin = join(root, "real-claude");
     mkdirSync(bin, { recursive: true });
@@ -738,9 +650,6 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     expect(existsSync(join(state, "args"))).toBe(false);
     expect(log()).toMatch(/start: version failed \(exit 1\)/);
     expect(log()).toMatch(/start: stopped \(exit 1\) before claude$/m);
-    expect(real(MIN_CLAUDE).status).toBe(0);
-    expect(args()).toContain("a prompt");
-    expect(log()).toMatch(/start: version \d+ms$/m);
   });
 });
 
@@ -776,9 +685,15 @@ describe("session.sh's node starts (RISA-3588)", () => {
     const given = readFileSync(join(state, "args"), "utf8").split("\n");
     // After its settings (the inbox keys, offload-last-hop-4).
     expect(given.slice(0, 1)).toEqual(["--settings"]);
+    expect(rec.session).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
     expect(given[given.indexOf("--session-id") + 1]).toBe(rec.session);
+    expectSkills(name);
+    // No agent definitions of Risa's: a skeptic is a run of its own (RISA-2324).
+    expect(given.filter((a) => a.startsWith("--agents"))).toEqual([]);
     expect(given).toEqual(expect.arrayContaining(["--permission-mode", "auto"]));
     expect(given).toContain(`Lcdr ${personaFor("hotfix", name)?.name} · ${name} (project)`);
+    // On its hash's officer, no other live session holding it, so no persona is kept (RISA-1064).
+    expect(rec.persona).toBeUndefined();
     // The claim went with the record's write.
     expect(existsSync(join(sessions, `${name}.pending`))).toBe(false);
   });
@@ -821,7 +736,7 @@ describe("session.sh with a stand-in claude and a real checkout's records folder
     expect(existsSync(sessions())).toBe(false);
   });
 
-  it("a real claude (no RISA_CLAUDE_BIN) is not refused by it", () => {
+  it("a real claude (no RISA_CLAUDE_BIN) at the minimum version is not refused by it, and starts (RISA-2324)", () => {
     const bin = join(root, "real-claude-2310");
     mkdirSync(bin, { recursive: true });
     writeFileSync(
@@ -833,7 +748,8 @@ describe("session.sh with a stand-in claude and a real checkout's records folder
     const r = start({ PATH: `${bin}:${env.PATH}` }, ["RISA_CLAUDE_BIN", "VITEST"]);
     expect(r.stderr).not.toMatch(/RISA-2310/);
     expect(r.status).toBe(0);
-    expect(existsSync(join(state, "args"))).toBe(true);
+    expect(readFileSync(join(state, "args"), "utf8").split("\n")).toContain("a prompt");
+    expect(readFileSync(join(sessions(), "prd-quay.log"), "utf8")).toMatch(/start: version \d+ms$/m);
     expect(existsSync(join(sessions(), "prd-quay.json"))).toBe(true);
   });
 });

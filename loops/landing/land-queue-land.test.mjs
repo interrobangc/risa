@@ -26,6 +26,7 @@ import {
   git,
   commit,
   GH_CI,
+  GH_RUNS,
   usePreparedLandRepo,
 } from "../test-support/land-fixture.mjs";
 
@@ -37,7 +38,7 @@ usePreparedLandRepo(
     writeFileSync(join(root, "bin", "pnpm"), PNPM);
     chmodSync(join(root, "bin", "pnpm"), 0o755);
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-    writeFileSync(join(root, "gh-ci-wrap.mjs"), WRAP);
+    writeFileSync(join(root, "drop.mjs"), DROP);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
     // No commit, fetch or merge starts git's own housekeeping.
@@ -63,9 +64,12 @@ const RISA = `#!/usr/bin/env bash
 exec git merge -q --no-ff -m "chore(throwaway): merge dev" dev
 `;
 
-// A list of every run is empty, with no node start, unless a hold has the call wait (WRAP).
+// A read of the requested run's verdict (run 902) logs that run's commit. With CI_HOLD set, once a merge is
+// logged any CI call waits for that file (the first landing's install step writes it), so the second's merge
+// can't pass the first's install. With GATE_HOLD set, every CI call waits for that file. With QUEUE_DROP set,
+// that read deletes every queue entry first.
 const GH = `#!/usr/bin/env bash
-branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; esac; }
+${GH_RUNS}branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; esac; }
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") while (($#)); do [[ $1 != --head ]] || h=$2; shift; done
@@ -73,9 +77,13 @@ case "$1 $2" in
   "pr merge") b=$(branch_of "$3"); git push -q origin "$b:dev" || exit 1; echo "$b" >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo "https://example.test/pr/$3"
     elif grep -qx "$(branch_of "$3")" "$GH_MERGE_LOG" 2>/dev/null; then echo MERGED; else echo OPEN; fi ;;
-  "run list") [[ " $* " != *" --commit "* && " $* " != *" --branch "* && -z $CI_HOLD$GATE_HOLD ]] || exec node "$GH_CI" "$@"
-    echo "[]" ;;
-  "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X")
+    if [[ -n $GATE_HOLD ]]; then for _ in $(seq 1 ${tries(60_000, 100)}); do [[ -e $GATE_HOLD ]] && break; sleep 0.1; done; fi
+    if [[ -n $CI_HOLD && -e $GH_MERGE_LOG ]]; then for _ in $(seq 1 ${tries(60_000, 100)}); do [[ -e $CI_HOLD ]] && break; sleep 0.1; done; fi
+    [[ "$2 $3" == "download 902" ]] || gh_runs "$@"
+    [[ -z $QUEUE_DROP ]] || node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" || exit
+    node "$GH_CI" "$@" || exit
+    echo "$(<"$GH_CI_FIXTURE.902")" >> "$GH_REQUEST_LOG" ;;
   "pr comment") [[ -z "$CODEX_DIR" ]] || git ls-remote origin "refs/heads/$(branch_of "$5")" | cut -f1 > "$CODEX_DIR/asked-$5" ;;
   "api graphql") for a in "$@"; do [[ $a != number=* ]] || n=\${a#number=}; done
     b=$(branch_of "$n"); head=$(git ls-remote origin "refs/heads/$b" | cut -f1)
@@ -111,28 +119,17 @@ const codexPr = (at) => {
   return JSON.stringify({ data: { repository: { pullRequest } } });
 };
 
-// The stubbed CI, wrapped: a read of the requested run's verdict (run 902) logs that
-// run's commit. With CI_HOLD set, once a merge is logged any CI call waits for that file
-// (the first landing's install step writes it), so the second's merge can't pass the
-// first's install. With GATE_HOLD set, every CI call waits for that file. With QUEUE_DROP set, that read deletes every queue entry first.
-const WRAP = `import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2);
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-const { CI_HOLD, GATE_HOLD, GH_MERGE_LOG } = process.env;
-for (let i = 0; GATE_HOLD && !existsSync(GATE_HOLD) && i < ${tries(60_000, 100)}; i++) pause(100);
-for (let i = 0; CI_HOLD && existsSync(GH_MERGE_LOG) && !existsSync(CI_HOLD) && i < ${tries(60_000, 100)}; i++) pause(100);
-const read = args[0] === "run" && args[1] === "download" && args[2] === "902";
-if (read && process.env.QUEUE_DROP) {
-  const file = process.env.RISA_LAND_QUEUE_FILE;
-  for (;;) { try { mkdirSync(file + ".lock"); break; } catch { pause(10); } }
-  const q = JSON.parse(readFileSync(file, "utf8"));
-  writeFileSync(file, JSON.stringify({ ...q, entries: [] }));
-  rmSync(file + ".lock", { recursive: true, force: true });
+// The queue file emptied, under its lock, waited for at most 30 s, scaled: node drop.mjs <file>.
+const DROP = `import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+const file = process.argv[2];
+for (let left = ${tries(30_000, 10)}; ; left--) {
+  try { mkdirSync(file + ".lock"); break; }
+  catch (e) { if (e.code !== "EEXIST" || left <= 0) throw e; }
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 }
-// In this process: a call GH_CI refuses exits there, logging nothing.
-await import(process.env.GH_CI_REAL);
-if (read)
-  appendFileSync(process.env.GH_REQUEST_LOG, readFileSync(process.env.GH_CI_FIXTURE + ".902", "utf8") + "\\n");
+const q = JSON.parse(readFileSync(file, "utf8"));
+writeFileSync(file, JSON.stringify({ ...q, entries: [] }));
+rmSync(file + ".lock", { recursive: true, force: true });
 `;
 
 // The install stub: it copies the queue file as the install starts, then waits (at most
@@ -182,8 +179,8 @@ const joinAs = (branch) =>
 const env = (extra = {}) => ({
   ...process.env,
   PATH: `${join(root, "bin")}:${process.env.PATH}`,
-  GH_CI: join(root, "gh-ci-wrap.mjs"),
-  GH_CI_REAL: join(root, "gh-ci.mjs"),
+  GH_CI: join(root, "gh-ci.mjs"),
+  DROP_JS: join(root, "drop.mjs"),
   GH_CI_FIXTURE: join(root, "fixture.json"),
   GH_REQUEST_LOG: join(root, "requests.log"),
   GH_MERGE_LOG: join(root, "merges.log"),

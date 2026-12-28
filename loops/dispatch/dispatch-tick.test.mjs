@@ -21,6 +21,7 @@ import { applyRanks } from "../scheduling/rank-overlay.ts";
 import {
   CLAUDE,
   T0,
+  HERE,
   calls,
   dstate,
   env as fixtureEnv,
@@ -195,8 +196,9 @@ describe("a tick's read of Claude's sessions (RISA-5272)", () => {
     const at = (f) => JSON.stringify(scripts(f));
     writeFileSync(
       script,
-      `import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+      `import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+const { bgCalls } = await import(${JSON.stringify(join(HERE, "../test-support/bg-claude-stub.ts"))});
 const { withTickMemo } = await import(${at("shared/tick-memo.ts")});
 const { processTable } = await import(${at("shared/processes.ts")});
 const { liveState } = await import(${at("sessions/liveness.ts")});
@@ -213,7 +215,7 @@ writeFileSync(join(bin, "claude-bg.row.json"),
 writeFileSync(join(p.sessions, "prd-b.json"),
   JSON.stringify({ pid: ${pid}, started, kind: "prd", topic: "b", managed: true, dir: join(p.loops, "b") }));
 const record = { name: "prd-a", pid: process.pid, started, headless: "true", bgId: "d4c3b2a1", sessionId: "d4c3b2a1-0000" };
-const asked = () => readFileSync(join(bin, "claude-bg.calls"), "utf8").split("\\n").filter((l) => l.includes('"agents"')).length;
+const asked = () => bgCalls(bin).filter((c) => c.args[0] === "agents").length;
 /** How many reads of the sessions the next record's state makes, after ACT. */
 const after = (act) => {
   const did = act();

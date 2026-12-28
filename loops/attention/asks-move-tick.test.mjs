@@ -2,10 +2,10 @@
 // --move` as a child process, the tick's still-in-files and stray notices (lines and
 // reports), a down hub in the tick, and the move's and the ownership checks' fixes
 // (RISA-1798, RISA-1805, RISA-1806, RISA-1807). One hub (freshHub: a test Postgres database
-// or a `pglite:` folder), migrated and closed in beforeAll, reached through hubCall's child
-// (RISA_HUB_URL); the tick runs in this process over dispatch/dispatch-fixture.mjs's repo, whose
-// copy of the store calls the hub through this file's hubCall (storeHooks.hub: the copy has
-// no hub child of its own). Projects, machines and asks are fictional.
+// or a `pglite:` folder), migrated and closed in beforeAll, reached over one held connection
+// (hub-worker.ts; storeHooks.hub), not a Node a call: a tick makes a dozen. The tick runs in this
+// process over dispatch/dispatch-fixture.mjs's repo, whose copy of the store is handed the same.
+// The command's own process reaches the hub by RISA_HUB_URL. Projects, machines and asks are fictional.
 import {
   existsSync,
   mkdirSync,
@@ -18,7 +18,7 @@ import {
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { moveAsks, strayAsks } from "./asks-import.ts";
-import { ON_HUB } from "./asks-store.ts";
+import { ON_HUB, storeHooks } from "./asks-store.ts";
 import { createAsk, dismissAsk, listAsks, REPORT_DAYS } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { openAsksOf } from "../commands/bye-facts.ts";
@@ -38,7 +38,7 @@ import {
   setClock,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
-import { hubCall } from "../store/hub.ts";
+import { heldHub } from "../store/hub-worker.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { outageFile } from "../store/hub-outage.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -50,7 +50,7 @@ import { isLateCard } from "../planning/door.ts";
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const DAY = 86_400_000;
-// Each hub call is a child opening the PGlite folder (about a second, more under load).
+// With no test Postgres each hub call opens the PGlite folder (about a second, more under load).
 // Its slowest case took 15.5 s beside nine such files at a load near 8 (RISA-3982).
 const CASE_MS = scaledWait(60_000);
 const ASK_MJS = new URL("../commands/ask-front.ts", import.meta.url).pathname;
@@ -63,8 +63,13 @@ let dropHub = async () => {};
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   mkdirSync(join(root, "home"));
+  storeHooks.hub = call;
 }, scaledWait(120_000));
-afterAll(() => dropHub());
+afterAll(() => {
+  storeHooks.hub = undefined;
+  held.drop();
+  return dropHub();
+});
 afterAll(() => removeTemp(root));
 
 /** The environment every case runs in: the test's hub, machine and home, never the real ones. */
@@ -76,9 +81,10 @@ const caseEnv = (/** @type {Record<string, string>} */ extra = {}) => ({
   RISA_MESSAGES_WATCH: "off",
   ...extra,
 });
-/** A hub call of the test's own. */
+const held = heldHub();
+/** A hub call of the test's own, and of the store in this process. */
 const call = (/** @type {string} */ op, /** @type {any} */ args) =>
-  hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: hub } });
+  held.call(op, args, { env: { ...process.env, RISA_HUB_URL: hub } });
 const noJob = () => null;
 
 let projects = 0;

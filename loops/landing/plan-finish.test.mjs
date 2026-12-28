@@ -1,7 +1,7 @@
 // Finishing a plan (landing/plan-finish.ts, commands/plan-finish-front.ts, through land.sh's plan/ path) on land-store's
 // fixture: a store topic flagged draft lands only on the plan skeptic's verdict made
-// since its draft began (a go, or a send-back on a held row or one an ask used), with or without a
-// plan branch, and a branch carrying plan files refuses. The stub backlog's one row
+// since its draft began, with or without a plan branch, and a branch carrying plan files refuses.
+// Which verdict counts (its age, a used one, a send-back) is judged on finishPlan, with no landing. The stub backlog's one row
 // has $ROW_FLAGS; each `prd set` is logged. Those landings run with the card gate off
 // (`planning.card: false`) but one; the gate itself (planning/card-gate.ts's verify and stamp) is
 // judged on finishPlan with its rows, PRD text and asks folder (a temp files store) injected.
@@ -146,72 +146,6 @@ describe("finishing a store topic's plan", () => {
     const r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("throwaway-x: plan finished in the store");
-    expect(set()).toBe("throwaway-x flags-=draft\n");
-  });
-
-  it("refuses a go from before the draft began, and lands a used go made since", () => {
-    checkout(null);
-    verdict("go", 150 * MIN);
-    let r = land(["draft"]);
-    expect(r.status).toBe(1);
-    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
-    expect(set()).toBe("");
-
-    const { id } = verdict("go", 5 * MIN);
-    closeSync(openSync(join(skeptics, `${id}.used`), "wx"));
-    r = land(["draft"]);
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(set()).toBe("throwaway-x flags-=draft\n");
-  });
-
-  it("refuses with no verdict or a newest send-back, and lands a send-back an ask used on a held row", () => {
-    checkout(null);
-    let r = land(["draft"]);
-    expect(r.status).toBe(1);
-    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
-
-    verdict("go", 20 * MIN);
-    const { id } = verdict("send-back", 5 * MIN);
-    r = land(["draft"]);
-    expect(r.status).toBe(1);
-    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
-    expect(set()).toBe("");
-
-    // The planner's second send-back: an ask --waits uses the record, and the row is held.
-    const question = "The plan was sent back twice: which way?";
-    useRecord(skeptics, id, {
-      use: "ask",
-      topic: "throwaway-x",
-      questionHash: questionHash(question),
-      askerClass: "waits",
-      question,
-    });
-    r = land(["draft", "hold"]);
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(set()).toBe("throwaway-x flags-=draft\n");
-  });
-
-  it("lands a send-back an ask used once its hold is lifted, judging only the newest record (RISA-2196)", () => {
-    checkout(null);
-    const used = (id) =>
-      useRecord(skeptics, id, {
-        use: "ask",
-        topic: "throwaway-x",
-        questionHash: questionHash(`which way for ${id}?`),
-        askerClass: "waits",
-        question: `which way for ${id}?`,
-      });
-    // A used send-back with a newer unused send-back: the newest is judged, and refuses unheld.
-    used(verdict("send-back", 30 * MIN).id);
-    verdict("send-back", 20 * MIN);
-    let r = land(["draft"]);
-    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
-    expect(set()).toBe("");
-
-    // The newest a send-back an ask used, the hold lifted: it lands with no hold.
-    used(verdict("send-back", 5 * MIN).id);
-    r = land(["draft"]);
-    expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(set()).toBe("throwaway-x flags-=draft\n");
   });
 
@@ -536,6 +470,46 @@ describe("the plan pass at a plan's finish", () => {
       expect(finish(), v).toMatchObject({ ok: true, cleared: true });
       expect(sets).toEqual(["demo flags-=draft"]);
     }
+  });
+
+  it("refuses a go from before the draft began, and finishes on a used go made since", () => {
+    record("go", {}, 90);
+    expect(finish()).toMatchObject({ ok: false, code: "draft-no-verdict" });
+    expect(sets).toEqual([]);
+
+    const { id } = record("go");
+    closeSync(openSync(join(sk, `${id}.used`), "wx"));
+    expect(finish()).toMatchObject({ ok: true, cleared: true });
+    expect(sets).toEqual(["demo flags-=draft"]);
+  });
+
+  /** An ask --waits uses the record ID: the planner's second send-back. */
+  const asked = (id) => {
+    const question = `which way for ${id}?`;
+    const wanted = { use: "ask", topic: "demo", questionHash: questionHash(question) };
+    useRecord(sk, id, { ...wanted, askerClass: "waits", question }, { now: T0 });
+  };
+
+  it("refuses a newest send-back past an older go, and finishes on it on a held row", () => {
+    record("go", {}, 20);
+    record("send-back");
+    expect(finish()).toMatchObject({ ok: false, code: "draft-no-verdict" });
+    expect(sets).toEqual([]);
+
+    expect(finish(["draft", "hold"])).toMatchObject({ ok: true, cleared: true });
+    expect(sets).toEqual(["demo flags-=draft"]);
+  });
+
+  it("finishes on a send-back an ask used once its hold is lifted, judging only the newest record (RISA-2196)", () => {
+    // A used send-back with a newer unused one: the newest is judged, and refuses unheld.
+    asked(record("send-back", {}, 30).id);
+    record("send-back", {}, 20);
+    expect(finish()).toMatchObject({ ok: false, code: "draft-no-verdict" });
+    expect(sets).toEqual([]);
+
+    asked(record("send-back").id);
+    expect(finish()).toMatchObject({ ok: true, cleared: true });
+    expect(sets).toEqual(["demo flags-=draft"]);
   });
 
   it("refuses with no verdict as draft-no-verdict", () => {

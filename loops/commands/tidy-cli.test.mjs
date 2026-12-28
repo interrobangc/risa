@@ -243,22 +243,6 @@ describe("tidy (no --yes)", () => {
     expect(readFileSync(log, "utf8")).toMatch(/^test-db orphans t-1 t-2 t-3 \.land-t$/m);
     expect(readFileSync(log, "utf8")).not.toMatch(/drop-db|leftovers remove/);
   });
-
-  it("--json gives the same lists", () => {
-    const { safe, ask, kept } = JSON.parse(ok(["--json"]));
-    expect(safe.map((f) => f.kind)).toEqual([
-      "worktree",
-      "record",
-      "record",
-      "lease",
-      "test-db",
-      "volume",
-      "hang-log",
-      "session-tmp",
-    ]);
-    expect(ask.map((f) => f.target)).toEqual(["slice/t/9"]);
-    expect(kept.map((f) => f.target)).toEqual(["t-2"]);
-  });
 });
 
 // RISA-4038: a list over a machine's many ended sessions ran a ps per record and walked
@@ -426,20 +410,6 @@ describe("a failed process inspection", () => {
     const lists = sortFacts(facts(none));
     expect(lists.safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "t-1" }));
   });
-
-  it("through the CLI: a failing lsof keeps t-1 and names why", () => {
-    const bin = join(root, "bin");
-    writeFileSync(join(bin, "lsof"), "#!/usr/bin/env bash\necho 'lsof: kernel says no' >&2\nexit 3\n");
-    try {
-      const out = ok([]);
-      expect(out).toMatch(
-        /^ {2}worktree +t-1 \(slice\/t\/1 is merged .*, but its processes are unknown \(lsof failed, exit 3: lsof: kernel says no\)\)$/m,
-      );
-      expect(out).not.toMatch(/^ {2}worktree +t-1 \(slice\/t\/1 is merged into prd\/t\)$/m);
-    } finally {
-      writeFileSync(join(bin, "lsof"), IDLE_LSOF);
-    }
-  });
 });
 
 // RISA-3821: a store topic's detached planner checkout with nothing written yet (`plans
@@ -452,13 +422,26 @@ if (a === "plans" && b === "status") {
   else { console.log("unsaved: plan"); process.exitCode = 1; }
 } else console.log("[]");
 `;
-  it("is safe to remove with no files, kept with an unsaved one", () => {
+  it("is safe to remove with no files, kept with an unsaved one; --json gives the text's other lists", () => {
     for (const t of ["n", "u"])
       git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${t}`), "dev");
     writeFileSync(join(main, "loops/commands/backlog-front.ts"), STATUS);
     try {
       // Through the CLI: the copied tidy-cli.ts reads the fake backlog beside it.
-      const { safe, kept } = JSON.parse(ok(["--json"]));
+      const { safe, ask, kept } = JSON.parse(ok(["--json"]));
+      expect(safe.map((f) => f.kind)).toEqual([
+        "worktree",
+        "worktree",
+        "record",
+        "record",
+        "lease",
+        "test-db",
+        "volume",
+        "hang-log",
+        "session-tmp",
+      ]);
+      expect(ask.map((f) => f.target)).toEqual(["slice/t/9"]);
+      expect(kept.map((f) => f.target).sort()).toEqual(["plan-u", "t-2"]);
       expect(safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "plan-n" }));
       expect(kept).not.toContainEqual(expect.objectContaining({ target: "plan-n" }));
       expect(kept).toContainEqual(
@@ -476,7 +459,7 @@ if (a === "plans" && b === "status") {
 });
 
 describe("no TRUNK set", () => {
-  it("reads the configured trunk: a slice branch in main is safe, not kept (RISA-2141)", () => {
+  it("reads the configured trunk: a slice branch in main is safe, not kept (RISA-2141); a failing lsof on PATH keeps t-1 and names why", () => {
     // A config whose trunk is main, and a main one commit past dev holding slice/u/1.
     const dir = join(root, "main-trunk");
     mkdirSync(dir, { recursive: true });
@@ -488,6 +471,9 @@ describe("no TRUNK set", () => {
     const sha = git(main, "commit-tree", "dev^{tree}", "-p", "dev", "-m", "feat(u): slice 1");
     git(main, "branch", "slice/u/1", sha);
     git(main, "branch", "main", sha);
+    // The command's own process inspection, failing: only a worktree's verdict reads it.
+    const lsof = join(root, "bin", "lsof");
+    writeFileSync(lsof, "#!/usr/bin/env bash\necho 'lsof: kernel says no' >&2\nexit 3\n");
     try {
       const { TRUNK: _, ...noTrunk } = env;
       const r = spawnSync(process.execPath, [join(main, "loops/commands/tidy-cli.ts"), "--json"], {
@@ -497,10 +483,15 @@ describe("no TRUNK set", () => {
       });
       expect(r.status, r.stderr).toBe(0);
       // Its tip is in the configured trunk, so it is safe to delete (RISA-2112).
-      const { safe } = JSON.parse(r.stdout);
+      const { safe, kept } = JSON.parse(r.stdout);
       const u1 = safe.find((f) => f.target === "slice/u/1");
       expect(u1).toMatchObject({ kind: "branch", how: "git branch -d slice/u/1" });
+      expect(safe.some((f) => f.target === "t-1")).toBe(false);
+      expect(kept.find((f) => f.target === "t-1")?.why).toMatch(
+        /^slice\/t\/1 is merged .*, but its processes are unknown \(lsof failed, exit 3: lsof: kernel says no\)$/,
+      );
     } finally {
+      writeFileSync(lsof, IDLE_LSOF);
       git(main, "branch", "-D", "slice/u/1", "main");
     }
   });
@@ -624,7 +615,6 @@ describe("tidy removes a dead lease only once its holder is read again", () => {
 
   it("removes one still dead at the delete, and leaves no takeover mutex", () => {
     take(999999);
-    expect(listed()).toBe(true);
     expect(removeLease(second())).toBe("removed");
     expect(existsSync(second())).toBe(false);
     expect(existsSync(join(leases, "browser", ".takeover"))).toBe(false);

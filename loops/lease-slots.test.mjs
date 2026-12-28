@@ -30,8 +30,8 @@ useLeaseFixture();
 
 describe("a short check takes its own slot past long holders (RISA-1561)", SLOW, () => {
   // The check kind's defaults (2 shared slots, 1 for short checks, short under 180 s) in a root of its own.
-  const setup = async (name) => {
-    const extra = { [ROOT_VAR]: join(root, name, "leases") };
+  const setup = async () => {
+    const extra = { [ROOT_VAR]: join(root, "short-own", "leases") };
     const held = await holdAll("check", ["long one", "long two"], { ...extra, [EXPECT_VAR]: "600" });
     expect(held.map((h) => h.n).sort()).toEqual([1, 2]);
     // A short taker gets the third slot at once, and says so.
@@ -63,28 +63,25 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     await Promise.all(all.map((h) => h.exit));
   };
 
-  it("gives a short taker the extra slot at once while a long one waits; a second short one takes it once freed", async () => {
-    const { held, short, long, second } = await setup("short-own");
-    short.child.stdin.end();
-    await until(() => holdLine(second), 8000);
-    expect(holdLine(second)[1]).toBe("3");
-    expect(second.err).toMatch(/took check lease 3, the short checks' own, after waiting \d+m\d\ds\./);
-    // (no wait: the winner holds the one slot freed, so the loser has none to take)
-    expect(holdLine(long)).toBeNull();
-    held[0].child.stdin.end();
-    await until(() => holdLine(long), 8000);
-    expect(holdLine(long)[1]).toBe("1");
-    await end([...held, short, long, second]);
-  });
-
-  it("gives a second short taker a freed shared slot ahead of the long waiter", async () => {
-    const { held, short, long, second } = await setup("short-shared");
+  // One crowd, its slots freed one at a time: a shared one, the short checks' own, a shared one.
+  it("gives a short taker the extra slot at once while a long one waits; a second short one takes a freed shared slot ahead of the long, a third the short slot once freed", async () => {
+    const { extra, held, short, long, second } = await setup();
     held[0].child.stdin.end();
     await until(() => holdLine(second), 8000);
     expect(holdLine(second)[1]).toBe("1");
     // (no wait: the winner holds the one slot freed, so the loser has none to take)
     expect(holdLine(long)).toBeNull();
-    await end([...held, short, long, second]);
+    const third = start(["hold", "check", "--label", "short three"], { ...extra, [EXPECT_VAR]: "30" });
+    await until(() => third.err.includes("Expected wait"));
+    short.child.stdin.end();
+    await until(() => holdLine(third), 8000);
+    expect(holdLine(third)[1]).toBe("3");
+    expect(third.err).toMatch(/took check lease 3, the short checks' own, after waiting \d+m\d\ds\./);
+    expect(holdLine(long)).toBeNull();
+    held[1].child.stdin.end();
+    await until(() => holdLine(long), 8000);
+    expect(holdLine(long)[1]).toBe("2");
+    await end([...held, short, long, second, third]);
   });
 
   it("has no short slot with RISA_CHECK_SHORT_SLOTS=0, and counts a check of 180 s or more as long", async () => {

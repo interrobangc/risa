@@ -173,20 +173,6 @@ describe("the session-request tick", () => {
     expect(launchesOf("reminders")).toHaveLength(1);
   });
 
-  it("a request with no model is launched on opus, recorded as a background session", () => {
-    const r = file("labels");
-    expect(ok()).toContain(`session request ${r.id}: opened backlog-labels`);
-    const [args] = launchesOf("labels");
-    expect(args[args.indexOf("--model") + 1]).toBe("opus");
-    expect(record("backlog-labels")).toMatchObject({
-      kind: "backlog",
-      managed: true,
-      headless: "true",
-      model: "opus",
-      remote: "backlog - labels",
-    });
-  });
-
   // RISA-5439: one stored by an older release stopped the queue: it was neither opened nor settled.
   it("a request on a model no program runs is refused, and the next one opens on the next tick", () => {
     const bad = file("odd");
@@ -214,18 +200,17 @@ describe("the session-request tick", () => {
 
   // RISA-2547: a pause held every request; a request is a session asked for by name, not topic work.
   it("a paused dispatcher still opens a pending request; --dry-run says what it would do and writes nothing", () => {
-    const opened = file("now");
-    ok(["--pause", "t"]);
-    ok();
-    expect(stored(opened.id).state).toBe("opened");
-    expect(launchesOf("now")).toHaveLength(1);
-    ok(["--resume"]);
     const r = file("later");
-    const told = notices();
     expect(ok(["--dry-run"])).toContain(`session request ${r.id}: would open backlog-later`);
     expect(stored(r.id).state).toBe("pending");
     expect(launchesOf("later")).toEqual([]);
-    expect(notices()).toEqual(told);
+    expect(notices()).toEqual([]);
+    // As --pause leaves the state (the command's own test is pause-command.test.mjs).
+    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+    expect(ok()).toContain("paused");
+    expect(stored(r.id).state).toBe("opened");
+    expect(launchesOf("later")).toHaveLength(1);
   });
 
   it("takes one a tick, oldest first, and the first's session, up on the next, serves the second", () => {
@@ -240,21 +225,15 @@ describe("the session-request tick", () => {
     expect(launchesOf("same")).toHaveLength(1);
   });
 
-  it("the keep-alive never reopens a named session", () => {
+  it("a kept session opened on this tick counts toward the limit, and the keep-alive never reopens a named session", () => {
     deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
+    file("one");
     // The tender (queue-tender) is its own kept kind: off here, so every open counts. The kept
     // backlog kind has no live record, so it opens under its own name; the named one never does.
-    ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off" });
+    const kept = { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off", RISA_MAX_BACKLOG_SESSIONS: "1" };
+    expect(ok(["--once"], kept)).toContain("1 backlog sessions are live, the limit is 1");
     expect(openCalls()).toEqual([["backlog"]]);
-    expect(launchesOf("gone")).toEqual([]);
-  });
-
-  it("a kept session opened on this tick counts toward the limit", () => {
-    file("one");
-    expect(ok(["--once"], { RISA_KEEP_SESSIONS: "on", RISA_MAX_BACKLOG_SESSIONS: "1" })).toContain(
-      "1 backlog sessions are live, the limit is 1",
-    );
-    expect(launchesOf("one")).toEqual([]);
+    for (const name of ["one", "gone"]) expect(launchesOf(name)).toEqual([]);
   });
 
   it("a launch that doesn't start is refused with its reason and a notice, and no record", () => {
@@ -269,7 +248,7 @@ describe("the session-request tick", () => {
     expect(notices().some((t) => t.includes(r.id) && t.includes("not opened"))).toBe(true);
   });
 
-  it("a launch that starts its session is opened, openingAt stamped before the launch ran", () => {
+  it("a request with no model is launched on opus, recorded as a background session, openingAt stamped before the launch ran", () => {
     const r = createRequest(requests(), { name: "real-up", now: T0 * 1000 });
     // session.sh's stand-in keeps the request as the launch found it, then runs the real one.
     const real = scripts("sessions/session-real.sh");
@@ -286,7 +265,16 @@ describe("the session-request tick", () => {
       rmSync(real, { force: true });
     }
     expect(stored(r.id).state).toBe("opened");
-    expect(launchesOf("real-up")).toHaveLength(1);
+    const launched = launchesOf("real-up");
+    expect(launched).toHaveLength(1);
+    expect(launched[0][launched[0].indexOf("--model") + 1]).toBe("opus");
+    expect(record("backlog-real-up")).toMatchObject({
+      kind: "backlog",
+      managed: true,
+      headless: "true",
+      model: "opus",
+      remote: "backlog - real-up",
+    });
     const atOpen = JSON.parse(readFileSync(join(state, "at-open.json"), "utf8"));
     expect(atOpen).toMatchObject({ state: "pending", openingAt: new Date(T0 * 1000).toISOString() });
   });

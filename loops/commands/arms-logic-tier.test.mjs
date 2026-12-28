@@ -1,5 +1,5 @@
 // What `risa tier` starts (test-support/arms-logic-record.ts's harness: each case in a temp project
-// of its own, every program it starts a stub, run through both doors). Tests ./arms.ts through
+// of its own, every program it starts a stub, run through the front door, those in BOTH through bin/risa too). Tests ./arms.ts through
 // bin/risa and ./cli.ts.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -179,11 +179,15 @@ const TIER = [
   },
 ];
 
+/** Run through bin/risa too: a plain run, and a machine config its launch reads first and can't. */
+/** @type {[string, ...string[]]} */
+const BOTH = ["the topic's row not standing", "a machine config that doesn't load"];
+
 describe("what tier starts", () => {
   it(
-    "each case starts what it should, the same through both doors",
+    "each case starts what it should, those in BOTH the same through bin/risa",
     async () => {
-      await runCases("tier", TIER);
+      await runCases("tier", TIER, BOTH);
     },
     scaledWait(120_000),
   );

@@ -3,7 +3,7 @@
 // a stub claude for the push helper's background start and the real asks. All sessions and
 // sizes are fictional.
 import { commandUnder, runsPrdCommand } from "../test-support/dispatch-calls.ts";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerAsk, createAsk, getAsk, listAsks } from "../attention/door.ts";
 import { namesOf } from "../roles/persona.ts";
 import {
@@ -30,6 +30,7 @@ import { MAX_REOPENS } from "../scheduling/pick-facts.ts";
 import { pick } from "../scheduling/pick.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
@@ -476,16 +477,6 @@ const rotateIntoCalls = async (n = 1) => {
   while (callsOf("rotate-into").length < n && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
   return callsOf("rotate-into");
 };
-const tick = (args = ["--once"], extra = {}) => {
-  const r = spawnSync("node", [scripts("dispatch.mjs"), ...args], {
-    cwd: main,
-    encoding: "utf8",
-    env: { ...env, ...extra },
-  });
-  expect(r.stderr).toBe("");
-  expect(r.status).toBe(0);
-  return r.stdout;
-};
 const iso = (secs) => new Date(secs * 1000).toISOString();
 const setClock = (secs) => writeFileSync(clock, String(secs));
 const writeSize = (fields) => {
@@ -546,29 +537,38 @@ const leadIs = (/** @type {string | null} */ leader) =>
 /** The temp repo's dispatcher, imported once (beforeAll): a tick in this process. */
 let dispatcher;
 /**
- * One tick in this process, with HOME standing in for fleet's door; its lines. A child
- * tick costs seconds (RISA-3644), past the test's limit under load in a few.
+ * One tick in this process, with EXTRA in its environment, dry with DRYRUN and with HOME standing in for fleet's door
+ * (none: the fixture project has no inbox); its lines. A tick as a process is seconds of loading (RISA-3644), past
+ * the test's limit under load in a few; the command round it is dispatch-lock's and dispatch.test's.
  */
-const tickHere = (/** @type {any} */ home = leadIs(null)) => {
+const tick = (/** @type {{ dryRun?: boolean, extra?: Record<string, string>, home?: any }} */ how = {}) => {
+  const { dryRun = false, extra = {}, home } = how;
   const saved = { ...process.env };
-  Object.assign(process.env, env);
+  const all = { ...env, ...extra };
+  Object.assign(process.env, all);
   const cwd = process.cwd();
+  /** @type {string[]} */
+  const said = [];
+  const told = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     process.chdir(main);
-    return dispatcher.tick(dispatcher.pathsOf(main, env), { env, say: () => {}, home }).lines.join("\n");
+    const say = (/** @type {string} */ l) => void said.push(l);
+    const { lines } = dispatcher.tick(dispatcher.pathsOf(main, all), { env: all, say, home, dryRun });
+    expect(told.mock.calls).toEqual([]);
+    return (dryRun ? said : lines).join("\n");
   } finally {
+    told.mockRestore();
     process.chdir(cwd);
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
   }
 };
-const answer = (id, text) =>
-  execFileSync("node", [scripts("commands/ask-front.ts"), "answer", id, text], {
-    env: { ...env, RISA_ASKS_DIR: asksDir },
-    encoding: "utf8",
-  });
+const tickHere = (/** @type {any} */ home = leadIs(null)) => tick({ home });
+const answer = (/** @type {string} */ id, /** @type {string} */ text) =>
+  answerAsk(asksDir, id, text, { now: Number(readFileSync(clock, "utf8")) * 1000 });
 
 describe("the tick", () => {
+  const compileCache = useCompileCache();
   beforeAll(async () => {
     root = realpathSync(tempDir("dispatch-context-"));
     main = join(root, "repo");
@@ -596,6 +596,7 @@ describe("the tick", () => {
     writeFileSync(join(root, "load"), "1 1 1");
     env = {
       ...process.env,
+      ...compileCache(root),
       PATH: `${bin}:${process.env.PATH}`,
       // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
       RISA_MAIN: main,
@@ -699,7 +700,7 @@ describe("the tick", () => {
     tick();
     answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
     for (let i = 0; i < 50; i++) {
-      const out = tick(["--dry-run"]);
+      const out = tick({ dryRun: true });
       if (out.includes("waits to rotate")) break;
     }
     expect(tick()).toContain("waits to rotate");
@@ -808,7 +809,7 @@ describe("the tick", () => {
     it("holds the rotation while a pnpm backlog command runs under it", () => {
       liveBacklog(`bash -c "while :; do sleep 1; done # pnpm backlog ingest"; true`);
       askAndAnswer();
-      for (let i = 0; i < 50; i++) if (tick(["--dry-run"]).includes("waits to rotate")) break;
+      for (let i = 0; i < 50; i++) if (tick({ dryRun: true }).includes("waits to rotate")) break;
       expect(tick()).toContain("waits to rotate");
       expect(callsOf("rotate-into")).toEqual([]);
     });
@@ -830,7 +831,6 @@ describe("the tick", () => {
 
     it("files one report when the rotation can't start: its script missing", () => {
       liveBacklog();
-      // In process: three child ticks and an answer took the case past its limit under load (RISA-2263).
       tickHere();
       answerAsk(asksDir, listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0], {
         now: T0 * 1000,
@@ -889,7 +889,7 @@ describe("the tick", () => {
   it("writes nothing on a dry run", () => {
     readyToAsk(liveSession());
     const before = readFileSync(sizeFile(), "utf8");
-    expect(tick(["--dry-run"])).toContain("context: would ask prd-x");
+    expect(tick({ dryRun: true })).toContain("context: would ask prd-x");
     expect(readFileSync(sizeFile(), "utf8")).toBe(before);
     expect(listAsks(asksDir, { owed: isLateCard })).toEqual([]);
     expect(existsSync(stateFile())).toBe(false);
@@ -898,7 +898,7 @@ describe("the tick", () => {
 
   it("does nothing with the watch off", () => {
     readyToAsk(liveSession());
-    tick(["--once"], { RISA_CONTEXT_WATCH: "off" });
+    tick({ extra: { RISA_CONTEXT_WATCH: "off" } });
     expect(listAsks(asksDir, { owed: isLateCard })).toEqual([]);
   });
 
@@ -906,7 +906,7 @@ describe("the tick", () => {
     const pid = liveSession();
     readyToAsk(pid);
     // The fake clock is ahead of the ask's real one: a long default keeps it open.
-    tick(["--once"], { RISA_ASK_DEFAULT_MIN: "9999999" });
+    tick({ extra: { RISA_ASK_DEFAULT_MIN: "9999999" } });
     const { id } = listAsks(asksDir, { owed: isLateCard })[0];
     writeSize({ pid, size: 1000 });
     tick();

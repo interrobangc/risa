@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -235,6 +236,7 @@ const runAsync = (cmd, args, opts) =>
 // Each case has its own jobs, sessions, stub state and machine config (setup), and its time is
 // the processes it waits on: the cases run side by side (RISA-3998).
 describe.concurrent("risa job agent", () => {
+  const compileCache = useCompileCache();
   /** @type {string} */ let root;
   /** @type {string} */ let tool;
   /** @type {string} */ let project;
@@ -307,6 +309,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     chmodSync(join(root, "ps-bin/ps"), 0o755);
     baseEnv = {
       ...process.env,
+      ...compileCache(root),
       RISA_CLAUDE_BIN: stub,
       RISA_END_WAIT: "2",
       RISA_JOB_POLL_MS: "50",

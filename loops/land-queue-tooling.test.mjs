@@ -15,7 +15,7 @@ import { brakeNotice } from "../ci/brake-notice.mjs";
 import { createNotice } from "./attention/door.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
-import { root, repo, config, queueFile, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
+import { root, repo, config, queueFile, GH_CI, GH_RUNS, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
 // One landing a test: four times the base, as the other landing-queue tests.
@@ -25,13 +25,13 @@ vi.setConfig({
 });
 
 const GH = `#!/usr/bin/env bash
-case "$1 $2" in
+${GH_RUNS}case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo 7 ;;
   "pr merge") git push -q origin prd/throwaway-x:dev || exit 1; echo prd/throwaway-x >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") gh_runs "$@" ;;
   "api graphql") head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
@@ -121,20 +121,6 @@ beforeEach(() => {
 });
 
 describe("landing/land.sh's tooling gate at tier none", () => {
-  it("a tooling change runs the tooling tests once, at the head, on the tip, and lands when they pass", () => {
-    const tip = prdBranch(TOOL);
-    const r = land();
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).toContain("tier: tier none");
-    expect(ran()).toEqual([`${tip} ${join(repo, ".loops", "throwaway-x")}`]);
-    const at = JSON.parse(readFileSync(join(root, "at-tooling.json"), "utf8")).entries;
-    expect(at.map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
-    expect(out(r)).toContain(`check: tooling tests (\`bash "$TOOLING_SH"\`) passed on ${tip.slice(0, 7)}`);
-    expect(runLog("land-tooling")).toMatchObject([{ branch: "prd/throwaway-x", tip, exit: 0 }]);
-    expect(merges()).toEqual(["prd/throwaway-x"]);
-    expect(entries()).toEqual([]);
-  });
-
   // RISA-2813: a tip lacking the trunk is synced first, so the tests run on the landing's merge.
   /** Dev gains a commit, pushed; dev's tip. */
   const devMoves = () => {
@@ -152,13 +138,20 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     return head;
   };
 
-  it("a tip behind a trunk its tooling passes on syncs, runs the tests on the synced tip and lands (RISA-2813)", () => {
+  it("a tooling change behind a trunk its tooling passes on syncs, runs the tests once, at the head, on the synced tip, and lands (RISA-2813)", () => {
     const tip = prdBranch(TOOL);
     const dev = devMoves();
     const r = land();
     expect(r.status, out(r)).toBe(0);
     const synced = syncedRun(tip, dev);
-    expect(runLog("land-tooling")).toMatchObject([{ tip: synced, exit: 0 }]);
+    expect(out(r)).toContain("tier: tier none");
+    // Once, in the landing's worktree, at the queue's head.
+    expect(ran()).toEqual([`${synced} ${join(repo, ".loops", "throwaway-x")}`]);
+    const at = JSON.parse(readFileSync(join(root, "at-tooling.json"), "utf8")).entries;
+    expect(at.map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
+    expect(out(r)).toContain(`check: tooling tests (\`bash "$TOOLING_SH"\`) passed on ${synced.slice(0, 7)}`);
+    expect(entries()).toEqual([]);
+    expect(runLog("land-tooling")).toMatchObject([{ branch: "prd/throwaway-x", tip: synced, exit: 0 }]);
     expect(out(r)).toContain("the tooling tests ran on the synced tip");
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });

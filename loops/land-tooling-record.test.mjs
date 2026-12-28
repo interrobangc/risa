@@ -14,19 +14,19 @@ import { fileURLToPath } from "node:url";
 import { describe, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-import { GH_CI, useLandCases } from "./test-support/land-fixture.mjs";
+import { GH_CI, GH_RUNS, useLandCases } from "./test-support/land-fixture.mjs";
 
 const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
 const BRANCH = "prd/throwaway-x";
 
 const GH = `#!/usr/bin/env bash
-case "$1 $2" in
+${GH_RUNS}case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo 7 ;;
   "pr merge") git push -q origin prd/throwaway-x:dev || exit 1; echo prd/throwaway-x >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") gh_runs "$@" ;;
   "api graphql") head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;

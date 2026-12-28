@@ -140,14 +140,6 @@ const CHECK = [
     after: inWt,
   },
   {
-    name: "full, failing",
-    want: { code: 3, ran: full, record: null },
-    args: ["check"],
-    at: "wt",
-    env: failing,
-    after: inWt,
-  },
-  {
     name: "full, failing, a record there before",
     want: { code: 3, ran: full, record: null },
     args: ["check"],

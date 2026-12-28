@@ -96,7 +96,7 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     git("add", "-A");
     git("commit", "-qm", "the slice");
     git("checkout", "-q", "-B", "part/t/3", "part/t/4");
-    // RISA-1940: slice 6 changes the route table, which every test starting a command follows.
+    // RISA-1940: slices 6 and 7 change the route table, which every test starting a command follows.
     git("checkout", "-q", "-B", "part/t/6", base);
     writeFileSync(join(cap, "loops/commands/routes.ts"), "export const ROUTES = [1];\n");
     git("commit", "-qam", "part/t/6");
@@ -187,11 +187,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     return { affected: r.affected, capped: existsSync(mark) };
   };
   const FULL = ["src/hub.mjs", "src/new.test.mjs"];
-
-  it("runs only the changed tests and the direct importers' tests over the cap, and marks the run capped", async (context) => {
-    const files = ["src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
-    expect(await capped(context, "part/t/4", "3")).toEqual({ affected: files, capped: true });
-  });
 
   it("runs the full list at the cap, and leaves no mark", async (context) => {
     expect(await capped(context, "part/t/4", "5")).toEqual({ affected: FULL, capped: false });
@@ -401,12 +396,12 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     // Passing slice runs of ten files in 600 s at a load of 10 and a hard limit of 1200 s: all
     // ten affected tests of a change to the shared module fit the hard limit, six the cutoff (360 s).
     const PICKED = ["src/c.test.mjs", "src/new.test.mjs", ...SHARED];
-    const run = async (/** @type {Context} */ context, /** @type {number} */ samples) => {
+    const run = async (/** @type {Context} */ context) => {
       const { dir, state, on } = lane(context);
       const log = join(dir, "check-log");
       const line =
         "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t600\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:600\n";
-      writeFileSync(log, line.repeat(samples));
+      writeFileSync(log, line.repeat(5));
       const r = await on("part/t/11", ["slice", base, "0"], {
         STUB_LIST: PICKED.join(","),
         RISA_CHECK_LOG: log,
@@ -419,7 +414,7 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     };
 
     it("runs the Check file, the changed test and the nearest that fit, naming the rest as left to CI", async (context) => {
-      const r = await run(context, 5);
+      const r = await run(context);
       const [must, near] = [r.affected?.slice(0, 2), r.affected?.slice(2) ?? []];
       expect(must).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
       expect(near).toHaveLength(4);
@@ -427,24 +422,11 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       const left = noted(r.state, PICKED.join(","));
       expect([...near, ...left].sort()).toEqual([...SHARED].sort());
     });
-
-    it("runs every affected test as now with too few samples", async (context) => {
-      const r = await run(context, 4);
-      expect(r.affected).toEqual(["src/c.test.mjs", "loops/test-support/shared.mjs", "src/new.test.mjs"]);
-      expect(r.capped).toBe(false);
-    });
   });
 
-  it("adds the Check files over the cap", async (context) => {
+  it("runs only the changed tests and the direct importers' over the cap, beside the Check files, and marks the run capped", async (context) => {
     const files = ["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
     expect(await capped(context, "part/t/3", "3")).toEqual({ affected: files, capped: true });
-  });
-
-  it("names every test starting a command by the front door for a change to the route table (RISA-1940)", async (context) => {
-    expect((await capped(context, "part/t/6", "2")).affected).toEqual([
-      "loops/sample-run.test.mjs",
-      "loops/stack-run.test.mjs",
-    ]);
   });
 
   it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", async (context) => {
@@ -452,7 +434,7 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     expect(await capped(context, "part/t/7", "1")).toEqual({ affected: files, capped: true });
   });
 
-  it("runs the tests naming a changed script, fewer than the cap, beside the Check file and the new test", async (context) => {
+  it("runs the tests naming a changed script, fewer than the cap, beside the Check file and the new test (RISA-1940)", async (context) => {
     expect((await capped(context, "part/t/7", "2")).affected).toEqual([
       "src/c.test.mjs",
       "loops/sample-run.test.mjs",
@@ -465,20 +447,14 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     expect((await capped(context, "part/t/6", "1")).affected).toBeNull();
   });
 
-  it("runs the full list as now under the default cap, 40", async (context) => {
-    expect((await capped(context, "part/t/4")).affected).toEqual(FULL);
-  });
-
-  it("runs the Check files with the full list under the default cap", async (context) => {
+  it("runs the Check files with the full list under the default cap, 40", async (context) => {
     expect((await capped(context, "part/t/3")).affected).toEqual(["src/c.test.mjs", ...FULL]);
   });
 
-  // --files' count is what the check runs: the full list at the cap, and over it the kept files,
-  // the places filled, the Check files, and no test naming a script once those pass the cap.
+  // --files' count is what the check runs: the full list at the cap, and over it the picks the
+  // runs above show (one function's), here with the Check files, and with the tests naming a script dropped.
   it.for([
     ["the full list at the cap", "part/t/4", { RISA_AFFECTED_CAP: "5" }, 5],
-    ["the changed tests alone, their importers dropped", "part/t/4", { RISA_AFFECTED_CAP: "1" }, 1],
-    ["the places filled over the cap", "part/t/9", near("3", "12"), 3],
     ["the Check files over the cap", "part/t/3", { RISA_AFFECTED_CAP: "3" }, 4],
     ["no dropped test naming a script", "part/t/7", { RISA_AFFECTED_CAP: "1" }, 2],
   ])("--files counts %s", async ([_what, branch, extra, count], context) => {

@@ -23,6 +23,7 @@ import {
   openCalls,
   dispatch,
   ok,
+  okRun,
   dstate,
   logText,
   setRows,
@@ -51,7 +52,9 @@ describe("the lock, pause, resume and stop", () => {
     }
     await new Promise((r) => holder.on("exit", r));
     setRows([{ topic: "a", state: "planned" }]);
-    expect(ok()).toContain("start a");
+    // The whole command: its tick is logged and printed with its time, and the lock is freed as it ends.
+    expect(okRun()).toMatch(/^\S+Z start a:/);
+    expect(logText()).toMatch(/^\S+Z start a:/m);
     expect(existsSync(join(loops, ".dispatch.lock"))).toBe(false);
   });
 

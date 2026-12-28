@@ -16,11 +16,28 @@
 //   that path, so a loops/ stub a fixture wrote first stays.
 //   opts.cli false copies no loops/commands/backlog-front.ts, the command: a fixture that
 //   stubs it writes its own before or after.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+// - sayModules(repo): marks REPO's code folders as ES modules; each copier here and in
+//   test-loops-files.mjs calls it.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 
 /** This checkout's root. */
 export const ROOT = resolve(import.meta.dirname, "../..");
+
+/**
+ * Says of each of REPO's code FOLDERS that is there what Risa's own package.json says of them: its files are ES
+ * modules. With no word on it Node parses each module twice to tell what it is, close to half of a short
+ * command's start (RISA-5657). A folder with a package.json keeps its own.
+ * @param {string} repo
+ * @param {string[]} [folders]
+ */
+export function sayModules(repo, folders = ["loops", "backlog", "ci"]) {
+  for (const d of folders) {
+    const file = join(repo, d, "package.json");
+    if (existsSync(join(repo, d)) && !existsSync(file)) writeFileSync(file, '{ "type": "module" }\n');
+  }
+}
+
 /** What `risa backlog` runs. */
 const COMMAND = "loops/commands/backlog-front.ts";
 /** The entry points: the backlog command, the plan sync prd.sh runs, the tick's read and a slice start's. */
@@ -133,5 +150,6 @@ export function copyBacklog(repo, { cli = true, roots = ENTRY_POINTS, root = ROO
     mkdirSync(dirname(join(repo, "loops", f)), { recursive: true });
     copyFileSync(join(root, "loops", f), join(repo, "loops", f));
   }
+  sayModules(repo);
   return files;
 }

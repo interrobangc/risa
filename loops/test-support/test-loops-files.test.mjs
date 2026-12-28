@@ -11,11 +11,12 @@ import { copyBacklog, ROOT, relativeImports } from "./test-backlog-files.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter, loopsFiles } from "./test-loops-files.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 
-/** Every file under DIR, as paths from DIR, sorted. */
+/** Every file under DIR, as paths from DIR, sorted, but the mark sayModules leaves at its top. */
 const listing = (/** @type {string} */ dir) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile())
     .map((e) => relative(dir, join(e.parentPath, e.name)))
+    .filter((f) => f !== "package.json")
     .sort();
 
 /** Writes FILES (path from DIR: source) under DIR. */

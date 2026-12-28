@@ -2,15 +2,7 @@
 // RISA-3714): throwaway repos on dev with the stub stack hook, the env with fake pnpm, lsof,
 // nvm and claude, and new.sh run in a repo.
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  copyFileSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bgCalls, bgClaudeStub, bgLaunches } from "./bg-claude-stub.ts";
@@ -55,8 +47,7 @@ export function newShEnv(root: string, extra: Env = {}): Env {
   writeFileSync(join(fakes, "pnpm"), "#!/usr/bin/env bash\nexit 0\n");
   writeFileSync(join(fakes, "lsof"), "#!/usr/bin/env bash\nexit 1\n");
   for (const f of ["pnpm", "lsof"]) chmodSync(join(fakes, f), 0o755);
-  const claude = join(fakes, "claude");
-  renameSync(bgClaudeStub(fakes), claude);
+  const claude = bgClaudeStub(fakes, "claude");
   writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
   return {
     ...process.env,

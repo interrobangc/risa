@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { silenceNotices } from "./arms-logic-record.ts";
-import { ROOT, copyBacklog, reachable, underDir } from "./test-backlog-files.mjs";
+import { ROOT, copyBacklog, reachable, sayModules, underDir } from "./test-backlog-files.mjs";
 import { copyLoops } from "./test-loops-files.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
@@ -34,6 +34,7 @@ export function installTool(dir: string): void {
     mkdirSync(dirname(join(dir, "ci", rel)), { recursive: true });
     copyFileSync(join(ROOT, "ci", rel), join(dir, "ci", rel));
   }
+  sayModules(dir);
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(BIN_RISA, join(dir, "bin/risa"));
   chmodSync(join(dir, "bin/risa"), 0o755);

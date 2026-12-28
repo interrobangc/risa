@@ -14,6 +14,7 @@ import { stopHolder } from "./lock-holder.ts";
 import { stopAskedOf } from "./restart-left.ts";
 import { dispatcherPart } from "../commands/status-extra.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
@@ -71,6 +72,7 @@ const alive = (pid) => {
   }
 };
 
+const compileCache = useCompileCache();
 beforeAll(() => {
   root = realpathSync(tempDir("dispatch-restart-"));
   main = join(root, "repo");
@@ -129,6 +131,7 @@ beforeAll(() => {
     STUB_STATE: state,
     STUB_MAIN: main,
     STUB_LOCK: lock,
+    ...compileCache(root),
   };
 });
 // The cleanup (RISA-1075): after each test and before the temp root goes, whatever runs
@@ -287,20 +290,22 @@ describe("dispatch --restart (RISA-1009)", () => {
     "leaves the restart to one that won't end in time: never killed, it starts again in its own place (RISA-5585)",
     async () => {
       const pre = join(root, "hang-restart.mjs");
+      const go = join(root, "hang-restart.go");
       writeFileSync(
         pre,
-        `if (process.argv[1]?.endsWith("/backlog-front.ts")) setInterval(() => {}, 1000);\n`,
+        `import { existsSync } from "node:fs";
+if (process.argv[1]?.endsWith("/backlog-front.ts")) setInterval(() => existsSync(${JSON.stringify(go)}) && process.exit(1), 50);
+`,
       );
       const items = join(root, "items-restart.json");
       writeFileSync(items, JSON.stringify([{ id: "RISA-7", status: "blocked", waits: "SAMPLE-3" }]));
-      // Its tick waits on a command that hangs until its limit, so its TERM isn't read before that.
+      // Its tick waits on a command that hangs until the case lets it end, so its TERM isn't read before that.
       const d = spawnGroup("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
         cwd: main,
         env: {
           ...env,
           NODE_OPTIONS: `--import ${pre}`,
           STUB_ITEMS: items,
-          RISA_DISPATCH_RUN_SECS: String(scaledWait(8_000) / 1000),
         },
         stdio: "ignore",
       });
@@ -332,6 +337,7 @@ describe("dispatch --restart (RISA-1009)", () => {
       // Its tick may still end by an error: the watchdog's to reopen then.
       expect(existsSync(join(loops, ".dispatch-intent.json"))).toBe(true);
 
+      writeFileSync(go, "");
       await until(() => dstate().code.at !== before.at, "its new start");
       expect(lockHolder(lock)).toBe(pid);
       expect(dstate()).toMatchObject({ stopped: null, stopRequest: null, code: { pid, every: 2 } });
@@ -346,7 +352,8 @@ describe("dispatch --restart (RISA-1009)", () => {
     "with both at it in the same moment, %s first: never none and never two (RISA-5585)",
     async (_, when) => {
       // Whoever is second waits at the file that settles it until the first has made it; the old one, first, then
-      // takes 6 s more to end, past the caller's own 1 s wait.
+      // takes 3 s more to end once the caller, its own 1 s wait over, has come there: past the 2 s a caller that
+      // came first gives it.
       const pre = join(root, `slow-${when}.mjs`);
       const made = join(root, `made-${when}`);
       writeFileSync(
@@ -362,13 +369,16 @@ fs.linkSync = (from, to) => {
   if (!String(to).includes(".dispatch-left.")) return link(from, to);
   const first = old === ${when === "after"};
   const end = Date.now() + ${scaledWait(40_000)};
+  if (!first) fs.writeFileSync(${JSON.stringify(`${made}.second`)}, "");
   while (!first && !fs.existsSync(${JSON.stringify(made)})) {
     if (Date.now() > end) throw new Error("the " + (old ? "caller" : "old dispatcher") + " never settled the restart");
     nap(20);
   }
   link(from, to);
   if (first) fs.writeFileSync(${JSON.stringify(made)}, "");
-  if (first && old) nap(6000);
+  if (!first || !old) return;
+  while (!fs.existsSync(${JSON.stringify(`${made}.second`)}) && Date.now() < end) nap(20);
+  nap(3000);
 };
 syncBuiltinESMExports();
 `,
@@ -466,6 +476,8 @@ console.log("up");`;
       expect(r.stderr).toContain("none was started: run this again once it has exited");
       expect(alive(child.pid)).toBe(true);
       expect(calls("pnpm")).toEqual([]);
+      // It ignores TERM: the cleanup would wait its whole 10 s for it.
+      signal([Number(child.pid)], "SIGKILL");
     },
     scaledWait(60_000),
   );

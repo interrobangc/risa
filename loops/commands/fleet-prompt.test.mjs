@@ -16,6 +16,9 @@ import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const root = realpathSync(tempDir("fleet-prompt-"));
 afterAll(() => removeTemp(root));
@@ -118,6 +121,7 @@ const machineConfig = (/** @type {string} */ file, /** @type {string[]} */ repos
 };
 const clones = join(root, "clones");
 const env = childEnv({
+  ...compileCache(root),
   PATH: process.env.PATH ?? "",
   HOME: join(root, "home"),
   ...IDENTITY,

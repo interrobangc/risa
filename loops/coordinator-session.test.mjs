@@ -24,6 +24,9 @@ import { writeRecord } from "./sessions/record.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
+import { useCompileCache } from "./test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -90,7 +93,13 @@ beforeAll(() => {
   chmodSync(stub, 0o755);
   const machine = join(root, "machine.json");
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/harbor" }] }));
-  env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub, STUB_STATE: state };
+  env = {
+    ...process.env,
+    ...compileCache(root),
+    RISA_MACHINE_CONFIG: machine,
+    RISA_CLAUDE_BIN: stub,
+    STUB_STATE: state,
+  };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
     delete env[k];
 }, scaledWait(60_000));

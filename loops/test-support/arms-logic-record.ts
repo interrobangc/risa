@@ -1,5 +1,5 @@
 // arms-logic-record.ts: the harness of commands/arms-logic*.test.mjs (what start, status-watch, tier
-// and test-db start; ddd-command-router-1-3 slice 2, RISA-1985). Each case builds its own temp project (a git repo
+// and test-db start; ddd-command-router-1-3 slice 2, RISA-1985). Each case has its own temp project, a copy of the one built for its config (a git repo
 // with the sample config, a copy of loops/ and bin/risa, a topic's worktree .loops/t on its
 // branch) in which every program the arms start or read is a stub: the design gate
 // (commands/skeptic-front.ts), the worktree script (commands/new.sh), the status script (ls.sh), the plan checker
@@ -7,7 +7,8 @@
 // (tools/test-db.sh). A stub prints its path, its arguments, its folder, each RISA_* variable and
 // TRUNK, whether CDPATH is set and the folder put first on PATH; one whose output the command
 // reads keeps that output in the shape the command parses and writes those lines to a log. Each
-// case runs through both doors, bin/risa and `node loops/commands/cli.ts`, which must give the same, and
+// case runs through the front door, `node loops/commands/cli.ts`, and those its file names (what bin/risa's
+// own lines could change) through bin/risa too, which must give the same, and
 // checks what it did, as data (./arms-record.ts's startsIn): the exit code, the programs started and
 // the helpers run (each its file, folder, arguments and the variables the case is about), the
 // Node put first on PATH, the hook's own lines (its stdin) and the session command printed. Temp
@@ -29,8 +30,9 @@ import { expect } from "vitest";
 import { launches, startsIn, type Seen, type Start } from "./arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { poolCores } from "./test-limits.mjs";
+import { useCompileCache } from "./compile-cache.ts";
 import { copyLoops } from "./test-loops-files.mjs";
-import { spawnGroup, testTempDir } from "./test-temp.mjs";
+import { copyFixture, spawnGroup, tempDir } from "./test-temp.mjs";
 
 const BIN_RISA = fileURLToPath(new URL("../../bin/risa", import.meta.url));
 const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
@@ -163,12 +165,12 @@ export function silenceNotices(dir: string) {
 }
 
 /**
- * A case's temp project: ROOT/repo (main on the trunk, the tool, the config with opts.config
- * over the sample's, the hook's script, .loops/t on topic/t), ROOT/home (nvm with a v23.1.0
- * and an old v20.1.0), ROOT/outside (no repo), ROOT/tmp.
+ * A project with CONFIG: ROOT/repo (main on the trunk, the tool, the config, the hook's script,
+ * .loops/t on topic/t), ROOT/home (nvm with a v23.1.0 and an old v20.1.0), ROOT/outside (no
+ * repo), ROOT/tmp. Returns ROOT.
  */
-export function project(opts: { config?: ((c: any) => void) | undefined } = {}) {
-  const root = realpathSync(testTempDir("arms-logic-"));
+function buildProject(config: object): string {
+  const root = realpathSync(tempDir("arms-logic-base-"));
   const repo = join(root, "repo");
   const home = join(root, "home");
   for (const d of [repo, home, join(root, "outside"), join(root, "tmp")]) mkdirSync(d);
@@ -180,8 +182,6 @@ export function project(opts: { config?: ((c: any) => void) | undefined } = {}) 
   ];
   for (const [k, v] of ident) git(repo, "config", k, v);
   installTool(repo);
-  const config = structuredClone(SAMPLE);
-  opts.config?.(config);
   writeFileSync(join(repo, "risa.json"), `${JSON.stringify(config, null, 2)}\n`);
   mkdirSync(join(repo, "tools"));
   writeFileSync(join(repo, "tools/test-db.sh"), HOOK_STUB, { mode: 0o755 });
@@ -198,7 +198,21 @@ export function project(opts: { config?: ((c: any) => void) | undefined } = {}) 
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, "node"), nvmNode(v, old), { mode: 0o755 });
   }
-  return { root, repo, home, tool: repo, wt: join(repo, ".loops/t") };
+  return root;
+}
+
+/** The project built for each config, by its text: once a file. */
+const built = new Map<string, string>();
+/** A case's temp project: a copy of the one built for its config, opts.config over the sample's. */
+export function project(opts: { config?: ((c: any) => void) | undefined } = {}) {
+  const config = structuredClone(SAMPLE);
+  opts.config?.(config);
+  const key = JSON.stringify(config);
+  const from = built.get(key) ?? buildProject(config);
+  built.set(key, from);
+  const root = copyFixture(from, "arms-logic-", ["repo"]);
+  const repo = join(root, "repo");
+  return { root, repo, home: join(root, "home"), tool: repo, wt: join(repo, ".loops/t") };
 }
 
 export type Project = ReturnType<typeof project>;
@@ -251,6 +265,8 @@ export const machine = (body: (f: Project) => unknown) => (f: Project) => {
 export const listed = machine((f) => ({ repos: [{ path: f.repo }] }));
 export const nvmrc = (v: string) => (f: Project) => writeFileSync(join(f.repo, ".nvmrc"), `${v}\n`);
 
+const compileCache = useCompileCache();
+
 /** The same environment everywhere: no inherited RISA_*, a temp HOME and TMPDIR, no machine config. */
 function baseEnv(f: Project): Record<string, string | undefined> {
   const env = Object.fromEntries(
@@ -266,6 +282,7 @@ function baseEnv(f: Project): Record<string, string | undefined> {
     PATH: path,
     STUB_PATH: path,
     CDPATH: f.root,
+    ...compileCache(f.root),
     NVM_DIR: join(f.home, "nvm"),
     RISA_MACHINE_CONFIG: "",
     RISA_NO_PIN: "1",
@@ -383,24 +400,25 @@ function seenOf(f: Project, c: LogicCase, r: Ran): Seen {
   };
 }
 
-/** Runs each [group, case] through both doors, POOL at once: bin/risa's runs, in order, and what differed. */
-async function runAll(cases: [string, LogicCase][]) {
+/** Runs each case of GROUP through the front door, those named in BOTH through bin/risa too, POOL at once: the front door's runs, in order, and what differed. */
+async function runAll(group: string, cases: LogicCase[], both: string[]) {
   const seen = new Array<Seen>(cases.length);
   const differ: string[] = [];
   let next = 0;
   const worker = async () => {
     while (next < cases.length) {
       const i = next++;
-      const [group, c] = cases[i]!;
+      const c = cases[i]!;
       const f = project({ config: c.config });
       c.setup?.(f);
-      const viaRisa = seenOf(f, c, await runDoor(f, c, "risa", join(f.root, "risa.log")));
       const viaFront = seenOf(f, c, await runDoor(f, c, "cli.ts", join(f.root, "front.log")));
-      // Each start's lines, the time of a status frame aside, are the same through both doors.
-      const a = JSON.stringify(viaRisa);
-      const b = JSON.stringify(viaFront);
-      if (a !== b) differ.push(`${group}: ${c.name}\nbin/risa: ${a}\ncli.ts: ${b}`);
-      seen[i] = viaRisa;
+      seen[i] = viaFront;
+      if (both.includes(c.name)) {
+        // Each start's lines, the time of a status frame aside, are the same through both doors.
+        const a = JSON.stringify(seenOf(f, c, await runDoor(f, c, "risa", join(f.root, "risa.log"))));
+        const b = JSON.stringify(viaFront);
+        if (a !== b) differ.push(`${group}: ${c.name}\nbin/risa: ${a}\ncli.ts: ${b}`);
+      }
       rmSync(f.root, { recursive: true, force: true });
     }
   };
@@ -453,9 +471,14 @@ function check(c: LogicCase, seen: Seen) {
   }
 }
 
-/** Runs the cases of one command through both doors: the same through both, each as its want says. */
-export async function runCases(group: string, cases: LogicCase[]) {
-  const { seen, differ } = await runAll(cases.map((c): [string, LogicCase] => [group, c]));
+/**
+ * Runs the cases of one command, each as its want says: through the front door, and those named in
+ * BOTH (one at least) through bin/risa too, the same through both.
+ */
+export async function runCases(group: string, cases: LogicCase[], both: [string, ...string[]]) {
+  const names = cases.map((c) => c.name);
+  expect(both.filter((name) => !names.includes(name))).toEqual([]);
+  const { seen, differ } = await runAll(group, cases, both);
   expect(differ).toEqual([]);
   cases.forEach((c, i) => check(c, seen[i]!));
 }

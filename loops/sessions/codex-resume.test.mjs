@@ -21,6 +21,9 @@ import { secs } from "../test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 // The launch's wait for the thread and the child's limit, seconds: read once, as the case's own limit is, so
 // each outlasts the one before whatever the load does (RISA-5598). The wait ends as the thread shows.
@@ -130,6 +133,7 @@ beforeAll(() => {
   writeFileSync(machine, JSON.stringify({ repos: [{ path: project, claudeConfigDir: "/acct/project" }] }));
   env = {
     ...process.env,
+    ...compileCache(root),
     PATH: `${bins}:${process.env.PATH}`,
     HOME: join(root, "home"),
     RISA_TMP_ROOT: join(root, "tmp"),

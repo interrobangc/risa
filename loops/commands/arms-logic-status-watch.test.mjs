@@ -1,5 +1,5 @@
 // What `risa status-watch` starts (test-support/arms-logic-record.ts's harness: each case in a temp project
-// of its own, every program it starts a stub, run through both doors). Tests ./arms.ts through
+// of its own, every program it starts a stub, run through the front door, those in BOTH through bin/risa too). Tests ./arms.ts through
 // bin/risa and ./cli.ts.
 import { describe, it } from "vitest";
 import { nvmrc, runCases } from "../test-support/arms-logic-record.ts";
@@ -56,11 +56,15 @@ const STATUS_WATCH = [
   },
 ];
 
+/** Run through bin/risa too: the two signals, which it must hand on, and the Node its own start may pick. */
+/** @type {[string, ...string[]]} */
+const BOTH = ["a pipe, then SIGINT", "a pipe, then SIGTERM", "an .nvmrc naming an old Node"];
+
 describe("what status-watch starts", () => {
   it(
-    "each case starts what it should, the same through both doors",
+    "each case starts what it should, those in BOTH the same through bin/risa",
     async () => {
-      await runCases("status-watch", STATUS_WATCH);
+      await runCases("status-watch", STATUS_WATCH, BOTH);
     },
     scaledWait(120_000),
   );

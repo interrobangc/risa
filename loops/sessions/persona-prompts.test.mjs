@@ -13,6 +13,9 @@ import { makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const root = realpathSync(tempDir("flavor-prompts-"));
 afterAll(() => removeTemp(root));
@@ -34,6 +37,7 @@ const prompt = (/** @type {string[]} */ args, { machine = "", captain = "" } = {
     cwd: main,
     encoding: "utf8",
     env: childEnv({
+      ...compileCache(root),
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       RISA_MACHINE_CONFIG: machine,

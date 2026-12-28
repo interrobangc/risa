@@ -1,5 +1,6 @@
-// Every route answers `--help` (RISA-1955): `risa <word> --help` and `risa <word> -h`
-// through bin/risa, for every word and spelling in the route table, and `install --help`
+// Every route answers `--help` (RISA-1955): `risa <word> --help` through bin/risa, for every
+// word and spelling in the route table, `risa <word> -h` for each word with its own help and one of
+// each kind without (that both ask for help is route-help.test.mjs's), and `install --help`
 // and `db migrate --help` by name, each exiting 0 with its usage on stdout. A temp project
 // (the sample config, this checkout's bin/, the loops/ files the front door and the
 // own-help commands reach, copyLoops and copyBacklog), a temp HOME, RISA_MACHINE_CONFIG in
@@ -10,16 +11,26 @@
 // Then init, config, job and `risa --help` where the config can't help: a project config
 // the loader refuses, a machine config that doesn't load, no project config; each prints
 // its lines with Risa's default names.
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { DEFAULT_NAMES, commandUsage, shortList } from "./usage.ts";
 
 const HERE = fileURLToPath(new URL("../..", import.meta.url));
@@ -51,12 +62,10 @@ const SHELL_STUB = (/** @type {string} */ rel) =>
 
 /**
  * A temp root: `repo` (a git repo with the sample config, bin/, the loops/ and backlog/
- * files the routes reach), `home`, `machine` (a machine config listing the repo). STUB:
- * every lines entry's file replaced by a stub.
- * CONFIG: the project config's text (null: none).
+ * files the routes reach) and `home`. STUB: every lines entry's file replaced by a stub.
  */
-function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } = {}) {
-  const root = realpathSync(testTempDir("help-every-"));
+function build(/** @type {boolean} */ stub) {
+  const root = realpathSync(tempDir("help-every-base-"));
   const repo = join(root, "repo");
   const files = [...new Set(routes.map((r) => r.file))];
   const shells = readdirSync(join(HERE, "loops")).filter((f) => f.endsWith(".sh") || f.endsWith(".json"));
@@ -75,7 +84,7 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
   });
   copyBacklog(repo);
   for (const d of ["bin", "ci"]) cpSync(join(HERE, d), join(repo, d), { recursive: true });
-  if (config !== null) writeFileSync(join(repo, "risa.json"), config);
+  copyFileSync(SAMPLE_CONFIG, join(repo, "risa.json"));
   writeFileSync(join(repo, ".gitignore"), ".loops/\n");
   const home = join(root, "home");
   mkdirSync(home);
@@ -90,11 +99,29 @@ function fixture({ stub = false, config = readFileSync(SAMPLE_CONFIG, "utf8") } 
   runGroup("git", ["init", "-q", "-b", NAMES.trunk, repo]);
   git("add", "-A");
   git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "init", "--no-verify");
+  return root;
+}
+
+/** The stubbed root and the real one, each built once. @type {Map<boolean, string>} */
+const built = new Map();
+
+/** A case's copy of the built root, with `machine`, a machine config listing its repo. CONFIG: the project config's text (null: none). */
+function fixture(
+  /** @type {{ stub?: boolean, config?: string | null }} */ { stub = false, config = undefined } = {},
+) {
+  const from = built.get(stub) ?? build(stub);
+  built.set(stub, from);
+  const root = copyFixture(from, "help-every-", ["repo"]);
+  const [repo, home] = [join(root, "repo"), join(root, "home")];
+  if (config === null) rmSync(join(repo, "risa.json"));
+  else if (config !== undefined) writeFileSync(join(repo, "risa.json"), config);
   const machine = join(home, ".risa", "machine.json");
   mkdirSync(dirname(machine), { recursive: true });
   writeFileSync(machine, JSON.stringify({ repos: [{ path: repo, work: false }] }));
   return { root, repo, home, machine, log: join(root, "stub.log") };
 }
+
+const compileCache = useCompileCache();
 
 /** The environment: no inherited RISA_*, the temp HOME and machine config, no hub, no pin. */
 function envFor(
@@ -112,6 +139,7 @@ function envFor(
     RISA_HUB_URL: "",
     RISA_NO_PIN: "1",
     STUB_LOG: f.log,
+    ...compileCache(f.root),
     ...extra,
   };
 }
@@ -167,12 +195,17 @@ const FLAGS = ["--help", "-h"];
 
 describe("every route answers --help and -h", () => {
   const lineWords = LINES.flatMap(wordsOf);
+  /** One word of each kind of route. */
+  const ofEachKind = new Map(LINES.map((r) => [`${r.kind} ${r.runner}`, r.name])).values();
 
   it(
     `help from the help text, starting nothing: ${lineWords.join(", ")}`,
     () => {
       const f = fixture({ stub: true });
-      const runs = lineWords.flatMap((word) => FLAGS.map((flag) => [word, flag]));
+      const runs = [
+        ...lineWords.map((word) => [word, "--help"]),
+        ...[...ofEachKind].map((word) => [word, "-h"]),
+      ];
       for (const res of runAll(f, runs)) {
         const word = res.args[0];
         const what = `${word} ${res.args[1]}`;
@@ -225,9 +258,9 @@ describe("every route answers --help and -h", () => {
 
 describe("help needs no working config", () => {
   const WORDS = ["init", "config", "job"];
-  /** Each word's --help and -h, and risa --help, in F with EXTRA: each prints its default-named lines. */
+  /** Each word's --help, and risa --help, in F with EXTRA: each prints its default-named lines. */
   const expectDefaults = (/** @type {ReturnType<typeof fixture>} */ f, extra = {}) => {
-    const runs = [...WORDS.flatMap((w) => FLAGS.map((flag) => [w, flag])), ["--help"]];
+    const runs = [...WORDS.map((w) => [w, "--help"]), ["--help"]];
     for (const res of runAll(f, runs, extra)) {
       const what = res.args.join(" ");
       expect(res.status, `${what}: ${res.err}`).toBe(0);

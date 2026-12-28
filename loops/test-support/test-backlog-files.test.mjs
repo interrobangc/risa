@@ -6,7 +6,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { ROOT, backlogFiles, copyBacklog, relativeImports } from "./test-backlog-files.mjs";
+import { ROOT, backlogFiles, copyBacklog, relativeImports, sayModules } from "./test-backlog-files.mjs";
 import { testTempDir } from "./test-temp.mjs";
 
 /** Writes FILES (path from DIR: source) under DIR. */
@@ -73,7 +73,7 @@ describe("backlogFiles", () => {
     const copied = copyBacklog(repo, { cli: false });
     expect(existsSync(command)).toBe(false);
     const there = readdirSync(join(repo, "backlog"), { recursive: true }).map(String);
-    expect(there.filter((f) => /\.\w+$/.test(f)).sort()).toEqual(copied);
+    expect(there.filter((f) => /\.\w+$/.test(f)).sort()).toEqual([...copied, "package.json"].sort());
     writeFileSync(command, "// stub\n");
     copyBacklog(repo, { cli: false });
     expect(readFileSync(command, "utf8")).toBe("// stub\n");
@@ -81,6 +81,17 @@ describe("backlogFiles", () => {
     expect(readFileSync(command, "utf8")).toBe(
       readFileSync(join(ROOT, "loops/commands/backlog-front.ts"), "utf8"),
     );
+  });
+});
+
+describe("sayModules", () => {
+  it("marks each code folder there is as ES modules, keeping a package.json it has", () => {
+    const repo = testTempDir("say-modules-");
+    tree(repo, { "loops/a.ts": "", "ci/package.json": '{ "name": "own" }\n' });
+    sayModules(repo);
+    expect(JSON.parse(readFileSync(join(repo, "loops/package.json"), "utf8"))).toEqual({ type: "module" });
+    expect(readFileSync(join(repo, "ci/package.json"), "utf8")).toBe('{ "name": "own" }\n');
+    expect(existsSync(join(repo, "backlog"))).toBe(false);
   });
 });
 
@@ -99,7 +110,7 @@ describe("copyBacklog's loops/ modules", () => {
       "backlog.mjs",
       "inbox-box.mjs",
     ]);
-    expect(readdirSync(join(repo, "loops")).sort()).toEqual(["hubbub.mjs", "wire.mjs"]);
+    expect(readdirSync(join(repo, "loops")).sort()).toEqual(["hubbub.mjs", "package.json", "wire.mjs"]);
     const mod = await import(pathToFileURL(join(repo, "backlog/backlog.mjs")).href);
     expect(mod.ok).toBe(42);
   });

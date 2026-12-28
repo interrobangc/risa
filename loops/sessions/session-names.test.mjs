@@ -25,6 +25,9 @@ import { displayName, personaOf, readDisplayName, sessionLabel, startName } from
 import { recordVerdict } from "../review/door.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PROJECT = loadConfig().config.name;
@@ -94,6 +97,7 @@ beforeAll(() => {
   });
   env = {
     ...process.env,
+    ...compileCache(root),
     TRUNK: "dev",
     RISA_CLAUDE_BIN: stub,
     RISA_SESSIONS_DIR: sessions,

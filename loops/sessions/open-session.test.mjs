@@ -27,6 +27,9 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+
+const compileCache = useCompileCache();
 
 /** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -142,6 +145,7 @@ beforeAll(() => {
   mkdirSync(bin);
   env = {
     ...process.env,
+    ...compileCache(root),
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_LOG: log,
     FAKE_STATE: state,

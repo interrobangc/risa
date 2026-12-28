@@ -26,6 +26,7 @@ import { afterAll, beforeAll, beforeEach } from "vitest";
 import { stubHookConfig } from "./config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
 import { displayName } from "../sessions/session-names.ts";
+import { useCompileCache } from "./compile-cache.ts";
 import { copyBacklog } from "./test-backlog-files.mjs";
 import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { copyLoopsFolders, loopsCopyFilter } from "./test-loops-files.mjs";
@@ -159,6 +160,8 @@ export const stackEnv = (name, slot) => {
   );
 };
 
+const compileCache = useCompileCache();
+
 function build() {
   root = realpathSync(tempDir("recover-test-"));
   main = join(root, "repo");
@@ -188,6 +191,7 @@ function build() {
     NVM_DIR: join(root, "nvm"),
     TZ: "UTC",
     TRUNK: "dev",
+    ...compileCache(root),
     RISA_FREE_GB: "50",
     RISA_MIN_FREE_GB: "",
     RISA_LEASE_ROOT: "",

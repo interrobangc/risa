@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from "vitest";
 
 import { sharedNames } from "../config/config.ts";
+import { useCompileCache } from "./compile-cache.ts";
 import { BASE, poolCores, scaledWait } from "./test-limits.mjs";
 import {
   root,
@@ -180,19 +181,21 @@ export function useUnsyncedCases() {
     chmodSync(join(prepared, "bin", "pnpm"), 0o755);
   });
   afterAll(() => removeTemp(prepared));
+  const compileCache = useCompileCache();
   const slots = caseSlots();
   beforeEach(() => slots.take());
   afterEach(() => slots.give());
   return (context) => {
     const root = copyFixture(prepared, "land-", ["repo"]);
     context.onTestFinished(() => removeTemp(root));
-    return unsyncedCase(root, context.onTestFinished, context.task.timeout);
+    return unsyncedCase(root, context.onTestFinished, context.task.timeout, compileCache(root));
   };
 }
 
 // One case's repo and the helpers above over it, with go and syncIt async. LIMITMS is the
 // case's own limit, already scaled: a run gets what is left of 90% of it, as land-fixture.mjs's.
-function unsyncedCase(root, onFinished, limitMs) {
+// CACHE is the file's compile cache, as env (useCompileCache).
+function unsyncedCase(root, onFinished, limitMs, cache) {
   const runsEnd = performance.now() + 0.9 * limitMs;
   const repo = join(root, "repo");
   const git = (...a) => gitIn(repo, ...a);
@@ -218,6 +221,7 @@ function unsyncedCase(root, onFinished, limitMs) {
       RISA_LANDING_DIR: join(root, "landing"),
       RISA_CONFIG: join(root, "config", "risa.json"),
       RISA_SERVICES_CONFIG: "",
+      ...cache,
       GH_CI: join(root, "gh-ci.mjs"),
       GH_CI_FIXTURE: join(root, "fixture.json"),
       RISA_CI_POLL: "0",

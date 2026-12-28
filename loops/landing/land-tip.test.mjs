@@ -6,7 +6,16 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig, storeNameOf } from "../config/config.ts";
-import { GH_CI, config, git, queueFile, repo, root, useLandRepo } from "../test-support/land-fixture.mjs";
+import {
+  GH_CI,
+  GH_RUNS,
+  config,
+  git,
+  queueFile,
+  repo,
+  root,
+  useLandRepo,
+} from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import { lineInFile } from "./land-line.ts";
@@ -18,12 +27,12 @@ vi.setConfig({
 });
 
 const GH = `#!/usr/bin/env bash
-case "$1 $2" in
+${GH_RUNS}case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") echo 7 ;;
   "pr merge") echo merged >> "$GH_MERGE_LOG" ;;
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "api -X") gh_runs "$@" ;;
   "api graphql") head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     printf '{"data":{"repository":{"pullRequest":{"number":7,"url":"https://example.test/pr/7","state":"OPEN","headRefName":"prd/throwaway-x","headRefOid":"%s","reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"comments":{"nodes":[]},"reactions":{"nodes":[]}}}}}' "$head" ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;

@@ -23,9 +23,12 @@ import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { useCompileCache } from "./compile-cache.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
+import { GH_CI, GH_RUNS } from "./gh-runs.ts";
 import { BASE, poolCores, scaledWait } from "./test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
+
+export { GH_CI, GH_RUNS };
 
 const HERE = new URL("..", import.meta.url).pathname;
 /** Each test's config (`root/config/`), for RISA_CONFIG: sampleFoldersConfig's. */
@@ -70,7 +73,7 @@ export const commit = (files, msg) => {
 // open PR until a \`pr create\` (logged to $GH_CREATE_LOG; $GH_CREATE_FAIL refuses it). A
 // \`pr comment\` (landing/pr.sh's Codex ask) succeeds.
 export const GH = `#!/usr/bin/env bash
-case "$1 $2" in
+${GH_RUNS}case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") [[ -z "$GH_NO_PR" ]] || grep -qs '^pr create' "$GH_CREATE_LOG" || exit 0; echo 7 ;;
   "pr create") [[ -z "$GH_CREATE_FAIL" ]] || { echo "create refused" >&2; exit 1; }; echo "$*" >> "$GH_CREATE_LOG"; echo https://example.test/pr/7 ;;
@@ -87,7 +90,7 @@ case "$1 $2" in
   "pr view") if [[ " $* " != *" state "* ]]; then echo https://example.test/pr/7
     elif [[ -n "$GH_PR_STATE" ]]; then echo "$GH_PR_STATE"
     elif [[ -n "$GH_MERGE_LOG" && -s "$GH_MERGE_LOG" ]]; then echo MERGED; else echo OPEN; fi ;;
-  "run list" | "run view" | "run download" | "run cancel" | "run rerun" | "api -X") exec node "$GH_CI" "$@" ;;
+  "run list" | "run view" | "run download" | "run cancel" | "run rerun" | "api -X") gh_runs "$@" ;;
   "api graphql") head=$PR_HEAD; [[ -z "$PR_HEAD_REMOTE" ]] || head=$(git ls-remote origin refs/heads/prd/throwaway-x | cut -f1)
     if [[ -n "$PR_HEAD_LAG" && $head != "$PR_HEAD" ]] && (( $(cat "$PR_HEAD_LAG") > 0 )); then
       echo $(( $(cat "$PR_HEAD_LAG") - 1 )) > "$PR_HEAD_LAG"; head=$PR_HEAD
@@ -123,61 +126,6 @@ if (process.argv[2] === "prd" && process.argv[3] === "show") {
   const inDev = (ref) => spawnSync("git", ["merge-base", "--is-ancestor", ref, "dev"]).status === 0;
   for (const it of items) if (it.commitRef && inDev(it.commitRef)) it.status = "landed";
   process.stdout.write(JSON.stringify(items));
-}
-`;
-
-// The stub of GitHub's runs. $GH_CI_FIXTURE holds the verdicts already there
-// (byCommit: sha → [{ id, tier, verdict }]), what a requested run returns
-// (requested), and the tests dev fails in blame's narrowed run (devFails). While the
-// file $GH_RUN_PENDING exists, the requested run is in progress (listed by its commit
-// too); \`run cancel\` logs to $GH_CANCEL_LOG and removes that file, so the next run ends.
-export const GH_CI = `import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-const pending = () => Boolean(process.env.GH_RUN_PENDING) && existsSync(process.env.GH_RUN_PENDING);
-const fixture = JSON.parse(readFileSync(process.env.GH_CI_FIXTURE, "utf8"));
-export const git = (...a) => execFileSync("git", a, { encoding: "utf8" }).trim();
-const [cmd, sub, ...rest] = process.argv.slice(2);
-const flag = (name) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : null);
-const row = (id, headSha, headBranch) => ({ databaseId: id, headSha, headBranch, status: "completed", conclusion: "success",
-  createdAt: "2026-01-01T00:00:00Z", url: "https://example.test/run/" + id, workflowName: "CI", attempt: 1 });
-if (cmd === "api") console.log("{}");
-else if (sub === "view") console.log(JSON.stringify(pending() ? { status: "in_progress", url: "https://example.test/run", attempt: 1 } : { status: "completed", conclusion: "success", url: "https://example.test/run", attempt: 1 }));
-else if (sub === "cancel") {
-  if (process.env.GH_CANCEL_LOG) appendFileSync(process.env.GH_CANCEL_LOG, rest[0] + "\\n");
-  if (process.env.GH_RUN_PENDING) rmSync(process.env.GH_RUN_PENDING, { force: true });
-}
-else if (sub === "rerun") process.exit(1);
-else if (sub === "list") {
-  const commit = flag("--commit"), ref = flag("--branch");
-  if (commit) {
-    const rows = (fixture.byCommit[commit] ?? []).map((r) => row(r.id, commit, "ci/" + r.tier + "/x"));
-    const live = process.env.GH_CI_FIXTURE + ".902";
-    if (pending() && existsSync(live) && readFileSync(live, "utf8") === commit)
-      rows.push({ ...row(902, commit, "ci/components/prd-throwaway-x"), status: "in_progress", conclusion: "" });
-    console.log(JSON.stringify(rows));
-  }
-  else if (!ref) console.log("[]");
-  else {
-    const sha = git("ls-remote", "origin", "refs/heads/" + ref).split(/\\s+/)[0];
-    const id = ref.includes("dev-narrowed") ? 900 : 902;
-    if (sha) writeFileSync(process.env.GH_CI_FIXTURE + "." + id, sha);
-    console.log(JSON.stringify(sha ? [row(id, sha, ref)] : []));
-  }
-} else if (sub === "download") {
-  const id = Number(rest[0]);
-  let verdict = Object.values(fixture.byCommit).flat().find((r) => r.id === id)?.verdict;
-  if (id === 902 && fixture.requested) verdict = { ...fixture.requested, commit: readFileSync(process.env.GH_CI_FIXTURE + ".902", "utf8") };
-  if (id === 900) {
-    const sha = readFileSync(process.env.GH_CI_FIXTURE + ".900", "utf8");
-    const { target, files } = JSON.parse(git("show", sha + ":.ci-narrowed.json"));
-    const tests = fixture.devFails ?? [];
-    verdict = { version: 1, commit: sha, target, narrowed: true, narrowedFiles: files, runId: "900", tier: "unit", ranTier: "unit",
-      kind: tests.length ? "file" : "green", quarantineList: [], flaky: [], brake: { jobs: [], tests: [], files: [] },
-      failed: { tests, files: [...new Set(tests.map((t) => t.file))], jobs: tests.length ? ["unit"] : [], unnamedJobs: [] } };
-  }
-  if (!verdict) process.exit(1);
-  writeFileSync(join(flag("--dir"), "verdict.json"), JSON.stringify(verdict));
 }
 `;
 

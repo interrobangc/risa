@@ -21,6 +21,7 @@ import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { loadConfig } from "../../loops/config/config.ts";
+import { useCompileCache } from "../../loops/test-support/compile-cache.ts";
 import { ENTRY_POINTS, copyBacklog } from "../../loops/test-support/test-backlog-files.mjs";
 import { copyLoops } from "../../loops/test-support/test-loops-files.mjs";
 
@@ -83,12 +84,14 @@ const remote = (edit, msg = "chore: from elsewhere") => {
 };
 /** The fixture project's config, as copied into the checkout. */
 const repoConfig = () => join(repo, "loops/fixture-project/risa.json");
+const compileCache = useCompileCache();
 const cli = (args, env = {}, script = join(repo, "loops/commands/backlog-front.ts")) => {
   const r = spawnSync("node", [script, ...args], {
     cwd: repo,
     encoding: "utf8",
     env: {
       ...process.env,
+      ...compileCache(root),
       BACKLOG_BY: "",
       GIT_AUTHOR_NAME: "T",
       GIT_COMMITTER_NAME: "T",

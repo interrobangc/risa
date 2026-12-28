@@ -5,11 +5,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { releaseCommand } from "../sessions/door.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { env as recoverEnv, loops, main, useRecoverRepo } from "../test-support/recover-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 describe("the workshop's scripts, by an older release's command lines", () => {
+  const compileCache = useCompileCache();
   let root = "";
   let repo = "";
   /** @type {Record<string, string | undefined>} */
@@ -32,7 +34,13 @@ describe("the workshop's scripts, by an older release's command lines", () => {
         join(root, n.toLowerCase()),
       ]),
     );
-    env = newShEnv(root, { ...own, HOME: join(root, "home"), RISA_MAIN: repo, RISA_ASK_NOTIFY: "" });
+    env = newShEnv(root, {
+      ...own,
+      ...compileCache(root),
+      HOME: join(root, "home"),
+      RISA_MAIN: repo,
+      RISA_ASK_NOTIFY: "",
+    });
     mkdirSync(join(root, "home"));
     env.RISA_CONFIG = makeRepo(repo, { tool: true });
   });

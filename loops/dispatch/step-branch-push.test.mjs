@@ -4,14 +4,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { branchRefs, pushBranches, unpushed } from "./step-branch-push.ts";
 
 const PREFIXES = { prd: "prd/", slice: "slice/" };
 const NOW = 1767261600000;
 
 const git = (/** @type {string} */ dir, /** @type {string[]} */ ...args) => {
-  const r = runGroup("git", ["-C", dir, "-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
+  const r = runShort("git", ["-C", dir, "-c", "user.name=T", "-c", "user.email=t@example.com", ...args], {
     limit: 30,
   });
   expect(r.status, `git ${args.join(" ")}: ${r.stderr}`).toBe(0);

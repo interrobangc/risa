@@ -132,6 +132,25 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
 /** The files of the to-test folder, where a landing's report goes (land-to-test.test.mjs has its text). */
 const toTest = () => (existsSync(join(repo, "to-test")) ? readdirSync(join(repo, "to-test")) : []);
 
+// A project that pins risaVersion, its fake releases under a temp HOME (the relink cases below).
+const home = () => join(root, "home");
+const release = (/** @type {string} */ v) => join(home(), ".risa", "releases", `v${v}`, "types");
+// The checkout's own config, which the scripts read too: the test's, with its pin.
+const pin = (/** @type {string} */ v) => ({
+  "risa.json": `${JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), risaVersion: v }, null, 2)}\n`,
+});
+const target = (/** @type {string} */ dir) => realpathSync(join(dir, ".risa-types"));
+/** dev pins 0.8.0 (and ignores the link and .loops/ when LINKED), pushed; its link made. */
+const pinned = ({ linked = true } = {}) => {
+  for (const v of ["0.8.0", "0.8.2", "0.9.0"]) {
+    mkdirSync(release(v), { recursive: true });
+    writeFileSync(join(release(v), "hub-read.d.mts"), "export {};\n");
+  }
+  commit({ ...pin("0.8.0"), ".gitignore": linked ? "/.risa-types\n/.loops/\n" : "/.loops/\n" }, "pin");
+  git("push", "-q", "origin", "dev");
+  if (linked) symlinkSync(release("0.8.0"), join(repo, ".risa-types"));
+};
+
 describe("landing/land.sh posts a landing notice", () => {
   const board = () => join(root, "notices");
   const notices = () =>
@@ -170,18 +189,6 @@ describe("landing/land.sh posts a landing notice", () => {
     const r = landFor(["plan/throwaway-z", "-m", "docs(throwaway-z): plan"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(notices()).toEqual([]);
-  });
-
-  it("still lands when neither the notice can be posted nor the run log written", () => {
-    branch({ "web/b.ts": "2" });
-    writeFileSync(join(root, "not-a-dir"), "x");
-    const r = prdLand({
-      [NOTICES_DIR]: join(root, "not-a-dir", "notices"),
-      RISA_RUN_LOG: join(root, "not-a-dir", "run-log.jsonl"),
-    });
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Landed prd/throwaway-x");
-    expect(r.stderr).toContain("couldn't post the landing notice");
   });
 });
 
@@ -260,16 +267,23 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
   });
 
   // One local landing: its install, its notice and its to-test file, which names the local merge.
-  it("a local hotfix that changes a package.json: installed, one notice, a to-test file", () => {
+  it("a local hotfix that changes a package.json and moves the pin: installed, one notice, a to-test file, and no .risa-types where there was none", () => {
+    pinned({ linked: false });
     git("checkout", "-qb", "hotfix/throwaway-y");
-    commit({ "lib/package.json": "{}\n" }, "a dependency");
+    commit({ ...pin("0.8.2"), "lib/package.json": "{}\n" }, "a dependency");
     git("checkout", "-q", "dev");
     const r = runGroup(
       "bash",
       ["loops/landing/land.sh", "hotfix/throwaway-y", "--local", "--force", "--by-user", "-m", "fix(web): c"],
-      { cwd: repo, encoding: "utf8", env: env() },
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: env({ HOME: home(), RISA_MACHINE_CONFIG: join(root, "machine.json") }),
+      },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(lstatSync(join(repo, ".risa-types"), { throwIfNoEntry: false })).toBeUndefined();
+    expect(r.stdout).not.toContain("relinked");
     expect(installed()).toBe(`${repo} install --frozen-lockfile\n`);
     const landed = git("rev-parse", "--short", "dev");
     expect(notices()).toMatchObject([{ session: "hotfix-throwaway-y", topic: "throwaway-y" }]);
@@ -301,15 +315,24 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(readFileSync(join(repo, "lib/package.json"), "utf8")).toContain("editing");
   });
 
-  it("a failed install gets a notice, once, and the landing still stands", () => {
+  // RISA-1517's landing, which opens its PR first, is this one.
+  it("a failed install gets a notice, once, and the landing still stands, its PR opened with landing/pr.sh as none was open", () => {
     branch({ "pnpm-lock.yaml": "lock\n" });
-    const r = landPr({ INSTALL_FAIL: "1" });
+    const log = join(root, "gh-create.log");
+    const r = landPr({ INSTALL_FAIL: "1", GH_NO_PR: "1", GH_CREATE_LOG: log });
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(installed()).toBe(`${repo} install --frozen-lockfile\n`);
     expect(r.stdout).toContain("lockfile out of date");
     expect(r.stdout).toContain("didn't run: the install failed (its log: ");
     expect(installNotices()).toHaveLength(1);
     expect(installNotices()[0].text).toContain("by hand: the install failed");
+    const created = readFileSync(log, "utf8");
+    expect(created).toContain("pr create");
+    expect(created).toContain("--head prd/throwaway-x");
+    expect(created).toContain("--title feat(throwaway-x): t");
+    expect(r.stdout).toContain("opened https://example.test/pr/7");
+    expect(r.stdout).toContain("Landed prd/throwaway-x");
+    expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
   });
 });
 
@@ -424,18 +447,6 @@ describe("landing/land.sh opens the PR itself when none is open", () => {
     );
   };
 
-  it("opens one with landing/pr.sh and goes on to land it", () => {
-    const r = landNoPr();
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    const created = readFileSync(log(), "utf8");
-    expect(created).toContain("pr create");
-    expect(created).toContain("--head prd/throwaway-x");
-    expect(created).toContain("--title feat(throwaway-x): t (B-1)");
-    expect(r.stdout).toContain("opened https://example.test/pr/7");
-    expect(r.stdout).toContain("Landed prd/throwaway-x");
-    expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
-  });
-
   it("dies with the no-PR message when landing/pr.sh fails", () => {
     const r = landNoPr({ GH_CREATE_FAIL: "1" });
     expect(r.status).not.toBe(0);
@@ -450,13 +461,6 @@ describe("landing/land.sh opens the PR itself when none is open", () => {
 // `.risa-types` in that checkout (relink_types, types-link.ts moved), so a hotfix
 // bumping the pin needs no `risa types link` by hand. Fake releases under a temp HOME.
 describe("a move of risaVersion relinks .risa-types", () => {
-  const home = () => join(root, "home");
-  const release = (/** @type {string} */ v) => join(home(), ".risa", "releases", `v${v}`, "types");
-  // The checkout's own config, which the scripts read too: the test's, with its pin.
-  const pin = (/** @type {string} */ v) => ({
-    "risa.json": `${JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), risaVersion: v }, null, 2)}\n`,
-  });
-  const target = (/** @type {string} */ dir) => realpathSync(join(dir, ".risa-types"));
   const env = () => ({
     ...process.env,
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
@@ -466,16 +470,6 @@ describe("a move of risaVersion relinks .risa-types", () => {
     RISA_LEASE_ROOT: join(root, "leases"),
     RISA_LOAD_GATE: "off",
   });
-  /** dev pins 0.8.0 (and ignores the link and .loops/ when LINKED), pushed; its link made. */
-  const pinned = ({ linked = true } = {}) => {
-    for (const v of ["0.8.0", "0.8.2", "0.9.0"]) {
-      mkdirSync(release(v), { recursive: true });
-      writeFileSync(join(release(v), "hub-read.d.mts"), "export {};\n");
-    }
-    commit({ ...pin("0.8.0"), ".gitignore": linked ? "/.risa-types\n/.loops/\n" : "/.loops/\n" }, "pin");
-    git("push", "-q", "origin", "dev");
-    if (linked) symlinkSync(release("0.8.0"), join(repo, ".risa-types"));
-  };
   const landLocal = (/** @type {Record<string, string>} */ files) => {
     git("checkout", "-qb", "hotfix/throwaway-y");
     commit(files, "a hotfix");
@@ -491,8 +485,9 @@ describe("a move of risaVersion relinks .risa-types", () => {
     );
   };
 
-  it("a landing's main checkout: relinked on the PR path's dev-sync and the local merge", () => {
+  it("a landing's main checkout: relinked on the PR path's dev-sync, though neither the notice can be posted nor the run log written, and the local merge", () => {
     pinned();
+    writeFileSync(join(root, "not-a-dir"), "x");
     branch(pin("0.8.2"));
     let r = runGroup(
       "bash",
@@ -505,23 +500,26 @@ describe("a move of risaVersion relinks .risa-types", () => {
         "--no-review",
         "--by-user",
       ],
-      { cwd: repo, encoding: "utf8", env: { ...env(), PR_HEAD: git("rev-parse", "prd/throwaway-x") } },
+      {
+        cwd: repo,
+        encoding: "utf8",
+        env: {
+          ...env(),
+          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
+          [NOTICES_DIR]: join(root, "not-a-dir", "notices"),
+          RISA_RUN_LOG: join(root, "not-a-dir", "run-log.jsonl"),
+        },
+      },
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
+    expect(r.stdout).toContain("Landed prd/throwaway-x");
+    expect(r.stderr).toContain("couldn't post the landing notice");
     expect(r.stdout).toContain("relinked .risa-types to v0.8.2");
     expect(target(repo)).toBe(realpathSync(release("0.8.2")));
     r = landLocal(pin("0.8.0"));
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("relinked .risa-types to v0.8.0");
     expect(target(repo)).toBe(realpathSync(release("0.8.0")));
-  });
-
-  it("a landing in a project with no .risa-types makes none", () => {
-    pinned({ linked: false });
-    const r = landLocal(pin("0.8.2"));
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(lstatSync(join(repo, ".risa-types"), { throwIfNoEntry: false })).toBeUndefined();
-    expect(r.stdout).not.toContain("relinked");
   });
 
   it("a sync relinks its worktree when it brings a pin move, and leaves the link otherwise", () => {

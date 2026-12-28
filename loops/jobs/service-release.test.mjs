@@ -146,11 +146,14 @@ describe("releaseServices", () => {
 });
 
 describe("the script", () => {
-  /** The script's env: a stub launchctl that succeeds, and the units' folders under root. */
+  /**
+   * The script's env: a stub launchctl whose unload works at once (no job is loaded at the next
+   * look, or each run waits the whole settle time), and the units' folders under root.
+   */
   const scriptEnv = () => {
     const sbin = join(root, "sbin");
     mkdirSync(sbin, { recursive: true });
-    writeFileSync(join(sbin, "launchctl"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(sbin, "launchctl"), '#!/bin/sh\n[ "$1" != print ]\n');
     chmodSync(join(sbin, "launchctl"), 0o755);
     return {
       ...env,
