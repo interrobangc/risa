@@ -36,7 +36,6 @@ import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
 import {
-  ONCE_LINE,
   askerHeadless,
   goBetweenAttending,
   holdersBeside,
@@ -250,7 +249,7 @@ export async function fileAsk(
   console.log(record.id);
   if (record.reused) {
     // Whoever filed it told of it: a repeat notifies nobody.
-    console.log(ONCE_LINE);
+    console.log("A report was filed under that key before: nothing was filed.");
     return;
   }
   if (opts.replaces != null) console.log(retireCard(dir, opts.replaces, record, replacedAnswer));

@@ -21,9 +21,6 @@ import { isSessionName } from "../shared/session-name.ts";
 import { minutesIn } from "../shared/minutes.ts";
 import { kindOfName } from "../roles/door.ts";
 
-/** What `ask --report --once <key>` prints under the id where a report had the key: nothing was filed. */
-export const ONCE_LINE = "A report was filed under that key before: nothing was filed.";
-
 /** The sessions beside the asks folder DIR (factsPaths), only NAMES when given; none when they can't be read. */
 export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
   sessionFacts(factsPaths(dir).sessionsDir, { names, orNone: true });

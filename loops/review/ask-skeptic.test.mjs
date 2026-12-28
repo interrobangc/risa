@@ -18,6 +18,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { askHere } from "../test-support/ask-here.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksDirOf } from "../attention/door.ts";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
@@ -202,11 +203,16 @@ describe("ask --evidence", () => {
     rmSync(notes);
     noteOutage({ ...env }, "codex", "Codex is logged out");
     const [note] = readdirSync(notes);
-    const old = new Date(Date.now() - 600_000);
-    utimesSync(join(notes, note), old, old);
+    const left = readFileSync(join(notes, note), "utf8");
+    // The second time its teller had told of it, and died before it marked that.
     for (const _ of [1, 2]) {
+      writeFileSync(join(notes, note), left);
+      const old = new Date(Date.now() - 600_000);
+      utimesSync(join(notes, note), old, old);
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(2);
+      expect(mail()).toHaveLength(before + 2);
+      expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
     }
   });
 
@@ -257,6 +263,25 @@ describe("ask --evidence", () => {
     }
     const heard = readFileSync(notified, "utf8").trim().split("\n");
     expect(heard.filter((kind) => kind === "report")).toHaveLength(1);
+  });
+
+  it("ends at its limit though the notification of an outage's report hangs, and the hook with it", async () => {
+    const hook = join(root, "bin", "hangs");
+    const pid = join(dirname(env.RISA_ACCOUNT_STATE), "hook.pid");
+    writeFileSync(hook, '#!/bin/sh\n[ "$2" != report ] || { echo $$ >"$HOOK_PID"; exec sleep 300; }\n');
+    chmodSync(hook, 0o755);
+    const r = asked("ask\nIt costs money.\n", [...EVIDENCED(), ...DEFAULTS], {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      RISA_ASK_SKEPTIC_MIN: String(scaledWait(6000) / 60_000),
+      RISA_ASK_NOTIFY: hook,
+      RISA_ASK_NOTIFY_TIMEOUT: "250",
+      HOOK_PID: pid,
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain("stopped with the review");
+    expect(filed()).not.toBeNull();
+    await expect.poll(() => alive(Number(readFileSync(pid, "utf8")))).toBe(false);
   });
 
   it("passes over no program whose run was ended by a signal, whatever it had said", () => {

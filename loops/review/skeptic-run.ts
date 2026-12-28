@@ -25,7 +25,7 @@ export type ReviewerLaunch = Pick<OneShot, "permissionMode" | "hook" | "hookLink
   machine: { cli: string; model?: string; effort?: Effort } | null;
   /** its whole environment */
   env: NodeJS.ProcessEnv;
-  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing, and leaves nothing running once STOP is aborted */
+  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing, and holds this process up no longer once STOP is aborted */
   onOutage?: (program: string, why: string, model: string, stop: AbortSignal) => Promise<void>;
   /** told of a program that answered */
   onAnswer?: (program: string) => void;
