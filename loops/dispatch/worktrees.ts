@@ -2,6 +2,7 @@
 // take. Light: the door loads it at once, and run.ts, which bounds every command by runLimit, doesn't.
 import { execFileSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
+import type { Bounds } from "../landing/door.ts";
 import { kindOfName } from "../roles/door.ts";
 
 /**
@@ -13,6 +14,14 @@ export const RUN_TIMEOUT_MS = 120_000;
 /** A tick's limit for a command: RISA_DISPATCH_RUN_SECS, else RUN_TIMEOUT_MS. */
 export const runLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
+/** What git's reads of one topic may take of that, where a tick reads many topics: a hung one leaves the others time. */
+export const topicLimit = () => Math.max(1, Math.ceil(runLimit() / 6));
+/** The bounds of a tick's read of many topics (landing's), UNREAD told of each it gives no answer on. */
+export const tickBounds = (unread: Bounds["unread"]): Bounds => ({
+  ms: runLimit(),
+  topicMs: topicLimit(),
+  unread,
+});
 
 /**
  * The longest a session's launch may take: a loaded machine's start still makes progress past

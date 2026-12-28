@@ -9,7 +9,7 @@ import { DISPATCH_SESSION, KEEP_SESSION } from "../shared/dispatch-names.ts";
 import { worktreeKind } from "./caps.ts";
 import { entryOf, planning } from "./pick-facts.ts";
 import type { Ask } from "../attention/door.ts";
-import type { PickFacts, PickRow, PickWorktree } from "./pick-facts.ts";
+import type { LandedUnread, PickFacts, PickRow, PickWorktree } from "./pick-facts.ts";
 
 /**
  * A .loops worktree's kind and topic: its branch's (worktreeKind), or a detached
@@ -143,16 +143,19 @@ export function downTopics(facts: Pick<PickFacts, "worktrees" | "sessions">): Se
 /**
  * The topics ROW waits on (its `after`) that can still land: each with a row in ROWS, not standing, held, done or
  * LANDED (rule 8's guard). The end of a session and the pick both ask it (RISA-5570), so what one rests on the other
- * brings back. A start's own rule is stricter (pick-start.ts unmet): a topic waited on that never lands holds it.
+ * brings back. One UNREAD, landed or not (RISA-5617), is still waited on, held or not. A start's own rule is stricter (pick-start.ts unmet): a topic waited on that never lands holds it.
  */
 export function awaited(
   row: Pick<PickRow, "after">,
   rows: Pick<PickRow, "topic" | "state" | "flags">[],
   landed: PickFacts["landed"],
+  unread?: LandedUnread["topics"],
 ): string[] {
   return (row.after ?? []).filter((topic) => {
     const other = rows.find((r) => r.topic === topic);
-    if (!other || other.state === "done" || other.state === "hold" || entryOf(landed, topic)) return false;
+    if (!other) return false;
+    if (entryOf(unread, topic)) return !other.flags?.includes("standing");
+    if (other.state === "done" || other.state === "hold" || entryOf(landed, topic)) return false;
     return !(other.flags ?? []).some((f) => f === "standing" || f === "hold" || f === "done");
   });
 }

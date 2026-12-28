@@ -19,6 +19,7 @@ export function startRule(facts: PickFacts, view: PickView) {
     sessions,
     flags,
     landedWhy,
+    unreadWhy,
     holds,
     lateOf,
     questionOf,
@@ -45,9 +46,10 @@ export function startRule(facts: PickFacts, view: PickView) {
   const share = fixesShare(caps.prds);
   const fixesHeld = laneRows.filter(standing).length + urgentHotfixes;
   // An `After` topic is met once done, or once landed with its row left planned (RISA-4334: its
-  // close-out never marked it, and its dependents waited on a topic that would never run again).
+  // close-out never marked it, and its dependents waited on a topic that would never run again). One git gives no
+  // answer on isn't, whatever its row says.
   const unmet = (r: PickRow): string[] =>
-    (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done" && !landedWhy(t));
+    (r.after ?? []).filter((t) => unreadWhy(t) || (byTopic.get(t)?.state !== "done" && !landedWhy(t)));
 
   const sharesText = (h: { topic: string; file: string }): string => `shares ${h.file} with ${h.topic}`;
   /**
@@ -90,6 +92,7 @@ export function startRule(facts: PickFacts, view: PickView) {
   const reserving = (o: PickRow): { topic: string; file: string } | null =>
     planned.includes(o) &&
     !holds(o.topic, startKind(o)) &&
+    !unreadWhy(o.topic) &&
     !flags(o).includes("hold") &&
     !questionOf(o.topic) &&
     !lateOf(o.topic) &&
@@ -116,13 +119,16 @@ export function startRule(facts: PickFacts, view: PickView) {
     `its hot file ${h.file} is reserved by ${h.topic}, which waits on ${h.by}`;
   /** The first reason `r` may not start, or null when it may. */
   const firstBlock = (r: PickRow): string | null => {
+    const unread = unreadWhy(r.topic);
+    if (unread) return `${unread}: not started till it can`;
     const q = questionOf(r.topic);
     if (q) return `has an open question (${q.id})`;
     const late = lateOf(r.topic);
     if (late)
       return `its card ${late.id} was answered late: "${(late as Ask).answer}" (\`${toolCmd.backlog} prd set ${r.topic} flags+=replan\` for a new card, or \`${toolCmd.prd} asks --done ${late.id}\` on the user's word that the plan stands)`;
     const waits = unmet(r);
-    if (waits.length) return `waits for ${waits.join(", ")}`;
+    if (waits.length)
+      return `waits for ${waits.map((t) => (unreadWhy(t) ? `${t} (${unreadWhy(t)})` : t)).join(", ")}`;
     const planner = plannerBlock(r);
     if (planner) return planner;
     if (!slotFree)

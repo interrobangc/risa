@@ -56,11 +56,36 @@ export function withItemsLanded(
   );
 }
 
-/** The topics of MAIN that landed whole; only those of ONLY where it is given. ITEMS reads a topic's items. */
+/**
+ * The topics of MAIN that landed whole; only those of ONLY where it is given. ITEMS reads a topic's items. With BOUNDS
+ * a topic git gives no answer on is told as unread, every topic asked about where it is what they all rest on.
+ */
 export function landedNow(
   main: string,
-  { rows, worktrees, items, only }: { rows: Row[]; worktrees: Tree[]; items?: TopicItems; only?: string[] },
+  {
+    rows,
+    worktrees,
+    items,
+    only,
+    bounds,
+  }: {
+    rows: Row[];
+    worktrees: Tree[];
+    items?: TopicItems;
+    only?: string[];
+    bounds?: {
+      ms: number;
+      topicMs: number;
+      asks: (topics: string[]) => void;
+      unread: (why: string, topics: string[], all: boolean) => void;
+    };
+  },
 ): Record<string, { sha: string }> {
   const topics = landable(rows, worktrees).filter((t) => !only || only.includes(t));
-  return withItemsLanded(main, landedTopics(main, topics, undefined, { rows, items }), items);
+  bounds?.asks(topics);
+  const each = bounds && {
+    ...bounds,
+    unread: (why: string, topic?: string) => bounds.unread(why, topic ? [topic] : topics, !topic),
+  };
+  return withItemsLanded(main, landedTopics(main, topics, undefined, { rows, items, bounds: each }), items);
 }

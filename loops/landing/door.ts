@@ -30,6 +30,7 @@ export {
   itemsOf,
   landedTopics,
   parkedPhrase,
+  planOn,
   triagedOf,
   workItemsLeft,
   type Item,
@@ -37,7 +38,7 @@ export {
 } from "./landed-items.ts";
 export { holdsCode, landedWithCode, planLeft, tailOf, unlandedWork } from "./landed-slices.ts";
 export { LANDING_BRANCH, isTree, landedLine, landingOfRef, landingRef } from "./landing-ref.ts";
-export { forgetLocalBranches, gitWithin, landingsOf, lastLanding } from "./trunk-facts.ts";
+export { forgetLocalBranches, gitWithin, landingsOf, lastLanding, type Bounds } from "./trunk-facts.ts";
 export {
   landedCommit,
   landingOf,

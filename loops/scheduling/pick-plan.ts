@@ -24,6 +24,7 @@ export function planRule(facts: PickFacts, view: PickView, start: StartRule) {
     planWorktrees,
     running,
     runningRows,
+    unreadWhy,
   } = view;
   const { unmet, planned, startPick } = start;
 
@@ -61,6 +62,9 @@ export function planRule(facts: PickFacts, view: PickView, start: StartRule) {
   const planBlock = (r: PickRow): string | null => {
     const refused = entryOf(facts.refused, r.topic);
     if (refused) return refused;
+    // Neither landed nor not: a landed one would be planned again (RISA-5617).
+    const unread = unreadWhy(r.topic);
+    if (unread) return `${unread}: not planned till it can`;
     if (r.state === "to-write" && !(r.waiting ?? 0)) return "nothing waiting to plan";
     const own = planWorktrees.find((w) => w.topic === r.topic);
     if (own && leaving(own)) return `the removal of its worktree ${own.name} isn't finished`;
