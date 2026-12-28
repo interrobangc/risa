@@ -2,7 +2,15 @@
 // with stand-ins for what it starts: `risa` (each subcommand logged, then the case's script of that
 // name), the code review and the GitHub tests (a script answering what the case says) and gh.
 // The real `risa land` is in planning/builder-topic-run.test.mjs.
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
@@ -82,7 +90,8 @@ const commit = (dir, file, text) => {
 
 let template, at, main, wt, kase, env;
 beforeAll(() => {
-  template = tempDir("check-and-land-template-");
+  // Resolved, as git writes its paths: copyFixture finds them by this name.
+  template = realpathSync(tempDir("check-and-land-template-"));
   const r = join(template, "repo");
   mkdirSync(r);
   git(r, "init", "-q", "-b", "dev");
@@ -95,6 +104,11 @@ beforeAll(() => {
   write(r, ".gitignore", ".loops/\n");
   commit(r, ".gitignore", ".loops/\n");
   commit(r, "src/one.txt", "one\n");
+  git(template, "init", "-q", "--bare", "-b", "dev", "origin.git");
+  git(r, "remote", "add", "origin", join(template, "origin.git"));
+  git(r, "push", "-q", "origin", "dev");
+  git(r, "worktree", "add", "-q", "-b", "prd/t", join(r, ".loops/t"), "dev");
+  commit(join(r, ".loops/t"), "src/two.txt", "two\n");
   for (const [file, text] of Object.entries({
     risa: RISA,
     gh: GH,
@@ -114,11 +128,6 @@ beforeEach(() => {
   kase = join(at, "case");
   mkdirSync(kase);
   writeFileSync(join(kase, "calls"), "");
-  git(at, "init", "-q", "--bare", "-b", "dev", "origin.git");
-  git(main, "remote", "add", "origin", join(at, "origin.git"));
-  git(main, "push", "-q", "origin", "dev");
-  git(main, "worktree", "add", "-q", "-b", "prd/t", wt, "dev");
-  commit(wt, "src/two.txt", "two\n");
   env = {
     ...process.env,
     ...{ PATH: `${join(at, "bin")}:${process.env.PATH}`, CASE: kase, TRUNK: "dev" },
@@ -327,7 +336,7 @@ describe("side by side", () => {
         "review",
         `[[ $* == *--reply* ]] && exit 0; echo '${JSON.stringify({ state: "findings", findings, passes: 3 })}'; exit 1`,
       );
-    const wait = ["--wait", String(scaledWait(6000) / 60_000)];
+    const wait = ["--wait", String(scaledWait(4000) / 60_000)];
     // Another check still out: nothing is filed, and Codex's findings are all in the report.
     says([found(1, "P1"), found(2, "P2")]);
     on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
