@@ -12,6 +12,8 @@ import {
   markLanded,
   recordVerdict,
 } from "../review/door.ts";
+import { writeRecord } from "../sessions/door.ts";
+import { orderRefusal } from "./review-facts.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -28,6 +30,19 @@ beforeEach(() => {
 const code = (over = {}) =>
   recordVerdict(dir, { kind: "code", verdict: "go", why: "holds up", topic: "t", round: 1, ...over });
 
+describe("an order of the user's a landing past its review rounds stands on (RISA-5627)", () => {
+  const order = { id: "p9", scope: "sample", droppedAt: null };
+  it.each([
+    ["holds for its project", order, true],
+    ["holds for every project", { ...order, scope: "all" }, true],
+    ["isn't another project's", { ...order, scope: "bakery" }, false],
+    ["isn't one dropped", { ...order, droppedAt: "2026-01-05T08:00:00Z" }, false],
+    ["isn't one that isn't there", undefined, false],
+  ])("%s", (_what, entry, holds) => {
+    expect(orderRefusal(entry, "p9", "sample") === null).toBe(holds);
+  });
+});
+
 describe("rounds and the brief, in a repo", () => {
   const git = (...a) => {
     const r = runGroup("git", ["-C", repo, ...a], { encoding: "utf8" });
@@ -40,7 +55,8 @@ describe("rounds and the brief, in a repo", () => {
     git("commit", "-q", "-m", file);
     return git("rev-parse", "HEAD");
   };
-  const run = (...args) => {
+  const run = (...args) => runAs({}, ...args);
+  const runAs = (own, ...args) => {
     const env = {
       ...process.env,
       RISA_CONFIG: FIXTURE_CONFIG,
@@ -50,6 +66,8 @@ describe("rounds and the brief, in a repo", () => {
       BACKLOG_BY: "",
     };
     delete env.RISA_SESSION;
+    delete env.RISA_SESSION_NAME;
+    Object.assign(env, own);
     delete env.RISA_WATCH_DIR;
     const r = runGroup(process.execPath, [SKEPTIC, ...args], { cwd: repo, encoding: "utf8", env });
     return { code: r.status, out: r.stdout, err: r.stderr };
@@ -127,6 +145,43 @@ describe("rounds and the brief, in a repo", () => {
     wave1 = commit("wave1.txt");
     fix = commit("fix.txt");
     wave2 = commit("wave2.txt");
+  });
+
+  it("a yes is recorded only from its own giver's session, by Risa's record of it; an order that can't be read doesn't hold (RISA-5627)", () => {
+    const sessions = join(dir, "sessions");
+    mkdirSync(sessions);
+    writeRecord(sessions, "coordinator", { kind: "coordinator" });
+    writeRecord(sessions, "prd-t", { kind: "prd", builder: true, model: "fable" });
+    writeRecord(sessions, "backlog-lamp", { kind: "backlog", role: "researcher", model: "fable" });
+    const words = ["record", "--kind", "land", "--action", "past-rounds", "--as", "coordinator"];
+    const say = (own) =>
+      runAs(
+        { RISA_SESSIONS_DIR: sessions, ...own },
+        ...[...words, "--topic", "t", "--tip", "a".repeat(40), "--verdict", "go", "--why", "it holds"],
+      );
+    for (const own of [{}, { RISA_SESSION: "coordinator (bakery)" }, { RISA_SESSION_NAME: "prd-t" }]) {
+      const r = say(own);
+      expect(r).toMatchObject({ code: 1, out: "" });
+      expect(r.err).toContain("coordinator's own session");
+    }
+    expect(listRecords(dir)).toEqual([]);
+    expect(say({ RISA_SESSION_NAME: "coordinator" })).toMatchObject({ code: 0 });
+    expect(listRecords(dir)).toMatchObject([{ reader: "coordinator", verdict: "go" }]);
+    const other = (own, who, model) =>
+      runAs(
+        { RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: own },
+        ...["record", "--kind", "land", "--action", "past-rounds", "--as", who, "--model", model],
+        ...["--topic", "t", "--tip", "a".repeat(40), "--verdict", "go", "--why", "it holds"],
+      ).code;
+    expect(other("prd-t", "fable", "fable")).toBe(1);
+    expect(other("prd-t", "opus", "opus")).toBe(1);
+    expect(other("coordinator", "fable", "fable")).toBe(1);
+    expect(other("backlog-lamp", "coordinator", "fable")).toBe(1);
+    expect(other("backlog-lamp", "fable", "fable")).toBe(0);
+    expect(listRecords(dir).map((r) => r.reader)).toEqual(["coordinator", "fable"]);
+    const held = run("order", "p9");
+    expect(held).toMatchObject({ code: 1, out: "" });
+    expect(held.err).toContain("p9 can't be read");
   });
 
   it("a fix tip after blockers is round 2, and --round 1 on it is refused by record and brief", () => {

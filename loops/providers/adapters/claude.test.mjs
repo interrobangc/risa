@@ -59,6 +59,8 @@ const calls = () =>
         .filter(Boolean)
         .map((l) => JSON.parse(l))
     : [];
+/** The stub's row file for the config folder DIR. */
+const rowOf = (/** @type {string} */ dir) => join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
 const launchEnv = (dir) => ({ ...process.env, CLAUDE_CONFIG_DIR: dir });
 const launchSpec = (dir) => ({
   name: "plan-T",
@@ -139,7 +141,7 @@ describe("the Claude adapter", () => {
   // RISA-4787: a requested session works in the main checkout, as others do.
   it("finds a launch in a shared folder only by a session begun since that no record names", () => {
     const dir = configDir();
-    const rowFile = join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
+    const rowFile = rowOf(dir);
     const row = { pid: sleeperPid, id: "d4c3b2a1", kind: "background", sessionId: CHOSEN, startedAt: 5000 };
     writeFileSync(rowFile, JSON.stringify(row));
     const table = new Map([[sleeperPid, { ppid: 1, args: "/opt/claude/versions/2.1.0" }]]);
@@ -158,7 +160,7 @@ describe("the Claude adapter", () => {
     // Another account's, begun since too: which is the launch's can't be told.
     const [other, second] = [configDir(), standIn()];
     writeFileSync(
-      join(state, `row-${Buffer.from(other).toString("hex")}.json`),
+      rowOf(other),
       JSON.stringify({ ...row, pid: second.pid, id: "e5d4c3b2", sessionId: `e5${CHOSEN.slice(2)}` }),
     );
     table.set(second.pid, { ppid: 1, args: "/opt/claude/versions/2.1.0" });
@@ -178,17 +180,17 @@ describe("the Claude adapter", () => {
       sessionId: `e5${CHOSEN.slice(2)}`,
       startedAt: undefined,
     };
-    writeFileSync(join(state, `row-${Buffer.from(other).toString("hex")}.json`), JSON.stringify(undated));
+    writeFileSync(rowOf(other), JSON.stringify(undated));
     expect(find(4000, [], dir, other).state).toBe("unknown");
     writeFileSync(
-      join(state, `row-${Buffer.from(other).toString("hex")}.json`),
+      rowOf(other),
       JSON.stringify({ ...row, pid: shut, id: "e5d4c3b2", sessionId: `e5${CHOSEN.slice(2)}`, startedAt: 10 }),
     );
     expect(find(4000, [], dir, other)).toMatchObject({ state: "live", pid: sleeperPid });
     table.delete(shut);
     // One found while another account can't be read (its row cut short): that one may hold the launch's.
     const broken = configDir();
-    writeFileSync(join(state, `row-${Buffer.from(broken).toString("hex")}.json`), "{");
+    writeFileSync(rowOf(broken), "{");
     expect(find(4000, [], dir, broken).state).toBe("unknown");
     expect(find(4000, [], dir).state).toBe("live");
     vi.stubEnv("STUB_AGENTS", "fail");
@@ -233,7 +235,6 @@ describe("the Claude adapter", () => {
 
   describe("in a dispatcher's tick (RISA-5272)", () => {
     const reads = () => calls().filter((c) => c.args[0] === "agents").length;
-    const rowOf = (/** @type {string} */ dir) => join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
     /** The clock SECS on. */
     const later = (/** @type {number} */ secs) => {
       const at = Date.now() + secs * 1000;
@@ -334,17 +335,132 @@ describe("the Claude adapter", () => {
       ).state;
     beforeEach(() => () => endRound());
 
-    it("one listing an account answers for every record, read after it or not, and none outlives its round", () => {
+    it("one listing an account answers for every record, read after it or not", () => {
       const [a, b] = [configDir(), configDir()];
-      const round = () => {
-        const before = reads();
+      startRound();
+      for (const dir of [a, b, a, b])
+        for (const held of [true, false]) expect(ask(dir, 60, held)).toBe("gone");
+      expect(reads()).toBe(2);
+    });
+
+    describe("a listing serves the rounds after it (RISA-5647)", () => {
+      const list = (/** @type {string} */ dir, /** @type {number} */ pid) =>
+        writeFileSync(
+          rowOf(dir),
+          JSON.stringify({ id: "e5d4c3b2", kind: "background", sessionId: CHOSEN, pid }),
+        );
+      /** A new round, SECS from now: what is said of DIR's session, begun at second BEGUN as PID, and the listings it took. */
+      const zero = realNow();
+      const round = (
+        /** @type {string} */ dir,
+        /** @type {number} */ secs,
+        pid = NOBODY,
+        held = false,
+        begun = -3600,
+        /** @type {any} */ probe = undefined,
+      ) => {
+        const [before, at] = [reads(), zero + secs * 1000];
+        vi.spyOn(Date, "now").mockImplementation(() => at);
         startRound();
-        for (const dir of [a, b, a, b])
-          for (const held of [true, false]) expect(ask(dir, 60, held)).toBe("gone");
-        return reads() - before;
+        const started = new Date(zero + begun * 1000).toISOString();
+        const record = { bgId: "e5d4c3b2", sessionId: CHOSEN, configDir: dir, pid, started };
+        const { state: is } = claude.state(record, { pass: at, held, probe });
+        vi.restoreAllMocks();
+        return { is, listings: reads() - before };
       };
-      expect(round()).toBe(2);
-      expect(round()).toBe(2);
+
+      it("for a minute, while the session it lists runs", () => {
+        const dir = configDir();
+        list(dir, sleeperPid);
+        expect(round(dir, 0)).toEqual({ is: "live", listings: 1 });
+        for (const held of [true, false])
+          expect(round(dir, 50, sleeperPid, held)).toEqual({ is: "live", listings: 0 });
+        expect(round(dir, 70)).toEqual({ is: "live", listings: 1 });
+      });
+
+      it("but one whose listed process ended is asked about at once: moved, it is live under its new one", () => {
+        const dir = configDir();
+        const first = standIn();
+        list(dir, first.pid);
+        expect(round(dir, 0).is).toBe("live");
+        list(dir, sleeperPid);
+        const gone = (/** @type {number} */ pid) =>
+          pid === first.pid ? { state: "gone" } : { state: "running", proc: { startedMs: 0 } };
+        startRound();
+        const record = { bgId: "e5d4c3b2", sessionId: CHOSEN, configDir: dir, pid: first.pid };
+        const started = new Date(realNow() - 3_600_000).toISOString();
+        expect(claude.state({ ...record, started }, { pass: Date.now(), probe: gone })).toMatchObject({
+          state: "live",
+          pid: sleeperPid,
+        });
+      });
+
+      it("but none older than the session's launch says anything of it, there or missing", () => {
+        const dir = configDir();
+        /** What the round SECS from now says of a session begun at second 1, its pid running or not. */
+        const said = (/** @type {number} */ secs, held = false) =>
+          round(dir, secs, held ? sleeperPid : NOBODY, held, 1);
+        // Listed before it began, and missing once since: the next round still asks.
+        expect(round(dir, 0).is).toBe("gone");
+        expect(said(7)).toEqual({ is: "gone", listings: 1 });
+        list(dir, sleeperPid);
+        expect(said(12)).toEqual({ is: "live", listings: 1 });
+        // Resumed since a listing that has its old launch's row, which goes with it.
+        const again = configDir();
+        list(again, sleeperPid);
+        expect(round(again, 0).is).toBe("live");
+        rmSync(rowOf(again));
+        expect(round(again, 7, sleeperPid, true, 1)).toEqual({ is: "gone", listings: 1 });
+      });
+
+      it("nor do two listings of one round make up for the next round's, one that showed it or not", () => {
+        for (const shown of [false, true]) {
+          const dir = configDir();
+          if (shown) {
+            expect(round(dir, 0).is).toBe("gone");
+            list(dir, sleeperPid);
+          }
+          expect(round(dir, 20)).toEqual({ is: shown ? "live" : "gone", listings: 1 });
+          rmSync(rowOf(dir), { force: true });
+          // Another session of the account, only just begun, has it listed again in the same round.
+          const before = reads();
+          vi.spyOn(Date, "now").mockImplementation(() => zero + 20_000);
+          ask(dir, 0);
+          vi.restoreAllMocks();
+          expect(reads()).toBeGreaterThan(before);
+          list(dir, sleeperPid);
+          expect(round(dir, 25)).toEqual({ is: "live", listings: 1 });
+        }
+      });
+
+      it("nor does a row of another process, ended since, while the session's own runs", () => {
+        const dir = configDir();
+        const first = standIn();
+        list(dir, first.pid);
+        expect(round(dir, 0).is).toBe("live");
+        rmSync(rowOf(dir));
+        const gone = (/** @type {number} */ pid) =>
+          pid === first.pid ? { state: "gone" } : { state: "running", proc: { startedMs: 0 } };
+        const unread = () => ({ state: "unknown", cause: "ps failed" });
+        expect(round(dir, 10, sleeperPid, true, -3600, unread)).toEqual({ is: "unknown", listings: 0 });
+        expect(round(dir, 20, sleeperPid, true, -3600, gone)).toEqual({ is: "gone", listings: 1 });
+      });
+
+      it("and one it doesn't list is asked about once more, in the next round, then taken as gone", () => {
+        for (const held of [true, false]) {
+          const [moving, over] = [configDir(), configDir()];
+          for (const dir of [moving, over]) {
+            list(dir, sleeperPid);
+            expect(round(dir, 0, sleeperPid, held).is).toBe("live");
+            rmSync(rowOf(dir));
+            expect(round(dir, 70, sleeperPid, held)).toEqual({ is: "gone", listings: 1 });
+          }
+          list(moving, sleeperPid);
+          expect(round(moving, 75, sleeperPid, held)).toEqual({ is: "live", listings: 1 });
+          expect(round(over, 75, sleeperPid, held)).toEqual({ is: "gone", listings: 1 });
+          expect(round(over, 80, sleeperPid, held)).toEqual({ is: "gone", listings: 0 });
+        }
+      });
     });
 
     it("a session begun as the listing was made, or since, is never gone by it", () => {
@@ -357,7 +473,7 @@ describe("the Claude adapter", () => {
           expect(ask(dir, 60)).toBe("gone");
           // Its row comes by another process's launch: the listing without it is still the round's.
           const row = { id: "e5d4c3b2", kind: "background", sessionId: CHOSEN, pid: standIn().pid };
-          writeFileSync(join(state, `row-${Buffer.from(dir).toString("hex")}.json`), JSON.stringify(row));
+          writeFileSync(rowOf(dir), JSON.stringify(row));
           const record = { bgId: row.id, sessionId: CHOSEN, configDir: dir, pid: row.pid };
           const said = (/** @type {number} */ startedAt) =>
             claude.state({ ...record, started: new Date(startedAt).toISOString() }, { pass, held }).state;
@@ -394,7 +510,7 @@ describe("the Claude adapter", () => {
         probed = (/** @type {string} */ _row) => {},
       ) => {
         const dir = configDir();
-        const file = join(state, `row-${Buffer.from(dir).toString("hex")}.json`);
+        const file = rowOf(dir);
         writeFileSync(file, JSON.stringify({ id: "e5d4c3b2", kind: "background", sessionId: CHOSEN, pid }));
         startRound();
         // The round's listing is an earlier record's, so one asked for after the row went is a new one.
@@ -449,7 +565,7 @@ describe("the Claude adapter", () => {
     const ask = () => claude.state(record, { pass: Date.now(), held: true }).state;
     withTickMemo(() => {
       expect(ask()).toBe("live");
-      rmSync(join(state, `row-${Buffer.from(dir).toString("hex")}.json`));
+      rmSync(rowOf(dir));
       // Only a new read could tell it from a live one: its reopening waits for the next tick.
       expect(ask()).toBe("live");
       // But an act on a session has the rows read again.

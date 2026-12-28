@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { markPlanStart } from "./marks.ts";
+import { checkSpeaker, landAnswer, pastRoundsYes, yesesLine } from "./past-rounds.ts";
 import { getRecord, listRecords } from "./record-store.ts";
 import { recordVerdict } from "./records.ts";
 import { skepticDir } from "./skeptic-dir.ts";
@@ -462,6 +463,82 @@ describe("a hard verdict", () => {
     expect(fable(filed, { now: NOW - 1 })).toBe("time");
     expect(fable(filed, { now: NOW + 30 * 60_000 })).toBe("ok");
     expect(fable(getRecord(dir, r.id), { now: NOW + 31 * 60_000 })).toBe("ok");
+  });
+});
+
+describe("the three yeses to a landing past its review rounds (RISA-5627)", () => {
+  const [A, B] = ["a".repeat(40), "b".repeat(40)];
+  const MODELS = { coordinator: null, fable: "claude-fable-5-2", opus: "opus" };
+  const say = (reader, over = {}) =>
+    recordVerdict(dir, {
+      ...{ kind: "land", verdict: "go", why: "it holds", action: "past-rounds", topic: "t", tip: A },
+      ...{ reader, model: MODELS[reader] },
+      ...over,
+    });
+  const yes = (stands = (tip) => tip === A) => pastRoundsYes(listRecords(dir, { topic: "t" }), stands);
+  const refusal = (fn) => {
+    try {
+      fn();
+    } catch (e) {
+      return e.code;
+    }
+    return null;
+  };
+
+  it("are each to a tip that still stands, and named with their records", () => {
+    const ids = [say("opus"), say("fable"), say("coordinator")].map((r) => r.id);
+    expect(yes().map((r) => r.reader)).toEqual(["coordinator", "fable", "opus"]);
+    for (const id of ids) expect(yesesLine(yes())).toContain(id);
+    expect(refusal(() => yes((tip) => tip === B))).toBe("missing-yes");
+  });
+
+  it("are refused with one missing, or a no to any tip that stands, whatever is said since", () => {
+    say("coordinator");
+    say("fable");
+    expect(refusal(yes)).toBe("missing-yes");
+    say("opus", { tip: B });
+    expect(refusal(yes)).toBe("missing-yes");
+    expect(yes(() => true)).toHaveLength(3);
+    say("opus");
+    say("fable", { verdict: "no" });
+    say("fable");
+    expect(refusal(yes)).toBe("said-no");
+  });
+
+  it("are recorded only from the session that may give them, the skeptic's from none, nor two from one", () => {
+    const coordinator = { coordinator: true, researcher: false, model: "fable" };
+    const fable = { coordinator: false, researcher: true, model: "claude-fable-5-2" };
+    const builder = { coordinator: false, researcher: false, model: "fable" };
+    const may = (who, speaker) => refusal(() => checkSpeaker(who, () => speaker)) === null;
+    const READERS = ["coordinator", "fable", "opus"];
+    const mayGive = (speaker) => READERS.filter((who) => may(who, speaker));
+    expect(mayGive(coordinator)).toEqual(["coordinator"]);
+    expect(mayGive(fable)).toEqual(["fable"]);
+    for (const none of [builder, { ...fable, model: "opus" }, null]) expect(mayGive(none)).toEqual([]);
+  });
+
+  it("read from the skeptic's own answer only a verdict and its why: a go with more said is none", () => {
+    expect(landAnswer("**go**\n\nthe fix holds\n")).toEqual({ verdict: "go", why: "the fix holds" });
+    expect(landAnswer("no\nit still loses mail\nsee a.ts:3")).toMatchObject({ verdict: "no" });
+    for (const said of [
+      "go",
+      "I think\ngo\nfine",
+      "go\nfine\nbut one blocker stands",
+      "go\nfine\nno\nit isn't",
+    ])
+      expect(
+        refusal(() => landAnswer(said)),
+        said,
+      ).toBe("answer");
+  });
+
+  it("come only from one of the three, a reviewer's with its own family's model", () => {
+    expect(refusal(() => say(null))).toBe("reader");
+    expect(refusal(() => say("builder"))).toBe("reader");
+    expect(refusal(() => say("fable", { model: "opus" }))).toBe("model");
+    expect(refusal(() => say("opus", { model: null }))).toBe("model");
+    expect(refusal(() => say("opus", { action: "force" }))).toBe("reader");
+    expect(listRecords(dir)).toEqual([]);
   });
 });
 

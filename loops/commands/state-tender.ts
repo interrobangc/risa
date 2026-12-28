@@ -32,7 +32,7 @@ export function scanners({ keep = true } = {}): Scanners {
   const refused = new Set<string>();
   const seen = new Map();
   return {
-    sessions: (o) => scanSessions({ ...o, seen }),
+    sessions: (o) => scanSessions({ ...o, seen, keep }),
     activity: ({ path, now, config }) =>
       activityRows(sessionsDirOf(path), { jobs: { main: path }, now, config, keep }),
     presence: presenceFacts,
