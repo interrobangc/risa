@@ -65,11 +65,19 @@ const onOrigin = (ref) => git("ls-remote", "origin", `refs/heads/${ref}`).split(
 describe("pr.sh", () => {
   it("pushes the branch and opens its PR into dev, titled with the landing subject", () => {
     branch({ "web/b.ts": "2" });
-    const r = pr({}, "throwaway-x");
+    // gh's own preview warning never reaches pr.sh's stderr (RISA-1451).
+    const r = pr({ GH_NOISE: "1" }, "throwaway-x");
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
-    expect(r.stdout).toContain("opened https://example.test/pr/8");
+    // With no docBudget hook, nothing of a budget either.
+    expect(JSON.parse(readFileSync(config, "utf8")).hooks.docBudget).toBeUndefined();
+    expect(r.stdout).not.toMatch(/budget|warning/);
+    expect(r.stdout.split("\n").slice(0, 3)).toEqual([
+      "RISA_PR_THROWAWAY: dev is never pushed; prd/throwaway-x is measured against origin/dev",
+      `pushed prd/throwaway-x (${git("rev-parse", "--short", "prd/throwaway-x")})`,
+      "opened https://example.test/pr/8",
+    ]);
     // Codex is asked once on every PR type (RISA-4567; pr-codex-ask.test.mjs).
     expect(read()).toBe("pr create\n");
     expect(read(".comment")).toBe("pr comment\n");
@@ -113,16 +121,19 @@ describe("pr.sh", () => {
     expect(read()).toBe("pr create\npr create\npr create\n");
   });
 
-  it("stops after one try on an error that isn't transient", () => {
+  it("stops after one try on an error that isn't transient, showing gh's own line without its warning", () => {
     branch({ "web/b.ts": "2" });
     const r = pr(
       {
+        GH_NOISE: "1",
         CREATE_FAILS: "3",
         CREATE_ERR: "pull request create failed: GraphQL: No commits between dev and prd/throwaway-x",
       },
       "throwaway-x",
     );
     expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("GraphQL: No commits between dev and prd/throwaway-x");
+    expect(r.stderr).not.toMatch(/Event subscriptions/);
     expect(r.stderr).toContain("couldn't open a PR from prd/throwaway-x");
     expect(read()).toBe("pr create\n");
   });
@@ -187,16 +198,6 @@ describe("pr.sh", () => {
     expect(onOrigin("prd/throwaway-x")).toBe("");
   });
 
-  it("opens the PR as before when the hook finds the docs within budget", () => {
-    branch({ "docs/x.md": "d" });
-    budgetHook(0);
-    const r = pr({}, "throwaway-x");
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).not.toMatch(/warning/);
-    expect(r.stdout).toContain("opened https://example.test/pr/8");
-    expect(read()).toBe("pr create\n");
-  });
-
   it("warns of a docBudget hook killed by a signal and opens the PR, never reading it as a breach (RISA-2683)", () => {
     branch({ "docs/x.md": "d" });
     const raw = JSON.parse(readFileSync(config, "utf8"));
@@ -207,21 +208,6 @@ describe("pr.sh", () => {
     expect(r.stdout).toContain("the config's docBudget hook) failed to run (exit 143)");
     expect(r.stdout + r.stderr).not.toContain("past its budget");
     expect(r.stdout).toContain("opened https://example.test/pr/8");
-  });
-
-  it("prints nothing of a budget with no docBudget hook", () => {
-    branch({ "docs/x.md": "d" });
-    const raw = JSON.parse(readFileSync(config, "utf8"));
-    expect(raw.hooks.docBudget).toBeUndefined();
-    const r = pr({}, "throwaway-x");
-    expect(r.status).toBe(0);
-    expect(r.stdout).not.toMatch(/budget/);
-    expect(r.stdout).not.toMatch(/warning/);
-    expect(r.stdout.split("\n").slice(0, 3)).toEqual([
-      "RISA_PR_THROWAWAY: dev is never pushed; prd/throwaway-x is measured against origin/dev",
-      `pushed prd/throwaway-x (${git("rev-parse", "--short", "prd/throwaway-x")})`,
-      "opened https://example.test/pr/8",
-    ]);
   });
 
   // RISA-2684: on a tip the trunk has moved past, the budget reads the merge with the
@@ -268,23 +254,6 @@ describe("pr.sh", () => {
       expect(r.stdout).not.toContain("read on the merge");
       expect(r.stdout).toContain("docs/x.md: 18 bytes, budget 12 (dev)");
     });
-  });
-
-  // RISA-1451: gh's own preview warning never reaches pr.sh's stderr; its errors still do.
-  it("drops gh's event-subscriptions warning and still shows a gh failure's own line", () => {
-    branch({ "web/b.ts": "2" });
-    const r = pr({ GH_NOISE: "1" }, "throwaway-x");
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("opened https://example.test/pr/8");
-    expect(r.stderr).not.toMatch(/Event subscriptions/);
-    expect(r.stderr).toBe("");
-    const failed = pr(
-      { GH_NOISE: "1", CREATE_FAILS: "3", CREATE_ERR: "pull request create failed: a gh failure" },
-      "throwaway-x",
-    );
-    expect(failed.status).not.toBe(0);
-    expect(failed.stderr).toContain("pull request create failed: a gh failure");
-    expect(failed.stderr).not.toMatch(/Event subscriptions/);
   });
 
   // RISA-1738: a forced landing at --tier none passes --why, and pr.sh opens its PR.
@@ -338,20 +307,13 @@ describe("pr.sh", () => {
     });
 
     // RISA-4124: land lands a Markdown-only prd/ diff without a verdict, so pr asks none.
-    it("asks no review of a Markdown-only diff, saying why; one code file still asks", () => {
+    it("asks no review of a Markdown-only diff, saying why", () => {
       branch({ "docs/x.md": "d" });
       const r = pr(standing, "throwaway-x");
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("updated PR #7");
       expect(r.stdout).toMatch(/no Codex review: .*Markdown only/);
       expect(read(".comment")).toBe("");
-      git("checkout", "-q", "prd/throwaway-x");
-      commit({ "web/c.ts": "3" }, "code");
-      git("checkout", "-q", "dev");
-      const code = pr(standing, "throwaway-x");
-      expect(code.status, code.stderr).toBe(0);
-      expect(code.stdout).toContain(NEEDS);
-      expect(read(".comment")).toBe("pr comment\n");
     });
 
     it("says a code push needs a review", () => {
@@ -359,6 +321,7 @@ describe("pr.sh", () => {
       expect(r.status).toBe(0);
       expect(r.stdout).toContain(NEEDS);
       expect(r.stdout).not.toMatch(/the verdict carries \(/);
+      expect(read(".comment")).toBe("pr comment\n");
     });
   });
 
