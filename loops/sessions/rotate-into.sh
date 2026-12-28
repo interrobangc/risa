@@ -245,11 +245,13 @@ echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headles
 
 # The old turn's rest, when it holds a phone message (step 1); a session with no chat files has none.
 # In that time it may have ended and another process taken its name (a new launch, or its own resumed), which is never this run's to end.
-replaced() {
+replaced() { ends_nothing "$name is another process's now, no longer pid $old's"; }
+# ends_nothing WHY → gives this run up with the old session left as it was.
+ends_nothing() {
   release_slot
   # The same record where its service only moved it to another pid: it goes on, so no longer as one being replaced.
   [[ -z $rec_pid ]] || sessions set "$name" --if-pid "$rec_pid" rotating= >/dev/null 2>&1 || true
-  die "rotate-into: $name is another process's now, no longer pid $old's; nothing was ended"
+  die "rotate-into: $1; nothing was ended"
 }
 code=0
 [[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
@@ -257,9 +259,16 @@ code=0
 ((code != 3)) || replaced
 
 if [[ -n $headless ]]; then
-  code=0
-  node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
+  # 5: the look before the stop failed (ps, its service), so the job's own stop was never tried, and its service would
+  # resume a session ended by signal alone (RISA-5708): one more try, then this run gives up.
+  for try in 1 2; do
+    code=0
+    node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
+    ((code == 5 && try == 1)) || break
+    sleep 2
+  done
   ((code != 3)) || replaced
+  ((code != 5)) || ends_nothing "whether $name runs can't be told, so its stop wasn't tried"
   ((code == 0)) ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else
