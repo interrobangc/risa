@@ -40,23 +40,31 @@ export const unreadHere = (why: string): void => {
 };
 /** The time left to the gitWithin this runs under; undefined with none. */
 export const msLeftHere = (): number | undefined =>
-  within ? Math.max(1, within.until - Date.now()) : undefined;
+  within ? Math.max(1, Math.ceil(within.until - Date.now())) : undefined;
 /** How many of tryGit's calls have failed: a read made over one isn't kept for the tick. */
 let failures = 0;
+/** The commands whose exit 1 is an answer: no such ref, no ancestor. Any other's is a failure. */
+const SAYS_NO = ["rev-parse", "merge-base"];
+/** What git's failure E on ARGS says: its own last words, for who has to mend it. */
+function failureOf(args: string[], e: unknown): string {
+  const { code, stderr, message } = e as Error & { stderr?: string; code?: string };
+  if (code === "ETIMEDOUT") return `git ${args[0]} gave no answer in time`;
+  const said = String(stderr ?? "")
+    .split("\n")
+    .filter((l) => l.trim());
+  return `git ${args[0]} failed: ${said.at(-1)?.trim() ?? message.split("\n")[0]}`;
+}
 export const tryGit = (repo: string, args: string[]): string | null => {
   try {
     return git(repo, args);
   } catch (e) {
-    // git's exit 1 ("no such ref") and a path the ref doesn't hold are normal absences.
-    const { status, stderr, message, code } = e as Error & {
-      status?: number;
-      stderr?: string;
-      code?: string;
-    };
-    if (status !== 1 && !gitMissingPath(stderr ?? "")) {
+    // An exit 1 that says no, and a path the ref doesn't hold, are normal absences.
+    const { status, stderr, message } = e as Error & { status?: number; stderr?: string };
+    const no = status === 1 && SAYS_NO.includes(args[0] as string);
+    if (!no && !gitMissingPath(stderr ?? "")) {
       console.error(`landed: git ${args[0]} failed: ${message}`);
       failures++;
-      unreadHere(`git ${args[0]} ${code === "ETIMEDOUT" ? "gave no answer in time" : "failed"}`);
+      unreadHere(failureOf(args, e));
     }
     return null;
   }
@@ -173,7 +181,14 @@ export const forgetLocalBranches = (repo: string) => tickForget(branchesKey(repo
 
 function readBranches(repo: string): Map<string, string> {
   const out = new Map<string, string>();
-  for (const l of lines(git(repo, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"]))) {
+  const args = ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/"];
+  let read: string;
+  try {
+    read = git(repo, args);
+  } catch (e) {
+    throw new Error(failureOf(args, e), { cause: e });
+  }
+  for (const l of lines(read)) {
     const at = l.indexOf(" ");
     out.set(l.slice(at + 1).replace(/^refs\/heads\//, ""), l.slice(0, at));
   }

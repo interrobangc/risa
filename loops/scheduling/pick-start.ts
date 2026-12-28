@@ -46,9 +46,10 @@ export function startRule(facts: PickFacts, view: PickView) {
   const share = fixesShare(caps.prds);
   const fixesHeld = laneRows.filter(standing).length + urgentHotfixes;
   // An `After` topic is met once done, or once landed with its row left planned (RISA-4334: its
-  // close-out never marked it, and its dependents waited on a topic that would never run again).
+  // close-out never marked it, and its dependents waited on a topic that would never run again). One git gives no
+  // answer on isn't, whatever its row says.
   const unmet = (r: PickRow): string[] =>
-    (r.after ?? []).filter((t) => byTopic.get(t)?.state !== "done" && !landedWhy(t));
+    (r.after ?? []).filter((t) => unreadWhy(t) || (byTopic.get(t)?.state !== "done" && !landedWhy(t)));
 
   const sharesText = (h: { topic: string; file: string }): string => `shares ${h.file} with ${h.topic}`;
   /**

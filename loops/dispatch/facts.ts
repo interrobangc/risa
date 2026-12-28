@@ -343,15 +343,21 @@ type Tree = { branch: string };
  * The fix topics with work still to land: their builder marks fixes done before their landing (RISA-4689), so
  * only the branch says so. Read for the marked rows with a worktree alone.
  */
-const unlandedOf = (main: string, rows: Row[], worktrees: Tree[], unread: LandedUnread) =>
+const unlandedOf = (
+  main: string,
+  rows: Row[],
+  worktrees: Tree[],
+  unread: Required<Omit<LandedUnread, "all">>,
+) =>
   worktrees.flatMap((w) => {
     const t = topicOn(w);
     const flags = rows.find((r) => r.topic === t)?.flags ?? [];
     if (!t || !flags.includes("standing") || !flags.includes("builder")) return [];
     try {
+      unread.asked.push(t);
       return gitWithin(topicLimit(), () => holdsCode(main, t)) ? [t] : [];
     } catch (e) {
-      // Neither landed nor not: the pick leaves it as it is, and the coordinator is told (dead-lane.ts).
+      // Neither landed nor not: the pick leaves it as it is, and the coordinator is told (start-held.ts).
       unread.topics[t] = (e as Error).message;
       return [];
     }
@@ -409,9 +415,10 @@ export function gather(
   const gate = readLoadGate(env);
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
-  const landedUnread: LandedUnread = { topics: {} };
+  const landedUnread: LandedUnread & { asked: string[] } = { topics: {}, asked: [] };
   const bounds = {
     ...tickBounds(() => {}),
+    asks: (topics: string[]) => landedUnread.asked.push(...topics),
     unread: (why: string, topics: string[], all: boolean) => {
       for (const t of topics) landedUnread.topics[t] = why;
       if (all) landedUnread.all = why;

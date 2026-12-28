@@ -250,15 +250,15 @@ describe("planFile", () => {
 });
 
 describe("a read bounded by fetchMs", () => {
-  /** A git first on the PATH whose network commands hang, each noted in LOG. */
-  const hangingGit = () => {
+  /** A git first on the PATH whose network commands (or HANGS) hang, each noted in LOG. */
+  const hangingGit = (hangs = "fetch|ls-remote") => {
     const bin = join(root, "bin");
     const log = join(root, "network");
     mkdirSync(bin);
     const real = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
     writeFileSync(
       join(bin, "git"),
-      `#!/bin/sh\nfor a in "$@"; do case "$a" in fetch|ls-remote) echo "$a" >> '${log}'; exec sleep 60 ;; esac; done\nexec '${real}' "$@"\n`,
+      `#!/bin/sh\nfor a in "$@"; do case "$a" in ${hangs}) echo "$a" >> '${log}'; exec sleep 60 ;; esac; done\nexec '${real}' "$@"\n`,
     );
     chmodSync(join(bin, "git"), 0o755);
     process.env.PATH = `${bin}:${saved.PATH}`;
@@ -282,6 +282,17 @@ describe("a read bounded by fetchMs", () => {
     // One bound over every network command, the ls-remote after a failed fetch too.
     expect(Date.now() - start).toBeLessThan(scaledWait(10_000));
     expect(readFileSync(log, "utf8")).toContain("fetch\n");
+  });
+
+  it("ends a local read of the store that hangs at its time, with an error and never as no plan (RISA-5617)", () => {
+    const main = mainWith({ "README.md": "r\n" });
+    store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
+    const log = hangingGit("rev-parse|show|for-each-ref");
+    const start = Date.now();
+    const read = { env, fetch: false, by: start + 2000 };
+    expect(() => planText(planned(), main, "t", "plan", read)).toThrow(/store/);
+    expect(Date.now() - start).toBeLessThan(scaledWait(10_000));
+    expect(readFileSync(log, "utf8")).not.toBe("");
   });
 });
 

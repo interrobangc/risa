@@ -61,20 +61,25 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const trunk = env.TRUNK || kinds.trunk;
   const items = topicItemsNow(p.main, handed.sendNotices);
   // One git gives no answer on waits, alone; where they all rest on that, one line says so (RISA-5617).
-  const unread: Record<string, string> = {};
-  let all = "";
+  // One the tick's facts have as unread isn't asked again: its pick was made on that. What fails here is added.
+  const seen = (g.facts.landedUnread ??= { topics: {}, asked: [] });
+  const unread = seen.topics;
   const boundsOn = (asked: string[]) =>
     tickBounds((why, topic) => {
-      if (!topic) all = why;
+      if (!topic) seen.all = why;
       for (const t of topic ? [topic] : asked) unread[t] = why;
     });
-  const plain = landedTopics(p.main, topics, trunk, { rows, items, bounds: boundsOn(topics) });
-  const rest = topics.filter((t) => !plain[t] && !unread[t]);
+  if (seen.all) for (const t of topics) unread[t] = seen.all;
+  const asked = topics.filter((t) => !unread[t]);
+  seen.asked.push(...asked);
+  const plain = landedTopics(p.main, asked, trunk, { rows, items, bounds: boundsOn(asked) });
+  const rest = asked.filter((t) => !plain[t] && !unread[t]);
   const code = landedWithCode(p.main, rest, trunk, boundsOn(rest));
   const landed = topics.filter((t) => plain[t] || code[t] || unread[t]);
   const quiet = () => {};
   // A dry run says every wait itself (sayWould).
   const tell = mode.dryRun ? quiet : say;
+  const { all } = seen;
   if (all) tell(`finish: which topics have landed can't be read: ${all}`);
   // Only gatherFinish reads the table, so ps runs only when a landed topic needs it (RISA-3677).
   let table: ReturnType<typeof g.processes> | undefined;
@@ -93,19 +98,24 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   };
-  return landed.map((topic) => readOrWait(topic, read, all && unread[topic] ? quiet : tell));
+  const note = (topic: string, why: string) => {
+    if (!noTable) unread[topic] ??= why;
+  };
+  return landed.map((topic) => readOrWait(topic, read, all && unread[topic] ? quiet : tell, note));
 }
 
-/** TOPIC as READ finds it; one git gives no answer on waits, said, and the others go on (RISA-5585). */
+/** TOPIC as READ finds it; one git gives no answer on waits, said and given to NOTE, and the others go on (RISA-5585). */
 export function readOrWait<T extends Candidate | null>(
   topic: string,
   read: (topic: string) => T,
   say: Say = () => {},
+  note: (topic: string, why: string) => void = () => {},
 ): T | Candidate {
   try {
     return read(topic);
   } catch (e) {
     const decision = waitUnread(topic, e);
+    note(topic, messageOf(e));
     say(`finish: ${topic} waits (${decision.why})`);
     return { topic, name: topic, decision };
   }
@@ -265,7 +275,11 @@ export const finishStep: Step<{ drain: Drain }> = {
       sayWould(candidates, finishPick(candidates, { reported }), say);
       return false;
     }
-    const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
+    const note = (topic: string, why: string) => {
+      (facts.g.facts.landedUnread ??= { topics: {}, asked: [] }).topics[topic] = why;
+    };
+    const again = (topic: string) =>
+      readOrWait(topic, (t) => decideAgain(facts, t, reported), undefined, note);
     const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
     return finishFirst(next, { candidates, reported }, stepDoor(facts), say);
   },

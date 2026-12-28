@@ -15,7 +15,7 @@ export const RUN_TIMEOUT_MS = 120_000;
 export const runLimit = (env = process.env) =>
   Number(env.RISA_DISPATCH_RUN_SECS) > 0 ? Number(env.RISA_DISPATCH_RUN_SECS) * 1000 : RUN_TIMEOUT_MS;
 /** What git's reads of one topic may take of that, where a tick reads many topics: a hung one leaves the others time. */
-export const topicLimit = () => runLimit() / 6;
+export const topicLimit = () => Math.max(1, Math.ceil(runLimit() / 6));
 /** The bounds of a tick's read of many topics (landing's), UNREAD told of each it gives no answer on. */
 export const tickBounds = (unread: Bounds["unread"]): Bounds => ({
   ms: runLimit(),

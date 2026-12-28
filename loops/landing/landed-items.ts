@@ -50,12 +50,13 @@ export function planOn(config: Config, repo: string, branch: string, topic: stri
   try {
     const fetchMs = msLeftHere();
     const gitMs = fetchMs;
+    const by = fetchMs === undefined ? undefined : Date.now() + fetchMs;
     // Only where a gitWithin hears it: UNREAD bounds the read, and one killed unheard would pass for no plan left.
     const unread =
       fetchMs === undefined
         ? undefined
         : (e: unknown) => unreadHere(`${topic}'s plan: ${(e as Error).message}`);
-    return planText(config, repo, topic, "plan", { ref: branch, fetchMs, gitMs, unread }) ?? "";
+    return planText(config, repo, topic, "plan", { ref: branch, fetchMs, gitMs, by, unread }) ?? "";
   } catch (e) {
     unreadHere(`${topic}'s plan can't be read`);
     console.error(`landed: couldn't read the plan of ${topic}: ${(e as Error).message}`);

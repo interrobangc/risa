@@ -87,7 +87,8 @@ export type PickSession = {
   own?: string | null;
 };
 
-export type LandedUnread = { topics: Record<string, string>; all?: string };
+/** `asked`: every topic asked about this tick, one that was read then in no `topics`. */
+export type LandedUnread = { topics: Record<string, string>; all?: string; asked?: string[] };
 
 export type PickAsk = {
   id: string;

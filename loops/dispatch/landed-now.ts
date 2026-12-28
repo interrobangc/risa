@@ -73,10 +73,16 @@ export function landedNow(
     worktrees: Tree[];
     items?: TopicItems;
     only?: string[];
-    bounds?: { ms: number; topicMs: number; unread: (why: string, topics: string[], all: boolean) => void };
+    bounds?: {
+      ms: number;
+      topicMs: number;
+      asks: (topics: string[]) => void;
+      unread: (why: string, topics: string[], all: boolean) => void;
+    };
   },
 ): Record<string, { sha: string }> {
   const topics = landable(rows, worktrees).filter((t) => !only || only.includes(t));
+  bounds?.asks(topics);
   const each = bounds && {
     ...bounds,
     unread: (why: string, topic?: string) => bounds.unread(why, topic ? [topic] : topics, !topic),

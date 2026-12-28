@@ -78,7 +78,7 @@
     "dispatch -> providers": 20,
     "dispatch -> queueing": 1,
     "dispatch -> roles": 14,
-    "dispatch -> scheduling": 45,
+    "dispatch -> scheduling": 46,
     "dispatch -> sessions": 45,
     "dispatch -> store": 26,
     "dispatch -> usage": 15,

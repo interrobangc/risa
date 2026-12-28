@@ -2,6 +2,7 @@
 // claim can be made. The pick's line says so each tick, which nobody reads, so one held for HELD_START_MIN is told
 // to the coordinator's mailbox once, with its cause, and again only after it was free in between. A wait that is as
 // it should be (the lane cap, another machine's tag or claim, no account with room) is none.
+import type { LandedUnread } from "../scheduling/door.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -12,11 +13,37 @@ import type { Say } from "./step.ts";
 export const HELD_START_MIN = 30;
 /** The mark of a fault that holds every topic. */
 const ALL = "*";
-const KEY = "held:";
 
 /** What a tick's step made of one topic: held by a fault, why, or not. */
 export type Tried = { topic: string; why: string | null; whole?: boolean; fault?: boolean };
 type Marks = NonNullable<DispatchState["heldStarts"]>;
+type Due = { mark: string; topic: string; why: string; minutes: number };
+/** Where the marks of a hold are kept, the key of what is told of it, and its words. */
+type Telling = {
+  kept: "heldStarts" | "landedUnread";
+  key: string;
+  textOf: (d: Due, machine: string) => string;
+};
+const STARTS: Telling = {
+  kept: "heldStarts",
+  key: "held:",
+  textOf: ({ mark, topic, why, minutes }, machine) => {
+    const what =
+      mark === ALL
+        ? `No topic starts on ${machine}, for ${minutes} min now (${topic} was the first in line)`
+        : `${topic} hasn't started on ${machine} for ${minutes} min, though it is its turn`;
+    return `${what}: ${why}. It starts by itself once that is mended.`;
+  },
+};
+/** The topics git gives no answer on, landed or not (RISA-5617). */
+const UNREAD: Telling = {
+  kept: "landedUnread",
+  key: "landed:",
+  textOf: ({ mark, topic, why, minutes }, machine) =>
+    mark === ALL
+      ? `Which topics have landed can't be read on ${machine}, for ${minutes} min now: ${why}. Till then none that may have landed is started, reopened or finished, and what waits on one waits. They go on by themselves once git answers.`
+      : `Whether ${topic} has landed can't be read on ${machine}, for ${minutes} min now: ${why}. Till then it isn't started, reopened or finished, and what waits on it waits. It goes on by itself once git answers.`,
+};
 
 /**
  * WAS (topic → when a fault first held its start, and when last) brought up to TRIED, and what has been held for
@@ -27,7 +54,7 @@ export function heldStarts(
   was: Marks | undefined,
   tried: Tried[],
   now: number,
-): { marks: Marks; due: { mark: string; topic: string; why: string; minutes: number }[] } {
+): { marks: Marks; due: Due[] } {
   const limit = HELD_START_MIN * 60_000;
   const marks: Marks = Object.fromEntries(Object.entries(was ?? {}).filter(([, m]) => now - m.last < limit));
   const due = [];
@@ -55,27 +82,22 @@ export function actOnHeldStarts(
     was,
     now,
     machine,
-  }: { was: Pick<DispatchState, "heldStarts" | "coordinatorTold">; now: number; machine: string },
+  }: { was: Pick<DispatchState, Telling["kept"] | "coordinatorTold">; now: number; machine: string },
   door: Pick<StepDoor, "update" | "tellOnce">,
   say: Say,
+  { kept, key, textOf }: Telling = STARTS,
 ) {
   // Told of a hold that ended, or of one before this one.
   const spent = Object.entries(was.coordinatorTold ?? {}).flatMap(([k, at]) =>
-    k.startsWith(KEY) && !(Date.parse(at) >= (marks[k.slice(KEY.length)]?.since ?? Infinity)) ? [k] : [],
+    k.startsWith(key) && !(Date.parse(at) >= (marks[k.slice(key.length)]?.since ?? Infinity)) ? [k] : [],
   );
-  if (spent.length || JSON.stringify(marks) !== JSON.stringify(was.heldStarts ?? {}))
+  if (spent.length || JSON.stringify(marks) !== JSON.stringify(was[kept] ?? {}))
     door.update((s) => {
-      s.heldStarts = marks;
-      if (!Object.keys(marks).length) delete s.heldStarts;
+      s[kept] = marks;
+      if (!Object.keys(marks).length) delete s[kept];
       for (const k of spent) delete s.coordinatorTold?.[k];
     });
-  for (const { mark, topic, why, minutes } of due) {
-    const what =
-      mark === ALL
-        ? `No topic starts on ${machine}, for ${minutes} min now (${topic} was the first in line)`
-        : `${topic} hasn't started on ${machine} for ${minutes} min, though it is its turn`;
-    door.tellOnce(`${KEY}${mark}`, `${what}: ${why}. It starts by itself once that is mended.`, now, say);
-  }
+  for (const d of due) door.tellOnce(`${key}${d.mark}`, textOf(d, machine), now, say);
 }
 
 /** The step's end: what it TRIED this tick, marked and told. */
@@ -83,4 +105,28 @@ export function tellHeldStarts(facts: DoorFacts, tried: Tried[], machine: string
   const { now } = facts.g.facts;
   const was = readState(facts.p.state);
   actOnHeldStarts(heldStarts(was.heldStarts, tried, now), { was, now, machine }, stepDoor(facts), say);
+}
+
+/**
+ * What git gave no answer on this tick, marked and told as a held start is. A topic nobody asked about, or one behind
+ * a read they all rest on that failed, keeps its mark: only an answer ends it.
+ */
+export function tellLandedUnread(facts: DoorFacts, unread: LandedUnread, machine: string, say: Say) {
+  const { now } = facts.g.facts;
+  const was = readState(facts.p.state);
+  const { topics, all, asked = [] } = unread;
+  const tried: Tried[] = all
+    ? [{ topic: ALL, why: all, whole: true, fault: true }]
+    : [...new Set([...asked, ...Object.keys(topics)])].map((topic) => ({
+        topic,
+        why: topics[topic] ?? null,
+        fault: Object.hasOwn(topics, topic),
+      }));
+  actOnHeldStarts(
+    heldStarts(was.landedUnread, tried, now),
+    { was, now, machine },
+    stepDoor(facts),
+    say,
+    UNREAD,
+  );
 }

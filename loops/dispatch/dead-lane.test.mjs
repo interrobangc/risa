@@ -107,25 +107,44 @@ describe("deadLaneStep", () => {
 });
 
 describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
-  it("is told once after the whole window, and one line stands for them all where they rest on one read", () => {
+  const setup = () => {
     const state = join(testTempDir("dead-lane-"), "dispatch.json");
     writeFileSync(state, "{}");
     const told = [];
     const tick = (landedUnread, min) => {
       const how = { dryRun: false, tell: (t) => told.push(t), out: () => {}, now: later(min) };
-      deadLaneStep({ state }, [], { ...how, facts: { landedUnread } });
+      deadLaneStep({ state }, [], { ...how, facts: { machine: "oven", landedUnread } });
       const s = readState(state);
       // The tick's other tells keep its key.
       expect(coordinatorTells(s.coordinatorTold, facts()).told).toEqual(s.coordinatorTold ?? {});
+      return s.landedUnread;
     };
-    const one = { topics: { a: "git gone quiet" } };
-    for (const min of [0, 29, 30, 60]) tick(one, min);
-    expect(told).toEqual([expect.stringMatching(/a has landed can't be read.*git gone quiet/)]);
-    tick({ topics: {} }, 61);
-    expect(readState(state)).toEqual({ coordinatorTold: {} });
-    for (const min of [70, 100])
-      tick({ topics: { a: "no branches", b: "no branches" }, all: "no branches" }, min);
-    expect(told).toHaveLength(2);
+    return { told, tick };
+  };
+  const one = { topics: { a: "git gone quiet" }, asked: ["a"] };
+  const all = { topics: { a: "no branches", b: "no branches" }, asked: ["a", "b"], all: "no branches" };
+
+  it("is told once after the whole window, and forgotten once git answers", () => {
+    const { told, tick } = setup();
+    for (const min of [0, 29, 30, 50]) tick(one, min);
+    expect(told).toEqual([expect.stringMatching(/a has landed can't be read on oven.*git gone quiet/)]);
+    expect(tick({ topics: {}, asked: ["a"] }, 51)).toBeUndefined();
+    tick(one, 52);
+    expect(told).toHaveLength(1);
+  });
+
+  it("one line stands for them all, and a tick that couldn't ask of one keeps its time", () => {
+    const { told, tick } = setup();
+    for (const min of [0, 25]) tick(all, min);
+    expect(tick(all, 30)).toEqual({ "*": { since: later(0), last: later(30) } });
+    expect(told).toEqual([expect.stringMatching(/^Which topics have landed.*no branches/)]);
+
+    const b = setup();
+    for (const min of [0, 27]) b.tick(one, min);
+    b.tick(all, 28);
+    b.tick({ topics: {}, asked: ["b"] }, 29);
+    b.tick(one, 30);
+    expect(b.told).toEqual([expect.stringMatching(/^Whether a has landed/)]);
   });
 
   it("isn't called at rest: it may have landed", () => {

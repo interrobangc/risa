@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { stateOf } from "../test-support/backlog-text.ts";
 import { MAX_REOPENS, REOPEN_OPTIONS, fixesShare } from "./pick-facts.ts";
-import { hotCollision, hotKeepers, parkedRow, planRestartsKept, spentRow } from "./pick-holds.ts";
+import { awaited, hotCollision, hotKeepers, parkedRow, planRestartsKept, spentRow } from "./pick-holds.ts";
 import {
   outsideWaits,
   parkedBlock,
@@ -1407,6 +1407,24 @@ describe("a topic git gives no answer on is neither landed nor not (RISA-5617)",
     expect(at(false).action).toBe("none");
     expect(at(false).reasons).toEqual([{ topic: "a", why: expect.stringContaining("isn't reopened") }]);
     expect(whyOf(at(true), "a")).toBe("running");
+  });
+
+  it.each([
+    ["the closer of a done wave", "running", { lander: "open" }],
+    ["one signed off", "running", { bye: true }],
+    ["one whose row reads done", "done", {}],
+  ])("comes before what else would be said of a gone session: %s", (_what, state, more) => {
+    const sessions = [session("prd-a", { live: false, ...more })];
+    const p = go({ rows: [row("a", state)], worktrees: [prdWt("a")], sessions, landedUnread });
+    expect(p.action).toBe("none");
+    expect(p.reasons.some((r) => r.down)).toBe(false);
+  });
+
+  it("holds what waits on it though its row reads done", () => {
+    const rows = [row("a", "done"), row("b", "planned", { after: ["a"] })];
+    expect(go({ rows }).topic).toBe("b");
+    expect(go({ rows, landedUnread }).action).toBe("none");
+    expect(awaited(rows[1], rows, {}, landedUnread.topics)).toEqual(["a"]);
   });
 });
 

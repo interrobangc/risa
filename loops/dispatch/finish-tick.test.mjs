@@ -277,12 +277,13 @@ cp.execFileSync = (file, args, ...rest) => {
 syncBuiltinESMExports();
 `;
 
-/** A node hook under which git's reading of doc's branch line runs out of its time. */
+/** A node hook under which git's first reading of doc's branch line runs out of its time: the tick's facts make it. */
 const UNREAD = `import { createRequire, syncBuiltinESMExports } from "node:module";
 const cp = createRequire(import.meta.url)("node:child_process");
 const real = cp.execFileSync;
+let hung = 0;
 cp.execFileSync = (file, args, ...rest) => {
-  if (file === "git" && args?.includes("rev-list") && args.includes("prd/doc"))
+  if (file === "git" && args?.includes("rev-list") && args.includes("prd/doc") && !hung++)
     throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
   return real(file, args, ...rest);
 };

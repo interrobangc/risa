@@ -115,7 +115,10 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       if (w.kind === "prd" && !s?.live && !s?.unknown) down.add(w.topic);
       return text;
     };
-    if (finished) why = staysDown("done; its worktree is left over");
+    // Neither landed nor not: a reopen, the closer's too, could start a finished topic again, and none is called down.
+    if (w.kind === "prd" && unreadWhy(w.topic) && !s?.live && !s?.unknown && !flags(row).includes("hold"))
+      why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
+    else if (finished) why = staysDown("done; its worktree is left over");
     // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a
     // done lander wave included (RISA-2571).
     else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
@@ -148,9 +151,6 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       }
     } else if (landed && !s?.live)
       why = staysDown(`${landed}: not reopened (${toolCmd.prd} rm ${w.name} marks it done)`);
-    // Neither landed nor not: a reopen could start a finished topic again (RISA-5617).
-    else if (w.kind === "prd" && unreadWhy(w.topic) && !s?.live && !s?.unknown)
-      why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
     // Closed on purpose (RISA-1571): rm marked the record before its teardown, so a session that
     // ended before the worktree went (rm's own end of its caller, or rm stopped part way) is no death.
     else if (s?.removing && !s.live)

@@ -25,9 +25,10 @@ type Env = Record<string, string | undefined>;
 /**
  * `fetch: false` reads the store clone's last fetched copy with no network; `env`
  * finds the store's clones (RISA_INBOX_STORE); `fetchMs` bounds the fetch: past it, the
- * last fetched copy is read, or a StoreError thrown with none.
+ * last fetched copy is read, or a StoreError thrown with none; `by` (epoch ms) ends each of the
+ * store's git commands, a local one too.
  */
-export type ReadOpts = { fetch?: boolean; env?: Env; fetchMs?: number };
+export type ReadOpts = { fetch?: boolean; env?: Env; fetchMs?: number; by?: number };
 
 /** A plan in the project's own repo that git can't read: not one that isn't there. */
 export class PlanUnread extends Error {}
@@ -95,13 +96,13 @@ export function planPath(config: Config, topic: string, kind: PlanKind): string 
 export function planHome(
   config: Config,
   topic: string,
-  { env = process.env, fetch = true, fetchMs }: ReadOpts = {},
+  { env = process.env, fetch = true, fetchMs, by }: ReadOpts = {},
 ): "store" | "repo" {
   const planning = planningStore(config);
   if (!planning) return "repo";
   const store = storeFor(planning.repo, { env });
   const has = (kind: PlanKind, f: boolean) =>
-    store.read(planPath(config, topic, kind) as string, { fetch: f, strict: true, fetchMs }) !== null;
+    store.read(planPath(config, topic, kind) as string, { fetch: f, strict: true, fetchMs, by }) !== null;
   return has("plan", fetch) || has("prd", false) ? "store" : "repo";
 }
 
@@ -124,6 +125,7 @@ export function planText(
     env = process.env,
     fetch = true,
     fetchMs,
+    by,
     strict = false,
     gitMs = GIT_MS,
     unread,
@@ -135,11 +137,12 @@ export function planText(
     unread?: (why: unknown) => void;
   } = {},
 ): string | null {
-  if (planHome(config, topic, { env, fetch, fetchMs }) === "store") {
+  if (planHome(config, topic, { env, fetch, fetchMs, by }) === "store") {
     const planning = planningStore(config) as { repo: string };
     return storeFor(planning.repo, { env }).read(planPath(config, topic, kind) as string, {
       fetch: false,
       strict: true,
+      by,
     });
   }
   const rel = planFile(config, topic, kind);

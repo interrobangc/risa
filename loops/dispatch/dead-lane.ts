@@ -7,14 +7,12 @@
 // And the topics at rest on nothing (RISA-5225): one whose session ended itself and named nothing it waits for
 // holds no lane, and stays down until something comes for it. The session may have stopped too early, so the
 // coordinator is told once an end, with what is left of the topic, read for that one message.
-//
-// And the topics git gives no answer on, landed or not (RISA-5617): each waits, and one that still does after
-// DEAD_LANE_MIN is told the same way, once.
 import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { gitWithin, itemsLeft, planLeft, planOn } from "../landing/door.ts";
 import { downTopics } from "../scheduling/door.ts";
-import type { LandedUnread, Reason } from "../scheduling/door.ts";
+import type { Reason } from "../scheduling/door.ts";
 import { namesNothing } from "../sessions/door.ts";
+import { tellLandedUnread } from "./start-held.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
@@ -53,53 +51,27 @@ type Lanes = ReturnType<typeof deadLanes>;
 /** Keeps the marks and the told keys in the state, WAS what it held, and tells of each due lane once. */
 export function actOnDeadLanes(
   { since, due }: Lanes,
-  { was, now }: { was: Pick<DispatchState, Kept | "coordinatorTold">; now: number },
+  { was, now }: { was: Pick<DispatchState, "deadLanes" | "coordinatorTold">; now: number },
   door: Pick<StepDoor, "update" | "tellOnce">,
   say: Say,
-  { kept, key, textOf }: Telling = DEAD,
 ) {
   const spent = Object.keys(was.coordinatorTold ?? {}).filter(
-    (k) => k.startsWith(key) && !(k.slice(key.length) in since),
+    (k) => k.startsWith("dead:") && !(k.slice("dead:".length) in since),
   );
-  if (spent.length || JSON.stringify(since) !== JSON.stringify(was[kept] ?? {}))
+  if (spent.length || JSON.stringify(since) !== JSON.stringify(was.deadLanes ?? {}))
     door.update((s) => {
-      s[kept] = since;
-      if (!Object.keys(since).length) delete s[kept];
+      s.deadLanes = since;
+      if (!Object.keys(since).length) delete s.deadLanes;
       for (const k of spent) delete s.coordinatorTold?.[k];
     });
-  for (const d of due) door.tellOnce(`${key}${d.topic}`, textOf(d), now, say);
-}
-
-type Due = Lanes["due"][number];
-/** Where the marks of a hold are kept, the key of what is told of it, and its words. */
-type Kept = "deadLanes" | "landedUnread";
-type Telling = { kept: Kept; key: string; textOf: (d: Due) => string };
-const DEAD: Telling = {
-  kept: "deadLanes",
-  key: "dead:",
-  textOf: (d) =>
-    [
+  for (const d of due) {
+    const text = [
       `${d.topic}'s lane is dead: no orchestrator for ${d.minutes} min, and none is coming: ${d.why}.`,
       `It still holds its lane and its fleet claim, so topics behind it wait. Clears: \`${toolCmd.prd} finish ${d.topic} --dry-run\` says what is left; \`${toolCmd.prd} rm ${d.topic}\` frees it.`,
-    ].join("\n"),
-};
-
-/** The mark of what every topic's reading rests on. */
-const ALL = "*";
-/** A topic git gives no answer on (RISA-5617): told as a dead lane is, by its own marks. */
-const UNREAD: Telling = {
-  kept: "landedUnread",
-  key: "landed:",
-  textOf: ({ topic, why, minutes }) =>
-    topic === ALL
-      ? `Which topics have landed can't be read here, for ${minutes} min now: ${why}. Till then none that may have landed is started, reopened or finished, and what waits on one waits. They go on by themselves once git answers.`
-      : `Whether ${topic} has landed can't be read here, for ${minutes} min now: ${why}. Till then it isn't started, reopened or finished, and what waits on it waits. It goes on by itself once git answers.`,
-};
-/** What git gave no answer on, as deadLanes takes it: one for them all where they rest on the same read. */
-export const unreadOf = ({ topics, all }: LandedUnread): Reason[] =>
-  all
-    ? [{ topic: ALL, why: all, down: true }]
-    : Object.entries(topics).map(([topic, why]) => ({ topic, why, down: true }));
+    ].join("\n");
+    door.tellOnce(`dead:${d.topic}`, text, now, say);
+  }
+}
 
 /** The command that brings a topic that is down back now, whole: `dispatch` refuses a go without who and why. */
 export const comeBackGo = (topic: string) =>
@@ -177,12 +149,13 @@ export const deadLaneStep: Step<{ reasons: Reason[] }> = {
     const { now } = facts.g.facts;
     const was = readState(facts.p.state);
     const lanes = deadLanes(was.deadLanes, reasons, now);
-    const unread = deadLanes(was.landedUnread, unreadOf(facts.g.facts.landedUnread ?? { topics: {} }), now);
     const rests = restsOnNothing(facts.g.facts, reasons);
     if (!facts.mode.dryRun) {
       const door = stepDoor(facts);
       actOnDeadLanes(lanes, { was, now }, door, say);
-      actOnDeadLanes(unread, { was, now }, door, say, UNREAD);
+      // After the finish, whose own reads are in it (RISA-5617).
+      const { landedUnread, machine } = facts.g.facts;
+      if (landedUnread) tellLandedUnread(facts, landedUnread, machine, say);
       // Every mark still on a record keeps its key, one passed over this tick too.
       const ends = new Set(
         (facts.g.facts.sessions ?? []).flatMap((s) =>
