@@ -761,6 +761,8 @@ writeFileSync(at("--answer"), JSON.stringify({ result: "not-run", note, findings
 
   it("beside a landCheck that edits, commits and adds files, the code review and the tests' tier read the commit, an edit of the builder's is never seen, and the checked commit lands (RISA-5166, RISA-5168)", async () => {
     hooks({
+      // One that changes nothing makes no commit.
+      landPrepare: "true",
       landCheck: `echo builder > ${join(wt, "src/two.txt")}; cat "$1/src/two.txt" > "$CASE/seen"; git -C "$1" status --porcelain >> "$CASE/seen"
 echo edited > "$1/src/two.txt"; git -C "$1" commit -qam stray; echo again > "$1/src/two.txt"; echo new > "$1/new.txt"; touch "$CASE/wrote"`,
     });
