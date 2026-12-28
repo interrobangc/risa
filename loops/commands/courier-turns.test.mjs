@@ -17,10 +17,19 @@ import { logsOf, noteStop } from "../sessions/chat-logs.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
+import {
+  beatOf,
+  call,
+  db,
+  hub,
+  machine,
+  soon,
+  stateOf,
+  useCourierHub,
+} from "../test-support/courier-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { beatOf, call, courierHub, db, hub, machine, soon, stateOf } from "./courier-fixture.ts";
 
-courierHub();
+useCourierHub();
 
 const DAY = 24 * 60 * 60_000;
 let n = 0;

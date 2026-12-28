@@ -1,5 +1,5 @@
-// The courier's machine for its tests: its real facts, run files, socket and hub (one for each test file), and the
-// session's own hook played by the test. Each machine has a project of its own; the sessions are records of this process.
+// A courier's tests' machines: each with a project and a home of its own on the file's one hub, its sessions records
+// of this process, a session's own hook and the phone played by the test.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
@@ -12,18 +12,19 @@ import { sessionsDirOf, writeRecord } from "../sessions/door.ts";
 import { processOf } from "../shared/processes.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
-import { freshHub } from "../test-support/test-hub.ts";
-import { removeTemp, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-import { courierFacts } from "./courier-facts.ts";
+import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { childEnv } from "./test-env.mjs";
+import { freshHub } from "./test-hub.ts";
+import { removeTemp, spawnGroup, tempDir, testTempDir } from "./test-temp.mjs";
+import { courierFacts } from "../commands/courier-facts.ts";
 
+/** The test file's one hub and a connection to it, there once useCourierHub's beforeAll has run. */
 export let db: any;
 export let hub: { url: string; drop: () => Promise<void> };
 
-/** One hub for the file that asks, in `db` and `hub`. */
-export function courierHub() {
-  let dir: string;
+/** One freshHub for the calling test file, dropped at its end. */
+export function useCourierHub() {
+  let dir = "";
   beforeAll(async () => {
     dir = tempDir("courier");
     hub = await freshHub(join(dir, "hub"));
@@ -36,8 +37,8 @@ export function courierHub() {
   });
 }
 
-export const PID = process.pid;
-export const STARTED = new Date(processOf(PID)?.startedMs ?? 0).toISOString();
+const PID = process.pid;
+const STARTED = new Date(processOf(PID)?.startedMs ?? 0).toISOString();
 export const call = (on: any, op: string, args: any): Promise<any> =>
   (OPS as Record<string, any>)[op](on, args);
 let n = 0;
@@ -71,7 +72,7 @@ export async function machine({ key = true, on = true } = {}) {
     {
       record = {},
       conversation = `talk-${project}-${name}`,
-      transcript = "",
+      transcript = null as string | null,
       launch = `launch-${name}`,
     } = {},
   ) => {
@@ -93,7 +94,7 @@ export async function machine({ key = true, on = true } = {}) {
     await new Promise((done) => server.listen(socket, () => done(null)));
     onTestFinished(() => void server.close());
     chat.reserveRun(run);
-    chat.bindRun(run, { conversation, transcript: transcript || null, socket }, "", {});
+    chat.bindRun(run, { conversation, transcript, socket }, "", {});
     let took = 0;
     return {
       run,
@@ -132,15 +133,15 @@ export async function machine({ key = true, on = true } = {}) {
     return e.id;
   };
   /** The courier's own process, or node's on ARGS. */
-  const spawnCourier = (args = [join(import.meta.dirname, "courier.ts"), "run"]) => {
+  const spawnCourier = (args = [join(import.meta.dirname, "../commands/courier.ts"), "run"]) => {
     const child = spawnGroup(process.execPath, args, {
       env,
       stdio: ["ignore", "pipe", "pipe"],
       limit: 60,
     });
     let out = "";
-    child.stdout?.setEncoding("utf8").on("data", (d: any) => (out += d));
-    child.stderr?.setEncoding("utf8").on("data", (d: any) => (out += d));
+    child.stdout?.setEncoding("utf8").on("data", (d: string) => (out += d));
+    child.stderr?.setEncoding("utf8").on("data", (d: string) => (out += d));
     const code = new Promise((done) => child.on("close", done));
     return { child, code, out: () => out };
   };
@@ -148,9 +149,15 @@ export async function machine({ key = true, on = true } = {}) {
   const start = async ({
     seam = call,
     passMs = 100,
-    beatMs = 20_000,
     connectTo = null,
+    beatMs = 20_000,
     now = Date.now,
+  }: {
+    seam?: typeof call;
+    passMs?: number;
+    connectTo?: (() => Promise<any>) | null;
+    beatMs?: number;
+    now?: () => number;
   } = {}) => {
     const stopped = new AbortController();
     const lines: string[] = [];
@@ -178,7 +185,7 @@ export async function machine({ key = true, on = true } = {}) {
     if (!connectTo) await expect.poll(() => lines, { timeout: 15_000 }).toContain("serving");
     return { stop, lines, called };
   };
-  return { home, env, name, project, sessions, main, session, send, start, spawnCourier };
+  return { home, env, name, project, sessions, session, send, start, spawnCourier };
 }
 export const stateOf = async (id: string) => await call(db, "console.lookup", { id });
 export const soon = (read: () => any) => expect.poll(read, { timeout: 15_000 });

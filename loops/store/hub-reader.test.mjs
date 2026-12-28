@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect, migrate } from "./hub-db.ts";
+import { OPS } from "./hub-ops.ts";
 import { READER, readerState, readerStatements, schemaOwner } from "./hub-reader.ts";
 
 const VIEWS = [
@@ -100,6 +101,35 @@ describe("the reader role", () => {
       await expect(db.query("create table public.notes (a int)")).rejects.toThrow(/permission denied/);
     });
     expect(await db.query("select to_regclass('public.notes') as t")).toEqual([{ t: null }]);
+  });
+
+  it("reads a ranked question and whose home it is, though not the tables and the view under them (RISA-5638)", async () => {
+    const project = "bakery";
+    const { id } = await as(db, OWNER, async () => {
+      await OPS["records.put"](db, { kind: "digest", key: project, record: { machine: "galley" } });
+      const filed = await OPS["asks.create"](db, {
+        project,
+        machine: "galley",
+        ask: { kind: "question", askedAt: "2026-12-20T09:00:00.000Z", text: "Rye or spelt?", options: [] },
+      });
+      const fact = { project, questions: [{ id: filed.id, urgency: "now", reasons: [], push: true }] };
+      await db.query(
+        `insert into machine_facts (machine, kind, key, fact, seen_at, expires_at)
+         values ('galley', 'asks-ranked', $1, $2, now(), now() + interval '1 hour')`,
+        [project, fact],
+      );
+      return filed;
+    });
+    try {
+      await as(db, READER, async () => {
+        expect(await db.query("select questions, home from fleet_read.asks_ranked")).toEqual([
+          { questions: [{ id, text: "Rye or spelt?", urgency: "now", reasons: [], push: true }], home: true },
+        ]);
+        await expect(db.query("select * from public.project_homes")).rejects.toThrow(/permission denied/);
+      });
+    } finally {
+      await as(db, OWNER, () => db.exec("delete from machine_facts; delete from asks; delete from records"));
+    }
   });
 
   it("a view the schema's owner adds later reads as the reader with no further grant", async () => {

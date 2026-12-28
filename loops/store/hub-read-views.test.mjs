@@ -83,6 +83,7 @@ const GOLDEN = {
     ["machine", TEXT],
     ["questions", JSONB],
     ["seen_at", TIME],
+    ["home", "boolean"],
   ],
   claims: [
     ["project", TEXT],
@@ -847,6 +848,46 @@ describe("the read views", () => {
       ]);
       const rows = await ranked({ project: "ranked-twin" });
       expect(rows.map((r) => [r.machine, r.questions[0].push])).toEqual([
+        ["buoy", true],
+        ["ranker", false],
+      ]);
+    });
+
+    it("marks the row of the machine the digest names, and none while no digest or two machines say", async () => {
+      const project = "ranked-home";
+      for (const machine of ["ranker", "buoy"]) await publish(machine, { home: { project, questions: [] } });
+      const homes = async () => (await ranked({ project })).map((r) => [r.machine, r.home]);
+      const digest = (/** @type {any} */ record) =>
+        OPS["records.put"](db, { kind: "digest", key: project, record });
+      const lease = (/** @type {string} */ machine) =>
+        db.query(
+          `insert into leads (project, machine, renewed_at) values ($1, $2, '2020-01-01')
+             on conflict (project) do update set machine = excluded.machine`,
+          [project, machine],
+        );
+      const none = [
+        ["buoy", null],
+        ["ranker", null],
+      ];
+      expect(await homes()).toEqual(none);
+      for (const machine of [5, "", null, ["ranker"]]) {
+        await digest({ machine });
+        expect(await homes()).toEqual(none);
+      }
+      // No lease at all: an older release takes none.
+      await digest({ machine: "ranker" });
+      const atRanker = [
+        ["buoy", false],
+        ["ranker", true],
+      ];
+      expect(await homes()).toEqual(atRanker);
+      await lease("ranker");
+      expect(await homes()).toEqual(atRanker);
+      // A lapsed lease counts too: which of the two is home, no one can say.
+      await lease("buoy");
+      expect(await homes()).toEqual(none);
+      await digest({ machine: "buoy" });
+      expect(await homes()).toEqual([
         ["buoy", true],
         ["ranker", false],
       ]);

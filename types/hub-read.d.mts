@@ -81,15 +81,21 @@ export interface RankedQuestion {
   text: string | null;
   urgency: string; // "now", "soon" or "no": how it is ranked, which may be above its `blocks`
   reasons: string[]; // why, as `risa asks` words them
-  push: boolean; // to be pushed now, by this machine's facts
+  push: boolean; // to be pushed now, by the row's machine's facts
 }
 
 /**
  * A project's open questions, most urgent first, as MACHINE ranks them (`fleet_read.asks_ranked`):
- * what `risa asks --relay --json` answers there, some seconds old. No row means nobody can vouch
- * for the project now: run that command. Run it too when your own environment changes
+ * what `risa asks --relay --json` answers there, some seconds old. No row means nobody can vouch for the project now: on its home machine run that
+ * command; elsewhere it reads old files. Run it too when your own environment changes
  * RISA_ASK_IDLE_MIN, RISA_TENDER_MIN or RISA_COORDINATOR_MIN, as a row is made on the standard
- * times. An empty QUESTIONS means none is open. For `push` take your own machine's row.
+ * times. An empty QUESTIONS means none is open.
+ * For `push`, take the project's HOME row, whichever machine you run on. With none, push nothing and
+ * say so in your log, unless this machine is the project's home (its digest names it, or it has no
+ * digest): there the command may still say which to push. Either way claim each question first
+ * (`risa --no-pin fleet push <project> <id>`) and push none without the claim given. One case needs no
+ * claim: a project whose asks are still files on this machine (no `.on-hub` in its asks folder), and
+ * only where this machine is its home, as above: another's checkout may hold old files too.
  * Take a row whose SEEN_AT is over 30 s old as no row, an empty list's too. The tender ranks at each
  * scan, every 5 s or a little more, and publishes a change at once, but facts that stay the same only
  * every 20 s, so a healthy row may be that old and a scan; a tender that hangs leaves its last row, push
@@ -100,6 +106,7 @@ export interface AsksRankedRow {
   machine: string;
   questions: RankedQuestion[];
   seen_at: string;
+  home: boolean | null; // whether MACHINE is the project's home; null: no digest says, or two machines claim it
 }
 
 /**

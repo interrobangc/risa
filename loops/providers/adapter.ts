@@ -370,6 +370,8 @@ export interface Adapter {
    * side by side and kept as a read of `state`'s own is. A read that fails keeps nothing: `state` reads it then.
    */
   readAhead?(records: RunnerRecord[]): Promise<void>;
+  /** How many times this process has had the program list an account's sessions, for `state` and `readAhead`, by the account's folder ("": the default). */
+  listings?(): Map<string, number>;
   /** Whether a process's command line (ps's) is the program's. */
   ours(args: string, ask?: ProcessAsk): boolean;
   /** The conversation a process of the program's runs, by its command line, else by the ENV its shells have; null: neither says. */

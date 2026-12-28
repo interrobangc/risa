@@ -37,10 +37,14 @@ const factOf = (/** @type {string} */ key, /** @type {number} */ round) => ({
 
 /**
  * Rounds of a tender on MACHINE over two repos, one per entry of RANKED (what the scanner gives that round, or
- * throws); NAME: both repos' config name (none: no config); FAILING: the rounds whose own scan throws. Gives each round's ranked facts on the hub as
+ * throws); SAID: the lines it logs each round; NAME: both repos' config name (none: no config); FAILING: the rounds whose own scan throws. Gives each round's ranked facts on the hub as
  * [key, round], the kinds there at the end, and the log.
  */
-async function rounds(machine, ranked, { failing = [], hubUp = () => true, name = "" } = {}) {
+async function rounds(
+  machine,
+  ranked,
+  { failing = [], hubUp = () => true, name = "", said = /** @type {string[][]} */ ([]) } = {},
+) {
   const home = testTempDir("tender-ranked-");
   for (const folder of ["bakery", "cellar"]) {
     mkdirSync(join(home, folder));
@@ -70,8 +74,9 @@ async function rounds(machine, ranked, { failing = [], hubUp = () => true, name 
   };
   /** The mark of the open round at each scan and each ranking, in order. @type {(object | null)[]} */
   const marks = [];
-  const scanner = vi.fn(async () => {
+  const scanner = vi.fn(async (/** @type {any} */ { log }) => {
     marks.push(tickSpan());
+    for (const line of said[round] ?? []) log(line);
     const given = ranked[round];
     if (given instanceof Error) throw given;
     return given;
@@ -159,6 +164,28 @@ it("that throws leaves no fact of its own, is logged once, and the others are st
   expect(seen).toEqual([[["bakery", 0]], [], []]);
   expect(kinds).toEqual(["tender"]);
   expect(log.split("the ranking failed: boom")).toHaveLength(2);
+});
+
+it("logs a project's unchanged line once while another's changes each round, and again once it was gone", async () => {
+  const said = [
+    ["bakery: left out", "cellar: try 1"],
+    ["bakery: left out", "cellar: try 2"],
+    ["cellar: try 3"],
+    ["bakery: left out", "cellar: try 3"],
+  ];
+  const { log } = await rounds(
+    "brewhouse",
+    said.map(() => []),
+    { said },
+  );
+  const lines = log.split("\n").flatMap((l) => l.match(/(?:bakery|cellar): .*$/) ?? []);
+  expect(lines).toEqual([
+    "bakery: left out",
+    "cellar: try 1",
+    "cellar: try 2",
+    "cellar: try 3",
+    "bakery: left out",
+  ]);
 });
 
 it("isn't asked without a connection, and holds nothing from before one was lost", async () => {

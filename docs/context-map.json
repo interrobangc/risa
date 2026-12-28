@@ -164,7 +164,6 @@
         "loops/test-support/arms-record.ts",
         "loops/test-support/check-hook-fixture.ts",
         "loops/test-support/config-fixture.mjs",
-        "loops/commands/courier-fixture.ts",
         "loops/dispatch/dispatch-fixture.mjs",
         "loops/dispatch/dispatch-place-fixture.ts",
         "loops/build/lander-hub-fixture.ts",
