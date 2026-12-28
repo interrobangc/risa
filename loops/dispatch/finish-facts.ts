@@ -13,7 +13,6 @@ import {
   forgetLocalBranches,
   inProgressOf,
   itemsLeft,
-  itemsOf,
   journalOf,
   landedTopics,
   landedWithCode,
@@ -27,7 +26,7 @@ import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { IDLE_MIN } from "./finish.ts";
-import type { FinishFacts } from "./finish.ts";
+import type { FinishFacts, FinishWait } from "./finish.ts";
 import { run } from "./run.ts";
 import { runLimit } from "./worktrees.ts";
 
@@ -36,6 +35,13 @@ const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 /** Git gave no answer a topic could be judged on: the topic waits, and holds up no other (RISA-5585). */
 export class GitUnread extends Error {
   override name = "GitUnread";
+}
+
+/** What a finish of TOPIC waits on after E, git giving no answer on it; any other E is thrown on. */
+export function waitUnread(topic: string, e: unknown): FinishWait {
+  if (!(e instanceof GitUnread)) throw e;
+  const why = `it can't be read: ${e.message}`;
+  return { kind: "wait", topic, why, waits: [why] };
 }
 
 /** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr). One killed at its limit throws GitUnread. */
@@ -73,7 +79,9 @@ const gone = (dir: string) => {
     statSync(dir);
     return false;
   } catch (e) {
-    return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "");
+    if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) return true;
+    console.error(`finish: ${dir} can't be looked at, so it counts as there: ${(e as Error).message}`);
+    return false;
   }
 };
 
@@ -144,6 +152,20 @@ function rowsNow(main: string, env: NodeJS.ProcessEnv): { rows: Rows; registryEr
   return { rows: null, registryError: `${toolCmd.backlog} prd list failed: ${why}` };
 }
 
+/** TOPIC's items, all of them, within the limit; null when they can't be read, said on stderr. */
+function itemsNow(main: string, topic: string, env: NodeJS.ProcessEnv): Items {
+  const front = join(HERE, "commands/backlog-front.ts");
+  const args = [...TS_HOOK_ARGS, front, "list", "--all", "--prd", topic, "--json"];
+  const r = run(process.execPath, args, { cwd: main, env });
+  try {
+    if (r.ok) return JSON.parse(r.out);
+    console.error(`finish: couldn't list the items of ${topic}: ${r.err || r.out || "no answer"}`);
+  } catch (e) {
+    console.error(`finish: couldn't parse the items of ${topic}: ${(e as Error).message}`);
+  }
+  return null;
+}
+
 /** What's left of a landed topic's work (RISA-1248): its plan's slices and its items. */
 function workFacts(
   main: string,
@@ -204,7 +226,7 @@ function sessionsIn(
   };
 }
 
-/** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsOf. */
+/** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsNow. */
 export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
   const kinds = branchKinds();
@@ -219,10 +241,11 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const row = rows?.find((r) => r.topic === topic) ?? null;
 
   const standing = !!row?.flags?.includes("standing");
-  const readItems = opts.items ?? ((t: string) => itemsOf(main, t, env));
-  const plain =
-    !standing && tip ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
-  const code = !standing && tip && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
+  const readItems = opts.items ?? ((t: string) => itemsNow(main, t, env));
+  // With the registry unread the topic waits whatever the rest says: nothing more is asked of it (RISA-5585).
+  const judged = !standing && !!tip && !reg.registryError;
+  const plain = judged ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
+  const code = judged && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
   const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
   const items = () => readItems(topic);
   const work = tip && (plain || code) ? workFacts(main, topic, { branch, trunk, items }) : {};

@@ -385,7 +385,10 @@ syncBuiltinESMExports();
       // The first TERM finds it in its re-exec: a new start under the same pid, that heard nothing.
       const code = `const fs = require("node:fs");
 const [lock, state] = process.argv.slice(1);
-const start = (at) => fs.writeFileSync(state, JSON.stringify({ code: { pid: process.pid, at, every: 5, startsAgain: true } }));
+const start = (at) => {
+  fs.writeFileSync(state + ".new", JSON.stringify({ code: { pid: process.pid, at, every: 5, startsAgain: true } }));
+  fs.renameSync(state + ".new", state);
+};
 fs.writeFileSync(lock, process.pid + "\\n");
 start("2026-01-05T08:00:00Z");
 let told = 0;

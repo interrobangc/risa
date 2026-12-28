@@ -10,7 +10,7 @@ import { liveState, readRecord } from "../sessions/door.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
-import { GitUnread, gatherFinish } from "./finish-facts.ts";
+import { gatherFinish, waitUnread } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
 import { readState } from "./state.ts";
@@ -90,10 +90,9 @@ export function readOrWait<T extends Candidate | null>(
   try {
     return read(topic);
   } catch (e) {
-    if (!(e instanceof GitUnread)) throw e;
-    const why = `it can't be read: ${e.message}`;
-    say(`finish: ${topic} waits (${why})`);
-    return { topic, name: topic, decision: { kind: "wait", topic, why, waits: [why] } };
+    const decision = waitUnread(topic, e);
+    say(`finish: ${topic} waits (${decision.why})`);
+    return { topic, name: topic, decision };
   }
 }
 
@@ -116,6 +115,30 @@ export function stillFinishes(picked: Candidate | null, again: () => Candidate |
   return null;
 }
 
+/** The first of CANDIDATES to finish that still stands as AGAIN finds it: one that doesn't holds up none behind it (RISA-5585). */
+export function firstThatStands(
+  candidates: Candidate[],
+  { reported }: { reported: string[] },
+  again: (topic: string) => Candidate | null,
+  say: Say,
+): Candidate | null {
+  let left = candidates;
+  for (;;) {
+    const picked = finishPick(left, { reported });
+    if (!picked) return null;
+    let unread = false;
+    const now = () => {
+      const c = again(picked.topic);
+      unread = c === null;
+      return c;
+    };
+    const still = stillFinishes(picked, now, say);
+    // With the store not fetched, the next one's look would find no more.
+    if (still || unread) return still;
+    left = left.slice(left.indexOf(picked) + 1);
+  }
+}
+
 /** D, or that it waits: one of the sessions it would end can't be judged by STATEOF, which the facts count as live. */
 export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => LiveState) {
   for (const name of d?.kind === "act" ? d.end : []) {
@@ -130,7 +153,7 @@ export function sureEnd(d: FinishDecision | null, stateOf: (session: string) => 
 
 /**
  * What FACTS decide, on the records in SESSIONS: for the tick's pick and again just before the act. A topic that
- * would wait only the second time is picked every tick, and holds up those behind it.
+ * would wait only the second time is picked every tick, and passed over for those behind it.
  */
 const decisionOn = (facts: Parameters<typeof finishDecision>[0], sessions: string) =>
   sureEnd(finishDecision(facts), (name) => liveState(readRecord(sessions, name)));
@@ -201,13 +224,12 @@ export const finishStep: Step<{ drain: Drain }> = {
     if (drain.state !== "normal") return false;
     const reported = readState(facts.p.state).finish?.reported ?? [];
     const candidates = readFinish(facts, reported, say);
-    const picked = finishPick(candidates, { reported });
-    if (!facts.mode.dryRun) {
-      const again = () => picked && readOrWait(picked.topic, (t) => decideAgain(facts, t, reported));
-      const still = stillFinishes(picked, again, say);
-      return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
+    if (facts.mode.dryRun) {
+      sayWould(candidates, finishPick(candidates, { reported }), say);
+      return false;
     }
-    sayWould(candidates, picked, say);
-    return false;
+    const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
+    const still = firstThatStands(candidates, { reported }, again, say);
+    return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
   },
 };

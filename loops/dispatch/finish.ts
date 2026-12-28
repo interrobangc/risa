@@ -105,9 +105,10 @@ export type FinishFacts = {
 };
 
 export type Reason = { reason: string; why: string; line?: string };
+export type FinishWait = { kind: "wait"; topic: string; why: string; waits: string[] };
 export type FinishDecision =
   | { kind: "running" | "clean"; topic: string; why: string }
-  | { kind: "wait"; topic: string; why: string; waits: string[] }
+  | FinishWait
   | { kind: "report"; topic: string; why: string; reasons: Reason[]; key: string }
   | { kind: "act"; topic: string; why: string; end: string[]; rm: true };
 

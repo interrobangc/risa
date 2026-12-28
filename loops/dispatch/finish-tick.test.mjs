@@ -14,7 +14,7 @@ import {
   recordSession,
 } from "../test-support/finish-fixture.ts";
 import { failedKey, finishPick } from "./finish.ts";
-import { stillFinishes, sureEnd } from "./step-finish.ts";
+import { firstThatStands, stillFinishes, sureEnd } from "./step-finish.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -82,6 +82,20 @@ describe("stillFinishes", () => {
       lines,
     };
   };
+
+  it("goes on to the next topic where the first no longer stands, but not with the store unread (RISA-5585)", () => {
+    const both = ["a", "b"].map((t) => cand(t, act(t), { name: t }));
+    const first = (/** @type {(topic: string) => any} */ again) => {
+      const asked = [];
+      const look = (topic) => (asked.push(topic), again(topic));
+      return [firstThatStands(both, { reported: [] }, look, () => {})?.topic ?? null, asked];
+    };
+    const now = (topic) => both.find((c) => c.topic === topic);
+    expect(first(now)).toEqual(["a", ["a"]]);
+    expect(first((t) => (t === "a" ? { ...now(t), decision: wait(t) } : now(t)))).toEqual(["b", ["a", "b"]]);
+    expect(first((t) => ({ ...now(t), decision: wait(t) }))).toEqual([null, ["a", "b"]]);
+    expect(first(() => null)).toEqual([null, ["a"]]);
+  });
 
   it("ends no session that can't be judged: the act waits, saying why (RISA-5272)", () => {
     const d = { ...act("a"), end: ["prd-a", "extra"] };

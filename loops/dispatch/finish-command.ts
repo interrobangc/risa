@@ -7,7 +7,7 @@ import { recordRescue } from "../landing/door.ts";
 import { addReported, applyFinish, readReported } from "./finish-act.ts";
 import { finishDecision, formatDecision } from "./finish.ts";
 import type { FinishDecision, FinishFacts } from "./finish.ts";
-import { GitUnread, gatherFinish, tryGit } from "./finish-facts.ts";
+import { gatherFinish, tryGit, waitUnread } from "./finish-facts.ts";
 import type { Handed } from "./handed.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -47,9 +47,7 @@ function decided(topic: string): { mainDir: string; facts: FinishFacts | null; d
     const facts = gatherFinish(topic, { main: mainDir, reported: readReported(mainDir) });
     return { mainDir, facts, d: finishDecision(facts) };
   } catch (e) {
-    if (!(e instanceof GitUnread)) throw e;
-    const why = `it can't be read: ${e.message}`;
-    return { mainDir, facts: null, d: { kind: "wait", topic, why, waits: [why] } };
+    return { mainDir, facts: null, d: waitUnread(topic, e) };
   }
 }
 

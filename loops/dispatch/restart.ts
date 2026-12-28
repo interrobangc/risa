@@ -24,7 +24,7 @@ import type { pathsOf } from "./state.ts";
  */
 const RESTART_STOP_SECS = 180;
 /** How long the old dispatcher may take from reading its TERM to its end. */
-const ENDING_MS = 30_000;
+const ENDING_MS = RESTART_STOP_SECS * 1000;
 /** How long a restart left to the old dispatcher is watched, so that it is sure to know whose TERM it got. */
 const LEFT_WAIT_MS = 2_000;
 

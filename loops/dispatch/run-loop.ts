@@ -274,16 +274,15 @@ export async function runDispatcher(p: Paths, o: Run, log: Log, handed: Handed) 
   updateState(p.state, (s) => void (s.started = { pid: process.pid, at: stamp(nowOf()) }));
   const marker = endMarker(p, log);
   setOnEnd(marker.markEnd);
+  // Whether it follows the `risa` link (a release install) or its own checkout, as the link stood at its start.
+  const follows = !o.once && followsLink(OWN_ROOT, linkedRoot());
   onEnds(p, o.once, marker, (every) => {
-    const own = { started: CODE_AT_START, own: OWN_ROOT, follows: followsLink(OWN_ROOT, linkedRoot()) };
-    const { hash, script } = staleness(own);
+    const { hash, script } = staleness({ started: CODE_AT_START, own: OWN_ROOT, follows });
     const why = "a --restart stopped waiting for this one's tick to end";
     reexec(p, { from: CODE_AT_START, to: hash, script, every, why }, marker.markEnd, log);
   });
   // A start by the service after a --restart through it: the stopped one's pid, as --restarted.
   const restarted = o.restarted ?? (o.service && before.restartedFrom ? String(before.restartedFrom) : null);
-  // Whether it follows the `risa` link (a release install) or its own checkout.
-  const follows = !o.once && followsLink(OWN_ROOT, linkedRoot());
   if (!o.once) recordStart(p, o, { reexeced: o.reexec, restarted }, follows, log);
   const { end, check } = await ticks(p, o, { follows, markEnd: marker.markEnd, log, handed });
   if (end.stale) reexec(p, { from: end.from, to: end.to, script: check?.script }, marker.markEnd, log);
