@@ -322,8 +322,8 @@ export function liveDirRefusal(
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session). With `ifIdleEnd`, only while the
  * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it.
- * Every write of an `idleEnd` holds the record's lock from its read on, so none is undone by another's; one of
- * `lastUp` does too, so dropRecordIf never drops it unseen.
+ * Every write of an `idleEnd` or a `bye` holds the record's lock from its read on, so none is undone by another's or
+ * by an end's mark (markEnd, takeBackEnd); one of `lastUp` does too, so dropRecordIf never drops it unseen.
  */
 export function writeRecord(
   dir: string,
@@ -335,7 +335,8 @@ export function writeRecord(
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
   const write = () => merged(dir, name, fields, { ifPid, ifIdleEnd });
-  return "idleEnd" in fields || "lastUp" in fields ? underLock(fileOf(dir, name), write) : write();
+  const locked = ["idleEnd", "bye", "lastUp"].some((k) => k in fields);
+  return locked ? underLock(fileOf(dir, name), write) : write();
 }
 
 /** writeRecord's read, merge and write. */
@@ -358,6 +359,61 @@ function merged(
   writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
   renameSync(tmp, f);
   return next;
+}
+
+/** Which end marked a record as ended by itself (`endMark`), and the sign-off it found there. */
+type EndMark = { id: string; bye?: string };
+type Rest = { at?: unknown; self?: unknown } | undefined;
+
+/**
+ * Marks NAME's record in DIR as ended by itself, by the end ID, while its pid is PID: `selfEnded` AT, its topic's
+ * waiting IDS, and the topic's REST, which holds the ids itself. One step under the record's lock. The dispatcher's
+ * own idle end stays, as its end of the session may be on its way. Whether REST was written; null: another's record.
+ */
+export function markEnd(
+  dir: string,
+  name: string,
+  { id, at, pid, ids, rest }: { id: string; at: string; pid?: number; ids: string[] | null; rest?: object },
+): { rests: boolean } | null {
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  return underLock(fileOf(dir, name), () => {
+    const now = readRecord(dir, name);
+    if (!now || now.pid !== pid) return null;
+    const had = now.idleEnd as Rest;
+    const theirs = !!had && had.self !== true;
+    const rests = !!rest && !theirs;
+    const endMark: EndMark = { id, bye: now.bye };
+    // None read: the field goes, so an earlier end's ids never pass for this one's; nor does its rest.
+    const selfEndItems = ids && !rests ? JSON.stringify(ids) : undefined;
+    const fields = { selfEnded: at, selfEndItems, endMark, ...(theirs ? {} : { idleEnd: rest }) };
+    // Dropped or taken since the read above: nothing is marked.
+    return merged(dir, name, fields, { ifPid: pid }) && { rests };
+  });
+}
+
+/**
+ * Takes back what the end ID marked on NAME's record in DIR, its session not ended after all (RISA-5629): its
+ * `selfEnded` and ids, the rest it wrote and the sign-off it found. What another wrote since stays: a later end's
+ * marks, the dispatcher's idle end, a later sign-off.
+ */
+export function takeBackEnd(dir: string, name: string, id: string): void {
+  const refusal = liveDirRefusal(dir);
+  if (refusal) throw new Error(refusal);
+  underLock(fileOf(dir, name), () => {
+    const now = readRecord(dir, name);
+    const mark = now?.endMark as EndMark | undefined;
+    if (!now || mark?.id !== id) return;
+    const rest = now.idleEnd as Rest;
+    const gone: Record<string, unknown> = {
+      selfEnded: undefined,
+      selfEndItems: undefined,
+      endMark: undefined,
+    };
+    if (rest?.self === true && rest.at === now.selfEnded) gone.idleEnd = undefined;
+    if (now.bye === mark.bye) gone.bye = undefined;
+    merged(dir, name, gone, {});
+  });
 }
 
 /** Drops NAME's record in DIR; none there is no fault. */

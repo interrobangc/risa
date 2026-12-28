@@ -46,7 +46,8 @@
 # an end on purpose, no death, so the dispatcher neither reopens nor counts it until new work
 # appears (scheduling/pick.ts rule 2, RISA-3188). session.sh clears the mark at the next start.
 # A prd session's mark carries its topic's waiting ids then (selfEndItems, RISA-3324), so an item
-# filed after the end and before the dispatcher's next look still reopens it.
+# filed after the end and before the dispatcher's next look still reopens it. An end that then fails takes its
+# marks back (not_ended, RISA-5629): the session goes on, so its next death is one.
 #
 # A topic's session that ends itself (RISA-5225) has its topic looked at once: at rest when it waits on something
 # named (its question to you, a wait declared with both its names, a topic its row is after) or has nothing in hand
@@ -82,14 +83,22 @@ checked() {
   esac
 }
 # first_reads named NAME [OPTION] | own [SESSION] [--after-turn] → sets end_found, end_name, end_pid,
-# end_headless, end_later, end_process and end_refused from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
+# end_headless, end_later, end_process, end_refused and end_marked from one node start (commands/end-front.ts, RISA-4651), which also marks a session ending
 # itself (selfEnded, above). All empty when it fails. Never what a kill rests on: `checked` and
 # stop_headless read again.
 first_reads() {
   local got
-  end_found="" end_name="" end_pid="" end_headless="" end_later="" end_process="" end_refused=""
+  end_found="" end_name="" end_pid="" end_headless="" end_later="" end_process="" end_refused="" end_marked=""
   got=$(node "$bin/commands/end-front.ts" "$1" "$main" "${@:2}") || true
   eval "$got"
+}
+# not_ended → takes back what first_reads marked on a session that didn't end. It never fails its
+# caller, who is refusing already.
+not_ended() {
+  [[ -n $end_marked ]] || return 0
+  node "$bin/sessions/sessions.ts" not-ended "$end_name" "$end_marked" ||
+    echo "warning: $end_name's record still says that it ended itself" >&2
+  end_marked=""
 }
 # put_off → with --after-turn, when the caller's turn holds a phone message, starts the process that ends
 # the session once the turn is over, and exits. One that can't start ends the session now. Whenever it is, the
@@ -110,8 +119,10 @@ put_off() {
 }
 # still_same NAME [PID] → refuses when NAME is no longer turn_over's process: its record, or PID.
 still_same() {
-  [[ -z $turn_over ]] || [[ -n $end_found && ${2:-${turn_over##*.}} == "${turn_over##*.}" ]] ||
+  [[ -z $turn_over ]] || [[ -n $end_found && ${2:-${turn_over##*.}} == "${turn_over##*.}" ]] || {
+    not_ended
     die "end: $1 is another process's now, not $turn_over's; nothing was ended"
+  }
 }
 # drop_mailbox NAME → removes ended NAME's mailbox folder when empty (RISA-2726). It never
 # fails the end: a failure, a missing pickup module's too, is one warning on stderr (RISA-2804).
@@ -126,22 +137,19 @@ stop_headless() {
   local rc=0
   node "$bin/sessions/headless.ts" stop "$1" --if-live ${turn_over:+"$turn_over" "${turn_over##*.}"} || rc=$?
   ((rc != 4)) || {
-    # Its end recorded, if known dead: an endless record is probed by every later reader (RISA-3500).
-    node "$bin/sessions/sessions.ts" mark-dead "$1" ||
-      echo "warning: couldn't record $1's end" >&2
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"
     exit 0
   }
-  # Its service only moved it to another pid: it goes on, so no longer as one that ended itself, at rest or not, or
-  # signed off (bye.ts).
-  ((rc != 3)) ||
-    node "$bin/sessions/sessions.ts" set "$1" --if-pid "${turn_over##*.}" selfEnded= selfEndItems= idleEnd= bye= > /dev/null 2>&1 || true
-  ((rc == 0)) || exit 1
+  # Not stopped, not known to run or not, or only moved to another pid by its service: it goes on.
+  ((rc == 0)) || {
+    not_ended
+    exit 1
+  }
   drop_mailbox "$1"
   exit 0
 }
-case ${1:-} in -h | --help) sed -n '2,54p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
+case ${1:-} in -h | --help) sed -n '2,55p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; -*) die "end: unknown option $1" ;; esac
 name=${1:-}
 
 if [[ -n $twins ]]; then
@@ -186,7 +194,10 @@ if [[ -n $name ]]; then
     drop_mailbox "$name"
     exit 0
   }
-  ((rc == 0)) || exit 1
+  ((rc == 0)) || {
+    not_ended
+    exit 1
+  }
   pid=${found%% *} how=${found#* }
   still_same "$name" "$pid"
 else
@@ -202,7 +213,10 @@ else
   if [[ $end_found == record ]]; then
     name=$end_name
     [[ -z $end_headless ]] || stop_headless "$name"
-    found=$(checked "$name") || exit 1
+    found=$(checked "$name") || {
+      (($? == 4)) || not_ended
+      exit 1
+    }
     pid=${found%% *} how=${found#* }
     still_same "$name" "$pid"
   else
@@ -215,11 +229,16 @@ else
     if job=$(own_job); then
       # Say it first: stopping the caller's own session may take this output with it.
       echo "Ending this shell's session (background session ${job%% *}, through ${job#* } stop)."
-      stop_job "$job" || die "end: stopping background session ${job%% *} failed"
+      stop_job "$job" || {
+        not_ended
+        die "end: stopping background session ${job%% *} failed"
+      }
       exit 0
     fi
-    [[ -n $end_found ]] ||
+    [[ -n $end_found ]] || {
+      not_ended
       die "end: no session to end: no live record${session:+ for $session}, and this shell isn't under a claude process"
+    }
     pid=$end_pid
     name="this shell's claude" how="the calling shell's ancestor"
   fi

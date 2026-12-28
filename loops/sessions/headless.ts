@@ -22,7 +22,7 @@
 //       runs under another pid than PID, its program's service having started it again) the program's own stop (failing, under each of the machine's account folders and the default:
 //       stopDirs, RISA-4382), then the record's `ended`; when the stop fails and the record's own process still
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
-//       With --if-live (`end`'s): exit 4 when it isn't live, else it says first that it ends it, as stopping the
+//       With --if-live (`end`'s): exit 4 when it is dead, its end recorded, and exit 1 when that can't be told; else it says first that it ends it, as stopping the
 //       caller's own session may take this output with it. In one start with the stop (RISA-5225).
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach
@@ -34,14 +34,16 @@ import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { defaultDir, launchFolder, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
-import { isLive, liveRecord, liveState } from "./liveness.ts";
+import type { SessionRecord } from "./record.ts";
+import { isLive, liveState } from "./liveness.ts";
+import type { LiveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
 import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
-import { processOf, terminateTree } from "../shared/processes.ts";
+import { processProbe, sleep, terminateTree } from "../shared/processes.ts";
 
 /** The kinds that run headless: every kind Risa opens. */
 export const HEADLESS_KINDS: readonly string[] = headlessKinds();
@@ -210,11 +212,97 @@ export function stopAnywhere(
 }
 
 /** The record of a headless session NAME (by its service's id for it, else, with no service, its pid), or a refusal. */
-function headlessRecord(name: string): Record<string, any> {
-  const record = readRecord(defaultDir(), name) as Record<string, any> | null;
+function headlessRecord(name: string, seen = readRecord(defaultDir(), name)): Record<string, any> {
+  const record = seen as Record<string, any> | null;
   if (!record?.headless || !(adapterFor(record).can.hosted ? record.bgId : record.pid))
     throw new Refusal(`${name} has no headless record`);
   return record;
+}
+
+/** Whether RECORD's own process, NAME's session, runs; a refusal where that can't be read, never a no. */
+function runsStill(name: string, record: SessionRecord, said = ""): boolean {
+  const p = processProbe(record.pid ?? 0);
+  if (p.state === "unknown") throw new Refusal(`couldn't stop ${name}: ${said}its process: ${p.cause}`);
+  return p.state === "running" && isLive(record, p.proc);
+}
+
+/** Stops nothing: NAME's record is another process's than the one meant, or was taken while it was looked at. */
+class Taken extends Refusal {}
+
+/**
+ * NAME's record and whether its session runs, ONLY its process where given, both still so once the look, about a
+ * second on a hosted one, is over: its service or a fresh launch may have taken the record meanwhile, and a stop by
+ * its job's id would end what runs now. One look, never a second at what took it: a change is Taken, and what can't
+ * be read a refusal with its cause.
+ */
+function steadyLook(name: string, only?: string): { seen: SessionRecord | null; now: LiveState } {
+  const nothing = "nothing was stopped";
+  const seen = readRecord(defaultDir(), name);
+  if (only && seen && processIdOf(seen) !== only)
+    throw new Taken(`${name} is another process's now, not ${only}'s; ${nothing}`);
+  const now = liveState(seen);
+  const cause = (why: string) => new Refusal(`whether ${name} runs can't be told (${why}); ${nothing}`);
+  if (now.state === "unknown") throw cause(now.cause);
+  const after = readRecord(defaultDir(), name);
+  if (["pid", "launchId", "bgId", "started"].some((k) => after?.[k] !== seen?.[k]))
+    throw new Taken(`${name} was taken by another process during the look at it; ${nothing}`);
+  if (now.state === "dead") return { seen, now };
+  const p = processProbe(now.pid);
+  if (p.state === "unknown") throw cause(p.cause);
+  if (p.state === "gone") throw new Taken(`${name}'s process went during the look at it; ${nothing}`);
+  return { seen, now };
+}
+
+/** How long a signalled process has to go, before a kill and after it. */
+const GONE_MS = 5_000;
+
+/**
+ * Stops NAME's session, RECORD's, which its program's service runs: by the job's own id, under every config folder
+ * it may run under, before any signal, as the service resumes a signalled one (RISA-4382). Returns only once it is
+ * stopped or known dead; else it refuses.
+ */
+function stopHosted(name: string, record: SessionRecord & RunnerRecord) {
+  const program = adapterFor(record);
+  const r = stopAnywhere(
+    record,
+    (rec) => program.stop(rec),
+    stopDirs(record.configDir, accountDirs(), defaultHome()),
+  );
+  if (r.ok) return;
+  // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
+  const husk = runsStill(name, record, `${r.said}; `);
+  let runs = husk;
+  for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+    if (!runs) break;
+    const left = terminateTree(record.pid as number, undefined, signal, process.pid);
+    if (left) throw new Refusal(`couldn't stop ${name}: ${r.said}; ${left}`);
+    const until = Date.now() + GONE_MS;
+    while ((runs = runsStill(name, record, `${r.said}; `)) && Date.now() < until) sleep(100);
+  }
+  // It may run on under a pid its service moved it to.
+  const now = liveState(record);
+  if (now.state === "live")
+    throw new Refusal(`couldn't stop ${name}: ${r.said}; it still runs as pid ${now.pid}`);
+  // Its own process ended here is its end, as far as can be known (RISA-3458): a service that answers nothing, its
+  // stop failed too, would else keep every session it ran from ever ending.
+  if (now.state === "unknown" && husk)
+    console.error(`headless: ${name}'s process was ended; its service can't say it is gone (${now.cause})`);
+  else if (now.state === "unknown")
+    throw new Refusal(`couldn't stop ${name}: ${r.said}; whether it runs can't be told (${now.cause})`);
+}
+
+/**
+ * The end of NAME's session, known dead, on its RECORD: an endless one is probed by every later reader (RISA-3500).
+ * Only on that very record: a fresh session's may have replaced it (RISA-3511). A failed write is a warning, as the
+ * session has ended all the same.
+ */
+function recordEnd(name: string, record: SessionRecord | null) {
+  if (!record?.pid || record.ended) return;
+  try {
+    writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+  } catch (e) {
+    console.error(`warning: couldn't record ${name}'s end: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 if (isMain(import.meta.url)) {
@@ -244,40 +332,30 @@ if (isMain(import.meta.url)) {
       const ifLive = rest[0] === "--if-live";
       const [only, pid, ...more] = ifLive ? rest.slice(1) : rest;
       if (more.length || only?.startsWith("--")) throw new Refusal(usage);
-      if (ifLive && !liveRecord(defaultDir(), name)) process.exit(4);
-      const record = headlessRecord(name);
-      const now = pid ? liveState(record) : null;
-      if ((only && processIdOf(record) !== only) || (now?.state === "live" && now.pid !== Number(pid))) {
-        console.error(`headless: ${name} is another process's now, not ${only}'s; nothing was stopped`);
-        process.exit(3);
+      const { seen, now } =
+        ifLive || pid ? steadyLook(name, only) : { seen: readRecord(defaultDir(), name), now: null };
+      if (ifLive && now?.state === "dead") {
+        recordEnd(name, seen);
+        process.exit(4);
       }
+      const record = headlessRecord(name, seen);
+      if ((only && processIdOf(record) !== only) || (pid && now?.state === "live" && now.pid !== Number(pid)))
+        throw new Taken(`${name} is another process's now, not ${only}'s; nothing was stopped`);
       if (ifLive) console.log(`Ending ${name} (headless, through claude stop).`);
       const program = adapterFor(record);
       if (!program.can.hosted) {
         // No service of the program's: the session is its own process tree, judged by its pid and start.
-        if (isLive(record, processOf(record.pid))) {
+        if (runsStill(name, record)) {
           const r = program.stop(asLaunched(name, record));
           if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
           // Stopped, but by the signal: why its own stop didn't do it.
           if (r.said) console.error(`headless: ${name}: ${r.said}`);
         }
-        writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+        recordEnd(name, record);
         console.log(`stopped ${name} (${program.id} ${record.sessionId ?? record.pid})`);
       } else {
-        // By the job's own id, under every config folder it may run under, before any signal: a
-        // signalled background session is resumed by Claude Code's job host (RISA-4382).
-        const r = stopAnywhere(
-          record,
-          (rec) => program.stop(rec),
-          stopDirs(record.configDir, accountDirs(), defaultHome()),
-        );
-        // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
-        if (!r.ok && isLive(record, processOf(record.pid ?? 0))) {
-          const left = terminateTree(record.pid);
-          if (left) throw new Refusal(`couldn't stop ${name}: ${r.said}; ${left}`);
-        }
-        // Only on the record it stopped: a fresh session's may have replaced it meanwhile (RISA-3511).
-        writeRecord(defaultDir(), name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+        stopHosted(name, record);
+        recordEnd(name, record);
         console.log(`stopped ${name} (${record.bgId})`);
       }
     } else if (cmd === "attach-line") {
@@ -290,6 +368,6 @@ if (isMain(import.meta.url)) {
     } else throw new Refusal(usage);
   } catch (e) {
     console.error(`headless: ${e instanceof Error ? e.message : String(e)}`);
-    process.exitCode = 1;
+    process.exitCode = e instanceof Taken ? 3 : 1;
   }
 }

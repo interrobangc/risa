@@ -57,9 +57,8 @@
 //   node sessions.ts idle-down [<loops>]     each topic down since its session was ended idle
 //                                             (idle-end.ts): topic, when, what brings it back
 //   node sessions.ts live <name>             its pid when live (exit 1 if not)
-//   node sessions.ts mark-dead <name>        records `ended` (now) on a record with none
-//                                             whose session is known dead (liveState);
-//                                             any other stays as it is (RISA-3500)
+//   node sessions.ts not-ended <name> <id>   takes back what the end ID (endMark) marked on a
+//                                             session it didn't end (record.ts takeBackEnd)
 //   node sessions.ts ancestor [<pid>]        the ancestor claude's pid (from the
 //                                             CLI's parent by default; exit 1: none)
 //   node sessions.ts self [<name>]           the calling session: "<pid> record"
@@ -108,14 +107,15 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { oursAbove } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { cwdOf, processOf, processTable } from "../shared/processes.ts";
+import { cwdOf, processOf, processProbe, processTable } from "../shared/processes.ts";
 import { idleBack, idleDownTopics } from "./idle-end.ts";
-import { isLive, liveRecord, liveState, recordLive } from "./liveness.ts";
+import { isLive, liveRecord, recordLive } from "./liveness.ts";
 import {
   defaultDir,
   dropRecord,
   parseFields,
   readRecord,
+  takeBackEnd,
   readRecords,
   takenBy,
   writeRecord,
@@ -201,10 +201,10 @@ if (isMain(import.meta.url)) {
         console.log(r.pid);
         break;
       }
-      case "mark-dead": {
-        const r = args[0] ? readRecord(dir, args[0]) : null;
-        if (r && r.pid && !r.ended && liveState(r).state === "dead")
-          writeRecord(dir, args[0], { ended: new Date().toISOString() }, { ifPid: r.pid });
+      case "not-ended": {
+        const [name, id] = args;
+        if (!name || !id) fail("usage: sessions.ts not-ended <name> <id>", 2);
+        takeBackEnd(dir, name, id);
         break;
       }
       case "ancestor": {
@@ -241,7 +241,10 @@ if (isMain(import.meta.url)) {
           fail("usage: sessions.ts target <name> [--twins]", 2);
         const r = readRecord(dir, name as string);
         if (!r) fail(`end: no session record ${name}`);
-        const live = !!r && isLive(r, processOf(r.pid ?? 0));
+        const probe = processProbe(r?.pid ?? 0);
+        if (r && !r.ended && probe.state === "unknown")
+          fail(`end: whether ${name} runs can't be told: ${probe.cause}`);
+        const live = !!r && isLive(r, probe.state === "running" ? probe.proc : null);
         const table = processTable();
         const t = endTarget(name as string, r, {
           live,
