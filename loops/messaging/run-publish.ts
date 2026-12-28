@@ -14,14 +14,13 @@ import type { CourierFacts, CourierOp, TakeId } from "./courier.ts";
 import type { Owner } from "./hub-console.ts";
 import { RETRY_MS, backoff, hubLink } from "./hub-link.ts";
 import type { AppendAnswer, LogPosition, RunTurnEntry } from "./hub-run-turns.ts";
-import { KEEP_DAYS } from "./hub-turns.ts";
+import { KEEP_DAYS, KEEP_MS } from "./hub-turns.ts";
 
 const TICK_MS = 500;
 /** The most of one file read at a time: the others have their turn between two reads. */
 const READ_BYTES = 1024 * 1024;
 /** How long after a Stop its answer may still come to the file, and how long a file is left alone before it counts as over. */
 const SETTLE_MS = 10_000;
-const KEEP_MS = KEEP_DAYS * 24 * 60 * 60_000;
 /** A hub call out longer than this holds every conversation up. */
 const HELD_UP_MS = 2_000;
 

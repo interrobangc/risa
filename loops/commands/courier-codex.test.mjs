@@ -146,7 +146,7 @@ it(
     const [reply] = await rowsOf(m);
     expect(new Date(reply.added_at).getTime() - Date.parse(s.lines()[0].at)).toBeLessThan(2_000);
     expect(s.logged("turn started")).toEqual([]);
-    expect(s.file()?.conversation).toBe(s.thread);
+    expect(s.file()).toMatchObject({ conversation: s.thread, transcript: s.talk, pid: s.pid });
   },
 );
 
@@ -250,23 +250,29 @@ describe("a Codex launch that is over", CASE, () => {
     await soon(() => [chat.readRun(run), readdirSync(dirname(file))]).toEqual([null, []]);
   });
 
-  it("whose conversation can't be asked for yet is kept until it can", async () => {
-    const m = await machine();
-    const run = { sessions: m.sessions, name: "scout", launch: "codex-1" };
-    chat.reserveRun(run, { program: "codex", now: Date.now() - 86_400_000 });
-    const file = join(m.sessions, ".headless", "scout.codex.chat-codex-1.jsonl");
-    mkdirSync(dirname(file));
-    writeFileSync(file, `${JSON.stringify(line("a1", "one", { thread: `th-${m.project}` }))}\n`, {
-      mode: 0o000,
-    });
-    const { called, lines } = await m.start({ now: () => Date.now() + 60_000 });
-    const passes = () => called.filter((op) => op === "console.queued").length;
-    await soon(passes).toBeGreaterThan(3);
-    expect(chat.readRun(run)).not.toBeNull();
-    await soon(() => lines.join("\n")).toContain("isn't taken in: EACCES");
-    chmodSync(file, 0o600);
-    await soon(() => rolesOf(m)).toEqual([["assistant", "one"]]);
-  });
+  it.each([true, false])(
+    "whose conversation can't be asked for yet is kept, and told, project on: %s",
+    async (on) => {
+      const m = await machine({ on });
+      const run = { sessions: m.sessions, name: "scout", launch: "codex-1" };
+      const { called, lines } = await m.start({ now: () => Date.now() + 60_000 });
+      const file = join(m.sessions, ".headless", "scout.codex.chat-codex-1.jsonl");
+      mkdirSync(dirname(file));
+      writeFileSync(file, `${JSON.stringify(line("a1", "one", { thread: `th-${m.project}` }))}\n`, {
+        mode: 0o000,
+      });
+      chat.reserveRun(run, { program: "codex", now: Date.now() - 86_400_000 });
+      const passes = () => called.filter((op) => op === "console.queued").length;
+      await soon(passes).toBeGreaterThan(3);
+      expect(chat.readRun(run)).not.toBeNull();
+      await soon(() => lines.join("\n")).toContain("isn't taken in: EACCES");
+      // Told once, not at each pass.
+      expect(lines.filter((l) => l.includes("isn't taken in"))).toHaveLength(1);
+      chmodSync(file, 0o600);
+      if (on) await soon(() => rolesOf(m)).toEqual([["assistant", "one"]]);
+      else await soon(() => [chat.readRun(run), existsSync(file)]).toEqual([null, false]);
+    },
+  );
 
   it("whose conversation file could never be made has its answer told as missing, once, and is done with", async () => {
     const m = await machine();

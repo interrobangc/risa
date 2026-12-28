@@ -1,5 +1,5 @@
 // The conversation file of a launch (chat-file.ts), written on the real disk: what a fault of it costs.
-import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { completed, start, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
@@ -22,20 +22,28 @@ afterEach(() => void vi.useRealTimers());
 
 /** A launch's file in a folder that `shut` closes to writing. */
 function launch() {
-  const dir = testTempDir("chat-file");
+  const root = testTempDir("chat-file");
+  const dir = join(root, ".headless");
+  mkdirSync(dir);
   const file = join(dir, "scout.codex.chat-l1.jsonl");
   const lost = [];
   const kept = [];
+  /** What happens as a text's line is in the file. */
+  const on = { saved: () => {} };
   const make = () =>
     chatFileOf({
       file,
       log: () => {},
       unsaved: (u) => lost.push(u),
-      saved: (id, isIn) => kept.push([id, isIn]),
+      saved: (id, isIn) => {
+        kept.push([id, isIn]);
+        on.saved();
+      },
     });
   const lines = () => readFileSync(file, "utf8").trimEnd().split("\n");
   const texts = () => lines().map((l) => JSON.parse(l).text);
-  return { dir, file, lost, kept, make, lines, texts, shut: (on) => chmodSync(file, on ? 0o444 : 0o644) };
+  const shut = (is) => chmodSync(file, is ? 0o444 : 0o644);
+  return { root, dir, file, lost, kept, on, make, lines, texts, shut };
 }
 
 it("is made at the start, and keeps what comes while it can't be written, in order", () => {
@@ -103,13 +111,51 @@ it("writes nothing once its time is up, on a late timer or at the end", () => {
   expect(l.lines()).toEqual([""]);
 });
 
-it("goes on trying to leave word of a lost answer, long after the answer itself is given up", () => {
+it.each(["on a later try", "at the end"])(
+  "writes no line whose time ran out behind another's, %s",
+  (when) => {
+    const l = launch();
+    const chat = l.make();
+    l.shut(true);
+    const item = { type: "userMessage", id: "u1", clientId: "c1", content: [{ type: "text", text: "hot?" }] };
+    chat.completed({ threadId: "th", turnId: "turn-1", item });
+    chat.completed(say("a1", "very hot"));
+    l.shut(false);
+    // The first line's write was slow.
+    l.on.saved = () => vi.setSystemTime(Date.now() + 5_000);
+    if (when === "at the end") chat.close();
+    else vi.advanceTimersByTime(1_000);
+    expect([l.texts(), l.kept]).toEqual([["hot?"], [["c1", true]]]);
+    expect(l.lost.map((u) => u.id)).toEqual(["th/turn-1/a1"]);
+  },
+);
+
+it("leaves word of a lost answer in another folder at once where its own takes none, and takes it along too", () => {
   const l = launch();
   const chat = l.make();
   l.shut(true);
   chmodSync(l.dir, 0o500);
   chat.completed(say("a1", "one"));
+  expect(wrote.lost(l.file)).toMatchObject([{ id: "th/turn-1/a1", said: saidHash("one") }]);
+  expect(wrote.launchLog(l.dir, "scout", "l1")).toEqual({ conversation: "th", transcript: l.file });
+  chmodSync(l.dir, 0o700);
+  wrote.discard(l.file);
+  expect([wrote.lost(l.file), readdirSync(l.dir), readdirSync(join(l.root, ".chat-lost"))]).toEqual([
+    [],
+    [],
+    [],
+  ]);
+});
+
+it("goes on trying to leave word of a lost answer, long after the answer itself is given up", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  chmodSync(l.dir, 0o500);
+  chmodSync(l.root, 0o500);
+  chat.completed(say("a1", "one"));
   vi.advanceTimersByTime(20_000);
+  chmodSync(l.root, 0o700);
   chmodSync(l.dir, 0o700);
   expect(wrote.lost(l.file)).toEqual([]);
   vi.advanceTimersByTime(1_000);

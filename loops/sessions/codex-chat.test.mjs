@@ -335,6 +335,25 @@ describe("its waits, the driver played by the test", CASE, () => {
     expect(p.file()).toMatchObject({ left: [], claimed: [] });
   });
 
+  it("a text confirmed while no companion ran isn't left by a look before the next one hears of it", async () => {
+    const at = Date.now() - chat.HELD_MS - 500;
+    const text = { id: "k1", note: { chat: "k1" }, state: "confirmed", since: at, at: Date.now() - 1_000 };
+    const looked = (/** @type {chat.Run} */ run) => chat.leftOf(run.sessions, NAME, { live: () => true });
+    const p = await played({ texts: [text] }, (/** @type {chat.Run} */ run) => {
+      chat.bindRun(run, { conversation: THREAD, transcript: "/chat.jsonl", socket: null, pid: 41 }, "", {});
+      chat.openTurn(run, "turn-1");
+      chat.beginTake(run, "k1");
+      chat.settleTake(run, "k1", ["m1"]);
+      chat.holdTake(run, "k1", at);
+      expect(looked(run)).toEqual([]);
+    });
+    await wait(() => p.file().claimed[0]?.held === text.at, "its word taken in");
+    p.c.heard("k1", "entered");
+    p.end("turn-1", [{ id: "k1", entered: true }]);
+    await wait(() => p.of("ended").length === 1, "the turn's end");
+    expect([looked(p.run), p.file().claimed]).toEqual([[], []]);
+  });
+
   it("an unsure text that never entered is left at its turn's end", async () => {
     const p = await played();
     p.send("m1");

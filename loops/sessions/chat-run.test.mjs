@@ -217,7 +217,7 @@ describe("a launch told by its pid, as its program has no socket", () => {
     expect(chat.beginTake(s.run, "k2", NOW)).toBe("ok");
   });
 
-  it("waits an hour for a text its program has, and no longer; its turn's end and its own leave it at once", () => {
+  it("waits an hour for a text its program has, and a minute for a hand to come back; its turn's end and its own leave it at once", () => {
     const held = () => {
       const s = scout();
       at(s, 41);
@@ -229,8 +229,8 @@ describe("a launch told by its pid, as its program has no socket", () => {
     };
     const s = held();
     expect(s.left({ now: NOW + chat.HAND_GONE_MS })).toEqual([]);
-    expect(s.left({ now: NOW + chat.HELD_MS - 1 })).toEqual([]);
-    expect(s.left({ now: NOW + chat.HELD_MS })).toEqual(["m1"]);
+    expect(s.left({ now: NOW + chat.HELD_MS + chat.HAND_BACK_MS - 1 })).toEqual([]);
+    expect(s.left({ now: NOW + chat.HELD_MS + chat.HAND_BACK_MS })).toEqual(["m1"]);
     const ended = held();
     chat.endTurnOf(ended.run, "t1", { answered: [], left: ["k"] });
     expect(ended.left()).toEqual(["m1"]);

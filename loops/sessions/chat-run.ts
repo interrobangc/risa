@@ -54,6 +54,11 @@ const CLOSED_TO_MAIL_MS = 5 * 60_000;
 export const HAND_GONE_MS = 10_000;
 /** How long a text its program has is waited for: under a long tool call it enters the conversation only after it. */
 export const HELD_MS = 60 * 60_000;
+/**
+ * How much longer a look leaves such a text alone: its hand ends the wait itself, and one that died just before has the
+ * time to be started again and hear that the text is in the conversation after all.
+ */
+export const HAND_BACK_MS = 60_000;
 /** An open question older than this no longer counts: one dismissed may leave no event. */
 const ASKING_MS = 60 * 60_000;
 /** How long a launch may go without a record of its own. */
@@ -62,6 +67,10 @@ const STARTING_MS = 10 * 60_000;
 export const MAX_STOPS = 8;
 /** The longest a change waits for the lock: less than the hook's own limit. */
 const LOCK_WAIT_MS = 5_000;
+/** A wait of none: the lock is tried once. */
+export const NO_WAIT = -1;
+/** The lock stayed held. */
+export class ChatBusy extends Error {}
 
 /** The folder of phone chat's files, beside the records'. */
 export const CHAT_FOLDER = ".chat";
@@ -176,22 +185,32 @@ const filesOf = (run: Run): string[] => {
     .map((f) => join(folder, f));
 };
 
-const locked = <T>(sessions: string, name: string, fn: () => T): T =>
-  withLock(join(folderOf(sessions, name), "lock"), fn, { what: `${name}'s chat`, waitMs: LOCK_WAIT_MS });
+const locked = <T>(sessions: string, name: string, fn: () => T, waitMs = LOCK_WAIT_MS): T =>
+  withLock(join(folderOf(sessions, name), "lock"), fn, { Error: ChatBusy, what: `${name}'s chat`, waitMs });
 
-/** FN's change made to RUN's file under the lock (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */
-export function change<T>(run: Run, without: T, fn: (file: RunFile, remove: () => void) => T): T {
+/** FN's change made to RUN's file under the lock, waited for WAITMS (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */
+export function change<T>(
+  run: Run,
+  without: T,
+  fn: (file: RunFile, remove: () => void) => T,
+  waitMs?: number,
+): T {
   if (!existsSync(fileOf(run))) return without;
-  return locked(run.sessions, run.name, () => {
-    const file = readRun(run);
-    if (!file) return without;
-    const before = JSON.stringify(file);
-    let removed = false;
-    const answer = fn(file, () => (removed = true));
-    if (removed) for (const f of filesOf(run)) rmSync(f, { force: true });
-    else if (JSON.stringify(file) !== before) writeRun(run, file);
-    return answer;
-  });
+  return locked(
+    run.sessions,
+    run.name,
+    () => {
+      const file = readRun(run);
+      if (!file) return without;
+      const before = JSON.stringify(file);
+      let removed = false;
+      const answer = fn(file, () => (removed = true));
+      if (removed) for (const f of filesOf(run)) rmSync(f, { force: true });
+      else if (JSON.stringify(file) !== before) writeRun(run, file);
+      return answer;
+    },
+    waitMs,
+  );
 }
 
 const leave = (file: RunFile, ids: string[]) => {
@@ -236,7 +255,13 @@ export const dropRun = (run: Run) =>
  * record names it under another pid than the one bound (a process started again on a copy); else it is another
  * session's that inherited the environment: after a `/clear` the record may still name the conversation before it.
  */
-export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.ProcessEnv): boolean {
+export function bindRun(
+  run: Run,
+  event: HandEvent,
+  input: unknown,
+  env: NodeJS.ProcessEnv,
+  waitMs?: number,
+): boolean {
   const { conversation, transcript = null, socket, pid } = event;
   if (!conversation) return false;
   const record = () => {
@@ -247,35 +272,40 @@ export function bindRun(run: Run, event: HandEvent, input: unknown, env: NodeJS.
     if (!sessionPidFor(env, readRecord(run.sessions, run.name), input)) return false;
     reserveRun(run);
   }
-  return change(run, false, (file) => {
-    const samePlace = pid === undefined ? file.socket === socket : file.pid === pid;
-    if (file.conversation === conversation && samePlace) {
-      // A launch's first events come before its record.
-      file.pid ??= record()?.pid ?? null;
+  return change(
+    run,
+    false,
+    (file) => {
+      const samePlace = pid === undefined ? file.socket === socket : file.pid === pid;
+      if (file.conversation === conversation && samePlace) {
+        // A launch's first events come before its record.
+        file.pid ??= record()?.pid ?? null;
+        return true;
+      }
+      if (file.conversation !== null && file.conversation !== conversation) {
+        const sameProcess = samePlace && (socket !== null || pid !== undefined);
+        const now = sameProcess ? null : record();
+        const again = file.pid !== null && now?.pid !== file.pid && now?.sessionId === conversation;
+        if (!sameProcess && !again) return false;
+      }
+      if (file.conversation !== null) {
+        cut(file);
+        // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
+        if (!samePlace) file.closing = null;
+      }
+      if (file.conversation !== conversation) {
+        file.owner = null;
+        const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
+        if (file.conversation !== null && file.transcript)
+          earlier.push({ conversation: file.conversation, transcript: file.transcript });
+        if (earlier.length) file.earlier = earlier;
+        else delete file.earlier;
+      }
+      Object.assign(file, { conversation, transcript, socket, pid: pid ?? record()?.pid ?? null });
       return true;
-    }
-    if (file.conversation !== null && file.conversation !== conversation) {
-      const sameProcess = samePlace && (socket !== null || pid !== undefined);
-      const now = sameProcess ? null : record();
-      const again = file.pid !== null && now?.pid !== file.pid && now?.sessionId === conversation;
-      if (!sameProcess && !again) return false;
-    }
-    if (file.conversation !== null) {
-      cut(file);
-      // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
-      if (!samePlace) file.closing = null;
-    }
-    if (file.conversation !== conversation) {
-      file.owner = null;
-      const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
-      if (file.conversation !== null && file.transcript)
-        earlier.push({ conversation: file.conversation, transcript: file.transcript });
-      if (earlier.length) file.earlier = earlier;
-      else delete file.earlier;
-    }
-    Object.assign(file, { conversation, transcript, socket, pid: pid ?? record()?.pid ?? null });
-    return true;
-  });
+    },
+    waitMs,
+  );
 }
 
 /** Whose RUN's CONVERSATION is, as the hub answered. */
@@ -463,7 +493,7 @@ export function isOver(run: Run, file: RunFile, now: number, live: (r: SessionRe
 
 /** Whether CLAIM's hand is surely gone, or its program has had the text too long. */
 const lapsed = ({ at, held }: Claim, now: number) =>
-  held === undefined ? now - at >= HAND_GONE_MS : now - held >= HELD_MS;
+  held === undefined ? now - at >= HAND_GONE_MS : now - held >= HELD_MS + HAND_BACK_MS;
 
 /**
  * The messages NAME's runs left with no answer known, those of a session that is over among them and those whose

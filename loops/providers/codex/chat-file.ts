@@ -51,14 +51,19 @@ export function chatFileOf({
   let timer: NodeJS.Timeout | null = null;
   let failed = false;
 
-  /** Appends TEXT. A last line a former write left torn is ended first: it costs itself alone. */
-  const append = (text: string) => {
+  const late = (k: Kept) => Date.now() - k.since >= KEEP_MS;
+  /** Appends K's line, unless its time is up by then: false. A last line a former write left torn is ended first: it costs itself alone. */
+  const append = (k?: Kept): boolean => {
     const fd = openSync(file, "a+");
     try {
       const { size } = fstatSync(fd);
       const last = Buffer.alloc(1);
       const torn = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE;
-      if (torn || text) appendFileSync(fd, `${torn ? "\n" : ""}${text}`);
+      const text = `${torn ? "\n" : ""}${k ? `${JSON.stringify(k.line)}\n` : ""}`;
+      // Asked last: whatever came before may have taken long.
+      if (k && late(k)) return false;
+      if (text) appendFileSync(fd, text);
+      return true;
     } finally {
       closeSync(fd);
     }
@@ -66,7 +71,9 @@ export function chatFileOf({
   const settled = ({ role, client }: ChatLine, isIn: boolean) => {
     if (role === "user" && client) saved(client, isIn);
   };
-  const giveUp = ({ line }: Kept) => {
+  const giveUp = (k: Kept) => {
+    const { line } = k;
+    tell(k);
     log("message not saved", { turnId: line.turn, item: line.item, role: line.role });
     settled(line, false);
   };
@@ -87,28 +94,24 @@ export function chatFileOf({
     if (noting) clearTimeout(noting);
     noting = notes.length ? setTimeout(leaveNotes, RETRY_MS) : null;
   };
-  /** Tells each answer that waits, once. */
-  const tellKept = () => {
-    for (const k of kept) {
-      const { line, since } = k;
-      if (k.told || line.role !== "assistant" || !line.text.trim()) continue;
-      k.told = true;
-      const id = messageIdOf(line.thread, line.turn, line.item);
-      const lost: Unsaved = { turnId: line.turn, id, said: saidHash(line.text), at: since };
-      notes.push({ conversation: line.thread, lost });
-      unsaved(lost);
-    }
-    if (notes.length && !noting) leaveNotes();
+  /** Tells the answer K, once. */
+  const tell = (k: Kept) => {
+    const { line, since } = k;
+    if (k.told || line.role !== "assistant" || !line.text.trim()) return;
+    k.told = true;
+    const id = messageIdOf(line.thread, line.turn, line.item);
+    const lost: Unsaved = { turnId: line.turn, id, said: saidHash(line.text), at: since };
+    notes.push({ conversation: line.thread, lost });
+    unsaved(lost);
   };
   /** Writes what is kept, oldest first, as far as it goes; a line whose time is up is given up, never written. */
   const write = () => {
-    while (kept[0] && Date.now() - kept[0].since >= KEEP_MS) giveUp(kept.shift()!);
     try {
-      while (kept[0]) {
-        const { line } = kept[0];
-        append(`${JSON.stringify(line)}\n`);
+      for (let k = kept[0]; k; k = kept[0]) {
+        const written = !late(k) && append(k);
         kept.shift();
-        settled(line, true);
+        if (written) settled(k.line, true);
+        else giveUp(k);
       }
       failed = false;
     } catch (e) {
@@ -130,7 +133,7 @@ export function chatFileOf({
   };
 
   try {
-    append("");
+    append();
   } catch (e) {
     // fallback: the first message's write makes it, or it is told as unsaved
     log("conversation file not made", { file, error: (e as Error).message });
@@ -144,7 +147,8 @@ export function chatFileOf({
       kept.push({ line: { ...line, at: new Date().toISOString() }, since: Date.now() });
       // One waits: this one comes after it.
       if (!timer) write();
-      tellKept();
+      kept.forEach(tell);
+      if (notes.length && !noting) leaveNotes();
       later();
     },
     close() {

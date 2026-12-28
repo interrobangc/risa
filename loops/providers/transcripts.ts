@@ -167,6 +167,8 @@ export interface Written {
    * own; a file that has it may be made anew under the same name.
    */
   readonly discard?: (file: string) => void;
+  /** With `discard`: the file NAME's launch LAUNCHID has its conversation in, in the folder its launch kept its FILES in. */
+  readonly launchFile?: (files: string, name: string, launchId: string) => string;
   /** With `discard`: NAME's launch LAUNCHID's conversation and its file, in the folder its launch kept its FILES in; null: nothing was said yet. */
   readonly launchLog?: (files: string, name: string, launchId: string) => LaunchLog | null;
   /** With `discard`: the answers that couldn't be written to FILE at once, and may be missing in it. */

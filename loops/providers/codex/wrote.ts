@@ -10,6 +10,7 @@ import type { RunTurn, UsageLog, Written } from "../transcripts.ts";
 import {
   codexAsideFile,
   codexAsideSession,
+  codexChatFile,
   codexDraftFile,
   codexTurnsFile,
   codexTurnsSession,
@@ -86,6 +87,7 @@ export const wrote: Written = {
   entries: entriesAfter,
   said: saidIn,
   discard,
+  launchFile: codexChatFile,
   launchLog,
   lost: lostBeside,
   // A session's last turns, its size and its login are the driver's to tell, not its log's.

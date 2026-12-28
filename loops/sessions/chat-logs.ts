@@ -26,14 +26,20 @@ export const noteStop = (
   conversation: string,
   { turn, said, id = randomUUID() }: { turn: string | null; said: string | null; id?: string },
   now = Date.now(),
+  waitMs?: number,
 ) =>
   said === null
     ? undefined
-    : change(run, undefined, (file) => {
-        if (file.stops?.some((s) => s.id === id)) return;
-        const of = turn ?? file.turn?.id ?? null;
-        file.stops = [...(file.stops ?? []), { id, conversation, turn: of, at: now, said }];
-      });
+    : change(
+        run,
+        undefined,
+        (file) => {
+          if (file.stops?.some((s) => s.id === id)) return;
+          const of = turn ?? file.turn?.id ?? null;
+          file.stops = [...(file.stops ?? []), { id, conversation, turn: of, at: now, said }];
+        },
+        waitMs,
+      );
 
 /** The conversations FILE names, with their transcripts: its own, then those before it. */
 const namedIn = (file: RunFile): EarlierLog[] => [

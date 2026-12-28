@@ -23,6 +23,7 @@ import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts"
 import { endCodexRun } from "../providers/adapters/codex.ts";
 import { findLaunch } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
+import { chatFacts } from "./chat-facts.ts";
 import { readRun } from "./chat-run.ts";
 import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
@@ -357,6 +358,27 @@ describe("session.sh --headless --cli codex", () => {
       expect.stringContaining("SIGTERM"),
     );
     expect(record().ended).toBeTruthy();
+  });
+
+  it("is bound by the courier to its thread and its driver's pid, though its first turn's answer never comes", async () => {
+    const item = { type: "agentMessage", id: "a1", text: "ready" };
+    const params = { threadId: THREAD, turnId: "turn-1", item };
+    cue([{ on: "turn/start", before: [{ method: "item/completed", params }], raw: [] }]);
+    expect(startCodex().status).toBe(0);
+    const { launchId, pid } = record();
+    const { chatFile } = spec();
+    const end = Date.now() + scaledWait(10_000);
+    while (!readFileSync(chatFile, "utf8") && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    // No companion is up before that answer.
+    expect(driverEvents().some((e) => e.event === "turn started")).toBe(false);
+    const { logs, faults } = chatFacts().logs(sessions);
+    expect(faults).toEqual([]);
+    expect(logs.map((l) => l.conversation)).toContain(THREAD);
+    expect(readRun({ sessions, name: NAME, launch: launchId })).toMatchObject({
+      conversation: THREAD,
+      transcript: chatFile,
+      pid,
+    });
   });
 
   it("reads dead once its driver is gone, with no end recorded", async () => {

@@ -42,6 +42,7 @@ export const TEXT_MAX = 64 * 1024;
 export const CUT_MARKER = "\n[… cut: over 64 KB]";
 /** Rows are kept this many days after the hub took them. */
 export const KEEP_DAYS = 30;
+export const KEEP_MS = KEEP_DAYS * 24 * 60 * 60_000;
 /** A draft not updated for this many days is deleted. */
 export const DRAFT_DAYS = 1;
 
