@@ -10,6 +10,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder } from "../dispatch.mjs";
 import { write } from "./dispatcher-service.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -91,6 +92,7 @@ const looseHolder = async () => {
   return { pid: /** @type {number} */ (holder.pid), exited };
 };
 
+const compileCache = useCompileCache();
 beforeAll(() => {
   root = realpathSync(tempDir("dispatch-service-restart-"));
   main = join(root, "repo");
@@ -121,6 +123,11 @@ beforeAll(() => {
   writeFileSync(join(main, "loops/commands/backlog-front.ts"), 'console.log("[]");\n');
   copyBacklog(main, { cli: false });
   stubBacklogRead(main);
+  // As Risa's own package.json says of these folders: without it Node parses each module twice to tell what it is.
+  for (const d of ["loops", "backlog", "ci"]) {
+    mkdirSync(join(main, d), { recursive: true });
+    writeFileSync(join(main, d, "package.json"), '{ "type": "module" }\n');
+  }
   writeFileSync(join(main, ".gitignore"), ".loops/\n");
   git(main, "add", ".");
   git(main, "commit", "-q", "-m", "chore: init");
@@ -159,6 +166,7 @@ beforeAll(() => {
     STUB_STATE: state,
     STUB_MAIN: main,
     STUB_LOCK: lock,
+    ...compileCache(root),
   };
 });
 
@@ -263,6 +271,8 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       expect(r.stderr).toContain("run this again once that tick has ended");
       expect(r.stderr).not.toContain("nothing more to do");
       expect([alive(child.pid), verbs().includes("bootstrap")]).toEqual([true, false]);
+      // It ignores TERM: the cleanup would wait its whole 10 s for it.
+      process.kill(Number(child.pid), "SIGKILL");
     },
     scaledWait(60_000),
   );

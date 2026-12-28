@@ -270,8 +270,67 @@ const STOP = `
   return { freed, code, its: pid === child.pid, why, by, took: takeLock(p.lock, { pid: process.pid }) };
 `;
 
+/**
+ * BODIES (a name each), run in one process, each in a folder of its own name and with the environment as it was
+ * before the last: a start of a release is most of a short script's time. By name, what each said, or its error.
+ */
+const each = (/** @type {Record<string, string>} */ bodies) => `
+  const top = base, given = { ...process.env }, all = JSON.parse(rest[0]), left = {};
+  const inEach = async (name, body) => {
+    base = join(top, name);
+    for (const k of Object.keys(process.env)) if (!(k in given)) delete process.env[k];
+    Object.assign(process.env, given, { RISA_CLOCK_FILE: join(base, "clock") });
+    rest = all[name] ?? [];
+    try {
+      left[name] = { said: await body() };
+    } catch (e) {
+      left[name] = { error: String(e?.stack ?? e) };
+    }
+  };
+  ${Object.entries(bodies)
+    .map(([name, body]) => `await inEach(${JSON.stringify(name)}, async () => { ${body} });`)
+    .join("\n")}
+  return left;
+`;
+
 describe(`beside ${OLD}`, () => {
   const { both, run } = besideRelease(OLD, HEAD);
+
+  /** What each release writes and the two then read of it, by subject: all of it once, for the cases below. */
+  const subjects = (() => {
+    const lastTickAt = 1767261600000;
+    const finish = { lastTickAt, finish: { reported: ["pie\tcode\t1"] }, landIdle: {} };
+    const drain = {
+      lastTickAt,
+      drain: { state: "limited", unknownReported: true, reported: ["deep"] },
+    };
+    const given = JSON.stringify({ finish: [JSON.stringify(finish)], drain: [JSON.stringify(drain)] });
+    const write = each({ marks: LEAVE, incident: INCIDENT, finish: FINISH, drain: DRAIN, cap: CAP });
+    const read = each({
+      marks: READ,
+      incident: INCIDENT_READ,
+      finish: FINISH_READ,
+      drain: DRAIN_READ,
+      cap: TAKE,
+    });
+    /** @type {{ wrote: any, reads: any[] }[] | undefined} */
+    let made;
+    const said = (/** @type {{ said?: any, error?: string }} */ one) => {
+      expect(one.error).toBeUndefined();
+      return one.said;
+    };
+    /** For each writer: what it left of SUBJECT, and what the old release and this one read there. */
+    return (/** @type {string} */ subject) => {
+      made ??= /** @type {const} */ ([0, 1]).map((writer) => ({
+        wrote: run(writer, write, given),
+        reads: both(read, "{}"),
+      }));
+      return made.map(({ wrote, reads }) => ({
+        left: said(wrote[subject]),
+        reads: reads.map((r) => said(r[subject])),
+      }));
+    };
+  })();
 
   it("exports from loops/dispatch.mjs every name that release's does, but those ended", () => {
     const [before, now] = both(`return Object.keys(await from("dispatch.mjs"));`);
@@ -280,16 +339,14 @@ describe(`beside ${OLD}`, () => {
   });
 
   it("leaves the same intent and watchdog state, and reads what the other left as its own", () => {
-    const left = [];
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      left.push(run(writer, LEAVE));
-      const [before, now] = both(READ);
+    const wrote = subjects("marks").map(({ left, reads: [before, now] }) => {
       expect(now).toEqual(before);
       expect(now.keys).toEqual(before.keys);
       expect(now.facts).toMatchObject({ intent: true, state: { failures: 1 } });
       expect(now.decision.reason).toMatch(/^backing off after 1 failed recover/);
-    }
-    expect(left[1]).toEqual(left[0]);
+      return left;
+    });
+    expect(wrote[1]).toEqual(wrote[0]);
   });
 
   it("reads a stay-down mark, as down.sh writes it, the same", () => {
@@ -302,45 +359,34 @@ describe(`beside ${OLD}`, () => {
   });
 
   it("writes the same incident record, and reads the other's", () => {
-    const left = [];
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      left.push(run(writer, INCIDENT));
-      const [before, now] = both(INCIDENT_READ);
+    const wrote = subjects("incident").map(({ left, reads: [before, now] }) => {
       expect(now).toEqual(before);
       expect(now).toMatchObject({ quiet: true, record: { incident: { asked: false } } });
-    }
-    expect(left[1]).toEqual(left[0]);
+      return left;
+    });
+    expect(wrote[1]).toEqual(wrote[0]);
   });
 
   it("writes the same state after a finish, and reads the keys the other reported", () => {
-    const state = { lastTickAt: 1767261600000, finish: { reported: ["pie\tcode\t1"] }, landIdle: {} };
-    const left = [];
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      left.push(run(writer, FINISH, JSON.stringify(state)));
-      const [before, now] = both(FINISH_READ);
+    const wrote = subjects("finish").map(({ left, reads: [before, now] }) => {
       expect(now).toEqual(["pie\tcode\t1", "cake\tdirty\tdef"]);
       expect(now).toEqual(before);
-    }
-    expect(left[1]).toEqual(left[0]);
+      return left;
+    });
+    expect(wrote[1]).toEqual(wrote[0]);
   });
 
   it("writes the same allowance, drain and swap, and reads the other's", () => {
-    const state = {
-      lastTickAt: 1767261600000,
-      drain: { state: "limited", unknownReported: true, reported: ["deep"] },
-    };
-    const left = [];
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      left.push(run(writer, DRAIN, JSON.stringify(state)));
-      const [before, now] = both(DRAIN_READ);
+    const wrote = subjects("drain").map(({ left, reads: [before, now] }) => {
       expect(now).toEqual(before);
       expect(now).toEqual({
         allow: "bread",
         drain: { state: "draining", unknownReported: false, reported: [], allow: "bread" },
         swap: { at: "2026-01-01T09:00:00.000Z", reported: ["inbox"] },
       });
-    }
-    expect(left[1]).toEqual(left[0]);
+      return left;
+    });
+    expect(wrote[1]).toEqual(wrote[0]);
   });
 
   it("pauses the same in the state and on the hub, takes the other's pause, and lifts it", () => {
@@ -395,9 +441,9 @@ describe(`beside ${OLD}`, () => {
   );
 
   it("stores the same lane cap, and reads the other's", () => {
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      expect(run(writer, CAP)).toBe("3\n");
-      expect(both(TAKE).map((t) => t.cap)).toEqual([3, 3]);
+    for (const { left, reads } of subjects("cap")) {
+      expect(left).toBe("3\n");
+      expect(reads.map((t) => t.cap)).toEqual([3, 3]);
     }
   });
 

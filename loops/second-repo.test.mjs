@@ -11,7 +11,7 @@
 // The onboarding a user does after init is the test's too: the folder's two CI
 // lists (init writes the tier data, the check plan's rules, the check hook and the
 // skeptic brief's docs) and the repo's own prefixes. A second case builds the same repo on risa.json, its rule files
-// under tools/, migrates it (`risa config migrate`) and runs the same check.
+// under tools/, and migrates it (`risa config migrate`): the very config and rule files the first case works on.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
@@ -198,9 +198,6 @@ describe("a second repo, from risa init to a landing", () => {
       expect(risa(["backlog", "add", "feature", "A ledger export", "--prd", TOPIC])).toContain(
         "added LEDGER-1",
       );
-      const items = JSON.parse(risa(["backlog", "list", "--prd", TOPIC, "--json"]));
-      expect(items).toMatchObject([{ id: "LEDGER-1", title: "A ledger export", prd: TOPIC }]);
-      expect(JSON.parse(risa(["backlog", "prd", "list", "--json"]))).toMatchObject([{ topic: TOPIC }]);
 
       sliceAndCheck();
       // The orchestrator's merge of the slice into its PRD branch.
@@ -269,13 +266,15 @@ describe("a second repo, from risa init to a landing", () => {
       expect(git(origin, "for-each-ref", "--format=%(refname)")).toBe(`refs/heads/${TRUNK}`);
       expect(readFileSync(join(root, "gh.log"), "utf8")).not.toContain("pr merge");
       // The backlog still shows the item with its topic.
-      expect(JSON.parse(risa(["backlog", "list", "--json"]))).toMatchObject([{ id: "LEDGER-1", prd: TOPIC }]);
+      expect(JSON.parse(risa(["backlog", "list", "--json"]))).toMatchObject([
+        { id: "LEDGER-1", title: "A ledger export", prd: TOPIC },
+      ]);
     },
     LONG,
   );
 
   it(
-    "a risa.json copy of the same repo migrates and passes the same check",
+    "a risa.json copy of the same repo migrates to the same config and rule files, and passes the config check",
     () => {
       makeLedger();
       // The same config on risa.json, its rule files under tools/ by paths keys.
@@ -299,8 +298,13 @@ describe("a second repo, from risa init to a landing", () => {
       const moved = JSON.parse(readFileSync(join(repo, CONFIG_DIR, CONFIG_FILE), "utf8"));
       for (const [key] of RULE_FILES) expect(moved.paths[key]).toBeUndefined();
       expect(moved.paths.tooling).toEqual([CONFIG_DIR]);
+      // What the case above starts, slices, checks and lands on, so the same work would show nothing more.
+      const same = JSON.parse(INIT_FILES[`${CONFIG_DIR}/${CONFIG_FILE}`] ?? "{}");
+      onboard(same);
+      expect(moved).toEqual(same);
+      for (const [name, text] of Object.entries(RULES))
+        expect(readFileSync(join(repo, CONFIG_DIR, name), "utf8")).toBe(text);
       checkConfig();
-      sliceAndCheck();
     },
     LONG,
   );

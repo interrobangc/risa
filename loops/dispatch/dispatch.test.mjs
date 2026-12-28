@@ -99,9 +99,15 @@ describe("the pure parts", () => {
 });
 
 describe("one tick per action", () => {
-  it("start: makes the PRD worktree, writes a managed record, starts a run-through orchestrator in the background", () => {
+  it("start: makes the PRD worktree, writes a managed record, starts a run-through orchestrator in the background with no terminal tab (RISA-4083), and clears an earlier failed launch's count (B-468, RISA-4112)", () => {
+    // The failed launch's count, as its own case below leaves it: this start is no reopen.
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 1 } }));
     setRows([{ topic: "a", state: "planned" }]);
-    expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({ action: "start", topic: "a" });
+    const noTab = { RISA_ITERM_APP: join(root, "nowhere") };
+    expect(result(["--once"], { STUB_NEW_MAKE: "1", ...noTab }).pick).toMatchObject({
+      action: "start",
+      topic: "a",
+    });
     expect(calls("new")).toEqual(["prd a"]);
     // session.sh's arguments (the prompt stub prints nothing); no tab.
     expect(calls("session")).toEqual([
@@ -114,6 +120,7 @@ describe("one tick per action", () => {
       managed: true,
       auto: true,
     });
+    expect(dstate().reopens ?? {}).toEqual({});
     expect(logText()).toMatch(/^\S+Z /);
   });
 
@@ -151,6 +158,8 @@ describe("one tick per action", () => {
     expect(readFileSync(join(loops, ".prd-cap"), "utf8")).toBe("2\n");
     expect(readdirSync(join(loops, ".notices")).length).toBeGreaterThan(0);
     for (const bad of ["0", "20", "two", ""]) expect(() => parse(["--cap", bad])).toThrow();
+    // Taking it back is settings.test.mjs's.
+    expect(parse(["--cap", "default"]).cap).toBe("default");
   });
 
   it("a stored cap is read every tick over RISA_MAX_PRDS, and lowering it ends nothing", () => {
@@ -161,15 +170,6 @@ describe("one tick per action", () => {
     // The running three stay, and no start.
     expect(dry({ RISA_MAX_PRDS: "6" })).toMatchObject({ pick: { action: "none" }, caps: { prds: 2 } });
     expect(calls("rm")).toEqual([]);
-  });
-
-  it("--cap default clears the stored cap", () => {
-    // Raised or cleared, the stored cap is prdCapOf's read, in process: the case above
-    // shows a tick reads it (each dispatcher run is seconds of children, RISA-3644).
-    writeFileSync(join(loops, ".prd-cap"), "2\n");
-    ok(["--cap", "default"]);
-    expect(existsSync(join(loops, ".prd-cap"))).toBe(false);
-    expect(prdCapOf(join(loops, ".prd-cap"), { RISA_MAX_PRDS: "3" })).toMatchObject({ cap: 3 });
   });
 
   it("a failed worktree opens nothing", () => {
@@ -195,16 +195,6 @@ describe("one tick per action", () => {
         .split("\n")
         .filter((l) => l.includes("prd-a")),
     ).toHaveLength(1);
-  });
-
-  it("a start after a failed launch starts afresh, no reopen, and clears its count (B-468, RISA-4112)", () => {
-    // The failed launch's count, as the case above leaves it.
-    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 1 } }));
-    setRows([{ topic: "a", state: "planned" }]);
-    expect(result(["--once"], { STUB_NEW_MAKE: "1" }).pick).toMatchObject({ action: "start", topic: "a" });
-    expect(calls("new")).toEqual(["prd a"]);
-    expect(calls("session")).toEqual([expect.stringMatching(/^prd-a --auto --managed --headless -- /)]);
-    expect(dstate().reopens ?? {}).toEqual({});
   });
 
   it("a planner whose launch fails doesn't hold the planner slot", () => {
@@ -266,15 +256,6 @@ describe("one tick per action", () => {
     expect(dstate().codexFailed ?? {}).toEqual({});
   });
 
-  it("reopen: the opener in the background, counted", () => {
-    worktree("a", "prd/a");
-    deadRecord("prd-a");
-    setRows([{ topic: "a", state: "running" }]);
-    expect(result().pick).toMatchObject({ action: "reopen", session: "prd-a" });
-    expect(openCalls()).toEqual([["a"]]);
-    expect(dstate().reopens).toEqual({ "prd-a": 1 });
-  });
-
   it("leaves a record marked rotating under five minutes ago (its mtime)", () => {
     worktree("a", "prd/a");
     deadRecord("prd-a", { rotating: true });
@@ -295,6 +276,7 @@ describe("one tick per action", () => {
     utimesSync(join(sessions, "prd-a.json"), old, old);
     expect(result().pick).toMatchObject({ action: "reopen", session: "prd-a" });
     expect(openCalls()).toEqual([["a"]]);
+    expect(dstate().reopens).toEqual({ "prd-a": 1 });
   });
 
   it("leaves a worktree opened by hand alone, and logs why", () => {
@@ -356,12 +338,6 @@ describe("one tick per action", () => {
       why: "waits on the user",
     });
     expect(reasons.find((x) => x.topic === "k")).not.toHaveProperty("held");
-  });
-
-  it("runs with no terminal tab: no refusal, the start goes ahead (RISA-4083)", () => {
-    setRows([{ topic: "a", state: "planned" }]);
-    ok(["--once"], { RISA_ITERM_APP: join(root, "nowhere") });
-    expect(calls("new")).toEqual(["prd a"]);
   });
 
   it("a commands/new.sh that fails after making the worktree removes it: no slot held at the next tick (B-452)", () => {
@@ -452,12 +428,6 @@ describe("the load gate and the rules through a tick", () => {
     });
   });
 
-  it("--wave-min default clears it (RISA-1658)", () => {
-    writeFileSync(join(loops, ".wave-min"), "1\n");
-    ok(["--wave-min", "default"]);
-    expect(existsSync(join(loops, ".wave-min"))).toBe(false);
-  });
-
   it("--wave-min takes 1 to 99 or default, nothing else (RISA-1658)", () => {
     for (const good of ["1", "99", "default"]) expect(parse(["--wave-min", good]).waveMin).toBe(good);
     for (const bad of ["0", "100", "two", ""]) expect(() => parse(["--wave-min", bad])).toThrow();
@@ -477,6 +447,8 @@ describe("the load gate and the rules through a tick", () => {
       by: "coordinator",
       why: "a release waits on it",
     });
+    // Taking it back is settings.test.mjs's.
+    expect(parse(["--wave-go", "fixes-a", "none"])).toMatchObject({ waveGo: "fixes-a", why: "none" });
   });
 
   it("a wave go starts one wave below the wave minimum, and is spent (RISA-1658)", () => {
@@ -513,13 +485,6 @@ describe("the load gate and the rules through a tick", () => {
       action: "start",
       topic: "fixes-a",
     });
-    expect(existsSync(goFile)).toBe(false);
-  });
-
-  it("--wave-go <topic> none takes a go back (RISA-1658)", () => {
-    const goFile = join(loops, ".wave-go", "fixes-a.json");
-    writeGo(join(loops, ".wave-go"), "fixes-a", { by: "user", why: "ship it", at: "2026-01-01T00:00:00Z" });
-    ok(["--wave-go", "fixes-a", "none"]);
     expect(existsSync(goFile)).toBe(false);
   });
 });
