@@ -222,6 +222,9 @@ describe("session.sh --headless --cli codex --resume", () => {
     // The kept spec: the heartbeat's and hooks' id unchanged.
     const spec = JSON.parse(readFileSync(headlessFile("spec.json"), "utf8"));
     expect(spec.env.RISA_SESSION_ID).toBe(before.launchId);
+    // It takes phone chat still, on the launch's own conversation file.
+    expect(after.chat).toBe("1");
+    expect(spec.chatFile).toBe(headlessFile(`chat-${before.launchId}.jsonl`));
     expect(spec.threadId).toBe(THREAD);
   });
 
@@ -245,7 +248,7 @@ describe("session.sh --headless --cli codex --resume", () => {
     killGroup(before.pid);
     expect(await ended(before.pid)).toBe(false);
     const file = headlessFile("spec.json");
-    const { companion: _, ...old } = JSON.parse(readFileSync(file, "utf8"));
+    const { companion: _, chatFile, ...old } = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify(old));
 
     const r = resume("carry on");
@@ -256,6 +259,7 @@ describe("session.sh --headless --cli codex --resume", () => {
       "--cli",
       "codex",
     ]);
+    expect(JSON.parse(readFileSync(file, "utf8")).chatFile).toBe(chatFile);
     createMessage(sessionMailbox(project, NAME), {
       from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
       to: "risa",

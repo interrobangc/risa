@@ -1,6 +1,7 @@
-// The finish of a landed topic as a step of the tick (RISA-5075): after the pick, one
-// topic a tick. It reads each landed topic's facts, finish.ts decides and picks one, and its sessions are
-// ended and its worktree removed, or why not is reported, through the step's door.
+// The finish of a landed topic as two steps of the tick (RISA-5075). The first, before the resume and the pick, reads
+// each landed topic's facts and finish.ts decides, so that a topic git gives no answer on there is unread to both
+// (RISA-5617). The second, after the pick, finishes one topic a tick: its sessions are ended and its worktree
+// removed, or why not is reported, through the step's door.
 import { slotNames } from "../build/door.ts";
 import { branchKinds } from "../config/config.ts";
 import { doneFlags, landedTopics, landedWithCode } from "../landing/door.ts";
@@ -10,7 +11,7 @@ import { liveState, readRecord } from "../sessions/door.ts";
 import type { LiveState } from "../sessions/door.ts";
 import { sessionsMayHaveChanged } from "../shared/tick-memo.ts";
 import { readBacklogOf } from "./facts.ts";
-import { gatherFinish, waitUnread } from "./finish-facts.ts";
+import { GitUnread, gatherFinish, waitUnread } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
 import { readState } from "./state.ts";
@@ -18,6 +19,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { storeNow, topicItemsNow } from "./topic-items.ts";
+import { tickBounds } from "./worktrees.ts";
 
 type Row = { topic: string; flags: string[] };
 /** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
@@ -59,38 +61,62 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const topics = leftTopics(rows, trees, slots);
   const trunk = env.TRUNK || kinds.trunk;
   const items = topicItemsNow(p.main, handed.sendNotices);
-  const plain = landedTopics(p.main, topics, trunk, { rows, items });
-  const rest = topics.filter((t) => !plain[t]);
-  const code = landedWithCode(p.main, rest, trunk);
-  const landed = topics.filter((t) => plain[t] || code[t]);
+  // One git gives no answer on waits, alone; where they all rest on that, one line says so (RISA-5617).
+  // One the tick's facts have as unread isn't asked again. What fails here is added, for the pick.
+  const seen = (g.facts.landedUnread ??= { topics: {}, asked: [] });
+  const unread = seen.topics;
+  const boundsOn = (asked: string[]) =>
+    tickBounds((why, topic) => {
+      if (!topic) seen.all = why;
+      for (const t of topic ? [topic] : asked) unread[t] = why;
+    });
+  if (seen.all) for (const t of topics) unread[t] = seen.all;
+  const asked = topics.filter((t) => !unread[t]);
+  seen.asked.push(...asked);
+  const plain = landedTopics(p.main, asked, trunk, { rows, items, bounds: boundsOn(asked) });
+  const rest = asked.filter((t) => !plain[t] && !unread[t]);
+  const code = landedWithCode(p.main, rest, trunk, boundsOn(rest));
+  const landed = topics.filter((t) => plain[t] || code[t] || unread[t]);
+  const quiet = () => {};
+  // A dry run says every wait itself (sayWould).
+  const tell = mode.dryRun ? quiet : say;
+  const { all } = seen;
+  if (all) tell(`finish: which topics have landed can't be read: ${all}`);
   // Only gatherFinish reads the table, so ps runs only when a landed topic needs it (RISA-3677).
   let table: ReturnType<typeof g.processes> | undefined;
-  if (landed.length)
+  let noTable = "";
+  if (landed.some((t) => !unread[t]))
     try {
       table = g.processes();
     } catch (e) {
-      // gatherFinish reads it itself
-      say(`resume: the process list couldn't be read: ${messageOf(e)}`);
+      // Read again for each topic, a hung ps would take its limit as many times.
+      noTable = `the process list couldn't be read: ${messageOf(e).split("\n")[0]}`;
     }
   const read = (topic: string) => {
+    const why = unread[topic] ?? noTable;
+    if (why) throw new GitUnread(why);
     const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   };
-  // A dry run says every wait itself (sayWould).
-  return landed.map((topic) => readOrWait(topic, read, mode.dryRun ? () => {} : say));
+  const note = (topic: string, why: string) => {
+    if (!noTable) unread[topic] ??= why;
+  };
+  return landed.map((topic) => readOrWait(topic, read, all && unread[topic] ? quiet : tell, note));
 }
 
-/** TOPIC as READ finds it; one git gives no answer on waits, said, and the others go on (RISA-5585). */
+/** TOPIC as READ finds it; one git gives no answer on waits, said and given to NOTE, and the others go on (RISA-5585). */
 export function readOrWait<T extends Candidate | null>(
   topic: string,
   read: (topic: string) => T,
   say: Say = () => {},
+  note: (topic: string, why: string) => void = () => {},
 ): T | Candidate {
   try {
     return read(topic);
   } catch (e) {
     const decision = waitUnread(topic, e);
+    note(topic, messageOf(e));
     say(`finish: ${topic} waits (${decision.why})`);
     return { topic, name: topic, decision };
   }
@@ -237,19 +263,29 @@ export function finishFirst(
   }
 }
 
-/** Returns whether it acted. Not while paused or draining. */
-export const finishStep: Step<{ drain: Drain }> = {
+/** Before the pick: the landed topics with something left, each decided. None while draining. */
+export const finishReadStep: Step<{ drain: Drain }, Candidate[]> = {
   name: "finish",
   runs: (mode) => !mode.paused && !mode.hubDown,
   fails: "said",
-  step(facts, { drain }, say) {
+  step: (facts, { drain }, say) =>
+    drain.state === "normal" ? readFinish(facts, readState(facts.p.state).finish?.reported ?? [], say) : [],
+};
+
+/** Finishes one of CANDIDATES (finishReadStep's). Returns whether it acted. Not while paused or draining. */
+export const finishStep: Step<{ drain: Drain; candidates: Candidate[] }> = {
+  name: "finish",
+  runs: (mode) => !mode.paused && !mode.hubDown,
+  fails: "said",
+  step(facts, { drain, candidates }, say) {
     if (drain.state !== "normal") return false;
     const reported = readState(facts.p.state).finish?.reported ?? [];
-    const candidates = readFinish(facts, reported, say);
     if (facts.mode.dryRun) {
       sayWould(candidates, finishPick(candidates, { reported }), say);
       return false;
     }
+    // One this look can't read waits, said, and stays landed to this tick: the facts read that it is, and what the
+    // pick made of it stands. The next tick asks again.
     const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
     const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
     return finishFirst(next, { candidates, reported }, stepDoor(facts), say);

@@ -1,124 +1,26 @@
 // driver.ts against the fake app-server (loops/test-support/fake-codex-app-server.ts) as `codex` on PATH.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../test-support/test-limits.mjs";
 import { spawnGroup, testTempDir } from "../../test-support/test-temp.mjs";
-import { codexShim, fakeRecord } from "../../test-support/fake-codex-app-server.ts";
+import {
+  STAND_IN,
+  WAIT_MS,
+  completed,
+  sleep,
+  start,
+  wait,
+  withCompanion,
+} from "../../test-support/codex-driver-fixture.ts";
+import { fakeRecord } from "../../test-support/fake-codex-app-server.ts";
 import { driverRequest } from "./control.ts";
 import { sandboxDenial } from "./driver.ts";
 import { SOCKET_PATH_MAX, codexDraftFile, codexFileOf, codexTurnsFile, readDriverState } from "./files.ts";
 import { codexFiles } from "../adapters/codex.ts";
 import { CARRY_ON_TEXT, MAX_BLIND_WAKES } from "./wake.ts";
 
-const DRIVER = fileURLToPath(new URL("./driver.ts", import.meta.url));
-
-// Sized from solo runs at a load of 12-15 on 16 cores (RISA-4359): a driver's start (node loading the driver, then
-// the fake) takes ~3 s of it, a case with one start 2.5-8 s, the relaunching case three starts, 12 s. A parallel run
-// slows each start several times, so a wait, an ask and a case get room over those, scaled for the load; a wait's
-// bound stays under its case's, so a condition that never comes fails naming itself.
-const WAIT_MS = 20_000;
 const CASE = { timeout: scaledWait(40_000) };
-
-/** A driver on the fake with CUES (the fake's script lines) and SPEC's fields over the defaults. */
-function start(cues = [], spec = {}) {
-  // A short dir: the control socket's path must stay under SOCKET_PATH_MAX.
-  const dir = testTempDir("cd-");
-  const bin = join(dir, "bin");
-  mkdirSync(bin);
-  codexShim(bin);
-  const record = join(dir, "record.jsonl");
-  const script = join(dir, "script.jsonl");
-  const cue = (lines) => writeFileSync(script, lines.map((c) => JSON.stringify(c)).join("\n") + "\n");
-  cue(cues);
-  const full = {
-    session: "slice-fable-1",
-    cwd: dir,
-    model: "gpt-fake",
-    prompt: "build the slice",
-    hookArgs: ["-c", "hooks={ Stop = [] }", "--dangerously-bypass-hook-trust"],
-    writable: [join(dir, "outbox"), join(dir, "loops")],
-    log: join(dir, "session.log"),
-    state: join(dir, "state.json"),
-    socket: join(dir, "d.sock"),
-    ...spec,
-    env: { FAKE_CODEX_RECORD: record, FAKE_CODEX_SCRIPT: script, ...spec.env },
-  };
-  const specFile = join(dir, "spec.json");
-  writeFileSync(specFile, JSON.stringify(full));
-  // No sessions dir from the test's own env: the spec's env alone places the driver's readings.
-  const { RISA_SESSIONS_DIR: _, ...env } = process.env;
-  // The latest run: a wait on the driver fails at once, naming the socket, when that run has exited (RISA-4384).
-  let current;
-  const run = () => {
-    const child = spawnGroup(process.execPath, [DRIVER, specFile], {
-      stdio: ["ignore", "ignore", "inherit"],
-      env: { ...env, PATH: bin + delimiter + process.env.PATH },
-    });
-    const r = { child, gone: undefined };
-    r.exited = new Promise((res) =>
-      child.on("exit", (code, signal) => {
-        r.gone = signal ? `signal ${signal}` : `code ${code}`;
-        res(code);
-      }),
-    );
-    current = r;
-    return r;
-  };
-  const first = run();
-  const { child } = first;
-  const state = () => readDriverState(full.state);
-  const sent = (method) => fakeRecord(record).filter((m) => m.method === method);
-  const ask = (req) => driverRequest(full.socket, req, scaledWait(WAIT_MS));
-  const logged = () =>
-    existsSync(full.log)
-      ? readFileSync(full.log, "utf8")
-          .split("\n")
-          .filter((l) => l.startsWith('{"risa"'))
-          .map((l) => JSON.parse(l))
-      : [];
-  /** The last error the driver logged (its refusal names the socket), else "". */
-  const lastError = () => logged().findLast((l) => l.error)?.error ?? "";
-  /** Waits for the driver to run; one that exited first fails at once with its exit and last error. */
-  const running = () =>
-    wait(() => {
-      if (current.gone)
-        throw new Error(
-          `codex driver on ${full.socket} exited (${current.gone}) before running: ${lastError()}`,
-        );
-      return state()?.status === "running";
-    }, `codex driver on ${full.socket} running`);
-  /** Run R's exit code, failing past a wait's bound naming the socket: a driver that never exits fails loudly. */
-  const exit = (r = first) => {
-    let timer;
-    const ms = scaledWait(WAIT_MS);
-    const late = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`codex driver on ${full.socket}: no exit in ${ms} ms`)), ms);
-    });
-    return Promise.race([r.exited, late]).finally(() => clearTimeout(timer));
-  };
-  return { spec: full, dir, record, cue, exit, running, state, sent, ask, child, again: run, logged };
-}
-
-/** Polls COND until true, failing past a wait's bound naming WHAT; a COND that throws fails it at once. */
-const wait = (cond, what = "a condition") =>
-  new Promise((resolve, reject) => {
-    const t0 = Date.now();
-    const ms = scaledWait(WAIT_MS);
-    const tick = () => {
-      let met;
-      try {
-        met = cond();
-      } catch (e) {
-        return reject(e);
-      }
-      if (met) resolve();
-      else if (Date.now() - t0 > ms) reject(new Error(`timed out after ${ms} ms waiting for ${what}`));
-      else setTimeout(tick, 20);
-    };
-    tick();
-  });
 
 /** The driver's turns file's lines ([] before there is one). */
 const turnLines = (d) => {
@@ -129,13 +31,6 @@ const turnLines = (d) => {
     .split("\n")
     .map((l) => JSON.parse(l));
 };
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-const completed = (turnId, status = "completed") => ({
-  method: "turn/completed",
-  params: { threadId: "thread-fake-1", turn: { id: turnId, status } },
-});
 
 describe("codex-driver", CASE, () => {
   it("starts the thread with the spec, steers a running turn, starts one when idle, and stops by interrupting", async () => {
@@ -522,47 +417,6 @@ describe("codex-driver draft", CASE, () => {
   });
 });
 
-/** A stand-in companion: it keeps what it is told, after its own pid, in TOLD, and says each new line of SAY. */
-const STAND_IN = `
-const fs = require("node:fs");
-const [told, say, at] = process.argv.slice(1);
-const keep = (l) => fs.appendFileSync(told, l + "\\n");
-keep(JSON.stringify({ companion: process.pid }));
-let buf = "";
-process.stdin.on("data", (c) => {
-  buf += c;
-  const lines = buf.split("\\n");
-  buf = lines.pop();
-  lines.forEach(keep);
-});
-process.stdin.on("end", () => process.exit(0));
-setInterval(() => {
-  const said = fs.existsSync(at) ? Number(fs.readFileSync(at, "utf8")) : 0;
-  const lines = fs.existsSync(say) ? fs.readFileSync(say, "utf8").split("\\n").filter(Boolean) : [];
-  if (lines.length === said) return;
-  fs.writeFileSync(at, String(lines.length));
-  for (const l of lines.slice(said)) fs.writeSync(1, l + "\\n");
-}, 20);
-`;
-
-/** A driver with the stand-in companion: what it told (`told`, by kind), and `say` to have it say one line. */
-function withCompanion(cues = [], spec = {}) {
-  const dir = testTempDir("cc-");
-  const [told, said, at] = ["told", "say", "at"].map((f) => join(dir, f));
-  const d = start(cues, {
-    companion: [process.execPath, "-e", STAND_IN, told, said, at],
-    companionRestartMs: 20,
-    ...spec,
-  });
-  const lines = () => fakeRecord(told);
-  return {
-    ...d,
-    told: (/** @type {string} */ kind) => lines().filter((l) => l.tell === kind),
-    pids: () => lines().flatMap((l) => (l.companion ? [l.companion] : [])),
-    say: (/** @type {object} */ s) => appendFileSync(said, `${JSON.stringify(s)}\n`),
-  };
-}
-
 describe("codex-driver companion", CASE, () => {
   const ENDS = [{ on: "turn/start", send: [completed("turn-1")] }];
   const texts = (msgs) => msgs.map((m) => m.params.input[0].text);
@@ -674,7 +528,14 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.told("hello").length === 2);
     expect(d.told("hello")[1].texts).toEqual([
       { id: "held", note: { of: 1 }, state: "held" },
-      { id: "given", note: { of: 3 }, state: "taken", via: "steer" },
+      {
+        id: "given",
+        note: { of: 3 },
+        since: expect.any(Number),
+        at: expect.any(Number),
+        state: "taken",
+        via: "steer",
+      },
     ]);
     expect(d.logged().filter((l) => l.event === "companion died")).toMatchObject([{ how: "signal SIGKILL" }]);
     expect(d.sent("turn/steer")).toHaveLength(1);

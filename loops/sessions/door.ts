@@ -105,10 +105,10 @@ export const byeCommand = onCall(byeModule, "byeCommand");
 const chatFactsModule = (): typeof import("./chat-facts.ts") => require("./chat-facts.ts");
 export const chatFacts = onCall(chatFactsModule, "chatFacts");
 
-const chatRunModule = (): typeof import("./chat-run.ts") => require("./chat-run.ts");
-export const closeDue = onCall(chatRunModule, "closeDue");
-export const endWaits = onCall(chatRunModule, "endWaits");
-export const endsWaiting = onCall(chatRunModule, "endsWaiting");
+const chatCloseModule = (): typeof import("./chat-close.ts") => require("./chat-close.ts");
+export const closeDue = onCall(chatCloseModule, "closeDue");
+export const endWaits = onCall(chatCloseModule, "endWaits");
+export const endsWaiting = onCall(chatCloseModule, "endsWaiting");
 
 export type { EndGiven, EndRest, EndingSession } from "./session-end.ts";
 const endModule = (): typeof import("./session-end.ts") => require("./session-end.ts");

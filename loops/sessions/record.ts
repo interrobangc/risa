@@ -81,6 +81,9 @@ const fileOf = (dir: string, name: string) => {
 /** Whether PATH is there; one that can't be looked at (its folder closed to us) throws, where existsSync says no. */
 const isThere = (path: string): boolean => statSync(path, { throwIfNoEntry: false }) !== undefined;
 
+/** The folder, in SESSIONS, that a background launch keeps its program's files in. */
+export const launchFolder = (sessions: string): string => join(sessions, ".headless");
+
 /**
  * NAME's record, null only when its file is absent; a read or parse that fails throws, so a
  * caller can tell a gone record from one it couldn't read (RISA-2788). readRecord reads both as null.

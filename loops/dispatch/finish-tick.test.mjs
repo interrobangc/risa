@@ -277,7 +277,76 @@ cp.execFileSync = (file, args, ...rest) => {
 syncBuiltinESMExports();
 `;
 
+/** A node hook under which git's first reading of doc's branch line runs out of its time: the tick's facts make it. */
+const UNREAD = `import { createRequire, syncBuiltinESMExports } from "node:module";
+const cp = createRequire(import.meta.url)("node:child_process");
+const real = cp.execFileSync;
+let hung = 0;
+cp.execFileSync = (file, args, ...rest) => {
+  if (file === "git" && args?.includes("rev-list") && args.includes("prd/doc") && !hung++)
+    throw Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" });
+  return real(file, args, ...rest);
+};
+syncBuiltinESMExports();
+`;
+
+/** A node hook under which the finish's look at doc's worktree runs out of its time. */
+const UNREAD_TREE = UNREAD.replace(
+  /if \(file.*/,
+  'if (args?.[0] === "--no-optional-locks" && args[2]?.endsWith("/.loops/doc") && args[3] === "status")',
+);
+
 describe.concurrent("finishStep (dispatch.mjs)", () => {
+  it(
+    "a topic git gives no answer on is left as it is, and the one behind it is finished (RISA-5617)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      c.landedTopic("code", { "docs/more.md": "# More\n" });
+      const hook = join(c.root, "unread.mjs");
+      writeFileSync(hook, UNREAD);
+      const r = await c.dispatch(["--once"], { NODE_OPTIONS: `--import=${hook}` });
+      expect(r.stdout, r.stderr).toMatch(/finish: doc waits \(it can't be read: git rev-list gave no answer/);
+      expect(["doc", "code"].map((t) => existsSync(join(c.loops, t)))).toEqual([true, false]);
+      expect(Object.keys(c.dstate().landedUnread)).toEqual(["doc"]);
+    },
+  );
+
+  it(
+    "a topic only the finish can't read is unread to the pick of that tick (RISA-5617)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context, { session: false });
+      const hook = join(c.root, "unread.mjs");
+      // The facts' two reads of doc go well: only the finish's look at its worktree fails.
+      writeFileSync(hook, UNREAD_TREE);
+      const r = await c.dispatch(["--once"], { NODE_OPTIONS: `--import=${hook}` });
+      const waits = r.stdout.indexOf("finish: doc waits");
+      expect(waits, r.stdout + r.stderr).toBeGreaterThan(-1);
+      expect(r.stdout.slice(waits)).toMatch(/doc.*landed can't be read/);
+      expect(existsSync(join(c.loops, "doc"))).toBe(true);
+    },
+  );
+
+  it(
+    "one the finish can't read again just before its act is left for the next tick, landed all the same (RISA-5617)",
+    TICKS,
+    async (context) => {
+      const { expect } = context;
+      const c = await docLanded(context);
+      const hook = join(c.root, "unread.mjs");
+      writeFileSync(hook, UNREAD_TREE.replace('"status")', '"status" && ++hung === 2)'));
+      const r = await c.dispatch(["--once"], { NODE_OPTIONS: `--import=${hook}` });
+      expect(r.stdout, r.stderr).toMatch(/finish: doc left as it is/);
+      expect(existsSync(join(c.loops, "doc"))).toBe(true);
+      expect(c.dstate().landedUnread).toBeUndefined();
+      await c.dispatch(["--once"]);
+      expect(existsSync(join(c.loops, "doc"))).toBe(false);
+    },
+  );
+
   it(
     "a session that can't be judged is not ended, and the topic behind it is finished in the same tick (RISA-5272)",
     TICKS,

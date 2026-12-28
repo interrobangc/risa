@@ -235,6 +235,9 @@ export interface RunOpts {
   withinMs?: number;
 }
 
+/** BY: when the read under way must have ended, for each git command it runs (ReadOpts). */
+export type State = { step: string; fetchError: string; by?: number };
+
 /** The clone of one store and git in it: what the reads and the writes share. */
 export interface Clone {
   repo: string;
@@ -243,7 +246,7 @@ export interface Clone {
   /** Whether the caches serve it (the default exec). */
   cached: boolean;
   /** The git command a failure stops at, and the last fetch's error. */
-  state: { step: string; fetchError: string };
+  state: State;
   run: (args: string[], opts?: RunOpts) => string;
   runRaw: (args: string[], opts?: RunOpts) => InstanceType<typeof Buffer>;
   tryRun: (args: string[], opts?: RunOpts) => string | null;
@@ -272,7 +275,16 @@ export function cloneOf(
   { env = process.env, exec = execFileSync }: { env?: Env; exec?: Exec } = {},
 ): Clone {
   const dir = join(root, cloneName(repo));
-  const state = { step: "", fetchError: "" };
+  const state: State = { step: "", fetchError: "" };
+  /** LIMIT, or what is left of the read under way when that is less; never 0, which is no limit. */
+  const within = (limit: number) =>
+    state.by === undefined ? limit : Math.max(1, Math.min(limit, Math.ceil(state.by - Date.now())));
+  /**
+   * What ends COMMAND at its time: in a bounded read a signal none can ignore, but for the two that write refs. git
+   * takes its ref locks down on a TERM; one left behind by a KILL would fail every later fetch.
+   */
+  const killsBy = (command: string) =>
+    state.by === undefined || command === "fetch" || command === "update-ref" ? "SIGTERM" : "SIGKILL";
   /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
    * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only
@@ -287,6 +299,7 @@ export function cloneOf(
     raw: boolean,
   ): string | InstanceType<typeof Buffer> => {
     state.step = args[0];
+    const limit = NETWORK.has(args[0]) ? Math.min(withinMs, GIT_TIMEOUT_MS) : LOCAL_TIMEOUT_MS;
     const inFile =
       input === undefined ? null : join(tmpdir(), `inbox-store-input-${process.pid}-${++inputs}`);
     let fd: number | null = null;
@@ -300,7 +313,8 @@ export function cloneOf(
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
         maxBuffer: 64 * 1024 * 1024,
         stdio: [fd ?? "ignore", "pipe", "pipe"],
-        timeout: NETWORK.has(args[0]) ? Math.min(withinMs, GIT_TIMEOUT_MS) : LOCAL_TIMEOUT_MS,
+        timeout: within(limit),
+        killSignal: killsBy(args[0]),
       });
     } finally {
       if (fd !== null) closeSync(fd);
@@ -327,8 +341,14 @@ export function cloneOf(
     const tmp = `${dir}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       mkdirSync(tmp, { recursive: true });
-      execFileSync("git", ["init", "-q", "--bare", tmp], { stdio: "pipe" });
-      execFileSync("git", ["-C", tmp, "remote", "add", REMOTE, repo], { stdio: "pipe" });
+      const make = (args: string[]) =>
+        execFileSync("git", args, {
+          stdio: "pipe",
+          timeout: within(LOCAL_TIMEOUT_MS),
+          killSignal: "SIGKILL",
+        });
+      make(["init", "-q", "--bare", tmp]);
+      make(["-C", tmp, "remote", "add", REMOTE, repo]);
     } catch (e) {
       rmSync(tmp, { recursive: true, force: true });
       throw new StoreError(
@@ -534,11 +554,12 @@ export function cloneOf(
   };
 }
 
-/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch. */
+/** A read's options: FETCH first (else the last fetched copy, no network); STRICT: a failed fetch with no copy, and a clone git can't read, throw; FETCHMS bounds the whole fetch, BY (epoch ms) each git command of the read, a local one too. */
 export interface ReadOpts {
   fetch?: boolean;
   strict?: boolean;
   fetchMs?: number;
+  by?: number;
 }
 
 /** Each clone's last fetch that worked, as this process has seen it (lastFetch). */
@@ -640,14 +661,20 @@ export function readsOf(clone: Clone) {
      * copy with no network. `strict` (the plan's home) throws a StoreError, naming the
      * repo and git's error, when the fetch fails and there is no fetched copy to read, or when
      * git can't read the clone; a machine with no clone at all has no file, as ever.
-     * `fetchMs` bounds the fetch, retries and all: past it, it has failed.
+     * `fetchMs` bounds the fetch, retries and all: past it, it has failed. `by` ends every git command of the read
+     * then, so that a caller with little time isn't held by a local one that hangs (RISA-5617).
      * FILE is a store file (risa.md, research/topic.md).
      */
-    read(file: string, { fetch: doFetch = true, strict = false, fetchMs }: ReadOpts = {}): string | null {
+    read(file: string, { fetch: doFetch = true, strict = false, fetchMs, by }: ReadOpts = {}): string | null {
       checkFile(file);
-      if (!present(doFetch, strict)) return null;
-      refresh(doFetch, strict, fetchMs);
-      return show(tip(strict), file, strict);
+      state.by = by;
+      try {
+        if (!present(doFetch, strict)) return null;
+        refresh(doFetch, strict, fetchMs);
+        return show(tip(strict), file, strict);
+      } finally {
+        state.by = undefined;
+      }
     },
     /**
      * `read` for many files in one git call: `{ [file]: text | null }`, each as `read`
@@ -655,7 +682,7 @@ export function readsOf(clone: Clone) {
      */
     readMany(
       files: string[],
-      { fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs"> = {},
+      { fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs" | "by"> = {},
     ): Record<string, string | null> {
       files.forEach(checkFile);
       if (!present(doFetch, strict)) return showMany(null, files);
@@ -699,7 +726,7 @@ export function readsOf(clone: Clone) {
         fetch: doFetch = true,
         strict = false,
         dates = true,
-      }: Omit<ReadOpts, "fetchMs"> & { dates?: boolean } = {},
+      }: Omit<ReadOpts, "fetchMs" | "by"> & { dates?: boolean } = {},
     ): { name: string; changed: string }[] {
       checkFile(`${folder}/x.md`);
       if (!present(doFetch)) return [];
@@ -724,7 +751,7 @@ export function readsOf(clone: Clone) {
      * branch. Fetches as `files` does; `fetch: false` lists the last fetched copy; `strict`
      * throws as `read`'s does, a listing git can't make too.
      */
-    names({ fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs"> = {}): string[] {
+    names({ fetch: doFetch = true, strict = false }: Omit<ReadOpts, "fetchMs" | "by"> = {}): string[] {
       if (!present(doFetch, strict)) return [];
       refresh(doFetch, strict);
       const at = tip(strict);

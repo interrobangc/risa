@@ -10,6 +10,7 @@ import { mkdirSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newMail, runLoop, undeliveredIds } from "../dispatch.mjs";
+import { endWaits } from "../sessions/chat-close.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/record.ts";
 import { sleepWake } from "./loop.ts";
@@ -128,7 +129,7 @@ describe("a session left running until its turn is over", () => {
       step: () => {
         if (gaps.length === 2) throw STOP;
         wake.ticking();
-        if (!gaps.length) expect(chat.endWaits(sessions, "prd-x")).toBe(true);
+        if (!gaps.length) expect(endWaits(sessions, "prd-x")).toBe(true);
         if (!gaps.length) during(scout);
         wake.ticked([]);
         gaps.push(0);

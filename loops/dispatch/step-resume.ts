@@ -117,6 +117,7 @@ function readResume(
     journals,
     commands,
     drain,
+    unread: g.facts.landedUnread?.topics,
     ownDrains: g.facts.ownDrains,
     pinDrains: g.facts.pinDrains,
     paused: g.facts.paused,

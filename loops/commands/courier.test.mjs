@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
 import { askCourier } from "../messaging/door.ts";
+import { closeRun } from "../sessions/chat-close.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { writeRecord } from "../sessions/door.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -192,7 +193,7 @@ describe("a session that takes nothing", () => {
     expect(await older.take()).toBe("another launch has its name");
     expect(await oldest.take()).toBe("another launch has its name");
     expect(await lead.take()).toBe("pantry runs its topic");
-    chat.closeRun(m.sessions, "closing");
+    closeRun(m.sessions, "closing");
     expect(await closing.take()).toBe("closing");
     for (const id of ids) expect((await stateOf(id)).state).toBe("queued");
     expect(rotating.file()?.takes ?? {}).toEqual({});
@@ -203,7 +204,7 @@ describe("a session that takes nothing", () => {
     expect(await own.take()).toEqual(["hello"]);
   });
 
-  it("is one of a program without phone chat: refused here, left queued where another machine runs the topic", async () => {
+  it("is one of a program without phone chat, or a Codex one of an older release: refused here, left queued where another machine runs the topic", async () => {
     const m = await machine();
     await m.session("scout", { record: { cli: "codex" } });
     await m.session("prd-ovens", { record: { cli: "codex" } });

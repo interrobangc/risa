@@ -48,6 +48,11 @@ export function pickView(facts: PickFacts) {
     if (!l || flags(byTopic.get(topic)).includes("standing")) return null;
     return `landed in dev as ${l.sha.slice(0, 7)} with no slice left`;
   };
+  /** Why it isn't known whether TOPIC landed, or null: it is left as it is till git says (RISA-5617). */
+  const unreadWhy = (topic: string): string | null => {
+    const why = entryOf(facts.landedUnread?.topics, topic);
+    return why ? `whether it landed can't be read (${why})` : null;
+  };
   // Near or past a usage limit: nothing new opens (scheduling's drain).
   // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
   // its own account's (none read: unknown, never holds) where ownProgram names one, else the accounts' (the repo's pinned one's, where it pins one). A lone
@@ -152,6 +157,7 @@ export function pickView(facts: PickFacts) {
     reopensOf,
     flags,
     landedWhy,
+    unreadWhy,
     whyOfHeld,
     heldKind,
     holds,

@@ -2,12 +2,11 @@
 // started its session and never written the record, so nothing knows it is there. findLaunched has
 // the programs look for one (the providers' findLaunch) and adds what its record needs beside.
 import { existsSync, realpathSync } from "node:fs";
-import { join } from "node:path";
 import { findLaunch } from "../providers/door.ts";
 import type { LaunchFound } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { accountDirs, defaultHome, stopDirs } from "./headless.ts";
-import { readRecords } from "./record.ts";
+import { launchFolder, readRecords } from "./record.ts";
 
 export type { LaunchFound };
 
@@ -22,6 +21,8 @@ export const STARTED = {
   rotating: undefined,
   lander: undefined,
   plain: undefined,
+  // A former launch's: what was found says its own.
+  chat: undefined,
   headless: true,
 };
 
@@ -37,7 +38,7 @@ export function findLaunched(sessions: string, name: string, dir: string, since?
     const found = findLaunch({
       name,
       cwd: existsSync(dir) ? realpathSync(dir) : dir,
-      files: join(sessions, ".headless"),
+      files: launchFolder(sessions),
       homes: stopDirs(process.env.CLAUDE_CONFIG_DIR, accountDirs(), defaultHome()),
       table: processTable(),
       ...(since === undefined ? {} : { among: { since, taken: taken() } }),

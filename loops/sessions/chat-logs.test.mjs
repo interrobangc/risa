@@ -17,7 +17,7 @@ function folder() {
   /** Scout's LAUNCH, made AGO ms before now and on CONVERSATION. */
   const scout = (launch = "launch-1", conversation = "talk-1", ago = 0) => {
     const run = { sessions, name: "scout", launch };
-    chat.reserveRun(run, NOW - ago);
+    chat.reserveRun(run, { now: NOW - ago });
     const bind = (/** @type {string} */ to) =>
       chat.bindRun(
         run,
@@ -40,6 +40,18 @@ function folder() {
   const read = () => logs.logsOf(sessions, live);
   return { sessions, scout, record, read };
 }
+
+it("an answer told twice under its own id is one Stop, settled or not", () => {
+  const { scout } = folder();
+  const s = scout();
+  const tell = () => logs.noteStop(s.run, "talk-1", { turn: "t1", said: "a-hash", id: "th/t1/a1" }, NOW);
+  tell();
+  tell();
+  expect(s.file().stops).toHaveLength(1);
+  logs.stopTold(s.run, "th/t1/a1", null);
+  tell();
+  expect(s.file().stops).toMatchObject([{ id: "th/t1/a1", entry: null }]);
+});
 
 describe("a conversation before a clear", () => {
   it("is kept until it is read, and not twice once it is resumed", () => {

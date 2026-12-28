@@ -13,7 +13,7 @@
 // (started before it was recorded), or a coordinator with a landing under way (a landing/land.sh
 // process or a landing journal's pid under it, dispatch/cycle-facts.ts): that one is left,
 // and its line says why; a later tick cycles it once the landing is done. So is one whose turn holds a
-// phone message, until that turn ends (chat-run.ts closeRun). A prompt that
+// phone message, until that turn ends (chat-close.ts closeRun). A prompt that
 // renders the same has its record's release moved up to the target's, so it isn't
 // rendered again. An older release whose folder is gone counts as changed.
 //
@@ -41,7 +41,7 @@ import { releasesDir } from "../fleet/door.ts";
 import { compareVersions, versionParts } from "../shared/versions.ts";
 import { workSwitch } from "../config/machine.ts";
 import { readRecord, writeRecord } from "./record.ts";
-import { endWaits } from "./chat-run.ts";
+import { endWaits } from "./chat-close.ts";
 import { recordLive } from "./liveness.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 

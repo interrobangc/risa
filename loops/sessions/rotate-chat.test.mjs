@@ -76,9 +76,10 @@ const more = () => ({
 
 /**
  * A live session of NAME, a KIND, in the turn t1, which holds message m1 when HOLDS. CMD: what its turn runs once `go`
- * is called. LIMIT: the wait's limit in ms, for what it runs.
+ * is called. LIMIT: the wait's limit in ms, for what it runs. CODEX: its hand is a Codex companion's, which knows it by
+ * its pid, and the message's text is with the program, not yet in the conversation.
  */
-async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 0 } = {}) {
+async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 0, codex = false } = {}) {
   mkdirSync(state, { recursive: true });
   const over = { ...more(), STUB_CMD: cmd, ...(limit ? { RISA_TEST_CHAT_CLOSE_MS: String(limit) } : {}) };
   const s = start(holder, [], over);
@@ -89,12 +90,13 @@ async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 
   const ended = s.done.then(() => writeRecord(sessions, name, { ended: new Date().toISOString() }));
   const run = { sessions, name, launch: String(pid) };
   chat.reserveRun(run);
-  chat.bindRun(run, { conversation: "talk-1", socket: "/s/1.sock" }, {}, {});
+  const from = codex ? { socket: null, pid } : { socket: "/s/1.sock" };
+  chat.bindRun(run, { conversation: "talk-1", ...from }, {}, {});
   chat.openTurn(run, "t1");
   if (holds) {
     expect(chat.beginTake(run, "k")).toBe("ok");
     chat.settleTake(run, "k", ["m1"]);
-    chat.gaveTake(run, "k");
+    codex ? chat.holdTake(run, "k") : chat.gaveTake(run, "k");
   }
   const read = (/** @type {string} */ f) =>
     existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "";
@@ -104,7 +106,7 @@ async function inTurn(name, { kind = "backlog", holds = true, cmd = "", limit = 
     ended,
     up: () => alive(pid),
     /** The turn's own Stop. */
-    stop: () => chat.endTurn(run),
+    stop: () => (codex ? chat.endTurnOf(run, "t1", { answered: ["k"], left: [] }) : chat.endTurn(run)),
     /** What may never have been answered, as the courier will tell it. */
     left: () => chat.leftOf(sessions, name),
     opened: () => read("opened"),
@@ -252,6 +254,19 @@ describe("the replacement script", () => {
     expect(await m.hand("stop", talk, next, settings)).toBe("");
     expect(await m.stateOf(first)).toMatchObject({ run: String(s.pid), unansweredAt: null });
     expect(await m.stateOf(late)).toMatchObject({ state: "claimed", run, unansweredAt: null });
+  });
+
+  it("ends a Codex session only once its driver's end of the turn that holds the message is told", async () => {
+    const s = await inTurn("backlog-harbor", { codex: true });
+    const r = rotateInto(s);
+    await r.waits();
+    await aWhile();
+    expect([s.up(), chat.beginTake(s.run, "late")]).toEqual([true, "closing"]);
+    s.stop();
+    const { code, stdout, stderr } = await r.done;
+    expect(code, stdout + stderr).toBe(0);
+    await s.ended;
+    expect([s.up(), s.left()]).toEqual([false, []]);
   });
 
   it("leaves a session its service moved to another pid meanwhile running, and no longer marked as being replaced", async () => {

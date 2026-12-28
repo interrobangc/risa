@@ -47,7 +47,7 @@ export function comeback(
   const row = byTopic.get(topic);
   // No row of its own: the backlog wasn't read, and nothing it waits on is known to have ended.
   if (row && end.after?.length) {
-    const left = awaited(row, rows, facts.landed);
+    const left = awaited(row, rows, facts.landed, facts.landedUnread?.topics);
     if (!end.after.some((t) => left.includes(t))) return `it waits on ${end.after.join(" and ")} no longer`;
   }
   const had = new Set(end.items);

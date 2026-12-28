@@ -21,10 +21,13 @@
 // command of a run whose output shows the sandbox refusing a write (sandboxDenial; RISA-4381: the session stalls
 // while its log stays fresh).
 //
-// A text the companion hands over goes to `input`, in the control requests' order. An idle thread due a carry-on
+// A text the companion hands over goes to `input`, in the control requests' order, under an id Codex gives back
+// once the text is in the thread. One marked ONCE starts a turn after a failed steer only where app-server itself
+// refused it: after any other failure Codex may have it (turn-facts.ts keeps what became of each, by turn). An idle thread due a carry-on
 // turn (wake.ts) starts one once the companion says so, on a thread still idle with no stop asked; with the
 // companion given up, it tries that once more, and wakes by itself if it dies again. Told that the session is over, it ends itself, closing app-server (an idle
 // thread only; a running one is left its turn). With no companion nothing wakes.
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -36,10 +39,12 @@ import {
 } from "node:fs";
 import { isMain } from "../../shared/is-main.mjs";
 import { Deadline, sleep, startAppServer, type AppServer } from "./app-server.ts";
-import { companionOf, type Companion } from "./companion.ts";
+import { chatFileOf } from "./chat-file.ts";
+import { NotSent, companionOf, type Companion } from "./companion.ts";
 import { answers, serveControl, type Answer, type DriverRequest } from "./control.ts";
 import { SOCKET_PATH_MAX, readDriverState, type DriverSpec, type DriverState } from "./files.ts";
 import { snapshotLimits } from "./log.ts";
+import { NoAnswer, RpcRefusal } from "./rpc.ts";
 import type {
   AccountRateLimitsUpdatedNotification,
   AgentMessageDeltaNotification,
@@ -50,7 +55,10 @@ import type {
   SandboxPolicy,
   ThreadTokenUsageUpdatedNotification,
   TurnCompletedNotification,
+  TurnStartParams,
+  TurnSteerParams,
 } from "./rpc.ts";
+import { turnFacts } from "./turn-facts.ts";
 import { turnsOf } from "./turns.ts";
 import { CARRY_ON_TEXT, MAX_BLIND_WAKES, WAKE_MS, wakeTimer } from "./wake.ts";
 
@@ -72,6 +80,9 @@ export function sandboxDenial(item: unknown): string | null {
 
 /** App-server's refusal of a steer on a turn that has ended (any other refusal leaves the turn maybe live). */
 const TURN_ENDED = /no active turn/i;
+
+/** A text's id, given back by Codex as its item's `clientId`; ONCE: it is never sent where Codex may have it. */
+type TextId = { id: string; once: boolean };
 
 type Log = (event: string, data?: Record<string, unknown>) => void;
 
@@ -130,6 +141,14 @@ export async function drive(spec: DriverSpec): Promise<void> {
   let server: Awaited<ReturnType<typeof serveControl>> | null = null;
   let app: AppServer | null = null;
   let companion: Companion | null = null;
+  const chatFile = spec.chatFile
+    ? chatFileOf({
+        file: spec.chatFile,
+        log,
+        unsaved: (u) => companion?.tell({ tell: "unsaved", ...u }),
+        saved: (id, isIn) => facts.saved(id, isIn),
+      })
+    : null;
   let finishing = false;
   let stopping = false;
   /** Ends the driver: the state file says why, app-server closes, the socket goes, the companion ends. */
@@ -147,6 +166,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
     }
     // Closed first: a text on its way is refused by it, which the companion hears before its end.
     await app?.close();
+    chatFile?.close();
     companion?.end();
     process.exit(code);
   };
@@ -179,7 +199,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
       if (finishing || stopping || state.status !== "idle" || !wake.due()) return;
       log("wake", { why: "timer" });
       try {
-        await startTurn(CARRY_ON_TEXT);
+        await startTurn(CARRY_ON_TEXT, { id: randomUUID(), once: false });
       } catch (e) {
         failed("wake", e);
         wake.set();
@@ -201,11 +221,14 @@ export async function drive(spec: DriverSpec): Promise<void> {
           startedMs: Date.now() - process.uptime() * 1000,
           idle: state.status === "idle",
           due: wake.due(),
+          thread: state.threadId,
+          turnId: state.status === "running" ? state.turnId : null,
+          chatFile: spec.chatFile ?? null,
         }),
-        take: (text) =>
+        take: (text, of) =>
           serial(async () => {
-            if (finishing || stopping) throw new Error("the session is stopping");
-            return input(text);
+            if (finishing || stopping) throw new NotSent("the session is stopping");
+            return input(text, of);
           }),
         wake() {
           // Its own word that the session isn't over: only that opens the bound on blind wakes again.
@@ -242,6 +265,10 @@ export async function drive(spec: DriverSpec): Promise<void> {
   });
 
   const turns = turnsOf({ spec, state, save, log, onDraft: () => companion?.tell({ tell: "draft" }) });
+  const facts = turnFacts(
+    (end) => companion?.tell({ tell: "turn-end", ...end }),
+    (id) => companion?.entered(id),
+  );
   const tellSize = (p: ThreadTokenUsageUpdatedNotification) => {
     const last = p?.tokenUsage?.last;
     if (!last) return;
@@ -279,15 +306,23 @@ export async function drive(spec: DriverSpec): Promise<void> {
     idleWaiters = [];
   };
 
+  /** TEXT as a request's input, sent under the id OF gives. */
+  const inputOf = (text: string, of?: TextId) => ({
+    threadId: state.threadId ?? "",
+    input: [{ type: "text" as const, text, text_elements: [] }],
+    ...(of ? { clientUserMessageId: of.id } : {}),
+  });
+
   /** Starts a turn of TEXT on the thread; its id. */
-  const startTurn = async (text: string): Promise<string> => {
-    const r = await req<{ turn: { id: string } }>("turn/start", {
-      threadId: state.threadId,
-      input: [{ type: "text", text, text_elements: [] }],
-      approvalPolicy: "never",
-      sandboxPolicy,
-    });
-    const id = r.turn.id;
+  const startTurn = async (text: string, of?: TextId): Promise<string> => {
+    const params: TurnStartParams = { ...inputOf(text, of), approvalPolicy: "never", sandboxPolicy };
+    if (of?.once) facts.start(of.id);
+    let id: string | null = null;
+    try {
+      id = (await req<{ turn: { id: string } }>("turn/start", params)).turn.id;
+    } finally {
+      if (of?.once) facts.started(of.id, id);
+    }
     save({ turnId: id, status: "running" });
     wake.clear();
     companion?.tell({ tell: "turn-start", turnId: id });
@@ -296,20 +331,27 @@ export async function drive(spec: DriverSpec): Promise<void> {
     return id;
   };
 
-  const input = async (text: string): Promise<{ via: "steer" | "start"; turnId: string }> => {
+  const input = async (text: string, of?: TextId): Promise<{ via: "steer" | "start"; turnId: string }> => {
     if (state.status === "running" && state.turnId) {
       const turnId = state.turnId;
+      const params: TurnSteerParams = { ...inputOf(text, of), expectedTurnId: turnId };
+      if (of?.once) facts.steer(of.id, turnId);
       try {
-        await req("turn/steer", {
-          threadId: state.threadId,
-          expectedTurnId: turnId,
-          input: [{ type: "text", text, text_elements: [] }],
-        });
+        await req("turn/steer", params);
+        if (of?.once) facts.steered(of.id, turnId, false);
         log("steered", { turnId });
         return { via: "steer", turnId };
       } catch (e) {
         const error = (e as Error).message;
-        const ended = !(e instanceof Deadline) && (completed.has(turnId) || TURN_ENDED.test(error));
+        // For any text but a once one, a reply that says nothing counts as taken: never given a second time for it.
+        if (!of?.once && e instanceof NoAnswer) {
+          log("steered", { turnId, reply: error });
+          return { via: "steer", turnId };
+        }
+        const refused = e instanceof RpcRefusal;
+        if (of?.once) facts.steered(of.id, turnId, refused);
+        const known = of?.once ? refused : !(e instanceof Deadline);
+        const ended = known && (completed.has(turnId) || TURN_ENDED.test(error));
         if (finishing || !ended) {
           // The turn may still be live: a turn started now would run over it.
           log("steer failed", { turnId, error });
@@ -319,7 +361,7 @@ export async function drive(spec: DriverSpec): Promise<void> {
         log("steer refused", { turnId, error });
       }
     }
-    return { via: "start", turnId: await startTurn(text) };
+    return { via: "start", turnId: await startTurn(text, of) };
   };
 
   const stop = async () => {
@@ -365,11 +407,16 @@ export async function drive(spec: DriverSpec): Promise<void> {
     rpc.on<TurnCompletedNotification>("turn/completed", (p) => {
       completed.add(p.turn.id);
       log("turn completed", { turnId: p.turn.id, status: p.turn.status });
-      companion?.tell({ tell: "turn-end", turnId: p.turn.id });
+      facts.completed(p.turn.id, p.turn.status, state.turnId);
       if (p.turn.id === state.turnId) toIdle();
     });
     rpc.on<ItemCompletedNotification>("item/completed", (p) => {
       turns.completed(p);
+      facts.item(p);
+      const { clientId } = p.item as { clientId?: string | null };
+      if (chatFile) chatFile.completed(p);
+      else if (clientId) facts.saved(clientId, true);
+      if (clientId && facts.isSaving(clientId)) companion?.confirmed(clientId);
       tellDenial(p);
     });
     rpc.on<AgentMessageDeltaNotification>("item/agentMessage/delta", turns.delta);
