@@ -138,6 +138,15 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       expect(r.stderr).toContain("below the proposal, components");
       expect(existsSync(body(g))).toBe(false);
     });
+
+    it("names the reason in the body for a tier below the proposal", async ({ expect, onTestFinished }) => {
+      const g = gate({ onTestFinished });
+      const r = await pr(g, "--tier", "unit", "--why", "only a copy change");
+      expect(r.status, out(r)).toBe(0);
+      expect(readFileSync(body(g), "utf8")).toMatch(
+        /\*\*Tier:\*\* unit \(proposed components: .*\); below the proposal because: only a copy change/,
+      );
+    });
   });
 
   describe("landing/ready.sh's proposal", () => {

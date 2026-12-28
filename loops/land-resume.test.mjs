@@ -85,8 +85,8 @@ describe("landing/land.sh --resume", () => {
       tip = git("rev-parse", "prd/throwaway-x");
     });
 
-    // Cut off before to-test and before dev-sync: the same journals and git states are v0.45.1's below.
-    for (const step of ["mark", "notice", "flakes"])
+    // Each kill leaves a journal of its own: what land.sh had recorded by then (v0.45.1's below are written by hand).
+    for (const step of ["mark", "to-test", "notice", "dev-sync", "flakes"])
       it(`a landing killed before ${step} resumes to one merge and a synced dev`, LANDING, () => {
         killedAt(PRD, step);
         expect(existsSync(journal())).toBe(true);
@@ -270,7 +270,7 @@ describe("landing/land.sh --resume", () => {
       tip = hotfix();
     });
 
-    for (const step of ["mark", "notice", "flakes"])
+    for (const step of ["mark", "to-test", "notice", "flakes"])
       it(`a landing killed before ${step} resumes to one merge`, () => {
         killedAt(HOTFIX, step);
         const r = resume("hotfix/throwaway-y");

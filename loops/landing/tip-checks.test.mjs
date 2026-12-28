@@ -161,9 +161,18 @@ describe("the tooling gate", () => {
     }
   });
 
-  it("asks for a sync on a tip that lacks the trunk, once", async () => {
+  it("asks for a sync on a tip that lacks the trunk, once, whatever pass it has recorded (RISA-2813)", async () => {
     const lacks = { record: record({ holdsTrunk: () => false }) };
-    expect(await toolingGate(facts(lacks))).toMatchObject({ outcome: "sync" });
+    for (const pass of [
+      {},
+      { checkedLine: () => `${TIP} full trunk` },
+      { checkedLine: () => `${TIP} quick trunk hand-off` },
+      { ranLine: () => "t pass pnpm tools" },
+    ]) {
+      const f = facts({ ...lacks, ...pass });
+      expect(await toolingGate(f)).toMatchObject({ outcome: "sync" });
+      expect(f.log).not.toHaveBeenCalled();
+    }
     const changed = vi.fn();
     expect((await toolingGate(facts({ ...lacks, synced: true, changed }))).outcome).toBe("go");
     expect(changed).not.toHaveBeenCalled();

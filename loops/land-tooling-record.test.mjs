@@ -170,11 +170,6 @@ function tooling(context) {
       git("push", "-q", "origin", BRANCH);
       return tip();
     },
-    /** The trunk moves past the branch, on a file the branch doesn't touch, and is pushed. */
-    trunkMoves: () => {
-      commit({ "web/b.ts": "2" }, "the trunk moves");
-      git("push", "-q", "origin", "dev");
-    },
   };
 }
 

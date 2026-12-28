@@ -223,6 +223,9 @@ wait`,
     // The entry was still in the queue when the commit reached origin.
     expect(snapshot().map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
     expect(out(cut).match(/dropped from /g)).toHaveLength(1);
+    expect(out(cut)).toMatch(/dropped from [^]*Landed prd\/throwaway-x/);
+    // And the landing left it itself, before it was cut off.
+    expect(entries()).toEqual([]);
     expect(drops()).toHaveLength(1);
     expect(listOnOrigin()).toBe(LEFT);
     emptyQueue();
