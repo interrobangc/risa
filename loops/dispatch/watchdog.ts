@@ -83,7 +83,7 @@ import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { liveMainRefusal } from "./live-main.ts";
 import { startOf, stopPid } from "./dispatch-tick.ts";
-import { pathsOf, readStateFile } from "./lock-holder.ts";
+import { pathsOf } from "./lock-holder.ts";
 import { keepIntent, stamp, writeWatchdogState } from "./marks.ts";
 import { capAskerOf, capTick } from "./watchdog-cap.ts";
 import { collect, nowOf } from "./watchdog-facts.ts";
@@ -272,9 +272,9 @@ async function main() {
     await keepCourier(run);
     await followPause(run);
   }
-  // Before the facts: one that starts again meanwhile isn't the one found stuck (RISA-5585).
-  const seen = startOf(readStateFile(pathsOf(o.main, env).state, () => {})); // unreadable: collect says so
-  const facts = await collect(o.main, env);
+  // Of the very read that tells whether it is stuck: one that starts again meanwhile isn't that one (RISA-5585).
+  let seen: string | null = null;
+  const facts = await collect(o.main, env, (ds) => (seen = startOf(ds)));
   const d = decide(facts);
   if (o.dry) {
     console.log(o.json ? JSON.stringify({ ...d, facts }, null, 2) : `${d.action}: ${d.reason}`);

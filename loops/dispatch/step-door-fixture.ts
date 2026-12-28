@@ -15,8 +15,6 @@ type Answers = {
   /** How a command it runs goes; unset: well. */
   outcome?: Outcome;
   finished?: ReturnType<StepDoor["finish"]>;
-  /** The topics whose kept report from finish still can't be filed. */
-  unfiled?: string[];
   /** The kept kinds that are up already. */
   up?: string[];
   accountAt?: string;
@@ -81,7 +79,6 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     accountAt: () => answers.accountAt ?? null,
     recordKept: (kind) => noted("recordKept", kind),
     openKept: (kind) => (noted("openKept", kind), outcome),
-    fileFinish: (topic, text) => (noted("fileFinish", topic, text), !answers.unfiled?.includes(topic)),
     finish: (d, name) => (
       noted("finish", d.kind, name),
       answers.finished ?? { ok: true, ended: [], filed: true, report: "done" }

@@ -39,6 +39,8 @@ async function leaveTo(
 ): Promise<"left" | "gone" | "no"> {
   const { code } = readState(p.state);
   if (code?.pid !== was || !code.startsAgain) return "no";
+  // One that can't find this request by its id (it couldn't be kept) would end with none after it.
+  if (askedOf(p.loops)?.id !== id) return "no";
   const ending = settle(p.loops, id, { by: "left", every }).by === "ending";
   const goneWithin = async (ms: number) => {
     for (const end = Date.now() + ms; Date.now() < end;) {

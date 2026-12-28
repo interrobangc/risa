@@ -47,7 +47,7 @@
 import { renameSync, writeFileSync } from "node:fs";
 import { asksWaiter, reportMinOf } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
-import { isStuck, pathsOf, pidDying, startOf, stopPid } from "../dispatch/door.ts";
+import { isStuck, pathsOf, pidDying, stopPid } from "../dispatch/door.ts";
 import { otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { asksBackoff, channelProject, watchLoop } from "./tend-backoff.ts";
@@ -127,9 +127,8 @@ async function main(argv: string[]) {
     // already a zombie or exiting (facts read it stopped) still goes to stopPid, which takes
     // it for stopped (RISA-2295, RISA-2512).
     const { state } = pathsOf(p.main);
-    // Before the facts: one that starts again meanwhile isn't the one found stuck (RISA-5585).
-    const seen = startOf(readJson(state));
-    const { facts, asksError } = await gather(p);
+    // START: one that starts again meanwhile isn't the one found stuck (RISA-5585).
+    const { facts, asksError, start } = await gather(p);
     sayAsksError(asksError);
     const named = facts.lock?.pid === pid;
     const dying = named && !facts.lock!.alive && pidDying(pid);
@@ -139,7 +138,7 @@ async function main(argv: string[]) {
       );
       return 1;
     }
-    if (!(await stopPid(pid, { state, seen }))) {
+    if (!(await stopPid(pid, { state, seen: start }))) {
       console.error(`tend: the stuck dispatcher (pid ${pid}) didn't stop after TERM and KILL`);
       return 1;
     }

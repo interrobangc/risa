@@ -6,7 +6,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { secs } from "../test-support/scaled-secs.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
@@ -209,6 +209,22 @@ describe("dispatch --restart (RISA-1009)", () => {
     expect(await stopHolder(at, Number(child.pid), "--restart", scaledWait(20_000) / 1000)).toBe(true);
   });
 
+  it("asks in the state too where the request's own file can't be written (RISA-5585)", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    const dir = join(root, "unkept");
+    mkdirSync(join(dir, ".dispatch-left.asked.json"), { recursive: true });
+    const child = spawnGroup("node", ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
+    const at = { lock: join(dir, "lock"), state: join(dir, "state.json") };
+    expect(await stopHolder(at, Number(child.pid), "--restart", 1, { id: "r1" })).toBe(true);
+    expect(JSON.parse(readFileSync(at.state, "utf8")).stopRequest).toEqual({
+      pid: child.pid,
+      by: "--restart",
+      id: "r1",
+    });
+    expect(said).toHaveBeenCalledTimes(1);
+    said.mockRestore();
+  });
+
   it(
     "ends the running one and starts one new one detached, keeping its --every and keep-alive (no tab backend: none is needed)",
     async () => {
@@ -335,10 +351,16 @@ import { syncBuiltinESMExports } from "node:module";
 const link = fs.linkSync;
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const old = !process.argv.includes("--restart");
+// What the state says as the old one's new code begins to load.
+if (process.argv.includes("--reexec")) fs.copyFileSync(${JSON.stringify(join(loops, ".dispatch.json"))}, ${JSON.stringify(`${made}.state`)});
 fs.linkSync = (from, to) => {
   if (!String(to).includes(".dispatch-left.")) return link(from, to);
   const first = old === ${when === "after"};
-  while (!first && !fs.existsSync(${JSON.stringify(made)})) nap(20);
+  const end = Date.now() + ${scaledWait(40_000)};
+  while (!first && !fs.existsSync(${JSON.stringify(made)})) {
+    if (Date.now() > end) throw new Error("the " + (old ? "caller" : "old dispatcher") + " never settled the restart");
+    nap(20);
+  }
   link(from, to);
   if (first) fs.writeFileSync(${JSON.stringify(made)}, "");
   if (first && old) nap(6000);
@@ -359,7 +381,7 @@ syncBuiltinESMExports();
         }
       };
       await until(() => existsSync(join(loops, ".dispatch.json")) && dstate().lastTickAt, "a tick");
-      const before = dstate().code;
+      const { code: before, started } = dstate();
       const opts = {
         cwd: main,
         encoding: /** @type {const} */ ("utf8"),
@@ -377,6 +399,10 @@ syncBuiltinESMExports();
         expect(r.stderr).toContain("it starts again by itself");
         await until(() => dstate().code.at !== before.at, "its new start");
         expect([lockHolder(lock), dstate().code.pid]).toEqual([pid, pid]);
+        // Marked before its new code loads: whoever is stopping the start it found stuck lets this one be.
+        const loading = JSON.parse(readFileSync(`${made}.state`, "utf8")).started;
+        expect(loading.pid).toBe(pid);
+        expect(loading.at).not.toBe(started.at);
         expect(calls("pnpm")).toEqual([]);
       }
       expect(alive(lockHolder(lock) ?? 0)).toBe(true);

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { failedKey, finishPick } from "./finish.ts";
 import { GitUnread } from "./finish-facts.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnFinish, fileKept, leftTopics, readOrWait } from "./step-finish.ts";
+import { actOnFinish, finishFirst, leftTopics, readOrWait } from "./step-finish.ts";
 
 const act = /** @type {const} */ ({ kind: "act", topic: "a", end: ["prd-a"], rm: true, why: "landed" });
 const report = /** @type {any} */ ({
@@ -44,35 +44,36 @@ describe("the finish step", () => {
     expect(lines).toEqual(["finish: done", "  rm: gone"]);
   });
 
-  it("keeps the key of a report, and of an act that failed; not of one that worked", () => {
+  it("keeps the key of a report filed, and of an act that failed; not one that wasn't filed", () => {
     expect(finish(report).reported).toEqual([report.key]);
+    const unfiled = { finished: { ok: true, ended: [], filed: false, report: "kept" } };
+    const not = finish(report, { answers: unfiled });
+    expect([not.reported, not.lines]).toEqual([[], ["finish: kept (its report wasn't filed)"]]);
     const failed = { finished: { ok: false, ended: [], filed: true, report: "rm failed" } };
     expect(finish(act, { answers: failed }).reported).toEqual([failedKey("a", "abc")]);
   });
 
-  it.each([
-    ["an act done", act, []],
-    ["a topic kept", report, [report.key]],
-  ])(
-    "keeps the report of %s that couldn't be filed until it is, its topic done with (RISA-5585)",
-    (_, decision, keys) => {
-      const fake = fakeDoor({ finished: { ok: true, ended: [], filed: false, report: "told" } });
-      const candidates = [candidate(decision)];
-      actOnFinish(candidates[0], { candidates, reported: [] }, fake.door, () => {});
-      const told = { topic: "a", text: "told" };
-      expect(fake.state.finish).toEqual({ reported: keys, unfiled: [told] });
-      expect(finishPick(decision === report ? candidates : [], { reported: keys })).toBeNull();
-
-      const kept = [told, { topic: "b", text: "more" }];
-      const next = fakeDoor({ unfiled: ["b"] }, { finish: { reported: keys, unfiled: kept } });
-      fileKept(kept, next.door, () => {});
-      expect(next.calls).toEqual([
-        ["fileFinish", "a", "told"],
-        ["fileFinish", "b", "more"],
-      ]);
-      expect(next.state.finish).toEqual({ reported: keys, unfiled: [kept[1]] });
-    },
-  );
+  it("goes on to the next topic past a report that couldn't be filed, and keeps it for the next tick (RISA-5585)", () => {
+    const both = [candidate(report), { ...candidate({ ...act, topic: "b" }), topic: "b", name: "b-tree" }];
+    const fake = fakeDoor({}, { finish: { reported: [] } });
+    // applyFinish's own answers: a report unfiled isn't ok, and B's act goes well.
+    /** @type {typeof fake.door.finish} */
+    const finish = (d, name) => {
+      const did = fake.door.finish(d, name);
+      return d.kind === "report" ? { ...did, ok: false, filed: false, report: "kept" } : did;
+    };
+    const door = { ...fake.door, finish };
+    const next = (/** @type {any[]} */ left) => finishPick(left, { reported: [] });
+    expect(finishFirst(next, { candidates: both, reported: [] }, door, () => {})).toBe(true);
+    expect(fake.calls).toEqual([
+      ["finish", "report", "a-tree"],
+      ["finish", "act", "b-tree"],
+    ]);
+    expect(fake.state.finish?.reported).toEqual([]);
+    // The next tick, B gone, files it.
+    expect(finishFirst(next, { candidates: [both[0]], reported: [] }, fake.door, () => {})).toBe(true);
+    expect(fake.state.finish?.reported).toEqual([report.key]);
+  });
 
   it("lets a topic that can't be read wait, holding up no other (RISA-5585)", () => {
     const read = (/** @type {string} */ topic) => {

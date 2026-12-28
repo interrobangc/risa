@@ -260,6 +260,12 @@ function reexec(
   const env = process.env;
   // The re-exec's line is above; the new code's start clears the mark.
   markEnd(`re-exec onto code ${to}`, { line: null, release: false });
+  // At once, not first by the new code as it starts: whoever is stopping the old start then lets this one be (stopPid).
+  try {
+    updateState(p.state, (s) => void (s.started = { pid: process.pid, at: stamp(nowOf()) }));
+  } catch (e) {
+    console.error(`${toolCmd.prd}: couldn't mark the new start: ${firstLine(e)}`);
+  }
   // takeLock takes its own pid's back.
   if (typeof process.execve === "function")
     process.execve(process.execPath, [process.execPath, ...args], env);

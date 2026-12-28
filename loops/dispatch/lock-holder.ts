@@ -139,16 +139,19 @@ export async function stopHolder(
   secs = 10,
   { id, moot = () => false }: { id?: string; moot?: () => boolean } = {},
 ) {
-  try {
-    keepAsked(dirname(state), { pid: holder, by, ...(id ? { id } : {}) });
-    // An older release's dispatcher reads it here.
-    updateStateFile<{ stopRequest?: { pid: number; by: string; id?: string } | null }>(state, (s) => {
-      s.stopRequest = { pid: holder, by, ...(id ? { id } : {}) };
-    });
-  } catch (e) {
-    // the TERM still stops it; its mark just won't say who sent it
-    console.error(`state: the stop request failed to save: ${(e as Error).message}`);
-  }
+  const asked = { pid: holder, by, ...(id ? { id } : {}) };
+  // In its own file, and in the state, where an older release's dispatcher reads it. With neither the TERM still
+  // stops it; its mark just won't say who sent it.
+  const keeps = [
+    () => keepAsked(dirname(state), asked),
+    () => updateStateFile<{ stopRequest?: typeof asked | null }>(state, (s) => void (s.stopRequest = asked)),
+  ];
+  for (const keep of keeps)
+    try {
+      keep();
+    } catch (e) {
+      console.error(`state: the stop request failed to save: ${(e as Error).message}`);
+    }
   try {
     process.kill(holder, "SIGTERM");
   } catch (e) {

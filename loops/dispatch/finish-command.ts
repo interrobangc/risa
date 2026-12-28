@@ -74,5 +74,5 @@ export function finishCommand(argv: string[], { signalReport }: Pick<Handed, "si
   if (d.kind === "report" && did.filed) addReported(mainDir, d.key);
   if (json) console.log(JSON.stringify({ decision: d, ...did }, null, 2));
   else console.log(did.report ?? formatDecision(d, named).join("\n"));
-  if (!did.ok || !did.filed) process.exit(1);
+  if (!did.ok) process.exit(1);
 }

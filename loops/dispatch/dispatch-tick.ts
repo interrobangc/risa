@@ -74,9 +74,11 @@ export async function stopPid(
   }: { graceMs?: number; env?: NodeJS.ProcessEnv; state?: string; seen?: string | null } = {},
 ): Promise<boolean> {
   const grace = graceMs ?? Math.max(0.1, Number(env.RISA_DISPATCH_STOP_SECS) || 10) * 1000;
+  // None: it can't be read now (said), or names none. That is no sign of another start.
   const start = () => (state ? startOf(readStateFile<Starts>(state)) : null);
   const was = seen === undefined ? start() : seen;
-  const ended = () => !pidAlive(pid) || start() !== was;
+  const another = (now: string | null) => now !== null && now !== was;
+  const ended = () => !pidAlive(pid) || another(start());
   const gone = async (ms: number): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end;) {
       if (ended()) return true;

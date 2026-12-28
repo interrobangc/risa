@@ -28,8 +28,6 @@ export type Candidate = {
   decision: FinishDecision | null;
 };
 
-/** A report of a finish not filed yet. */
-type Kept = { topic: string; text: string };
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -190,8 +188,7 @@ function sayWould(candidates: Candidate[], picked: Candidate | null, say: Say) {
 
 /**
  * Finishes the one PICKED through DOOR, and brings the keys REPORTED up to date: a key whose topic is no
- * longer among CANDIDATES is spent, the topic finished or moved on. A report that couldn't be filed is kept for
- * fileKept, so its topic is done with here and holds up none behind it (RISA-5585). Returns whether it acted.
+ * longer among CANDIDATES is spent, the topic finished or moved on. Returns whether it acted.
  */
 export function actOnFinish(
   picked: Candidate | null,
@@ -202,40 +199,42 @@ export function actOnFinish(
   const live = new Set(candidates.map((c) => c.topic));
   const kept = reported.filter((k) => live.has(k.split("\t")[0]));
   const filed: string[] = [];
-  const unfiled: Kept[] = [];
   const d = picked?.decision;
   if (picked && d) {
     const did = door.finish(d, picked.name);
-    if (d.kind === "report") filed.push(d.key);
+    if (d.kind === "report" && did.filed) filed.push(d.key);
     if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, picked.tip));
-    if (did.report && !did.filed) unfiled.push({ topic: d.topic, text: did.report });
     const [first, ...rest] = (did.report ?? "").split("\n");
-    say(`finish: ${first}${did.filed ? "" : " (its report wasn't filed: the next tick tries again)"}`);
+    say(`finish: ${first}${did.filed ? "" : " (its report wasn't filed)"}`);
     for (const l of rest) say(`  ${l}`);
   }
-  if (filed.length || unfiled.length || kept.length !== reported.length)
+  if (filed.length || kept.length !== reported.length)
     door.update((s) => {
       s.finish = { ...s.finish, reported: [...new Set([...kept, ...filed])] };
-      if (unfiled.length) s.finish.unfiled = [...(s.finish.unfiled ?? []), ...unfiled];
     });
   return picked !== null;
 }
 
-/**
- * Files through DOOR the reports KEPT that couldn't be filed when their finish was done, whatever became of the
- * topic since; the first that still can't ends it until the next tick (RISA-5585).
- */
-export function fileKept(kept: Kept[], door: StepDoor, say: Say) {
-  let done = 0;
-  while (done < kept.length && door.fileFinish(kept[done]!.topic, kept[done]!.text)) done++;
-  if (done === 0) return;
-  door.update((s) => void (s.finish = { ...s.finish, unfiled: kept.slice(done) }));
-  say(
-    `finish: filed the report kept of ${kept
-      .slice(0, done)
-      .map((k) => k.topic)
-      .join(", ")}`,
-  );
+/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
+export function finishFirst(
+  next: (left: Candidate[]) => Candidate | null,
+  { candidates, reported }: { candidates: Candidate[]; reported: string[] },
+  door: StepDoor,
+  say: Say,
+): boolean {
+  let left = candidates;
+  for (;;) {
+    const picked = next(left);
+    let unfiled = false;
+    const finish: StepDoor["finish"] = (d, name) => {
+      const did = door.finish(d, name);
+      unfiled = d.kind === "report" && !did.filed;
+      return did;
+    };
+    const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);
+    if (!picked || !unfiled) return acted || left !== candidates;
+    left = left.slice(left.findIndex((c) => c.topic === picked.topic) + 1);
+  }
 }
 
 /** Returns whether it acted. Not while paused or draining. */
@@ -252,9 +251,7 @@ export const finishStep: Step<{ drain: Drain }> = {
       return false;
     }
     const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
-    const still = firstThatStands(candidates, { reported }, again, say);
-    const door = stepDoor(facts);
-    fileKept(readState(facts.p.state).finish?.unfiled ?? [], door, say);
-    return actOnFinish(still, { candidates, reported }, door, say);
+    const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
+    return finishFirst(next, { candidates, reported }, stepDoor(facts), say);
   },
 };

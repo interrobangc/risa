@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { toRows } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { readBacklogOf } from "../test-support/dispatch-calls.ts";
@@ -97,7 +97,8 @@ const start = (at) => {
   renameSync(process.argv[1] + ".new", process.argv[1]);
 };
 start("2026-01-05T08:00:00Z");
-process.on("SIGTERM", () => start("2026-01-05T09:00:00Z"));
+let told = 0;
+process.on("SIGTERM", () => told++ || start("2026-01-05T09:00:00Z"));
 setInterval(() => {}, 1000);
 console.log("up");`;
     const child = spawnGroup("node", ["-e", code, state], { stdio: ["ignore", "pipe", "ignore"] });
@@ -112,8 +113,11 @@ console.log("up");`;
     writeFileSync(state, again.replace("09:00:00", "09:00:01"));
     expect(await stopPid(pid, { ...grace, seen: startOf(JSON.parse(again)) })).toBe(true);
     expect(JSON.parse(readFileSync(state, "utf8")).started.at).toContain("09:00:01");
-    // One that doesn't start again is killed after the grace.
-    expect(await stopPid(pid, { graceMs: 200 })).toBe(true);
+    // A state that can't be read now is no sign of another start.
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    writeFileSync(state, "{");
+    expect(await stopPid(pid, { ...grace, graceMs: 200 })).toBe(true);
+    said.mockRestore();
     expect(pidAlive(pid)).toBe(false);
   });
 });
