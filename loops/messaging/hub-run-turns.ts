@@ -7,7 +7,8 @@
 //   its owner. Where the hub isn't at FROM, nothing is stored and the answer is `{ position }`, where it is. Else
 //   each entry goes in once, the messages a `mail` entry names are marked seen where its token claimed them, and the
 //   position is TO, which may be lower: a file that shrank is read again. END says TO is the file's end; only then
-//   is the conversation closed (CLOSEDAT: its run is over) or open again (none).
+//   is the conversation closed (CLOSEDAT: its run is over) or open again (none). It throws, nothing stored, where
+//   PROJECT isn't switched on to phone chat.
 // - run_turns.positions({ conversations }): of each that is a name's there, whose, how far it is stored, and by which
 //   run's file.
 //
@@ -118,6 +119,8 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
   const rows = entries.map(rowOf);
   await needRunTurns(db);
   return db.tx(async (t) => {
+    const [on] = await t.query("select 1 from console_projects where project = $1", [a.project]);
+    if (!on) throw new Error(`run_turns.append: ${a.project} isn't switched on to phone chat`);
     const owner = await ownerOf(t, a, a.conversation);
     if (owner.project !== a.project || owner.name !== a.name)
       return { refused: "conversation" as const, owner };

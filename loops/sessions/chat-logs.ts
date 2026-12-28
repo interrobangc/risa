@@ -19,6 +19,12 @@ export type Log = {
 };
 
 /**
+ * The most answers' notes one run file keeps: with no courier to settle them each turn would add one for good. One
+ * that goes costs only the word that its answer is missing from the conversation's file, never an answer.
+ */
+export const MAX_NOTES = 200;
+
+/**
  * CONVERSATION's turn TURN (null: the one RUN has open) ended with an answer whose hash is SAID; with none there is
  * nothing to keep. ID: the answer's own, where its program gives one; a Stop told again under it is the same one.
  */
@@ -37,7 +43,8 @@ export const noteStop = (
         (file) => {
           if (file.stops?.some((s) => s.id === id)) return;
           const of = turn ?? file.turn?.id ?? null;
-          file.stops = [...(file.stops ?? []), { id, conversation, turn: of, at: now, said }];
+          const note = { id, conversation, turn: of, at: now, said };
+          file.stops = [...(file.stops ?? []), note].slice(-MAX_NOTES);
         },
         waitMs,
       );

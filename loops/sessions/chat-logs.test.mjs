@@ -56,6 +56,19 @@ it("an answer told twice under its own id is one Stop, settled or not", () => {
 });
 
 describe("a conversation before a clear", () => {
+  it("keeps the last answers' notes alone where no courier reads them", () => {
+    const { scout } = folder();
+    const s = scout();
+    for (let i = 0; i < logs.MAX_NOTES + 5; i++)
+      logs.noteStop(s.run, "talk-1", { turn: `t${i}`, said: `h${i}` });
+    const kept = s.file().stops ?? [];
+    expect([kept.length, kept[0]?.said, kept.at(-1)?.said]).toEqual([
+      logs.MAX_NOTES,
+      "h5",
+      `h${logs.MAX_NOTES + 4}`,
+    ]);
+  });
+
   it("is kept until it is read, and not twice once it is resumed", () => {
     const { scout, read } = folder();
     const s = scout();
