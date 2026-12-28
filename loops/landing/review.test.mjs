@@ -23,6 +23,7 @@ import {
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
+import { sayModules } from "../test-support/test-backlog-files.mjs";
 import { listAsks } from "../attention/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -71,6 +72,7 @@ const newRepo = (name) => {
     recursive: true,
     filter: (src) => !src.endsWith(".test.mjs"),
   });
+  sayModules(dir);
   return dir;
 };
 beforeAll(() => {

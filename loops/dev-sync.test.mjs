@@ -15,6 +15,7 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
+import { sayModules } from "./test-support/test-backlog-files.mjs";
 import { copyFixture, removeTemp, tempDir } from "./test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -85,6 +86,7 @@ beforeAll(() => {
       recursive: true,
       filter: (src) => !src.endsWith(".test.mjs"),
     });
+    sayModules(tool);
     // The folder itself is the checkout's own: lib.sh finds its repo by where loops/ is.
     mkdirSync(join(repo, dir));
     for (const name of readdirSync(join(tool, dir)))

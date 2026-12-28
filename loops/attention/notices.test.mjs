@@ -29,6 +29,7 @@ import {
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { toolCmd } from "../config/config.ts";
 import "../test-support/config-fixture.mjs";
+import { sayModules } from "../test-support/test-backlog-files.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -276,6 +277,7 @@ describe("pnpm prd notice, notices and the gated commands", () => {
         recursive: true,
         filter: (s) => !s.endsWith(".test.mjs"),
       });
+    sayModules(main);
     writeFileSync(join(main, ".gitignore"), ".loops/\n");
     git(main, "add", "-A");
     git(main, "commit", "-qm", "base");
