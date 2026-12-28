@@ -546,10 +546,13 @@ function doWorktrees(
   return "did";
 }
 
-/** What sessions keeps in a checkout, handed in: its folders under `.loops`, and which files are heartbeats. */
 /** Landing's: the transcripts the run log in LOOPS names, renamed by MOVED; how many files changed. */
 export type RenameInRunLog = (loops: string, moved: (log: string) => string) => number;
-export type SessionState = { folders: string[]; isHeartbeat: (file: string, loops: string) => boolean };
+/** What sessions keeps in a checkout, handed in: its folders under `.loops`, and where a file's RECORD names a transcript. */
+export type SessionState = {
+  folders: string[];
+  transcriptsIn: (file: string, loops: string, record: unknown) => { transcript: string }[];
+};
 
 /** The JSON files of the state FOLDERS and the jobs' under the checkout at DIR: two folders deep, no link followed. */
 function stateFiles(dir: string, folders: string[]) {
@@ -618,7 +621,8 @@ function doState(
       continue;
     }
     const next = rewrite(value, subs);
-    if (sessionState.isHeartbeat(file, join(to, ".loops"))) renameTranscript(next, moved);
+    for (const place of sessionState.transcriptsIn(file, join(to, ".loops"), next))
+      place.transcript = moved(place.transcript);
     if (JSON.stringify(next) === JSON.stringify(value)) continue;
     const indent = /^[[{]\r?\n([ \t]+)/.exec(text)?.[1];
     const out = JSON.stringify(next, null, indent) + (text.endsWith("\n") ? "\n" : "");
@@ -631,12 +635,6 @@ function doState(
   }
   changed += renameInRunLog(join(to, ".loops"), moved);
   return changed ? "did" : "done";
-}
-
-/** A heartbeat RECORD's transcript, where MOVED says it is now (in place). */
-function renameTranscript(record: unknown, moved: (log: string) => string) {
-  const r = (record && typeof record === "object" ? record : null) as Record<string, unknown> | null;
-  if (r && typeof r.transcript === "string") r.transcript = moved(r.transcript);
 }
 
 /** config: each repos[].path equal to a from becomes its to. */

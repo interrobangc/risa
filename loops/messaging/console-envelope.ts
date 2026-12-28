@@ -41,6 +41,16 @@ export function verifyConsoleEnvelope(e: ConsoleEnvelope, key: ConsoleKey | null
   return good ? "user" : "bad";
 }
 
+/** What a hook's text with phone mail opens with: the take's TOKEN and its messages' IDS. */
+export const takeMark = (token: string, ids: string[]) => `[phone-chat take=${token} ids=${ids.join(",")}]`;
+const TAKE_MARK = /^\[phone-chat take=([\w-]+) ids=([\w.:,-]+)\]/;
+
+/** The take a hook's TEXT is of, by the mark it opens with; null for any other text, one that quotes a mark further in too. */
+export function readTakeMark(text: string): { token: string; ids: string[] } | null {
+  const [, token, ids] = TAKE_MARK.exec(text) ?? [];
+  return token && ids ? { token, ids: ids.split(",") } : null;
+}
+
 /** V as a time written by `toISOString()`, or a MessageError. */
 export function envelopeTime(v: unknown): string {
   if (isText(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === v) return v;

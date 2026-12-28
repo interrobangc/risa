@@ -1,5 +1,5 @@
 // The hub a project on v0.34.0 shares, upgraded by this release: that release's own code, with its own
-// migrations, still files, takes and reads its messages beside phone chat's tables.
+// migrations, still files, takes and reads its messages and its turn log beside phone chat's tables.
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { connect } from "../store/hub-db.ts";
@@ -7,8 +7,9 @@ import { unpackRelease } from "../test-support/last-release.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { envelope } from "./console-fixture.ts";
+import { appendAsk, envelope, said } from "./console-fixture.ts";
 import { consoleOps } from "./hub-console.ts";
+import { runTurnsOps } from "./hub-run-turns.ts";
 
 const REPO = join(import.meta.dirname, "../..");
 const TAG = "v0.34.0";
@@ -23,12 +24,15 @@ await OPS["messages.sync"](db, { entries: [entry] });
 const untaken = await OPS["messages.untaken"](db, { project: "bakery" });
 await OPS["messages.taken"](db, { ids: ["old-1"] });
 const after = await OPS["messages.untaken"](db, { project: "bakery" });
+const turn = { project: "bakery", session: "scout", run: "conversation-of-bakery", n: 0, role: "user", text: "hello" };
+const added = await OPS["turns.append"](db, { machine: "galley", turns: [turn] });
+const last = await OPS["turns.last"](db, { machine: "galley", ...turn });
 const texts = (v) => v.records.map((m) => m.text);
 await db.end();
-console.log(JSON.stringify({ untaken: texts(untaken), after: texts(after), turns: "turns.append" in OPS, console: "console.send" in OPS }));
+console.log(JSON.stringify({ untaken: texts(untaken), after: texts(after), added, last, console: "console.send" in OPS }));
 `;
 
-it(`${TAG} files, takes and reads its messages on a hub with phone chat's tables`, async () => {
+it(`${TAG} files, takes and reads its messages and turns on a hub with phone chat's tables`, async () => {
   const old = unpackRelease(TAG);
   onTestFinished(() => removeTemp(old));
   const db = ["-c", 'git -C "$1" archive "$2" db | tar -x -C "$3"', "unpack", REPO, TAG, old];
@@ -50,6 +54,7 @@ it(`${TAG} files, takes and reads its messages on a hub with phone chat's tables
   await here(async (now) => {
     await consoleOps["console.switch"](now, { project: "bakery" });
     await consoleOps["console.send"](now, phone);
+    await runTurnsOps["run_turns.append"](now, appendAsk("bakery", { entries: [said("e1", "hot")] }));
   });
   const r = runGroup(process.execPath, ["--input-type=module", "-e", SCRIPT, old, hub.url], {
     encoding: "utf8",
@@ -59,9 +64,12 @@ it(`${TAG} files, takes and reads its messages on a hub with phone chat's tables
   expect(JSON.parse(r.stdout)).toEqual({
     untaken: ["the flour is in"],
     after: [],
-    turns: true,
+    added: 1,
+    last: 0,
     console: false,
   });
   const { rows } = await here((now) => consoleOps["console.queued"](now, { projects: ["bakery"] }));
   expect(rows.map((q) => q.id)).toEqual([phone.id]);
+  const [turns] = await here((now) => now.query("select count(*)::int as n from run_turns"));
+  expect(turns.n).toBe(1);
 });

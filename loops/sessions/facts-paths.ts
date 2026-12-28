@@ -1,5 +1,6 @@
 // Where the facts about sessions lie, from the asks folder alone.
 import { dirname, join, sep } from "node:path";
+import { CHAT_FOLDER } from "./chat-run.ts";
 import { HEARTBEAT_FOLDER, heartbeatDirOf } from "./heartbeat.ts";
 import { SESSIONS_FOLDER, sessionsDirOf } from "./record.ts";
 
@@ -27,8 +28,14 @@ export function factsPaths(
 
 /** Where a checkout keeps what sessions wrote, for whoever moves the checkout: folders under `.loops`, two deep. */
 export const SESSION_STATE = {
-  folders: [SESSIONS_FOLDER, ".requests", HEARTBEAT_FOLDER],
-  /** Whether FILE, under the checkout's `.loops` folder LOOPS, is a heartbeat: it names its transcript. */
-  isHeartbeat: (file: string, loops: string): boolean => file.startsWith(join(loops, HEARTBEAT_FOLDER) + sep),
+  folders: [SESSIONS_FOLDER, ".requests", HEARTBEAT_FOLDER, CHAT_FOLDER],
+  /** The places in RECORD, read from FILE under the checkout's `.loops` folder LOOPS, that name a transcript: a heartbeat's own, a run file's and its earlier ones'. */
+  transcriptsIn(file: string, loops: string, record: unknown): { transcript: string }[] {
+    if (![HEARTBEAT_FOLDER, CHAT_FOLDER].some((f) => file.startsWith(join(loops, f) + sep))) return [];
+    const r = record as { earlier?: unknown } | null;
+    return [r, ...(Array.isArray(r?.earlier) ? r.earlier : [])].filter(
+      (place): place is { transcript: string } => typeof place?.transcript === "string",
+    );
+  },
 };
 export type SessionState = typeof SESSION_STATE;

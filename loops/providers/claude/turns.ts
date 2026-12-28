@@ -11,15 +11,19 @@ const NEWLINE = 0x0a;
 
 type Block = Turn & { id?: string };
 
-/** A message's text blocks, each its own; [] for a tool result the user's side carries. */
-function textsOf(content: unknown, user: boolean): string[] {
-  if (typeof content === "string") return [content];
+/** A message's text blocks, each with its place in the whole content; [] for a tool result the user's side carries. */
+export function textBlocksOf(content: unknown, user: boolean): { block: number; text: string }[] {
+  if (typeof content === "string") return [{ block: 0, text: content }];
   if (!Array.isArray(content)) return [];
   if (user && content.some((block) => block?.type === "tool_result")) return [];
-  return content
-    .filter((block) => block?.type === "text" && typeof block.text === "string")
-    .map((block) => block.text);
+  return content.flatMap((one, block) =>
+    one?.type === "text" && typeof one.text === "string" ? [{ block, text: one.text }] : [],
+  );
 }
+
+/** Those blocks' texts alone. */
+const textsOf = (content: unknown, user: boolean): string[] =>
+  textBlocksOf(content, user).map(({ text }) => text);
 
 /** A message's text blocks joined; "" for a tool result the user's side carries. */
 function textOf(content: unknown, user: boolean): string {
@@ -28,13 +32,16 @@ function textOf(content: unknown, user: boolean): string {
 
 /** One transcript line's entry when it is a user or assistant message the tail may keep, else null. */
 function keptEntry(line: string): any {
-  let value: any;
   try {
-    value = JSON.parse(line);
+    return keptValue(JSON.parse(line));
   } catch {
     // fallback: a line that isn't JSON (one still being written) is no turn
     return null;
   }
+}
+
+/** VALUE, a transcript line parsed, when it is a user or assistant message to keep, else null. */
+export function keptValue(value: any): any {
   if (!value || typeof value !== "object" || value.isMeta || value.isSidechain) return null;
   const { type } = value;
   if (type !== "user" && type !== "assistant") return null;
@@ -45,7 +52,7 @@ function keptEntry(line: string): any {
 }
 
 /** Whether TEXT (trimmed, no NUL) of entry VALUE is kept: a tag-led prompt with neither mark is the system's. */
-function keptText(value: any, text: string): boolean {
+export function keptText(value: any, text: string): boolean {
   // A tag-led text with neither mark is the system's (a command, a reminder), as RC's entryOf reads it.
   const unmarked = value.promptSource === undefined && value.origin === undefined;
   return !!text && !(value.type === "user" && unmarked && text.startsWith("<"));

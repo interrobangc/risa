@@ -76,16 +76,22 @@ export {
 export type {
   AgentRun,
   CheckoutMove,
+  LogEntries,
+  LogEntry,
   LogFile,
   LoginSigns,
   Reply,
   RunTurn,
+  SaidAsk,
   SessionLog,
   Turn,
   UsageLog,
 } from "./transcripts.ts";
 
 const require = createRequire(import.meta.url);
+type Said = typeof import("./said.ts");
+/** The hash of the answer a Stop hook's input gives; null: none. */
+export const saidAtStop: Said["saidAtStop"] = (...a) => (require("./said.ts") as Said).saidAtStop(...a);
 type Copy = typeof import("./memory-copy.ts");
 type Retire = typeof import("./memory-retire.ts");
 type Mode = typeof import("./fleet-mode.ts");
