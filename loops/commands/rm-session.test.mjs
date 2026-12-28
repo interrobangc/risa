@@ -48,7 +48,6 @@ echo "rm $?" >> "$STUB_STATE/log"
 | \`int\` | — | — | — | landed, a triaged follow-up left |
 | \`inw\` | — | — | — | a slice left, a triaged follow-up |
 | \`inf\` | — | — | — | landed, its stack down fails |
-| \`inb\` | — | — | — | landed, its session a background one |
 
 ## Items
 
@@ -106,7 +105,6 @@ echo "rm $?" >> "$STUB_STATE/log"
       "plans/int-plan.md": plan(MERGED),
       "plans/inw-plan.md": plan(`${MERGED}\n| 3 | 2 | not started | |`),
       "plans/inf-plan.md": plan(MERGED),
-      "plans/inb-plan.md": plan(MERGED),
     }))
       writeFileSync(join(main, f), text);
     git(main, "add", "-A");
@@ -116,10 +114,7 @@ echo "rm $?" >> "$STUB_STATE/log"
       "info/exclude",
     );
     mkdirSync(join(exclude, ".."), { recursive: true });
-    writeFileSync(
-      exclude,
-      ["ins", "inl", "int", "inw", "inf", "inb"].map((t) => `plans/${t}-*.md\n`).join(""),
-    );
+    writeFileSync(exclude, ["ins", "inl", "int", "inw", "inf"].map((t) => `plans/${t}-*.md\n`).join(""));
   }, scaledWait(60_000));
 
   /** The stub stack hook's calls (config-fixture.mjs), each " (record)" while MARK was there. */
@@ -139,15 +134,6 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(stackCalls()).toContain("stack down ins (record)");
   });
 
-  // RISA-4340: a signalled background session is resumed by its service, or takes the service down.
-  it("ends a background session through its job's own stop, never a signal", () => {
-    const dir = landed("inb");
-    const r = rmFromInside("inb", "", { BG_JOB: "c50cd7df" });
-    expect(existsSync(dir)).toBe(false);
-    expect(flagsOf("inb")).toContain("done");
-    expect(r.log).toBe("stop c50cd7df\nrm 0\n");
-  });
-
   // RISA-4081: a stack down that fails stops rm non-zero, the worktree and the session kept.
   it("a failing stack down fails rm, removing nothing and leaving the session up", () => {
     const dir = landed("inf");
@@ -160,12 +146,13 @@ echo "rm $?" >> "$STUB_STATE/log"
 
   // RISA-4080: a finished topic whose only items left are triaged follow-ups parks from inside as
   // from the main checkout; a refusal there left the worktree for the dispatcher to reopen.
-  it("with only a triaged item left, parks the topic: removed, nothing marked done, the session ended", () => {
+  // RISA-4340: a signalled background session is resumed by its service, or takes the service down.
+  it("with only a triaged item left, parks the topic: removed, nothing marked done, its background session ended through its job's own stop, never a signal", () => {
     const dir = landed("int");
-    const r = rmFromInside("int");
-    expect(r.log).toContain("ended");
+    const r = rmFromInside("int", "", { BG_JOB: "c50cd7df" });
     expect(existsSync(dir)).toBe(false);
     expect(flagsOf("int")).not.toContain("done");
+    expect(r.log).toBe("stop c50cd7df\nrm 0\n");
   });
 
   it("with a slice left, still refuses from inside, removing nothing", () => {
@@ -187,8 +174,9 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(flagsOf("inl")).not.toContain("done");
   });
 
-  // RISA-2655: from inside, the refusal without --force named a --force that is refused too.
-  it("with an item not landed, the refusal names --force only from the main checkout", () => {
+  // RISA-2655: from inside, the refusal without --force named a --force that is refused too
+  // (from the main checkout it is named: rm-done.test.mjs).
+  it("with an item not landed, the refusal from inside names no --force", () => {
     const dir = join(loops, "inl");
     if (!existsSync(dir)) landed("inl");
     const r = rmFromInside("inl");
@@ -196,14 +184,6 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(r.log).not.toContain("ended");
     expect(r.stderr).toMatch(/nothing was removed/);
     expect(r.stderr).not.toContain("--force");
-    expect(existsSync(dir)).toBe(true);
-    const out = runGroup("bash", [join(main, "loops/commands/rm.sh"), "inl"], {
-      cwd: main,
-      encoding: "utf8",
-      env,
-    });
-    expect(out.status).not.toBe(0);
-    expect(out.stderr).toContain("--force");
     expect(existsSync(dir)).toBe(true);
     expect(flagsOf("inl")).not.toContain("done");
   });

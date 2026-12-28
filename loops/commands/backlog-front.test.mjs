@@ -58,36 +58,27 @@ const stateOf = (/** @type {{ topic: string, state: string }[]} */ rows) =>
 
 describe("a word of another area", () => {
   it("runs with the backlog's waiting entries filed first", async () => {
+    // One word stands for all: the queue is filed before the command picks which area's word runs.
     plan("garden");
-    writePrefs(config(), "# Preferences\n", "taste", elsewhere());
-    let now = T0;
-    for (const [args, says] of /** @type {[string[], string][]} */ ([
-      [["plans", "show", "garden", "plan"], "# garden"],
-      [["prefs", "show"], "# Preferences"],
-      [["memory", "status", "--config-dir", join(side.root, "claude")], ""],
-    ])) {
-      const note = `waited for ${args[0]}`;
-      expect((await backlog(["note", "B-1", note], { env: down })).out).toMatch(/^queued f\d+/);
-      // Past the quiet a dead hub leaves.
-      setClock((now += 60));
-      const r = await backlog(args);
-      expect(r.status, r.err).toBe(0);
-      expect(r.out).toContain(says);
-      expect(entryFiles()).toEqual([]);
-      expect(notesOf("B-1")).toContain(note);
-    }
+    expect((await backlog(["note", "B-1", "waited for plans"], { env: down })).out).toMatch(/^queued f\d+/);
+    // Past the quiet a dead hub leaves.
+    setClock(T0 + 60);
+    const r = await backlog(["plans", "show", "garden", "plan"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain("# garden");
+    expect(entryFiles()).toEqual([]);
+    expect(notesOf("B-1")).toContain("waited for plans");
   });
 
+  // The plans' own are plan-copy.test.mjs's, through this same front.
   it("reaches its owner in every form the usage lists", async () => {
-    plan("garden");
     writePrefs(config(), "# Preferences\n", "taste", elsewhere());
     const claude = ["--config-dir", join(side.root, "claude")];
     for (const [args, status, says] of /** @type {[string[], number, string][]} */ ([
-      [["plans", "pull", "garden"], 0, "garden"],
-      [["plans", "status", "garden"], 0, "saved"],
-      [["plans", "save", "garden", "-m", "no edit"], 0, ""],
+      [["prefs", "show"], 0, "# Preferences"],
       [["prefs", "pull"], 0, ""],
       [["prefs", "save", "-m", "no edit"], 0, ""],
+      [["memory", "status", ...claude], 0, ""],
       [["memory", "sync", ...claude], 0, ""],
       [["memory", "sync", "--when", "end", "--quiet", ...claude], 0, ""],
       [["memory", "notice"], 0, ""],
