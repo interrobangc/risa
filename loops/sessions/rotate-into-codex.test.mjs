@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive } from "../test-support/test-temp.mjs";
+import { endCodexRuns } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import {
   git,
@@ -100,16 +101,13 @@ describe("a Codex planner's brief", () => {
       RISA_MAIN: "",
     };
   });
-  afterEach(() => {
-    for (const one of runs()) {
-      for (const p of [-one.ppid, one.ppid, one.pid])
-        try {
-          process.kill(p, "SIGKILL");
-        } catch {
-          // gone already
-        }
-      rmSync(join(fakeState, one.file), { force: true });
-    }
+  afterEach(async () => {
+    const all = runs();
+    await endCodexRuns(
+      all.map((one) => one.ppid),
+      loops,
+    );
+    for (const one of all) rmSync(join(fakeState, one.file), { force: true });
   });
   afterAll(() => {
     git(main, "worktree", "remove", "--force", planDir);

@@ -175,7 +175,7 @@
     "test-support -> providers": 7,
     "test-support -> review": 3,
     "test-support -> roles": 1,
-    "test-support -> sessions": 11,
+    "test-support -> sessions": 12,
     "test-support -> store": 7,
     "test-support -> testing": 1,
     "testing -> checks": 14,
