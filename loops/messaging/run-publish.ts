@@ -240,8 +240,10 @@ export function startPublisher(
   const tooOld = (run: LogRun) => now() - (statOf(run)?.mtimeMs ?? run.writtenAt) >= KEEP_MS;
 
   /** LOG is done with, but where a run of it has had more than was SEEN since; null: whatever there is. */
-  const finish = (log: OwnLog, f: Followed, seen: { size: number; stops: string[] } | null) => {
-    f.done = log.runs.map((run) => facts.readLog(run, log.conversation, seen)).every(Boolean);
+  const finish = async (log: OwnLog, f: Followed, seen: { size: number; stops: string[] } | null) => {
+    let done = true;
+    for (const run of log.runs) done = (await facts.readLog(run, log.conversation, seen)) && done;
+    f.done = done;
     f.behind = null;
   };
 
@@ -303,7 +305,7 @@ export function startPublisher(
         };
         if (!(await append(p, log, f, { to: f.read, end: true, entries: [missing] }))) return false;
       }
-      facts.stopTold(stop, entry);
+      await facts.stopTold(stop, entry);
     }
     return true;
   }
@@ -364,7 +366,7 @@ export function startPublisher(
     if (now() - mtimeMs < SETTLE_MS || size !== f.read) return false;
     const seen = { size, stops: log.stops.map((s) => s.id) };
     if (f.closed || (await append(p, log, f, { to: f.read, end: true, entries: [], closedAt: iso(mtimeMs) })))
-      finish(log, f, seen);
+      await finish(log, f, seen);
     return false;
   }
 
@@ -377,12 +379,12 @@ export function startPublisher(
     try {
       // Another name's run has nothing of its own to be read here.
       for (const run of log.runs)
-        if (!run.held && !isOwners(run, f)) facts.readLog(run, log.conversation, null);
+        if (!run.held && !isOwners(run, f)) await facts.readLog(run, log.conversation, null);
       if (!own) return false;
       let more = false;
       if (!own.held && !f.done && own.runs.every(tooOld)) {
         tell(`${label} was last written over ${KEEP_DAYS} days ago: it is given up`);
-        finish(own, f, null);
+        await finish(own, f, null);
       } else more = await step(p, own, f);
       f.retry.reset();
       said.delete(log.conversation);

@@ -3,7 +3,7 @@
 // and none for being one too many.
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { change, chatRuns, isOver, readRun, runWrittenAt, runsIn } from "./chat-run.ts";
+import { ChatBusy, atOnce, change, chatRuns, isOver, readRun, runWrittenAt, runsIn } from "./chat-run.ts";
 import type { EarlierLog, Run, RunFile, StopNote } from "./chat-run.ts";
 import { pidLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
@@ -133,12 +133,18 @@ export const stopTold = (run: Run, id: string, entry: string | null) =>
     file.stops = file.stops?.filter((s) => !usedUp(s));
   });
 
-/** Nothing in SESSIONS' folder is to be read: its project isn't published. */
+/** Nothing in SESSIONS' folder is to be read: its project isn't published. A run whose lock is held is left to the next call. */
 export function forgetLogs(sessions: string) {
   for (const { run, file } of chatRuns(sessions))
     if (file.earlier || file.stops)
-      change(run, undefined, (f) => {
-        delete f.earlier;
-        delete f.stops;
-      });
+      try {
+        atOnce(() =>
+          change(run, undefined, (f) => {
+            delete f.earlier;
+            delete f.stops;
+          }),
+        );
+      } catch (e) {
+        if (!(e instanceof ChatBusy)) throw e;
+      }
 }

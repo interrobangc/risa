@@ -185,7 +185,20 @@ const filesOf = (run: Run): string[] => {
     .map((f) => join(folder, f));
 };
 
-const locked = <T>(sessions: string, name: string, fn: () => T, waitMs = LOCK_WAIT_MS): T =>
+/** How long a change that names no wait of its own waits for the lock. */
+let usualWait = LOCK_WAIT_MS;
+/** FN, whose changes each try their lock once: one that is held throws ChatBusy. FN waits for nothing itself. */
+export function atOnce<T>(fn: () => T): T {
+  const was = usualWait;
+  usualWait = NO_WAIT;
+  try {
+    return fn();
+  } finally {
+    usualWait = was;
+  }
+}
+
+const locked = <T>(sessions: string, name: string, fn: () => T, waitMs = usualWait): T =>
   withLock(join(folderOf(sessions, name), "lock"), fn, { Error: ChatBusy, what: `${name}'s chat`, waitMs });
 
 /** FN's change made to RUN's file under the lock, waited for WAITMS (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */

@@ -58,11 +58,11 @@ export type CourierFacts = {
   /** Why the session of ASK may take nothing now, or null. */
   whyNot(ask: HandAsk): string | null;
   /** A take is announced (`ok`), or may not be made; settled with what it claimed; or was lost: what it claimed is left. */
-  beginTake(take: TakeId): string;
-  settleTake(take: TakeId, ids: string[]): void;
+  beginTake(take: TakeId): Promise<string>;
+  settleTake(take: TakeId, ids: string[]): Promise<void>;
   /** IDS of the take have a bad signature, kept with it until they are rejected. */
-  badTake(take: TakeId, ids: string[]): void;
-  lostTake(take: TakeId, ids: string[]): void;
+  badTake(take: TakeId, ids: string[]): Promise<void>;
+  lostTake(take: TakeId, ids: string[]): Promise<void>;
   /** The takes in FOLDER no hook waits for any more. */
   openTakes(folder: string, now: number): (TakeId & { at: number; bad: string[] })[];
   setOwner(
@@ -70,17 +70,21 @@ export type CourierFacts = {
     conversation: string,
     owner: Owner,
     ours: boolean,
-  ): void;
+  ): Promise<void>;
   /** Those left are told. */
-  clearLeft(folder: string, name: string, ids: string[]): void;
+  clearLeft(folder: string, name: string, ids: string[]): Promise<void>;
   flag(run: RunHere, up: boolean): void;
   wake(run: RunHere, text: string): Promise<PostResult>;
   /** The conversations the run files in FOLDER name, for those whose program's file can be read so; FAULTS: what couldn't be read. */
   logs(folder: string): { logs: LogHere[]; faults: string[] };
   /** CONVERSATION, which RUN held before, is done with; false: there is more of it than was SEEN. */
-  readLog(run: RunRef, conversation: string, seen: { size: number; stops: string[] } | null): boolean;
+  readLog(
+    run: RunRef,
+    conversation: string,
+    seen: { size: number; stops: string[] } | null,
+  ): Promise<boolean>;
   /** STOP is settled: by the message ENTRY, or null, its answer never came. */
-  stopTold(stop: StopHere, entry: string | null): void;
+  stopTold(stop: StopHere, entry: string | null): Promise<void>;
   /** No conversation in FOLDER is to be read. */
   forgetLogs(folder: string): void;
 };
@@ -179,8 +183,8 @@ export async function runCourier(
     const project = facts.projects().find((p) => p.folder === folder)?.project;
     if (!project) return { refused: "its project isn't one of this machine's" };
     /** Nothing was asked of the hub. */
-    const no = (refused: string) => {
-      facts.settleTake(id, []);
+    const no = async (refused: string) => {
+      await facts.settleTake(id, []);
       return { refused };
     };
     if (signal.aborted) return no("the courier is stopping");
@@ -196,7 +200,7 @@ export async function runCourier(
       return no("the claims can't be read");
     }
     if (holder !== null && holder !== facts.machine) return no(`${holder} runs its topic`);
-    const begun = facts.beginTake(id);
+    const begun = await facts.beginTake(id);
     if (begun !== "ok") return no(begun);
     const who = { project, name, machine: facts.machine, run: launch, conversation, token, room };
     let answer: TakeAnswer;
@@ -208,25 +212,25 @@ export async function runCourier(
       return { refused: "the hub didn't answer" };
     }
     if ("refused" in answer) {
-      facts.setOwner(id, conversation, answer.owner, false);
+      await facts.setOwner(id, conversation, answer.owner, false);
       return no("the conversation is another session's");
     }
     if (answer.used) {
-      facts.lostTake(id, answer.used);
+      await facts.lostTake(id, answer.used);
       return { refused: "this take was made before" };
     }
     const key = readConsoleKey(env);
     const good = answer.messages.filter((m) => verifyConsoleEnvelope(m, key) !== "bad");
     const bad = answer.messages.filter((m) => !good.includes(m)).map((m) => m.id);
     try {
-      if (bad.length) facts.badTake(id, bad);
+      if (bad.length) await facts.badTake(id, bad);
       await reject(bad, token);
     } catch (e) {
       // The token stays here too: a pass rejects these and tells the others, as none was given.
       say(`a bad signature for ${project}/${name} isn't rejected yet: ${why(e)}`);
       return { refused: "the hub didn't answer" };
     }
-    facts.settleTake(
+    await facts.settleTake(
       id,
       good.map((m) => m.id),
     );
@@ -258,7 +262,7 @@ export async function runCourier(
       const bad = ids.filter((id) => t.bad.includes(id));
       await reject(bad, t.token);
       if (ids.length || asked - t.at >= NEVER_MADE_MS)
-        facts.lostTake(
+        await facts.lostTake(
           t,
           ids.filter((id) => !bad.includes(id)),
         );
@@ -270,7 +274,7 @@ export async function runCourier(
     const { project, name, conversation } = run;
     const owner: Owner = await call("console.bind", { project, name, conversation });
     const ours = owner.project === project && owner.name === name;
-    facts.setOwner(run, conversation, owner, ours);
+    await facts.setOwner(run, conversation, owner, ours);
     run.owner = ours ? "ours" : owner;
     if (!ours)
       log(`${project}/${name} is on ${owner.project}/${owner.name}'s conversation: it takes no phone chat`);
@@ -326,10 +330,11 @@ export async function runCourier(
           const holder = holderOf(project, run.name);
           runs.push({ ...run, project, mayTake: holder === null || holder === facts.machine });
         }
-        for (const { name, ids } of seen.left) {
-          await call("console.unanswered", { ids, machine: facts.machine });
-          facts.clearLeft(folder, name, ids);
-        }
+        for (const { name, ids } of seen.left)
+          await part(async () => {
+            await call("console.unanswered", { ids, machine: facts.machine });
+            await facts.clearLeft(folder, name, ids);
+          });
       });
     await part(async () => {
       if (faults.length) throw new Error(faults.join("; "));
