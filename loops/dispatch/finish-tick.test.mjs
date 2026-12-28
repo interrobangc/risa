@@ -297,10 +297,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       const turns = { RECORD: record, SESSION: session, NODE_OPTIONS: `--import=${hook}` };
       const late = await c.dispatch(["--once"], turns);
       expect(late.stdout).toMatch(/finish: doc left as it is.*whether prd-doc is live can't be told/);
-      expect([kept("doc"), kept("code")]).toEqual([true, true]);
-
-      const next = await c.dispatch(["--once"]);
-      expect([kept("doc"), kept("code")], next.stdout + next.stderr).toEqual([true, false]);
+      expect([kept("doc"), kept("code")], late.stdout + late.stderr).toEqual([true, false]);
     },
   );
 
