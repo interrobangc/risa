@@ -344,18 +344,14 @@ const helpersOn = (at, onFinished = undefined) => {
     seededSession: async (
       /** @type {string} */ name,
       /** @type {Record<string, unknown>} */ fields = {},
-      /** @type {{ dir?: string, args?: string, extra?: Record<string, string> }} */ {
-        dir = at().main,
-        args,
-        extra = {},
-      } = {},
+      /** @type {{ dir?: string, args?: string, extra?: Record<string, string> }} */ opts = {},
     ) => {
+      const { dir = at().main, args, extra = {} } = opts;
       const self = args !== undefined;
       const file = join(at().sessions, `${name}.json`);
       mkdirSync(at().sessions, { recursive: true });
-      const started = new Date().toISOString();
-      const rec = { pid: "@pid@", started, command: "claude-stub x", auto: false, managed: false, dir };
-      writeFileSync(file, JSON.stringify({ ...rec, ...fields }));
+      const rec = { pid: "@pid@", command: "claude-stub x", auto: false, managed: false, dir };
+      writeFileSync(file, JSON.stringify({ started: new Date().toISOString(), ...rec, ...fields }));
       const s = startIn(
         "bash",
         ["-c", SEEDED, "_", at().stub, file],
@@ -377,10 +373,9 @@ const helpersOn = (at, onFinished = undefined) => {
       return { s, pid: pid(), ...said };
     },
     /**
-     * Until the calling describe ends, the scripts none of its cases reads do no work: the cost
-     * sweep a start leaves behind, with PROMPT prompt.sh (it prints its arguments), and with INTO
-     * rotate-into.sh, which then ends nothing and says only that it ran: a case of what `rotate`
-     * itself decides reads its line in the log (rotatedInto).
+     * Until the calling describe ends, scripts its cases don't read do no work: a start's cost sweep,
+     * with PROMPT prompt.sh (it prints its arguments), and with INTO rotate-into.sh, which ends nothing
+     * and says only that it ran: a case of what `rotate` itself decides reads that line (rotatedInto).
      */
     stubStarts: ({ prompt = false, into = false } = {}) => {
       /** @type {[string, string][]} */ let real = [];
@@ -393,9 +388,7 @@ const helpersOn = (at, onFinished = undefined) => {
         real = Object.keys(stubs).map((f) => [f, readFileSync(scriptsOf(f), "utf8")]);
         for (const [f, text] of Object.entries(stubs)) writeFileSync(scriptsOf(f), text);
       });
-      afterAll(() => {
-        for (const [f, text] of real) writeFileSync(scriptsOf(f), text);
-      });
+      afterAll(() => real.forEach(([f, text]) => writeFileSync(scriptsOf(f), text)));
     },
     briefs: briefsOf,
     briefFile: (name = "backlog") => join(briefsOf(), `${name}.md`),

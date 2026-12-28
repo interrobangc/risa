@@ -260,7 +260,7 @@ describe("the replacement script", () => {
     const s = await inTurn("backlog-harbor", { codex: true });
     const r = rotateInto(s);
     await r.waits();
-    await aWhile();
+    await aFewPolls();
     expect([s.up(), chat.beginTake(s.run, "late")]).toEqual([true, "closing"]);
     s.stop();
     const { code, stdout, stderr } = await r.done;
