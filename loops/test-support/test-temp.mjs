@@ -28,7 +28,8 @@
 //   SHLVL unset or below 1 takes itself for an ssh session and sources ~/.bashrc,
 //   which can rewrite PATH. The wrapper runs with --norc --noprofile, and the env of
 //   all three helpers gets SHLVL=1 unless it holds 1 or more: a test run started in a
-//   pipe or a subshell can inherit SHLVL=0 (RISA-4638).
+//   pipe or a subshell can inherit SHLVL=0 (RISA-4638). A git command with piped stdio
+//   takes runShort's path by itself, its limit kept: a quarter of the cost (RISA-5657).
 // - runShort(cmd, args, opts): runGroup's light path for a short synchronous call
 //   (a git command on a temp repo): no wrapper shell and no watchdog (RISA-3705).
 // - spawnGroup(cmd, args, opts): the same, but spawn's: returns the running child
@@ -358,6 +359,10 @@ const nestedShellEnv = (env) => {
  */
 export function runGroup(cmd, args = [], opts = {}) {
   const { limit = 120, hold = false, env = process.env, ...rest } = opts;
+  if (cmd === "git" && !hold && (rest.stdio ?? "pipe") === "pipe") {
+    const { stdio: _piped, ...light } = rest;
+    return Object.assign(runShort(cmd, args, { ...light, env, limit }), { stopGroup: () => {} });
+  }
   const r = spawnSync(
     "bash",
     ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit + 5), cmd, ...args],

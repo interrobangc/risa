@@ -13,8 +13,7 @@ import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./test-supp
 
 useLandRepo();
 
-const WRAP = `import { spawnSync } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+const WRAP = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);
 const path = process.env.GH_CI_FIXTURE;
 const f = JSON.parse(readFileSync(path, "utf8"));
@@ -29,14 +28,14 @@ if (args[0] === "run" && args[1] === "view" && args[2] === "11") {
   console.log(JSON.stringify({ status: "completed", conclusion: "failure", attempt, jobs: f.jobs ?? [] }));
   process.exit(0);
 }
-const r = spawnSync(process.execPath, [process.env.GH_CI_REAL, ...args], { stdio: "inherit" });
-if (r.status === 0 && args[0] === "run" && args[1] === "download" && args[2] === "902") {
+// In this process: a call GH_CI refuses exits there.
+await import(process.env.GH_CI_REAL);
+if (args[0] === "run" && args[1] === "download" && args[2] === "902") {
   appendFileSync(process.env.GH_REQUEST_LOG, "902\\n");
   const sha = readFileSync(path + ".902", "utf8");
   f.byCommit[sha] = [{ id: 12, tier: f.requested.tier, verdict: { ...f.requested, commit: sha, runId: "12" } }];
   writeFileSync(path, JSON.stringify(f));
 }
-process.exit(r.status ?? 1);
 `;
 
 describe("landing/land.sh's one rerun for a flake", () => {
