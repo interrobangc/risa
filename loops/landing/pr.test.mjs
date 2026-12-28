@@ -235,6 +235,7 @@ describe("pr.sh", () => {
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("read on the merge of prd/throwaway-x with origin/dev");
       expect(r.stdout).toContain("docs/x.md: 12 bytes, budget 12 (origin/dev)");
+      expect(r.stdout).not.toMatch(/warning/);
       expect(r.stdout).toContain("opened https://example.test/pr/8");
     });
 
