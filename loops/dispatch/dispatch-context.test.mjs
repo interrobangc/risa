@@ -30,6 +30,7 @@ import { MAX_REOPENS } from "../scheduling/pick-facts.ts";
 import { pick } from "../scheduling/pick.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { stubBacklogRead } from "../test-support/backlog-read-stub.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
@@ -569,6 +570,7 @@ const answer = (id, text) =>
   });
 
 describe("the tick", () => {
+  const compileCache = useCompileCache();
   beforeAll(async () => {
     root = realpathSync(tempDir("dispatch-context-"));
     main = join(root, "repo");
@@ -596,6 +598,7 @@ describe("the tick", () => {
     writeFileSync(join(root, "load"), "1 1 1");
     env = {
       ...process.env,
+      ...compileCache(root),
       PATH: `${bin}:${process.env.PATH}`,
       // The temp repo's main, named: never found through `git worktree list` (RISA-3665).
       RISA_MAIN: main,

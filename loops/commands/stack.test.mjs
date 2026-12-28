@@ -26,6 +26,7 @@ import {
   STUB_HOOK_COPY,
   stubHookConfig,
 } from "../test-support/config-fixture.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { stackDownAtHandoff } from "../build/door.ts";
@@ -38,6 +39,7 @@ const HERE = new URL("..", import.meta.url).pathname;
 // prd-u.json and overwrote backlog.json in the real one (B-871). Without them the
 // stub's records go to the throwaway repo's default folder.
 const PREFIX = `${loadConfig({ path: FIXTURE_CONFIG }).config.name.toUpperCase().replace(/-/g, "_")}_`;
+const compileCache = useCompileCache();
 const INHERITED = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith(PREFIX)));
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 // A child's stdin written and closed: a child that exits before reading it closes the pipe,
@@ -176,6 +178,7 @@ const lane = () => {
   const state = join(root, "stack-state");
   const env = {
     ...INHERITED,
+    ...compileCache(root),
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
     NVM_DIR: join(root, "nvm"),
     FAKE_LOG: log,

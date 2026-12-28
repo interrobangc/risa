@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { useFileCompileCache } from "../test-support/compile-cache.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -27,7 +27,7 @@ import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
-const compileCache = useFileCompileCache();
+const compileCache = useCompileCache();
 
 describe("commands/new.sh slice of a store topic (inbox.planning)", () => {
   // A temp bare repo stands in for the private store, holding topic s's plan and PRD

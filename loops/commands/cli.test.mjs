@@ -12,6 +12,7 @@ import { createNotice } from "../attention/door.ts";
 import { recordOf, unknownLine } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { startLines } from "../test-support/start-lines.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -115,6 +116,8 @@ function fixture({ warn = false, board = false } = {}) {
   return { root, repo, home: join(root, "home"), outside: join(root, "outside"), stubs: join(root, "stubs") };
 }
 
+const compileCache = useCompileCache();
+
 /** The same environment everywhere: no inherited RISA_*, a temp HOME, no machine config, this Node first. */
 function envFor(/** @type {{ home: string }} */ f) {
   const env = Object.fromEntries(
@@ -127,6 +130,7 @@ function envFor(/** @type {{ home: string }} */ f) {
     HOME: f.home,
     PATH: `${dirname(process.execPath)}:${process.env.PATH}`,
     NVM_DIR: join(f.home, "nvm"),
+    ...compileCache(dirname(f.home)),
     RISA_MACHINE_CONFIG: "",
     RISA_NO_PIN: "1",
   };

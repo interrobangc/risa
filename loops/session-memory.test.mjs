@@ -24,6 +24,7 @@ import { syncMemory } from "./providers/door.ts";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { projectFolder } from "./test-support/transcripts.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { useCompileCache } from "./test-support/compile-cache.ts";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { SESSION_SH, copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -104,6 +105,7 @@ const session = (/** @type {string} */ dir, extra = {}, /** @type {string[]} */ 
   });
 const memoryLines = (/** @type {string} */ stderr) => stderr.split("\n").filter((l) => /^memory/.test(l));
 
+const compileCache = useCompileCache();
 beforeAll(() => {
   root = realpathSync(tempDir("session-memory-test-"));
   tool = join(root, "tool");
@@ -137,6 +139,7 @@ beforeAll(() => {
   );
   env = {
     ...process.env,
+    ...compileCache(root),
     ...IDENTITY,
     RISA_MACHINE_CONFIG: machine,
     RISA_CLAUDE_BIN: stub,
