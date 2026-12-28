@@ -1,0 +1,83 @@
+// The word on a courier that can't be installed (courier-fault.ts), its report filed by a stand-in.
+import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
+import { LASTING_MS, OTHERS_MS, followCourier } from "./courier-fault.ts";
+
+const T0 = Date.parse("2026-11-30T09:00:00.000Z");
+
+/** A machine whose reports end with the exits in ENDS, then well. */
+function machine(/** @type {number[]} */ ends = []) {
+  const home = testTempDir("courier-fault");
+  const env = { HOME: home, RISA_MACHINE_NAME: "galley" };
+  /** @type {string[][]} */
+  const filed = [];
+  /** @type {string[]} */
+  const lines = [];
+  const run = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
+    const status = ends.shift() ?? 0;
+    if (!status) filed.push(args);
+    return { status, out: status ? "no store" : `a${filed.length}` };
+  };
+  const at = (/** @type {number} */ ms, did = "failed", project = "bakery") =>
+    followCourier({
+      main: join(home, project),
+      env,
+      log: (l) => lines.push(l),
+      now: T0 + ms,
+      did,
+      message: "launchctl bootstrap failed",
+      run,
+    });
+  const word = (/** @type {number} */ n, /** @type {string} */ flag) =>
+    filed[n]?.[filed[n].indexOf(flag) + 1];
+  return { home, filed, lines, at, word, note: join(home, ".risa", "courier-failed.json") };
+}
+
+it("is said to the user once it has failed for ten minutes, once, and anew after it ran", async () => {
+  const m = machine([1]);
+  await m.at(0);
+  await m.at(LASTING_MS - 1);
+  expect([m.filed, m.lines]).toEqual([[], []]);
+  // A report that can't be filed is tried again at the next run.
+  await m.at(LASTING_MS);
+  expect(m.lines.join()).toContain("courier: filing failed");
+  for (const ms of [LASTING_MS + 1, LASTING_MS + 2]) await m.at(ms);
+  expect(m.filed).toHaveLength(1);
+  expect(m.word(0, "--report")).toMatch(/can't be started on galley: launchctl bootstrap failed/);
+  // Another project's watchdog, which the machine config doesn't name, changes nothing.
+  await m.at(LASTING_MS + 3, "not-configured");
+  expect(existsSync(m.note)).toBe(true);
+  await m.at(LASTING_MS + 4, "started");
+  expect(existsSync(m.note)).toBe(false);
+  await m.at(2 * LASTING_MS);
+  await m.at(3 * LASTING_MS);
+  expect(m.filed).toHaveLength(2);
+  expect(m.word(1, "--once")).not.toBe(m.word(0, "--once"));
+});
+
+it("is said at once, under the day, where the machine's folder can't be written to", async () => {
+  const m = machine();
+  const folder = join(m.home, ".risa");
+  mkdirSync(folder);
+  chmodSync(folder, 0o500);
+  onTestFinished(() => chmodSync(folder, 0o700));
+  await m.at(0);
+  expect(m.word(0, "--once")).toBe("courier galley 2026-11-30");
+  expect(m.lines.join()).toContain("can't be noted");
+});
+
+it("is told in the project that noted it first, and in another only where that one never does", async () => {
+  const m = machine();
+  await m.at(0);
+  await m.at(LASTING_MS, "failed", "mill");
+  expect(m.filed).toEqual([]);
+  await m.at(LASTING_MS + 1);
+  await m.at(OTHERS_MS, "failed", "mill");
+  expect(m.filed).toHaveLength(1);
+  const gone = machine();
+  await gone.at(0);
+  await gone.at(OTHERS_MS, "failed", "mill");
+  expect(gone.filed).toHaveLength(1);
+});

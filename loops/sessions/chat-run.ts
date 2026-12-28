@@ -155,14 +155,19 @@ const fresh = (now: number, program?: string): RunFile => ({
   waited: null,
 });
 
-/** RUN's file, or null when there is none. */
+/** RUN's file, or null when there is none. Throws where it can't be read, or isn't a run's. */
 export function readRun(run: Run): RunFile | null {
+  let text: string;
   try {
-    return JSON.parse(readFileSync(fileOf(run), "utf8"));
+    text = readFileSync(fileOf(run), "utf8");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
+  const file = JSON.parse(text) as RunFile | null;
+  if (!file?.takes || !Array.isArray(file.claimed) || !Array.isArray(file.left))
+    throw new Error("it isn't a run file");
+  return file;
 }
 
 const marker = (file: string, on: boolean) => {
@@ -489,11 +494,32 @@ export function runsIn(sessions: string): Run[] {
   );
 }
 
-/** Every run file of the sessions of SESSIONS' folder. */
+/** Every run file of the sessions of SESSIONS' folder; one that can't be read is left out, and badRuns names it. */
 export const chatRuns = (sessions: string): { run: Run; file: RunFile }[] =>
   runsIn(sessions).flatMap((run) => {
-    const file = readRun(run);
-    return file ? [{ run, file }] : [];
+    try {
+      const file = readRun(run);
+      return file ? [{ run, file }] : [];
+    } catch {
+      // fallback: it costs only its own session, and the courier's look tells of it
+      return [];
+    }
+  });
+
+/** A run file that can't be read: its path, why, and when it was last written (ms), which tells it from a later one. */
+export type BadRun = { name: string; launch: string; path: string; why: string; at: number };
+
+/** The run files of SESSIONS' folder that can't be read. */
+export const badRuns = (sessions: string): BadRun[] =>
+  runsIn(sessions).flatMap((run) => {
+    try {
+      readRun(run);
+      return [];
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      const at = Math.round(runWrittenAt(run) ?? 0);
+      return [{ name: run.name, launch: run.launch, path: fileOf(run), why, at }];
+    }
   });
 
 /** When RUN's file was last written (ms); null: it is gone. */

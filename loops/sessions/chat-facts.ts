@@ -116,7 +116,7 @@ function whyNot({ folder, name, launch }: HandAsk): string | null {
 }
 
 /** The facts sessions gives. The lives it has read are kept between the passes of one courier. */
-export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holders"> {
+export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holders" | "tellBad"> {
   const lives = new Map<string, Life>();
   /** Since when each run's lock was held whenever takeIn tried it, and each name's whenever its look did. */
   const busy = new Map<string, number>();
@@ -203,13 +203,16 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
       ({ record }) => record.pid && !record.ended && !unknownProgram(record),
     );
     await readLives(folder, rows, now);
+    const bad = chat.badRuns(folder);
+    const isBad = (name: string, launch: string) => bad.some((b) => b.name === name && b.launch === launch);
     const pidOf = (r: Row) => lives.get(keyOf(folder, r))?.pid ?? null;
     const runs = rows.flatMap((r): Omit<RunHere, "project">[] => {
       const pid = pidOf(r);
       if (pid === null) return [];
       const { name, record } = r;
       const launch = chat.launchOf(record);
-      const file = launch ? chat.readRun({ sessions: folder, name, launch }) : null;
+      const unread = isBad(name, launch);
+      const file = launch && !unread ? chat.readRun({ sessions: folder, name, launch }) : null;
       const adapter = adapterFor(record);
       const socket = file?.socket ?? null;
       return [
@@ -226,7 +229,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
           turnAt: file?.turn?.at ?? null,
           asking: !!file && chat.isAsking(file, now),
           closed:
-            chat.closedToMail(folder, name, record) ?? (file && chat.isClosing(file, now) ? "closing" : null),
+            chat.closedToMail(folder, name, record) ??
+            (unread ? "its chat file can't be read" : file && chat.isClosing(file, now) ? "closing" : null),
         },
       ];
     });
@@ -275,7 +279,7 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
         return [];
       }
     });
-    return { runs, left, faults: [...faultsOf(failed), ...heldLong(folder)] };
+    return { runs, left, bad, faults: [...faultsOf(failed), ...heldLong(folder)] };
   }
 
   return {

@@ -261,20 +261,21 @@ export type Run = (
   opts: { cwd: string; env: NodeJS.ProcessEnv },
 ) => { status: number | null; out: string };
 
-const defaultRun: Run = (cmd, args, opts) => {
+export const defaultRun: Run = (cmd, args, opts) => {
   const r = spawnSync(cmd, args, { ...opts, encoding: "utf8", timeout: 60_000 });
   return { status: r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 
 const ASK = join(dirname(fileURLToPath(import.meta.url)), "..", "commands", "ask-front.ts");
 
-/** File through RUN in MAIN's asks: the ask's id, or null (one line on OUT). */
-async function file(
+/** File through RUN in MAIN's asks: the ask's id, or null (one line on OUT, as WHO). */
+export async function file(
   main: string,
   env: NodeJS.ProcessEnv,
   run: Run,
   out: (l: string) => void,
   args: string[],
+  who = "incident",
 ): Promise<string | null> {
   const asks = watchdogPaths(main, env).asks;
   const r = run("node", [ASK, "ask", "--topic", "watchdog", ...args, "--session", CAP_SESSION], {
@@ -283,7 +284,7 @@ async function file(
   });
   const id = (r.out ?? "").split("\n")[0].trim();
   if (r.status !== 0 || !/^a\d+$/.test(id)) {
-    out(`incident: filing failed (exit ${r.status ?? "none"}): ${(r.out ?? "").split("\n").pop()}`);
+    out(`${who}: filing failed (exit ${r.status ?? "none"}): ${(r.out ?? "").split("\n").pop()}`);
     return null;
   }
   if (/Now send a PushNotification/.test(r.out)) {

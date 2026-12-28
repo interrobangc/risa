@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, onTestFinished } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
 import { runCourier } from "../messaging/courier.ts";
 import { askCourier } from "../messaging/door.ts";
+import type { CourierFacts } from "../messaging/door.ts";
 import * as chat from "../sessions/chat-run.ts";
 import { sessionsDirOf, writeRecord } from "../sessions/door.ts";
 import { processOf } from "../shared/processes.ts";
@@ -152,7 +153,9 @@ export async function machine({ key = true, on = true } = {}) {
     connectTo = null,
     beatMs = 20_000,
     now = Date.now,
+    tellBad = async () => {},
   }: {
+    tellBad?: CourierFacts["tellBad"];
     seam?: typeof call;
     passMs?: number;
     connectTo?: (() => Promise<any>) | null;
@@ -163,20 +166,23 @@ export async function machine({ key = true, on = true } = {}) {
     const lines: string[] = [];
     const log = (line: string) => void lines.push(line);
     const called: string[] = [];
-    const ended = runCourier(courierFacts({ env, log }), {
-      env,
-      signal: stopped.signal,
-      log,
-      passMs,
-      beatMs,
-      now,
-      call: (on, op, args) => {
-        called.push(op);
-        return seam(on, op, args);
+    const ended = runCourier(
+      { ...courierFacts({ env, log }), tellBad },
+      {
+        env,
+        signal: stopped.signal,
+        log,
+        passMs,
+        beatMs,
+        now,
+        call: (on, op, args) => {
+          called.push(op);
+          return seam(on, op, args);
+        },
+        // One connection for the file: it isn't the courier's to close.
+        connect: connectTo ?? (async () => ({ ...db, end: async () => {}, abort: undefined })),
       },
-      // One connection for the file: it isn't the courier's to close.
-      connect: connectTo ?? (async () => ({ ...db, end: async () => {}, abort: undefined })),
-    });
+    );
     const stop = async () => {
       stopped.abort();
       await ended;

@@ -1,5 +1,7 @@
 // The courier (`courier.ts`) with its real facts, run files, socket and hub (one freshHub for the file), and the session's own hook
 // played by the test (courier-fixture.ts). The courier's own process is courier-process.test.mjs's.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
 import { askCourier } from "../messaging/door.ts";
@@ -362,4 +364,36 @@ describe("the courier's own row", () => {
     );
     expect([scout.file().owner, scout.flag()]).toEqual([null, false]);
   });
+});
+
+it("a run file that can't be read costs its own session alone, and the project is told of it once", async () => {
+  const m = await machine();
+  const scout = await m.session("scout");
+  const cook = await m.session("cook");
+  const path = join(m.home, "bakery", ".loops", ".chat", "scout", `${scout.run.launch}.json`);
+  /** @type {{ path: string, why: string }[]} */
+  const told = [];
+  for (const text of ['{"v":1,"ma', "{}"]) {
+    told.length = 0;
+    writeFileSync(path, text);
+    const waits = await m.send("for the scout");
+    const id = await m.send("for the cook", { to: "cook" });
+    const { stop, called } = await m.start({
+      tellBad: async (_folder, file) => {
+        told.push(file);
+        if (told.length === 1) throw new Error("no store");
+      },
+    });
+    await soon(() => cook.flag()).toBe(true);
+    expect(await cook.take()).toEqual(["for the cook"]);
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 3);
+    // One that couldn't be told is tried again only minutes later.
+    expect(told).toMatchObject([{ path, name: "scout" }]);
+    expect((await stateOf(waits)).state).toBe("queued");
+    expect((await stateOf(id)).state).not.toBe("queued");
+    chat.endTurn(cook.run);
+    await stop();
+  }
 });

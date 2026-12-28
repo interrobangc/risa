@@ -38,6 +38,10 @@ const NEVER_MADE_MS = 60_000;
 
 /** A take: the run that asked, by its records' folder, its name and launch, and the take's token. */
 export type TakeId = { folder: string; name: string; launch: string; token: string };
+/** A session's run file that can't be read: where it is, why, and when it was last written (ms). */
+export type BadFile = { name: string; launch: string; path: string; why: string; at: number };
+/** How long after a bad file couldn't be told of it is tried again. */
+const TELL_AGAIN_MS = 5 * 60_000;
 /** What the courier is told of this machine; none of it reaches the hub but `holders`. */
 export type CourierFacts = {
   machine: string;
@@ -46,13 +50,21 @@ export type CourierFacts = {
   /**
    * The live sessions whose records are in FOLDER, and what sessions there left with no answer known, by name. The run
    * file of one that is over goes, unless KEEP says that a conversation it names is still to be read. FAULTS: the runs
-   * whose conversation can't be asked for, which `logs` tells too.
+   * whose conversation can't be asked for, which `logs` tells too. BAD: the run files that can't be read: each costs
+   * its own session alone, and is told to the project (`tellBad`).
    */
   look(
     folder: string,
     now: number,
     keep: (log: LogHere) => boolean,
-  ): Promise<{ runs: Omit<RunHere, "project">[]; left: { name: string; ids: string[] }[]; faults: string[] }>;
+  ): Promise<{
+    runs: Omit<RunHere, "project">[];
+    left: { name: string; ids: string[] }[];
+    bad: BadFile[];
+    faults: string[];
+  }>;
+  /** Tells PROJECT, whose records' folder is FOLDER, of FILE, once however often it is asked; throws where it can't. */
+  tellBad(folder: string, file: BadFile): Promise<void>;
   /** The machine whose claim holds a name's topic, or null, as the hub's claims say now. */
   holders(db: Db): Promise<(project: string, name: string) => string | null>;
   /** Why the session of ASK may take nothing now, or null. */
@@ -285,6 +297,20 @@ export async function runCourier(
     if (r.ok === false) log(`${run.project}/${run.name} wasn't woken: ${r.reason}`);
   }
 
+  /** When each bad run file was last told of, or its telling tried; Infinity: it is told. */
+  const badTold = new Map<string, number>();
+  /** Tells of FILE, beside the pass, as that takes seconds. */
+  function tellBad(folder: string, file: BadFile) {
+    const key = `${file.path} ${file.at}`;
+    if (Date.now() - (badTold.get(key) ?? -Infinity) < TELL_AGAIN_MS) return;
+    badTold.set(key, Infinity);
+    log(`${file.name} takes no phone chat: ${file.path} can't be read: ${file.why}`);
+    facts.tellBad(folder, file).catch((e) => {
+      badTold.set(key, Date.now());
+      log(`${file.path} couldn't be told of: ${why(e)}`);
+    });
+  }
+
   /** STEP, whose fault is told and stops nothing beside it, unless the hub itself is out. */
   async function part(step: () => Promise<unknown>) {
     try {
@@ -324,6 +350,7 @@ export async function runCourier(
         await settleLost(folder);
         if (!on.includes(project)) facts.forgetLogs(folder);
         const seen = await facts.look(folder, Date.now(), publisher.keep);
+        for (const file of seen.bad) if (on.includes(project)) tellBad(folder, file);
         // The publisher tells those of a project switched on.
         if (!on.includes(project)) faults.push(...seen.faults);
         for (const run of seen.runs) {
