@@ -40,10 +40,14 @@ async function leaveTo(
   const { code } = readState(p.state);
   if (code?.pid !== was || !code.startsAgain) return "no";
   const ending = settle(p.loops, id, { by: "left", every }).by === "ending";
-  for (const end = Date.now() + (ending ? ENDING_MS : LEFT_WAIT_MS); Date.now() < end;) {
-    if (lockHolder(p.lock) !== was) return "gone";
-    await new Promise((res) => setTimeout(res, 100));
-  }
+  const goneWithin = async (ms: number) => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      if (lockHolder(p.lock) !== was) return true;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    return lockHolder(p.lock) !== was;
+  };
+  if (await goneWithin(ending ? ENDING_MS : LEFT_WAIT_MS)) return "gone";
   if (ending) return "no";
   const now = readState(p.state);
   // Its new start clears the request: that is the restart done, by itself.
@@ -51,7 +55,8 @@ async function leaveTo(
   if (now.stopRequest) return now.stopRequest.id === id ? "left" : "no";
   // A write of its own that began before the request's took it out: without it, it would end as told by no one.
   updateState(p.state, (s) => void (s.stopRequest ??= { pid: was, by: "--restart", id }));
-  return "left";
+  // It may have read the state before this write, and ended.
+  return (await goneWithin(LEFT_WAIT_MS)) ? "gone" : "left";
 }
 
 /**

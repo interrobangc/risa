@@ -12,7 +12,7 @@
 // Env: RISA_DISPATCH_STALE (seconds, 900: fifteen 60 s ticks, room for a long one),
 // RISA_DISPATCH_STOP_SECS (10: stopPid's grace between TERM and KILL, as dispatch --stop's).
 
-import { pidAlive } from "./lock-holder.ts";
+import { pidAlive, readStateFile } from "./lock-holder.ts";
 
 /** The stale limit's default, in seconds. */
 export const STALE_S = 15 * 60;
@@ -54,19 +54,25 @@ export { pidAlive, pidDying } from "./lock-holder.ts";
 
 /**
  * Stop PID: TERM, then KILL after the grace if it's still there (a stuck event loop
- * never runs its TERM handler). Resolves to whether it's gone.
+ * never runs its TERM handler). Resolves to whether it's gone. STATE, the dispatcher's
+ * state file: one that started again under the same pid since is gone too, and never
+ * killed, as its new start may be landing (a --restart left to it, RISA-5585).
  */
 export async function stopPid(
   pid: number,
-  { env = process.env, graceMs }: { graceMs?: number; env?: NodeJS.ProcessEnv } = {},
+  { env = process.env, graceMs, state }: { graceMs?: number; env?: NodeJS.ProcessEnv; state?: string } = {},
 ): Promise<boolean> {
   const grace = graceMs ?? Math.max(0.1, Number(env.RISA_DISPATCH_STOP_SECS) || 10) * 1000;
+  const start = (): string | undefined =>
+    state ? readStateFile<{ started?: { at?: string } }>(state).started?.at : undefined;
+  const was = start();
+  const ended = () => !pidAlive(pid) || start() !== was;
   const gone = async (ms: number): Promise<boolean> => {
     for (const end = Date.now() + ms; Date.now() < end;) {
-      if (!pidAlive(pid)) return true;
+      if (ended()) return true;
       await new Promise((r) => setTimeout(r, 100));
     }
-    return !pidAlive(pid);
+    return ended();
   };
   try {
     process.kill(pid, "SIGTERM");

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
 import { finishDecision } from "./finish.ts";
 import { applyFinish } from "./finish-act.ts";
-import { gatherFinish } from "./finish-facts.ts";
+import { GitUnread, gatherFinish } from "./finish-facts.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { cwdsOf } from "../shared/processes.ts";
@@ -21,13 +21,13 @@ afterEach(() => {
 const [A, B, C] = [900000001, 900000002, 900000003];
 const claudes = (...pids) => new Map(pids.map((pid) => [pid, { ppid: 1, args: "claude --resume s" }]));
 
-/** A stub git first on the PATH: BODY for a `git … status`, the real git for all else. */
-function stubGitStatus(body) {
+/** A stub git first on the PATH: BODY for a `git … COMMAND`, the real git for all else. */
+function stubGit(command, body) {
   const real = String(runGroup("sh", ["-c", "command -v git"]).stdout).trim();
   const root = realpathSync(testTempDir("live-scan-git"));
   writeFileSync(
     join(root, "git"),
-    `#!/bin/sh\ncase " $* " in *" status "*) ${body};; esac\nexec '${real}' "$@"\n`,
+    `#!/bin/sh\ncase " $* " in *" ${command} "*) ${body};; esac\nexec '${real}' "$@"\n`,
   );
   chmodSync(join(root, "git"), 0o755);
   vi.stubEnv("PATH", `${root}${delimiter}${process.env.PATH}`);
@@ -127,14 +127,29 @@ describe("a claude whose folder can't be read", () => {
     const none = () => new Map([[process.pid, "/elsewhere"]]);
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(decide(none)?.kind).toBe("act");
-    stubGitStatus("exit 128");
+    stubGit("status", "exit 128");
     expect(decide(none)).toMatchObject({ kind: "report", reasons: [{ reason: "unread" }] });
     expect(said).toHaveBeenCalledWith(expect.stringContaining("git status failed"));
     // One that hangs ends the read within the tick's limit, and nothing is decided on it.
-    stubGitStatus("exec sleep 60");
+    stubGit("status", "exec sleep 60");
     vi.stubEnv("RISA_DISPATCH_RUN_SECS", "3");
     expect(() => decide(none)).toThrow(/git status in .* gave no answer in 3 s/);
   });
+
+  it.each([
+    ["rev-parse", "exit 128"],
+    ["rev-list", "exit 128"],
+    ["rev-list", "exec sleep 60"],
+  ])(
+    "waits on a branch git's %s can't tell of (%s), never taking it for one not landed (RISA-5585)",
+    (command, body) => {
+      const decide = landed();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.stubEnv("RISA_DISPATCH_RUN_SECS", "3");
+      stubGit(command, body);
+      expect(() => decide(() => new Map([[process.pid, "/elsewhere"]]))).toThrow(GitUnread);
+    },
+  );
 
   it("gives up on a finish whose session's end hangs, removing nothing (RISA-5585)", () => {
     const main = realpathSync(testTempDir("live-scan-act"));

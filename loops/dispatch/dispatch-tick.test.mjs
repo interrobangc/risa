@@ -15,7 +15,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { zombie } from "../test-support/zombie.ts";
-import { pidAlive } from "./dispatch-tick.ts";
+import { pidAlive, stopPid } from "./dispatch-tick.ts";
 import { digestBuilds, digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { applyRanks } from "../scheduling/rank-overlay.ts";
 import {
@@ -87,6 +87,29 @@ function logNodeChildren() {
   chmodSync(node, 0o755);
   onTestFinished(() => rmSync(node, { force: true }));
 }
+
+describe("stopPid", () => {
+  it("never kills one that started again under its pid as it was told to stop (RISA-5585)", async () => {
+    const state = join(testTempDir("stop-pid"), "state.json");
+    const code = `const { renameSync, writeFileSync } = require("node:fs");
+const start = (at) => {
+  writeFileSync(process.argv[1] + ".new", JSON.stringify({ started: { pid: process.pid, at } }));
+  renameSync(process.argv[1] + ".new", process.argv[1]);
+};
+start("2026-01-05T08:00:00Z");
+process.on("SIGTERM", () => start("2026-01-05T09:00:00Z"));
+setInterval(() => {}, 1000);
+console.log("up");`;
+    const child = spawnGroup("node", ["-e", code, state], { stdio: ["ignore", "pipe", "ignore"] });
+    await new Promise((up) => child.stdout.once("data", up));
+    const pid = Number(child.pid);
+    expect(await stopPid(pid, { state, graceMs: scaledWait(5000) })).toBe(true);
+    expect(pidAlive(pid)).toBe(true);
+    // One that doesn't start again is killed after the grace.
+    expect(await stopPid(pid, { graceMs: 200 })).toBe(true);
+    expect(pidAlive(pid)).toBe(false);
+  });
+});
 
 describe("a tick's node children (RISA-3725)", () => {
   it("reads the real PRD list in its own process, with no backlog.mjs child (RISA-4473)", () => {

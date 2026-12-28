@@ -17,7 +17,7 @@ import type { LaunchFound } from "../sessions/door.ts";
 import { launchBin } from "./launch-bin.ts";
 import { nowOf } from "./cadence.ts";
 import { resultOf, run, setOnRun } from "./run.ts";
-import { REMOVAL_TIMEOUT_MS, runLimit } from "./worktrees.ts";
+import { removalLimit, runLimit } from "./worktrees.ts";
 import { updateState } from "./state.ts";
 import type { DispatchState, pathsOf } from "./state.ts";
 import { pauseRuns } from "./step-memory.ts";
@@ -51,7 +51,7 @@ export function adoptLaunched(
 const runRm = (p: Paths, bin: string, name: string, force = false) =>
   run("bash", [releaseCommand(bin, "rm.sh"), name, "--no-registry", ...(force ? ["--force"] : [])], {
     cwd: p.main,
-    timeout: Math.max(REMOVAL_TIMEOUT_MS, runLimit()),
+    timeout: removalLimit(),
   });
 
 /**

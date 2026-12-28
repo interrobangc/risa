@@ -153,7 +153,8 @@ export async function stopHolder(
     if ((e as NodeJS.ErrnoException).code !== "ESRCH") throw e;
   }
   const held = () => lockHolder(lock) === holder;
-  const waits = Math.max(1, Math.round(Number(process.env.RISA_DISPATCH_STOP_SECS || secs) * 10));
-  for (let i = 0; i < waits && held() && !moot(); i++) await new Promise((r) => setTimeout(r, 100));
+  // By the clock: each look runs a ps, slow on a busy machine.
+  const end = Date.now() + Math.max(0.1, Number(process.env.RISA_DISPATCH_STOP_SECS || secs)) * 1000;
+  while (Date.now() < end && held() && !moot()) await new Promise((r) => setTimeout(r, 100));
   return !held();
 }

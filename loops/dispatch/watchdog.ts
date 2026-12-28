@@ -83,6 +83,7 @@ import { toolCmd } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { liveMainRefusal } from "./live-main.ts";
 import { stopPid } from "./dispatch-tick.ts";
+import { pathsOf } from "./lock-holder.ts";
 import { keepIntent, stamp, writeWatchdogState } from "./marks.ts";
 import { capAskerOf, capTick } from "./watchdog-cap.ts";
 import { collect, nowOf } from "./watchdog-facts.ts";
@@ -198,7 +199,7 @@ async function stopStuck({ main, env, log }: Run, pid: number): Promise<boolean>
     log(`couldn't keep the dispatcher's intent: ${said(e)}`);
     return false;
   }
-  const gone = await stopPid(pid, { env });
+  const gone = await stopPid(pid, { env, state: pathsOf(main).state });
   log(gone ? `stopped the stuck dispatcher (pid ${pid})` : `the stuck dispatcher (pid ${pid}) didn't stop`);
   return gone;
 }

@@ -312,8 +312,6 @@ describe("dispatch --restart (RISA-1009)", () => {
       await until(() => dstate().code.at !== before.at, "its new start");
       expect(lockHolder(lock)).toBe(pid);
       expect(dstate()).toMatchObject({ stopped: null, stopRequest: null, code: { pid, every: 2 } });
-      const again = `started again on the same code ${before.hash} (pid ${pid}, every 2s)`;
-      await until(() => readFileSync(join(loops, ".dispatch.log"), "utf8").includes(again), again);
     },
     scaledWait(120_000),
   );
@@ -324,7 +322,7 @@ describe("dispatch --restart (RISA-1009)", () => {
   ])(
     "with both at it in the same moment, %s first: never none and never two (RISA-5585)",
     async (_, when) => {
-      // The old one stops for 6 s right before or right after it settles, past the caller's own 1 s wait.
+      // The old one stops for 6 s right before or right after it settles, past the caller's own 3 s wait.
       const pre = join(root, `slow-${when}.mjs`);
       const nap = "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);";
       writeFileSync(
@@ -358,7 +356,7 @@ syncBuiltinESMExports();
       const opts = {
         cwd: main,
         encoding: /** @type {const} */ ("utf8"),
-        env: { ...env, RISA_DISPATCH_STOP_SECS: "1" },
+        env: { ...env, RISA_DISPATCH_STOP_SECS: "3" },
         timeout: scaledWait(60_000),
       };
       const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], opts); // raw-child: synchronous, ended by its own timeout

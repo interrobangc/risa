@@ -215,6 +215,28 @@ export function actOnFinish(
   return picked !== null;
 }
 
+/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
+export function finishFirst(
+  next: (left: Candidate[]) => Candidate | null,
+  { candidates, reported }: { candidates: Candidate[]; reported: string[] },
+  door: StepDoor,
+  say: Say,
+): boolean {
+  let left = candidates;
+  for (;;) {
+    const picked = next(left);
+    let unfiled = false;
+    const finish: StepDoor["finish"] = (d, name) => {
+      const did = door.finish(d, name);
+      unfiled = d.kind === "report" && !did.filed;
+      return did;
+    };
+    const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);
+    if (!picked || !unfiled) return acted || left !== candidates;
+    left = left.slice(left.findIndex((c) => c.topic === picked.topic) + 1);
+  }
+}
+
 /** Returns whether it acted. Not while paused or draining. */
 export const finishStep: Step<{ drain: Drain }> = {
   name: "finish",
@@ -229,7 +251,7 @@ export const finishStep: Step<{ drain: Drain }> = {
       return false;
     }
     const again = (topic: string) => readOrWait(topic, (t) => decideAgain(facts, t, reported));
-    const still = firstThatStands(candidates, { reported }, again, say);
-    return actOnFinish(still, { candidates, reported }, stepDoor(facts), say);
+    const next = (left: Candidate[]) => firstThatStands(left, { reported }, again, say);
+    return finishFirst(next, { candidates, reported }, stepDoor(facts), say);
   },
 };

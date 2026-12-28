@@ -11,8 +11,10 @@ import {
   JournalDown,
   blockedOf,
   forgetLocalBranches,
+  gitWithin,
   inProgressOf,
   itemsLeft,
+  itemsOf,
   journalOf,
   landedTopics,
   landedWithCode,
@@ -44,8 +46,8 @@ export function waitUnread(topic: string, e: unknown): FinishWait {
   return { kind: "wait", topic, why, waits: [why] };
 }
 
-/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr). One killed at its limit throws GitUnread. */
-export const tryGit = (repo: string, args: string[]) => {
+/** git ARGS in REPO, its trimmed output; null: no such ref, or it failed (said on stderr; STRICT: that throws GitUnread). One killed at its limit throws GitUnread. */
+export const tryGit = (repo: string, args: string[], { strict = false } = {}) => {
   try {
     return execFileSync("git", ["--no-optional-locks", "-C", repo, ...args], {
       encoding: "utf8",
@@ -58,11 +60,33 @@ export const tryGit = (repo: string, args: string[]) => {
     if ((e as NodeJS.ErrnoException).code === "ETIMEDOUT")
       throw new GitUnread(`git ${args[0]} in ${repo} gave no answer in ${runLimit() / 1000} s`, { cause: e });
     // git's exit 1 is "no such ref" (rev-parse --verify --quiet): a normal absence.
-    if ((e as { status?: number }).status !== 1)
-      console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
+    const absent = (e as { status?: number }).status === 1;
+    if (strict && !absent)
+      throw new GitUnread(`git ${args[0]} in ${repo} failed: ${(e as Error).message.split("\n")[0]}`, {
+        cause: e,
+      });
+    if (!absent) console.error(`finish: git ${args[0]} failed: ${(e as Error).message}`);
     return null;
   }
 };
+
+/** What FN reads of one topic by landing's git calls, all within the limit; one that failed or ran out of it throws GitUnread. */
+function landingRead<T>(topic: string, fn: () => T): T {
+  let own: unknown;
+  try {
+    return gitWithin(runLimit(), () => {
+      try {
+        return fn();
+      } catch (e) {
+        own = e;
+        throw e;
+      }
+    });
+  } catch (e) {
+    if (own !== undefined) throw own;
+    throw new GitUnread(`what ${topic} landed: ${(e as Error).message}`, { cause: e });
+  }
+}
 
 const real = (p: string) => {
   try {
@@ -152,20 +176,6 @@ function rowsNow(main: string, env: NodeJS.ProcessEnv): { rows: Rows; registryEr
   return { rows: null, registryError: `${toolCmd.backlog} prd list failed: ${why}` };
 }
 
-/** TOPIC's items, all of them, within the limit; null when they can't be read, said on stderr. */
-function itemsNow(main: string, topic: string, env: NodeJS.ProcessEnv): Items {
-  const front = join(HERE, "commands/backlog-front.ts");
-  const args = [...TS_HOOK_ARGS, front, "list", "--all", "--prd", topic, "--json"];
-  const r = run(process.execPath, args, { cwd: main, env });
-  try {
-    if (r.ok) return JSON.parse(r.out);
-    console.error(`finish: couldn't list the items of ${topic}: ${r.err || r.out || "no answer"}`);
-  } catch (e) {
-    console.error(`finish: couldn't parse the items of ${topic}: ${(e as Error).message}`);
-  }
-  return null;
-}
-
 /** What's left of a landed topic's work (RISA-1248): its plan's slices and its items. */
 function workFacts(
   main: string,
@@ -226,14 +236,15 @@ function sessionsIn(
   };
 }
 
-/** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsNow. */
+/** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsOf. */
 export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
   const kinds = branchKinds();
   const trunk = env.TRUNK || kinds.trunk;
   const loops = join(main, ".loops");
   const branch = kinds.branch("prd", topic);
-  const tip = tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`]) || null;
+  const tip =
+    tryGit(main, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { strict: true }) || null;
   // The decision reads the branches as they are now, not as the tick's gather found them (RISA-4427).
   forgetLocalBranches(main);
 
@@ -241,14 +252,17 @@ export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
   const row = rows?.find((r) => r.topic === topic) ?? null;
 
   const standing = !!row?.flags?.includes("standing");
-  const readItems = opts.items ?? ((t: string) => itemsNow(main, t, env));
+  const readItems = opts.items ?? ((t: string) => itemsOf(main, t, env, runLimit()));
   // With the registry unread the topic waits whatever the rest says: nothing more is asked of it (RISA-5585).
   const judged = !standing && !!tip && !reg.registryError;
-  const plain = judged ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
-  const code = judged && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
-  const tail = tip && (plain || code) ? tailOf(main, branch, trunk, topic) : null;
   const items = () => readItems(topic);
-  const work = tip && (plain || code) ? workFacts(main, topic, { branch, trunk, items }) : {};
+  const { plain, code, tail, work } = landingRead(topic, () => {
+    const plain = judged ? landedTopics(main, [topic], trunk, { rows, items: readItems })[topic] : undefined;
+    const code = judged && !plain ? landedWithCode(main, [topic], trunk)[topic] : undefined;
+    const tail = plain || code ? tailOf(main, branch, trunk, topic) : null;
+    const work = plain || code ? workFacts(main, topic, { branch, trunk, items }) : {};
+    return { plain, code, tail, work };
+  });
 
   const listed = worktreeList(main);
   const own = listed.find((w) => w.branch === branch);

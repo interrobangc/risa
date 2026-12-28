@@ -136,7 +136,7 @@ async function main(argv: string[]) {
       );
       return 1;
     }
-    if (!(await stopPid(pid))) {
+    if (!(await stopPid(pid, { state: p.state }))) {
       console.error(`tend: the stuck dispatcher (pid ${pid}) didn't stop after TERM and KILL`);
       return 1;
     }
