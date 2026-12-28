@@ -41,21 +41,26 @@ export const noteStop = (
         waitMs,
       );
 
-/** The conversations FILE names, with their transcripts: its own, then those before it. */
-const namedIn = (file: RunFile): EarlierLog[] => [
-  ...(file.conversation !== null && file.transcript
-    ? [{ conversation: file.conversation, transcript: file.transcript }]
-    : []),
-  ...(file.earlier ?? []),
-];
+/** The conversations FILE names, each with its transcripts, the one it was in last first: its own, then those before it. */
+function namedIn(file: RunFile): Map<string, string[]> {
+  const named = new Map<string, string[]>();
+  const add = (conversation: string, transcript: string) =>
+    named.set(conversation, [...(named.get(conversation) ?? []), transcript]);
+  if (file.conversation !== null && file.transcript) add(file.conversation, file.transcript);
+  for (const e of [...(file.earlier ?? [])].reverse()) add(e.conversation, e.transcript);
+  return named;
+}
 
 /** What RUN's FILE alone keeps to be read; OVER: its session is. */
 export const logsIn = (run: Run, file: RunFile, over: boolean): Log[] =>
-  namedIn(file).map(({ conversation, transcript }) => {
-    const held = !over && conversation === file.conversation;
+  [...namedIn(file)].map(([conversation, transcripts]) => {
+    const writtenAt = runWrittenAt(run) ?? file.made;
     return {
       conversation,
-      runs: [{ ...run, held, transcript, writtenAt: runWrittenAt(run) ?? file.made, program: file.program }],
+      runs: transcripts.map((transcript, i) => {
+        const held = !over && i === 0 && conversation === file.conversation;
+        return { ...run, held, transcript, writtenAt, program: file.program };
+      }),
       stops: (file.stops ?? []).filter((s) => s.conversation === conversation).map((s) => ({ ...s, run })),
     };
   });
@@ -108,7 +113,7 @@ export const readLog = (
 ): boolean =>
   change(run, true, (file) => {
     if (file.conversation === conversation) return true;
-    const log = file.earlier?.find((e) => e.conversation === conversation);
+    const log = file.earlier?.findLast((e) => e.conversation === conversation);
     if (seen && log) {
       const size = statSync(log.transcript, { throwIfNoEntry: false })?.size;
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);

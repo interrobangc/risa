@@ -57,13 +57,15 @@ type Project = { project: string; folder: string };
 /** What is known of a conversation while its log is there. */
 type Followed = {
   /** As its log last had them. */
-  runs: RunRef[];
+  runs: LogRun[];
   stops: StopHere[];
   /** The hub's position (null: not asked), and how far the file is read: past it only where no turn was in between. */
   stored: number | null;
   read: number;
   /** The transcript READ is of (fileOf); null: not opened since the hub was asked. */
   reader: string | null;
+  /** How far each other file of it is read, by fileOf: an older run's, or one its run had it in before. */
+  others: Map<string, number>;
   /** The launch in whose file the hub's position is. */
   storedBy: string | null;
   caughtUp: boolean;
@@ -167,6 +169,7 @@ export function startPublisher(
       stops: log.stops,
       stored: null,
       reader: null,
+      others: new Map(),
       storedBy: null,
       read: 0,
       caughtUp: false,
@@ -239,20 +242,93 @@ export function startPublisher(
   /** Whether RUN's transcript was last written, or where that can't be told its own file, too long ago to keep trying. */
   const tooOld = (run: LogRun) => now() - (statOf(run)?.mtimeMs ?? run.writtenAt) >= KEEP_MS;
 
-  /** LOG is done with, but where a run of it has had more than was SEEN since; null: whatever there is. */
-  const finish = async (log: OwnLog, f: Followed, seen: { size: number; stops: string[] } | null) => {
+  /** LOG is done with, but where a run of it has had more than was read since, its STOPS among it; null: whatever there is. */
+  const finish = async (log: OwnLog, f: Followed, stops: string[] | null) => {
     let done = true;
-    for (const run of log.runs) done = (await facts.readLog(run, log.conversation, seen)) && done;
+    const told = new Set<string>();
+    for (const run of log.runs) {
+      // Its launch's last file of it comes first, and stands for those before.
+      if (told.has(run.launch)) continue;
+      told.add(run.launch);
+      const seen = stops && { size: readOf(run, f) ?? 0, stops };
+      done = (await facts.readLog(run, log.conversation, seen)) && done;
+    }
     f.done = done;
     f.behind = null;
   };
 
-  /** One append for LOG up to TO, whose answer F takes in; false where the hub had it otherwise. */
+  /** How far RUN's file of F is read; null: not at all. */
+  const readOf = (run: LogRun, f: Followed): number | null => {
+    const file = fileOf(run);
+    return (file === f.reader ? f.read : f.others.get(file)) ?? null;
+  };
+
+  /** Whether RUN's file of F is read to its end; one gone or out of reach may have more. */
+  const isRead = (run: LogRun, f: Followed): boolean => {
+    const stat = statOf(run);
+    return !!stat && readOf(run, f) === stat.size;
+  };
+
+  /**
+   * One read of each other file of LOG than the one it is read in: it may end with what that one never had. What the
+   * hub has of it is added no second time, and the hub's place, which is the other file's, doesn't move. MORE: there
+   * is more to do at once; ALL: each is read to its end. One that can't be read costs only itself.
+   */
+  async function readOthers(p: Project, log: OwnLog, f: Followed): Promise<{ more: boolean; all: boolean }> {
+    const main = fileOf(log.read);
+    // What it was read in until now has another in its place: it goes on from there.
+    if (f.reader !== null && f.reader !== main) f.others.set(f.reader, f.read);
+    if (f.stored === null) return { more: false, all: false };
+    let more = false;
+    let all = true;
+    const seen = new Set([main]);
+    for (const run of log.runs) {
+      const of = `other ${run.transcript}`;
+      let file: string;
+      let from: number;
+      let got: LogEntries;
+      try {
+        file = fileOf(run);
+        if (seen.has(file)) continue;
+        seen.add(file);
+        const { size, mtimeMs } = statFile(run);
+        from = f.others.get(file) ?? 0;
+        if (from === size) continue;
+        if (from > size) from = 0;
+        got = run.entries({ from, maxBytes: READ_BYTES });
+        if (got.end === from) {
+          // A last line with no newline: all there will be, once nothing was written for a while.
+          if (now() - mtimeMs >= SETTLE_MS) got = run.entries({ from, maxBytes: READ_BYTES, tail: true });
+          if (got.end === from) {
+            all = false;
+            continue;
+          }
+        }
+        said.delete(of);
+      } catch (e) {
+        // fallback: its run is kept, and the next round tries again
+        say(of, `${p.project}/${run.name}'s conversation file from before can't be read: ${why(e)}`);
+        all = false;
+        continue;
+      }
+      const entries = published(got.entries);
+      const a = { to: f.stored, end: false, entries, run: run.launch };
+      if (entries.length && !(await append(p, log, f, a))) return { more: true, all: false };
+      f.others.set(file, got.end);
+      if (got.end < got.size) {
+        more = true;
+        all = false;
+      }
+    }
+    return { more, all };
+  }
+
+  /** One append for LOG, of RUN's file if it isn't the one read, up to TO, whose answer F takes in; false where the hub had it otherwise. */
   async function append(
     { project }: Project,
     log: OwnLog,
     f: Followed,
-    a: { to: number; end: boolean; entries: RunTurnEntry[]; closedAt?: string },
+    a: { to: number; end: boolean; entries: RunTurnEntry[]; closedAt?: string; run?: string },
   ): Promise<boolean> {
     const { name, launch } = log.read;
     const { conversation } = log;
@@ -278,6 +354,23 @@ export function startPublisher(
     return true;
   }
 
+  /** The message in a file of LOG that is the answer STOP ended with, none of USED; null: it is in none. */
+  function answerOf(stop: StopHere, log: OwnLog, f: Followed, used: string[]): string | null {
+    const ask = { hash: stop.said, turn: stop.turn, settled: used, stop: stop.id };
+    const found = log.read.said({ ...ask, end: f.read });
+    if (found !== null) return found;
+    for (const run of log.runs)
+      try {
+        const file = fileOf(run);
+        const end = f.others.get(file);
+        const entry = end === undefined || file === f.reader ? null : run.said({ ...ask, end });
+        if (entry !== null) return entry;
+      } catch {
+        // fallback: a file that can't be read has no answer now; readOthers has told of it
+      }
+    return null;
+  }
+
   /** LOG's finished turns whose answer had its time to come: each found in the file, or told as not captured. False: later. */
   async function settleStops(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
     const used = log.stops.flatMap((s) => s.entry ?? []);
@@ -286,14 +379,7 @@ export function startPublisher(
       if (age < SETTLE_MS) return false;
       let entry: string | null = null;
       if (age >= KEEP_MS) tell(`an answer of ${iso(stop.at)} of ${p.project}/${stop.run.name} is given up`);
-      else
-        entry = log.read.said({
-          hash: stop.said,
-          turn: stop.turn,
-          settled: used,
-          end: f.read,
-          stop: stop.id,
-        });
+      else entry = answerOf(stop, log, f, used);
       if (entry !== null) used.push(entry);
       else if (age < KEEP_MS) {
         const missing: RunTurnEntry = {
@@ -326,14 +412,19 @@ export function startPublisher(
 
   /** One read of LOG and what follows from it. Whether there is more to do at once. */
   async function step(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
-    if (f.stored === null) return false;
+    const others = await readOthers(p, log, f);
+    if (f.stored === null || others.more) return others.more;
     const file = fileOf(log.read);
     if (f.reader !== file) {
       // The hub's position may be another file's, where no answer is to be skipped: this one is read from its start,
       // and what the hub has of it is added no second time. One that may have been made anew is never known to be the same.
-      const same = f.reader === null && f.storedBy === log.read.launch && !log.read.rereads;
+      // Nor is it where its launch has had the conversation in two files, or has come back to one it was done with.
+      const { launch, rereads } = log.read;
+      const moved = (f.closed && log.held) || log.runs.filter((r) => r.launch === launch).length > 1;
+      const same = f.reader === null && f.storedBy === launch && !rereads && !moved;
       f.reader = file;
       f.read = same ? f.stored : 0;
+      f.others.delete(file);
     }
     // A program makes its file only after its first hook: until a turn has ended there is nothing to read.
     const waits = log.held && f.read === 0 && !unsettled(log).some((s) => now() - s.at >= SETTLE_MS);
@@ -364,9 +455,9 @@ export function startPublisher(
     if (!(await settleStops(p, log, f)) || log.held || f.done) return false;
     const { mtimeMs, size } = statFile(log.read);
     if (now() - mtimeMs < SETTLE_MS || size !== f.read) return false;
-    const seen = { size, stops: log.stops.map((s) => s.id) };
+    const stops = log.stops.map((s) => s.id);
     if (f.closed || (await append(p, log, f, { to: f.read, end: true, entries: [], closedAt: iso(mtimeMs) })))
-      await finish(log, f, seen);
+      if (others.all) await finish(log, f, stops);
     return false;
   }
 
@@ -466,11 +557,14 @@ export function startPublisher(
       }
       if (!f || f.owner === null || f.stored === null || unsettled(log).length) return true;
       // Gone or out of reach, it may have more: the run is kept until it is too old.
-      if (f.done && statOf(run)?.size === f.read) return false;
+      if (f.done && log.runs.every((r) => isRead(r, f))) return false;
       // A newer run's file names it too: what this one still has is its own answers, each a message used up until a
       // later turn's is settled.
       const [newest, ...older] = f.runs.filter((r) => isOwners(r, f));
-      if (!older.some((r) => r.launch === run.launch) || newest?.launch === run.launch) return true;
+      if (!older.some((r) => r.launch === run.launch) || !newest || newest.launch === run.launch) return true;
+      // And what its files have that the newest's lacks.
+      const { transcript } = newest;
+      if (!log.runs.every((r) => r.transcript === transcript || isRead(r, f))) return true;
       const later = (s: StopHere) =>
         f.stops.some((o) => o.entry !== undefined && o.turn !== s.turn && o.at > s.at);
       return log.stops.some((s) => !later(s));

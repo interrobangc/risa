@@ -33,7 +33,7 @@ import { pidLive, rotatingNow } from "./liveness.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
-/** A conversation the launch held before a clear, not yet read to its end. */
+/** A conversation the launch held before a clear, or its own in the file it was in before, not yet read to its end. */
 export type EarlierLog = { conversation: string; transcript: string };
 /**
  * A turn that ended with an answer: what it SAID as a hash (providers' saidAtStop), kept until the answer is found in
@@ -306,11 +306,15 @@ export function bindRun(
         // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
         if (!samePlace) file.closing = null;
       }
-      if (file.conversation !== conversation) {
-        file.owner = null;
-        const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
-        if (file.conversation !== null && file.transcript)
-          earlier.push({ conversation: file.conversation, transcript: file.transcript });
+      if (file.conversation !== conversation) file.owner = null;
+      if (file.conversation !== conversation || file.transcript !== transcript) {
+        const was = { conversation: file.conversation, transcript: file.transcript };
+        const isNow = (e: EarlierLog) => e.conversation === conversation && e.transcript === transcript;
+        const isWas = (e: EarlierLog) =>
+          e.conversation === was.conversation && e.transcript === was.transcript;
+        const earlier = (file.earlier ?? []).filter((e) => !isNow(e) && !isWas(e));
+        if (was.conversation !== null && was.transcript)
+          earlier.push({ conversation: was.conversation, transcript: was.transcript });
         if (earlier.length) file.earlier = earlier;
         else delete file.earlier;
       }

@@ -116,6 +116,62 @@ describe("a conversation two names are on", () => {
     await soon(() => textsOf(m)).toEqual(["one", "two"]);
   });
 
+  it("is read from its start when the same launch wakes with it in another file, and the old file's end comes too", async () => {
+    for (const left of ["held", "left and done with"]) {
+      const m = await machine();
+      const first = typed("one");
+      const scout = await talker(m, "scout", [first, noise(5_000)]);
+      const { conversation, run, socket } = scout;
+      const { stop } = await m.start();
+      await soon(async () => (await logOf(conversation))?.caught_up_at).toBeTruthy();
+      const bind = (/** @type {string} */ to, /** @type {string} */ transcript, on = socket) =>
+        chat.bindRun(run, { conversation: to, transcript, socket: on }, "", {});
+      if (left !== "held") {
+        const next = join(m.home, "next.jsonl");
+        writeFileSync(next, "");
+        scout.rest();
+        bind(`next-${m.project}`, next);
+        await soon(async () => (await logOf(conversation)).closed_at).toBeTruthy();
+        await soon(() => scout.file().earlier).toBeUndefined();
+      }
+      await stop();
+      const held = left === "held";
+      if (held) scout.add(answer("said while the courier was down"));
+      const other = join(m.home, "other.jsonl");
+      writeFileSync(other, jsonl([first, answer("two"), noise(9_000)]));
+      // Woken as another process of the same launch, or gone back to in the same one.
+      bind(conversation, other, held ? `${socket}-woken` : socket);
+      await m.start();
+      const all = ["one", "two", ...(held ? ["said while the courier was down"] : [])];
+      await soon(async () => (await textsOf(m)).sort()).toEqual(all.sort());
+    }
+  });
+
+  it("has an older run's answer its next one's file lacks, and only then the older's run file goes", async () => {
+    const m = await machine();
+    const first = typed("one", "t1");
+    const scout = await talker(m, "scout", [first]);
+    const { stop } = await m.start();
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    await stop();
+    scout.add(answer("the older's own"));
+    scout.stop("the older's own", "t1", 60_000);
+    scout.rest();
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    await m.session("scout", { conversation: scout.conversation, transcript: other, launch: "launch-again" });
+    const path = join(dirname(m.sessions), chat.CHAT_FOLDER, "scout", `${scout.run.launch}.json`);
+    writeFileSync(path, JSON.stringify({ ...scout.file(), made: Date.now() - DAY }));
+    await m.start();
+    await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "the older's own", "two"]);
+    const again = { ...scout.run, launch: "launch-again" };
+    appendFileSync(other, jsonl([typed("three", "t2"), answer("yes")]));
+    const yes = saidAtStop(JSON.stringify({ last_assistant_message: "yes" }));
+    noteStop(again, scout.conversation, { turn: "t2", said: yes }, Date.now() - 20_000);
+    await soon(() => scout.file()).toBeNull();
+    expect((await textsOf(m)).sort()).toEqual(["one", "the older's own", "three", "two", "yes"]);
+  });
+
   it("has no missing answer of that run's, bound before or by the publisher", async () => {
     for (const bound of [true, false]) {
       const m = await machine();

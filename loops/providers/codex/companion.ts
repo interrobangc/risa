@@ -8,7 +8,8 @@
 // settled, with its note and how far it came.
 //
 // One that dies is started again after a wait, doubled at each death in a row; one that has died MAX_DEATHS times
-// in a row is given up: it is started again only when the driver asks (`retry`). Each death is logged.
+// in a row is given up: it is started again when the driver asks (`retry`), and every five minutes while there is
+// something it was never told or hasn't settled. Each death is logged.
 //
 // A text taken ONCE is never handed over again whatever its outcome, so more is told of it: `refused` only where it
 // surely never reached the program, `unsure` where it may have, and `entered` once the program says it is in the
@@ -94,6 +95,8 @@ export class NotSent extends Error {}
 export const MAX_DEATHS = 5;
 /** The wait before the first restart, ms. */
 const RESTART_MS = 1_000;
+/** One given up is tried again after this many first waits (five minutes), while it is still owed something. */
+const TRY_AGAIN = 300;
 /** A companion that ran this long before it died starts its count of deaths afresh, ms. */
 const STEADY_MS = 60_000;
 
@@ -140,6 +143,8 @@ export function companionOf(opts: CompanionOpts): Companion {
   let ended = false;
   let givenUp = false;
   let timer: NodeJS.Timeout | null = null;
+  /** The next try of one given up. */
+  let again: NodeJS.Timeout | null = null;
   const texts = new Map<string, HandedText>();
   /** The last size and denial, told again at each start: one told to a companion that died may be lost. */
   const last = new Map<string, DriverTell>();
@@ -211,8 +216,17 @@ export function companionOf(opts: CompanionOpts): Companion {
     }
   };
 
+  const tryAgain = () => {
+    again = setTimeout(
+      () => (texts.size || owed.size ? start() : tryAgain()),
+      (opts.restartMs ?? RESTART_MS) * TRY_AGAIN,
+    );
+  };
+
   const start = () => {
     timer = null;
+    if (again) clearTimeout(again);
+    again = null;
     if (ended) return;
     const [bin, ...args] = opts.command as [string, ...string[]];
     const startedAt = Date.now();
@@ -227,6 +241,7 @@ export function companionOf(opts: CompanionOpts): Companion {
       if (deaths >= MAX_DEATHS) {
         givenUp = true;
         log("companion gone", { how, deaths, held: [...texts.values()] });
+        tryAgain();
         return opts.gone();
       }
       const waitMs = (opts.restartMs ?? RESTART_MS) * 2 ** (deaths - 1);
@@ -294,6 +309,7 @@ export function companionOf(opts: CompanionOpts): Companion {
     end() {
       ended = true;
       if (timer) clearTimeout(timer);
+      if (again) clearTimeout(again);
       child?.stdin?.end();
     },
   };
