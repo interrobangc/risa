@@ -72,7 +72,7 @@ or 3 (`code` on): the last round's blockers (`earlier`), that round's number `la
 ## The last round
 
 {{#code}}
-The round-{{last_round}} blockers. Raise only what the fix missed or broke:
+The round-{{last_round}} blockers. Raise only what the fix missed or broke, or a missed fault that would block even if rare:
 {{/code}}
 {{^code}}
 The first pass's redesign and how the planner answered it. Report only what the redesign missed or broke, no new small points:
