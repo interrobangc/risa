@@ -29,7 +29,8 @@ export type HandedText = (
   | { id: string; note: unknown; state: "unsure"; error: string }
   | { id: string; note: unknown; state: "entered" }
 ) & {
-  /** When it came to that state, ms; a driver of an older release tells none. */
+  /** When it was handed over, and when it came to that state, ms; a driver of an older release tells neither. */
+  since?: number;
   at?: number;
 };
 
@@ -150,7 +151,7 @@ export function companionOf(opts: CompanionOpts): Companion {
   const write = (t: DriverTell) => void child?.stdin?.write(`${JSON.stringify(t)}\n`);
 
   const outcome = (text: HandedText) => {
-    texts.set(text.id, { ...text, at: Date.now() });
+    texts.set(text.id, { ...text, since: texts.get(text.id)?.since, at: Date.now() });
     if (text.state === "taken") write({ tell: "taken", id: text.id, via: text.via });
     else if (text.state === "refused" || text.state === "unsure")
       write({ tell: text.state, id: text.id, error: text.error });
@@ -173,7 +174,7 @@ export function companionOf(opts: CompanionOpts): Companion {
       case "take": {
         const { id } = m;
         const note = texts.get(id)?.note ?? null;
-        texts.set(id, { id, note, state: "taking" });
+        texts.set(id, { id, note, state: "taking", since: Date.now() });
         if (m.once)
           return void opts.take(m.text, { id, once: true }).then(
             ({ via }) => onceOutcome({ id, note, state: "taken", via }),
@@ -270,7 +271,7 @@ export function companionOf(opts: CompanionOpts): Companion {
     entered(id) {
       const known = texts.get(id);
       if (!known) return;
-      texts.set(id, { id, note: known.note, state: "entered" });
+      texts.set(id, { id, note: known.note, state: "entered", since: known.since });
       write({ tell: "entered", id });
     },
     retry() {

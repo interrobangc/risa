@@ -1,7 +1,16 @@
 // Phone chat with a Codex session, whole: the phone's message on the hub, this machine's courier (`courier-facts.ts`), the session's real
 // driver and companion on the fake app-server, and its replies back on the hub. All of it is fictional.
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { takeMark } from "../messaging/door.ts";
 import { closeRun } from "../sessions/chat-close.ts";
@@ -196,6 +205,26 @@ describe("a Codex launch that is over", CASE, () => {
       "three",
       "four",
     ]);
+  });
+
+  it("whose companion was never up is read by what its driver left: its replies, and one it couldn't write", async () => {
+    const m = await machine();
+    const run = { sessions: m.sessions, name: "scout", launch: "codex-1" };
+    // Neither its record nor a binding: its caller and its driver died in the first turn.
+    chat.reserveRun(run, { program: "codex", now: Date.now() - 86_400_000 });
+    const file = join(m.sessions, ".headless", "scout.codex.chat-codex-1.jsonl");
+    mkdirSync(dirname(file));
+    const thread = `th-${m.project}`;
+    writeFileSync(file, `${JSON.stringify(line("a1", "one", { thread }))}\n`);
+    const at = Date.now() - 60_000;
+    const lost = { conversation: thread, turnId: "t1", id: `${thread}/t1/a2`, said: "a-hash", at };
+    writeFileSync(`${file}.lost-1`, JSON.stringify(lost));
+    await m.start({ now: () => Date.now() + 60_000 });
+    await soon(() => rolesOf(m)).toEqual([
+      ["assistant", "one"],
+      ["uncaptured", null],
+    ]);
+    await soon(() => [chat.readRun(run), readdirSync(dirname(file))]).toEqual([null, []]);
   });
 
   it("whose conversation file could never be made has its answer told as missing, once, and is done with", async () => {

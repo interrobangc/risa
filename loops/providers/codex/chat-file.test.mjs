@@ -1,5 +1,5 @@
 // The conversation file of a launch (chat-file.ts), written on the real disk: what a fault of it costs.
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { completed, start, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
@@ -7,6 +7,7 @@ import { scaledWait } from "../../test-support/test-limits.mjs";
 import { testTempDir } from "../../test-support/test-temp.mjs";
 import { saidHash } from "../said.ts";
 import { chatFileOf } from "./chat-file.ts";
+import { wrote } from "./wrote.ts";
 import { codexAsideSession, codexChatFile, codexTurnsSession } from "./files.ts";
 
 const CASE = { timeout: scaledWait(40_000) };
@@ -26,7 +27,12 @@ function launch() {
   const lost = [];
   const kept = [];
   const make = () =>
-    chatFileOf({ file, log: () => {}, unsaved: (u) => lost.push(u), saved: (id) => kept.push(id) });
+    chatFileOf({
+      file,
+      log: () => {},
+      unsaved: (u) => lost.push(u),
+      saved: (id, isIn) => kept.push([id, isIn]),
+    });
   const lines = () => readFileSync(file, "utf8").trimEnd().split("\n");
   const texts = () => lines().map((l) => JSON.parse(l).text);
   return { dir, file, lost, kept, make, lines, texts, shut: (on) => chmodSync(file, on ? 0o444 : 0o644) };
@@ -67,6 +73,39 @@ it("tries a last time as the 5 seconds are over, but for a process held up long 
   expect(l.texts()).toEqual(["one", "three"]);
 });
 
+it("gives each message its own 5 seconds, not those of the one it waits behind", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  chat.completed(say("a1", "one"));
+  vi.advanceTimersByTime(250);
+  chat.completed(say("a2", "two"));
+  vi.advanceTimersByTime(5_050);
+  l.shut(false);
+  vi.advanceTimersByTime(3_000);
+  expect(l.lines()).toEqual([""]);
+});
+
+it("leaves word of an answer it can't write beside the file, for a reader to note, and takes it along when discarded", () => {
+  const l = launch();
+  const chat = l.make();
+  l.shut(true);
+  chat.completed(say("a1", "one"));
+  chat.completed(say("a2", "two"));
+  // Nobody but the disk was told: no line is in the file, and what is beside it names the thread.
+  expect(wrote.launchLog(l.dir, "scout", "l1")).toEqual({ conversation: "th", transcript: l.file });
+  const lost = () => wrote.lost(l.file);
+  const byId = lost().sort((a, b) => a.id.localeCompare(b.id));
+  expect(byId).toMatchObject([
+    { conversation: "th", turn: "turn-1", id: "th/turn-1/a1", said: saidHash("one") },
+    { conversation: "th", turn: "turn-1", id: "th/turn-1/a2", said: saidHash("two") },
+  ]);
+  byId[0].noted();
+  expect(lost().map((a) => a.id)).toEqual(["th/turn-1/a2"]);
+  wrote.discard(l.file);
+  expect(readdirSync(l.dir)).toEqual([]);
+});
+
 it("tells an agent's message at once, a text's only once it is saved, and writes none after 5 seconds", () => {
   const l = launch();
   const chat = l.make();
@@ -79,9 +118,9 @@ it("tells an agent's message at once, a text's only once it is saved, and writes
   l.shut(false);
   chat.completed(say("a2", "later"));
   vi.advanceTimersByTime(5_000);
-  expect([l.texts(), l.kept]).toEqual([["later"], []]);
+  expect([l.texts(), l.kept]).toEqual([["later"], [["c1", false]]]);
   chat.completed({ threadId: "th", turnId: "turn-1", item: { ...user, id: "u2", clientId: "c2" } });
-  expect(l.kept).toEqual(["c2"]);
+  expect(l.kept[1]).toEqual(["c2", true]);
   l.shut(true);
   chat.completed(say("a3", "the last"));
   chat.close();

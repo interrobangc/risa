@@ -5,11 +5,13 @@
 //
 // A line that can't be written is kept and tried again each second, in order, for KEEP_MS, then given up for good:
 // written later, it might come after it was told as missing. An agent's message is told (UNSAVED) at its first failed
-// write, not once given up: the driver may be killed before then. Whoever hears it looks for the message in the file
-// first, after longer than it is tried here (the publisher's SETTLE_MS). A text handed over is told once its line is in
-// the file (SAVED): the file is where the hub learns that it was seen.
+// write, not once given up: the driver may be killed before then. A note of it is left beside the file as well
+// (chat-lost.ts), as no companion may be up to hear it. Whoever hears it or reads that looks for the message in the file
+// first, after longer than it is tried here (the publisher's SETTLE_MS). Of a text handed over it is told whether its
+// line got in the file (SAVED), which is where the hub learns that it was seen.
 import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { saidHash } from "../said.ts";
+import { noteLost } from "./chat-lost.ts";
 import { messageIdOf, type ChatLine } from "./files.ts";
 import type { ItemCompletedNotification } from "./rpc.ts";
 import { messageOf } from "./turns.ts";
@@ -39,8 +41,8 @@ export function chatFileOf({
   file: string;
   log: (event: string, data?: Record<string, unknown>) => void;
   unsaved: (u: Unsaved) => void;
-  /** The text handed over under CLIENT is in the file. */
-  saved: (client: string) => void;
+  /** The text handed over under CLIENT is IN the file, or never will be. */
+  saved: (client: string, isIn: boolean) => void;
 }): ChatFile {
   type Kept = { line: ChatLine; since: number; told?: true };
   const kept: Kept[] = [];
@@ -59,8 +61,13 @@ export function chatFileOf({
       closeSync(fd);
     }
   };
-  const giveUp = ({ line }: Kept) =>
+  const settled = ({ role, client }: ChatLine, isIn: boolean) => {
+    if (role === "user" && client) saved(client, isIn);
+  };
+  const giveUp = ({ line }: Kept) => {
     log("message not saved", { turnId: line.turn, item: line.item, role: line.role });
+    settled(line, false);
+  };
   /** Tells each answer that waits, once. */
   const tellKept = () => {
     for (const k of kept) {
@@ -68,7 +75,14 @@ export function chatFileOf({
       if (k.told || line.role !== "assistant" || !line.text.trim()) continue;
       k.told = true;
       const id = messageIdOf(line.thread, line.turn, line.item);
-      unsaved({ turnId: line.turn, id, said: saidHash(line.text), at: since });
+      const lost: Unsaved = { turnId: line.turn, id, said: saidHash(line.text), at: since };
+      try {
+        noteLost(file, line.thread, lost);
+      } catch (e) {
+        // fallback: the companion's word of it is all there is
+        log("lost answer not noted", { id, error: (e as Error).message });
+      }
+      unsaved(lost);
     }
   };
   /** Writes what is kept, oldest first, as far as it goes. */
@@ -78,7 +92,7 @@ export function chatFileOf({
         const { line } = kept[0];
         append(`${JSON.stringify(line)}\n`);
         kept.shift();
-        if (line.role === "user" && line.client) saved(line.client);
+        settled(line, true);
       }
       failed = false;
     } catch (e) {
@@ -88,16 +102,21 @@ export function chatFileOf({
     }
   };
   const later = () => {
-    if (timer || !kept.length) return;
-    timer = setTimeout(() => {
-      timer = null;
-      const age = () => (kept[0] ? Date.now() - kept[0].since : 0);
-      // A process held up this long is too late for even a last try.
-      while (age() >= KEEP_MS + 2 * RETRY_MS) giveUp(kept.shift()!);
-      write();
-      while (age() >= KEEP_MS) giveUp(kept.shift()!);
-      later();
-    }, RETRY_MS);
+    if (timer || !kept[0]) return;
+    // The last try is made as the oldest line's time is up.
+    const left = kept[0].since + KEEP_MS - Date.now();
+    timer = setTimeout(
+      () => {
+        timer = null;
+        const age = () => (kept[0] ? Date.now() - kept[0].since : 0);
+        // A process held up this long is too late for even a last try.
+        while (age() >= KEEP_MS + RETRY_MS) giveUp(kept.shift()!);
+        write();
+        while (age() >= KEEP_MS) giveUp(kept.shift()!);
+        later();
+      },
+      Math.min(RETRY_MS, Math.max(left, 0)),
+    );
   };
 
   try {

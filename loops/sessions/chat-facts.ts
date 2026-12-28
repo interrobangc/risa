@@ -1,7 +1,7 @@
 // What the machine's courier is told of the sessions of a records folder (realtime-chat-courier-1): messaging's
 // CourierFacts, as far as sessions knows them, from the records and the run files (chat-run.ts).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import type { CourierFacts, HandAsk, LogHere, RunHere, RunRef, TakeId } from "../messaging/door.ts";
 import { adapterFor, unknownProgram } from "../providers/door.ts";
 import * as logs from "./chat-logs.ts";
@@ -94,7 +94,31 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     }
   }
 
+  /**
+   * What the drivers of FOLDER's launches left on the disk is put in their run files: which conversation a launch is on,
+   * where neither a hook nor a companion was up to say it, and the answers that may be missing in its file.
+   */
+  function takeIn(folder: string) {
+    for (const { run, file } of chat.chatRuns(folder))
+      try {
+        const { launchLog, lost } = wroteOf(run, file.program) ?? {};
+        if (file.conversation === null) {
+          const log = launchLog?.(join(folder, ".headless"), run.name, run.launch);
+          if (log) chat.bindRun(run, { ...log, socket: null }, "", {});
+        }
+        const { transcript } = chat.readRun(run) ?? {};
+        for (const a of (transcript && lost?.(transcript)) || []) {
+          logs.noteStop(run, a.conversation, a, a.at);
+          a.noted();
+        }
+      } catch (e) {
+        // fallback: the next look tries again
+        console.error(`${run.name}'s conversation isn't taken in: ${e instanceof Error ? e.message : e}`);
+      }
+  }
+
   async function look(folder: string, now: number, keep: (log: LogHere) => boolean) {
+    takeIn(folder);
     const rows = readRecords(folder).filter(
       ({ record }) => record.pid && !record.ended && !unknownProgram(record),
     );

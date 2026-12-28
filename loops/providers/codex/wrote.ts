@@ -2,7 +2,8 @@
 // file, its launch's conversation file (chat-read.ts), and Codex's own log (log.ts), which is in no folder of its working folder's: the log's
 // first lines name that.
 import { readFileSync } from "node:fs";
-import { discard, entriesAfter, saidIn } from "./chat-read.ts";
+import { lostBeside } from "./chat-lost.ts";
+import { discard, entriesAfter, launchLog, saidIn } from "./chat-read.ts";
 import { codexHome } from "./home.ts";
 import { clean, headOf, linesAfter } from "../log-lines.ts";
 import type { RunTurn, UsageLog, Written } from "../transcripts.ts";
@@ -85,6 +86,8 @@ export const wrote: Written = {
   entries: entriesAfter,
   said: saidIn,
   discard,
+  launchLog,
+  lost: lostBeside,
   // A session's last turns, its size and its login are the driver's to tell, not its log's.
   tail: () => [],
   size: () => null,

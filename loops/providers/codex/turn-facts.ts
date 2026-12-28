@@ -27,8 +27,11 @@ export interface TurnFacts {
   /** TURNID: the turn it began; null: none, as far as is known. */
   started(id: string, turnId: string | null): void;
   item(p: ItemCompletedNotification): void;
-  /** The text ID, whose item came, is in the launch's conversation file, or there is none: it has entered. */
-  saved(id: string): void;
+  /**
+   * Whether the text ID, whose item came, is IN the launch's conversation file (or there is none): only then it has
+   * entered. Its turn's end isn't told before this is known.
+   */
+  saved(id: string, isIn: boolean): void;
   /** TURNID is over. LATEST is the last turn the driver knew it had started. */
   completed(turnId: string, status: string, latest: string | null): void;
 }
@@ -41,14 +44,23 @@ export function turnFacts(ended: (end: TurnEnd) => void, entered: (id: string) =
   const out = new Set<string>();
   let steering: string | null = null;
   let starting: string | null = null;
-  let waiting: (() => void) | null = null;
+  /** The texts whose item came and whose line isn't in the file yet. */
+  const saving = new Set<string>();
+  /** The turns that are over and not told yet, with their status. */
+  const closing = new Map<string, string>();
   const turn = (id: string): Turn => {
     const known = turns.get(id) ?? { texts: new Map(), last: null };
     turns.set(id, known);
     return known;
   };
-  const end = (turnId: string, status: string) => {
+  /** Tells TURNID's end, if it is over and nothing of its texts is still to come. */
+  const end = (turnId: string) => {
+    const status = closing.get(turnId);
+    // A steer still out may yet be refused, and its text go into the next turn.
+    if (status === undefined || steering === turnId) return;
     const { texts, last } = turn(turnId);
+    if ([...texts.keys()].some((id) => saving.has(id))) return;
+    closing.delete(turnId);
     turns.delete(turnId);
     over.add(turnId);
     ended({ turnId, status, texts: [...texts].map(([id, isIn]) => ({ id, entered: isIn })), last });
@@ -62,8 +74,7 @@ export function turnFacts(ended: (end: TurnEnd) => void, entered: (id: string) =
     steered(id, turnId, refused) {
       steering = null;
       if (refused) turns.get(turnId)?.texts.delete(id);
-      waiting?.();
-      waiting = null;
+      end(turnId);
     },
     start(id) {
       out.add(id);
@@ -90,20 +101,23 @@ export function turnFacts(ended: (end: TurnEnd) => void, entered: (id: string) =
       if (!id || !out.delete(id)) return;
       for (const t of turns.values()) t.texts.delete(id);
       turn(turnId).texts.set(id, false);
+      saving.add(id);
     },
-    saved(id) {
-      const its = [...turns.values()].find((t) => t.texts.has(id));
-      if (!its) return;
-      its.texts.set(id, true);
-      entered(id);
+    saved(id, isIn) {
+      if (!saving.delete(id)) return;
+      for (const [turnId, { texts }] of turns)
+        if (texts.has(id)) {
+          texts.set(id, isIn);
+          if (isIn) entered(id);
+          return end(turnId);
+        }
     },
     completed(turnId, status, latest) {
       // The turn just started may be over before the answer that names it is read.
       if (starting && turnId !== latest && !turn(turnId).texts.has(starting))
         turn(turnId).texts.set(starting, false);
-      // A steer still out may yet be refused, and its text go into the next turn.
-      if (steering === turnId) waiting = () => end(turnId, status);
-      else end(turnId, status);
+      closing.set(turnId, status);
+      end(turnId);
     },
   };
 }

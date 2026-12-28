@@ -130,6 +130,19 @@ export type Follow = {
   paths(move: { from: string; to: string }): (file: string) => string;
 };
 
+/** A launch's conversation, by its program's id, and the file it is read from. */
+export type LaunchLog = { conversation: string; transcript: string };
+
+/** An answer of TURN's that may be missing in its file: its id, the hash of what it SAID, and when; `noted` forgets it. */
+export type LostAnswer = {
+  conversation: string;
+  turn: string;
+  id: string;
+  said: string;
+  at: number;
+  noted(): void;
+};
+
 /** Everything asked of what a program wrote. */
 export interface Written {
   // A session.
@@ -154,6 +167,10 @@ export interface Written {
    * own; a file that has it may be made anew under the same name.
    */
   readonly discard?: (file: string) => void;
+  /** With `discard`: NAME's launch LAUNCHID's conversation and its file, in the folder its launch kept its FILES in; null: nothing was said yet. */
+  readonly launchLog?: (files: string, name: string, launchId: string) => LaunchLog | null;
+  /** With `discard`: the answers that couldn't be written to FILE at once, and may be missing in it. */
+  readonly lost?: (file: string) => LostAnswer[];
   /** The last turns of a session's log, oldest first. Never throws: an unreadable one is [], told to LOG. */
   tail(file: string, opts?: TailOptions): Turn[];
   /** The context size a log ends on, null when it says none. AGENT: it is a subagent's. */

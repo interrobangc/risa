@@ -126,9 +126,8 @@ export function codexChat({
   /** What a companion before this one left, once bound. */
   const recover = () => {
     for (; texts[0]; texts.shift()) {
-      const { id, state, at = now() } = texts[0];
-      // Its wait goes on from when it was handed over, never anew.
-      const since = chat.readRun(run)?.claimed.find((c) => c.token === id)?.held ?? at;
+      // Its wait goes on from when it was handed over, never anew, whatever has become of its claim since.
+      const { id, state, at = now(), since = at } = texts[0];
       out = { token: id, until: since + chat.HELD_MS };
       if (state === "held" || state === "refused") drop(id);
       else if (state !== "taking") outcome(id, state, at);

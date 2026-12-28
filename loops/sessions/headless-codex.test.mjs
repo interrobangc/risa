@@ -359,22 +359,6 @@ describe("session.sh --headless --cli codex", () => {
     expect(record().ended).toBeTruthy();
   });
 
-  it("binds its run file to the thread at once, so what it says is read though its first turn's answer never comes", () => {
-    const item = { type: "agentMessage", id: "a1", text: "ready" };
-    const params = { threadId: THREAD, turnId: "turn-1", item };
-    cue([{ on: "turn/start", before: [{ method: "item/completed", params }], raw: [] }]);
-    expect(startCodex().status).toBe(0);
-    const { launchId, pid } = record();
-    // No companion is up before that answer.
-    expect(driverEvents().some((e) => e.event === "turn started")).toBe(false);
-    const { chatFile } = spec();
-    expect(readRun({ sessions, name: NAME, launch: launchId })).toMatchObject({
-      conversation: THREAD,
-      transcript: chatFile,
-      pid,
-    });
-  });
-
   it("reads dead once its driver is gone, with no end recorded", async () => {
     expect(startCodex().status).toBe(0);
     const { pid } = record();

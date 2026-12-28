@@ -37,9 +37,9 @@ import { defaultDir, liveDirRefusal, readRecord, writeRecord } from "./record.ts
 import { isLive, liveRecord, liveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
-import type { Launched, RunnerRecord, Stopped } from "../providers/door.ts";
+import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
-import { bindRun, dropRun, processIdOf, reserveRun, type Run } from "./chat-run.ts";
+import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
 import { processOf, terminateTree } from "../shared/processes.ts";
 
@@ -93,29 +93,10 @@ function launch(
   const run = { sessions: dir, name, launch: launchId };
   if (program.can.posts || program.can.companion) reserveRun(run, { program: program.id });
   try {
-    const { chatFile, ...fields } = program.launch(asked);
-    bindToFile(run, program.id, fields, chatFile);
-    return { settingsFile: "", chat: "", ...fields, ...other, launchId };
+    return { settingsFile: "", chat: "", ...program.launch(asked), ...other, launchId };
   } catch (e) {
     dropRun(run);
     throw e;
-  }
-}
-
-/**
- * RUN bound to the conversation file its program's driver keeps, where it does: what it says is published then, also
- * where the driver ends before its companion, which binds it else, was ever up.
- */
-function bindToFile(run: Run, program: string, { pid, sessionId }: Partial<Launched>, transcript?: string) {
-  if (!transcript || !sessionId) return;
-  try {
-    reserveRun(run, { program });
-    bindRun(run, { conversation: sessionId, transcript, socket: null, pid }, "", process.env);
-  } catch (e) {
-    // fallback: the session runs, and its companion binds it
-    console.error(
-      `headless: ${run.name}'s phone chat isn't bound yet: ${e instanceof Error ? e.message : e}`,
-    );
   }
 }
 
@@ -177,9 +158,13 @@ function resume(name: string, words: string[]) {
   // With no service to refuse it, a second process on one conversation is worse than none started.
   if (now.state === "unknown" && !program.can.hosted)
     throw new Refusal(`${name}: can't tell whether it is live: ${now.cause}`);
-  const { chatFile, ...fields } = program.resume(launched, prompt);
-  const run = { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId };
-  bindToFile(run, program.id, fields, chatFile);
+  const fields = program.resume(launched, prompt);
+  // The one it had may have gone with its former process.
+  if (fields.chat)
+    reserveRun(
+      { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId },
+      { program: program.id },
+    );
   return kept(fields);
 }
 

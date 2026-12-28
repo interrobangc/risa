@@ -528,7 +528,14 @@ describe("codex-driver companion", CASE, () => {
     await wait(() => d.told("hello").length === 2);
     expect(d.told("hello")[1].texts).toEqual([
       { id: "held", note: { of: 1 }, state: "held" },
-      { id: "given", note: { of: 3 }, at: expect.any(Number), state: "taken", via: "steer" },
+      {
+        id: "given",
+        note: { of: 3 },
+        since: expect.any(Number),
+        at: expect.any(Number),
+        state: "taken",
+        via: "steer",
+      },
     ]);
     expect(d.logged().filter((l) => l.event === "companion died")).toMatchObject([{ how: "signal SIGKILL" }]);
     expect(d.sent("turn/steer")).toHaveLength(1);

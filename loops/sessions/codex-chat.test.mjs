@@ -294,7 +294,14 @@ describe("its waits, the driver played by the test", CASE, () => {
     ["unsure", UNSURE_MS],
   ])("a companion started again waits for a text %s only as long as is left", async (state, ms) => {
     const at = Date.now() - ms + 60_000 * (ms > 60_000 ? 1 : 0.5);
-    const text = { id: "k1", note: { chat: "k1" }, state, at };
+    // Codex's answer may come long after it was handed over: a wait for a text taken runs since then.
+    const text = {
+      id: "k1",
+      note: { chat: "k1" },
+      state,
+      since: at,
+      at: state === "taken" ? Date.now() : at,
+    };
     const p = await played({ texts: [text] }, (/** @type {chat.Run} */ run) => {
       chat.bindRun(run, { conversation: THREAD, transcript: "/chat.jsonl", socket: null, pid: 41 }, "", {});
       chat.openTurn(run, "turn-1");

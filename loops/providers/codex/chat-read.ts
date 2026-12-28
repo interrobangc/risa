@@ -2,10 +2,11 @@
 // asked of a program's files (../transcripts.ts). An entry's id is its turn's and its item's together.
 import { createHash } from "node:crypto";
 import { rmSync, statSync } from "node:fs";
-import { clean, linesAfter } from "../log-lines.ts";
+import { HEAD_BYTES, clean, linesAfter } from "../log-lines.ts";
 import { saidHash } from "../said.ts";
-import type { LogEntries, LogEntry, SaidAsk } from "../transcripts.ts";
-import { isCodexChatFile, messageIdOf, type ChatLine } from "./files.ts";
+import type { LaunchLog, LogEntries, LogEntry, SaidAsk } from "../transcripts.ts";
+import { dropLost, lostBeside } from "./chat-lost.ts";
+import { codexChatFile, isCodexChatFile, messageIdOf, type ChatLine } from "./files.ts";
 
 /** LINE's message, or null where it can't be read as one. */
 function messageIn(line: string): ChatLine | null {
@@ -74,7 +75,20 @@ export function saidIn(file: string, { hash, turn, settled, end, stop }: SaidAsk
   return found ? idOf(found) : null;
 }
 
-/** Removes the conversation file FILE; nothing for any other file, or for one that is gone. */
+/** Removes the conversation file FILE, with what was left beside it; nothing for any other file, or for one that is gone. */
 export function discard(file: string): void {
-  if (isCodexChatFile(file)) rmSync(file, { force: true });
+  if (!isCodexChatFile(file)) return;
+  dropLost(file);
+  rmSync(file, { force: true });
+}
+
+/** The conversation file of NAME's launch LAUNCHID in FILES and the thread it is of, by what it holds or was left beside it; null: nothing yet. */
+export function launchLog(files: string, name: string, launchId: string): LaunchLog | null {
+  const transcript = codexChatFile(files, name, launchId);
+  const { turns } = linesAfter(transcript, { maxBytes: HEAD_BYTES }, (line): string[] => {
+    const m = messageIn(line);
+    return m ? [m.thread] : [];
+  });
+  const conversation = turns[0] ?? lostBeside(transcript)[0]?.conversation;
+  return conversation ? { conversation, transcript } : null;
 }

@@ -1,5 +1,6 @@
 // A text the companion hands over to be taken once: what the driver (`driver.ts`) does with it whatever becomes of Codex's
 // answer, and what it tells of it, over the real driver on the fake app-server.
+import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { completed, sleep, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
@@ -10,6 +11,8 @@ import { testTempDir } from "../../test-support/test-temp.mjs";
 const CASE = { timeout: scaledWait(40_000) };
 const refusal = (message) => ({ code: -32600, message });
 const GARBLED = '{"id":%id,"result":{"turnId":';
+const BOTH =
+  '{"id":%id,"result":{"turnId":"turn-1"},"error":{"code":-32600,"message":"no active turn to steer"}}';
 const over = JSON.stringify(completed("turn-1"));
 /** Short enough to pass in a test, long enough for the start's own requests. */
 const LATE = { requestMs: scaledWait(2_000), initializeMs: 60_000 };
@@ -63,6 +66,8 @@ describe("a text taken once", CASE, () => {
   it.each([
     ["garbled", { raw: [over, GARBLED] }, {}],
     ["an error that says nothing", { raw: [over, '{"id":%id,"error":true}'] }, {}],
+    ["an answer and a refusal at once", { raw: [over, BOTH] }, {}],
+    ["neither an answer nor a refusal", { raw: [over, '{"id":%id}'] }, {}],
     ["past its deadline", { raw: [over] }, LATE],
   ])(
     "whose answer is %s starts no turn though the turn is over, and is told as unsure",
@@ -86,6 +91,20 @@ describe("a text taken once", CASE, () => {
     expect(d.of("t1")).not.toContain("entered");
   });
 
+  it("whose line is written only after its turn's end has that end wait for it, and is told as entered", async () => {
+    const chatFile = join(testTempDir("ow-"), "scout.codex.chat-l1.jsonl");
+    const d = await busy([{ on: "turn/steer", send: [completed("turn-1")] }], { chatFile });
+    chmodSync(chatFile, 0o444);
+    d.take("t1");
+    await wait(() => d.logged().some((l) => l.event === "turn completed"), "the turn over");
+    await sleep(200);
+    expect(d.told("turn-end")).toEqual([]);
+    chmodSync(chatFile, 0o644);
+    await wait(() => d.told("turn-end").length > 0, "the turn's end");
+    expect(d.told("turn-end")).toMatchObject([{ texts: [{ id: "t1", entered: true }] }]);
+    expect(d.of("t1")).toContain("entered");
+  });
+
   it("is refused, starting none, when another turn runs than the one it names", async () => {
     const d = await busy([
       { on: "turn/steer", error: refusal("expected active turn id `turn-1` but found `turn-9`") },
@@ -104,7 +123,7 @@ describe("a text taken once", CASE, () => {
     await d.ask({ op: "input", text: "more" });
     await wait(() => d.of("t1").length === 2, "the text entered");
     expect(d.of("t1")).toEqual(["unsure", "entered"]);
-    expect((await kill(d)).texts).toEqual([{ id: "t1", note: { of: "t1" }, state: "entered" }]);
+    expect((await kill(d)).texts).toMatchObject([{ id: "t1", note: { of: "t1" }, state: "entered" }]);
   });
 
   it("entered before its answer that never comes stays entered", async () => {
