@@ -80,6 +80,9 @@ export const wrote: Written = {
       const turn = turnOf(line, log, where);
       return turn ? [turn] : [];
     }),
+  // Until realtime-chat-codex.
+  entries: null,
+  said: null,
   // A session's last turns, its size and its login are the driver's to tell, not its log's.
   tail: () => [],
   size: () => null,

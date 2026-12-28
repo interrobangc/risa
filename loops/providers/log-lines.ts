@@ -1,7 +1,7 @@
 // Reading a log of one JSON object a line as it grows, for every program's turns, and a text made
 // fit to store.
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import type { RunTurn, TurnsOptions } from "./transcripts.ts";
+import type { TurnsOptions } from "./transcripts.ts";
 
 const MIB = 1024 * 1024;
 const NEWLINE = 0x0a;
@@ -23,13 +23,13 @@ export const clean = (text: string) => text.replaceAll("\u0000", "").replace(LON
  * FILE's turns after byte FROM, each whole line's as TURNS reads it (WHERE: the file and the
  * offset, for its log lines), and the offset just past the last whole line read: a half-written
  * last line is left for the next read. At most MAXBYTES are read a call, more when one line is
- * longer. A missing file is no turns, END FROM; any other read error throws.
+ * longer. A missing file is no turns, END FROM; any other read error throws. A turn is whatever TURNSOF makes of a line.
  */
-export function linesAfter(
+export function linesAfter<T>(
   file: string,
   { from = 0, maxBytes = 8 * MIB }: TurnsOptions,
-  turnsOf: (line: string, where: string) => RunTurn[],
-): { turns: RunTurn[]; end: number } {
+  turnsOf: (line: string, where: string) => T[],
+): { turns: T[]; end: number } {
   let fd: number;
   try {
     fd = openSync(file, "r");
@@ -60,7 +60,7 @@ export function linesAfter(
       .subarray(0, last)
       .toString("utf8")
       .split("\n")
-      .flatMap((line: string): RunTurn[] => (line.trim() ? turnsOf(line, where) : []));
+      .flatMap((line: string): T[] => (line.trim() ? turnsOf(line, where) : []));
     return { turns, end: from + last + 1 };
   } finally {
     closeSync(fd);

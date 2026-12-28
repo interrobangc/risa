@@ -62,6 +62,7 @@ export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
 export { hookInput, modelFamily } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
+export { saidAtStop } from "./said.ts";
 export {
   accountsProgram,
   adapterFor,
@@ -76,10 +77,13 @@ export {
 export type {
   AgentRun,
   CheckoutMove,
+  LogEntries,
+  LogEntry,
   LogFile,
   LoginSigns,
   Reply,
   RunTurn,
+  SaidAsk,
   SessionLog,
   Turn,
   UsageLog,
