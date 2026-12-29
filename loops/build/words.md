@@ -15,7 +15,7 @@ several open items is picked (`picked`), or the agent asks (`ask`).
 {{/picked}}
 {{^ids}}
 {{^picked}}
-, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice {{n}}{{#unreadable}} and the backlog couldn't be read ({{failed}}){{/unreadable}}: ask your orchestrator before your first commit, never a placeholder
+, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice {{n}}{{#unreadable}} and the backlog couldn't be read ({{failed}}){{/unreadable}}: ask your orchestrator before you commit, never a placeholder
 {{/picked}}
 {{/ids}}
 {{/fragment}}
@@ -42,12 +42,9 @@ One finding of that brief (redo-brief.ts's `codeBlockerBrief`), one line each.
 What a slice agent without a tab gets after its prompt (slice-start.ts's `headlessPrompt`).
 
 {{fragment headless}}
-## Running headless
-
-- You run as your own headless Claude Code session, not as a subagent: no one sees your turns as they happen.
-- Open your final hand-off with the line `{{marker}}`, alone on the first line, then the hand-off as your handbook says.
-- Your orchestrator reads that hand-off from a file and messages you with `risa message <project> --to <your session>` (SendMessage only as the faster path within one account). Its messages arrive in this session by themselves, idle or busy; at your start, run `risa messages` once for any left undone. Answer one with `risa message --reply <id> "<text>"`, as you would a subagent's.
-- Past your hard context limit, commit, write a brief of what is left to a file, and run `risa rotate --self --brief <file>`: a fresh session picks the slice up.
+- **You run headless,** a session of your own: no one sees your turns.
+- **Your mail** arrives by itself; at your start run `risa messages` for any left undone. Answer with `risa message --reply <id> "<text>"`.
+- Past your hard context limit, commit, write what is left to a file, then `risa rotate --self --brief <file>`: a fresh session goes on.
 {{/fragment}}
 
 The lander's wake (lander-wake.ts's `wakePrompt`). `brief` is the case's brief (the

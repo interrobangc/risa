@@ -40,6 +40,13 @@ export type SliceFacts = CommonFacts & {
   mayStepUp: boolean;
 };
 
+/** The most words of the fields' warnings a prompt quotes: a plan's malformed value can be of any length. */
+const WARNED = 15;
+const cut = (text: string) => {
+  const words = text.split(/\s+/);
+  return words.length > WARNED ? `${words.slice(0, WARNED).join(" ")} …` : text;
+};
+
 export function slice(c: Composer, facts: SliceFacts): Prompt {
   const { side, stack, attempt } = facts;
   c.fill({
@@ -66,7 +73,7 @@ export function slice(c: Composer, facts: SliceFacts): Prompt {
   if (facts.ownSession) c.choose("headless");
   if (facts.warnings.length) {
     c.choose("fields-warning");
-    c.fill({ warnings: facts.warnings.join("; ") });
+    c.fill({ warnings: cut(facts.warnings.join("; ")) });
   }
   if (stack) {
     c.choose("stack");

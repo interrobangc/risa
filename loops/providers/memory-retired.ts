@@ -17,6 +17,8 @@ import { storeFor } from "../store/private-store-write.ts";
 
 /** The marker's name in the project's store folder. */
 export const MARKER = "memory-retired.json";
+/** The section of the `desk` skill that says how to move the entries first. */
+export const GUIDE_SECTION = "Move the auto memory";
 
 /** A live marker. */
 type Marker = { at: string; by?: string; files?: Record<string, string> };

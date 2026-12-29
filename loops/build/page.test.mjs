@@ -158,7 +158,7 @@ describe("build's page", () => {
     expect(await door.markSlice("shelf", ["2", "nudged"], {}, env)).toMatchObject({ exit: 0, err: "" });
     const last = door.lastWatch(door.watchDirOf(join(root, ".loops"), env), "shelf", () => {});
     expect(last.marks).toMatchObject([{ slice: "2" }]);
-    expect(await door.headlessPrompt({ prompt: "A shelf.", n: 2 })).toContain(door.handoffMarker(2));
+    expect(await door.headlessPrompt({ prompt: "A shelf." })).toMatch(/^A shelf\.\n\n\S/);
     expect(door.stackDownAtHandoff(root, "shelf", "2")).toEqual({ said: "", failed: false });
     const none = /** @type {any} */ ({});
     // Each refuses what it is asked, with its own module's words, before it reads anything.

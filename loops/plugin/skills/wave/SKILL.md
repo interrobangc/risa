@@ -29,8 +29,8 @@ Start every slice whose blockers are merged, as many at once as the plan allows,
 
 ## Where a slice is
 
-- **One of this project's:** the folder and branch your prompt gives. It merges into the topic's branch, in your worktree.
-- **One with a `Repo: <project>` field** is in that project, none of it in yours. Under that project's main checkout, its worktree is `.loops/<this project>-<topic>-<n>` and the topic's there is `.loops/<this project>-<topic>`. That project's own prefixes name the branches: read each with `git -C <that worktree> branch --show-current`. It merges into the topic's branch there, in the topic's worktree there.
+- **One of this project's** (no `Repo:` field, or one that names this project): the folder and branch your prompt gives. It merges into the topic's branch, in your worktree.
+- **One whose `Repo:` field names another project** is in that project, none of it in yours. Under that project's main checkout, its worktree is `.loops/<this project>-<topic>-<n>` and the topic's there is `.loops/<this project>-<topic>`. That project's own prefixes name the branches: read each with `git -C <that worktree> branch --show-current`. Its trunk is `branches.trunk` in that project's config. It merges into the topic's branch there, in the topic's worktree there.
 
 ## Watch them
 

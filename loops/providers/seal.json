@@ -9,6 +9,7 @@
   ],
   "exports": [
     "CONFIG_DIR_VAR",
+    "GUIDE_SECTION",
     "REFUSALS",
     "Refusal",
     "accountChoice",

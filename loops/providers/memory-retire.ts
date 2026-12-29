@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { machineName } from "../config/machine-name.ts";
 import { INDEX, copiesIn, memoryDir, parseStore, readLocal, safeOnly, storeOf, sync } from "./memory-copy.ts";
 import type { Files, Result as SyncResult } from "./memory-copy.ts";
-import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
+import { GUIDE_SECTION, MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 export { MARKER };
@@ -16,8 +16,6 @@ export { MARKER };
 /** The command that retires, and the guide that says how to move the entries first. */
 export const RETIRE_COMMAND = "risa backlog memory retire";
 export const GUIDE_COMMAND = "risa doc desk";
-/** The guide's section in what that prints. */
-export const GUIDE_SECTION = "Move the auto memory";
 
 type Env = Record<string, string | undefined>;
 type Config = Record<string, any>;

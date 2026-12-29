@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
 import { shWord } from "../config/host.ts";
+import { GUIDE_SECTION } from "../providers/door.ts";
 import { nameOf, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";
@@ -45,7 +46,7 @@ export const GUIDE_MOVED: Record<string, { doc: string; section?: string }> = {
   run: { doc: "desk", section: "What to run next" },
   issue: { doc: "desk", section: "A new issue" },
   directive: { doc: "desk", section: "A directive for a running topic" },
-  memory: { doc: "desk", section: "Move the auto memory" },
+  memory: { doc: "desk", section: GUIDE_SECTION },
 };
 
 /** What a prompt says of other areas, handed in by its front (commands/prompt-front.ts). */

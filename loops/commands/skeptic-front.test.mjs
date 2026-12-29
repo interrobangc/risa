@@ -225,6 +225,7 @@ describe("the commands", () => {
           RISA_MACHINE_CONFIG: "",
           RISA_HUB_URL: "",
           RISA_MAIN: main,
+          RISA_INBOX_STORE: join(main, "clones"),
         },
       });
     const said = ask("plan", "--topic", "wick", "--checklist");
@@ -244,6 +245,13 @@ describe("the commands", () => {
     expect(unread.status).toBe(1);
     expect(unread.stderr).toContain("gone.md");
     expect(unread.stdout).toBe("");
+    // So are a planning store's, with no copy fetched before.
+    const store = join(main, "no-store.git");
+    writeFileSync(config, JSON.stringify({ ...given, inbox: { repo: store, planning: true } }));
+    const unreached = ask("plan", "--topic", "wick", "--checklist");
+    expect(unreached.status).toBe(1);
+    expect(unreached.stderr).toContain("no-store.git");
+    expect(unreached.stdout).toBe("");
   });
 
   it("prints a brief from an evidence file and refuses a missing one", () => {

@@ -126,7 +126,7 @@ export async function briefRenders(): Promise<Record<string, string>> {
       diff: "fictional diff",
     }),
     pinBumpBrief: pinBumpBrief("v0.0.2", "0.0.1"),
-    headlessPrompt: await headlessPrompt({ prompt: "Fictional slice prompt.", n: 1 }),
+    headlessPrompt: await headlessPrompt({ prompt: "Fictional slice prompt." }),
     ...carryOnRenders(),
     agentPrompt: agentPrompt("Fictional job prompt.", "j1"),
     helperPrompt: helperPrompt("Fictional notice."),

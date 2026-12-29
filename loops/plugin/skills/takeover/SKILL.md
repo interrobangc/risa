@@ -22,9 +22,9 @@ What the earlier session did is in the commits, the plan's _Status_, the worktre
 Its slice agents may have stopped with the earlier session.
 
 1. **Read _Status_, its _From the user_ part first:** those lines are the user's word, quoted, and stand above the rest. Then reconcile it with git. Git wins over a stale line, so correct _Status_ first:
-   - `risa status` lists every `<topic>-<n>` worktree, dirty or clean; `git -C <the slice's worktree> status --short` shows what is uncommitted (`risa:wave`, _Where a slice is_: its worktree and branch, and the topic's, are in another project for a slice with a `Repo:` field; run each git command below in that project's topic worktree for it);
+   - `risa status` lists every `<topic>-<n>` worktree, dirty or clean; `git -C <the slice's worktree> status --short` shows what is uncommitted (`risa:wave`, _Where a slice is_: its worktree and branch, and the topic's, are in another project for a slice whose `Repo:` field names one; for it, run each git command below in that project's topic worktree, with that project's trunk and branches);
    - slice branches ahead of the topic's: `git log --oneline <the topic's branch>..<the slice's branch>`;
-   - merges already in: `git log --merges --oneline <trunk>..prd/<topic>`.
+   - merges already in: `git log --merges --oneline <trunk>..<the topic's branch>`.
 2. **Respawn each slice in flight** (a worktree whose branch isn't merged, with no live agent in ListAgents): one background agent each, with the prompt from `risa prompt slice <topic> <n> --continue`, by file as `risa:wave` says (_Start the wave's slices_). It picks up from the worktree's commits and uncommitted changes.
    - When that command says it waits for a slice slot, run it again in the background and spawn from its output once its notification comes.
    - **A headless slice** (a `slice-<topic>-<n>` the watch names, now dead): `risa slice <topic> <n> --restart` instead, and spawn no agent.

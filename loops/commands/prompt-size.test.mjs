@@ -7,6 +7,7 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { commitTail } from "../build/commit-tail.ts";
+import { headlessPrompt } from "../build/slice-start.ts";
 import { formatFields, sliceFields } from "../planning/door.ts";
 import { FLAVORS, poolOf } from "../roles/persona.ts";
 import { moveLine } from "../providers/memory-retire.ts";
@@ -51,6 +52,12 @@ const noHub = { "": {}, "no hub": { hub: false } };
 const talks = { "": {}, ...worn("researcher"), "not interactive": { interactive: false } };
 const quoted = { "the user's words in its brief": { brief: "## From the user\n\n- w" } };
 const brief = { "": {}, brief: { brief: "w" }, ...quoted };
+
+/** A slice as it is started: in a session of its own, what its launcher adds counts too. */
+const started = (/** @type {any} */ { launched, ...own }, /** @type {any} */ common) => {
+  const made = make.slice(own, common);
+  return launched ? { text: headlessPrompt({ prompt: made.text }) } : made;
+};
 
 /** The fleet's rules, for a fleet of one project with no ranks. */
 const fleetLine = promptLines(
@@ -155,12 +162,16 @@ const KINDS = {
   },
   slice: {
     limit: 800,
-    make: make.slice,
+    make: started,
     axes: [
       {
         "": {},
         "every field": planned("Stack: no · Reads: w · Tests: w · Model: opus · Blocked by: none · Repo: w"),
         "fields left out": planned("Repo: w · Model: sonnet · Blocked by: none · Check: t.test.mjs"),
+        "malformed fields": planned(
+          "Repo: w · Stack: off · Model: sonnet · Blocked by: — · Check: t.test.mjs",
+        ),
+        "a long malformed field": planned(`Stack: ${"w ".repeat(99)}`),
         "no fields": planned(""),
       },
       {
@@ -174,7 +185,12 @@ const KINDS = {
       { "": {}, "a side project's": { side: { project: "w", home: "/w" } } },
       { "": {}, "a brief": { brief: "w" }, "built again": { redoBrief: "w", brief: "w" } },
       flag("testFile"),
-      flag("ownSession"),
+      {
+        "": {},
+        "a session of its own": { launched: true, ownSession: true },
+        // On a program nothing in the background wakes (slice-start.ts).
+        "a session of its own, waiting in the foreground": { launched: true },
+      },
       { "": {}, "a stack": { stack: { portEnv: "w" } } },
       { "": {}, "an attempt": { attempt: { tag: "w", base: "w" } }, "may step up": { mayStepUp: true } },
     ],

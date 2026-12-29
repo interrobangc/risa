@@ -103,7 +103,7 @@ describe("the briefs that reach another session", async () => {
   const briefs = await Promise.all(
     rendered.map(async (render) =>
       render.sections[0] === "slice"
-        ? { ...render, text: await headlessPrompt({ prompt: render.text, n: 1 }) }
+        ? { ...render, text: await headlessPrompt({ prompt: render.text }) }
         : render,
     ),
   );
