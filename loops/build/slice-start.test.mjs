@@ -548,6 +548,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       );
       chmodSync(join(bin, "git"), 0o755);
       const cli = join(main, "loops/commands/backlog-front.ts");
+      const realCli = readFileSync(cli, "utf8");
       writeFileSync(
         cli,
         `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, "backlog " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(1);\n`,
@@ -659,6 +660,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       refusedFor("slice 1");
       save(later.replace("## Slice 1:", "## Slice 3:"));
       refusedFor("no slice 1");
+      // The session that goes on still has the plan it works by.
+      expect(readFileSync(plan, "utf8")).toBe(later);
       save(later);
       expect(newSh(["slice", "s", "1", "--restart"], extra).status).toBe(0);
       live = record("slice-s-1");
@@ -677,6 +680,41 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       );
       expect(next.status, next.out).toBe(0);
       expect(bgCalls().at(-1).args.at(-1).split("\n")[0]).toContain("plans pull s");
+      // The same where the saved plan has no such slice now, or one its prompt would refuse: told so first, it goes on
+      // by the copy its worktree has (RISA-5768).
+      const older = later.replace("the rerun", "the older rerun");
+      const pull = [
+        join(main, "loops/commands/backlog-front.ts"),
+        "plans",
+        "pull",
+        "s",
+        "--dir",
+        join(loops, "s-1"),
+      ];
+      writeFileSync(cli, realCli);
+      for (const [gone, why] of [
+        [later.replace("## Slice 1:", "## Slice 3:"), "no slice 1"],
+        [later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Model: typo\n\n## Slice 2"), "typo"],
+      ]) {
+        save(older);
+        rmSync(plan);
+        const pulled = run("node", pull, extra);
+        expect(pulled.status, pulled.out).toBe(0);
+        expect(readFileSync(plan, "utf8")).toBe(older);
+        save(gone);
+        expect(run("node", stop, { RISA_SESSIONS_DIR: join(loops, ".sessions") }).status).toBe(0);
+        const on = run(
+          "node",
+          [join(main, "loops/commands/slice-front.ts"), "start", "s", "1", "--continue", "--rotation"],
+          extra,
+        );
+        expect(on.status, on.out).toBe(0);
+        const prompt = bgCalls().at(-1).args.at(-1);
+        expect(prompt.split("\n")[0]).toContain(why);
+        expect(prompt).toContain("Jam, the older rerun");
+        expect(readFileSync(plan, "utf8")).toBe(older);
+      }
+      save(later);
       // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
       const redo = run(
         "node",

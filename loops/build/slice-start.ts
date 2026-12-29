@@ -192,7 +192,7 @@ function launch(
   };
   refuseHeld();
   // A rotation has ended the old session: its successor starts all the same, and is told.
-  const stale = continuing && rotation ? bringPlan(w.worktree, topic).stale : null;
+  const stale = continuing && rotation ? staleNote(w.worktree, topic, n) : null;
   if (stale) console.error(`slice ${topic}-${n}: ${stale}`);
   if (continuing && !rotation && !planRead) refusePlan(w.worktree, topic, n);
   const brief = leadingBrief(w, topic, n, { given, continuing });
@@ -236,40 +236,70 @@ function launch(
   if (continuing && brief.found) left.drop = "left there, only a --continue start under 24 hours reads it";
 }
 
+/** Slice N can't go on by the saved plan: it has no such slice, or its prompt would refuse the section. */
+class Unusable extends Error {}
+
+/** Throws where slice N's prompt could make nothing of PLAN, as the prompt itself comes only once the old session is stopped. */
+function checkSection(plan: string | null, topic: string, n: string, config: Record<string, any>) {
+  let found: boolean;
+  try {
+    found = plan !== null && fieldsOf(plan, topic, Number(n), config).found;
+  } catch (e) {
+    throw new Unusable(e instanceof Error ? e.message : String(e));
+  }
+  if (!found) throw new Unusable(`the saved plan of ${topic} has no slice ${n} to go on with`);
+}
+
 /**
  * The store's plan as it is now over a slice's copy: a session that goes on read the section its worktree was made
- * with, and handed the old work off again (RISA-5744). STORED: the plan is the store's, not the repo's. STALE:
- * why it couldn't be brought up, and what mends it, the copy left as it was; else null.
+ * with, and handed the old work off again (RISA-5744). STORED: the plan is the store's, not the repo's. WHY: the copy
+ * was left as it was, as it couldn't be brought up or the saved plan has no slice N to go on with (RISA-5768);
+ * MEND: what then comes before going by it. Both null once it is brought up.
  */
-function bringPlan(worktree: string, topic: string): { stored: boolean; stale: string | null } {
+function bringPlan(
+  worktree: string,
+  topic: string,
+  n: string,
+): { stored: boolean; why: string | null; mend: string | null } {
+  const { config } = loadConfig();
   try {
-    return { stored: refreshPlan(loadConfig().config, topic, worktree), stale: null };
+    const usable = (plan: string | null) => checkSection(plan, topic, n, config);
+    return { stored: refreshPlan(config, topic, worktree, { usable }), why: null, mend: null };
   } catch (e) {
-    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
-    const stale = `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${why}. Before going by it: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}`;
-    return { stored: true, stale };
+    const said = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    if (e instanceof Unusable) return { stored: true, why: said, mend: null };
+    const why = `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${said}`;
+    return { stored: true, why, mend: `${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}` };
   }
 }
 
 /** Throws where slice N would go on by an older plan, or the saved one has no such slice to go on with. */
 function refusePlan(worktree: string, topic: string, n: string) {
-  const { stored, stale } = bringPlan(worktree, topic);
-  if (stale) throw new Held(`${stale}, then start slice ${n} again`);
+  const brought = bringPlan(worktree, topic, n);
+  if (brought.why !== null)
+    throw new Held(
+      brought.mend
+        ? `${brought.why}. Before going by it: ${brought.mend}, then start slice ${n} again`
+        : brought.why,
+    );
+  if (brought.stored) return;
   const { config } = loadConfig();
   const file = join(worktree, planFile(config, topic, "plan"));
-  const gone = `the saved plan of ${topic} has no slice ${n} to go on with`;
-  if (!existsSync(file)) {
-    if (stored) throw new Held(gone);
-    return;
-  }
-  let found: boolean;
+  if (!existsSync(file)) return;
   try {
-    // As its prompt reads it, which comes only once the old session is stopped.
-    found = fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config).found;
+    fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config);
   } catch (e) {
     throw new Held(e instanceof Error ? e.message : String(e));
   }
-  if (stored && !found) throw new Held(gone);
+}
+
+/** What the successor of a rotation is told first where its plan isn't the saved one: its old session has ended, so it starts all the same, by the copy there. */
+function staleNote(worktree: string, topic: string, n: string): string | null {
+  const brought = bringPlan(worktree, topic, n);
+  if (brought.why === null) return null;
+  return brought.mend
+    ? `${brought.why}. Before going by it: ${brought.mend}`
+    : `${brought.why}. The older plan in ${worktree} is left as it was: ask your orchestrator whether slice ${n} still stands before you go on by it`;
 }
 
 /**

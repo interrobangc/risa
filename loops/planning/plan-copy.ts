@@ -515,20 +515,28 @@ export function pull(
 /**
  * pull into DIR for a store topic, a worktree whose first pull failed too; false: TOPIC's plan is the repo's, and
  * nothing is written. Refuses and throws as pull does, and on a store that can't be fetched now: the last fetched copy
- * may lack what another machine saved since, the topic itself too.
+ * may lack what another machine saved since, the topic itself too. USABLE is shown the store's plan first: what it
+ * throws leaves DIR's copy as it was.
  */
-export function refresh(config: Config, topic: string, dir: string, opts: Opts = {}): boolean {
+export function refresh(
+  config: Config,
+  topic: string,
+  dir: string,
+  { usable, ...opts }: Opts & { usable?: (plan: string | null) => void } = {},
+): boolean {
   const planning = planningStore(config);
   const pulled = readBase(dir, topic);
   if (!planning && !pulled) return false;
   if (planning && !storeFor(planning.repo, { env: opts.env ?? process.env }).renew())
     throw new PlanError("the store can't be fetched now, so what was saved last isn't known");
-  if (!pulled && planHome(config, topic, { ...opts, fetch: false }) === "repo") {
+  const home = planHome(config, topic, { ...opts, fetch: false });
+  if (!pulled && home === "repo") {
     // A copy in DIR that neither home holds: a pull cut off before its base, its topic gone from the store since.
     if (readLocal(localPath(config, dir, topic, "plan")) !== null && !inRepo(config, dir, topic))
       throw new PlanError(noPlan(topic));
     return false;
   }
+  if (home !== "repo") usable?.(storeTexts(config, topic, opts.env ?? process.env).plan);
   const { code, lines } = pull(config, topic, dir, { ...opts, fetch: false });
   if (code) throw new PlanError(lines.join("; "));
   return true;
