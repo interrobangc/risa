@@ -159,8 +159,8 @@ type Is = (v: unknown) => boolean;
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
 const isText: Is = (v) => typeof v === "string";
-/** An id or a name: the hub refuses an empty one, and Postgres one with a NUL. */
-const isName: Is = (v) => typeof v === "string" && v !== "" && !v.includes("\0");
+/** An id or a name: the hub refuses an empty one, and Postgres one with a NUL or half a character, with all that is asked beside it. */
+const isName: Is = (v) => typeof v === "string" && v !== "" && !v.includes("\0") && v.isWellFormed();
 const isNumber: Is = (v) => typeof v === "number";
 const orNull =
   (is: Is): Is =>
@@ -193,7 +193,10 @@ const isRunFile = isOf({
   socket: orNull(isText),
   turn: orNull(isOf({ id: orNull(isText), at: isNumber })),
   asking: orNull(isOf({ at: isNumber })),
-  takes: (v) => isObject(v) && Object.values(v).every(isOf({ at: isNumber, bad: orAbsent(isList(isText)) })),
+  takes: (v) =>
+    isObject(v) &&
+    Object.keys(v).every(isName) &&
+    Object.values(v).every(isOf({ at: isNumber, bad: orAbsent(isList(isText)) })),
   claimed: isList(isOf({ id: isName, token: isName, at: isNumber, held: orAbsent(isNumber) })),
   left: isList(isName),
   closing: orNull(isNumber),

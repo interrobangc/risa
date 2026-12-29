@@ -3,6 +3,7 @@
 // and none for being one too many.
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
+import { isUsedUp } from "../shared/used-up.ts";
 import { ChatBusy, atOnce, change, chatRuns, isOver, readRun, runWrittenAt, runsIn } from "./chat-run.ts";
 import type { EarlierLog, Run, RunFile, StopNote } from "./chat-run.ts";
 import { pidLive } from "./liveness.ts";
@@ -102,22 +103,23 @@ export function logsOf(
 const orNothing = <T>(list: T[]) => (list.length ? list : undefined);
 
 /**
- * RUN's CONVERSATION, held before, is done with. SEEN: what of it was read, its transcript's SIZE and its Stops; where
- * there is more by now, as the run went back to it and left it again, or the transcript is gone, nothing goes and the
- * answer is false.
+ * RUN's CONVERSATION, held before, is done with. SEEN: what of it was read, by the SIZES of its transcripts, and its
+ * Stops; where there is more by now in any, as the run went back to it and left it again, or one is gone, nothing goes
+ * and the answer is false.
  */
 export const readLog = (
   run: Run,
   conversation: string,
-  seen: { size: number; stops: string[] } | null = null,
+  seen: { sizes: Record<string, number>; stops: string[] } | null = null,
 ): boolean =>
   change(run, true, (file) => {
     if (file.conversation === conversation) return true;
-    const log = file.earlier?.findLast((e) => e.conversation === conversation);
-    if (seen && log) {
-      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size;
+    const its = (file.earlier ?? []).filter((e) => e.conversation === conversation);
+    if (seen && its.length) {
+      const isSeen = ({ transcript }: EarlierLog) =>
+        (statSync(transcript, { throwIfNoEntry: false })?.size ?? 0) === (seen.sizes[transcript] ?? 0);
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
-      if (size !== seen.size || !(file.stops ?? []).every(known)) return false;
+      if (!its.every(isSeen) || !(file.stops ?? []).every(known)) return false;
     }
     file.earlier = orNothing((file.earlier ?? []).filter((e) => e.conversation !== conversation));
     file.stops = orNothing((file.stops ?? []).filter((s) => s.conversation !== conversation));
@@ -135,11 +137,7 @@ export const stopTold = (run: Run, id: string, entry: string | null, open: (stri
     if (!stop) return;
     stop.entry = entry;
     const its = file.stops?.filter((s) => s.conversation === stop.conversation) ?? [];
-    const isOpen = (turn: string | null) =>
-      open.includes(turn) || its.some((s) => s.turn === turn && s.entry === undefined);
-    const isPassed = (was: StopNote) =>
-      its.some((s) => s.entry !== undefined && s.turn !== was.turn && s.at > was.at);
-    file.stops = file.stops?.filter((s) => !its.includes(s) || isOpen(s.turn) || !isPassed(s));
+    file.stops = file.stops?.filter((s) => !its.includes(s) || !isUsedUp(s, its, open));
   });
 
 /** Nothing in SESSIONS' folder is to be read: its project isn't published. A run whose lock is held is left to the next call: the answer is their sessions' names. */

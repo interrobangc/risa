@@ -77,17 +77,26 @@ describe("a conversation before a clear", () => {
     const { sessions, scout } = folder();
     const transcript = join(dirname(sessions), "talk.jsonl");
     const s = scout();
-    chat.bindRun(s.run, { conversation: "talk-a", transcript, socket: "/s/launch-1" }, "", {});
+    const older = join(dirname(sessions), "older.jsonl");
+    const bind = (/** @type {string} */ conversation, /** @type {string} */ file, socket = "/s/woken") =>
+      chat.bindRun(s.run, { conversation, transcript: file, socket }, "", {});
+    bind("talk-a", older, "/s/launch-1");
+    // Woken as another process, it has the conversation in another file.
+    bind("talk-a", transcript);
     s.stop("t1", "same", "talk-a");
-    s.bind("talk-b");
+    bind("talk-b", "/logs/talk-b.jsonl");
     const stops = (s.file().stops ?? []).map((x) => x.id);
-    const read = (/** @type {any} */ seen) => logs.readLog(s.run, "talk-a", seen);
+    const read = (/** @type {any} */ { size, stops }, old = 0) =>
+      logs.readLog(s.run, "talk-a", { sizes: { [transcript]: size, [older]: old }, stops });
     expect(read({ size: 3, stops })).toBe(false);
     writeFileSync(transcript, "four");
     expect(read({ size: 3, stops })).toBe(false);
     expect(read({ size: 4, stops: [] })).toBe(false);
     expect(s.file().earlier?.map((e) => e.conversation)).toContain("talk-a");
-    expect(read({ size: 4, stops })).toBe(true);
+    // Any of its files counts, not the last alone.
+    writeFileSync(older, "more");
+    expect(read({ size: 4, stops })).toBe(false);
+    expect(read({ size: 4, stops }, 4)).toBe(true);
     expect(s.file().earlier?.map((e) => e.conversation)).not.toContain("talk-a");
   });
 

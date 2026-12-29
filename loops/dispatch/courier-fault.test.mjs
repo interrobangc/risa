@@ -143,3 +143,11 @@ it("that ran is cleared past a lock a killed watchdog left, so its next failure 
   await m.at(3 * LASTING_MS + 2, "started");
   expect(existsSync(`${m.note}.lock`)).toBe(false);
 });
+
+it("that ran and fails anew is told though the clock was set back between", async () => {
+  const m = machine();
+  for (const ms of [0, LASTING_MS]) await m.at(ms);
+  await m.at(LASTING_MS + 1, "started");
+  for (const ms of [-LASTING_MS, 0, 1]) await m.at(ms);
+  expect(m.filed).toHaveLength(2);
+});

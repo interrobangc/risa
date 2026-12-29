@@ -7,6 +7,7 @@
 // the hub is; one that got no answer is simply made again, and where it was made after all the hub says so.
 import { statSync } from "node:fs";
 import type { LogEntries, LogEntry, SaidAsk } from "../providers/door.ts";
+import { isUsedUp } from "../shared/used-up.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import type { Db, connect as connectHub } from "../store/hub-db.ts";
 import { readTakeMark } from "./console-envelope.ts";
@@ -257,10 +258,12 @@ export function startPublisher(
     let done = true;
     const told = new Set<string>();
     for (const run of log.runs) {
-      // Its launch's last file of it comes first, and stands for those before.
+      // Once for its launch, with every file that had it in.
       if (told.has(run.launch)) continue;
       told.add(run.launch);
-      const seen = stops && { size: readOf(run, f) ?? 0, stops };
+      const its = log.runs.filter((r) => r.launch === run.launch);
+      const sizes = () => Object.fromEntries(its.map((r) => [r.transcript, readOf(r, f) ?? 0]));
+      const seen = stops && { sizes: sizes(), stops };
       done = (await facts.readLog(run, log.conversation, seen)) && done;
     }
     f.done = done;
@@ -606,10 +609,7 @@ export function startPublisher(
       // And what its files have that the newest's lacks.
       const { transcript } = newest;
       if (!log.runs.every((r) => r.transcript === transcript || isRead(r, f))) return true;
-      const later = (s: StopHere) =>
-        !f.stops.some((o) => o.entry === undefined && o.turn === s.turn) &&
-        f.stops.some((o) => o.entry !== undefined && o.turn !== s.turn && o.at > s.at);
-      return log.stops.some((s) => !later(s));
+      return log.stops.some((s) => !isUsedUp(s, f.stops));
     },
     done: run(),
   };

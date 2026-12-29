@@ -399,6 +399,8 @@ it("a run file that can't be read costs its own session alone, and the project i
     { conversation: "", transcript: "talk.jsonl" },
     { waited: {} },
     { conversation: "a\0b" },
+    { conversation: "\ud800" },
+    { takes: { "a\0b": { at: 1 } } },
   ].map((over) => JSON.stringify({ ...scout.file(), ...over }));
   for (const text of ['{"v":1,"ma', "{}", lost, bare, ...odd]) {
     told.length = 0;

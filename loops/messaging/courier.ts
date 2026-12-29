@@ -93,7 +93,7 @@ export type CourierFacts = {
   readLog(
     run: RunRef,
     conversation: string,
-    seen: { size: number; stops: string[] } | null,
+    seen: { sizes: Record<string, number>; stops: string[] } | null,
   ): Promise<boolean>;
   /** STOP is settled: by the message ENTRY, or null, its answer never came. OPEN: the turns of its conversation's Stops that still wait. */
   stopTold(stop: StopHere, entry: string | null, open: (string | null)[]): Promise<void>;
