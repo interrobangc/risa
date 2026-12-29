@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import { expect } from "vitest";
 import { launches, startsIn, type Seen, type Start } from "./arms-record.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { feedStdin } from "./run-async.ts";
 import { poolCores } from "./test-limits.mjs";
 import { useCompileCache } from "./compile-cache.ts";
 import { copyLoops } from "./test-loops-files.mjs";
@@ -351,7 +352,7 @@ export function runDoor(f: Project, c: Case, door: string, log: string): Promise
     child.stderr?.on("data", (d: unknown) => {
       err += d;
     });
-    if (c.stdin !== undefined) child.stdin?.end(c.stdin);
+    if (c.stdin !== undefined) feedStdin(child, c.stdin, reject);
     child.on("error", reject);
     child.on("close", (code: number | null, signal: NodeJS.Signals | null) =>
       resolve({

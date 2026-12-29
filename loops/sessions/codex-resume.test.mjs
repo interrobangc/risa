@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { endCodexRuns } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
 import { secs } from "../test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -89,26 +90,8 @@ const driverState = () => JSON.parse(readFileSync(headlessFile("state.json"), "u
 const sent = (method) => fakeRecord(join(state, "record.jsonl")).filter((m) => m.method === method);
 const cue = (lines) =>
   writeFileSync(join(state, "script.jsonl"), lines.map((c) => JSON.stringify(c)).join("\n") + "\n");
-const groupAlive = (pid) => {
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch {
-    // fallback: no such group: every process of it is gone
-    return false;
-  }
-};
-const ended = async (pid) => {
-  for (let i = 0; i < 200 && groupAlive(pid); i++) await new Promise((r) => setTimeout(r, 50));
-  return groupAlive(pid);
-};
-const killGroup = (pid) => {
-  try {
-    process.kill(-pid, "SIGKILL");
-  } catch {
-    // fallback: gone already
-  }
-};
+/** Ends the run whose driver is PID, its chat's lock with it: the name can start again at once (RISA-5735). */
+const endRun = (pid) => endCodexRuns([pid], join(project, ".loops"));
 /** Waits for the driver's state file to say STATUS. */
 const until = async (status) => {
   for (let i = 0; i < 200 && driverState().status !== status; i++)
@@ -147,16 +130,12 @@ beforeAll(() => {
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "RISA_SESSIONS_DIR", "CLAUDE_CONFIG_DIR"])
     delete env[k];
 }, scaledWait(60_000));
-afterAll(() => {
-  if (existsSync(headlessFile("state.json"))) killGroup(driverState().pid);
+afterAll(async () => {
+  if (existsSync(headlessFile("state.json"))) await endRun(driverState().pid);
   removeTemp(root);
 });
 beforeEach(async () => {
-  if (existsSync(headlessFile("state.json"))) {
-    const { pid } = driverState();
-    killGroup(pid);
-    await ended(pid);
-  }
+  if (existsSync(headlessFile("state.json"))) await endRun(driverState().pid);
   rmSync(state, { recursive: true, force: true });
   mkdirSync(state);
   rmSync(join(project, ".loops"), { recursive: true, force: true });
@@ -205,8 +184,7 @@ describe("session.sh --headless --cli codex --resume", () => {
   it("replaces a dead driver with one resuming the record's thread under the same launch id, the new pid recorded", async () => {
     launched();
     const before = record();
-    killGroup(before.pid);
-    expect(await ended(before.pid)).toBe(false);
+    await endRun(before.pid);
 
     const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
@@ -232,8 +210,7 @@ describe("session.sh --headless --cli codex --resume", () => {
     launched();
     const { launchId: _gone, ...old } = record();
     writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify(old));
-    killGroup(old.pid);
-    expect(await ended(old.pid)).toBe(false);
+    await endRun(old.pid);
 
     const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
@@ -245,8 +222,7 @@ describe("session.sh --headless --cli codex --resume", () => {
     cue([TURN_ENDS]);
     launched();
     const before = record();
-    killGroup(before.pid);
-    expect(await ended(before.pid)).toBe(false);
+    await endRun(before.pid);
     const file = headlessFile("spec.json");
     const { companion: _, chatFile, ...old } = JSON.parse(readFileSync(file, "utf8"));
     writeFileSync(file, JSON.stringify(old));
@@ -275,8 +251,7 @@ describe("session.sh --headless --cli codex --resume", () => {
   it("replaces a driver whose pid another process took (its start not the record's)", async () => {
     launched();
     const before = record();
-    killGroup(before.pid);
-    expect(await ended(before.pid)).toBe(false);
+    await endRun(before.pid);
     // The record names a running pid (this test's) whose start isn't the record's (an hour off).
     const file = join(sessions, `${NAME}.json`);
     const started = new Date(Date.now() - 3_600_000).toISOString();
