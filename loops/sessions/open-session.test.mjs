@@ -267,8 +267,15 @@ describe("backlog, recovery and hotfix sessions", () => {
         record: { kind: "backlog", model: "sonnet", managed: true, remote: "backlog - x" },
       }).command,
     ).toBe(
-      `cd /m && ${wrapper} backlog-x --kind backlog --managed --headless -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
+      `cd /m && ${wrapper} backlog-x --kind backlog --managed --headless -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog --name x)"`,
     );
+    // Its mark goes with it, to the wrapper and the prompt (RISA-5728).
+    const { command } = chooseMainCommand({
+      ...{ name: "backlog-x", main: "/m", wrapper },
+      record: { kind: "backlog", interactive: true, remote: "backlog - x" },
+    });
+    expect(command).toContain("--kind backlog --interactive --headless");
+    expect(command).toContain("prompt.sh backlog --name x --interactive)");
   });
 
   it("a stopped researcher reopens as a researcher, also under the name it had before; a task is refused", () => {

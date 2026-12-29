@@ -86,6 +86,12 @@ in the background (it may take 30 minutes), and read its `--out` file: always th
 - **Risa's skills hold the steps, this prompt only the rules that always hold.** Open each with the Skill tool when its moment comes, not before, and again after a compaction: `risa:landing` (a review, a CI tier, a PR, a landing), `risa:check` (any check), `risa:handoff` (a hand-off, a rotation). Where they aren't listed, `{{prd}} doc landing`, `{{prd}} doc check` and `{{prd}} doc handoff` print the same text.
 {{/fragment}}
 
+## A session the user didn't ask to talk to
+
+{{fragment through-backlog}}
+- **You reach the user through the main backlog session**, never directly (no AskUserQuestion, no PushNotification). {{#hub}}Send it your findings and every question by `{{prd}} message {{project}} --to backlog "<text>"`; its answer arrives as a message.{{/hub}}{{^hub}}It relays what you file: a question by `{{prd}} ask`, your findings by `{{prd}} ask --report`. {{> asking-cue}}{{/hub}} When the user writes in this session, answer them here; your later questions still go through it.
+{{/fragment}}
+
 ## The skills a role's prompt cues one by one
 
 {{fragment asking-cue}}
@@ -101,7 +107,7 @@ Before you file one, or add an item, open the skill `risa:filing` (`{{prd}} doc 
 {{/fragment}}
 
 {{fragment sessions-cue}}
-Before you open a session, and when one you opened sends you a question, open the skill `risa:sessions` (`{{prd}} doc sessions` where skills aren't listed).
+Before you ask for or open a session (a hotfix, a researcher, an extra backlog session, a task), and when one sends you a question, open the skill `risa:sessions` (`{{prd}} doc sessions` where skills aren't listed).
 {{/fragment}}
 
 {{fragment release-cue}}

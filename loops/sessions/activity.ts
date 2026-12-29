@@ -15,7 +15,7 @@
 //     model, startedAt, background }).
 //   - activityRows(sessions, { heartbeatDir, jobs, now, … }): one row per live
 //     session (recordLive), in name order: name, pid, label (sessionLabel, or null),
-//     state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
+//     role (roleOfSession), interactive (captain.ts userFacing: true or false), state, since, userAt (the heartbeat's promptAt), commands, subagents, jobs
 //     (its owner's waiting or running jobs: { id, name, state, startedAt }), context
 //     ({ size, limit, hard, over, note } as context-size.ts liveSizes reads it: limit and
 //     hard its kind's under the project's config; size, over and note null with no
@@ -34,8 +34,9 @@ import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context-size
 import { jobState, readRecords as readJobs } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
-import { CAPTAIN_SESSION, listingAhead, listingOf, machineFlavor } from "./captain.ts";
+import { CAPTAIN_SESSION, listingAhead, listingOf, machineFlavor, userFacing } from "./captain.ts";
 import type { Listing } from "./captain.ts";
+import { roleOfSession } from "../roles/door.ts";
 import { sessionLabel } from "./session-names.ts";
 import { defaultDir } from "./record.ts";
 import { passProbe, recordLive } from "./liveness.ts";
@@ -214,12 +215,9 @@ export function activityRows(
     return {
       name,
       pid: record.pid,
-      label:
-        sessionLabel(
-          { name, kind: record.kind ?? "", remote: record.remote ?? null, by: record.by ?? null },
-          flavor,
-          worn,
-        ) || null,
+      label: sessionLabel({ ...record, name }, flavor, worn) || null,
+      role: roleOfSession(record.kind ?? "", record.role),
+      interactive: userFacing({ ...record, name }),
       state,
       since,
       userAt: typeof beat?.promptAt === "string" ? beat.promptAt : null,

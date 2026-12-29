@@ -52,11 +52,11 @@ export function finishAnswer({ code, out }: Finish): PhaseResult {
 /** A hotfix's landing with neither --pr nor --local, BY whom its session record says it was started. */
 export function hotfixPath(session: string, by: string): PhaseResult {
   const lands = "a hotfix lands through a PR or locally, and";
-  if (!by || by === "user")
+  if (by === "user")
     return refuse("usage", `${lands} the user chooses: ask them "PR or local?", then pass --pr or --local`);
   return refuse(
     "usage",
-    `${lands} ${session}'s session chooses (started by ${by}, not the user): --local for a docs or tooling-only fix or a one-file fix with green CI, else --pr; ask the user nothing`,
+    `${lands} ${session}'s session chooses (started by ${by || "an agent"}, not the user): --local for a docs or tooling-only fix or a one-file fix with green CI, else --pr; ask the user nothing`,
   );
 }
 

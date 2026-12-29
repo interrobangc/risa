@@ -102,7 +102,7 @@ console.log("captain-orla");
 `);
 /** Sessions' door imports captain.ts too (a start asks it which program runs): the stub speaks only when it is the file started. */
 const CAPTAIN = CAPTAIN_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/captain.ts")) {\n').concat(
-  `}\nexport const ${["CAPTAINS", "CAPTAIN_SESSION", "keptPersona", "listingAhead", "listingOf", "machineFlavor", "machineHeld", "machinePersona", "nextCaptain", "pickCaptain", "wornBy", "wornNow"].map((n) => `${n} = undefined`).join(", ")};\n`,
+  `}\nexport const ${["CAPTAINS", "CAPTAIN_SESSION", "isMainBacklog", "keptPersona", "listingAhead", "listingOf", "machineFlavor", "machineHeld", "machinePersona", "nextCaptain", "personaRole", "pickCaptain", "userFacing", "wearsPersona", "wornBy", "wornNow"].map((n) => `${n} = undefined`).join(", ")};\n`,
 );
 
 /** The planner's model: STUB_PLANNER (default fable); fail fails. */

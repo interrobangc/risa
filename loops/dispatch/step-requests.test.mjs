@@ -9,10 +9,10 @@ const NOW = 1767261600000;
 const request = { id: "r1", kind: "backlog", name: "loaf", session: "backlog-loaf", from: "backlog" };
 
 /**
- * @param {{ action?: string, asker?: string, answers?: Parameters<typeof fakeDoor>[0],
+ * @param {{ action?: string, asker?: string, askedAt?: string, answers?: Parameters<typeof fakeDoor>[0],
  *   fault?: { act: string, error: Error } }} given
  */
-const act = ({ action = "open", asker = "backlog", answers = {}, fault }) => {
+const act = ({ action = "open", asker = "backlog", askedAt = "", answers = {}, fault }) => {
   const { door, calls } = fakeDoor(answers);
   /** @type {string[]} */
   const said = [];
@@ -23,7 +23,7 @@ const act = ({ action = "open", asker = "backlog", answers = {}, fault }) => {
   };
   const d = /** @type {any} */ ({
     action,
-    request: { ...request, from: asker },
+    request: { ...request, from: asker, ...(askedAt ? { askedAt } : {}) },
     why: "the limit is reached",
   });
   const acted = actOnRequest(d, NOW, { ...door, ...failing }, (l) => void said.push(l));
@@ -46,6 +46,17 @@ describe("a session request", () => {
     expect(calls[2]?.[2]).toMatchObject({ state: "refused", why: "the name is taken", confirmed: false });
     expect(said).toEqual(["session request r1: refused (the name is taken)"]);
     expect(act({ answers, asker: "coordinator" }).names).toContain("tell");
+  });
+
+  it("asked of the coordinator, tells its asker once: refused or served now, opened once the start watch confirms (RISA-5728)", () => {
+    const askedAt = "2026-11-22T11:00:00Z";
+    const told = (/** @type {Parameters<typeof act>[0]} */ given) =>
+      act({ ...given, askedAt }).calls.filter(([name]) => name === "tell");
+    const refused = told({ answers: { unopened: "the name is taken" } });
+    expect(refused).toHaveLength(1);
+    expect(String(refused[0])).toContain("the name is taken");
+    expect(told({ action: "serve" })).toHaveLength(1);
+    expect(told({})).toEqual([]);
   });
 
   it("is served, with nothing opened, by a session that is up", () => {

@@ -32,6 +32,12 @@ export type BacklogFacts = CommonFacts & {
   memoryLine: string;
   waits: readonly Wait[];
   persona: PersonaFacts | null;
+  /** An extra backlog session's own name; null: the main one. */
+  extra: string | null;
+  /** Whether it talks to the user itself: the main one, and an extra one they asked for as interactive. */
+  interactive: boolean;
+  /** Whether messages have a hub to go through. */
+  hub: boolean;
 };
 
 export type GuideFacts = CommonFacts & {
@@ -65,6 +71,12 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
     c.fill({ brief_text: text });
     if (user || directives) c.choose("from-the-user");
   }
+  if (facts.extra !== null) {
+    c.choose("extra");
+    c.fill({ name: facts.extra });
+  }
+  if (!facts.interactive) c.choose("unmarked");
+  if (facts.hub) c.switch("hub");
   if (facts.peers.length) {
     const rows = facts.peers.map((p) => peerRows(c, p));
     const falls = rows.map((r) => r.fall).filter(Boolean);

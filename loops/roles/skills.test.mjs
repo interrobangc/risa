@@ -72,6 +72,14 @@ describe.each(SKILLS)("the %s skill", (name) => {
   });
 });
 
+it("the sessions skill gives the command that asks for each kind of session (RISA-5728)", () => {
+  const text = file("sessions");
+  for (const kind of ["backlog", "researcher", "task"])
+    expect(text, kind).toMatch(new RegExp(`risa session request ${kind} <name>`));
+  expect(text).toMatch(/risa hotfix <name> --open/);
+  for (const flag of ["--interactive", "--now", "--for triage|items|card|prd"]) expect(text).toContain(flag);
+});
+
 it("the command refuses --extras for a role that is no skill", () => {
   const r = runGroup(
     process.execPath,

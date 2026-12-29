@@ -34,7 +34,7 @@ export const landTarget = (given: string, config: Config): LandTarget =>
 
 /**
  * What hotfix TOPIC's session record in MAIN says: its backlog `item` ("" with none), who
- * started it (`by`, "" with none) and whether that is the user. With no record, or no starter in it, it is the user's.
+ * started it (`by`, "" with none) and whether that is the user.
  */
 export function hotfixRecord(
   topic: string,
@@ -45,6 +45,6 @@ export function hotfixRecord(
   return {
     item: String(record?.item ?? ""),
     by: String(record?.by ?? ""),
-    users: userFacing("hotfix", record?.by),
+    users: userFacing({ name: topic, kind: "hotfix", by: record?.by }),
   };
 }

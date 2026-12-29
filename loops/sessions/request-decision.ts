@@ -13,7 +13,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adapters } from "../providers/door.ts";
-import { CAPTAINS, CAPTAIN_SESSION } from "./captain.ts";
+import { CAPTAINS, CAPTAIN_SESSION, userFacing } from "./captain.ts";
 import { ROTATING_GRACE_MS, START_CONFIRM_MS } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_MAX_BACKLOG_SESSIONS, RequestError } from "./request-error.ts";
@@ -25,6 +25,9 @@ import { MACHINE_TAG, PERSONA_TAG } from "./session-names.ts";
 export type RequestSession = {
   name: string;
   kind?: string;
+  /** Its record's role and mark: what a request for its name is compared with. */
+  role?: string;
+  interactive?: boolean;
   live: boolean;
   rotating?: boolean;
   rotatingAt?: number | string | null;
@@ -89,10 +92,22 @@ function liveBacklog({
   return held;
 }
 
+/** Why the live session UP isn't what REQUEST asks for, or null: its role and its mark are the request's. */
+function otherThan(request: SessionRequest, up: RequestSession): string | null {
+  const words = (role: string | undefined, interactive: boolean) =>
+    `${interactive ? "an interactive" : "an unmarked"} ${role ?? "backlog session"}`;
+  const is = words(up.role, userFacing(up));
+  const asked = words(request.role, request.interactive === true);
+  return is === asked
+    ? null
+    : `\`${request.remote}\` is already live as ${is}, not ${asked}: it is left as it is; end it first, or ask under another name`;
+}
+
 /**
  * What this tick does with the oldest pending request. A request whose session is up
  * already (a live record or a running process of its name) is served, never refused:
- * that session is the one it asked for (RISA-4453); one only starting or rotating is refused.
+ * that session is the one it asked for (RISA-4453), unless its record has another role or mark, which
+ * a request never changes: refused, saying what it is. One only starting or rotating is refused.
  * @param facts starting: backlog sessions opened moments ago that aren't up yet; startGraceMs: how long
  *   an opened request holds its name before its session is up; workOff: why nothing opens, or null
  */
@@ -131,6 +146,9 @@ export function requestDecision({
     .filter((r) => r.state === "opened" && now - Date.parse(r.doneAt ?? "") < startGraceMs)
     .map((r) => r.session);
   const held = liveBacklog({ sessions, processes, starting: [...starting, ...opened], now, env });
+  const up = sessions.find((s) => s.name === request.session && s.kind === "backlog" && s.live);
+  const other = up && otherThan(request, up);
+  if (other) return { action: "refuse", request, why: other };
   if (upBacklog(sessions, processes, env).has(request.session))
     return { action: "serve", request, why: `served by the live \`${request.remote}\`` };
   if (held.has(request.session))
@@ -376,8 +394,11 @@ export function settleRequest(
   return next;
 }
 
+/** Whether R waits still: for the dispatcher, or for the coordinator to open it. */
+const isOpen = (r: SessionRequest) => r.state === "pending" || r.state === "asked";
+
 /**
- * Withdraws a pending request (RISA-3766): settles it cancelled with WHY, so the
+ * Withdraws a request still pending, or asked and not yet opened (RISA-3766): settles it cancelled with WHY, so the
  * dispatcher never opens it and it prunes a day later like any settled one. Refuses
  * a missing request, a settled one, and one the dispatcher has stamped (openingAt):
  * it is being opened, so its session is stopped instead.
@@ -395,7 +416,7 @@ export function cancelRequest(
       dir,
       id,
       (current) => {
-        if (current.state !== "pending")
+        if (!isOpen(current))
           throw new RequestError(`request ${id} is already ${current.state}; nothing to cancel`);
         if (current.openingAt)
           throw new RequestError(
@@ -418,8 +439,7 @@ export function cancelRequest(
   // Re-read under the lock: the dispatcher's stamp takes the same one (RISA-3790).
   return withRequestLock(dir, id, () => {
     r = JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
-    if (r.state !== "pending")
-      throw new RequestError(`request ${id} is already ${r.state}; nothing to cancel`);
+    if (!isOpen(r)) throw new RequestError(`request ${id} is already ${r.state}; nothing to cancel`);
     if (r.openingAt)
       throw new RequestError(
         `request ${id} is being opened (since ${r.openingAt}); it can't be withdrawn now: stop its session, ${r.session}, instead`,
@@ -429,7 +449,7 @@ export function cancelRequest(
 }
 
 /**
- * What `session wait` says of a request now, or null while it waits (pending, a
+ * What `session wait` says of a request now, or null while it waits (asked, pending, a
  * retry, or opened and not yet confirmed); refused, failed or cancelled ends it (1). A stamped request (openingAt) is
  * confirmed only by the start watch's confirmedAt. An older file is not watched:
  * its session's record started at or after its doneAt and live, or ended with

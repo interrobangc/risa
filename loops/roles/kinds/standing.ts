@@ -19,6 +19,10 @@ export type ResearcherFacts = CommonFacts & {
   name: string;
   brief: string | null;
   persona: PersonaFacts | null;
+  /** The user asked for it as interactive: it talks to them itself. */
+  interactive: boolean;
+  /** Whether messages have a hub to go through. */
+  hub: boolean;
 };
 /** A task is its brief, so it always has one. */
 export type TaskFacts = CommonFacts & { name: string; brief: string };
@@ -46,8 +50,10 @@ export function recover(c: Composer): Prompt {
 
 export const tidy = (c: Composer): Prompt => c.print(TIDY);
 
-export function researcher(c: Composer, { name, brief, persona }: ResearcherFacts): Prompt {
+export function researcher(c: Composer, { name, brief, persona, interactive, hub }: ResearcherFacts): Prompt {
   if (brief !== null) c.brief("researcher", brief);
+  if (!interactive) c.choose("unmarked");
+  if (hub) c.switch("hub");
   c.fill({ name });
   return c.print(RESEARCHER, persona ? { persona: { role: "researcher", ...persona } } : {});
 }

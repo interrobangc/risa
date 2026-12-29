@@ -27,6 +27,7 @@ import { fileRequest } from "./request-plan-edit.ts";
 import {
   KEEP_SETTLED_MS,
   createRequest,
+  openRequest,
   readRequests,
   stampRequest,
   validName,
@@ -375,7 +376,7 @@ describe("the open line", () => {
 
   it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
     expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --brief '/b.md' || '/t/loops/prompt.sh' backlog)" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed --headless -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
+      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --name 'tides' --brief '/b.md' || '/t/loops/prompt.sh' backlog --name 'tides')" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed --headless -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
     );
   });
 
@@ -386,6 +387,15 @@ describe("the open line", () => {
     expect(line({ role: "researcher", brief: "/b.md" })).toContain(
       `prompt="$('/t/loops/prompt.sh' researcher 'tides' --brief '/b.md' || '/t/loops/prompt.sh' researcher 'tides')"`,
     );
+  });
+
+  it("passes the mark to the wrapper and the prompt, for a marked request alone (RISA-5728)", () => {
+    for (const role of ["researcher", undefined]) {
+      const opened = line({ role, interactive: true });
+      expect(opened).toMatch(/--interactive --managed/);
+      expect(opened).toMatch(/prompt\.sh' (researcher|backlog --name) 'tides' --interactive/);
+      expect(line({ role })).not.toContain("--interactive");
+    }
   });
 
   it("names the program of another program's model, renders its prompt for it, and gives no Remote Control name", () => {
@@ -438,7 +448,7 @@ describe("the command", () => {
     });
 
   it("files a good name, prints its id, and lists it as JSON", () => {
-    const r = cli("request", "backlog", "reminders", "--model", "sonnet");
+    const r = cli("request", "backlog", "reminders", "--for", "triage", "--model", "sonnet");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("r1");
     const [listed] = JSON.parse(cli("requests", "--json").stdout);
@@ -454,7 +464,7 @@ describe("the command", () => {
   it("files a brief", () => {
     const brief = join(root, "cli-brief.md");
     writeFileSync(brief, "Fictional brief.\n");
-    expect(cli("request", "backlog", "one", "--brief", brief).status).toBe(0);
+    expect(cli("request", "backlog", "one", "--for", "card", "--brief", brief).status).toBe(0);
     expect(readFileSync(readRequests(dir)[0].brief, "utf8")).toBe("Fictional brief.\n");
   });
 
@@ -464,8 +474,8 @@ describe("the command", () => {
     mkdirSync(dir, { recursive: true });
     for (const args of [
       ["request", "backlog", "Bad Name"],
-      ["request", "backlog", "ok", "--brief", join(root, "missing.md")],
-      ["request", "backlog", "ok", "--brief", empty],
+      ["request", "backlog", "ok", "--for", "card", "--brief", join(root, "missing.md")],
+      ["request", "backlog", "ok", "--for", "card", "--brief", empty],
       ["request", "hotfix", "ok"],
       ["request", "task", "ok"],
       ["request", "backlog", "ok", "--nope", "x"],
@@ -477,6 +487,29 @@ describe("the command", () => {
       expect(r.stderr).toContain("pnpm prd:");
     }
     expect(readRequests(dir)).toEqual([]);
+  });
+
+  it("files the mark and what a backlog session is for; one with no reason is refused, naming the researcher (RISA-5728)", () => {
+    expect(cli("request", "researcher", "tides", "--interactive").status).toBe(0);
+    expect(cli("request", "backlog", "lists", "--for", "items").status).toBe(0);
+    const [marked, plain] = readRequests(dir);
+    expect(marked).toMatchObject({ name: "tides", interactive: true });
+    expect(plain).toMatchObject({ name: "lists", for: "items" });
+    expect(plain).not.toHaveProperty("interactive");
+    expect(cli("requests").stdout).toContain("researcher - tides (interactive)");
+    const bare = cli("request", "backlog", "why");
+    expect(bare.status).toBe(2);
+    for (const word of ["triage", "items", "card", "prd", "session request researcher why"])
+      expect(bare.stderr).toContain(word.replace("prd", "prd"));
+    const brief = join(root, "marked-steps.md");
+    writeFileSync(brief, "Fictional steps.\n");
+    for (const args of [
+      ["backlog", "x", "--for", "fun"],
+      ["researcher", "x", "--for", "card"],
+      ["task", "x", "--brief", brief, "--interactive"],
+    ])
+      expect(cli("request", ...args).status, args.join(" ")).toBe(2);
+    expect(readRequests(dir)).toHaveLength(2);
   });
 
   it("files a researcher and a task by role", () => {
@@ -662,6 +695,38 @@ describe("session wait rides out a dropped hub connection (RISA-4282)", () => {
     };
     const out = await waitLoop(read, "r7", { end: c.now() + 60_000, ...c, log: () => {} });
     expect([out.code, seq.length]).toEqual([0, 0]);
+  });
+});
+
+describe("a request asked of the coordinator (RISA-5728)", () => {
+  it("waits, is listed so, and opens with its brief and mark whole", () => {
+    const brief = join(root, "asked.md");
+    writeFileSync(brief, "Fictional brief.\n");
+    const asked = {
+      name: "tides",
+      role: "researcher",
+      brief,
+      interactive: true,
+      from: "backlog",
+      asked: true,
+    };
+    const r = createRequest(dir, { ...asked, now: NOW });
+    expect(r).toMatchObject({ state: "asked", askedAt: r.requestedAt });
+    expect(decide({ requests: readRequests(dir) }).action).toBe("none");
+    expect(waitOutcome(r, null, false)).toBeNull();
+    expect(pendingPart(dir)).toMatch(/researcher - tides \(interactive\).*waiting for the coordinator/);
+    // It outlives a day's prune: nothing settled it.
+    createRequest(dir, { name: "later", now: NOW + KEEP_SETTLED_MS + 1000 });
+    const opened = openRequest(dir, r.id);
+    expect(opened).toMatchObject({ state: "pending", interactive: true, askedAt: r.askedAt });
+    expect(readFileSync(opened.brief, "utf8")).toBe("Fictional brief.\n");
+    expect(() => openRequest(dir, r.id)).toThrow(/is pending/);
+    expect(() => openRequest(dir, "r99")).toThrow(RequestError);
+  });
+
+  it("is withdrawn as a pending one is", () => {
+    const r = createRequest(dir, { name: "ebb", asked: true, now: NOW });
+    expect(cancelRequest(dir, r.id, undefined, NOW).state).toBe("cancelled");
   });
 });
 
@@ -1023,6 +1088,16 @@ describe("session.sh's role (through the wrapper)", () => {
     expect(rec().role).toBeUndefined();
   });
 
+  it("states the mark at each start, never an earlier one's, and refuses it on a task or another kind (RISA-5728)", () => {
+    const first = run(["--role", "researcher", "--interactive"]);
+    expect(first.status, first.stderr).toBe(0);
+    expect(rec().interactive).toBe(true);
+    expect(run(["--role", "researcher"]).status).toBe(0);
+    expect(rec().interactive).toBe(false);
+    expect(run(["--role", "task", "--interactive"]).status).not.toBe(0);
+    expect(run(["--kind", "inbox", "--interactive"]).status).not.toBe(0);
+  });
+
   it("refuses an unknown role, and a role on another kind", () => {
     expect(run(["--role", "scribe"]).status).not.toBe(0);
     expect(run(["--kind", "inbox", "--role", "task"]).status).not.toBe(0);
@@ -1130,7 +1205,10 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
   it("serves a request whose session is already live: opens nothing, tells no refusal, and its wait exits 0", () => {
     const { p, env, box } = project("served");
     const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: NOW });
-    const record = { pid: 1, kind: "backlog", started: new Date(NOW - 3_600_000).toISOString() };
+    const record = {
+      ...{ pid: 1, kind: "backlog", interactive: false },
+      started: new Date(NOW - 3_600_000).toISOString(),
+    };
     const acted = requestStep(
       p,
       /** @type {any} */ ({

@@ -241,8 +241,7 @@ export function liveSizes(
       readAt: size?.readAt ?? null,
       keep,
       note: sizeNote(size, { limit, hard, now }),
-      label:
-        sessionLabel({ name, kind: record.kind ?? "", remote: record.remote ?? null }, flavor, worn) || null,
+      label: sessionLabel({ ...record, name }, flavor, worn) || null,
       userAt,
     };
   });

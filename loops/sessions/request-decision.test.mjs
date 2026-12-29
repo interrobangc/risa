@@ -21,7 +21,7 @@ const req = (id, name, extra = {}) => ({
   state: "pending",
   ...extra,
 });
-const live = (name, extra = {}) => ({ name, kind: "backlog", live: true, ...extra });
+const live = (name, extra = {}) => ({ name, kind: "backlog", interactive: false, live: true, ...extra });
 const decide = (facts) => requestDecision({ processes: [], now: NOW, startGraceMs: GRACE_MS, ...facts });
 
 describe("a process line", () => {
@@ -98,6 +98,31 @@ describe("the decision", () => {
     ).toMatchObject(refused);
     const opened = req("r1", "a", { state: "opened", doneAt: new Date(NOW - 1000).toISOString() });
     expect(decide({ requests: [opened, ...requests] })).toMatchObject(refused);
+  });
+
+  it("refuses a name whose live session has another mark or role, saying what it is, and serves a match (RISA-5728)", () => {
+    const ask = (/** @type {object} */ asked, /** @type {object} */ is) =>
+      decide({ requests: [req("r2", "a", asked)], sessions: [live("backlog-a", is)] });
+    const [marked, unmarked] = [{ interactive: true }, { interactive: false }];
+    const researcher = { role: "researcher" };
+    expect(ask(marked, { ...unmarked, ...researcher })).toMatchObject({ action: "refuse" });
+    for (const [asked, is, says] of /** @type {[object, object, RegExp][]} */ ([
+      [{ ...researcher, ...marked }, { ...researcher, ...unmarked }, /live as an unmarked researcher/],
+      [researcher, { ...researcher, ...marked }, /live as an interactive researcher/],
+      [{}, researcher, /live as an unmarked researcher/],
+      // From before the marks: it still talks to the user.
+      [{}, { interactive: undefined }, /live as an interactive backlog session/],
+    ])) {
+      const d = ask(asked, is);
+      expect(d.action).toBe("refuse");
+      expect(d.why).toMatch(says);
+    }
+    expect(ask({ ...researcher, ...marked }, { ...researcher, ...marked }).action).toBe("serve");
+    expect(ask(researcher, researcher).action).toBe("serve");
+  });
+
+  it("leaves one asked of the coordinator alone", () => {
+    expect(decide({ requests: [req("r1", "a", { state: "asked" })] }).action).toBe("none");
   });
 
   it("a name is free again once its session ended, its rotation expired or its start grace passed", () => {

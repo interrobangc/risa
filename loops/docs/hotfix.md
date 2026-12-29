@@ -10,10 +10,10 @@ One contained fix, outside the PRD rules and cap: `.loops/hotfix-<name>` on `{{h
 4. **Commit** on `{{hotfix}}<name>` (Conventional Commits; `fix(<area>): …` by default).
 5. **Land it, mark its item done and remove it:** the `risa:landing` skill, _A hotfix_ (`{{prd}} doc landing`).
 
-**Two modes**, by its starter (`{{prd}} hotfix --by`; default `user` from a terminal outside Claude, else `agent`; agents never pass `--by user`):
+**Two modes**, by its starter (`{{prd}} hotfix --by`; default `user` from a terminal outside Claude, else `agent`). An agent passes `--interactive`, on the user's word "interactive" alone, to make it theirs; a rerun never changes it:
 
 - **Ask-first** (the user's): asks before slow or shared steps and a test run past the named ones. On their word it runs through (answering "PR or local?"): design questions to the user, others to the coordinator (`coordinator: none`: the user).
-- **Run-through** (any other): with no `--item`, files an urgent item its commits cite; questions past its code (design too) to its starter, never the user; `bye` right after its own `rm`, unasked (nothing to fix: on its starter's go).
+- **Run-through** (any other): with no `--item`, files an urgent item its commits cite; questions past its code (design too) to its starter (`coordinator: none`: the main backlog session), never the user, who is answered where they write; `bye` right after its own `rm`, unasked (nothing to fix: on its starter's go).
 - **Either**, told to do the backlog's or coordinator's job, talks first.
 - **Talk it through first** on a judgement call: ask by the `risa:asking` skill (`{{prd}} doc asking`).
 - Background agents: in its worktree only.

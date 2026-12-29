@@ -1,7 +1,8 @@
 // The words of a session request: the line that opens its session, what its requester and the
-// coordinator are told, and the lists `session requests` and `status` print. One from the coordinator (`from`
-// coordinator) that is refused or fails is also told to its mailbox (coordinatorText, sent by the dispatcher's
-// steps), since it reads no board notice (RISA-2230).
+// coordinator are told, and the lists `session requests` and `status` print. The session
+// that asked is also told in its mailbox (askerOf, askerText, sent by the dispatcher's steps): the coordinator of one
+// it filed that is refused or fails, since it reads no board notice (RISA-2230), and a backlog-kind session of
+// whatever comes of one it asked the coordinator for (RISA-5728).
 import { join } from "node:path";
 import { MAX_TEXT, oneLine } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
@@ -13,22 +14,25 @@ import { scriptLoops } from "./release-script.ts";
 import { RequestsDown, readAllRequests, requestModel } from "./request-store.ts";
 import type { SessionRequest } from "./request-store.ts";
 
-/** Whether a request's outcomes go to the coordinator's mailbox too: it filed it. */
-export const fromCoordinator = (r: SessionRequest) => r.from === COORDINATOR;
+/** Whose mailbox R's outcomes go to: the session that asked the coordinator for it, or the coordinator of one it filed itself; null: nobody's. */
+export const askerOf = (r: SessionRequest): string | null =>
+  r.askedAt || r.from === COORDINATOR ? r.from : null;
 
 /** The command that files R again. */
 export const retryCommand = (r: SessionRequest) =>
-  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.brief ? " --brief <file>" : ""}${r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
+  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief ? " --brief <file>" : ""}${r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
+
+/** What came of a request, for its asker. */
+export type RequestOutcome = "opened" | "refused" | "failed" | "up";
 
 /**
- * The coordinator's mailbox message on a request it filed: refused (the opener or the
- * decision said no), failed (opened, never started) or up (refused, then seen live).
+ * The mailbox message for a request's asker (askerOf): opened (its session is up), refused (the
+ * opener or the decision said no), failed (opened, never started) or up (refused, then seen live).
  * Names the id, the session, why and what clears it.
  */
-export function coordinatorText(
-  r: SessionRequest,
-  { outcome, why }: { outcome: "refused" | "failed" | "up"; why?: string },
-) {
+export function askerText(r: SessionRequest, { outcome, why }: { outcome: RequestOutcome; why?: string }) {
+  if (outcome === "opened")
+    return `Session request ${r.id}: ${r.session} is up${r.interactive ? ", interactive: it talks to the user itself" : ""}.`;
   if (outcome === "up")
     return `Session request ${r.id} came up after all: ${r.session} is live; don't open it again.`;
   const what = outcome === "failed" ? "was opened but never started" : "was not opened";
@@ -61,7 +65,8 @@ export function requestLine({
   const program = adapterFor(programFor({ role: null, asked: r.model }).cli);
   const other = program.id === programOf(null) ? null : program.id;
   const script = `${other ? `${AGENT_CLI_VAR}=${other} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))}`;
-  const plain = r.role ? `${script} ${r.role} ${sh(r.name)}` : `${script} backlog`;
+  const mark = r.interactive ? " --interactive" : "";
+  const plain = `${script} ${r.role ? `${r.role} ${sh(r.name)}` : `backlog --name ${sh(r.name)}`}${mark}`;
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
   const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;
   const role = r.role ? ` --role ${r.role}` : "";
@@ -70,7 +75,7 @@ export function requestLine({
   // The prompt is rendered in a checked assignment first: as an argument, a failing
   // "$(…)" doesn't stop the wrapper, so a task with a bad brief would open with none.
   // The line execs the wrapper itself, which exits once the background session is listed.
-  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role} --managed --headless${cli} -- ${words} "$prompt"`;
+  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role}${mark} --managed --headless${cli} -- ${words} "$prompt"`;
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */
@@ -112,20 +117,28 @@ export function pendingPart(dir: string, { throwDown = false }: { throwDown?: bo
       throw e;
     return `SESSION REQUESTS: can't be read: ${oneLine(e.message)}\n`;
   }
-  const pending = all.filter((r) => r.state === "pending");
+  const pending = all.filter((r) => r.state === "pending" || r.state === "asked");
   if (!pending.length) return "";
   return [
     `SESSION REQUESTS: ${pending.length} pending (${toolCmd.prd} session requests)`,
-    ...pending.map((r) => `${r.id}  ${r.remote}  from ${r.from ?? "-"}${onMachine(r)}, ${r.requestedAt}`),
+    ...pending.map(
+      (r) =>
+        `${r.id}  ${r.remote}${marked(r)}  from ${r.from ?? "-"}${onMachine(r)}, ${r.requestedAt}${r.state === "asked" ? WAITS : ""}`,
+    ),
     "",
   ].join("\n");
 }
+
+/** How the lists say R was asked for as interactive. */
+const marked = (r: SessionRequest) => (r.interactive ? " (interactive)" : "");
+/** What the lists say of one asked of the coordinator. */
+const WAITS = ", waiting for the coordinator to open it";
 
 /** Where a hub request was filed, for the lists: every machine's show. */
 const onMachine = (r: SessionRequest) => (r.machine ? ` on ${r.machine}` : "");
 
 /** `session requests`'s line for R. */
 export const listLine = (r: SessionRequest) =>
-  `${r.id}  ${r.state}  ${r.remote}  from ${r.from ?? "-"}${onMachine(r)}, ${r.requestedAt}${r.why ? `: ${r.why}` : ""}` +
+  `${r.id}  ${r.state}  ${r.remote}${marked(r)}  from ${r.from ?? "-"}${onMachine(r)}, ${r.requestedAt}${r.state === "asked" ? WAITS : ""}${r.why ? `: ${r.why}` : ""}` +
   (r.noticeFailed ? ` (its notice failed: ${r.noticeFailed})` : "") +
-  (r.tellFailed ? ` (its coordinator message failed: ${r.tellFailed})` : "");
+  (r.tellFailed ? ` (its mailbox message failed: ${r.tellFailed})` : "");

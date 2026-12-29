@@ -1,6 +1,6 @@
 // The parts `status` prints after the worktree table: the dispatcher
 // (running, its code current or stale, paused and why, or stopped, and its log's last entry), the recorded
-// sessions (.loops/.sessions: name, kind, live or ended, age, run-through or not,
+// sessions (.loops/.sessions: name, role and whether it is interactive, live or ended, age, run-through or not,
 // managed by the dispatcher or opened by hand) and the open asks (the count,
 // split into questions awaiting an answer, reports and those decided for you;
 // the oldest awaiting one, else the oldest, and its age), and the workers: every lease
@@ -34,7 +34,7 @@
 // flag line and a part skipped at its bound (shortStatus).
 //
 // `--json` (RISA-2904, `status --json`) prints one JSON object instead (jsonStatus): the
-// live recorded sessions (sessionRows: kind, topic, slice, context size and limits) and
+// live recorded sessions (sessionRows: kind, role, interactive, topic, slice, context size and limits) and
 // the workers (workerRows), from the functions the text parts use.
 //
 // `--into DIR` (RISA-4483, the full `status`) runs the parts ls.sh once started a Node each for in
@@ -73,6 +73,7 @@ import {
   recordLimits,
   sizeNote,
   sizeRecord,
+  userFacing,
 } from "../sessions/door.ts";
 import { linkPart, otherRelease, otherReleaseLine } from "../fleet/door.ts";
 import {
@@ -115,7 +116,7 @@ import {
   workerFacts,
 } from "./workers.ts";
 import { branchKinds, toolCmd } from "../config/config.ts";
-import { readName } from "../roles/door.ts";
+import { readName, roleOfSession } from "../roles/door.ts";
 import { isLateCard } from "../planning/door.ts";
 
 /** A session record as readRecords names it. */
@@ -285,7 +286,7 @@ export function sessionsPart(
     }
     rows.push([
       name,
-      record.kind ?? "?",
+      `${roleOfSession(record.kind ?? "?", record.role)}${userFacing({ ...record, name }) ? ", interactive" : ""}`,
       up ? (record.rotating ? "live, rotating" : "live") : "ended",
       Number.isNaN(since) ? "?" : age(record.started, now),
       record.auto ? "run-through" : "asks first",
@@ -648,6 +649,8 @@ export function sessionRows(
       return {
         name: s.name,
         kind,
+        role: kind && roleOfSession(kind, record.role),
+        interactive: userFacing({ ...record, name: s.name }),
         topic: record.topic ?? null,
         slice: n ?? null,
         pid: s.pid ?? null,

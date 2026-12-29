@@ -40,6 +40,8 @@ export type RoleFacts = {
   roles?: Record<string, { session?: { keep?: unknown } }> | null;
   /** Who started it, as its session was told. */
   by?: string | null;
+  /** Its mark: whether the user asked for it as interactive; none: a session from before there were marks, which talks to the user. */
+  interactive?: boolean | null;
 };
 
 /** The model wanted of each provider; one left out: the account's own default there. */
@@ -133,7 +135,12 @@ export function describe(role: string, facts: RoleFacts): RoleGets {
     agents: AGENTS,
     drops: entry.drops.filter((d) => !(Array.isArray(kept) && kept.includes(d))),
     settings,
-    attended: attended === "starter" ? !facts.by || facts.by === "user" : attended,
+    attended:
+      attended === "starter"
+        ? facts.by === "user"
+        : attended === "marked"
+          ? facts.interactive !== false
+          : attended,
     handsOff,
     reviewers: entry.reviewers ?? [],
   };

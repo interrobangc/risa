@@ -154,8 +154,7 @@ function labelOf(name: string, dir: () => string): string {
   const record = recordOf(dir, name);
   const kind = record?.kind || kindOfName(name);
   if (!kind) return "";
-  const { remote = null, by = null, role = null } = record ?? {};
-  const label = sessionLabel({ name, kind, remote, by, role }, machineFlavor());
+  const label = sessionLabel({ ...record, name, kind }, machineFlavor());
   return label ? `${label} · ` : "";
 }
 

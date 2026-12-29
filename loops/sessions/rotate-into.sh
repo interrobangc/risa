@@ -171,6 +171,9 @@ fi
 # run); a researcher reopens with its role and prompt. Only backlog-<name> carries one.
 role=""
 [[ $kind != backlog || $name == backlog ]] || role=$rec_role
+# Its mark goes with it (RISA-5728); a record with none, from before there were marks, comes out unmarked.
+interactive=""
+[[ $kind != backlog || $name == backlog || $rec_interactive != true ]] || interactive=1
 [[ $role != task ]] ||
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
@@ -414,8 +417,9 @@ if [[ $kind == backlog ]]; then
   prompt=""
   # A researcher's prompt (prompt.sh researcher <name>, the name after its lead: researcher-, or backlog-
   # for one opened before researchers had names of their own); its brief leads it as the backlog's does.
-  pkind=(backlog)
+  pkind=(backlog ${topic:+--name "$topic"})
   [[ $role != researcher ]] || pkind=(researcher "$topic") no_brief=""
+  [[ -z $interactive ]] || pkind+=(--interactive)
   if [[ -n $brief ]]; then
     if prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
       kept_brief=$brief
@@ -428,7 +432,7 @@ if [[ $kind == backlog ]]; then
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.

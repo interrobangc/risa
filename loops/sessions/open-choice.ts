@@ -382,6 +382,7 @@ export function chooseMainCommand({
   record: {
     kind?: string;
     role?: string;
+    interactive?: boolean;
     managed?: boolean;
     model?: string;
     remote?: string;
@@ -442,7 +443,10 @@ export function chooseMainCommand({
       : captained
         ? (captain ?? pickCaptain(record.remote))
         : record.remote || name;
-  const words = role ? `${role} ${sh(topicOfName(name, kind) ?? name)}` : asks;
+  // An extra backlog session's or a researcher's own name and its mark, which a reopening keeps.
+  const own = kind === "backlog" ? topicOfName(name, kind) : null;
+  const mark = own && record.interactive === true ? " --interactive" : "";
+  const words = own ? `${role ?? `${asks} --name`} ${sh(own)}${mark}` : asks;
   return {
     session: name,
     ...(captained ? { title: remote } : {}),
@@ -453,7 +457,7 @@ export function chooseMainCommand({
     managed,
     headless: true as const,
     command:
-      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${role ? ` --role ${sh(role)}` : ""}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless${cli} -- ` +
+      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${role ? ` --role ${sh(role)}` : ""}${mark}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless${cli} -- ` +
       `${shWords(program.startWords({ model, permissionMode, only, remote }))}"$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${forProgram}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${words})"`,
   };
 }

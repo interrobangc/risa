@@ -16,9 +16,7 @@ import type { Say, Step, StepFacts } from "./step.ts";
 /** The line `ask` would have printed for A: its session's label, its topic and text. */
 function lineOf(a: Ask, { records, facts }: StepFacts["g"]) {
   const record = records.find((r) => r.name === a.session)?.record;
-  const label = record?.kind
-    ? sessionLabel({ name: a.session, kind: record.kind, remote: record.remote ?? null }, machineFlavor())
-    : "";
+  const label = record?.kind ? sessionLabel({ ...record, name: String(a.session) }, machineFlavor()) : "";
   // The default's time as the mark leaves it once pushed.
   return pushText(toldAt(a, facts.now), label ? `${label} · ` : "");
 }

@@ -45,14 +45,16 @@ export type HotfixOptions = {
   modelGiven: boolean;
   /** The topic this is a small follow-up of, "" for none: its builder's model (hotfix-follow.ts, RISA-5242). */
   follows: string;
-  /** Who started it, "" when not said. */
+  /** Who started it, "" when not said; `--interactive` says the user did. */
   by: string;
+  /** The user can't wait: a backlog-kind session opens it itself, with no coordinator live. */
+  now: boolean;
   /** The item given, "" for none. */
   item: string;
 };
 
-/** REST's options for the hotfix NAME, or its refusal. */
-export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
+/** REST's options for the hotfix NAME, started with ENV, or its refusal. */
+export function hotfixOptions(name: string, rest: string[], env: Env): HotfixOptions {
   let open = false;
   let fix = "";
   let model = describe("hotfix", { when: "open" }).model.claude ?? "";
@@ -60,11 +62,15 @@ export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
   let by = "";
   let item = "";
   let follows = "";
+  let interactive = false;
+  let now = false;
   const modelNeeds = "hotfix: --model needs a model name (e.g. opus)";
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i] ?? "";
     const next = rest[i + 1] ?? "";
     if (a === "--open") open = true;
+    else if (a === "--interactive") interactive = true;
+    else if (a === "--now") now = true;
     else if (a === "--by") {
       // The arm's two shifts: a last --by leaves none for the second, and errexit ends it.
       if (i + 1 >= rest.length) throw new Exit(1);
@@ -93,7 +99,9 @@ export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
       if (model === "") die(modelNeeds);
       modelGiven = true;
     } else if (a.startsWith("-"))
-      die(`hotfix: unknown option ${a} (--open, --model <m>, --by <who>, --item <id>, --follows <topic>)`);
+      die(
+        `hotfix: unknown option ${a} (--open, --interactive, --now, --model <m>, --by <who>, --item <id>, --follows <topic>)`,
+      );
     else {
       if (fix !== "") die("hotfix: give the fix as one quoted argument");
       fix = a;
@@ -105,5 +113,11 @@ export function hotfixOptions(name: string, rest: string[]): HotfixOptions {
   if (badName) die(badName);
   if (!["user", "coordinator", "tender", "orchestrator", "agent", ""].includes(by))
     die(`hotfix: --by user, coordinator, tender, orchestrator or agent, not '${by}'`);
-  return { open, fix, model, modelGiven, follows, by, item };
+  if (interactive && by) die("hotfix: --interactive says the user started it: give no --by with it");
+  // An agent's word that the user started it is the mark they ask for by name (RISA-5728).
+  if (by === "user" && env.CLAUDECODE)
+    die(
+      "hotfix: --by user is a terminal's: on the user's word \"interactive\" pass --interactive; else no --by",
+    );
+  return { open, fix, model, modelGiven, follows, by: interactive ? "user" : by, now, item };
 }

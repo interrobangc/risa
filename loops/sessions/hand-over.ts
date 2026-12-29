@@ -1,8 +1,10 @@
-// hand-over.ts: a request that is the live coordinator's, passed to it by the command itself
-// (RISA-4701). `hotfix --open` and `dispatch --restart` ask here first: run by a backlog session
-// (the main one, a named one, a researcher; never a task, whose steps the coordinator gave it)
-// while a coordinator is live on this machine, the request goes to the coordinator's mailbox
-// whole, the caller says so and ends well, and nothing is made.
+// hand-over.ts: a request that is the coordinator's, passed to it by the command itself
+// (RISA-4701, RISA-5728). `hotfix --open`, `session request` and `dispatch --restart` ask here
+// first: run by a backlog-kind session (the main one, an extra one, a researcher; never a task, whose
+// steps the coordinator gave it) in a project with a coordinator, the request goes to the coordinator's
+// mailbox whole, the caller says so and ends well, and nothing is made. With none live just now it waits
+// there for the next one, unless the user's "now" has the caller do it (`--now`); a restart is handed
+// over to a live one only.
 //
 // Risa's own callers (the dispatcher, autostart, recovery) set RISA_NO_HAND_OVER=1 on the child
 // they run, since they can carry a backlog session's RISA_SESSION_NAME. It never reaches a
@@ -44,48 +46,95 @@ const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
 const callerModule = (): typeof import("./caller-session.ts") => require(CALLER);
 const RECORD = fileURLToPath(new URL("./record.ts", import.meta.url));
 const recordModule = (): typeof import("./record.ts") => require(RECORD);
+const BACKEND = fileURLToPath(new URL("../store/live-backend.ts", import.meta.url));
+const backendModule = (): typeof import("../store/live-backend.ts") => require(BACKEND);
 
-/** The caller's session when it is a live coordinator's to act for, by the records in DIR; else null. */
-function askingSession(main: string, env: Env, dir: string): string | null {
-  if (!liveModule().coordinatorLiveIn(dir)) return null;
-  const name = callerModule().callerSession(main, env);
-  const record = name ? recordModule().readRecord(dir, name) : null;
-  return record?.kind === "backlog" && record.role !== "task" ? name : null;
+/** Whether ENV names a hub: with none there are no messages, and the dispatcher keeps no coordinator. */
+export const hasHub = (env: Env) => !!backendModule().hubEnv(env as NodeJS.ProcessEnv).RISA_HUB_URL;
+
+/** Who hands over, and whether a coordinator is live to take it now. */
+export type HandsOver = { session: string; live: boolean };
+
+/**
+ * Whether what the caller asks for is the coordinator's to do: null when the caller does it itself (Risa's
+ * own call, a caller that is no backlog-kind session or is a task, a project with no coordinator), else who
+ * hands it over. A project has a coordinator while one is live, or while its dispatcher keeps one: with a hub
+ * configured and RISA_KEEP_SESSIONS not `off` (dispatch's keptKinds). LIVEONLY: only a live one counts.
+ */
+export function handOverTo({
+  main,
+  env,
+  liveOnly = false,
+}: {
+  main: string;
+  env: Env;
+  liveOnly?: boolean;
+}): HandsOver | null {
+  if (env[NO_HAND_OVER]) return null;
+  const dir = env.RISA_SESSIONS_DIR || recordModule().sessionsDirOf(main);
+  const live = liveModule().coordinatorLiveIn(dir);
+  const kept = () => env.RISA_KEEP_SESSIONS !== "off" && hasHub(env);
+  if (!live && (liveOnly || !kept())) return null;
+  const session = callerModule().callerSession(main, env);
+  const record = session ? recordModule().readRecord(dir, session) : null;
+  return session && record?.kind === "backlog" && record.role !== "task" ? { session, live } : null;
+}
+
+/** Why `--now` can't have the caller do WHAT itself: a coordinator is live. */
+export const nowRefusal = (what: string) =>
+  `a coordinator is live, so ${what} is its to open: run it without --now`;
+
+/** What is printed once a message to the coordinator went out. */
+export const handedLine = (what: string, live: boolean) =>
+  live
+    ? `Handed to the live coordinator: ${what}. Nothing was done here; it does it and answers you.`
+    : `Handed to the coordinator: ${what}. None is live, so it waits in its mailbox for the next one; nothing was done here. On the user's "now", run it again with --now.`;
+
+/** Sends TEXT from the backlog-kind SESSION to the project's coordinator; the send's line. Throws when it can't. */
+export function toCoordinator(
+  { main, env, session }: { main: string; env: Env; session: string },
+  text: string,
+  send: Send,
+): string {
+  const project = storeNameOf(loadConfig({ env }).config);
+  return send({ main, project, text, session, to: "coordinator", env });
 }
 
 /**
  * Null when the caller carries on itself; else the exit code, the request sent to the coordinator
- * (0, queued for a hub that is down included) or not sent (1), and nothing made either way.
+ * (0, queued for a hub that is down included) or not sent (1), and nothing made either way. NOW: the
+ * user can't wait, so with none live the caller does it itself, and with one live it is refused.
  */
 export function handOver({
   main,
   env,
   request,
   send,
+  now = false,
+  liveOnly = false,
 }: {
   main: string;
   env: Env;
   request: Request;
   send: Send;
+  now?: boolean;
+  liveOnly?: boolean;
 }): number | null {
-  if (env[NO_HAND_OVER]) return null;
-  const session = askingSession(main, env, env.RISA_SESSIONS_DIR || recordModule().sessionsDirOf(main));
-  if (!session) return null;
-  if (request.refusal) {
-    console.error(`${toolCmd.prd}: ${request.refusal}`);
+  const to = handOverTo({ main, env, liveOnly });
+  if (!to || (now && !to.live)) return null;
+  const refusal = now ? nowRefusal(request.what) : request.refusal;
+  if (refusal) {
+    console.error(`${toolCmd.prd}: ${refusal}`);
     return 1;
   }
   try {
-    const project = storeNameOf(loadConfig({ env }).config);
-    console.log(send({ main, project, text: request.text, session, to: "coordinator", env }));
-    console.log(
-      `Handed to the live coordinator: ${request.what}. Nothing was done here; it does it and answers you.`,
-    );
+    console.log(toCoordinator({ main, env, session: to.session }, request.text, send));
+    console.log(handedLine(request.what, to.live));
     return 0;
   } catch (e) {
     console.error(`${toolCmd.prd}: ${(e instanceof Error ? e.message : String(e)).replace(/\n/g, "; ")}`);
     console.error(
-      `${toolCmd.prd}: ${request.what} is the live coordinator's, and wasn't handed to it: nothing was done`,
+      `${toolCmd.prd}: ${request.what} is the coordinator's, and wasn't handed to it: nothing was done`,
     );
     return 1;
   }

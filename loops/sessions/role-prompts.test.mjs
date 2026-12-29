@@ -25,7 +25,7 @@ beforeAll(() => {
   writeFileSync(brief, `## From the user\n\n${QUOTE}\n\n## Steps\n\n1. risa ship 1.4.0\n`);
   writeFileSync(empty, " \n\n");
   const cases = {
-    researcher: ["researcher", "flows"],
+    researcher: ["researcher", "flows", "--interactive"],
     researcherBrief: ["researcher", "flows", "--brief", brief],
     researcherEmpty: ["researcher", "flows", "--brief", empty],
     task: ["task", "ship-v1", "--brief", brief],

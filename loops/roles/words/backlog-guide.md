@@ -12,7 +12,7 @@
 # Backlog session guide: write a PRD
 
 - **Collect:** ingest, the registry and the waiting items. The next question: which topic (your recommendation first), then terminal or inline (below).
-{{#dispatcher}}- To plan a topic, first ask with AskUserQuestion: leave it to the dispatcher (move it first; its planner runs unattended and files its questions and report as asks) or plan inline here (`{{prd}} plan <topic> [B-n …]`, no `--open`, then work in its worktree), never on {{trunk}}.{{/dispatcher}}{{^dispatcher}}- To plan a topic, first ask with AskUserQuestion: a planner in a tab of its own (`{{prd}} plan <topic> --open [B-n …]`: run from your shell, it opens in a background tab) or planning inline here (`{{prd}} plan <topic> [B-n …]`, no `--open`, then work in its worktree), never on {{trunk}}.{{/dispatcher}}
+{{#dispatcher}}- To plan a topic, first ask (the way your opening rules say): leave it to the dispatcher (move it first; its planner runs unattended and files its questions and report as asks) or plan inline here (`{{prd}} plan <topic> [B-n …]`, no `--open`, then work in its worktree), never on {{trunk}}.{{/dispatcher}}{{^dispatcher}}- To plan a topic, first ask (the way your opening rules say): a planner in a tab of its own (`{{prd}} plan <topic> --open [B-n …]`: run from your shell, it opens in a background tab) or planning inline here (`{{prd}} plan <topic> [B-n …]`, no `--open`, then work in its worktree), never on {{trunk}}.{{/dispatcher}}
 {{/guide-prd}}
 {{#guide-run}}
 # Backlog session guide: decide what to run next

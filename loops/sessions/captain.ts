@@ -4,7 +4,7 @@
 // same as the last one. Display name only: the session record stays
 // `backlog`, so every lookup by name still finds it; the record's `remote`
 // field (session.sh writes it at start) is the last captain the next draw reads.
-// `backlog-<name>` request sessions, inbox and every other role keep their names.
+// extra backlog sessions, inbox and every other role keep their names.
 // The pool is the flavor pack's backlog pool (roles/persona.ts, RISA-914): admirals
 // under starfleet, the bare `backlog` under none. CAPTAINS, the pool before the
 // packs, stays for the matchers that recognise sessions named before them.
@@ -27,11 +27,15 @@ import { isMain } from "../shared/is-main.mjs";
 import {
   DEFAULT_FLAVOR,
   FLAVORS,
+  describe,
   drawAdmiral,
   flavorOf,
+  isRole,
   personaFor,
   personaNamed,
+  roleOfSession,
   sessionPersona,
+  topicOfName,
 } from "../roles/door.ts";
 import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
@@ -56,6 +60,49 @@ export const CAPTAINS = Object.freeze([
 
 /** The one session that gets a captain: the main backlog session's record name. */
 export const CAPTAIN_SESSION = "backlog";
+
+/** What says whether a session talks to the user: its name and kind, and its record's role, starter (a hotfix's) and mark. */
+export type Talker = {
+  name: string;
+  kind?: string | null;
+  role?: string | null;
+  by?: string | null;
+  interactive?: boolean | null;
+};
+
+/** Whether NAME, KIND is the main backlog session (its record name and kind). */
+export const isMainBacklog = ({ name, kind }: Talker) => name === CAPTAIN_SESSION && kind === "backlog";
+
+/**
+ * Whether the session is interactive: one that talks to the user itself, where any other reaches them through the
+ * main backlog session. The one answer, asked by the persona, the prompts, `status` and the hub: the main
+ * backlog session is, and the rest is agent roles' word (a hotfix by its starter, a researcher or an extra
+ * backlog session by its mark).
+ */
+export const userFacing = (session: Talker): boolean => {
+  if (isMainBacklog(session)) return true;
+  const { kind, role, by, interactive } = session;
+  const name = roleOfSession(kind ?? "", role);
+  return isRole(name) && describe(name, { when: "open", by, interactive }).attended;
+};
+
+/**
+ * Whether the session goes by a person's name: an interactive one does, but for an extra backlog session from
+ * before there were marks, which has none.
+ */
+export const wearsPersona = (session: Talker): boolean =>
+  userFacing(session) &&
+  (session.kind !== "backlog" ||
+    isMainBacklog(session) ||
+    session.role === "researcher" ||
+    session.interactive === true);
+
+/** The flavor role whose persona the session wears: a researcher's is its role's, any other's its kind's. */
+export const personaRole = ({ kind, role }: Pick<Talker, "kind" | "role">) =>
+  kind === "backlog" && role === "researcher" ? "researcher" : (kind ?? "");
+
+/** Whether NAME is the main backlog session's, given to it: an extra one's (`backlog-<name>`) is drawn, as any role's. */
+const isGiven = (role: string, name: string) => role === "backlog" && !topicOfName(name, "backlog");
 
 /** The machine's flavor; a machine config that doesn't load reads as the default. */
 export function machineFlavor(): string {
@@ -91,19 +138,16 @@ const real = (p: string): string => {
 };
 
 /**
- * The name the session NAME, whose record is RECORD, wears: its kept `persona`, the
- * main backlog's admiral (its Remote Control name), a researcher's (a backlog
- * session with role researcher) the researcher role's hashed one, none for another
- * backlog session, else its role's hashed one; null for none.
+ * The name the session NAME, whose record is RECORD, wears: none for one that wears none
+ * (wearsPersona), the main backlog's admiral (its Remote Control name), else its kept
+ * `persona`, else its role's hashed one; null for none.
  */
 export function wornBy(name: string, record: SessionRecord, flavor: string = DEFAULT_FLAVOR): string | null {
-  if (typeof record?.persona === "string" && record.persona) return record.persona;
-  const kind = record?.kind ?? "";
-  if (kind === "backlog" && record.role === "researcher")
-    return personaFor("researcher", name, flavor)?.name ?? null;
-  if (kind === "backlog")
-    return name === CAPTAIN_SESSION && isCaptain(record.remote) ? (record.remote as string) : null;
-  return personaFor(kind, name, flavor)?.name ?? null;
+  const session = { ...record, name };
+  if (!wearsPersona(session)) return null;
+  if (isMainBacklog(session)) return isCaptain(record.remote) ? record.remote : null;
+  if (typeof record.persona === "string" && record.persona) return record.persona;
+  return personaFor(personaRole(session), name, flavor)?.name ?? null;
 }
 
 /** A session: its records' folder and its name. */
@@ -218,8 +262,8 @@ const ownSessions = (): string | null =>
   (process.env.RISA_MAIN ? join(process.env.RISA_MAIN, ".loops", ".sessions") : null);
 
 /**
- * The persona of the ROLE session NAME on this machine: the backlog's is its given
- * admiral (sessionPersona); any other role's is the one its record keeps while no
+ * The persona of the ROLE session NAME on this machine: the main backlog's is its given
+ * admiral (sessionPersona); any other's, an extra backlog session's too, is the one its record keeps while no
  * other live session holds it, else the hashed one stepped past the names held
  * (machineHeld). A stepped persona is kept in the session's own record (when it has
  * one), so it stays the same for the session's life; one back on the hash clears it.
@@ -237,7 +281,7 @@ export function machinePersona(
     worn?: Worn;
   } = {},
 ): Persona | null {
-  if (role === "backlog") return sessionPersona(role, name, flavor);
+  if (isGiven(role, name)) return sessionPersona(role, name, flavor);
   // A role the flavor names no one for: none, whoever is live.
   if (!personaFor(role, name, flavor)) return null;
   const sessions = facts.sessions === undefined ? ownSessions() : facts.sessions;
@@ -273,7 +317,7 @@ export function machinePersona(
 /**
  * The persona the ROLE session NAME's record keeps when it wears P: P's name when
  * that is a name off its hash in the role's pool, else undefined (the hash needs
- * no keeping; the backlog's admiral lives in its remote). session.sh writes it into
+ * no keeping; the main backlog's admiral lives in its remote). session.sh writes it into
  * a starting session's first record (session-names.ts start, RISA-1064), so the
  * other sessions' draws (machineHeld) read the stepped one from the start.
  */
@@ -283,7 +327,7 @@ export function keptPersona(
   p: Persona | null | undefined,
   flavor: string = machineFlavor(),
 ): string | undefined {
-  if (role === "backlog" || !p?.name) return undefined;
+  if (isGiven(role, name) || !p?.name) return undefined;
   if (p.name === personaFor(role, name, flavor)?.name) return undefined;
   return personaNamed(role, p.name, flavor)?.name;
 }

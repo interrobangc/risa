@@ -33,6 +33,7 @@ describe("risa hotfix's refused arguments", () => {
     for (const args of [
       [],
       ["x", "--by", "boss"],
+      ["x", "--interactive", "--by", "user"],
       ["x", "--item"],
       ["x", "--item", "--open"],
       ["x", "--model"],
@@ -42,6 +43,9 @@ describe("risa hotfix's refused arguments", () => {
       ["x", "Fix it", "now"],
     ])
       expect(run("hotfix", args, h, start), args.join(" ")).toBe(1);
+    // A session never says the user started it but by the mark they ask for (RISA-5728).
+    const inSession = { ...h, env: { ...h.env, CLAUDECODE: "1" } };
+    expect(run("hotfix", ["x", "--by", "user", "Fix it"], inSession, start)).toBe(1);
     expect(existsSync(loops), "the .loops folder").toBe(false);
   });
 });

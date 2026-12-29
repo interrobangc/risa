@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **You talk only to the sessions you asked for as interactive:** a researcher, an extra backlog session or a hotfix opens interactive only on your word "interactive" (`--interactive` on `risa session request` and `risa hotfix`); any other sends its questions and findings through the main backlog session. A backlog session no longer opens a session itself: its command asks the coordinator, live or not, which opens it with `risa session open <rN>`, and a message brings the outcome; `--now`, on your "now", opens it at once while no coordinator is live. Researchers and tasks are named `researcher-<name>` and `task-<name>`, no longer `backlog-<name>`. `risa status` shows each session's role and marks the interactive ones, and the hub's `activity` fact has both (`role`, `interactive`). What a project does: a script or a role addition that runs `risa session request backlog <name>` adds `--for triage|items|card|prd`; one in a Claude session that passes `risa hotfix --by user` passes `--interactive` instead, or nothing; one that finds a task or a researcher by `backlog-<name>` uses the new name. Sessions already open keep their name, and talk to you until their next hand-over (RISA-5728)
+
 ### Other changes
 
 - **The dispatcher reads the reports on sessions that were down once a tick:** it asked the hub once for each kind of session that is open, on every tick; one read now serves them all. A project does nothing (RISA-5667)

@@ -6,8 +6,8 @@
 //
 //   node session-start.ts --out <dir> --claim <name> <pid> [--alone start|rotation] [--begun <ms>]
 //     [--release <package.json>] [--cli <program>]
-//     --how plain|terminal|background|resume --kind <kind> --role <role> --main <dir>
-//     --project <name> -- <the session's words…>
+//     --how plain|terminal|background|resume --kind <kind> --role <role> [--interactive true|false]
+//     --main <dir> --project <name> -- <the session's words…>
 //
 // Per step, in this order: node (this Node's version; under 24 nothing else runs), claim
 // (start-claim.ts claimPending, with the wrapper's own begin in ms when --begun gives it, RISA-1973:
@@ -45,7 +45,8 @@ type Opts = { [flag: string]: string | undefined } & { "--out": string; "--claim
 
 /** ARGV's options, `--claim`'s pid apart as `pid`, and the words after `--`. */
 export function parseArgs(argv: string[]): { opts: Opts; pid: string; words: string[] } {
-  const takes = "--out --claim --alone --begun --release --cli --how --kind --role --main --project";
+  const takes =
+    "--out --claim --alone --begun --release --cli --how --kind --role --interactive --main --project";
   const opts: Record<string, string | undefined> = {};
   const dash = argv.indexOf("--");
   const own = dash < 0 ? argv : argv.slice(0, dash);
@@ -81,6 +82,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
   const name = opts["--claim"];
   const how = opts["--how"];
   const { "--kind": kind = "", "--role": role = "", "--main": main = "", "--project": project = "" } = opts;
+  const interactive = opts["--interactive"] === "true";
   const alone = opts["--alone"];
   const begunWord = opts["--begun"];
   steps.push({
@@ -209,6 +211,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             name,
             kind,
             role,
+            interactive,
             cli: program.id,
             background: false,
             words,
@@ -236,7 +239,7 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
       run: async () => {
         if (!words.remote) return { code: 0 };
         const { startNamed } = await import("./session-names.ts");
-        const named = await startNamed({ name, kind, remote: words.remote, project, role });
+        const named = await startNamed({ name, kind, remote: words.remote, project, role, interactive });
         if (args.length) writeArgs(named.display);
         return { code: 0, out: `${named.display}\n${named.persona}` };
       },

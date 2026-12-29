@@ -77,11 +77,11 @@ const hotfix: Command = (_word, args, h, start) => {
 };
 
 function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservation): number {
-  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [--follows <topic>] ["<the fix>"]`;
+  const usage = `${configText(h, "tool.prd")} hotfix <name> [--open] [--interactive] [--now] [--model <m>] [--by <who>] [--item <id>] [--follows <topic>] ["<the fix>"]`;
   const name = args[0] ?? "";
   // `${1:?…}`: bash's own line, naming the script and the line it sat on.
   if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
-  const { open, modelGiven, ...given } = hotfixOptions(name, args.slice(1));
+  const { open, modelGiven, ...given } = hotfixOptions(name, args.slice(1), env);
   let { model } = given;
   let { by, item, fix, follows } = given;
   const session = `hotfix-${name}`;
@@ -125,11 +125,25 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   };
   // The topic a rerun's hotfix follows is its record's (RISA-5242), handed over or opened here.
   follows ||= field("follows");
-  // A backlog session's open is the live coordinator's: asked for, and nothing made here (RISA-4701).
+  // Who started it: a standing worktree's record says, and nothing changes its mark (RISA-5728); with the
+  // worktree gone, an old record's starter doesn't count.
+  const starter = isDir(dir) ? field("by") : "";
+  if (starter && by && (by === "user") !== (starter === "user"))
+    die(
+      `hotfix: ${session} is ${starter === "user" ? "the user's, interactive" : `unmarked, started by ${starter}`}, and stays so: rerun it without ${by === "user" ? "--interactive" : `--by ${by}`}`,
+    );
+  by = starter || by;
+  // A backlog session's open is the coordinator's: asked for, and nothing made here (RISA-4701).
   if (open) {
     const known = item || field("item") || filedSince();
     const line = [
-      ...[configText(h, "tool.prd"), "hotfix", name, "--open", "--by coordinator"],
+      ...[
+        configText(h, "tool.prd"),
+        "hotfix",
+        name,
+        "--open",
+        by === "user" ? "--interactive" : "--by coordinator",
+      ],
       ...(known ? [`--item ${shellWord(known)}`] : []),
       // A follow-up's is read at the open, from its topic's row (hotfix-follow.ts).
       ...(follows && !modelGiven ? [] : [`--model ${shellWord(model)}`]),
@@ -138,7 +152,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),
     ].join(" ");
     const on = follows && !modelGiven ? `on ${follows}'s builder model` : `on ${model}`;
-    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}, ${on}, unless one is open on the same fault. Run: ${line}`;
+    const text = `Open a hotfix, ${name}${known ? `, for ${known}` : ""}${by === "user" ? ", interactive (the user's word)" : ""}, ${on}, unless one is open on the same fault. Run: ${line}`;
     const handed = sessions.handOver({
       main: h.main,
       env: { ...env, RISA_SESSIONS_DIR: sessionsDir },
@@ -151,6 +165,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
             : null,
       },
       send: (message) => sendModule().send(message),
+      now: given.now,
     });
     if (handed !== null) return handed;
   }
@@ -200,7 +215,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // An open by anyone but the user with no fix text and no item (RISA-2195): its session would
   // start not knowing the fault, so nothing is made, filed or claimed (the reservation goes on exit).
   if (open && fix === "" && !item) {
-    const who = by || field("by");
+    const who = by;
     if (who && who !== "user")
       die(
         `hotfix: ${session} started by ${who} has no fix text and no item: give the fix as the last argument, or --item <id>`,
@@ -219,12 +234,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     if (made !== 0) throw new Exit(made);
   }
   // Who started it (RISA-1562), in its session record, which its prompt and landing/land.sh read: a
-  // user-started hotfix asks "PR or local?", any other runs through. --by sets it; else a first
-  // start records defaultStarter's pick (an agent's Bash shell is no terminal of the user's,
+  // user-started hotfix asks "PR or local?", any other runs through. --by or --interactive sets it; else a
+  // first start records defaultStarter's pick (an agent's Bash shell is no terminal of the user's,
   // RISA-2446), and a rerun keeps it.
-  if (!by && field("by") === "")
-    by = defaultStarter(Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY), env);
-  if (by && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
+  by ||= defaultStarter(Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY), env);
+  if (!starter && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
     die(`hotfix: couldn't record who started ${session}`);
   // Its item, in its record too. With no item given or restored, an agent-started hotfix (by
   // anyone but the user) files one (RISA-2156): an urgent item, in progress with the claim note.
@@ -232,9 +246,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   if (!item) {
     // Afresh: making the worktree takes a while, and another start may have filed meanwhile.
     rec = readRecord();
-    // `who=${by:-$(sessions get … by)}`: the record's starter; no record to read ends the command (errexit).
-    if (!by && !rec) throw new Exit(1);
-    const who = by || field("by");
+    const who = by;
     // A filing the hub queued (`queued f<n>`) is accepted, not failed: it is recorded, and no
     // start files again: one while it is queued refuses, one after it drained takes its item (above).
     let queued = field("filing");
@@ -242,7 +254,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       die(
         `hotfix: ${session}'s urgent item is still queued (${queued}): once the backlog has it, rerun with --item <its id>`,
       );
-    if (who && who !== "user") {
+    if (who !== "user") {
       const { out, untopiced } = fileItem(session, who, fix, backlog, backlogCmd);
       queued = lastMatch(out, /^queued (f[0-9]*):.*/);
       if (queued) {
@@ -271,8 +283,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // session opens (a failed open claims nothing); a rerun of the hotfix that claimed it adds nothing.
   const claim = (): void => {
     if (item && !claimed) {
-      const who = by || field("by");
-      const note = `Hotfix ${session} opened by ${who || "agent"}`;
+      const note = `Hotfix ${session} opened by ${by}`;
       if (backlog(["set", itemId, "status=in-progress", "--note", note], "inherit").status !== 0)
         die(
           `hotfix: ${session} is open, but ${itemId} wasn't claimed: ${backlogCmd} set ${itemId} status=in-progress`,

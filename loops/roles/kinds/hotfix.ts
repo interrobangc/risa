@@ -7,7 +7,7 @@ const WORDS = new URL("../words/hotfix.md", import.meta.url);
 
 export type HotfixFacts = CommonFacts & {
   name: string;
-  /** Who started it; null: the user, or nobody said. */
+  /** Who started it; null: the user. */
   by: string | null;
   /** The backlog item it fixes, named in its subject (RISA-2156). */
   item: string | null;

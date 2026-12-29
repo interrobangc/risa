@@ -136,18 +136,21 @@ export function usage(n: Names): string {
                               stepped-up
     step-up "<why>"   a Sonnet slice asks to rerun on Opus: writes the reason as the rerun's brief and prints
                               the hand-off lines
-    hotfix <name> [--open] [--model <m>] [--by <who>] [--item <id>] [--follows <topic>] ["<the fix>"]   a stackless worktree on ${n.hotfixPrefix}<name> from
+    hotfix <name> [--open] [--interactive] [--now] [--model <m>] [--by <who>] [--item <id>] [--follows <topic>] ["<the fix>"]   a stackless worktree on ${n.hotfixPrefix}<name> from
                               the trunk (main), for a fix outside any PRD (reused if it exists); --open starts its session here
                               (with no terminal, as from a tool call, in a new background tab)
                               (on opus; --model <m> for another model; --follows <topic>, a small follow-up of a topic: on its builder's)
                               (--by user|coordinator|tender|orchestrator|agent: who started it, in its record;
-                              default user from a terminal, else agent, and a session acting on the user's ask passes --by user)
+                              default user from a terminal, else agent)
+                              (--interactive: the user asked for it as interactive, so it is theirs and talks to them; for a
+                              session, which can't pass --by user; a rerun never changes a standing hotfix's)
                               (prompt hotfix <name> ["<the fix>"] is that session's first prompt)
                               (user-started: lands on your word; any other: the session picks --pr or --local and lands)
                               (--item <id>: the item's title and notes are the brief when none is given; a done item, or one
                               a live hotfix claimed, refuses; once the session opens, the item is in progress with a note
                               naming this hotfix; a name of the command's own words or not a worktree name refuses)
-                              (a backlog session's --open goes to the live coordinator instead, and nothing is made here)
+                              (a backlog session's --open goes to the coordinator instead, and nothing is made here; with none
+                              live it waits for the next one, and --now, on the user's "now", opens it here)
     prototype <name>          a stackless worktree on review/<name> from the trunk, for a design steered in an outside
                               tool (reused if it exists); prints the opening prompt (risa doc prototype for the rest)
     stack up|down [name]      add or remove a worktree's dev stack (slot, env files, Compose, seed)
@@ -280,13 +283,19 @@ export function usage(n: Names): string {
     session start             what your session reads first, in one command (the coordinator, a backlog session, a
                               hotfix, a planner): its messages or questions, its jobs, its role's doc and the
                               preferences, each under its command; what is too long to print, in a file it names
-    session request backlog|researcher|task <name> [--brief <file>] [--model <m>]   ask the dispatcher for
+    session request backlog|researcher|task <name> [--interactive] [--for triage|items|card|prd] [--brief <file>]
+                              [--model <m>] [--now]   ask for
                               another backlog-kind session, <role>-<name> (Remote Control "<role> - <name>"),
                               plain (backlog) or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
+                              --interactive: the user asked for it so, and it talks to them itself; --for: what an extra
+                              backlog session is for, which it must say; a backlog session's request goes to the
+                              coordinator, which opens it, and a message brings the outcome (--now: with none live,
+                              on the user's "now", the dispatcher opens it at once)
+    session open <rN>         open a request asked of the coordinator (its own command, or the user's in a terminal)
     session requests [--json] the pending requests, and those settled in the last day
     session wait <rN> [--timeout s]   wait for a request's session: confirmed (exit 0) once it started,
                               refused or failed with why (1), waiting at the timeout (2)
-    session cancel <rN> [--why <text>]   withdraw a pending request the dispatcher hasn't started opening
+    session cancel <rN> [--why <text>]   withdraw a request the dispatcher hasn't started opening
 
     doc <role> [section]      a role's doc as its sessions read it (the generic doc, then the project's
                               additions; or its replacement), or one section of it; no role: the roles

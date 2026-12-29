@@ -227,11 +227,11 @@ describe("what else a role gets", () => {
     expect(gets("fleet-brief").tools.claude?.only).toEqual([]);
   });
 
-  it("is attended when a person talks with it: a hotfix by its starter, a backlog session but a task", () => {
+  it("is attended when a person talks with it: a hotfix by its starter, a researcher or a backlog session by its mark", () => {
     const attended = (/** @type {string} */ role, by = "") => gets(role, { by }).attended;
     expect(namesOf("kinds").filter((k) => attended(k, "coordinator"))).toEqual(["backlog", "inbox"]);
     expect([attended("hotfix"), attended("hotfix", "user"), attended("hotfix", "coordinator")]).toEqual([
-      true,
+      false,
       true,
       false,
     ]);
@@ -240,7 +240,13 @@ describe("what else a role gets", () => {
       roleOfSession("backlog"),
       roleOfSession("hotfix", "task"),
     ]).toEqual(["task", "backlog", "hotfix"]);
-    expect([attended("researcher"), attended("task")]).toEqual([true, false]);
+    // By its mark (RISA-5728); a session from before there were marks talks to the user.
+    for (const role of ["researcher", "backlog"])
+      expect(
+        [true, false, undefined].map((interactive) => gets(role, { interactive }).attended),
+        role,
+      ).toEqual([true, false, true]);
+    expect(gets("task", { interactive: true }).attended).toBe(false);
   });
 });
 

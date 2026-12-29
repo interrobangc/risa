@@ -249,6 +249,8 @@ export type Launch = {
   trusted?: boolean;
   /** What ending a turn means for this run, told to a program that has to be told. */
   turnLine?: string;
+  /** The user talks to the session itself: told to a program that has to be told how to ask them. */
+  interactive?: boolean;
   /** Folders it may write beside CWD, for a program with a sandbox. */
   writable?: string[];
   /** The companion's command (PAGE.md), for a program that takes one. */

@@ -16,6 +16,7 @@ import { applyWatch, cancelRequest, settleRequest } from "./request-decision.ts"
 import {
   RequestsDown,
   createRequest,
+  openRequest,
   readAllRequests,
   readRequest,
   readRequests,
@@ -207,6 +208,24 @@ describe("session requests on the hub", () => {
     const { status, out } = await waiting;
     expect(status).toBe(1);
     expect(out).toContain("cancelled");
+  });
+
+  it("a request asked on A and opened on B is B's from then on, its brief and mark whole (RISA-5728)", () => {
+    const brief = join(root, "asked.md");
+    writeFileSync(brief, "Read the charts.\n");
+    const r = as("mac-a", () =>
+      createRequest(dir, {
+        ...{ name: "shoals", role: "researcher", from: "backlog", brief },
+        ...{ interactive: true, asked: true },
+      }),
+    );
+    expect(r).toMatchObject({ state: "asked", machine: "mac-a" });
+    as("mac-b", () => openRequest(dir, r.id));
+    const mine = as("mac-b", () => readRequests(dir)).find((x) => x.id === r.id);
+    expect(mine).toMatchObject({ state: "pending", interactive: true, from: "backlog", machine: "mac-b" });
+    expect(as("mac-a", () => readRequests(dir)).map((x) => x.id)).not.toContain(r.id);
+    expect(readFileSync(as("mac-b", () => stampRequest(dir, r.id)).brief, "utf8")).toBe("Read the charts.\n");
+    expect(() => as("mac-a", () => openRequest(dir, r.id))).toThrow(/not waiting/);
   });
 
   it("prunes a row settled over a day ago and keeps a newer one", () => {

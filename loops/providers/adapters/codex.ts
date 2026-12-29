@@ -161,13 +161,15 @@ function liveInGroup(pgid: number): boolean {
 
 /**
  * What goes before a Codex prompt: the Claude tools the prompts name, and their stand-ins; TURNLINE,
- * the caller's, says what ending a turn means for this run.
+ * the caller's, says what ending a turn means for this run. INTERACTIVE: the user talks to the session itself.
  */
-export const codexPreface = (turnLine: string) =>
+export const codexPreface = (turnLine: string, interactive = false) =>
   [
     "You are running on the Codex CLI, not Claude Code. The prompt below may name Claude tools you don't have:",
     "- AskUserQuestion, PushNotification, SendMessage and the Agent tool are not available.",
-    "- Put a question to the user with `risa ask`.",
+    interactive
+      ? "- Put a question to the user in plain text, at the end of your reply: they talk to you here."
+      : "- Put a question to the user with `risa ask`, unless the prompt below sends your questions elsewhere.",
     "- Send a message to another session with `risa message`.",
     "- Where the prompt asks for a subagent, do its work yourself, in place.",
     "- Background runs (`run_in_background`) and Monitor are not available: a command the prompt runs in the background runs in the foreground, and its wait is that run.",
@@ -394,6 +396,7 @@ export const adapter: Adapter = {
    */
   launch(launch) {
     const { name, launchId, cwd, prompt = "", model, effort, turnLine = "", hooks, companion, tmp } = launch;
+    const interactive = launch.interactive === true;
     refuseOthers(launch);
     const out = account.refusal(null);
     if (out) throw new Refusal(out);
@@ -415,7 +418,7 @@ export const adapter: Adapter = {
       env: kept,
       model,
       effort: effort as Effort | undefined,
-      prompt: `${codexPreface(turnLine)}\n\n${prompt}`,
+      prompt: `${codexPreface(turnLine, interactive)}\n\n${prompt}`,
       hookArgs: hooks ? codexHooks({ hook: hooks.script, link: hooks.link, stop: hooks.stop }).args : [],
       writable,
       companion,

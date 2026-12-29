@@ -87,6 +87,19 @@ describe("the start watch's act", () => {
     ]);
   });
 
+  it("tells the asker of one asked of the coordinator that it is up, and that it failed (RISA-5728)", () => {
+    const asked = { askedAt: at(9) };
+    const { calls } = act({
+      up: [],
+      due: [
+        { action: "confirm", request: request("r5", "backlog-ebb", asked) },
+        { action: "confirm", request: request("r6", "backlog-flow") },
+        { action: "fail", request: request("r7", "backlog-neap", asked), why: "twice" },
+      ],
+    });
+    expect(calls.filter(([name]) => name === "tell").map(([, id]) => id)).toEqual(["r5", "r7"]);
+  });
+
   it("notes a notice that failed on its request", () => {
     const { calls } = act({ up: [], due: [plan.due[2]] }, { answers: { notice: "no board" } });
     expect(calls.at(-1)).toEqual([
