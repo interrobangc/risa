@@ -22,7 +22,15 @@ import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { refreshPlan } from "../planning/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { programFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
+import {
+  programFor,
+  readRecord,
+  recordLive,
+  rotatingNow,
+  sessionIdOf,
+  startHeadless,
+  startHolder,
+} from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
@@ -110,12 +118,24 @@ export const startSlice = (topic: string, n: string, options: StartOptions, give
 export const restartSlice = (topic: string, n: string, was: string | undefined, given: StartGiven) =>
   outcomeOf(() => {
     const w = where(topic, n);
-    const now = liveId(w);
-    if (rotatingNow(w.sessions, w.name, readRecord(w.sessions, w.name)) || (now && now !== (was ?? now)))
-      throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
-    // Before the stop: a refused restart leaves the session it would have ended.
+    const refuseHeld = () => {
+      const record = readRecord(w.sessions, w.name);
+      const now = recordLive(record) ? sessionIdOf(record) : "";
+      if (rotatingNow(w.sessions, w.name, record) || (now && now !== (was ?? now)))
+        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
+      return { record, now };
+    };
+    was = refuseHeld().now;
+    // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
+    // rotation may end in them: who holds the slice is asked again, and the stop is of that session alone.
     refusePlan(w.worktree, topic, n);
-    stopSlice(w);
+    const { record } = refuseHeld();
+    try {
+      stopSlice(w, record);
+    } catch (e) {
+      refuseHeld();
+      throw e;
+    }
     start(topic, n, { continuing: true, brief: null, planRead: true }, given);
   });
 

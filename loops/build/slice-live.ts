@@ -37,9 +37,9 @@ export function sliceRunsAlone(topic: string, n: string, env: NodeJS.ProcessEnv 
   }
 }
 
-/** Stops W's session when it is headless; one that runs on throws. */
-export function stopSlice(w: ReturnType<typeof where>) {
-  const why = stopHeadless(w.name, w.sessions);
+/** Stops W's session when it is headless, with ONLY, a record of it, none but that one; one that runs on throws. */
+export function stopSlice(w: ReturnType<typeof where>, only?: ReturnType<typeof readRecord>) {
+  const why = stopHeadless(w.name, w.sessions, only);
   if (why) throw new Failure(why);
 }
 

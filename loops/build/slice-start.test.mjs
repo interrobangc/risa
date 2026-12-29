@@ -544,7 +544,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const realGit = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
       writeFileSync(
         join(bin, "git"),
-        `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}' ;; esac\nexec '${realGit}' "$@"\n`,
+        `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}'; [ ! -f '${bin}/meanwhile' ] || sh '${bin}/meanwhile' ;; esac\nexec '${realGit}' "$@"\n`,
       );
       chmodSync(join(bin, "git"), 0o755);
       const cli = join(main, "loops/commands/backlog-front.ts");
@@ -605,9 +605,24 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         expect(bgCalls()).toHaveLength(starts);
         expect(record("slice-s-1")).toEqual(live);
       };
+      // A rotation that begins while the store is fetched: its session isn't this restart's to stop.
+      const file = join(loops, ".sessions/slice-s-1.json");
+      const before = readFileSync(file, "utf8");
+      const during = JSON.stringify({ ...JSON.parse(before), rotating: new Date().toISOString() });
+      writeFileSync(join(bin, "meanwhile"), `cat > '${file}' <<'END'\n${during}\nEND\n`);
+      const taken = newSh(["slice", "s", "1", "--restart"], extra);
+      expect(taken.status, taken.out).toBe(3);
+      expect(bgCalls()).toHaveLength(starts);
+      rmSync(join(bin, "meanwhile"));
+      writeFileSync(file, before);
       // The store away: the last fetched copy may lack what was saved since.
       renameSync(remote, `${remote}.away`);
       refusedFor("can't be fetched");
+      // Nor is a worktree whose first pull failed, with no word of the store's copy, taken for a repo topic's.
+      const gitDir = git(join(loops, "s-1"), "rev-parse", "--absolute-git-dir").trim();
+      renameSync(join(gitDir, "risa-plans/s.base"), join(gitDir, "s.base"));
+      refusedFor("can't be fetched");
+      renameSync(join(gitDir, "s.base"), join(gitDir, "risa-plans/s.base"));
       renameSync(`${remote}.away`, remote);
       writeFileSync(plan, `${later}\nA note of the slice's own.\n`);
       save(later.replace("the rerun", "the second rerun"));

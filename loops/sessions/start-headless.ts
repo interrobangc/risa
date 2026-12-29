@@ -10,8 +10,10 @@ import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { accountEnv, accountKey, adapterFor } from "../providers/door.ts";
 import type { Account } from "../providers/door.ts";
+import { processIdOf } from "./chat-run.ts";
 import { recordLive } from "./liveness.ts";
 import { dropRecord, isHeadless, readRecord, writeRecord } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -123,10 +125,14 @@ export function startHeadless(launch: HeadlessLaunch): HeadlessStart {
   return { failed: saidLast(`${r.stdout}\n${r.stderr}`) || `session.sh exited ${r.status}` };
 }
 
-/** Stops the headless session NAME of SESSIONS, if it is one. Returns why it runs on, or null. */
-export function stopHeadless(name: string, sessions: string): string | null {
+/**
+ * Stops the headless session NAME of SESSIONS, if it is one; with ONLY, a record of it, none but that one's process.
+ * Returns why it, or the one that took its place, runs on, or null.
+ */
+export function stopHeadless(name: string, sessions: string, only?: SessionRecord | null): string | null {
   if (!isHeadless(readRecord(sessions, name))) return null;
-  const r = spawnSync("node", [join(HERE, "headless.ts"), "stop", name], {
+  const words = ["stop", name, ...(only ? [processIdOf(only)] : [])];
+  const r = spawnSync("node", [join(HERE, "headless.ts"), ...words], {
     env: { ...process.env, RISA_SESSIONS_DIR: sessions },
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
