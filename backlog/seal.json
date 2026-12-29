@@ -15,6 +15,7 @@
     "BacklogError",
     "CLONE_FRESH_MS",
     "RANKS_FILE",
+    "TOOL_TRAILER",
     "backlogFiles",
     "checkRank",
     "checkpointWhy",

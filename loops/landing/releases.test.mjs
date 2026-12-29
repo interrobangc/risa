@@ -100,6 +100,20 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect([...now().named.keys()]).toEqual(["BAKE-5"]);
   });
 
+  it("leaves out an item a landing names too, once its fix alone is reverted by its commit, until it lands again", () => {
+    const { git, commit } = newRepo();
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): crust (BAKE-2)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land it (BAKE-2)", "side"]);
+    expect(now()).toEqual(["BAKE-2"]);
+    const undo = commit(`fix: the crust as it was\n\nThis reverts commit ${fix}.`);
+    expect(now()).toEqual([]);
+    commit(`fix: the crust back\n\nThis reverts commit ${undo}.`);
+    expect(now()).toEqual(["BAKE-2"]);
+  });
+
   it("leaves out a branch's work a merge brought nothing of, until it comes, and the backlog tool's own commits", () => {
     const { git, commit } = newRepo();
     const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
@@ -109,13 +123,23 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     commit("fix(oven): rise (BAKE-3)");
     git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: kept for the next batch (BAKE-8)", "side"]);
     commit("chore(backlog): BAKE-7: filed\n\nBacklog-Tool: ci-file");
+    const quoting = commit("docs: BAKE-10: a trailer\n\nBacklog-Tool: add\nends such a commit.\n\nBy: Pat");
+    expect(workBetween("v0.1.0", "HEAD", { git, ids: IDS }).commits).toContain(quoting);
+    git(["reset", "-q", "--hard", "HEAD^"]);
     // The trunk's own commits stay, though the branch merged them in changing nothing.
     git(["checkout", "-q", "side"]);
     git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: merge main", "main"]);
     git(["checkout", "-q", "main"]);
-    expect(now()).toEqual(["BAKE-3", "BAKE-8"]);
+    expect(now()).toEqual(["BAKE-3"]);
+    // More work on that branch, landed as usual: git brings that alone.
+    git(["checkout", "-q", "side"]);
+    git(["reset", "-q", "--hard", "HEAD^"]);
+    commit("fix(oven): a second wait (BAKE-9)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land it", "side"]);
+    expect(now()).toEqual(["BAKE-3", "BAKE-9"]);
     git(["cherry-pick", fix]);
-    expect(now()).toEqual(["BAKE-3", "BAKE-8", "BAKE-6"]);
+    expect(now()).toEqual(["BAKE-3", "BAKE-9", "BAKE-6"]);
   });
 });
 
