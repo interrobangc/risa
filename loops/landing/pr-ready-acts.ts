@@ -101,6 +101,14 @@ function readings(o: Options, topic: string) {
     if (command === "credits") words.push(...o.skeptics.flatMap((id) => ["--id", id]));
     return { tip: at, byUser: o.byUser, noted, ask: () => askReview(command, words), say };
   };
+  /** The order of the user's the landing of TIP stands on, asked afresh; {} with none. OWN: the topic of its reviews. */
+  const onTheirs = (own: string, at: string) => {
+    const order = process.env[LAND_ORDER];
+    if (!order) return {};
+    const landing = { order, topic: own, tip: at, trunk: o.base, repo: o.main, records: o.skepticDir };
+    const holds = (id: string) => orderRefusedIn(id, { cwd: o.main, env: process.env });
+    return { order: () => onOrder(landing, holds) };
+  };
   return {
     git,
     tip,
@@ -108,17 +116,15 @@ function readings(o: Options, topic: string) {
     codeGate(noted: string, cleanOn: string) {
       const asked = review("code", topic, noted);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
-      const order = process.env[LAND_ORDER];
-      const landing = { topic, tip: asked.tip, trunk: o.base, repo: o.main, records: o.skepticDir };
-      const holds = (id: string) => orderRefusedIn(id, { cwd: o.main, env: process.env });
       return codeGate({
         ...{ ...asked, unread, codexClean: cleanOn === asked.tip },
-        ...(order ? { order: () => onOrder({ ...landing, order }, holds) } : {}),
+        ...onTheirs(topic, asked.tip),
       });
     },
     creditsGate(noted: string, because: string, own: string, at: string) {
       const asked = review("credits", own, noted, at);
-      return creditsGate({ ...asked, because, branch: o.branch, noReview: o.noReview });
+      const landing = { because, branch: o.branch, noReview: o.noReview };
+      return creditsGate({ ...asked, ...landing, ...onTheirs(own, asked.tip) });
     },
   };
 }
@@ -195,7 +201,13 @@ function runReady(o: Options): PhaseResult {
     {
       ...landing,
       ...{ number, base: o.base, prd: o.branch.startsWith(prefixes.prd), row: o.row, codexOff: o.codexOff },
-      ...{ noReview: o.noReview, byUser: o.byUser, synced: o.synced, before: o.before, wait },
+      ...{
+        noReview: o.noReview,
+        byUser: o.byUser && !process.env[LAND_ORDER],
+        synced: o.synced,
+        before: o.before,
+        wait,
+      },
     },
     {
       tip: facts.tip,
@@ -214,8 +226,13 @@ function runReady(o: Options): PhaseResult {
         noted(
           facts.creditsGate(o.verdicts + verdicts, because, hotfixOf(o.branch, config)?.topic ?? topic, tip),
         ),
-      authorize: (because, tip) =>
-        noted(
+      authorize(because, tip) {
+        const order = process.env[LAND_ORDER];
+        if (order) {
+          const why = `${because}, nor does --order ${order}, which stands for the code review alone`;
+          return { outcome: "refuse", cause: "codex", why, exit: 1 };
+        }
+        return noted(
           wordFor(
             {
               ...{ action: "no-review", tip, because, risa: config.tool.prd, say },
@@ -223,7 +240,8 @@ function runReady(o: Options): PhaseResult {
             },
             { dir: o.skepticDir, topic, base: o.base, main: o.main },
           ),
-        ),
+        );
+      },
     },
   );
   return ready.outcome === "go" ? { ...ready, values: { ...ready.values, number, repo, verdicts } } : ready;
@@ -291,8 +309,11 @@ function main() {
     if (stage === "ready") return runReady(o);
     if (stage === "merge") return runMerge(o, words);
     if (stage !== "code") throw new Error(`no stage ${stage}`);
-    const facts = readings(o, o.branch.slice(o.branch.indexOf("/") + 1));
-    const prd = o.branch.startsWith(loadConfig().config.branches.prefixes.prd);
+    const { config } = loadConfig();
+    // A hotfix's records are under its worktree's name.
+    const topic = hotfixOf(o.branch, config)?.topic ?? o.branch.slice(o.branch.indexOf("/") + 1);
+    const facts = readings(o, topic);
+    const prd = o.branch.startsWith(config.branches.prefixes.prd);
     // A landing on an order asks for it whatever its diff: Markdown alone has no code review, but still its no.
     return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.docsOnly)
       ? facts.codeGate(o.verdicts, o.codexClean)

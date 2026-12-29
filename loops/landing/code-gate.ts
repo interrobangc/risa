@@ -34,6 +34,7 @@ const unreadable = (code: number, out: string) =>
 const USERS_WORD = "the user's word (--by-user)";
 const sayWord = (r: Review, word: string) =>
   r.say(`code review: none for ${short(r.tip)}: landing on ${word}`);
+type OnOrder = { word: string } | { no: string };
 /** A go on WORD, said and noted. */
 const onTheWord = (r: Review, word: string): PhaseResult => {
   sayWord(r, word);
@@ -49,7 +50,7 @@ const onTheWord = (r: Review, word: string): PhaseResult => {
  * else would pass, and its yes is what the report names (RISA-5627).
  */
 export function codeGate(
-  r: Review & { unread: string; codexClean: boolean; order?: () => { word: string } | { no: string } },
+  r: Review & { unread: string; codexClean: boolean; order?: () => OnOrder },
 ): PhaseResult {
   const ordered = r.byUser ? r.order?.() : undefined;
   let word = "";
@@ -76,11 +77,23 @@ export function codeGate(
 /**
  * No review of Codex's is coming (BECAUSE: out of credits under --no-review, or turned off for the PR's
  * type, RISA-4567) for a standing row's branch or a hotfix's: the code skeptic's review of the tip stands
- * in, as a topic wave's does; else the user's word (RISA-2329). Both are noted.
+ * in, as a topic wave's does; else the user's word (RISA-2329). Both are noted. ORDER as codeGate's: asked first.
  */
-export function creditsGate(r: Review & { because: string; branch: string; noReview: boolean }): PhaseResult {
+export function creditsGate(
+  r: Review & { because: string; branch: string; noReview: boolean; order?: () => OnOrder },
+): PhaseResult {
+  const ordered = r.byUser ? r.order?.() : undefined;
+  let word = "";
+  if (ordered) {
+    if ("no" in ordered) return refuse(ordered.no);
+    word = ordered.word;
+  }
   const { code, out } = r.ask();
   const flag = r.noReview ? "`--no-review`: " : "";
+  if (word && (code === 0 || code === 1)) {
+    sayWord(r, word);
+    return go(r, `${flag}${r.because} and no code review passed ${short(r.tip)}: landed on ${word}`);
+  }
   if (code === 0) {
     r.say(out);
     return go(r, `${flag}${r.because}; ${out}`);

@@ -117,8 +117,9 @@ case $what in
   *) branch=$prd_prefix$what ;;
 esac
 topic=${branch#*/}
-# --by-user alone passes a topic wave's code review (code_gate).
-[[ -z $byuser || -n $force$noreview$hot || $branch == "$prd_prefix"* ]] ||
+# --by-user alone passes a topic wave's code review (code_gate), and a hotfix's on an order of the user's
+# (landing/on-order.ts LAND_ORDER, which check-and-land alone sets).
+[[ -z $byuser || -n $force$noreview$hot || $branch == "$prd_prefix"* || (-n ${RISA_LAND_ORDER:-} && $branch == "$hotfix_prefix"*) ]] ||
   die "--skeptic and --by-user go with --force or --no-review, and --by-user with --hot too"
 # home: the branch's worktree, by whose name the records know it. dir and ref: where the landing works and what
 # it reads, pushes and merges, a landing's own of check-and-land's or the same two.
@@ -506,10 +507,10 @@ pr_phase() {
 # code_gate → a topic wave lands only on its code review for the tip (landing/code-gate.ts, which says
 # what one is), read afresh on every call: skeptic_report's sees a sync's new tip, and blockers recorded for
 # the same tip while the landing waited in the queue or CI (RISA-2247). Once called, tip_sync asks again on
-# the synced tip (code_gate_read).
+# the synced tip (code_gate_read). A hotfix's is asked for only where it lands on an order of the user's.
 code_gate() {
   code_gate_read=1
-  [[ $branch == "$prd_prefix"* ]] || return 0
+  [[ $branch == "$prd_prefix"* || (-n ${RISA_LAND_ORDER:-} && $branch == "$hotfix_prefix"*) ]] || return 0
   local clean=""
   [[ $pr_seen != clean ]] || clean=$pr_head
   pr_phase code --base "$drift_ref" "--docs=$docs_re" --skeptic-dir "$skeptic_dir" --row "$code_row" \

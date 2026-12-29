@@ -64,6 +64,7 @@ export type Pr = Landing & {
   /** what turned Codex's review off for the PR's type (codex-types.ts); "" when it is asked */
   codexOff: string;
   noReview: boolean;
+  /** the user's word, which passes Codex too: never an order of theirs, which stands for the code review alone */
   byUser: boolean;
   /** land has synced the branch, so GitHub may lag its push */
   synced: boolean;

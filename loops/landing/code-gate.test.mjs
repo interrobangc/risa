@@ -96,4 +96,17 @@ describe("creditsGate", () => {
     expect(added(creditsGate(review(NO, { ...out, byUser: true })))).toContain("--by-user");
     expect(creditsGate(review({ code: 2, out: "" }, { ...out, byUser: true })).outcome).toBe("refuse");
   });
+
+  it("on an order of the user's, names it, and refuses once it doesn't hold, whatever the review says (RISA-5767)", () => {
+    const on = { ...out, byUser: true, order: () => ({ word: "the user's order p9" }) };
+    const line = added(creditsGate(review(NO, on)));
+    expect(line).toContain("the user's order p9");
+    expect(line).not.toContain("--by-user");
+    expect(creditsGate(review({ code: 2, out: "" }, on)).outcome).toBe("refuse");
+    for (const answer of [GO, NO])
+      expect(creditsGate(review(answer, { ...on, order: () => ({ no: "it was dropped" }) }))).toMatchObject({
+        outcome: "refuse",
+        why: "it was dropped",
+      });
+  });
 });
