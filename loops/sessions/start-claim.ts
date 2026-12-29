@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { createWhole } from "../shared/create-whole.ts";
-import { processOf } from "../shared/processes.ts";
-import type { Proc } from "../shared/processes.ts";
+import { processOf, processProbe } from "../shared/processes.ts";
+import type { Proc, ProcessState } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { isLive, recordLive, rotatingNow } from "./liveness.ts";
 import { liveDirRefusal, readRecord, sessionIdOf } from "./record.ts";
@@ -29,8 +29,10 @@ const pendingFileOf = (dir: string, name: string) => {
   return join(dir, `${name}.pending`);
 };
 
+type Claim = { pid: number; started: string };
+
 /** NAME's claim as written, or null. */
-export function readPending(dir: string, name: string): { pid: number; started: string } | null {
+export function readPending(dir: string, name: string): Claim | null {
   try {
     const c = JSON.parse(readFileSync(pendingFileOf(dir, name), "utf8"));
     return Number.isInteger(c?.pid) && typeof c?.started === "string" ? c : null;
@@ -82,6 +84,7 @@ export function startHolder(
  * used in place of ps's second-precision start when given.
  * ENDING is the session a close holds the name to end (rotate.sh): it is no start that got through first,
  * however lately it began.
+ * STATEOF tells a holder that is gone from one ps couldn't read: only the first's claim is taken over.
  */
 export function claimPending(
   dir: string,
@@ -92,13 +95,14 @@ export function claimPending(
   alone: "start" | "rotation" | undefined = undefined,
   begun: number | undefined = undefined,
   ending: number | undefined = undefined,
+  stateOf: (pid: number, now: number) => ProcessState = processProbe,
 ): { ok: true } | { held: number; why?: string } {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
   mkdirSync(dir, { recursive: true });
   const own = begun === undefined ? procOf(pid, now) : null;
   const startedMs = begun ?? (own ? own.startedMs : now);
-  const got = takeClaim(dir, name, pid, startedMs, procOf, now);
+  const got = takeClaim(dir, name, pid, startedMs, { procOf, stateOf }, now);
   if ("held" in got) return got;
   const why = alone ? startHolder(dir, name, { rotation: alone === "rotation", pid }) : null;
   if (why) {
@@ -159,7 +163,13 @@ function takeClaim(
   name: string,
   pid: number,
   startedMs: number,
-  procOf: (pid: number, now: number) => Proc | null,
+  {
+    procOf,
+    stateOf,
+  }: {
+    procOf: (pid: number, now: number) => Proc | null;
+    stateOf: (pid: number, now: number) => ProcessState;
+  },
   now: number,
 ): { ok: true } | { held: number } {
   const f = pendingFileOf(dir, name);
@@ -168,6 +178,16 @@ function takeClaim(
   // of two wrappers that both found it dead, the guard's holder re-reads and replaces it, and
   // the other waits and reads the new claim, so neither deletes a claim the other just wrote.
   const guard = `${f}.takeover`;
+  // One that procOf doesn't find is asked about once more: a read that failed says nothing of it (RISA-5723).
+  const mayRun = (c: Claim) => {
+    if (isLive(c, procOf(c.pid, now), now)) return true;
+    const p = stateOf(c.pid, now);
+    return p.state === "unknown" || (p.state === "running" && isLive(c, p.proc, now));
+  };
+  const holderNow = () => {
+    const c = readPending(dir, name);
+    return c && mayRun(c) ? c.pid : null;
+  };
   for (let tries = 0; tries < 100; tries++) {
     try {
       createWhole(f, body);
@@ -175,7 +195,7 @@ function takeClaim(
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
     }
-    const other = pendingPid(dir, name, procOf, now);
+    const other = holderNow();
     if (other === pid) return { ok: true };
     if (other !== null) return { held: other };
     let guarded = false;
@@ -187,7 +207,7 @@ function takeClaim(
     }
     if (guarded) {
       try {
-        const again = pendingPid(dir, name, procOf, now);
+        const again = holderNow();
         if (again !== null && again !== pid) return { held: again };
         const tmp = `${f}.${pid}.tmp`;
         writeFileSync(tmp, body);
@@ -198,7 +218,7 @@ function takeClaim(
       }
     }
     // Another wrapper holds the guard: wait for its claim. A guard whose holder is gone is dropped.
-    let holder: { pid: number; started: string } | null = null;
+    let holder: Claim | null = null;
     let text = "";
     try {
       text = readFileSync(guard, "utf8");
@@ -206,11 +226,10 @@ function takeClaim(
     } catch {
       // fallback: gone, or not yet written
     }
-    if (holder && !isLive({ pid: holder.pid, started: holder.started }, procOf(holder.pid, now), now))
-      dropStaleGuard(guard, text, pid);
+    if (holder && !mayRun(holder)) dropStaleGuard(guard, text, pid);
     else Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
-  const other = pendingPid(dir, name, procOf, now);
+  const other = holderNow();
   if (other !== null && other !== pid) return { held: other };
   throw new Error(`couldn't take ${name}'s start claim: ${guard} stays held`);
 }

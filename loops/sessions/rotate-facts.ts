@@ -22,9 +22,10 @@
 //       tab-separated `key\tvalue` lines, then shownFact's. Nothing loaded at the top loads the namer
 //       (session-names.ts; context-size.ts, which rotate.ts imports, does), so a namer that fails as it
 //       loads costs only the name (RISA-1131).
-//   node rotate-facts.ts ending <name> <pid>
+//   node rotate-facts.ts ending <name> <pid> [unrecorded]
 //       before a close: NAME's record as JSON when it is a background session's, nothing when another's; exit 1,
-//       saying why, when it is no longer that of the session at PID (endingOf, RISA-5723).
+//       saying why, when it is no longer that of the session at PID (endingOf, RISA-5723). unrecorded: PID was
+//       found with no live record of NAME, so there must still be none.
 //   node rotate-facts.ts handoff-wait <name> <pid> <secs>
 //       rotate --self's wait for its hand-off (waitHandoff): exit 0 started, 1 refused (its reason
 //       printed), 2 not seen in SECS. Here, not in rotate.ts, whose imports load the namer: a namer
@@ -320,18 +321,21 @@ export function rotationFacts({
 /**
  * The record of NAME's background session at PID, which a close is to end once its rm has dropped that record; null
  * for a session that is none. Throws when the record can't be read or is no longer the session's at PID, once the
- * LOOK at it, about a second on a hosted one, is over too.
+ * LOOK at it, about a second on a hosted one, is over too. UNRECORDED: the session at PID had no live record of NAME,
+ * so any now is another's.
  */
 export function endingOf(
   sessions: string,
   name: string,
   pid: number,
-  look: typeof liveState = liveState,
+  { unrecorded = false, look = liveState }: { unrecorded?: boolean; look?: typeof liveState } = {},
 ): SessionRecord | null {
   const record = readRecordStrict(sessions, name);
   const now = record && look(record);
   if (now?.state === "unknown") throw new Error(`whether ${name} runs can't be told: ${now.cause}`);
-  if (now?.state !== "live" || now.pid !== pid || !sameProcess(readRecordStrict(sessions, name), record))
+  const steady = sameProcess(readRecordStrict(sessions, name), record);
+  if (unrecorded && steady && now?.state !== "live") return null;
+  if (now?.state !== "live" || now.pid !== pid || !steady)
     throw new Error(`${name}'s record is no longer that of the session at pid ${pid}`);
   return record && isHeadless(record) ? record : null;
 }
@@ -403,7 +407,7 @@ async function program() {
     process.exitCode = (await chatClose(name, rest[0] ?? "")) ? 0 : 3;
   } else if (cmd === "ending" && name) {
     try {
-      const record = endingOf(defaultDir(), name, Number(rest[0]));
+      const record = endingOf(defaultDir(), name, Number(rest[0]), { unrecorded: rest[1] === "unrecorded" });
       if (record) console.log(JSON.stringify(record));
     } catch (e) {
       console.error(`rotate: ${e instanceof Error ? e.message : e}`);
@@ -434,7 +438,7 @@ async function program() {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<process>] | chat-reopen <name> [<process>] | ending <name> <pid> | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
+      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<process>] | chat-reopen <name> [<process>] | ending <name> <pid> [unrecorded] | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
     );
     process.exit(2);
   }

@@ -161,13 +161,13 @@ end_session() {
 # found by the calling shell alone. Refuses when the name is held, or its record is no longer the session at
 # $pid: another took it while the close was judged, and its job is not this one's to stop (RISA-5723).
 hold_ending() {
-  local held
+  local held unrecorded=""
   ending=""
   held=$(node "$bin/sessions/sessions.ts" claim "$name" $$ --ending "$pid" 2>&1) ||
     refuse "rotate: another start or close of $name is under way ($held); nothing was closed"
-  trap 'node "$bin/sessions/sessions.ts" release "$name" $$ 2>/dev/null || true' EXIT
-  [[ $how == "its record" ]] || return 0
-  ending=$(node "$bin/sessions/rotate-facts.ts" ending "$name" "$pid") ||
+  trap 'node "$bin/sessions/sessions.ts" release "$name" $$ || echo "rotate: the hold on $name was not dropped (above); it ends with this process" >&2' EXIT
+  [[ $how == "its record" ]] || unrecorded=unrecorded
+  ending=$(node "$bin/sessions/rotate-facts.ts" ending "$name" "$pid" $unrecorded) ||
     refuse "rotate: $name's session can't be ended by its record (above); nothing was closed"
 }
 # clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)

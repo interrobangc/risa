@@ -171,8 +171,12 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
         writeRecord(sessions, "prd-fx", { pid: fresh });
         return /** @type {any} */ ({ state: "live", pid: old });
       };
-      expect(() => endingOf(sessions, "prd-fx", old, taken)).toThrow(`pid ${old}`);
+      expect(() => endingOf(sessions, "prd-fx", old, { look: taken })).toThrow(`pid ${old}`);
       expect(() => endingOf(sessions, "prd-none", old)).toThrow(`pid ${old}`);
+      // One found by the calling shell had no record: there must still be none that runs.
+      const unrecorded = { unrecorded: true };
+      expect(endingOf(sessions, "prd-none", old, unrecorded)).toBeNull();
+      expect(() => endingOf(sessions, "prd-fx", old, unrecorded)).toThrow(`pid ${old}`);
     });
 
     it("is left as it is, its worktree too, while another start of the name is under way", () => {
