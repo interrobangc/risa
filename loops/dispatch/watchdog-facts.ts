@@ -102,6 +102,7 @@ export async function collect(
     },
     intent: intent !== null,
     intentWhy: intent?.why ?? null,
+    ...(intent?.by === "--restart" ? { restartAt: intent.at } : {}),
     recover: readRecoverLock(main),
     sessions: readRecords(p.sessions).map(({ name, record }: { name: string; record: SessionRecord }) => ({
       name,

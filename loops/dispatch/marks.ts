@@ -1,6 +1,6 @@
 // What a stop and the watchdog leave beside the dispatcher's state, under a checkout's .loops/, each with its
 // one reader here:
-//   .dispatch-intent.json  the kept intent to reopen the dispatcher: { at, why }
+//   .dispatch-intent.json  the kept intent to reopen the dispatcher: { at, why, by }
 //   .watchdog.json         the watchdog's own state (watchdog-rules.ts WatchdogState)
 // and the dispatcher's lock as the watchdog, the incident and the inventory judge it: no lock, a stale one and
 // a zombie's stay apart (`lockHolder` in lock-holder.ts answers null for the first two and for a zombie).
@@ -26,8 +26,11 @@ const marksOf = (main: string) => {
 /** A time as the marks and the logs write it. */
 export const stamp = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
 
+/** BY: `--restart`, for one kept while its own successor is on its way. */
+export type Intent = { at?: string; why?: string; by?: string };
+
 /** MAIN's kept intent to reopen its dispatcher, or null. */
-export const readIntent = (main: string, say?: Unreadable): { at?: string; why?: string } | null =>
+export const readIntent = (main: string, say?: Unreadable): Intent | null =>
   readMark(marksOf(main).intent, say);
 
 /** The watchdog's own state in MAIN, typed by the caller (watchdog-rules.ts WatchdogState), or null. */
@@ -65,20 +68,20 @@ function writeMark(file: string, mark: object) {
  * (BY empty: no `dispatch --stop`, `--restart` or `down`), nothing deliberate sent it, so the
  * watchdog's next tick recovers it. A `--restart` keeps one too (RISA-4204): it wants a
  * successor, so one that never takes the lock (the restarter gone between its stop and its
- * start) is reopened, and a successor that does start leaves the dispatcher live, where a kept
+ * start) is reopened once it has had its time (watchdog-rules.ts), and a successor that does start leaves the dispatcher live, where a kept
  * intent is ignored and dropped. Any other deliberate stop keeps none (null), and so does SIGINT:
  * a Ctrl-C in the dispatcher's own terminal is a person stopping it. Pure.
  */
 export function signalIntent(sig: string, by: string, now: number) {
   if (by === "--restart")
-    return { at: stamp(now), why: `stopped by --restart: its successor never took the lock` };
+    return { at: stamp(now), why: `stopped by --restart: its successor never took the lock`, by };
   return by || sig === "SIGINT"
     ? null
     : { at: stamp(now), why: `the dispatcher took ${sig} with no stop request` };
 }
 
 /** Keep the dispatcher's intent to reopen (recover's own file), atomically. */
-export function keepIntent(main: string, intent: { at: string; why: string }) {
+export function keepIntent(main: string, intent: Intent) {
   writeMark(marksOf(main).intent, intent);
 }
 
