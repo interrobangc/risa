@@ -7,6 +7,7 @@ import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
 import { finishDecision } from "./finish.ts";
 import { applyFinish } from "./finish-act.ts";
 import { GitUnread, gatherFinish } from "./finish-facts.ts";
+import { JournalDown } from "../landing/door.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { cwdsOf } from "../shared/processes.ts";
@@ -80,9 +81,10 @@ describe("a claude whose folder can't be read", () => {
     git("commit", "-q", "--allow-empty", "-m", "chore: init");
     mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
     git("worktree", "add", "-q", "-b", "prd/sample", join(main, ".loops/sample"));
-    return (cwds) =>
+    return (cwds, limit, journal = /** @type {any} */ ({ list: () => [] })) =>
       finishDecision({
         ...gatherFinish("sample", {
+          limit,
           main,
           env: {
             ...process.env,
@@ -93,7 +95,7 @@ describe("a claude whose folder can't be read", () => {
           rows: [],
           items: () => [],
           table: claudes(process.pid),
-          journal: /** @type {any} */ ({ list: () => [] }),
+          journal,
           cwds,
         }),
         landed: true,
@@ -134,6 +136,46 @@ describe("a claude whose folder can't be read", () => {
     stubGit("status", "exec sleep 60");
     vi.stubEnv("RISA_DISPATCH_RUN_SECS", "3");
     expect(() => decide(none)).toThrow(/git status in .* gave no answer in 3 s/);
+  });
+
+  it("takes no more than the time given for one topic, all its git calls together (RISA-5694)", () => {
+    const decide = landed();
+    const none = () => new Map([[process.pid, "/elsewhere"]]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(decide(none, 20_000)?.kind).toBe("act");
+    stubGit("status", "exec sleep 60");
+    // The worktrees' list before it takes a second and a half: that much less is left.
+    stubGit("worktree", "sleep 1.5");
+    /** @type {unknown} */
+    let failed;
+    try {
+      decide(none, 4_000);
+    } catch (e) {
+      failed = e;
+    }
+    expect(failed).toBeInstanceOf(GitUnread);
+    const given = Number(/git status in .* gave no answer in ([\d.]+) s/.exec(String(failed))?.[1]);
+    expect(given).toBeGreaterThan(0);
+    expect(given).toBeLessThanOrEqual(2.5);
+    expect(() => decide(none, 0)).toThrow(GitUnread);
+  });
+
+  it("is unread where its time ran out in the journal's own read, and waits on a journal that is down (RISA-5694)", () => {
+    const decide = landed();
+    const none = () => new Map([[process.pid, "/elsewhere"]]);
+    const down = (/** @type {number} */ ms) => ({
+      list: () => {
+        const at = Date.now() + ms;
+        vi.spyOn(Date, "now").mockReturnValue(at);
+        throw new JournalDown("the store marker can't be read");
+      },
+    });
+    expect(decide(none, 20_000, down(0))).toMatchObject({
+      kind: "wait",
+      why: expect.stringContaining("journal"),
+    });
+    vi.restoreAllMocks();
+    expect(() => decide(none, 20_000, down(20_000))).toThrow(GitUnread);
   });
 
   it.each([

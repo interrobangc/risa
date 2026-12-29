@@ -19,28 +19,28 @@
 //   - eachTopic(topics, shared, judge, bounds): JUDGE's answer on each topic, over what SHARED reads
 //     for them all; with BOUNDS (a dispatcher tick's) one git gives no answer on is unread, alone (RISA-5617).
 import { execFileSync } from "node:child_process";
+import { limitOf, msLeft, withDeadline } from "../shared/deadline.ts";
 import { gitMissingPath } from "../shared/is-main.mjs";
 import { LANDED_TRAILER, landingRef } from "./landing-ref.ts";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
-/** What gitWithin holds the calls under it to: the time they must end by, and whether one failed. */
-let within: { until: number; failed: string | null } | null = null;
+/** Whether a call under the gitWithin this runs in failed; its time is the shared one (shared/deadline.ts). */
+let within: { failed: string | null } | null = null;
 
 const git = (repo: string, args: string[]): string =>
   execFileSync("git", ["-C", repo, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    // Never 0, which is no limit.
-    ...(within ? { timeout: msLeftHere(), killSignal: "SIGKILL" as const } : {}),
+    ...(msLeft() !== undefined ? { timeout: msLeftHere(), killSignal: "SIGKILL" as const } : {}),
     maxBuffer: 64 * 1024 * 1024,
   }).trim();
 /** Tells the gitWithin this runs under, if any, that WHY couldn't be read: for one who then goes on without it. */
 export const unreadHere = (why: string): void => {
   if (within) within.failed ??= why;
 };
-/** The time left to the gitWithin this runs under; undefined with none. */
+/** The time left to the read this runs under, never 0; undefined with none given. */
 export const msLeftHere = (): number | undefined =>
-  within ? Math.max(1, Math.ceil(within.until - Date.now())) : undefined;
+  msLeft() === undefined ? undefined : limitOf(Number.MAX_SAFE_INTEGER);
 /** How many of tryGit's calls have failed: a read made over one isn't kept for the tick. */
 let failures = 0;
 /** The commands whose exit 1 is an answer: no such ref, no ancestor. Any other's is a failure. */
@@ -75,17 +75,21 @@ export const tryGit = (repo: string, args: string[]): string | null => {
   }
 };
 /**
- * FN's answer with every git call here ended by MS from now, for one who may not act on a failed read: it throws when
- * a call failed or ran out of time, though FN took that for an absence.
+ * FN's answer with every git call under it, the backlog's and the store's too, ended by MS from now, for one who may
+ * not act on a failed read: it throws when a call failed or the time ran out, though FN took that for an absence.
  */
 export function gitWithin<T>(ms: number, fn: () => T): T {
   const outer = within;
-  const mine = { until: Math.min(Date.now() + ms, outer?.until ?? Infinity), failed: null as string | null };
+  const mine = { failed: null as string | null };
   within = mine;
   try {
-    const answer = fn();
-    if (mine.failed) throw new Error(mine.failed);
-    return answer;
+    return withDeadline(ms, () => {
+      const answer = fn();
+      if (mine.failed) throw new Error(mine.failed);
+      // One of the backlog's or the store's that was ended tells nobody here.
+      if ((msLeft() ?? 1) <= 0) throw new Error("git gave no answer in time");
+      return answer;
+    });
   } finally {
     within = outer;
   }

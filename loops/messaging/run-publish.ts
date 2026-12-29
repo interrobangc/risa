@@ -18,6 +18,8 @@ import type { AppendAnswer, LogPosition, RunTurnEntry } from "./hub-run-turns.ts
 import { KEEP_DAYS, KEEP_MS } from "./hub-turns.ts";
 
 const TICK_MS = 500;
+/** How long an append under way at the stop may still take; then it is cut off, and the next courier asks the hub whether it was made. */
+const STOP_MS = 2_000;
 /** The most of one file read at a time: the others have their turn between two reads. */
 const READ_BYTES = 1024 * 1024;
 /** How long after a Stop its answer may still come to the file, and how long a file is left alone before it counts as over. */
@@ -110,7 +112,7 @@ export type Publisher = {
   behind(run: RunRef): number | null;
   /** Whether LOG, as the file of a run that is over names it, is still to be read. */
   keep(log: LogHere): boolean;
-  /** Resolves once it has stopped, an append under way made. */
+  /** Resolves once it has stopped, an append under way made or cut off (STOP_MS). */
   done: Promise<void>;
 };
 
@@ -148,8 +150,11 @@ export function startPublisher(
     said.set(of, line);
   };
 
+  /** The stop's time is up: nothing more is asked of the hub. */
+  let isCut = false;
   const call = async (op: CourierOp, args: unknown) => {
     outSince ??= now();
+    if (isCut) throw new Error("the courier is stopping");
     const answer = await hubCall(await link.open(), op, args);
     link.served();
     outSince = null;
@@ -569,6 +574,12 @@ export function startPublisher(
     });
 
   async function run() {
+    let cut: NodeJS.Timeout | undefined;
+    const cutOff = () => {
+      isCut = true;
+      void link.close();
+    };
+    signal.addEventListener("abort", () => (cut = setTimeout(cutOff, STOP_MS)));
     while (!signal.aborted) {
       let restMs = tickMs;
       try {
@@ -579,6 +590,7 @@ export function startPublisher(
       }
       await rest(restMs);
     }
+    clearTimeout(cut);
     await link.close();
   }
 

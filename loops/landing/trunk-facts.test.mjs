@@ -13,6 +13,19 @@ afterEach(() => {
 });
 
 describe("gitWithin", () => {
+  it("throws when the time ran out in a read that took it for an absence", () => {
+    const late = () => {
+      const now = Date.now();
+      vi.spyOn(Date, "now").mockReturnValue(now + 5_000);
+      return null;
+    };
+    try {
+      expect(() => gitWithin(5_000, late)).toThrow("no answer in time");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it("takes an exit 1 for a no only where git says no by it, and gives git's own words (RISA-5617)", () => {
     const root = realpathSync(testTempDir("trunk-facts-exit"));
     writeFileSync(join(root, "git"), "#!/bin/sh\necho 'fatal: the oven is cold' >&2\nexit 1\n", {

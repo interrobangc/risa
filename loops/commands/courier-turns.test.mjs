@@ -283,44 +283,51 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
     await soon(() => textsOf(m)).toEqual(["one", "two", "three"]);
   });
 
-  it("told to stop during an append makes it, then exits 0", async () => {
-    const m = await machine();
-    const scout = await talker(m, "scout", [typed("one")]);
-    const { child, code, out } = m.spawnCourier();
-    await soon(() => textsOf(m)).toEqual(["one"]);
-    const other = await connect(hub.url);
-    const { held, open } = gate();
-    /** @type {Promise<void>} */
-    let holding = Promise.resolve();
-    const holder = await new Promise((locked) => {
-      holding = other.tx(async (t) => {
-        const [{ pid }] = await t.query(
-          "select pg_backend_pid() as pid from run_logs where conversation = $1 for update",
-          [scout.conversation],
-        );
-        locked(pid);
-        await held;
+  it.each([true, false])(
+    "told to stop during an append makes it (%s) or leaves it to the next one, then exits 0",
+    async (made) => {
+      const m = await machine();
+      // A hub call's own limit is no end to it here.
+      m.env.RISA_HUB_QUERY_SECS = "600";
+      const scout = await talker(m, "scout", [typed("one")]);
+      const { child, code, out } = m.spawnCourier();
+      await soon(() => textsOf(m)).toEqual(["one"]);
+      const other = await connect(hub.url);
+      const { held, open } = gate();
+      /** @type {Promise<void>} */
+      let holding = Promise.resolve();
+      const holder = await new Promise((locked) => {
+        holding = other.tx(async (t) => {
+          const [{ pid }] = await t.query(
+            "select pg_backend_pid() as pid from run_logs where conversation = $1 for update",
+            [scout.conversation],
+          );
+          locked(pid);
+          await held;
+        });
       });
-    });
-    scout.add(answer("two"));
-    await soon(async () =>
-      Number(
-        (
-          await db.query(
-            "select count(*) as n from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))",
-            [holder],
-          )
-        )[0].n,
-      ),
-    ).toBeGreaterThan(0);
-    child.kill("SIGTERM");
-    open();
-    await holding;
-    await other.end();
-    expect(await code).toBe(0);
-    expect(out()).toContain("stopped");
-    expect(await textsOf(m)).toEqual(["one", "two"]);
-    expect(existsSync(join(m.home, ".risa", "courier.lock"))).toBe(false);
-    expect(logsOf(m.sessions).logs).toHaveLength(1);
-  });
+      scout.add(answer("two"));
+      await soon(async () =>
+        Number(
+          (
+            await db.query(
+              "select count(*) as n from pg_stat_activity where $1::int = any(pg_blocking_pids(pid))",
+              [holder],
+            )
+          )[0].n,
+        ),
+      ).toBeGreaterThan(0);
+      child.kill("SIGTERM");
+      if (made) open();
+      expect(await code).toBe(0);
+      open();
+      await holding;
+      await other.end();
+      expect(out()).toContain("stopped");
+      if (!made) await m.start();
+      await soon(() => textsOf(m)).toEqual(["one", "two"]);
+      expect(existsSync(join(m.home, ".risa", "courier.lock"))).toBe(false);
+      expect(logsOf(m.sessions).logs).toHaveLength(1);
+    },
+  );
 });

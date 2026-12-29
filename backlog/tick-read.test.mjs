@@ -1,13 +1,15 @@
 // The reads made in a caller's process (tick-read.ts), on a project on the hub: they start no
 // process but git's, and a close-out's runs share what they find for the caller to send. What each
 // gives is the command's own: blocked.test.mjs and loops/commands/backlog-front.test.mjs compare them.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
+import { withDeadline } from "../loops/shared/deadline.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
+import { servedFromHub } from "../loops/store/served.ts";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { listedItems } from "./command-items.ts";
@@ -31,8 +33,8 @@ import {
 
 useQueueFixture("tick-read-");
 
-/** The programs this process starts from now on, by name; what the synchronous ones print goes to OUT. */
-function programs(/** @type {string[]} */ out = []) {
+/** The programs this process starts from now on, by name; what the synchronous ones print goes to OUT, each one's time to LIMITS. */
+function programs(/** @type {string[]} */ out = [], /** @type {number[]} */ limits = []) {
   const cp = createRequire(import.meta.url)("node:child_process");
   /** @type {Set<string>} */
   const seen = new Set();
@@ -40,6 +42,7 @@ function programs(/** @type {string[]} */ out = []) {
     const real = cp[name];
     cp[name] = (/** @type {any[]} */ ...a) => {
       seen.add(name === "fork" ? "fork" : String(a[0]));
+      limits.push(a[2]?.timeout ?? Infinity);
       const r = real(...a);
       if (name === "execFileSync") out.push(String(r));
       return r;
@@ -79,6 +82,25 @@ it("starts no process but git, for every read and a sweep", () => {
   }
   expect([...seen]).toEqual(["git"]);
   expect(hubItems().find((/** @type {any} */ i) => i.id === "B-2").status).toBe("landed");
+});
+
+it("gives each git call of a topic's items, and of where the journal is, no more than its caller's time has left (RISA-5694)", () => {
+  // A clone this process has not read yet, so that nothing of it is cached.
+  const clones = testTempDir("tick-read-clones-");
+  cpSync(side.clones, clones, { recursive: true });
+  const env = { ...envOf(), RISA_INBOX_STORE: clones };
+  const config = loadConfig({ path: side.config, env });
+  /** @type {number[]} */
+  const limits = [];
+  programs([], limits);
+  const most = (/** @type {() => unknown} */ read) => {
+    limits.length = 0;
+    withDeadline(25_000, read);
+    expect(limits).not.toEqual([]);
+    return Math.max(...limits);
+  };
+  expect(most(() => servedFromHub({ config: config.config, env, strict: true }))).toBeLessThanOrEqual(25_000);
+  expect(most(() => topicItems(config, side.dir, "garden", { env }))).toBeLessThanOrEqual(25_000);
 });
 
 /** The rows of RUN, as `list --json` prints them, less the archived. */

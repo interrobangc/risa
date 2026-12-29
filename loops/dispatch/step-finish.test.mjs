@@ -1,10 +1,54 @@
 // The finish step's pick of topics and its act (step-finish.ts) on a fake door: no folder, no process. Its
 // decision is finish.test.mjs's, a whole tick of it finish-tick.test.mjs's.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { failedKey, finishPick } from "./finish.ts";
 import { GitUnread } from "./finish-facts.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
-import { actOnFinish, finishFirst, leftTopics, readOrWait } from "./step-finish.ts";
+import {
+  actOnFinish,
+  finishFirst,
+  finishReadStep,
+  fromAnywhere,
+  leftTopics,
+  readOrWait,
+} from "./step-finish.ts";
+
+/** The time each part of the finish's read was given (ms), and what it takes of it. */
+const reads = vi.hoisted(() => ({ on: false, given: /** @type {any[]} */ ([]), take: (_ms = 0) => {} }));
+vi.mock("../landing/door.ts", async (original) => {
+  const real = /** @type {any} */ (await original());
+  /** NAME's answer on the topics ANSWERS holds, after MS. */
+  const slow = (/** @type {string} */ name, /** @type {number} */ ms, /** @type {any} */ answers) => ({
+    [name]: (/** @type {any[]} */ ...a) => {
+      if (!reads.on) return real[name](...a);
+      reads.given.push([name, (name === "landedTopics" ? a[3].bounds : a[3]).ms]);
+      reads.take(ms);
+      return answers;
+    },
+  });
+  return {
+    ...real,
+    ...slow("landedTopics", 70_000, { a: { sha: "1" } }),
+    ...slow("landedWithCode", 45_000, { b: { sha: "2" } }),
+  };
+});
+vi.mock("./finish-facts.ts", async (original) => {
+  const real = /** @type {any} */ (await original());
+  return {
+    ...real,
+    gatherFinish: (/** @type {string} */ topic, /** @type {any} */ opts) => {
+      reads.given.push(["gatherFinish", opts.limit]);
+      reads.take(4_000);
+      throw new real.GitUnread(`${topic} is slow`);
+    },
+  };
+});
+afterEach(() => {
+  reads.on = false;
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
 
 const act = /** @type {const} */ ({ kind: "act", topic: "a", end: ["prd-a"], rm: true, why: "landed" });
 const report = /** @type {any} */ ({
@@ -90,8 +134,37 @@ describe("the finish step", () => {
     expect(() => readOrWait("a", broken)).toThrow("a bug");
   });
 
+  it("reads the landed topics from any one on, so hung ones first in the rows never use up every tick's time", () => {
+    const topics = ["a", "b", "c"];
+    const orders = [0, 0.34, 0.99].map((at) => fromAnywhere(topics, at).join(""));
+    expect(orders).toEqual(["abc", "bca", "cab"]);
+    expect(fromAnywhere([])).toEqual([]);
+  });
+
   it("drops a key whose topic is no candidate any more, with nothing to finish", () => {
     const { acted, calls, reported } = finish(null, { reported: ["a\tcode\tabc", "old\tcode\tdef"] });
     expect([acted, calls, reported]).toEqual([false, [], ["a\tcode\tabc"]]);
   });
+});
+
+it("gives all parts of the finish's read one limit together (RISA-5694)", () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.stubEnv("RISA_DISPATCH_RUN_SECS", "120");
+  Object.assign(reads, { on: true, given: [], take: (ms = 0) => vi.setSystemTime(Date.now() + ms) });
+  const main = testTempDir("step-finish-");
+  const row = (/** @type {string} */ topic) => ({ topic, flags: [] });
+  const facts = /** @type {any} */ ({
+    p: { main, loops: main, sessions: main },
+    g: { facts: { rows: [row("a"), row("b")], worktrees: [], now: 0 }, processes: () => new Map() },
+    env: {},
+    handed: { sendNotices: () => {} },
+    mode: {},
+  });
+  finishReadStep.step(facts, /** @type {any} */ ({ drain: { state: "normal" } }), () => {});
+  expect(reads.given).toEqual([
+    ["landedTopics", 120_000],
+    ["landedWithCode", 50_000],
+    ["gatherFinish", 5_000],
+    ["gatherFinish", 1_000],
+  ]);
 });

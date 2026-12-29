@@ -1,7 +1,9 @@
 // The courier's step (courier-pass.ts): when a session with mail waiting is woken, and what is never waked, told or
-// refused. The sessions are fictional.
-import { describe, expect, it } from "vitest";
+// refused; and how long the courier's publisher (run-publish.ts) takes to stop. The sessions are fictional.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HubDown } from "../store/hub-db.ts";
 import { beatRun, courierPass } from "./courier-pass.ts";
+import { startPublisher } from "./run-publish.ts";
 
 /** scout of the bakery, idle and free to take; OVER changes it. */
 const scout = (over = {}) => ({
@@ -91,5 +93,79 @@ describe("the flag and a refusal", () => {
   it("tells the hub whose conversation a session is on when it isn't its own", () => {
     expect(beatRun(scout({ owner: { project: "bakery", name: "cook" } })).otherOwner).toBe("bakery/cook");
     expect(beatRun(scout())).not.toHaveProperty("otherOwner");
+  });
+});
+
+describe("the publisher told to stop", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** A publisher with one conversation to ask the hub about, on CONNECTTO; ASKED: what the hub was asked. */
+  function publisher(/** @type {() => Promise<any>} */ connectTo) {
+    const stop = new AbortController();
+    const asked = /** @type {string[]} */ ([]);
+    const run = {
+      folder: "/bakery",
+      name: "scout",
+      launch: "l1",
+      held: true,
+      transcript: "/bakery/talk.jsonl",
+    };
+    const log = { conversation: "talk", runs: [run], stops: [] };
+    const facts = /** @type {any} */ ({ machine: "oven", logs: () => ({ logs: [log], faults: [] }) });
+    const { done } = startPublisher(facts, {
+      env: { RISA_HUB_URL: "postgres://hub.example/risa" },
+      signal: stop.signal,
+      log: () => {},
+      connect: /** @type {any} */ (connectTo),
+      // No answer comes until the connection is cut.
+      call: (db, op) => {
+        asked.push(op);
+        return /** @type {any} */ (db).cut;
+      },
+      projects: () => [{ project: "bakery", folder: "/bakery" }],
+    });
+    let stopped = false;
+    void done.then(() => (stopped = true));
+    return { stop: () => stop.abort(), asked, isStopped: () => stopped };
+  }
+  /** A connection that is told of its end in ENDS, a call under way on it failing then. */
+  const connection = (/** @type {string[]} */ ends) => {
+    let fail = (/** @type {Error} */ _e) => {};
+    const cut = new Promise((_, no) => (fail = no));
+    cut.catch(() => {});
+    const end = async () => {
+      ends.push("closed");
+      fail(new HubDown("cut"));
+    };
+    return { cut, end };
+  };
+
+  it("gives a call under way two seconds, then cuts it (RISA-5682)", async () => {
+    vi.useFakeTimers();
+    const ends = /** @type {string[]} */ ([]);
+    const p = publisher(async () => connection(ends));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(p.asked).toEqual(["run_turns.positions"]);
+    p.stop();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect([p.isStopped(), ends]).toEqual([false, []]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([p.isStopped(), ends]).toEqual([true, ["closed"]]);
+  });
+
+  it("gives a connection still opening the same two seconds, asks it nothing and closes it if it comes (RISA-5682)", async () => {
+    vi.useFakeTimers();
+    const ends = /** @type {string[]} */ ([]);
+    let come = (/** @type {any} */ _db) => {};
+    const p = publisher(() => new Promise((yes) => (come = yes)));
+    await vi.advanceTimersByTimeAsync(0);
+    p.stop();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(p.isStopped()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(p.isStopped()).toBe(true);
+    come(connection(ends));
+    await vi.advanceTimersByTimeAsync(0);
+    expect([p.asked, ends]).toEqual([[], ["closed"]]);
   });
 });

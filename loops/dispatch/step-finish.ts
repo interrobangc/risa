@@ -19,7 +19,7 @@ import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 import { storeNow, topicItemsNow } from "./topic-items.ts";
-import { tickBounds } from "./worktrees.ts";
+import { runLimit, tickBounds, topicLimit } from "./worktrees.ts";
 
 type Row = { topic: string; flags: string[] };
 /** A landed topic: its branch's tip, its worktree's name and what is decided for it. */
@@ -65,11 +65,15 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   // One the tick's facts have as unread isn't asked again. What fails here is added, for the pick.
   const seen = (g.facts.landedUnread ??= { topics: {}, asked: [] });
   const unread = seen.topics;
+  // The resume and the pick wait for this read: a topic's git calls get its share, and all of them, whichever part
+  // of the read they are, the tick's limit (RISA-5694).
+  const until = Date.now() + runLimit();
+  const left = () => Math.max(0, until - Date.now());
   const boundsOn = (asked: string[]) =>
     tickBounds((why, topic) => {
       if (!topic) seen.all = why;
       for (const t of topic ? [topic] : asked) unread[t] = why;
-    });
+    }, left());
   if (seen.all) for (const t of topics) unread[t] = seen.all;
   const asked = topics.filter((t) => !unread[t]);
   seen.asked.push(...asked);
@@ -95,14 +99,28 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const read = (topic: string) => {
     const why = unread[topic] ?? noTable;
     if (why) throw new GitUnread(why);
-    const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
+    const limit = Math.min(topicLimit(), left());
+    const { main } = p;
+    const facts = gatherFinish(topic, { main, env, now: g.facts.now, reported, rows, items, table, limit });
     const name = facts.worktree?.name ?? topic;
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   };
   const note = (topic: string, why: string) => {
     if (!noTable) unread[topic] ??= why;
   };
-  return landed.map((topic) => readOrWait(topic, read, all && unread[topic] ? quiet : tell, note));
+  const found = new Map(
+    fromAnywhere(landed).map((topic) => [
+      topic,
+      readOrWait(topic, read, all && unread[topic] ? quiet : tell, note),
+    ]),
+  );
+  return landed.flatMap((topic) => found.get(topic) ?? []);
+}
+
+/** TOPICS from any one of them on (AT: 0 to 1), each once: where those read first use up the time, the next tick starts elsewhere. */
+export function fromAnywhere(topics: string[], at = Math.random()): string[] {
+  const first = Math.floor(at * topics.length);
+  return [...topics.slice(first), ...topics.slice(0, first)];
 }
 
 /** TOPIC as READ finds it; one git gives no answer on waits, said and given to NOTE, and the others go on (RISA-5585). */

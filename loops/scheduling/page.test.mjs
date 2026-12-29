@@ -112,8 +112,11 @@ describe("scheduling's page", () => {
       "messaging/courier-socket.ts",
       "shared/socket-path.ts",
     ].map((f) => resolve(HERE, "..", f));
+    // The time the store's git calls take their limit from (RISA-5694), which loads nothing itself.
+    const deadline = resolve(HERE, "../shared/deadline.ts");
+    expect(Array.from(loadedModules(deadline))).toEqual([deadline]);
     const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
-      (f) => !mailbox.includes(f),
+      (f) => f !== deadline && !mailbox.includes(f),
     );
     expect(others.length).toBeLessThanOrEqual(116);
   });
