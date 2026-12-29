@@ -399,6 +399,8 @@ export async function runCourier(
   });
   const door = await listenCourier(answer, { env, log });
   log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${facts.machine}`);
+  // A connection that isn't there yet is not waited for.
+  signal.addEventListener("abort", () => void (link.db() ?? link.close()));
   while (!signal.aborted) {
     let restMs = passMs;
     try {

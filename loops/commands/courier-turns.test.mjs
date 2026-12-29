@@ -287,6 +287,8 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
     "told to stop during an append makes it (%s) or leaves it to the next one, then exits 0",
     async (made) => {
       const m = await machine();
+      // A hub call's own limit is no end to it here.
+      m.env.RISA_HUB_QUERY_SECS = "600";
       const scout = await talker(m, "scout", [typed("one")]);
       const { child, code, out } = m.spawnCourier();
       await soon(() => textsOf(m)).toEqual(["one"]);
@@ -315,12 +317,9 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
           )[0].n,
         ),
       ).toBeGreaterThan(0);
-      const asked = Date.now();
       child.kill("SIGTERM");
       if (made) open();
-      // Held up by the hub, it would be the hub call's own limit, 20 seconds.
       expect(await code).toBe(0);
-      if (!made) expect(Date.now() - asked).toBeLessThan(10_000);
       open();
       await holding;
       await other.end();

@@ -143,9 +143,19 @@ describe("a claude whose folder can't be read", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(decide(none, 20_000)?.kind).toBe("act");
     stubGit("status", "exec sleep 60");
-    const before = Date.now();
-    expect(() => decide(none, 3_000)).toThrow(/git status in .* gave no answer in/);
-    expect(Date.now() - before).toBeLessThan(8_000);
+    // The worktrees' list before it takes a second and a half: that much less is left.
+    stubGit("worktree", "sleep 1.5");
+    /** @type {unknown} */
+    let failed;
+    try {
+      decide(none, 4_000);
+    } catch (e) {
+      failed = e;
+    }
+    expect(failed).toBeInstanceOf(GitUnread);
+    const given = Number(/git status in .* gave no answer in ([\d.]+) s/.exec(String(failed))?.[1]);
+    expect(given).toBeGreaterThan(0);
+    expect(given).toBeLessThanOrEqual(2.5);
     expect(() => decide(none, 0)).toThrow(GitUnread);
   });
 

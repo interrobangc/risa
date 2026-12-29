@@ -573,23 +573,24 @@ describe("a conversation that is over", () => {
   });
 });
 
-it("a connection that opens only after the stop's time is asked nothing", async () => {
+it("a connection still opening at the stop is waited for no longer than its time, and closed if it comes", async () => {
   const m = await machine();
   await talker(m, "scout", [typed("one")]);
   const { held, open } = gate();
   let connects = 0;
+  let closed = 0;
   const { stop, called } = await m.start({
     // The courier's own first, then the publisher's.
     connectTo: async () => {
-      if (++connects > 1) await held;
-      return { ...db, end: async () => {}, abort: undefined };
+      const late = ++connects > 1;
+      if (late) await held;
+      return { ...db, end: async () => void (closed += late ? 1 : 0), abort: undefined };
     },
   });
   await soon(() => connects).toBe(2);
-  const stopped = stop();
-  await new Promise((r) => setTimeout(r, 2_500));
+  await stop();
   open();
-  await stopped;
+  await soon(() => closed).toBe(1);
   expect(called.filter((op) => op.startsWith("run_turns."))).toEqual([]);
 });
 

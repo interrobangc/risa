@@ -154,10 +154,8 @@ export function startPublisher(
   let isCut = false;
   const call = async (op: CourierOp, args: unknown) => {
     outSince ??= now();
-    const db = await link.open();
-    // A connection still opening at the cut had nothing to close then.
     if (isCut) throw new Error("the courier is stopping");
-    const answer = await hubCall(db, op, args);
+    const answer = await hubCall(await link.open(), op, args);
     link.served();
     outSince = null;
     said.delete("hub");

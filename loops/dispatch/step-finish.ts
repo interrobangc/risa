@@ -65,11 +65,15 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   // One the tick's facts have as unread isn't asked again. What fails here is added, for the pick.
   const seen = (g.facts.landedUnread ??= { topics: {}, asked: [] });
   const unread = seen.topics;
+  // The resume and the pick wait for this read: a topic's git calls get its share, and all of them, whichever part
+  // of the read they are, the tick's limit (RISA-5694).
+  const until = Date.now() + runLimit();
+  const left = () => Math.max(0, until - Date.now());
   const boundsOn = (asked: string[]) =>
     tickBounds((why, topic) => {
       if (!topic) seen.all = why;
       for (const t of topic ? [topic] : asked) unread[t] = why;
-    });
+    }, left());
   if (seen.all) for (const t of topics) unread[t] = seen.all;
   const asked = topics.filter((t) => !unread[t]);
   seen.asked.push(...asked);
@@ -92,12 +96,10 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
       // Read again for each topic, a hung ps would take its limit as many times.
       noTable = `the process list couldn't be read: ${messageOf(e).split("\n")[0]}`;
     }
-  // The resume and the pick wait for this read: a topic's git calls get its share, and all topics' the tick's limit (RISA-5694).
-  const until = Date.now() + runLimit();
   const read = (topic: string) => {
     const why = unread[topic] ?? noTable;
     if (why) throw new GitUnread(why);
-    const limit = Math.min(topicLimit(), until - Date.now());
+    const limit = Math.min(topicLimit(), left());
     const { main } = p;
     const facts = gatherFinish(topic, { main, env, now: g.facts.now, reported, rows, items, table, limit });
     const name = facts.worktree?.name ?? topic;

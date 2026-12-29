@@ -41,6 +41,7 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { limitOf, msLeft } from "../shared/deadline.ts";
 import { tickRead } from "../shared/tick-memo.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
@@ -276,15 +277,17 @@ export function cloneOf(
 ): Clone {
   const dir = join(root, cloneName(repo));
   const state: State = { step: "", fetchError: "" };
-  /** LIMIT, or what is left of the read under way when that is less; never 0, which is no limit. */
+  /** LIMIT, or what is left of the read under way, or of its caller's time, when that is less; never 0, which is no limit. */
   const within = (limit: number) =>
-    state.by === undefined ? limit : Math.max(1, Math.min(limit, Math.ceil(state.by - Date.now())));
+    limitOf(state.by === undefined ? limit : Math.min(limit, state.by - Date.now()));
   /**
    * What ends COMMAND at its time: in a bounded read a signal none can ignore, but for the two that write refs. git
    * takes its ref locks down on a TERM; one left behind by a KILL would fail every later fetch.
    */
   const killsBy = (command: string) =>
-    state.by === undefined || command === "fetch" || command === "update-ref" ? "SIGTERM" : "SIGKILL";
+    (state.by === undefined && msLeft() === undefined) || command === "fetch" || command === "update-ref"
+      ? "SIGTERM"
+      : "SIGKILL";
   /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
    * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only

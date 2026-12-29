@@ -1,6 +1,7 @@
 // The commits on `main` whose subjects already name a backlog item (RISA-1734): a claim
 // warns with them, so a wave doesn't build an item a landing already fixed.
 import { spawnSync } from "node:child_process";
+import { limitOf } from "../loops/shared/deadline.ts";
 
 /** One commit naming an item: its short sha and subject. */
 export interface LandedName {
@@ -17,6 +18,8 @@ const MOST = 3;
  */
 const BOOKKEEPING = /^chore\(backlog\)!?:/;
 
+/** As long as the backlog's other git calls. */
+const GIT_LIMIT_MS = 120_000;
 const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -31,7 +34,7 @@ export function landedNames(repo: string, ids: string[]): Map<string, LandedName
   const r = spawnSync(
     "git",
     ["-C", repo, "log", "main", "--format=%h%x09%s", "-E", `--grep=${ids.map(escape).join("|")}`, "--"],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: limitOf(GIT_LIMIT_MS) },
   );
   if (r.status !== 0 || typeof r.stdout !== "string") return found;
   const tokens = ids.map((id) => ({ id, re: new RegExp(`(?<![\\w-])${escape(id)}(?!\\d)`) }));

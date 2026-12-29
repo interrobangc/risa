@@ -26,6 +26,7 @@ import {
 import { planFile } from "../planning/door.ts";
 import { oursIn } from "../providers/door.ts";
 import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor } from "../sessions/door.ts";
+import { msLeft, withDeadline } from "../shared/deadline.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { IDLE_MIN } from "./finish.ts";
@@ -160,7 +161,7 @@ type GatherOpts = {
   live?: Parameters<typeof recordLive>[1];
   /** the landing journal; default the project's (journalOf) */
   journal?: Journal;
-  /** What all its git calls together may take, ms; default the tick's limit for each. */
+  /** What all its git calls together may take, the backlog's and the store's too, ms; default the tick's limit for each. */
   limit?: number;
 };
 
@@ -240,17 +241,19 @@ function sessionsIn(
 }
 
 /** The facts finishDecision reads, for TOPIC in the main checkout MAIN. opts.items: a stand-in for itemsOf. */
-export function gatherFinish(topic: string, opts: GatherOpts): FinishFacts {
+export const gatherFinish = (topic: string, opts: GatherOpts): FinishFacts =>
+  opts.limit === undefined ? factsOn(topic, opts) : withDeadline(opts.limit, () => factsOn(topic, opts));
+
+function factsOn(topic: string, opts: GatherOpts): FinishFacts {
   const { main, env = process.env, now = Date.now(), reported = [] } = opts;
   const kinds = branchKinds();
   const trunk = env.TRUNK || kinds.trunk;
   const loops = join(main, ".loops");
   const branch = kinds.branch("prd", topic);
-  const until = opts.limit === undefined ? null : Date.now() + opts.limit;
   /** What the next git call may take, ms. */
   const left = () => {
-    if (until === null) return runLimit();
-    const ms = until - Date.now();
+    const ms = msLeft();
+    if (ms === undefined) return runLimit();
     if (ms <= 0) throw new GitUnread(`git's reads of ${topic} ran out of their time`);
     return ms;
   };

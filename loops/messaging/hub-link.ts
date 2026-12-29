@@ -33,7 +33,7 @@ export type HubLink = {
   served(): void;
   /** After E: how long to wait before the next call, a lost connection closed; null where E is no fault of the hub's. */
   lost(e: unknown): Promise<number | null>;
-  /** A failure to close is told, never thrown. */
+  /** An open under way ends at once, with HubDown, and its connection is closed if it comes. A failure to close is told, never thrown. */
   close(): Promise<void>;
 };
 
@@ -48,21 +48,48 @@ export function hubLink({
 }): HubLink {
   let hub: Db | null = null;
   const retry = backoff();
-  const close = async () => {
-    const db = hub;
-    hub = null;
+  /** Ends the open under way. */
+  let giveUp: (() => void) | null = null;
+  const shut = async (db: Db | null) => {
     try {
       await (db?.abort ?? db?.end)?.();
     } catch (e) {
       log(`the hub's connection didn't close: ${e instanceof Error ? e.message : e}`);
     }
   };
+  const close = async () => {
+    giveUp?.();
+    const db = hub;
+    hub = null;
+    await shut(db);
+  };
+  /** A new connection, unless it is given up before it is there. */
+  const dial = async () => {
+    const url = String(hubEnv(env)[HUB_VAR] ?? "");
+    const opening = connect(url, { env: { RISA_HUB_QUERY_SECS: CALL_SECONDS, ...env } });
+    let isLeft = false;
+    const left = new Promise<never>((_, fail) => {
+      giveUp = () => {
+        isLeft = true;
+        fail(new HubDown("the connection was given up while it opened"));
+      };
+    });
+    // One that fails says so to the race alone.
+    opening.then(
+      (db) => void (isLeft && shut(db)),
+      () => {},
+    );
+    try {
+      return await Promise.race([opening, left]);
+    } finally {
+      giveUp = null;
+    }
+  };
   return {
     db: () => hub,
     async open(ready) {
       if (hub) return hub;
-      const url = String(hubEnv(env)[HUB_VAR] ?? "");
-      const db = (hub = await connect(url, { env: { RISA_HUB_QUERY_SECS: CALL_SECONDS, ...env } }));
+      const db = (hub = await dial());
       try {
         await ready?.(db);
       } catch (e) {

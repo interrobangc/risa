@@ -15,6 +15,7 @@ import type { Form } from "./form.ts";
 import * as fmt from "./items.ts";
 import { inboxStore, planningStore } from "../loops/config/config.ts";
 import type { loadConfig } from "../loops/config/config.ts";
+import { limitOf } from "../loops/shared/deadline.ts";
 
 /** A project's config and the file it is from, as loadConfig gives them. */
 export type LoadedConfig = Pick<ReturnType<typeof loadConfig>, "config" | "path">;
@@ -138,7 +139,7 @@ const git: Git = (cwd, ...args) =>
   execFileSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
-    timeout: GIT_TIMEOUT_MS,
+    timeout: limitOf(GIT_TIMEOUT_MS),
   }).trim();
 
 const tryGit = (cwd: string, ...args: string[]): string | null => {
@@ -200,7 +201,7 @@ export function newRun(
       env: extra ? { ...process.env, ...extra } : process.env,
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["pipe", "pipe", "pipe"],
-      timeout: GIT_TIMEOUT_MS,
+      timeout: limitOf(GIT_TIMEOUT_MS),
     });
   const run: BacklogRun = {
     planned: planned ?? null,
