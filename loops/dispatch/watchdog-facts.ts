@@ -78,7 +78,6 @@ export async function collect(
   env: NodeJS.ProcessEnv = process.env,
   onState: (state: DispatchState | null) => void = () => {},
 ): Promise<WatchdogFacts> {
-  const now = nowOf(env);
   const p = pathsOf(main, env);
   const { readRecords, recordLive } = await import("../sessions/door.ts");
   // A config that doesn't load ends the run here with its one line: the decision's words name the command.
@@ -89,6 +88,8 @@ export async function collect(
   const stayDown = readStayDown(main, unreadable);
   const down = readDownRecord(main);
   const intent = readIntent(main);
+  // After the reads: a restart that began during them is no later than now.
+  const now = nowOf(env);
   return {
     now,
     bootAt: bootTime(env),
