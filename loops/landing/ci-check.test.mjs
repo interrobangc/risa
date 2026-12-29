@@ -11,6 +11,7 @@ import { ciCheck } from "./ci-check.ts";
 
 const TIP = "a".repeat(40);
 const DEV = "d".repeat(40);
+const BEFORE = "b".repeat(40);
 const ONE = { job: "unit", file: "loops/one.test.mjs", name: "adds", message: "expected 2, got 3" };
 const TWO = { job: "unit", file: "loops/two.test.mjs", name: "removes" };
 
@@ -34,8 +35,9 @@ const run = (more = {}) => ({
 /**
  * A fake GitHub: RUNS are the tip's, VERDICTS a run's by its id, one an attempt; TRUNK the verdict
  * of the trunk's own run on its tip, which blame compares with. A pushed ci/ ref starts run 9.
+ * SINCE is what the tip's own commit changed, on top of BEFORE; none: the tip is the branch's one commit.
  */
-function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = {}) {
+function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }), since } = {}) {
   const calls = [];
   const attempts = {};
   const posted = [];
@@ -59,6 +61,8 @@ function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = 
     io: {
       git(args) {
         calls.push(args.join(" "));
+        if (args[0] === "rev-list") return { ok: true, out: since ? `${TIP}\n${BEFORE}` : TIP };
+        if (args[0] === "diff" && args.at(-1) === TIP) return { ok: since !== undefined, out: since ?? "" };
         const said = {
           fetch: "",
           "rev-parse": DEV,
@@ -100,7 +104,10 @@ function world({ runs = [], verdicts = {}, trunk = verdict({ commit: DEV }) } = 
   };
 }
 const check = (w, more = {}) =>
-  ciCheck({ branch: "prd/t", tip: TIP, tier: "unit", noWorkflow: false, waitMin: 30, ...more }, w.io);
+  ciCheck(
+    { branch: "prd/t", tip: TIP, base: "dev", tier: "unit", noWorkflow: false, waitMin: 30, ...more },
+    w.io,
+  );
 const asked = (w) => w.calls.filter((c) => c.startsWith("push") && c.includes(`${TIP}:refs/heads/ci/`));
 
 describe("which run it reads", () => {
@@ -115,6 +122,43 @@ describe("which run it reads", () => {
     expect(await check(w)).toMatchObject({ result: "passed" });
     expect(asked(w)).toEqual([]);
     expect(w.calls.some((c) => c.startsWith("run view 1 "))).toBe(true);
+  });
+
+  describe("a commit past one whose tests ran (RISA-5751)", () => {
+    const past = (since, kind) =>
+      world({
+        ...{ since, runs: [run({ headSha: BEFORE })] },
+        verdicts: { 1: verdict({ commit: BEFORE, kind }), 9: verdict({ runId: "9" }) },
+      });
+
+    it("that changed only docs starts none, and says whose verdict it stands on", async () => {
+      const w = past("docs/garden.md");
+      const a = await check(w);
+      expect(a).toMatchObject({ result: "passed", findings: [] });
+      expect(a.note).toContain(BEFORE.slice(0, 7));
+      expect(asked(w)).toEqual([]);
+    });
+
+    it.each([
+      ["changed code beside its docs", "docs/garden.md\nweb/one.ts", "green"],
+      ["changed only docs, after a red", "docs/garden.md", "file"],
+    ])("that %s asks for one", async (_, since, kind) => {
+      const w = past(since, kind);
+      const a = await check(w);
+      expect(a).toMatchObject({ result: "passed" });
+      expect(a.note).not.toContain(BEFORE.slice(0, 7));
+      expect(asked(w)).toHaveLength(1);
+    });
+  });
+
+  it("a run going at a higher tier is waited for, with no second one", async () => {
+    const going = run({ status: "in_progress", headBranch: "ci/components/prd-t" });
+    const w = world({
+      runs: [going],
+      verdicts: { 1: verdict({ tier: "components", ranTier: "components" }) },
+    });
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(asked(w)).toEqual([]);
   });
 
   it("with neither, one is asked for", async () => {

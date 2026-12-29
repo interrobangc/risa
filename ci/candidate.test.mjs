@@ -6,7 +6,7 @@ import { copyFixture, removeTemp, runShort, tempDir } from "../loops/test-suppor
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, withOldGit } from "../loops/test-support/git-init.mjs";
+import { gitInit, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED, candidateName, candidatePrs, runCandidate } from "./candidate.mjs";
 import { EXIT, exitFor } from "./ci-io.mjs";
 
@@ -145,8 +145,8 @@ const eachOwnRepo = (/** @type {"fresh" | "cut"} */ template, { reads = false } 
     repo = join(root, "repo");
     reset();
     if (template === "cut") prs = built.open.map((p) => ({ ...p }));
-    // The guard on every test: the only remote is the bare repository in the temp directory.
-    expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
+    // The guard on every test, read with no git started (RISA-3698): the only remote is the bare repository in the temp directory.
+    expect(remoteUrls(repo)).toEqual([join(root, "origin.git")]);
   });
   afterEach(() => {
     if (!reads) removeTemp(root);

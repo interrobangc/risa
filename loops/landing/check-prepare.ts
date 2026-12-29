@@ -3,6 +3,7 @@
 // a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check and the PR. The first that
 // fails ends the attempt. Every step works in the landing's own worktree, a project's own command off its branch.
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PREPARE_TRAILER, gitOut } from "../review/door.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
@@ -11,6 +12,7 @@ import { TreeRefused, configOf, installIn } from "./landing-tree.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
+import { plainDocs } from "./tip-checks.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 
@@ -23,6 +25,30 @@ class Returned extends Error {
   constructor(run: CheckRun) {
     super(run.note);
     this.run = run;
+  }
+}
+
+/**
+ * The docs changed since FROM, the last tip of attempt A that passed the static check, when nothing else
+ * did: their format is then all that check could say anew, as the doc budget is a step of its own
+ * (RISA-5751). FROM had this tip's merge base, so no sync came between: a trunk that moved on without
+ * one is in neither tree, and changes nothing the check reads. Null: there is more to check, or git or the
+ * check plan can't say.
+ */
+function docsSince(a: Attempt, from: string | undefined): string[] | null {
+  if (!from || gitOut(a.dir, "merge-base", "--is-ancestor", from, "HEAD") === null) return null;
+  const files = gitOut(a.dir, "diff", "--name-only", "--no-renames", "-z", from, "HEAD")
+    ?.split("\0")
+    .filter(Boolean);
+  if (!files) a.out("check-and-land: git can't say what changed since: the whole static check runs");
+  if (!files?.length) return null;
+  try {
+    return plainDocs(files, a.env, a.dir) ? files : null;
+  } catch (e) {
+    a.out(
+      `check-and-land: the check plan can't be read (${e instanceof Error ? e.message : String(e)}): the whole static check runs`,
+    );
+    return null;
   }
 }
 
@@ -151,10 +177,10 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
     const cmd: string = a.config.commands.staticCheck ?? a.config.commands.typecheck;
     const base = a.git("merge-base", trunk, "HEAD");
     const checked = { branch, tip: a.git("rev-parse", "HEAD"), base, cmd };
-    const same = Object.entries(checked);
-    const passedStatic = readRunLog(runLog).some(
-      (e) => e?.kind === "land-static" && same.every(([key, value]) => e[key] === value),
-    );
+    const tips = readRunLog(runLog)
+      .filter((e) => e?.kind === "land-static" && e.branch === branch && e.base === base && e.cmd === cmd)
+      .map((e) => String(e.tip));
+    const passedStatic = tips.includes(checked.tip);
     if (passedStatic) a.out(`check-and-land: static check: ${checked.tip.slice(0, 7)} already passed it`);
     const staticCheck = async () => {
       // What check-hook.sh's static_check hands the project's command.
@@ -172,7 +198,19 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
       return command("static", a.risa, lease, env, true);
     };
-    if (!passedStatic) await step("static check", staticCheck);
+    const docs = passedStatic ? null : docsSince(a, tips.at(-1));
+    const prettier = join(a.dir, "node_modules/.bin/prettier");
+    if (docs && existsSync(prettier)) {
+      a.out(
+        `check-and-land: static check: ${tips.at(-1)!.slice(0, 7)} passed it, and only docs changed since: their format alone`,
+      );
+      const there = docs.filter((file) => existsSync(join(a.dir, file)));
+      a.apart();
+      if (there.length)
+        await step("static check", () =>
+          command("static", prettier, ["--check", "--ignore-unknown", ...there], a.env, true),
+        );
+    } else if (!passedStatic) await step("static check", staticCheck);
     await step("worktree", async () => {
       const left = dirty() || (a.git("rev-parse", "HEAD") === checked.tip ? "" : "commits of its own");
       if (!left) return null;
