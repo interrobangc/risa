@@ -219,10 +219,11 @@ export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
 
 /**
  * Whether FILES are all Markdown that no check of the project's code reads, by the config ENV and the
- * repo at DIR give. Markdown under its tooling isn't: its checks may (Risa's own read its role docs' headings).
+ * repo at DIR give. Markdown under its tooling isn't, nor a changelog: its checks may read either
+ * (Risa's own hold its role docs' headings to a line of CHANGELOG.md).
  */
 export const plainDocs = (files: string[], env: NodeJS.ProcessEnv, dir: string): boolean =>
-  files.every((file) => file.endsWith(".md") && isDocsFile(file)) &&
+  files.every((file) => file.endsWith(".md") && !/(^|\/)CHANGELOG\.md$/.test(file) && isDocsFile(file)) &&
   !checkPlanFor(loadConfig({ path: configPath(env, dir) }), { repo: dir }).planCheck(files, "quick").tooling;
 
 type Options = {

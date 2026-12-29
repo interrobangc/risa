@@ -151,6 +151,16 @@ describe("which run it reads", () => {
     });
   });
 
+  it("a run going at a higher tier is waited for, with no second one", async () => {
+    const going = run({ status: "in_progress", headBranch: "ci/components/prd-t" });
+    const w = world({
+      runs: [going],
+      verdicts: { 1: verdict({ tier: "components", ranTier: "components" }) },
+    });
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(asked(w)).toEqual([]);
+  });
+
   it("with neither, one is asked for", async () => {
     const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
     expect(await check(w)).toMatchObject({ result: "passed" });

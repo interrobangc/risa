@@ -31,13 +31,16 @@ class Returned extends Error {
 /**
  * The docs changed since FROM, the last tip of attempt A that passed the static check, when nothing else
  * did: their format is then all that check could say anew, as the doc budget is a step of its own
- * (RISA-5751). Null: there is more to check, or git or the check plan can't say.
+ * (RISA-5751). FROM had this tip's merge base, so no sync came between: a trunk that moved on without
+ * one is in neither tree, and changes nothing the check reads. Null: there is more to check, or git or the
+ * check plan can't say.
  */
 function docsSince(a: Attempt, from: string | undefined): string[] | null {
   if (!from || gitOut(a.dir, "merge-base", "--is-ancestor", from, "HEAD") === null) return null;
   const files = gitOut(a.dir, "diff", "--name-only", "--no-renames", "-z", from, "HEAD")
     ?.split("\0")
     .filter(Boolean);
+  if (!files) a.out("check-and-land: git can't say what changed since: the whole static check runs");
   if (!files?.length) return null;
   try {
     return plainDocs(files, a.env, a.dir) ? files : null;
@@ -205,7 +208,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       a.apart();
       if (there.length)
         await step("static check", () =>
-          command("static", prettier, ["--check", "--ignore-unknown", ...there]),
+          command("static", prettier, ["--check", "--ignore-unknown", ...there], a.env, true),
         );
     } else if (!passedStatic) await step("static check", staticCheck);
     await step("worktree", async () => {

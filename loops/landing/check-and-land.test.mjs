@@ -1187,6 +1187,9 @@ chmod +x node_modules/.bin/prettier
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
     expect(leases()).toBe(3);
+    commit(wt, "CHANGELOG.md", "a line fewer\n");
+    await land(["--stop-at-ready"]);
+    expect(leases()).toBe(4);
     expect(formatted()).toHaveLength(2);
   });
 });
