@@ -39,16 +39,19 @@ const job = (/** @type {string} */ bgId, more = {}) => ({
   configDir: "/acct/oven",
   ...more,
 });
+/** When a launch after a job's began. */
+const LATER = { started: new Date(Date.now() - 30_000).toISOString() };
 const keep = (/** @type {ReturnType<typeof job>} */ j) => keepInboxJob(sessions, "inbox", j);
 /** The record names a later session: every job kept here is a former one's. */
-const replaced = () => writeRecord(sessions, "inbox", { kind: "inbox", headless: "true", bgId: "99990000" });
+const replaced = (more = {}) =>
+  writeRecord(sessions, "inbox", { kind: "inbox", headless: "true", ...job("99990000", LATER), ...more });
 const tick = (now = Date.now()) => removeEndedInboxes(sessions, (l) => said.push(l), now);
 const removed = () => bgCalls(state).filter((c) => c.args[0] === "rm");
 const left = () => readdirSync(join(sessions, ".headless", "inbox-jobs"));
 
 describe("an ended inbox session", () => {
   it("is removed once, under its own account, when a fresh one has its name or its end is recorded", () => {
-    const [old, now] = [job("aaaa1111"), job("bbbb2222")];
+    const [old, now] = [job("aaaa1111"), job("bbbb2222", LATER)];
     keep(old);
     keep(now);
     writeRecord(sessions, "inbox", { kind: "inbox", headless: "true", ...now });
@@ -104,7 +107,20 @@ describe("an ended inbox session", () => {
     // The one the dispatcher writes before it opens the session.
     writeRecord(sessions, "inbox", { kind: "inbox", managed: true });
     tick();
+    // The same, over an earlier session's record, whose id it keeps; and that session's own.
+    const earlier = { started: new Date(Date.now() - 90_000).toISOString() };
+    replaced({ ...earlier, pid: undefined, started: undefined });
+    tick();
+    replaced(earlier);
+    tick();
     expect([removed(), left()]).toEqual([[], ["abab7777.json"]]);
+  });
+
+  it("is removed once another program's session, which has no such id, has its name", () => {
+    keep(job("cdcd8888"));
+    replaced({ bgId: "", cli: "codex" });
+    tick();
+    expect(removed().map((c) => c.args[1])).toEqual(["cdcd8888"]);
   });
 
   // Last: the list that couldn't be read is remembered a moment.

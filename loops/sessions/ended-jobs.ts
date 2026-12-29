@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { adapterFor } from "../providers/door.ts";
 import { liveState } from "./liveness.ts";
 import { launchFolder, readRecordStrict } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
 
 /** A launched job: its record's fields, and what became of its removal. */
 export type LaunchedJob = {
@@ -97,9 +98,18 @@ export function keepInboxJob(
 }
 
 /**
- * Takes each inbox session launched from SESSIONS that has ended out of its program's list. One isn't looked at until
- * the record names another or has its end: it runs, or is to be opened again on its conversation. A record with
- * neither, one written before a launch, says nothing of it.
+ * Whether RECORD says JOB's launch is over: it has that launch's end, or is a later launch's, on whatever program. One
+ * with no process is no launch's: the dispatcher writes it before it opens a session, and the last job's id stays in it.
+ */
+const isOver = (record: SessionRecord | null, job: InboxJob): boolean =>
+  !!record?.pid &&
+  (record.bgId === job.bgId
+    ? !!record.ended
+    : Date.parse(record.started ?? "") > Date.parse(job.started ?? ""));
+
+/**
+ * Takes each inbox session launched from SESSIONS that has ended out of its program's list, once the record says its
+ * launch is over (isOver): till then it runs, or is to be opened again on its conversation.
  */
 export function removeEndedInboxes(sessions: string, out: (line: string) => void, now = Date.now()) {
   let files: string[];
@@ -114,8 +124,7 @@ export function removeEndedInboxes(sessions: string, out: (line: string) => void
     const file = join(inboxJobs(sessions), f);
     try {
       const job = JSON.parse(readFileSync(file, "utf8")) as InboxJob;
-      const record = readRecordStrict(sessions, job.name);
-      if (!record?.ended && (!record?.bgId || record.bgId === job.bgId)) continue;
+      if (!isOver(readRecordStrict(sessions, job.name), job)) continue;
       const kept = removeEnded(job, "inbox session", out, now);
       if (!kept) rmSync(file, { force: true });
       else if (kept !== job) writeJob(sessions, kept);
