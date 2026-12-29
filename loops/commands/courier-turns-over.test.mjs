@@ -201,6 +201,29 @@ describe("a conversation two names are on", () => {
     expect(await logOf(scout.conversation)).toMatchObject({ position, run: "launch-again" });
   });
 
+  it("has a line its older live run is still writing only once that is whole", async () => {
+    const m = await machine();
+    const first = typed("one");
+    const scout = await talker(m, "scout", [first]);
+    const whole = jsonl([answer("said slowly")]);
+    appendFileSync(scout.talk, whole.slice(0, 40));
+    scout.rest();
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    // Another session of the same name holds it too: its record is its own, so the older one still runs.
+    const again = { ...scout.run, launch: "launch-again" };
+    chat.reserveRun(again);
+    const { conversation } = scout;
+    chat.bindRun(again, { conversation, transcript: other, socket: `${scout.socket}-again` }, "", {});
+    const { called } = await m.start();
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 10);
+    appendFileSync(scout.talk, whole.slice(40));
+    await soon(() => textsOf(m)).toEqual(["one", "two", "said slowly"]);
+  });
+
   it("has an answer told as missing only once its older file could be looked in", async () => {
     for (const read of [false, true]) {
       const m = await machine();

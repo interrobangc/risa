@@ -116,8 +116,11 @@ export const readLog = (
     if (file.conversation === conversation) return true;
     const its = (file.earlier ?? []).filter((e) => e.conversation === conversation);
     if (seen && its.length) {
-      const isSeen = ({ transcript }: EarlierLog) =>
-        (statSync(transcript, { throwIfNoEntry: false })?.size ?? 0) === seen.sizes[transcript];
+      const isSeen = ({ transcript }: EarlierLog) => {
+        // One that is gone is no empty one: it may be back with more.
+        const size = statSync(transcript, { throwIfNoEntry: false })?.size;
+        return size !== undefined && size === seen.sizes[transcript];
+      };
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
       if (!its.every(isSeen) || !(file.stops ?? []).every(known)) return false;
     }

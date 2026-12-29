@@ -313,7 +313,9 @@ export function startPublisher(
         if (got.end === from) {
           // A last line with no newline: all there will be, once nothing was written for a while.
           if (now() - mtimeMs >= SETTLE_MS) got = run.entries({ from, maxBytes: READ_BYTES, tail: true });
-          if (got.end === from) {
+          // One that isn't whole yet is left while its writer lives, as in the file LOG is read in (takeTail).
+          const torn = run.held && got.entries.some((e) => e.role === "unreadable");
+          if (got.end === from || torn) {
             all = false;
             continue;
           }

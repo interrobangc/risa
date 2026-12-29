@@ -25,7 +25,9 @@ const noteOf = (env: NodeJS.ProcessEnv) => join(machineHome(env), "courier-faile
  * may be gone or a later failure's, which this mark is never taken for, whatever the clock says.
  */
 const TOLD = "courier-told.";
-const IS_TOLD = /^courier-told\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** Whether ID is one a failure is given (randomUUID): the one rule for a note's and a mark's. */
+const isId = (id: unknown): id is string =>
+  typeof id === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
 const toldOf = (env: NodeJS.ProcessEnv, id: string) => join(machineHome(env), `${TOLD}${id}`);
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -41,8 +43,7 @@ function readNote(env: NodeJS.ProcessEnv): Failing | null {
   }
   const { id, since, by, byAt } = JSON.parse(text) ?? {};
   const isNote = typeof since === "number" && typeof byAt === "number" && typeof by === "string";
-  if (!isNote || typeof id !== "string" || !/^[\w-]+$/.test(id))
-    throw new Error("it isn't a note of a failure");
+  if (!isNote || !isId(id)) throw new Error("it isn't a note of a failure");
   return { id, since, by, byAt, told: !!statSync(toldOf(env, id), { throwIfNoEntry: false }) };
 }
 
@@ -57,7 +58,7 @@ function writeNote(env: NodeJS.ProcessEnv, { id, since, by, byAt }: Noted) {
 function clear(env: NodeJS.ProcessEnv) {
   rmSync(noteOf(env), { force: true });
   for (const f of readdirSync(machineHome(env)))
-    if (IS_TOLD.test(f)) rmSync(join(machineHome(env), f), { force: true });
+    if (f.startsWith(TOLD) && isId(f.slice(TOLD.length))) rmSync(join(machineHome(env), f), { force: true });
 }
 
 /**

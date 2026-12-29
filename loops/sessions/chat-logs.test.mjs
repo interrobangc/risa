@@ -86,7 +86,9 @@ describe("a conversation before a clear", () => {
     s.stop("t1", "same", "talk-a");
     bind("talk-b", "/logs/talk-b.jsonl");
     const stops = (s.file().stops ?? []).map((x) => x.id);
-    // A file it went to meanwhile, that isn't there now, was never seen.
+    // Read while it was empty, or never seen: gone now, either may be back with more.
+    expect(logs.readLog(s.run, "talk-a", { sizes: { [older]: 0, [transcript]: 0 }, stops })).toBe(false);
+    writeFileSync(older, "");
     const unseen = { sizes: { [older]: 0 }, stops };
     expect(logs.readLog(s.run, "talk-a", unseen)).toBe(false);
     const read = (/** @type {any} */ { size, stops }, old = 0) =>

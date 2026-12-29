@@ -152,6 +152,11 @@ it("that ran and fails anew is told though the clock was set back between", asyn
   writeFileSync(copy, "");
   await m.at(LASTING_MS + 1, "started");
   expect(readdirSync(join(m.home, ".risa"))).toEqual(["courier-told.bak"]);
+  // Nor does a broken note take it for its own mark.
+  writeFileSync(m.note, JSON.stringify({ id: "bak", since: 0, by: "bakery", byAt: 0 }));
+  await m.at(-2 * LASTING_MS);
+  expect(m.lines.at(-1)).toContain("can't be read");
+  await m.at(-2 * LASTING_MS + 1, "started");
   for (const ms of [-LASTING_MS, 0, 1]) await m.at(ms);
   expect(m.filed).toHaveLength(2);
 });
