@@ -25,6 +25,8 @@
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
 //       With --if-live (`end`'s): exit 4 when it is dead, its end recorded, and 5 when that can't be told; else it says first that it ends it, as stopping the
 //       caller's own session may take this output with it. In one start with the stop (RISA-5225).
+//   node headless.ts stop <name> --as <record>
+//       the same for a session whose record is gone, by RECORD, its JSON as `sessions.ts get` printed it (RISA-5723)
 //   node headless.ts attach-line <name>
 //       the shell line a tab runs to attach
 import { randomUUID } from "node:crypto";
@@ -49,6 +51,7 @@ import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
 import type { RunnerRecord, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
+import { keepInboxJob } from "./ended-jobs.ts";
 import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
 import { processProbe, sleep, terminateTree } from "../shared/processes.ts";
@@ -103,7 +106,9 @@ function launch(
   const run = { sessions: dir, name, launch: launchId };
   if (program.can.posts || program.can.companion) reserveRun(run, { program: program.id });
   try {
-    return { settingsFile: "", chat: "", ...program.launch(asked), ...other, launchId };
+    const fields = { settingsFile: "", chat: "", ...program.launch(asked), ...other, launchId };
+    if (kind === "inbox" && program.can.hosted) keepInboxJob(dir, name, fields);
+    return fields;
   } catch (e) {
     dropRun(run);
     throw e;
@@ -175,7 +180,9 @@ function resume(name: string, words: string[]) {
       { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId },
       { program: program.id },
     );
-  return kept(fields);
+  const woken = kept(fields);
+  if (record.kind === "inbox" && program.can.hosted) keepInboxJob(defaultDir(), name, woken);
+  return woken;
 }
 
 /**
@@ -225,6 +232,17 @@ function headlessRecord(name: string, seen = readRecord(defaultDir(), name)): Re
   if (!record?.headless || !(adapterFor(record).can.hosted ? record.bgId : record.pid))
     throw new Refusal(`${name} has no headless record`);
   return record;
+}
+
+/** The record of NAME given as JSON, for one that is gone. */
+function givenRecord(name: string, [text, ...more]: string[]): SessionRecord {
+  try {
+    const record = JSON.parse(text ?? "");
+    if (!more.length && record && typeof record === "object" && !Array.isArray(record)) return record;
+  } catch {
+    // fallback: refused below, as one that is no record
+  }
+  throw new Refusal(`stop ${name} --as: not a record's JSON`);
 }
 
 /** Whether RECORD's own process, NAME's session, runs; a refusal where that can't be read, never a no. */
@@ -332,7 +350,7 @@ function recordEnd(name: string, record: SessionRecord | null) {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid>]] | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid>]] | stop <name> --as <record> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -354,10 +372,11 @@ if (isMain(import.meta.url)) {
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);
     } else if (cmd === "stop") {
       const ifLive = rest[0] === "--if-live";
-      const [only, pid, ...more] = ifLive ? rest.slice(1) : rest;
+      const given = rest[0] === "--as" ? givenRecord(name, rest.slice(1)) : null;
+      const [only, pid, ...more] = given ? [] : ifLive ? rest.slice(1) : rest;
       if (more.length || only?.startsWith("--")) throw new Refusal(usage);
       const { seen, now } =
-        ifLive || pid ? steadyLook(name, only) : { seen: readRecord(defaultDir(), name), now: null };
+        ifLive || pid ? steadyLook(name, only) : { seen: given ?? readRecord(defaultDir(), name), now: null };
       if (ifLive && now?.state === "dead") {
         recordEnd(name, seen);
         process.exit(4);
@@ -375,11 +394,11 @@ if (isMain(import.meta.url)) {
           // Stopped, but by the signal: why its own stop didn't do it.
           if (r.said) console.error(`headless: ${name}: ${r.said}`);
         }
-        recordEnd(name, record);
+        if (!given) recordEnd(name, record);
         console.log(`stopped ${name} (${program.id} ${record.sessionId ?? record.pid})`);
       } else {
         stopHosted(name, record);
-        recordEnd(name, record);
+        if (!given) recordEnd(name, record);
         console.log(`stopped ${name} (${record.bgId})`);
       }
     } else if (cmd === "attach-line") {

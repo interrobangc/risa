@@ -51,6 +51,8 @@ export type { ProgramChoice } from "./program-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { hookSession } from "./hook-session.ts";
+export { removeEnded, removeEndedInboxes } from "./ended-jobs.ts";
+export type { LaunchedJob } from "./ended-jobs.ts";
 export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";

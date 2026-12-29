@@ -8,6 +8,7 @@ import { machineFlavor, sessionLabel } from "../sessions/door.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { loggedInEnv } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
+import { removeEndedInboxes } from "../sessions/door.ts";
 import { removeEndedHelpers } from "./push-helpers.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
@@ -59,13 +60,14 @@ export const pushStep: Step<{ logins: Logins | null | undefined }> = {
   },
 };
 
-/** The helpers that have ended, removed (RISA-3266). It never counts as acting. */
+/** The helpers and the inbox sessions that have ended, taken out of their program's list (RISA-3266, RISA-5727). It never counts as acting. */
 export const helpersStep: Step = {
   name: "push helper",
   runs: (mode) => !mode.dryRun && !mode.hubDown,
   fails: "said",
   step({ p }, _earlier, say) {
     removeEndedHelpers(p.sessions, say);
+    removeEndedInboxes(p.sessions, say);
     return false;
   },
 };

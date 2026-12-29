@@ -232,6 +232,21 @@ describe("session.sh --headless", () => {
     expect(existsSync(join(sessions, "plan-T.settings.json"))).toBe(false);
   });
 
+  it("keeps an inbox session's job, to take it out of the list once ended, and no other kind's (RISA-5727)", () => {
+    const jobs = join(sessions, ".headless", "inbox-jobs");
+    expect(launch().status).toBe(0);
+    expect(existsSync(jobs)).toBe(false);
+    const r = headless(["launch", "inbox", "inbox", "--display", "inbox", "--", "a prompt"]);
+    expect(r.status, r.stderr).toBe(0);
+    const id = CHOSEN.slice(0, 8);
+    expect(JSON.parse(readFileSync(join(jobs, `${id}.json`), "utf8"))).toMatchObject({
+      name: "inbox",
+      bgId: id,
+      pid: pidA,
+      configDir: "/acct/project",
+    });
+  });
+
   it("tracks the id --bg chose, not the launch's, past an older row of the same name (RISA-3012)", () => {
     const r = launch({ STUB_STALE: String(pidB) });
     expect(r.stderr).toBe("");
