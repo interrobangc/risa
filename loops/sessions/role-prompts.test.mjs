@@ -45,7 +45,7 @@ describe("what the standing roles decide alone", () => {
   /** @type {Map<string, string>} */
   const outs = new Map();
   beforeAll(() => {
-    const cases = { coordinator: ["coordinator"], orchestrator: ["orchestrator", "T"] };
+    const cases = { coordinator: ["coordinator"] };
     const text = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) });
     const parts = text.split(/^===== /m).slice(1);
     Object.keys(cases).forEach((key, i) => outs.set(key, parts[i] ?? ""));
@@ -53,20 +53,11 @@ describe("what the standing roles decide alone", () => {
 
   // RISA-2587: lanes and budget move only on the user's order, never the coordinator's own call.
   it("leaves the coordinator no budget call of its own: a budget or lane share waits for the user's order", () => {
-    const from = /^- \*\*From the backlog session:\*\*[^\n]*/m.exec(outs.get("coordinator") ?? "")?.[0] ?? "";
-    const own = /Yours: ([^;]*);/.exec(from)?.[1] ?? "";
-    expect(own).toContain("rank call the user didn't state");
-    expect(own).not.toContain("budget");
-    expect(from).toContain("a budget or lane-share change");
-    expect(from).toContain("is made only on the user's order, passed on by the backlog session");
-  });
-
-  // RISA-1619: the Agent tool runs no shell, so a `$(…)` prompt reaches the agent as text.
-  it("tells the orchestrator to brief a slice agent by file, the Agent tool running no shell", () => {
-    const wave = /^- Run a wave:[^\n]*/m.exec(outs.get("orchestrator") ?? "")?.[0] ?? "";
-    expect(wave).toContain("the Agent tool runs no shell");
-    expect(wave).toContain("save that output to a file");
-    expect(wave).toContain("Read that file whole first");
+    const line = (/** @type {string} */ head) =>
+      (outs.get("coordinator") ?? "").split("\n").find((l) => l.startsWith(`- **${head}`)) ?? "";
+    expect(line("Yours:**")).toContain("rank call the user didn't state");
+    expect(line("Yours:**")).not.toContain("budget");
+    expect(line("The user's, on their order alone:**")).toContain("a budget or lane-share change");
   });
 });
 
@@ -78,11 +69,11 @@ const OVERRIDE = "When the user tells you to do one of the backlog session's job
 // Neither role has a handbook (role-docs, RISA-2088): each prompt writes its own bye
 // checks in place, never the backlog handbook's, and keeps bye's run-then-ask steps.
 const BYE_STEPS =
-  "then run `risa bye`. Clean, it ends this session: say nothing after it. Otherwise ask the user about each open thing it lists";
+  "then run `risa bye`. Clean, it ends this session: say nothing after it. Else ask the user about each open thing it lists";
 describe("the bye line", () => {
   it("holds each role's own checks and names no backlog handbook", () => {
     const checks = {
-      researcher: "first check that what you found is saved (`risa research`) and reported to whoever asked,",
+      researcher: "first check that what you found is saved and reported to whoever asked,",
       task: "first check that each command of your brief is finished, or its state reported to the coordinator,",
     };
     for (const [key, own] of Object.entries(checks)) {
@@ -94,17 +85,15 @@ describe("the bye line", () => {
 });
 
 describe("prompt.sh researcher", () => {
-  it("names the research notes, the index layout, the read-only bans and the override rule, and wears a flavor line", () => {
+  it("names the research notes, the read-only bans and the override rule, and wears a flavor line", () => {
     const { code, out } = run("researcher");
     expect(code).toBe(0);
-    for (const cmd of ["`risa research append <topic>", "`risa research edit <topic>"])
-      expect(out).toContain(cmd);
-    expect(out).toContain("`<topic>-<sub>`");
+    expect(out).toContain('`risa research`** (`append <topic> "<text>"`)');
     for (const ban of [
       "no commits",
       "no `risa backlog` writes",
-      "no PRD holds or row moves",
-      "hotfixes or jobs",
+      "no holds or row moves",
+      "no session, hotfix or job",
     ])
       expect(out).toContain(ban);
     expect(out).toContain(OVERRIDE);
@@ -146,7 +135,7 @@ describe("prompt.sh task", () => {
 
 // RISA-2390: a session's Remote Control name is `<role> (<project>)`, so a bare
 // `coordinator` in SendMessage or ListAgents matches every project's coordinator on the
-// account. The message-fallback fragment names the qualified one, from the project.
+// account. The sessions skill names the qualified one; a prompt names the command.
 describe("the SendMessage name of a project session", () => {
   const ROLES = {
     hotfix: ["hotfix", "r", "the menu closes twice"],
@@ -175,13 +164,10 @@ describe("the SendMessage name of a project session", () => {
   const sendSentences = (/** @type {string} */ text) =>
     text.split(/(?<=\.)\s+|\n/).filter((s) => /SendMessage|ListAgents/.test(s));
 
-  it("offers `coordinator (<project>)` and `backlog (<project>)`, never the bare role", () => {
+  it("never offers the bare role", () => {
     for (const key of Object.keys(ROLES)) {
       const t = out("alpha", key);
       expect(t, key).toMatch(/\(exit 0\)/);
-      expect(t, key).toContain(
-        "A SendMessage or ListAgents name for a project session is its Remote Control name, `<role> (alpha)` (`coordinator (alpha)`, `backlog (alpha)`), never the bare role",
-      );
       for (const s of sendSentences(t)) {
         expect(s, key).not.toMatch(/SendMessage (to )?(the )?`?coordinator`?(?! \()/);
         expect(s, key).not.toMatch(/ListAgents[^.]*`coordinator`/);
@@ -189,20 +175,12 @@ describe("the SendMessage name of a project session", () => {
     }
   });
 
-  it("derives the name from the project", () => {
-    for (const key of Object.keys(ROLES)) {
-      const beta = out("beta", key);
-      expect(beta, key).toContain("`coordinator (beta)`");
-      expect(beta, key).not.toContain("`coordinator (alpha)`");
-      expect(out("alpha", key), key).not.toContain("`coordinator (beta)`");
-    }
-  });
-
   it("still sends a failed SendMessage again by the message command", () => {
     for (const key of Object.keys(ROLES))
-      expect(out("alpha", key), key).toMatch(
-        /SendMessage is only the faster path within one account, and one that fails, with any error \(`session is not active` included\), is never dropped: send the same text by that command\./,
-      );
+      for (const name of ["alpha", "beta"])
+        expect(out(name, key), key).toMatch(
+          new RegExp(`\`risa message ${name} --to <name> "<text>"\`\\. SendMessage is only a faster path`),
+        );
   });
 });
 
@@ -275,20 +253,19 @@ describe("a builder topic's prompt", () => {
     expect(roleOfPrompt(other.text)).toBe("orchestrator");
   });
 
-  it("holds the card whole, and without it is under half the orchestrator's", () => {
-    const [start, , bare, other] = rows;
+  it("holds the card whole, and says so without one", () => {
+    const [start, , bare] = rows;
     expect(start.text).toContain(CARD);
     expect(bare.sections).toContain("no-card");
     expect(rows[6].sections).toContain("bad-card");
     expect(rows[6].sections).not.toContain("no-card");
-    expect(bare.text.length).toBeLessThan(other.text.length / 2);
   });
 
-  it("sends its planner to the handbook's parts, and an unmarked topic's to slices", () => {
+  it("has its planner write parts, and an unmarked topic's slices", () => {
     const [marked, unmarked] = rows.slice(4, 6);
-    expect(marked.text).toContain("A builder topic's plan");
-    expect(marked.text).not.toMatch(/Opus because|Blocked by/);
-    expect(unmarked.text).not.toContain("A builder topic's plan");
-    expect(unmarked.text).toContain("Opus because");
+    expect(marked.sections).toContain("builder");
+    expect(marked.text).toContain("in parts, with no slices");
+    expect(unmarked.sections).not.toContain("builder");
+    expect(unmarked.text).not.toContain("in parts, with no slices");
   });
 });

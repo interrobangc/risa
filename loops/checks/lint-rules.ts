@@ -531,7 +531,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/platform.test.mjs",
     "loops/landing/pr.test.mjs",
     "loops/project-check.test.mjs",
-    "loops/prompt-blocked-wait.test.mjs",
     "loops/test-support/prompt-render.test.mjs",
     "loops/prompt-watches.test.mjs",
     "loops/landing/ready.test.mjs",

@@ -99,6 +99,41 @@ it("the wave skill gives each way out for an item a fixes topic doesn't take", (
     expect(sectionOf(file("wave"), heading), heading).toContain("_An item you don't take_");
 });
 
+// A topic blocked by another's work declares the wait, with both names, and tells its own session (RISA-2293).
+it("the waits skill has a blocked topic declare its wait on the commit", () => {
+  const cmd = /`(risa job watch --for commit:<text> [^`]*)`/.exec(file("waits"))?.[1] ?? "";
+  for (const flag of ["--tell orchestrator:<topic>", "--blocked", "--meanwhile"]) expect(cmd).toContain(flag);
+});
+
+// The Agent tool runs no shell, so a `$(…)` prompt would reach a slice's agent as text (RISA-1619).
+it("the wave skill briefs a slice's agent by a file, never a command in its prompt", () => {
+  const start = sectionOf(file("wave"), "Start the wave's slices") ?? "";
+  expect(start).toContain("`risa prompt slice <topic> <n>`");
+  expect(start).toContain("`$(…)`");
+});
+
+// The lander's four states and its start, and no step of a wave among them (RISA-3385).
+it("the wave skill answers each state the lander reads, and takes a wave only at `back`", () => {
+  const part = sectionOf(file("wave"), "The lander") ?? "";
+  for (const said of [
+    "`risa lander state <topic>`",
+    "**`running` or `landing`:**",
+    "`risa lander back <topic> --why",
+    "**`landed`, and _Status_ shows no later wave cut:**",
+    "**`landed` or no wave, and _Status_ shows a later wave cut",
+    "**`back`:**",
+    "`risa lander start <topic> --wave <n> --slices <n>:",
+  ])
+    expect(part).toContain(said);
+  for (const step of ["risa watch", "git merge"]) expect(part).not.toContain(step);
+});
+
+// A bare `coordinator` matches every project's on the account (RISA-2390), so a name is always qualified.
+it.each(SKILLS)("the %s skill never sends to a bare role by SendMessage", (name) => {
+  for (const line of file(name).split("\n"))
+    expect(line).not.toMatch(/SendMessage (?:to )?(?:the )?`(?:coordinator|backlog)`/);
+});
+
 // A plain `prd list` reads the last fetched copy, which a planning session's can be far behind (RISA-2080).
 it.each(["planning", "wave"])("the %s skill decides on a registry fetched first", (name) => {
   const lists = [...file(name).matchAll(/`risa backlog prd list[^`]*`/g)].map(([cmd]) => cmd);

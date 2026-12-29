@@ -726,7 +726,6 @@
     "loops/pr-codex-ask.test.mjs": 33.9,
     "loops/pr-queue.test.mjs": 5.5,
     "loops/project-check.test.mjs": 4.1,
-    "loops/prompt-blocked-wait.test.mjs": 0.9,
     "loops/prompt-watches.test.mjs": 4.6,
     "loops/providers/accounts.test.mjs": 0.8,
     "loops/providers/adapters/claude-words.test.mjs": 0,
