@@ -25,6 +25,7 @@ const noteOf = (env: NodeJS.ProcessEnv) => join(machineHome(env), "courier-faile
  * may be gone or a later failure's, which this mark is never taken for, whatever the clock says.
  */
 const TOLD = "courier-told.";
+const IS_TOLD = /^courier-told\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const toldOf = (env: NodeJS.ProcessEnv, id: string) => join(machineHome(env), `${TOLD}${id}`);
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -56,7 +57,7 @@ function writeNote(env: NodeJS.ProcessEnv, { id, since, by, byAt }: Noted) {
 function clear(env: NodeJS.ProcessEnv) {
   rmSync(noteOf(env), { force: true });
   for (const f of readdirSync(machineHome(env)))
-    if (f.startsWith(TOLD)) rmSync(join(machineHome(env), f), { force: true });
+    if (IS_TOLD.test(f)) rmSync(join(machineHome(env), f), { force: true });
 }
 
 /**

@@ -117,7 +117,7 @@ export const readLog = (
     const its = (file.earlier ?? []).filter((e) => e.conversation === conversation);
     if (seen && its.length) {
       const isSeen = ({ transcript }: EarlierLog) =>
-        (statSync(transcript, { throwIfNoEntry: false })?.size ?? 0) === (seen.sizes[transcript] ?? 0);
+        (statSync(transcript, { throwIfNoEntry: false })?.size ?? 0) === seen.sizes[transcript];
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
       if (!its.every(isSeen) || !(file.stops ?? []).every(known)) return false;
     }

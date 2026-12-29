@@ -1,5 +1,5 @@
 // The word on a courier that can't be installed (courier-fault.ts), its report filed by a stand-in.
-import { chmodSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -147,7 +147,11 @@ it("that ran is cleared past a lock a killed watchdog left, so its next failure 
 it("that ran and fails anew is told though the clock was set back between", async () => {
   const m = machine();
   for (const ms of [0, LASTING_MS]) await m.at(ms);
+  // A copy the user made there stays.
+  const copy = join(m.home, ".risa", "courier-told.bak");
+  writeFileSync(copy, "");
   await m.at(LASTING_MS + 1, "started");
+  expect(readdirSync(join(m.home, ".risa"))).toEqual(["courier-told.bak"]);
   for (const ms of [-LASTING_MS, 0, 1]) await m.at(ms);
   expect(m.filed).toHaveLength(2);
 });
