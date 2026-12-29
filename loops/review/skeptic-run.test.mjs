@@ -127,7 +127,7 @@ describe("risa skeptic run", () => {
       {
         kind: "land",
         action: "past-rounds",
-        reader: "fable",
+        reader: "skeptic",
         model: "fable",
         verdict: "go",
         tip: TIP,

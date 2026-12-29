@@ -468,7 +468,7 @@ describe("a hard verdict", () => {
 
 describe("the two yeses to a landing past its review rounds (RISA-5627, RISA-5745)", () => {
   const [A, B] = ["a".repeat(40), "b".repeat(40)];
-  const MODELS = { coordinator: null, fable: "claude-fable-5-2" };
+  const MODELS = { coordinator: null, skeptic: "claude-fable-5-2" };
   const say = (reader, over = {}) =>
     recordVerdict(dir, {
       ...{ kind: "land", verdict: "go", why: "it holds", action: "past-rounds", topic: "t", tip: A },
@@ -486,8 +486,8 @@ describe("the two yeses to a landing past its review rounds (RISA-5627, RISA-574
   };
 
   it("are each to a tip that still stands, and named with their records", () => {
-    const ids = [say("fable"), say("coordinator")].map((r) => r.id);
-    expect(yes().map((r) => r.reader)).toEqual(["coordinator", "fable"]);
+    const ids = [say("skeptic"), say("coordinator")].map((r) => r.id);
+    expect(yes().map((r) => r.reader)).toEqual(["coordinator", "skeptic"]);
     for (const id of ids) expect(yesesLine(yes())).toContain(id);
     expect(refusal(() => yes((tip) => tip === B))).toBe("missing-yes");
   });
@@ -495,11 +495,11 @@ describe("the two yeses to a landing past its review rounds (RISA-5627, RISA-574
   it("are refused with one missing, or a no to any tip that stands, whatever is said since", () => {
     say("coordinator");
     expect(refusal(yes)).toBe("missing-yes");
-    say("fable", { tip: B });
+    say("skeptic", { tip: B });
     expect(refusal(yes)).toBe("missing-yes");
     expect(yes(() => true)).toHaveLength(2);
-    say("fable", { verdict: "no" });
-    say("fable");
+    say("skeptic", { verdict: "no" });
+    say("skeptic");
     expect(refusal(yes)).toBe("said-no");
   });
 
@@ -508,24 +508,23 @@ describe("the two yeses to a landing past its review rounds (RISA-5627, RISA-574
     expect(may("coordinator", { coordinator: true })).toBe(true);
     for (const none of [{ coordinator: false }, null]) expect(may("coordinator", none)).toBe(false);
     for (const any of [{ coordinator: true }, { coordinator: false }, null])
-      expect(may("fable", any)).toBe(false);
+      expect(may("skeptic", any)).toBe(false);
   });
 
-  it("aren't enough past an older release's Opus skeptic's no, whose yes counts for nothing", () => {
-    const older = (/** @type {string} */ verdict) => {
+  it("aren't enough past the no of an older release's reader, whose yes counts for nothing", () => {
+    const older = (/** @type {string} */ verdict, reader = "fable") => {
       const r = say("coordinator");
       const file = join(dir, `${r.id}.json`);
-      writeFileSync(
-        file,
-        JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), reader: "opus", verdict }),
-      );
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), reader, verdict }));
       return r.id;
     };
-    older("go");
+    // v0.58.0 took a Fable session's own word, no skeptic's run.
+    for (const reader of ["fable", "opus"]) older("go", reader);
+    say("coordinator");
     expect(refusal(yes)).toBe("missing-yes");
     say("coordinator");
-    say("fable");
-    expect(yes().map((r) => r.reader)).toEqual(["coordinator", "fable"]);
+    say("skeptic");
+    expect(yes().map((r) => r.reader)).toEqual(["coordinator", "skeptic"]);
     older("no");
     expect(refusal(yes)).toBe("said-no");
   });
@@ -548,10 +547,10 @@ describe("the two yeses to a landing past its review rounds (RISA-5627, RISA-574
   it("come only from one of the two, the skeptic's with its own family's model", () => {
     expect(refusal(() => say(null))).toBe("reader");
     expect(refusal(() => say("builder"))).toBe("reader");
-    expect(refusal(() => say("fable", { model: "opus" }))).toBe("model");
-    expect(refusal(() => say("fable", { model: null }))).toBe("model");
-    expect(refusal(() => say("opus", { model: "opus" }))).toBe("reader");
-    expect(refusal(() => say("fable", { action: "force" }))).toBe("reader");
+    expect(refusal(() => say("skeptic", { model: "opus" }))).toBe("model");
+    expect(refusal(() => say("skeptic", { model: null }))).toBe("model");
+    for (const older of ["opus", "fable"]) expect(refusal(() => say(older, { model: older }))).toBe("reader");
+    expect(refusal(() => say("skeptic", { action: "force" }))).toBe("reader");
     expect(listRecords(dir)).toEqual([]);
   });
 });

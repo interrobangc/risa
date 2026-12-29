@@ -28,6 +28,7 @@ export { formatRecords, recordVerdict } from "./records.ts";
 export {
   checkReader,
   landAnswer,
+  PAST_ROUNDS_MODEL,
   PAST_ROUNDS_SKEPTIC,
   pastRoundsYes,
   type Speaker,

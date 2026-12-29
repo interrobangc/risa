@@ -3,18 +3,24 @@
 import { modelFamily } from "../providers/door.ts";
 import { ANSWER_REFUSED, PAST_ROUNDS, SkepticError, type SkepticRecord } from "./verdict-values.ts";
 
-/** Who must say yes, as `--as` names them, and as the record's line does. */
+/** Who must say yes, as the records name them, and as the record's line does. */
 const READERS = {
   coordinator: "the coordinator",
-  fable: "a Fable skeptic",
+  skeptic: "a Fable skeptic",
 } as const;
 
 const NAMES = Object.keys(READERS) as (keyof typeof READERS)[];
 
 type Reader = (typeof NAMES)[number];
 
-/** The model the skeptic's own run answers on, its verdict recorded by that run alone. */
-export const PAST_ROUNDS_SKEPTIC = "fable" satisfies Reader;
+/**
+ * The skeptic, as its own run records it, and nothing else does. A name of its own: under v0.58.0's `fable` a
+ * reviewer's session recorded its yes itself, so that one is no run's.
+ */
+export const PAST_ROUNDS_SKEPTIC = "skeptic" satisfies Reader;
+
+/** The family of models that run answers on. */
+export const PAST_ROUNDS_MODEL = "fable";
 
 /** What is known of a session that records a verdict; null: it has no record. */
 export type Speaker = { coordinator: boolean } | null;
@@ -61,7 +67,7 @@ export function checkReader({
   const who = NAMES.find((n) => n === reader);
   if (!who)
     throw new SkepticError(`a ${PAST_ROUNDS} verdict names who gave it: --as ${NAMES.join("|")}`, "reader");
-  if (who === PAST_ROUNDS_SKEPTIC && modelFamily(model) !== who)
+  if (who === PAST_ROUNDS_SKEPTIC && modelFamily(model) !== PAST_ROUNDS_MODEL)
     throw new SkepticError(
       `${READERS[who]}'s verdict names the model that gave it, one of that family: --model <m>, not ${model ?? "none"}`,
       "model",
@@ -75,8 +81,8 @@ export function checkReader({
 export function pastRoundsYes(records: SkepticRecord[], stands: (tip: string) => boolean): SkepticRecord[] {
   const said = records.filter((r) => r.kind === "land" && r.action === PAST_ROUNDS);
   const standing = said.filter((r) => stands(r.tip as string));
-  // An older release's Opus skeptic is asked no more, but its no still stands.
-  const nameOf = (r: SkepticRecord) => READERS[r.reader as Reader] ?? `the ${r.reader} skeptic`;
+  // An older release's readers (`fable`, `opus`) are asked no more: their yes counts for nothing, their no still stands.
+  const nameOf = (r: SkepticRecord) => READERS[r.reader as Reader] ?? `an older release's ${r.reader} reader`;
   const no = standing.find((r) => r.verdict !== "go");
   if (no)
     throw new SkepticError(`${nameOf(no)} said no (${no.id}: ${no.why}), so it goes to the user`, "said-no");

@@ -951,7 +951,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
   });
 
   describe("on an order of the user's (RISA-5627)", () => {
-    const READERS = { coordinator: null, fable: "claude-fable-5-2" };
+    const READERS = { coordinator: null, skeptic: "claude-fable-5-2" };
     const say = (reader, over = {}) =>
       recordVerdict(env.RISA_SKEPTIC_DIR, {
         ...{ kind: "land", verdict: "go", why: "it holds", action: "past-rounds", topic: "t", tip: tip() },
@@ -1005,7 +1005,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
       commit(wt, "src/two.txt", "fixed again\n");
       say("coordinator");
       await refused("a Fable skeptic");
-      say("fable");
+      say("skeptic");
       await refused("it was dropped", { orderRefused: () => "it was dropped" });
       expect(calls()).not.toContain("tests");
     });
@@ -1046,7 +1046,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
       asked = 2;
       await refused("said no", {
         orderRefused: () => {
-          if (++asked === 3) say("fable", { verdict: "no" });
+          if (++asked === 3) say("skeptic", { verdict: "no" });
           return null;
         },
       });

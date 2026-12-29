@@ -80,6 +80,7 @@ import {
   ANSWER_REFUSED_EXIT,
   FULL_SHA,
   PAST_ROUNDS,
+  PAST_ROUNDS_MODEL,
   PAST_ROUNDS_SKEPTIC,
   SkepticError,
   briefParts,
@@ -305,7 +306,7 @@ async function run(argv: string[]) {
 
 /** The topic, the tip and the model of a run on a landing past its review rounds, refused before it costs anything. */
 function pastRoundsAsked(opts: Opts, usage: string) {
-  const { topic, "past-rounds": tip = "", model = PAST_ROUNDS_SKEPTIC } = opts;
+  const { topic, "past-rounds": tip = "", model = PAST_ROUNDS_MODEL } = opts;
   if (opts.kind !== "land" || !topic)
     return fail(`--past-rounds is a land skeptic's, with --topic; ${usage}`);
   if (!FULL_SHA.test(tip)) return fail("--past-rounds needs the full tip it judges");
