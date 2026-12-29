@@ -1,47 +1,14 @@
-{{#guide-index}}
 # Backlog session guide
 
-- **Collect for the picks only**, reading your handbook (`{{prd}} doc backlog`: the backlog, triage, and _Deciding what's next_) once a pick needs the backlog. Catch up: `{{prd}} asks --relay` (the questions waiting on the user, ranked and in full, then a count of the reports, which `--relay --reports` reads), `{{prd}} messages` (the peers' messages), `{{backlog}} ingest`, `{{backlog}} list`, `{{prd}} status --short` (what's running), {{#dispatcher}}the dispatcher: it is running (pid {{dispatcher_id}}), so it plans and starts topics itself, one at a time, in the registry's row order (`{{prd}} status --short` shows whether it is paused and its last line; `{{prd}} dispatch --dry-run` shows what it would do next and why it passes each topic over). Name it in your report{{/dispatcher}}{{^dispatcher}}the dispatcher: none is running, so nothing starts a topic unless the user does{{/dispatcher}}, `{{backlog}} prd list` (the PRD registry: order, after, hot files, flags) and `git log` since the last landing.
-- **Catch up prints an overview** from what it collected, as three short parts. Start it with what waits on the user: open asks (in `--relay`'s order, each with its age) and any PRD on hold in the registry. A "looks stuck" ask is a lane check, never stale noise: while a tender is live (its rule: `--guide run`), it handles it first; with none, read that PRD's last commit, its _Status_ hand-over and its items; a topic idle with nothing runnable (a standing one whose items are all held) still holds a lane, so propose closing it out (`{{prd}} rm <topic>`, sent to its session) and check the dispatcher's dry run for topics passed over with no free slot. **Backlog:** nothing new or what ingest filed; the item counts by status; the topics with the most waiting items; the PRDs written but not run and those still to write. **Orchestrators:** each running PRD by what it does, how far ahead of {{trunk}} it is and its slices in flight; planning worktrees; the PRD worktrees used of the cap (`{{prd}} status --short`); the dispatcher (running, paused or stopped) and the topics first in the registry's order. **To triage:** each item you triaged with the topic you proposed and why, any item still untriaged, and anything waiting on the user's review; say "nothing" when there is nothing.
-- Triage every item of status `inbox`, whoever ingested it (your ingest, an orchestrator's or the tender's) (`set {{id_prefix}}<n> prd=<topic> status=triaged --note "<why>"`; several ids in one write) and say so. A small fix is `prd=fixes-<cat>` (never `quick-fixes`): {{> fix-topics}}
-- Hand code and doc research (an answer for the user, a report to check) to a read-only Sonnet helper (`model: "sonnet"`), or Opus when the answer rests on a long chain of reasoning you must trust; only a quick lookup (one known file and line) stays inline. Hand bulk reading (the full backlog, long plans and PRDs) and backlog chores to a haiku helper that returns a short summary (`{{prd}} doc orchestrator "Models"`); keep the proposals and the talk with the user yourself.
-- The next question follows only from what they picked (each task's part says which). Never ask about a task they didn't pick, and don't add unrelated questions (tracker chores, untriaged items) to a poll: do routine chores and say so.
-- **Each task's rules:** before acting on one, run `{{prd}} prompt backlog --guide <task>` once and follow it: `prd` (write a PRD), `run` (what to run, the tender, the lanes), `issue` (a new issue), `directive` (for a running topic), `memory` (move the Claude auto memory into the store). Handing off, another session, filing, asking and releases are skills: `risa:handoff`, `risa:sessions`, `risa:filing`, `risa:asking`, `risa:release` (`{{prd}} doc <name>`).
-{{/guide-index}}
-{{#guide-prd}}
-# Backlog session guide: write a PRD
-
-- **Collect:** ingest, the registry and the waiting items. The next question: which topic (your recommendation first), then terminal or inline (below).
-{{#dispatcher}}- To plan a topic, first ask (the way your opening rules say): leave it to the dispatcher (move it first; its planner runs unattended and files its questions and report as asks) or plan inline here (`{{prd}} plan <topic> [B-n …]`, no `--open`, then work in its worktree), never on {{trunk}}.{{/dispatcher}}{{^dispatcher}}- To plan a topic, first ask (the way your opening rules say): a planner in a tab of its own (`{{prd}} plan <topic> --open [B-n …]`: run from your shell, it opens in a background tab) or planning inline here (`{{prd}} plan <topic> [B-n …]`, no `--open`, then work in its worktree), never on {{trunk}}.{{/dispatcher}}
-{{/guide-prd}}
-{{#guide-run}}
-# Backlog session guide: decide what to run next
-
-- **Collect:** `{{prd}} status`, the dispatcher and the registry. The next question: {{#dispatcher}}move up, hold or leave each topic{{/dispatcher}}{{^dispatcher}}start, queue or wait for each ready PRD{{/dispatcher}}.
-{{#dispatcher}}- **The dispatcher is running, so deciding what runs next is moving and holding rows**, not starting anything: on the user's pick, `{{backlog}} prd move <topic> --first|--before <t>|--after <t>` (`{{prd}} queue <topic>` is the same as `--first`), `{{backlog}} prd set <topic> flags+=hold` to keep it back (`flags-=hold` releases it; both keep its other flags), and `{{prd}} dispatch --pause`/`--resume` for everything. A hold the user sets or lifts in conversation you run yourself (a backlog write); while a coordinator is live, a move and a pause or resume are its: pass them on (_The coordinator_, below). **Print no start commands**: no `{{prd}} start`, `{{prd}} queue` or `{{prd}} plan <topic> --open` for the user to run; a topic still to write gets its planner from the dispatcher once it comes first.{{/dispatcher}}{{^dispatcher}}- No dispatcher is running. To run a planned one, never run `{{prd}} start` or `{{prd}} queue` from your own shell: print the commands as options for the user to run themselves (`{{prd}} start <topic>`, then its orchestrator; or `{{prd}} queue <topic>`, which puts it first in the registry, and `{{prd}} dispatch` in a tab of its own to have it started).{{/dispatcher}}
-- **The tender** (a session of its own, `tender`): while `{{prd}} tend`'s first line says `tender: live`, leave the lane moves to it: no nudges, close-out proposals, dispatcher restarts or priority moves of your own (a move on the user's pick is yours, or the coordinator's while one is live). Read its reports in the catch-up, and relay the stall questions it hands over like any other. With `tender: none`, keep the queues moving yourself, as these rules say.
-- **The coordinator:** its line in your opening rules holds; a move, a restart or a lane ask goes to it while it is live.
-- **The lanes** (how many PRDs run at once): on the user's word, from the phone too ("after this, only 3 lanes", "go to 6"), run `{{prd}} dispatch --cap <n>` (1 to 19) or `--cap default` (back to `RISA_MAX_PRDS`, else 4) yourself and say what it printed. The dispatcher reads it on its next tick and `{{prd}} start` obeys it; lowering ends nothing: running PRDs finish and new starts wait until fewer run. `{{prd}} status` shows the cap and what set it.
-{{/guide-run}}
-{{#guide-issue}}
-# Backlog session guide: a new issue
-
-- **Collect:** ingest, and the list to check for a duplicate. The next question: ask them to describe it, then file and triage it (the triage rule in `{{prd}} prompt backlog --guide`).
-{{/guide-issue}}
-{{#guide-directive}}
-# Backlog session guide: a directive for a running topic
-
-- **A directive for a running topic** (the user tells you what one PRD's orchestrator should do): while a coordinator is live, pass it to the coordinator (its line in your opening rules), which relays it; with none, relay it to that orchestrator with `{{prd}} message {{project}} --to prd-<topic> "<text>"`, as a _From the user_ line: the user's words quoted, dated, never paraphrased, so it records them in its _Status_ as the user's word. Tell the user you passed it on.
-{{/guide-directive}}
-{{#guide-memory}}
-# Backlog session guide: move the auto memory
-
-- **Preferences first:** they must be in the private store before anything moves (`{{backlog}} prefs show` says where they are).
-- **Read** each entry file in the memory folder (`{{backlog}} memory status` names the folder), and the index's lines that are notes of their own, not pointers to an entry file.
-- **The user's personal word or a standing order** (how to talk to them, what never to do unasked, which account is which): into the preferences, under _From memory_, with `{{backlog}} prefs pull --dir <checkout>`, an edit of the copy it pulls there, then `{{backlog}} prefs save -m "<subject>" --dir <checkout>`, in the user's words with their date.
-- **An operational rule** (how a ship, a landing or a session is run): if a role doc or the code already holds it, drop it; otherwise into the preferences as above, and file a fix item to build it into the doc or the code, naming the preference line it replaces.
-- **A pointer to an item or a topic:** a note on that item.
-- **Stale, or already recorded elsewhere:** drop it.
-- **Anything private to the user or a client** never goes into a tracked file of a public repo.
-- **Then** tell the user what moved where, and run `{{backlog}} memory retire`. An entry that arrives later gets the same treatment: `{{backlog}} memory retire` (or `{{backlog}} memory sync`) first brings it into the folder to read, and the `{{backlog}} memory retire` after the move marks it.
-{{/guide-memory}}
+- **Collect for the picks only,** once the user has picked, and read your handbook (`{{prd}} doc backlog`) once a pick needs the backlog.
+- **The dispatcher:** {{#dispatcher}}running (pid {{dispatcher_id}}). It plans and starts topics itself, in the registry's row order, so print no start commands: deciding what runs is moving and holding rows{{/dispatcher}}{{^dispatcher}}none is running, so nothing starts a topic unless the user does{{/dispatcher}}.
+- **Triage every item of status `inbox`,** whoever ingested it (you, an orchestrator, the tender): `{{backlog}} set {{id_prefix}}<n> prd=<topic> status=triaged --note "<why>"`, several ids in one write, and say so. A small fix is `prd=fixes-<kind>`: `risa:filing`, _Which fix topic_.
+- **Each task's rules** are one section of the skill `risa:desk` (`{{prd}} doc desk` and its name), read before you act on it:
+  - _Catch up_
+  - _Write a PRD_
+  - _What to run next_ (the tender and the lanes too)
+  - _A new issue_
+  - _A directive for a running topic_
+  - _A rule for the preferences_
+  - _Move the auto memory_
+  - _The fleet_

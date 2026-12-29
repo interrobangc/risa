@@ -419,7 +419,7 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
   return r;
 }
 
-/** The fix topics every project may have (`risa prompt backlog --guide`): each stands. A numbered one is planned. */
+/** The fix topics every project may have (`risa doc filing "Which fix topic"`): each stands. A numbered one is planned. */
 const STANDING_FIXES = /^fixes-(?:bug|perf|ui|tooling|nit)$/;
 
 /**

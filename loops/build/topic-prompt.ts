@@ -6,16 +6,15 @@
 //     (RISA-4686), decided here, where every start, reopen and rotation of a topic's session renders
 //   plan <topic> [--auto] [<id> …]             its planner's
 //
-// A read a prompt can do without (the row, the plan's home, the checklist) leaves out its part.
+// A read a prompt can do without (the row, the plan's home) leaves out its part.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
-import { isFixTopic, planChecklist, readRules } from "../review/door.ts";
+import { join } from "node:path";
+import { isFixTopic } from "../review/door.ts";
 import { backlogIds, configPath, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import {
   cardIn,
   copyStatus,
-  fixRules,
   planAnswer,
   planFile,
   planText,
@@ -138,28 +137,10 @@ async function topicSession(
   const marked = await landerHolds(topic, { env, cwd: main });
   return prompt("orchestrator", {
     ...facts,
-    // As Claude Code names a session: lowercased, each other character a dash.
-    backlogSession: basename(main)
-      .toLowerCase()
-      .replace(/[^a-z0-9]/g, "-"),
     waves: flags.includes("lander") ? "lander" : marked ? "held" : "itself",
     // A row that can't be read counts as no fix topic's, as land's code gate takes it.
     standing: flags.includes("standing"),
   });
-}
-
-/** What the plan's review judges by, before the planner writes (RISA-1661); null: its docs can't be read. */
-function checklist({ env, project }: Gathering, builder: boolean): string | null {
-  const { config, root } = project;
-  if (!config.paths.preferences) return null;
-  try {
-    readRules(root, fixRules, config, { env });
-    return planChecklist(builder);
-  } catch (e) {
-    // fallback: any fault, an unreachable store's too, costs the checklist alone, never the planner's session.
-    console.error(`prompt: the plan's checklist is left out: ${said(e)}`);
-    return null;
-  }
 }
 
 async function planner(
@@ -187,7 +168,6 @@ async function planner(
     fixes: isFixTopic(topic),
     items,
     checkPlan: await planChecker(),
-    checklist: checklist(g, builder),
     waits: waitsFor(`plan-${topic}`, g),
   });
 }

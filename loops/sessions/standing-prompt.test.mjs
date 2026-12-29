@@ -1,18 +1,20 @@
 // The facts of the standing kinds' prompts (standing-prompt.ts, prompt-facts.ts, RISA-4803), read
 // from real files and records on a throwaway repo, asked in this process. Which sections a fact
 // turns on is roles/prompt.test.mjs's.
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { standingGiven } from "../commands/prompt-given.ts";
 import { flavorLine, personaFor } from "../roles/door.ts";
+import { SKILLS } from "../roles/docs.ts";
+import { sectionOf } from "../shared/headings.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord as writeJob } from "../test-support/job-record.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { writeRecord } from "./record.ts";
-import { standingPrompt } from "./standing-prompt.ts";
+import { GUIDE_MOVED, standingPrompt } from "./standing-prompt.ts";
 
 /** @type {string} */ let root;
 /** @type {string} */ let main;
@@ -237,7 +239,7 @@ describe("the config and the session's program", () => {
 
   it("run the inbox's commands on the main checkout, a pnpm script through -C", async () => {
     expect((await ask("inbox")).text).toContain(`cd ${main} && risa backlog inbox add`);
-    const raw = JSON.parse((await import("node:fs")).readFileSync(SAMPLE_CONFIG, "utf8"));
+    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
     const pnpm = file(
       "pnpm.json",
       JSON.stringify({ ...raw, tool: { ...raw.tool, prd: "pnpm prd", backlog: "pnpm backlog" } }),
@@ -248,6 +250,23 @@ describe("the config and the session's program", () => {
   });
 });
 
+describe("a guide task that is a skill now (RISA-5736)", () => {
+  it.each(Object.keys(GUIDE_MOVED))(
+    "--guide %s refuses, naming a doc and a section that exist",
+    async (task) => {
+      const said = await ask("backlog", ["--guide", task]).then(
+        () => "",
+        (e) => e.message,
+      );
+      const [, name, section] = / doc ([a-z]+)(?: "([^"]+)")?$/.exec(said) ?? [];
+      expect(SKILLS).toContain(name);
+      if (!section) return;
+      const text = readFileSync(new URL(`../plugin/skills/${name}/SKILL.md`, import.meta.url), "utf8");
+      expect(sectionOf(text, section), said).toBeDefined();
+    },
+  );
+});
+
 describe("what a kind refuses", () => {
   const empty = () => file("empty.md", " \n\n");
   it.each([
@@ -256,9 +275,6 @@ describe("what a kind refuses", () => {
     ["backlog", () => ["--brief", empty()], /is empty/],
     ["backlog", () => ["--brief", join(root, "nowhere.md")], /can't read the brief .*ENOENT/],
     ["backlog", () => ["--guide", "bogus"], /not bogus/],
-    ["backlog", () => ["--guide", "prd", "run"], /at most one task/],
-    ["backlog", () => ["--guide", "handoff"], /doc handoff/],
-    ["backlog", () => ["--guide", "session"], /doc sessions/],
     ["researcher", () => ["Bad Name"], /lowercase words and dashes/],
     ["researcher", () => ["flows", "--brief", empty()], /is empty/],
     ["task", () => ["ship-v1"], /a task is its brief/],
@@ -271,7 +287,7 @@ describe("what a kind refuses", () => {
   });
 
   it("the inbox store that can't list its projects; and the recovery agent takes a topic it ignores", async () => {
-    const raw = JSON.parse((await import("node:fs")).readFileSync(SAMPLE_CONFIG, "utf8"));
+    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
     const gone = file("gone.json", JSON.stringify({ ...raw, inbox: { repo: join(root, "gone.git") } }));
     const err = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     await expect(

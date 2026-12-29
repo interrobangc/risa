@@ -15,7 +15,7 @@ export { MARKER };
 
 /** The command that retires, and the guide that says how to move the entries first. */
 export const RETIRE_COMMAND = "risa backlog memory retire";
-export const GUIDE_COMMAND = "risa prompt backlog --guide memory";
+export const GUIDE_COMMAND = 'risa doc desk "Move the auto memory"';
 
 type Env = Record<string, string | undefined>;
 type Config = Record<string, any>;

@@ -76,7 +76,7 @@ export function readsOf(facts: {
     const row = ["backlog", "prd", "show", topicOfName(session, "plan") ?? session];
     // `backlog show` prints one item.
     const shown = items.map((id) => ["backlog", "show", id]);
-    return { reads: [messages, jobs, row, ["doc", "planner"], ...standing, ...shown] };
+    return { reads: [messages, jobs, row, ["doc", "planner", "--start"], ...standing, ...shown] };
   }
   return {
     refused: `${session} has no start reading (${kind ? `its kind is ${kind}` : "no record"}): ${SERVES}`,

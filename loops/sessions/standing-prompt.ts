@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
 import { shWord } from "../config/host.ts";
-import { GUIDE_TASKS, nameOf, prompt } from "../roles/door.ts";
+import { nameOf, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";
 import type { StandingKind } from "./prompt-kinds.ts";
@@ -33,6 +33,20 @@ function briefAt(file: string | undefined): string {
   if (!text.trim()) throw new PromptRefusal(`the brief ${file} is empty`);
   return text;
 }
+
+/**
+ * What `--guide <task>` printed before those rules were skills (RISA-4692, RISA-5736), and what prints
+ * them now: a session opened before that still asks for them.
+ */
+export const GUIDE_MOVED: Record<string, string> = {
+  handoff: "handoff",
+  session: "sessions",
+  prd: 'desk "Write a PRD"',
+  run: 'desk "What to run next"',
+  issue: 'desk "A new issue"',
+  directive: 'desk "A directive for a running topic"',
+  memory: 'desk "Move the auto memory"',
+};
 
 /** What a prompt says of other areas, handed in by its front (commands/prompt-front.ts). */
 export type StandingGiven = {
@@ -90,21 +104,19 @@ async function backlogPrompt(all: string[], g: Gathering, given: StandingGiven):
   const common = commonFacts(g);
   if (interactive && extra === null) throw new PromptRefusal("backlog --interactive goes with --name <name>");
   if (flag === "--guide") {
-    const tasks = GUIDE_TASKS.join(" ");
-    if (args.length > 2) throw new PromptRefusal(`backlog --guide takes at most one task (${tasks})`);
-    // Two guides became skills (RISA-4692): a session opened before that still asks for them.
-    const skill = value === "handoff" ? "handoff" : value === "session" ? "sessions" : null;
-    if (skill)
+    if (value !== undefined) {
+      const doc = Object.hasOwn(GUIDE_MOVED, value) ? GUIDE_MOVED[value] : undefined;
       throw new PromptRefusal(
-        `that guide is now the ${skill} skill: run ${common.commands.prd} doc ${skill}`,
+        doc
+          ? `that guide is a skill now: run ${common.commands.prd} doc ${doc}`
+          : `backlog --guide takes nothing after it, not ${value}: each task's rules are in ${common.commands.prd} doc desk`,
       );
-    const task = GUIDE_TASKS.find((t) => t === value) ?? null;
-    if (value && !task) throw new PromptRefusal(`backlog --guide takes one of ${tasks}, not ${value}`);
-    return prompt("backlog-guide", { ...common, task, dispatcher: given.dispatcherPid(g.main) });
+    }
+    return prompt("backlog-guide", { ...common, dispatcher: given.dispatcherPid(g.main) });
   }
   if (args.length && flag !== "--brief" && flag !== "--no-brief")
     throw new PromptRefusal(
-      "backlog takes only [--name <name> [--interactive]] and --brief <file> or --no-brief, or --guide [<task>]",
+      "backlog takes only [--name <name> [--interactive]] and --brief <file> or --no-brief, or --guide",
     );
   const brief = flag === "--brief" ? { text: briefAt(value) } : flag === "--no-brief" ? "none" : null;
   const [fleet, memory] = await Promise.all([fleetLine(g), memoryLine(g)]);

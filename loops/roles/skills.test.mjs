@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DocError, SKILLS, SKILLS_DIR, knownRoles, roleDoc, skillExtras } from "./docs.ts";
+import { sectionOf } from "../shared/headings.ts";
 import { REASONS, ROLES } from "../sessions/request-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -81,6 +82,28 @@ it("the sessions skill gives the command that asks for each kind of session (RIS
   for (const flag of ["--interactive", "--now"]) expect(text).toContain(flag);
   const reasons = /--for ([a-z|]+)/.exec(text)?.[1] ?? "";
   expect(reasons.split("|").sort()).toEqual([...REASONS].sort());
+});
+
+// RISA-2482: a declared wait names its condition, which the command requires.
+it("every wait the waits skill shows how to declare names a condition", () => {
+  const watches = [...file("waits").matchAll(/job watch [^`]+/g)].map(([cmd]) => cmd);
+  expect(watches.length).toBeGreaterThan(0);
+  expect(watches.filter((cmd) => !/--(for|stop-for|stop-from)\b/.test(cmd))).toEqual([]);
+});
+
+// An item a fixes topic's session leaves untaken never stays triaged, or it restarts the topic (RISA-2759).
+it("the wave skill gives each way out for an item a fixes topic doesn't take", () => {
+  const part = sectionOf(file("wave"), "An item you don't take") ?? "";
+  for (const said of ["waits=<id>", "`risa job watch`", "`status=dropped"]) expect(part).toContain(said);
+  for (const heading of ["A fixes topic's wave", "A builder's fix topic"])
+    expect(sectionOf(file("wave"), heading), heading).toContain("_An item you don't take_");
+});
+
+// A plain `prd list` reads the last fetched copy, which a planning session's can be far behind (RISA-2080).
+it.each(["planning", "wave"])("the %s skill decides on a registry fetched first", (name) => {
+  const lists = [...file(name).matchAll(/`risa backlog prd list[^`]*`/g)].map(([cmd]) => cmd);
+  expect(lists.length).toBeGreaterThan(0);
+  for (const cmd of lists) expect(cmd).toContain("--fetch");
 });
 
 it("the command refuses --extras for a role that is no skill", () => {

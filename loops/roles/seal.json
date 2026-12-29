@@ -6,7 +6,6 @@
     "DEFAULT_FLAVOR",
     "DocError",
     "FLAVORS",
-    "GUIDE_TASKS",
     "PREFS_FILE",
     "countsAs",
     "describe",

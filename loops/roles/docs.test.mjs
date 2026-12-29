@@ -31,11 +31,12 @@ import {
   fillNames,
   knownRoles,
   roleDoc,
+  startDoc,
   validateDocs,
 } from "./docs.ts";
 import { headingsOf, mergeAdditions, sectionOf } from "../shared/headings.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { tempDir, removeTemp, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const FIXTURE_PROJECT = fileURLToPath(new URL("../fixture-project/risa.json", import.meta.url));
@@ -302,6 +303,53 @@ describe("roleDoc's other errors", () => {
     expect(heads(/** @type {string} */ (sectionOf(doc, "A")))).toEqual(["## A", "### Sub"]);
     expect(heads(/** @type {string} */ (sectionOf(doc, "Sub")))).toEqual(["### Sub"]);
     expect(sectionOf("## C#\n\nc\n", "C#")).toBeDefined();
+  });
+});
+
+describe("what a planner reads as it starts (RISA-5736)", () => {
+  const PLANNER =
+    "# Planner\n\nIntro.\n\n## From idea to plan\n\nSteps.\n\n## What to ask\n\nScope.\n\n## The plan template\n\nLong.\n";
+  const OWN =
+    "<!-- mine -->\n\n## What to ask\n\nThe price.\n\n## The plan template\n\nA column more.\n\n## Ovens\n\nOnly two.\n";
+  /** The start reading with GENERIC as the core's doc and the project's ENTRY for the role. */
+  const start = (/** @type {string} */ generic, /** @type {Record<string, string>} */ entry = {}) => {
+    const at = realpathSync(testTempDir("start-doc-"));
+    writeFileSync(join(at, "planner.md"), generic);
+    writeFileSync(join(at, "own.md"), OWN);
+    const { config } = loadConfig({ path: SAMPLE_CONFIG });
+    return startDoc("planner", {
+      config: { ...config, roles: { planner: entry } },
+      root: at,
+      genericDir: at,
+    });
+  };
+
+  it("is the two sections merged, and the rest of the project's additions, none of the generic's", () => {
+    const text = start(PLANNER, { additions: "own.md" });
+    expect(heads(text)).toEqual([
+      "## From idea to plan",
+      "## What to ask",
+      "## The plan template",
+      "## Ovens",
+    ]);
+    expect(sectionOf(text, "What to ask")).toMatch(/Scope\.[\s\S]*The price\./);
+    expect(sectionOf(text, "The plan template")).toContain("A column more.");
+    expect(text).not.toContain("Long.");
+    expect(text.match(/The price\./g)).toHaveLength(1);
+  });
+
+  it("is the two sections alone with no additions", () => {
+    expect(heads(start(PLANNER))).toEqual(["## From idea to plan", "## What to ask"]);
+  });
+
+  it("is the whole doc where the project replaced it, or the generic one lacks a section", () => {
+    expect(start(PLANNER, { replacement: "own.md" })).toContain("Only two.");
+    expect(start(PLANNER.replace("## What to ask", "## Asking"))).toContain("Long.");
+  });
+
+  it("is refused for another role", () => {
+    const { config, root } = loadConfig({ path: SAMPLE_CONFIG });
+    expect(() => startDoc("builder", { config, root })).toThrow(/planner/);
   });
 });
 

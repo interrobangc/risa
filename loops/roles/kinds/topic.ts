@@ -25,8 +25,6 @@ type BuildingFacts = TopicFacts & {
 };
 
 export type OrchestratorFacts = BuildingFacts & {
-  /** What a backlog session started before names were qualified is called, before its number. */
-  backlogSession: string;
   /** Who runs its waves: `lander`, code; `held`, code has one now but the row doesn't say so; `itself`. */
   waves: "lander" | "held" | "itself";
   /** Its waves are reviewed on their pull request alone, not by a code review first. */
@@ -47,16 +45,13 @@ export type PlanFacts = TopicFacts & {
   items: readonly string[];
   /** The plan check, as a shell word. */
   checkPlan: string;
-  /** What the plan's review judges by; null: it can't be read, and the prompt goes without. */
-  checklist: string | null;
 };
 
 export function orchestrator(c: Composer, facts: OrchestratorFacts): Prompt {
-  c.fill({ topic: facts.topic, session_base: facts.backlogSession });
+  c.fill({ topic: facts.topic });
   if (facts.hasPrd) c.switch("has-prd");
   if (facts.fixes) c.choose("fixes-topic");
   if (facts.paths.preferences) c.choose("prefs-line");
-  c.fixTopics();
   if (facts.storeTopic) c.switch("store-topic");
   if (facts.commands.docBudget) c.switch("doc-budget");
   // How a wave runs: none of it here while code has one that the row doesn't name.
@@ -99,21 +94,14 @@ export function builder(c: Composer, facts: BuilderFacts): Prompt {
 }
 
 export function plan(c: Composer, facts: PlanFacts): Prompt {
-  const { items, checklist } = facts;
+  const { items } = facts;
   c.fill({
     topic: facts.topic,
     check_plan: facts.checkPlan,
   });
-  // Its checkout is detached at the trunk: a branch only for area docs.
-  if (facts.storeTopic) c.choose("store-planner");
-  if (facts.paths.preferences && facts.prefsInStore) c.switch("preferences-saved");
   if (facts.auto) c.choose("run-through");
   if (facts.builder) c.choose("builder");
   if (facts.fixes) c.choose("fix-plan");
-  if (checklist) {
-    c.choose("checklist");
-    c.fill({ plan_checklist: checklist });
-  }
   if (facts.storeTopic) c.choose("store-topic");
   if (items.length) {
     c.switch("ids");

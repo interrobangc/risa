@@ -205,6 +205,32 @@ describe("the commands", () => {
     expect(planBrief("wick")).toContain("Model: sonnet");
   });
 
+  it("prints a plan's checklist alone, by its kind of topic, with no evidence", () => {
+    const main = mkdtempSync(join(root, "checklist-"));
+    runGroup("git", ["-C", main, "init", "-q"]);
+    const ask = (/** @type {string[]} */ ...args) =>
+      runGroup(process.execPath, [SKEPTIC, "brief", ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          RISA_SKEPTIC_DIR: dir,
+          RISA_CONFIG: join(FIXTURE, "risa.json"),
+          RISA_MACHINE_CONFIG: "",
+          RISA_HUB_URL: "",
+          RISA_MAIN: main,
+        },
+      });
+    const said = ask("plan", "--topic", "wick", "--checklist");
+    expect(said.status, said.stderr).toBe(0);
+    expect(said.stdout.trim()).toBe(planChecklist(false).trim());
+    for (const args of [
+      ["plan", "--checklist"],
+      ["ask", "--topic", "wick", "--checklist"],
+    ])
+      expect(ask(...args).status, args.join(" ")).toBe(1);
+  });
+
   it("prints a brief from an evidence file and refuses a missing one", () => {
     const file = join(dir, "evidence.md");
     writeFileSync(file, "the failing test is unrelated\n");
