@@ -3,8 +3,10 @@
 // the last release, once the newest of them has settled on `main` for an hour.
 //
 //   tagStep(p, g, opts)   the dispatcher's step: the newest `v*` tag on `main`, the ids named
-//                         since it (landing/releases.ts itemsBetween) whose item (backlog and archive)
-//                         is a `bug` or has `notify`, each one's landing time (the newest
+//                         since it (landing/releases.ts itemsBetween: none taken back by a later revert)
+//                         whose item (backlog and archive) has landed, or which a landing
+//                         names, and is a `bug` or has `notify`; the features landed since are
+//                         named in the text and never make one due (RISA-5673). Each one's landing time (the newest
 //                         first-parent commit on `main` naming it: a slice commit can be days
 //                         older than its landing), then one question (attention's createAsk:
 //                         topic `risa-tag`, session ASKER, options "Tag v<x>" and "Not
@@ -27,6 +29,7 @@ import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { itemsBetween } from "./releases.ts";
 import { shipsDirOf } from "./ship-place.ts";
+import { isLanded } from "./ship-starter.ts";
 import {
   type BacklogItem,
   type Git,
@@ -34,11 +37,20 @@ import {
   boundedGit,
   doneTopics,
   landedAt,
+  namedByLanding,
   newestOriginTag,
   newestTag,
   shipHeld,
 } from "./tag-facts.ts";
-import { NOT_YET, TAG_TOPIC, breakingSince, closedSince, proposalDue, proposalText } from "./tag-rules.ts";
+import {
+  NOT_YET,
+  TAG_TOPIC,
+  breakingSince,
+  closedSince,
+  landedAs,
+  proposalDue,
+  proposalText,
+} from "./tag-rules.ts";
 
 /** A change to the dispatcher's state. */
 export type StateFn = (s: Record<string, any>) => void;
@@ -109,12 +121,13 @@ export function tagStep(
     if (!named.length) return;
     const items = opts.items ? opts.items() : backlogItems(config, p.main);
     const byId = new Map(items.map((i) => [String(i.id).toUpperCase(), i]));
-    const kept = named.flatMap((id) => {
+    const byLanding = namedByLanding(git, lastTag, ref, ids);
+    const landed = named.flatMap((id) => {
       const item = byId.get(id.toUpperCase());
-      return item && (item.type === "bug" || String(item.notify ?? "").trim())
-        ? [{ id, title: item.title }]
-        : [];
+      return item && (isLanded(item) || byLanding.has(id)) ? [{ id, item }] : [];
     });
+    const isFix = (i: BacklogItem) => i.type === "bug" || String(i.notify ?? "").trim() !== "";
+    const kept = landed.filter((l) => isFix(l.item)).map(({ id, item }) => ({ id, title: item.title }));
     if (!kept.length) return;
     const at = landedAt(
       git,
@@ -135,13 +148,18 @@ export function tagStep(
     closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits));
     const due = judge();
     if (!due) return;
+    // A landing's subject may leave a feature out: its item's own commit tells too.
+    const own = items.filter((i) => isLanded(i) && landedAs(i, commits));
+    const features = [...new Set([...landed.map((l) => l.item), ...own])]
+      .filter((i) => i.type === "feature" && !isFix(i))
+      .map(({ id, title }) => ({ id, title }));
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));
     const ask = createAsk(p.asks, {
       kind: "question",
       topic: TAG_TOPIC,
       session: asker,
-      text: proposalText({ version: due.version, lastTag, breaking, closed, fixes }),
+      text: proposalText({ version: due.version, lastTag, breaking, closed, fixes, features }),
       options: [`Tag v${due.version}`, NOT_YET],
       recommended: null,
       defaults: false,

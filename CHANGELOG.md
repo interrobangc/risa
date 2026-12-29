@@ -11,6 +11,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa hotfix <name> --follows <topic>` is taken again:** the command's flag check refused it. A project does nothing (RISA-5741)
 - **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first; a copy with edits of its own is kept, and the start says so. A project does nothing (RISA-5744)
 - **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land`); no Opus skeptic's. A project whose own docs name a third reader drops it (RISA-5745)
+- **The tag proposal and a release's items leave out what a revert took back**, and the proposal names the landed features by title. A project does nothing (RISA-5673)
 
 ## v0.58.0
 

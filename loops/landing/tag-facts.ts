@@ -41,6 +41,8 @@ export type BacklogItem = {
   notify?: string;
   prd?: string;
   commit?: string;
+  status?: string;
+  archived?: boolean;
 };
 
 /** The project's backlog items, the archive's too, as `risa ship` reads them. */
@@ -79,6 +81,13 @@ export function newestTag(git: Git, ref: string) {
     .map((t) => t.trim())
     .filter((t) => versionParts(t));
   return tags.sort(compareVersions).at(-1) ?? null;
+}
+
+/** The ids a landing names: those in the subjects of REF's first-parent commits since TAG. */
+export function namedByLanding(git: Git, tag: string, ref: string, ids: ReturnType<typeof backlogIds>) {
+  const subjects = git(["log", "--first-parent", "--format=%s", `${tag}..${ref}`, "--"]);
+  const found = subjects.matchAll(new RegExp(`\\b${ids.lookupPattern}\\b`, "gi"));
+  return new Set([...found].map((m) => ids.normalize(m[0])));
 }
 
 /**

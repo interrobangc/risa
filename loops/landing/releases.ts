@@ -13,7 +13,8 @@
 //
 //   itemsBetween(prevTag, tag, { git, ids })  the backlog ids in the commit subjects of
 //                         prevTag..tag (no prevTag: the whole history to TAG), oldest first,
-//                         once each; a former-prefix id (B-772) read as its own (RISA-772)
+//                         once each; a former-prefix id (B-772) read as its own (RISA-772); one
+//                         whose last naming is a revert is left out (RISA-5673)
 //   putRelease(release, opts) / listReleases(opts)   the hub record, written (an existing
 //                         record's `safe` kept) and listed
 //   markSafe({ project, version, by, at }, opts)   re-puts that record with `safe`; throws
@@ -46,9 +47,17 @@ type HubKindOpts = import("../store/hub-kinds.ts").HubKindOpts;
 const runGit = (args: string[]): string =>
   execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
+/** Whether SUBJECT takes back what it names: `revert(…): …`, or git's `Revert "…"`; a revert of git's revert puts it back. */
+function takesBack(subject: string): boolean {
+  if (/^revert(\([^)]*\))?!?:/i.test(subject)) return true;
+  const [quoted = ""] = subject.match(/^(?:Revert ")+/) ?? [];
+  return (quoted.length / 'Revert "'.length) % 2 === 1;
+}
+
 /**
  * The backlog ids named in the subjects of the commits after PREVTAG up to TAG (no PREVTAG:
  * every commit up to TAG), oldest first, each once; former-prefix ids read as current ones.
+ * A revert takes out the ids it names, until a later commit names them again (RISA-5673).
  */
 export function itemsBetween(
   prevTag: string | null | undefined,
@@ -59,11 +68,13 @@ export function itemsBetween(
   }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds> } = {},
 ): string[] {
   const range = prevTag ? `${prevTag}..${tag}` : tag;
-  const subjects = git(["log", "--reverse", "--format=%s", range, "--"]);
+  const subjects = git(["log", "--topo-order", "--reverse", "--format=%s", range, "--"]);
   const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
   const seen = new Set<string>();
-  for (const subject of subjects.split("\n"))
-    for (const m of subject.matchAll(find)) seen.add(ids.normalize(m[0]));
+  for (const subject of subjects.split("\n")) {
+    const back = takesBack(subject);
+    for (const m of subject.matchAll(find)) seen[back ? "delete" : "add"](ids.normalize(m[0]));
+  }
   return [...seen];
 }
 

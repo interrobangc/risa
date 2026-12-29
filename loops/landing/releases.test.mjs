@@ -51,6 +51,21 @@ describe("itemsBetween", () => {
   });
 });
 
+describe("itemsBetween past a revert (RISA-5673)", () => {
+  const between = (/** @type {string[]} */ ...subjects) =>
+    itemsBetween("v0.1.0", "v0.2.0", { git: () => subjects.join("\n"), ids: IDS });
+
+  it("leaves out an id a later revert names, in either form, and keeps one named again after it", () => {
+    const fix = "fix(oven): crust (BAKE-2)";
+    const other = "fix(oven): rise (BAKE-3)";
+    expect(between(fix, other, "revert(oven): the crust waits (BAKE-2)")).toEqual(["BAKE-3"]);
+    expect(between(fix, other, `Revert "${fix}"`)).toEqual(["BAKE-3"]);
+    expect(between(fix, `Revert "${fix}"`, `Revert "Revert "${fix}""`)).toEqual(["BAKE-2"]);
+    expect(between(fix, "revert(oven): the crust waits (OVEN-2)", fix)).toEqual(["BAKE-2"]);
+    expect(between("fix(oven): a revert keeps its crumbs (BAKE-2)")).toEqual(["BAKE-2"]);
+  });
+});
+
 const rel = (
   /** @type {string} */ project,
   /** @type {string} */ version,

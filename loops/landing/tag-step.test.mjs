@@ -73,12 +73,47 @@ describe("tagStep", () => {
     });
     expect(ask.text).toContain("ACME-1");
     expect(ask.text).toContain("ACME-2");
-    expect(ask.text).not.toContain("ACME-3");
+    // A feature is named by its title, and is no fix the proposal is due for (RISA-5673).
+    expect(ask.text).toContain("ACME-3 (A new report)");
 
     const filed = /** @type {string[]} */ ([]);
     tagStep(p, g(), { ...opts, createAsk: (_d, a) => (filed.push(a.text), { id: "a99" }) });
     expect(filed).toEqual([]);
     expect(g().state.tagProposal.ask).toBe(state.ask);
+  });
+
+  it("leaves out what a revert took back and what never landed, and names a landed feature (RISA-5673)", () => {
+    const { p, g, git, commit } = repo();
+    const side = (/** @type {string} */ landing, /** @type {string[]} */ commits) => {
+      git(T0, ["checkout", "-q", "-b", "side"]);
+      for (const c of commits) commit(T0 - 5 * HOUR, c);
+      git(T0, ["checkout", "-q", "main"]);
+      git(T0 - 4 * HOUR, ["merge", "-q", "--no-ff", "--no-verify", "-m", landing, "side"]);
+      git(T0, ["branch", "-q", "-D", "side"]);
+    };
+    side("fix(doses): land (ACME-1)", [
+      "fix(doses): the list fills (ACME-1)",
+      "fix(phone): a push is sent (ACME-5)",
+      "revert(phone): the push waits (ACME-5)",
+      "fix(phone): half of a push (ACME-6)",
+      "fix(phone): a push's sound (ACME-7)",
+      "feat(phone): a push's page",
+    ]);
+    const page = git(T0, ["rev-parse", "HEAD^2"]).trim();
+    const all = () => [
+      ...items(),
+      { id: "ACME-5", type: "bug", title: "No push", status: "landed" },
+      { id: "ACME-6", type: "bug", title: "Half a push", status: "triaged" },
+      { id: "ACME-7", type: "bug", title: "No sound", status: "landed" },
+      { id: "ACME-8", type: "feature", title: "The push's page", status: "landed", commit: page },
+      { id: "ACME-9", type: "feature", title: "A page to come", status: "triaged", commit: page },
+    ];
+    tagStep(p, g(), { env: {}, out: () => {}, config, items: all, sessions: [] });
+    const { ask, ids } = g().state.tagProposal;
+    expect(ids).toEqual(["ACME-1", "ACME-7"]);
+    const { text } = getAsk(p.asks, ask);
+    expect(text).toContain("ACME-8 (The push's page)");
+    expect(text).not.toMatch(/ACME-[569]/);
   });
 
   it("offers a minor when a whole topic closed since the tag (RISA-5423)", () => {
