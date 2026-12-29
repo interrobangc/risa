@@ -140,20 +140,14 @@ detach() {
 }
 
 # end_session PID NAME [RECORD] → ends NAME's session at PID after a close, whose rm has dropped its
-# record: RECORD is what that said before (JSON, or ""). A background session (headless) ends through
+# record: RECORD is a background session's, as read_ending kept it, "" for any other. That one ends through
 # headless.ts stop (its job, by its own id), the caller's own background claude through claude stop
-# (end-own.sh end_own_pid), else end_pid. Never a signal to a background session whose stop was never
-# asked: Claude Code's job host resumes it (RISA-4382), so one that fails before that (exit 5) is tried
-# once more, then the session is left running, and this says so and exits 1 (RISA-5723).
+# (end-own.sh end_own_pid), else end_pid. One whose stop was never asked (stop_headless's 5) is left
+# running, never signalled: this says so and exits 1 (RISA-5723).
 end_session() {
-  local rc=0 try
-  if [[ -n ${3:-} && $(is_headless "$3") == true ]]; then
-    for try in 1 2; do
-      rc=0
-      node "$bin/sessions/headless.ts" stop "$2" --as "$3" || rc=$?
-      ((rc == 5 && try == 1)) || break
-      sleep 2
-    done
+  local rc=0
+  if [[ -n ${3:-} ]]; then
+    stop_headless "$2" --as "$3" || rc=$?
     ((rc != 0)) || return 0
     ((rc != 5)) ||
       die "rotate: $2 (pid $1) is still running, though its topic is closed: its stop failed before its program was asked. End it in Claude Code's session list"
@@ -161,17 +155,14 @@ end_session() {
   fi
   end_own_pid "$1" "$2"
 }
-# read_ending → sets ending to the record of the session a close is to end, before its rm drops it: "" for one
-# found by the calling shell alone, as a record of its name would be another's.
+# read_ending → sets ending to the background session's record a close is to end, before its rm drops it: ""
+# for any other, or one found by the calling shell alone. Refuses when the record is no longer the session at
+# $pid: another took the name while the close was judged, and its job is not this one's to stop.
 read_ending() {
   ending=""
   [[ $how == "its record" ]] || return 0
-  ending=$(node "$bin/sessions/sessions.ts" get "$name") && [[ -n $ending ]] ||
-    refuse "rotate: $name's record can't be read, so a close couldn't end its session; nothing was closed"
-}
-# is_headless RECORD → true when that record's JSON says a background session.
-is_headless() {
-  node -e 'const r = JSON.parse(process.argv[1]); process.stdout.write(String(String(r.headless) === "true"))' "$1"
+  ending=$(node "$bin/sessions/rotate-facts.ts" ending "$name" "$pid") ||
+    refuse "rotate: $name's session can't be ended by its record (above); nothing was closed"
 }
 # clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)
 # before a start, so a wait on this start (handoff-wait) never reads an earlier attempt's

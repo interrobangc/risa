@@ -96,6 +96,8 @@ bin=$(cd "$(dirname "$0")/.." && pwd)
 lib_reads=("$bin/commands/rotate-front.ts" "$@")
 # shellcheck source=../shared/lib.sh
 source "$bin/shared/lib.sh"
+# shellcheck source=end-own.sh
+source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
@@ -262,14 +264,8 @@ code=0
 ((code != 3)) || replaced
 
 if [[ -n $headless ]]; then
-  # 5: it failed before the job's own stop was asked (ps, its service, its record unread), and its service would
-  # resume a session ended by signal alone (RISA-5708): one more try, then this run gives up.
-  for try in 1 2; do
-    code=0
-    node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
-    ((code == 5 && try == 1)) || break
-    sleep 2
-  done
+  code=0
+  stop_headless "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
   ((code != 3)) || replaced
   ((code != 5)) || ends_nothing "the stop of $name failed before its program was asked to stop it"
   ((code == 0)) ||

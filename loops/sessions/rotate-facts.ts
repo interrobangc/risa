@@ -22,6 +22,9 @@
 //       tab-separated `key\tvalue` lines, then shownFact's. Nothing loaded at the top loads the namer
 //       (session-names.ts; context-size.ts, which rotate.ts imports, does), so a namer that fails as it
 //       loads costs only the name (RISA-1131).
+//   node rotate-facts.ts ending <name> <pid>
+//       before a close: NAME's record as JSON when it is a background session's, nothing when another's; exit 1,
+//       saying why, when it is no longer that of the session at PID (endingOf, RISA-5723).
 //   node rotate-facts.ts handoff-wait <name> <pid> <secs>
 //       rotate --self's wait for its hand-off (waitHandoff): exit 0 started, 1 refused (its reason
 //       printed), 2 not seen in SECS. Here, not in rotate.ts, whose imports load the namer: a namer
@@ -29,7 +32,7 @@
 import { readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { defaultDir, isHeadless, readRecord } from "./record.ts";
+import { defaultDir, isHeadless, readRecord, readRecordStrict } from "./record.ts";
 import { processIdOf } from "./chat-run.ts";
 import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
@@ -315,6 +318,19 @@ export function rotationFacts({
 }
 
 /**
+ * The record of NAME's background session at PID, which a close is to end once its rm has dropped that record; null
+ * for a session that is none. Throws when the record can't be read or is no longer the session's at PID.
+ */
+export function endingOf(sessions: string, name: string, pid: number): SessionRecord | null {
+  const record = readRecordStrict(sessions, name);
+  const now = record && liveState(record);
+  if (now?.state === "unknown") throw new Error(`whether ${name} runs can't be told: ${now.cause}`);
+  if (now?.state !== "live" || now.pid !== pid)
+    throw new Error(`${name}'s record is no longer that of the session at pid ${pid}`);
+  return record && isHeadless(record) ? record : null;
+}
+
+/**
  * rotationFacts' last line, `shown`: the display name NAME (a prd session, as its own Remote
  * Control name) wears in PROJECT (session-names.ts display), empty without a project or on a
  * failure. Loaded only here and last: a namer that fails as it loads (even
@@ -379,6 +395,14 @@ async function program() {
     }
   } else if (cmd === "chat-close" && name) {
     process.exitCode = (await chatClose(name, rest[0] ?? "")) ? 0 : 3;
+  } else if (cmd === "ending" && name) {
+    try {
+      const record = endingOf(defaultDir(), name, Number(rest[0]));
+      if (record) console.log(JSON.stringify(record));
+    } catch (e) {
+      console.error(`rotate: ${e instanceof Error ? e.message : e}`);
+      process.exitCode = 1;
+    }
   } else if (cmd === "rotation") {
     const [rname = "", project = "", ...slices] = rest;
     // Written as each is known, synchronously: the namer's load may end the process.
@@ -404,7 +428,7 @@ async function program() {
     }
   } else {
     console.error(
-      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<process>] | chat-reopen <name> [<process>] | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
+      "usage: rotate-facts.ts ended-wait <name> <secs> | after-end <name> <old pid> <secs> | chat-close <name> [<process>] | chat-reopen <name> [<process>] | ending <name> <pid> | handoff-wait <name> <pid> <secs> | rotation <topic> <name> <project> [<n>...]",
     );
     process.exit(2);
   }

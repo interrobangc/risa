@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeRecord } from "./sessions/record.ts";
+import { endingOf } from "./sessions/rotate-facts.ts";
 import { processOf } from "./shared/processes.ts";
 import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -153,6 +154,16 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       await until(() => processOf(pid) === null);
       // The record stays gone: its end isn't written on a new one.
       expect(existsSync(join(sessions, "prd-fx.json"))).toBe(false);
+    });
+
+    it("is never another that took its name while the close was judged", () => {
+      setUp(idle());
+      const [old, fresh] = [standIn().pid, standIn().pid];
+      const started = new Date(/** @type {any} */ (processOf(fresh)).startedMs).toISOString();
+      writeRecord(sessions, "prd-fx", { kind: "prd", topic: "fx", pid: fresh, started });
+      expect(() => endingOf(sessions, "prd-fx", old)).toThrow(`pid ${old}`);
+      expect(endingOf(sessions, "prd-fx", fresh)).toBeNull();
+      expect(() => endingOf(sessions, "prd-none", old)).toThrow(`pid ${old}`);
     });
 
     it("is left running, and said, when its stop was never asked", () => {
