@@ -18,7 +18,8 @@
 #                                    start it, wait for its database, migrate,
 #                                    never seed), with a marker in .loops/.migrate/
 #                                    while it runs; a marker left by a crash or a
-#                                    failed start reruns it
+#                                    failed start reruns it; with no stackStart
+#                                    hook each is named and left as it is
 #                                 5. dev servers (the serve hook, through the
 #                                    migrations check: serve_stack)
 #                                 6. the dispatcher, a detached process with its
@@ -98,7 +99,7 @@ done
 inventory() { node "$bin/inventory-facts.ts" --main "$main" "$@"; }
 
 lock=$loops/.recover.lock intent=$loops/.dispatch-intent.json
-locked=0 busy=0 reason="" failed=()
+locked=0 busy=0 reason="" failed=() left=()
 
 # die: as lib.sh's, remembering why for the unattended report.
 die() { echo "$*" >&2; reason=$*; exit 1; }
@@ -284,7 +285,7 @@ stack_up() {
 # messages the live sessions and reopens the dead ones; with --no-agent, or when
 # a lock or the dispatcher (or its intent) didn't recover, it only lists them.
 after_infrastructure() {
-  local n trees=() k v next=""
+  local n trees=() k v next="" not_back=()
   for n in "$@"; do trees+=("$loops/$n"); done
   ask after "$agent" "$unattended" "$#" ${trees[@]+"${trees[@]}"} ${failed[@]+"${failed[@]}"}
   next=$(fact next "$answer")
@@ -302,7 +303,8 @@ after_infrastructure() {
   else
     local wrapper prompt
     wrapper=$(cd "$bin/.." && pwd)/sessions/session.sh
-    prompt=$("$bin/../prompt.sh" recover)
+    for n in ${failed[@]+"${failed[@]}"} ${left[@]+"${left[@]}"}; do not_back+=(--not-back "$n"); done
+    prompt=$("$bin/../prompt.sh" recover ${not_back[@]+"${not_back[@]}"})
     if [[ $next == background ]]; then
       echo "Starting the recovery agent (claude --remote-control recover) as a background session, in the main checkout."
       (cd "$main" && "$wrapper" recover --kind recovery --headless -- --remote-control recover "$prompt") </dev/null 2>&1 | sed 's/^/  /'
@@ -333,6 +335,11 @@ run_actions() {
         stack_hook testDb up </dev/null >/dev/null 2>&1 && echo "  up" || { echo "  didn't start" >&2; failed+=("test Postgres"); }
         ;;
       "stack up") stack_up "$target" || failed+=("stack $target") ;;
+      leave-stack)
+        # No stackStart hook: the project starts its own (RISA-5725). Said, and told to the recovery agent; no failure.
+        echo "• stack $target: not up by the stackReady hook, and the config sets no stackStart hook: left as it is (${prd_cmd} stack up $target)"
+        left+=("stack $target")
+        ;;
       serve)
         echo "• dev server $target"
         # Through the migrations check: refused, it shows the hook's line and the reset.

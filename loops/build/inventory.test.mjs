@@ -442,8 +442,10 @@ describe("order and disk", () => {
     const steps = inventory(f).actions.map((a) => a.step);
     const ranks = steps.map((s) => STEPS.indexOf(s));
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-    // All but dropping the intent, which needs the dispatcher running (and so no dispatch).
-    expect([...new Set(steps)]).toEqual(STEPS.filter((s) => s !== "drop-dispatch-intent"));
+    // All but dropping the intent, which needs the dispatcher running (and so no dispatch), and leaving a
+    // stack, which stands where no hook starts one.
+    const others = ["drop-dispatch-intent", "leave-stack"];
+    expect([...new Set(steps)]).toEqual(STEPS.filter((s) => !others.includes(s)));
   });
 
   it("flags low disk with a warning and keeps the actions", () => {
@@ -481,6 +483,15 @@ describe("each subject alone", () => {
     const inv = inventory(/** @type {any} */ ({ ...REST, ...facts }));
     expect(lines(inv)).toEqual(planned);
     expect(inv.warnings).toEqual([]);
+  });
+
+  it("leaves a stack that is down where the project has no hook to start one, and says how (RISA-5725)", () => {
+    const worktrees = [{ ...up, containersUp: 0 }];
+    const inv = inventory(/** @type {any} */ ({ ...REST, worktrees, stackStart: false }));
+    expect(lines(inv)).toEqual(["leave-stack shelf", session]);
+    expect(inv.actions[0].why).toMatch(/stackStart.*stack up shelf/);
+    const running = inventory(/** @type {any} */ ({ ...REST, worktrees: [up], stackStart: false }));
+    expect(lines(running)).toEqual([session]);
   });
 
   it("warns, and plans nothing, for a server with no port and a recorded stack that has none now", () => {

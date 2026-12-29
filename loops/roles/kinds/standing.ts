@@ -20,6 +20,8 @@ export type ResearcherFacts = CommonFacts & {
   brief: string | null;
   persona: PersonaFacts | null;
 };
+/** NOTBACK: what recover couldn't bring back, or left to the project, as recover.sh names it (`stack t`). */
+export type RecoverFacts = CommonFacts & { notBack?: readonly string[] };
 /** A task is its brief, so it always has one. */
 export type TaskFacts = CommonFacts & { name: string; brief: string };
 
@@ -39,7 +41,11 @@ export function tender(c: Composer): Prompt {
   return c.print(TENDER);
 }
 
-export function recover(c: Composer): Prompt {
+export function recover(c: Composer, { notBack = [] }: RecoverFacts): Prompt {
+  if (notBack.length) {
+    c.choose("not-back");
+    c.fill({ not_back: notBack.join(", ") });
+  }
   c.bye("recovery");
   return c.print(RECOVER);
 }

@@ -25,7 +25,7 @@ import { formatInventory, inventory, minFreeGb, sliceMerged, slotLeases } from "
 import { isMain } from "../shared/is-main.mjs";
 import type { Facts, LockFacts } from "../build/door.ts";
 import { type Journal, JournalDown, isTree, journalOf } from "../landing/door.ts";
-import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
+import { branchKinds, loadConfig, sharedNames, toolCmd } from "../config/config.ts";
 import { fact, runHook } from "../config/hooks.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { listLeases } from "../queueing/door.ts";
@@ -319,6 +319,7 @@ export function collectFacts({
     recover,
     managed,
     docker: { running: dockerUp },
+    stackStart: loadConfig().config.hooks?.stackStart !== undefined,
     testDb,
     downRecord: down.record,
     downRecordPath: down.path,

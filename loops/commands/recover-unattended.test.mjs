@@ -208,6 +208,26 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(readdirSync(migrating())).toEqual([]);
   });
 
+  it("leaves a stack with no stackStart hook to the project: no failure, and the agent is told (RISA-5725)", () => {
+    coldBoot();
+    const was = readFileSync(env.RISA_CONFIG, "utf8");
+    const raw = JSON.parse(was);
+    delete raw.hooks.stackStart;
+    writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
+    try {
+      const r = recover(["--unattended"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/stack t: .*stackStart.*stack up t\)/);
+      expect(effects().filter((l) => l.startsWith("stack start"))).toEqual([]);
+      expect(reports()).toEqual([]);
+      // Told in the opening and in the message it passes on.
+      const said = readFileSync(join(state, "agent-args"), "utf8");
+      expect(said.split("stack t, stack t-2")).toHaveLength(3);
+    } finally {
+      writeFileSync(env.RISA_CONFIG, was);
+    }
+  });
+
   it("--unattended reports a step that gives up, like the stack engine not starting", () => {
     coldBoot();
     put("engine-down", "");
