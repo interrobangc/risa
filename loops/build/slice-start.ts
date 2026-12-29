@@ -122,9 +122,12 @@ export const restartSlice = (topic: string, n: string, was: string | undefined, 
     const w = where(topic, n);
     const refuseHeld = () => {
       const record = readRecord(w.sessions, w.name);
-      const now = recordLive(record) ? sessionIdOf(record) : "";
-      if (rotatingNow(w.sessions, w.name, record) || (now && now !== (was ?? now)))
-        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
+      const id = sessionIdOf(record);
+      const now = recordLive(record) ? id : "";
+      // One that took WAS's place and hasn't ended holds it too, though no list has it yet (RISA-4352).
+      const replaced = record && !record.ended && was && id !== was;
+      if (rotatingNow(w.sessions, w.name, record) || replaced || (now && now !== (was ?? now)))
+        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${id}`);
       return { record, now };
     };
     const first = refuseHeld();

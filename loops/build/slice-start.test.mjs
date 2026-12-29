@@ -621,6 +621,14 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(late.out).toContain("nothing started");
       expect(bgCalls()).toHaveLength(starts);
       rmSync(join(bin, "meanwhile"));
+      // The same where it came up before this command asked: during its wait for a slot.
+      const waited = run(
+        "node",
+        [join(main, "loops/commands/slice-front.ts"), "restart", "s", "1", "--was", "0000beef"],
+        extra,
+      );
+      expect(waited.status, waited.out).toBe(3);
+      expect(bgCalls()).toHaveLength(starts);
       writeFileSync(join(loops, ".sessions/slice-s-1.json"), own);
       // A rotation that begins while the store is fetched: its session isn't this restart's to stop.
       const file = join(loops, ".sessions/slice-s-1.json");
