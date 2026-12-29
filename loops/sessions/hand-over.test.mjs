@@ -6,6 +6,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { listAsks } from "../attention/door.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MAX_TEXT } from "../messaging/messages.ts";
@@ -358,6 +359,15 @@ describe("a session's mark (RISA-5749)", () => {
     expect(sent()).toEqual([]);
   });
 
+  it("is refused for an ended session, and once a hand-over has said it is rotating", () => {
+    record(TIDES, "backlog", { role: "researcher", interactive: false, rotating: true });
+    expect(session(["mark", TIDES, "--interactive"]).status).toBe(2);
+    record(TIDES, "backlog", { role: "researcher", interactive: false, ended: new Date().toISOString() });
+    expect(session(["mark", TIDES, "--interactive"]).status).toBe(2);
+    expect(marked(TIDES)).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+
   it("stands when the session can't be told, which is said", () => {
     record(TIDES, "backlog", { role: "researcher", interactive: false });
     mkdirSync(join(outbox(), ".."), { recursive: true });
@@ -378,6 +388,15 @@ describe("a session's mark (RISA-5749)", () => {
     expect(more).toEqual([]);
     expect(m).toMatchObject({ session: "backlog", from: { session: TIDES } });
     expect(m.text).toContain(`session mark ${TIDES} --interactive`);
+  });
+
+  it("left out with no hub is a report in the session's name, which the main backlog session relays", () => {
+    record(TIDES, "backlog", { role: "researcher", interactive: false });
+    const asks = join(root, "asks-hubless");
+    const r = session(["unmarked", TIDES], { RISA_HUB_URL: "", RISA_ASKS_DIR: asks });
+    expect(r.status, r.out).toBe(0);
+    expect(sent()).toEqual([]);
+    expect(listAsks(asks, { all: true })).toMatchObject([{ kind: "report", session: TIDES }]);
   });
 });
 

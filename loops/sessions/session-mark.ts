@@ -13,6 +13,9 @@ import { readRecord, sessionsDirOf, writeRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { RequestError } from "./request-error.ts";
 
+/** Files a report in the name of SESSION, which the main backlog session relays. */
+export type Report = (session: string, text: string) => void | Promise<void>;
+
 type Given = { main: string; env: NodeJS.ProcessEnv; send: () => Send | Promise<Send> };
 
 const USAGE = () => `usage: ${toolCmd.prd} session mark <session> --interactive | --unmark`;
@@ -47,15 +50,23 @@ export async function markSession(args: string[], { main, env, send }: Given): P
   const record = readRecord(dir, name);
   const none = noMark(name, record);
   if (none) throw new RequestError(none);
-  // Its start states the mark it was given, over one written meanwhile.
-  if (rotatingNow(dir, name, record))
-    throw new RequestError(`${name} is handing over just now: mark it once its fresh session is up`);
+  // An ended one opens again by a request, which says the mark.
+  if (!recordLive(record)) throw new RequestError(`${name} isn't live: only an open session is marked`);
   const words = interactive ? "interactive: it talks to the user itself" : "not interactive";
   if (record!.interactive === interactive) return console.log(`${name} is already ${words}`);
-  if (!writeRecord(dir, name, { interactive }, { ifPid: record!.pid }))
-    throw new Error(`${name} was started anew meanwhile: nothing was marked; run it again`);
+  // A hand-over reads the mark once it has said it is rotating, and its start states the one it read: from
+  // then on a mark is refused, as the record is at the write.
+  const marked = writeRecord(
+    dir,
+    name,
+    { interactive },
+    { ifPid: record!.pid, when: (now) => !rotatingNow(dir, name, now) },
+  );
+  if (!marked)
+    throw new RequestError(
+      `${name} is handing over, or was started anew just now: nothing was marked; run it again once its fresh session is up`,
+    );
   console.log(`${name} is now ${words}. Its hand-overs keep it.`);
-  if (!recordLive(record)) return;
   try {
     console.log(sendWithin({ main, env, session: caller, to: name }, told(interactive), await send()));
   } catch (e) {
@@ -64,12 +75,18 @@ export async function markSession(args: string[], { main, env, send }: Given): P
   }
 }
 
-/** `session unmarked <session>`, rotate-into.sh's own: the main backlog session is told NAME came out unmarked. */
-export async function tellUnmarked([name = ""]: string[], { main, env, send }: Given): Promise<void> {
+/**
+ * `session unmarked <session>`, rotate-into.sh's own: the main backlog session is told NAME came out unmarked, by
+ * a message, or with no hub by a REPORT, which it relays.
+ */
+export async function tellUnmarked(
+  [name = ""]: string[],
+  { main, env, send, report }: Given & { report: Report },
+): Promise<void> {
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), name);
   if (!record || userFacing({ ...record, name })) return;
   const text = `${name} is not interactive from its hand-over just now: it was opened before sessions were marked, when it could talk to the user itself. Its questions and findings now come through you. If the user talks to it themselves, ask them whether it stays so, and on their word run: ${toolCmd.prd} session mark ${name} --interactive`;
   console.log(text);
-  if (hasHub(env))
-    console.log(sendWithin({ main, env, session: name, to: CAPTAIN_SESSION }, text, await send()));
+  if (!hasHub(env)) return report(name, text);
+  console.log(sendWithin({ main, env, session: name, to: CAPTAIN_SESSION }, text, await send()));
 }

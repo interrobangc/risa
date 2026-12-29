@@ -159,10 +159,10 @@ function sendWork(
   const { routes, project, route } = routeOf(named, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: routes.self, machine: routes.machine, session };
-  let warning: string | null = null;
   // A reply too, which resolves nothing: what it answers may have come from the session under its old name.
   const goesBy = to != null && route.kind === "local" ? facts.renamed(route.main, project, to) : null;
   const renamed = goesBy && `${to} is now ${goesBy}: sent to that one`;
+  let warning: string | null = renamed;
   to = goesBy ?? to;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);

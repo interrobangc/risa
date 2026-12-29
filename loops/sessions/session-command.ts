@@ -44,6 +44,7 @@ import type { SessionRequest } from "./request-store.ts";
 import { listLine } from "./request-text.ts";
 import { briefProblem } from "./rotate-facts.ts";
 import { markSession, tellUnmarked } from "./session-mark.ts";
+import type { Report } from "./session-mark.ts";
 import { sessionStart } from "./start-reading.ts";
 
 /** How often `session wait` reads the request and its session's record. */
@@ -140,16 +141,20 @@ async function waitFor(dir: string, args: string[]) {
 
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
- * send when the coordinator is told. Throws a RequestError on a bad call.
+ * send when the coordinator is told, REPORT for the report filed where there is no hub. Throws a RequestError on a bad call.
  */
 export async function sessionCommand(
   argv: string[],
-  { plans, send }: { plans: () => PlanReader | Promise<PlanReader>; send: () => Send | Promise<Send> },
+  {
+    plans,
+    send,
+    report,
+  }: { plans: () => PlanReader | Promise<PlanReader>; send: () => Send | Promise<Send>; report: Report },
 ) {
   const main = process.env.RISA_MAIN || process.cwd();
   const [cmd, ...rest] = argv;
   if (cmd === "mark") return markSession(rest, { main, env: process.env, send });
-  if (cmd === "unmarked") return tellUnmarked(rest, { main, env: process.env, send });
+  if (cmd === "unmarked") return tellUnmarked(rest, { main, env: process.env, send, report });
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   if (cmd === "start") {

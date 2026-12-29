@@ -28,7 +28,7 @@ import { branchKinds } from "../config/config.ts";
 import { gh as hostGh } from "../config/host.ts";
 import { machineRepos } from "../fleet/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { kindOfName, topicOfName } from "../roles/door.ts";
+import { kindOfName, nameOf, topicOfName } from "../roles/door.ts";
 import { run, git, lines, messageOf, type Probe } from "./tidy-read.ts";
 
 const { describeRun, isTopicRun, outstandingRuns } = await ciOutstanding();
@@ -521,7 +521,14 @@ export function sessionFacts(
       rotating: !!record.rotating,
       worktree,
       // One with `lastUp` is a session the dispatcher keeps: it says where its next outage begins, so it stays.
-      worktreeless: (record.kind === "backlog" && !record.lastUp) || record.kind === "recovery",
+      // A researcher's from before they had names of their own stays too: mail to it goes by that (RISA-5749).
+      worktreeless:
+        (record.kind === "backlog" &&
+          !record.lastUp &&
+          !(
+            record.role === "researcher" && name === nameOf("backlog", topicOfName(name, "backlog") ?? "")
+          )) ||
+        record.kind === "recovery",
       worktreeExists: worktree ? existsSync(join(loops, worktree)) : undefined,
       ...(w ? { branch: w.branch, landed: w.landed } : {}),
     };

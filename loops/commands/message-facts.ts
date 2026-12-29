@@ -303,9 +303,8 @@ export function sendFacts(
         { names: [name, now] },
       );
       const live = (n: string) => seats.some((s) => s.name === n && s.live);
-      // Of the old name, a plain extra backlog session was never this researcher.
-      const was = recordOf(name);
-      return !live(name) && live(now) && (!was || was.role === "researcher") ? now : null;
+      // Its record says the old name was a researcher's, no plain extra backlog session's: the tidy keeps it.
+      return !live(name) && live(now) && recordOf(name)?.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
     reader: (project, session, inProcess) => {

@@ -54,7 +54,8 @@ describe("a send", () => {
     const address = () => ({ ...NOBODY, live: new Set(["researcher-rye"]) });
     const r = sendResult({ project: "mill", ...args, resolve: true, ...s.opts }, facts({ address }));
     expect(r.warning).toContain("researcher-rye");
-    send({ project: "mill", ...args, inReplyTo: "p1", ...s.opts }, facts());
+    const reply = sendResult({ project: "mill", ...args, inReplyTo: "p1", ...s.opts }, facts());
+    expect(reply.warning).toContain("researcher-rye");
     send({ project: "faraway", ...args, ...s.opts }, facts());
     expect(s.sent().map((m) => m.session)).toEqual(["researcher-rye", "researcher-rye", "backlog-rye"]);
   });
