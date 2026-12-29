@@ -203,8 +203,9 @@ async function sendReply(
     typeof addressed === "string" && isSessionName(addressed) && !NOT_SESSIONS.has(addressed)
       ? addressed
       : null;
+  const toMachine = typeof m.from.machine === "string" ? m.from.machine : null;
   const sent = await sendResultHere(
-    { project, text, session, to, inReplyTo: linked, env, ...hubOpts, queued },
+    { project, text, session, to, toMachine, inReplyTo: linked, env, ...hubOpts, queued },
     facts,
   );
   return sent.warning ? `${sent.line}\n${sent.warning}` : sent.line;

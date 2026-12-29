@@ -179,6 +179,20 @@ describe("a researcher's name from before researchers had their own (RISA-5749)"
     expect(renamed()).toBeNull();
   });
 
+  it("is one handing over, its last run ended, and none while the old name's is", () => {
+    const over = {
+      ...live,
+      ended: new Date().toISOString(),
+      rotating: true,
+      rotatingAt: new Date().toISOString(),
+    };
+    session("researcher-rye", over);
+    session("backlog-rye", { ...live, ended: AT });
+    expect(renamed()).toEqual({ name: "researcher-rye", sure: true });
+    session("backlog-rye", over);
+    expect(renamed()).toBeNull();
+  });
+
   it("is none for a plain extra backlog session's, nor once the researcher has ended", () => {
     session("researcher-rye", live);
     session("backlog-rye", { kind: "backlog", pid: process.pid, ended: AT });

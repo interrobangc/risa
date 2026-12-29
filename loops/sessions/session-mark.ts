@@ -82,7 +82,7 @@ export async function tellUnmarked(
 ): Promise<void> {
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), name);
   if (!record || userFacing({ ...record, name })) return;
-  const text = `${name} no longer talks to the user itself. On their word it does again: ${toolCmd.prd} session mark ${name} --interactive. If they talk to it, ask them. It was opened before sessions were marked, and came out of its hand-over just now unmarked: its questions and findings now come through you.`;
+  const text = `${toolCmd.prd} session mark ${name} --interactive, on the user's word: it no longer talks to them itself. If they talk to it, ask them. It was opened before sessions were marked, and came out of its hand-over just now unmarked: its questions and findings now come through you.`;
   console.log(text);
   if (!hasHub(env)) return report(name, text);
   console.log(sendWithin({ main, env, session: name, to: CAPTAIN_SESSION }, text, await send()));

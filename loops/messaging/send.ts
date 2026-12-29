@@ -48,7 +48,7 @@ export type SendFacts = Naming & {
   /** What an address is resolved from in PROJECT, whose main checkout on this machine is MAIN. */
   address: (main: string, project: string) => AddressFacts;
   /**
-   * The live session that NAME of PROJECT, whose main checkout on this machine is MAIN, goes by now: a researcher
+   * The session, live or handing over, that NAME of PROJECT, whose main checkout on this machine is MAIN, goes by now: a researcher
    * asked for anew was a `backlog-<name>` before researchers had names of their own (RISA-5749); else null. Not
    * SURE: no record is left to say whether NAME was that researcher's or another session's.
    */
@@ -90,6 +90,8 @@ export type SendArgs = SendOpts & {
   /** The address in PROJECT. */
   to?: string | null;
   inReplyTo?: string | null;
+  /** The machine TO wrote from, for a reply; null: not known. This machine's records say nothing of another's session. */
+  toMachine?: string | null;
   /** TO is resolved, and refused when nothing answers to it; else only its form is checked. */
   resolve?: boolean;
   /** The sender's own id for it: sent again under it, it is the same message (localId). */
@@ -147,6 +149,7 @@ function sendWork(
     session = null,
     to = null,
     inReplyTo = null,
+    toMachine = null,
     resolve = false,
     storeId = null,
     env = process.env,
@@ -162,7 +165,8 @@ function sendWork(
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: routes.self, machine: routes.machine, session };
   // A reply too, which resolves nothing: what it answers may have come from the session under its old name.
-  const goesBy = to != null && route.kind === "local" ? facts.renamed(route.main, project, to) : null;
+  const recorded = route.kind === "local" && (toMachine === null || toMachine === routes.machine);
+  const goesBy = to != null && recorded ? facts.renamed(route.main, project, to) : null;
   // Kept for a name nobody reads any more it would be dropped unread, and guessed at it may be another's.
   if (goesBy && !goesBy.sure)
     throw new MessageError(
