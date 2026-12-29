@@ -10,7 +10,7 @@
 //   node recover-lib.ts stay <path> <why>
 //       Writes the stay-down mark to <path>.
 //   node recover-lib.ts actions                     stdin: the inventory (JSON).
-//       Prints its actions, one "<step>\t<target>" line each.
+//       Prints its actions, one "<step>\t<target>" line each, a left stack's with "\t<why>".
 //   node recover-lib.ts until HH:MM <now-epoch-secs>
 //       Prints the epoch second of the next HH:MM local time after now (today's,
 //       or tomorrow's when it has passed).
@@ -109,7 +109,8 @@ const WORDS: Record<string, (args: string[]) => void> = {
   clear,
   after,
   actions() {
-    for (const a of inventoryIn().actions) console.log(`${a.step}\t${a.target ?? ""}`);
+    for (const a of inventoryIn().actions)
+      console.log(`${a.step}\t${a.target ?? ""}${a.step === "leave-stack" ? `\t${a.why}` : ""}`);
   },
   stay([path, why]) {
     if (!path || !why) throw new Error("stay: give the mark's path and why");

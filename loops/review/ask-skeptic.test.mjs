@@ -29,7 +29,7 @@ import { recordVerdict } from "./records.ts";
 
 const ASK = fileURLToPath(new URL("../commands/ask-front.ts", import.meta.url));
 
-// Answers $FAKE_ANSWER; keeps its argv and, with FAKE_HANG, hangs beside a child of its own.
+// Answers $FAKE_ANSWER, then says so with its pid in $FAKE_ARGV.answered; keeps its argv and, with FAKE_HANG, hangs beside a child of its own.
 const FAKE = `#!${process.execPath}
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
@@ -41,7 +41,10 @@ if (process.env.FAKE_HANG) {
   fs.writeFileSync(process.env.FAKE_ARGV + ".pids", process.pid + " " + c.pid);
   process.on("SIGTERM", () => {});
   setInterval(() => {}, 1000);
-} else process.stdout.write(process.env.FAKE_ANSWER);
+} else process.stdout.write(process.env.FAKE_ANSWER, () => {
+  fs.writeFileSync(process.env.FAKE_ARGV + ".new", String(process.pid));
+  fs.renameSync(process.env.FAKE_ARGV + ".new", process.env.FAKE_ARGV + ".answered");
+});
 `;
 
 const ITEM = "\n### SAM-1 · bug · The gate sticks\n\n- status: triaged\n- prd:\n- owner:\n- commit:\n";
@@ -319,13 +322,20 @@ describe("ask --evidence", () => {
         ...more,
       },
     });
-    const ended = new Promise((done) => review.once("exit", done));
+    const ended = new Promise((done) => review.once("exit", (_code, signal) => done(signal)));
     const within = { timeout: scaledWait(30_000) };
     await expect.poll(() => existsSync(pid), within).toBe(true);
     if (more.FAKE_HANG) await expect.poll(() => existsSync(`${env.FAKE_ARGV}.pids`), within).toBe(true);
+    else {
+      // The hook can start while the next reviewer still runs: the telling is alone once that one has gone.
+      const answered = `${env.FAKE_ARGV}.answered`;
+      await expect.poll(() => existsSync(answered), within).toBe(true);
+      await expect.poll(() => alive(Number(readFileSync(answered, "utf8"))), within).toBe(false);
+    }
     // As a terminal's Ctrl-C: the review's whole group, which the telling isn't in.
     process.kill(-Number(review.pid), "SIGTERM");
-    await ended;
+    // By the signal, not by an end of its own once the telling was cut off.
+    expect(await ended).toBe("SIGTERM");
     await expect.poll(() => alive(Number(readFileSync(pid, "utf8"))), within).toBe(false);
   });
 

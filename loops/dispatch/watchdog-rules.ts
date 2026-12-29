@@ -12,6 +12,8 @@ const MIN_MS = 60_000;
 export const BACKOFF_MAX_MIN = 30;
 export const backoffMs = (failures: number) =>
   failures > 0 ? Math.min(5 * 2 ** failures, BACKOFF_MAX_MIN) * MIN_MS : 0;
+/** How long a --restart's successor has to take the lock: twice the restart's own wait for it (restart.ts). */
+export const RESTART_GRACE_MS = 2 * MIN_MS;
 /** The restart cap: this many dispatcher restarts within the window, then an ask. */
 export const CAP_RESTARTS = 3;
 export const CAP_WINDOW_MIN = 60;
@@ -62,6 +64,8 @@ export type WatchdogFacts = {
   intent: boolean;
   /** the kept intent's why (a signal's names it) */
   intentWhy?: string | null;
+  /** a `--restart` kept it: when */
+  restartAt?: string;
   recover: { running: boolean; pid: number | null };
   sessions: SessionFact[];
   usage: { limited: boolean; why: string };
@@ -122,6 +126,14 @@ export function decide(f: WatchdogFacts): Decision {
       reason: `${toolCmd.prd} down at ${downAt ? hhmm(downAt) : "?"} and no reboot since: left down`,
     };
   if (f.usage.limited) return { action: "nothing", reason: `limited: ${f.usage.why}` };
+
+  // Its stop is done and its start on its way: a recover now would start a second one beside it (RISA-5726).
+  const since = f.intent && f.restartAt ? f.now - (ms(f.restartAt) ?? Infinity) : -1;
+  if (f.dispatcher.lock === "none" && since >= 0 && since < RESTART_GRACE_MS)
+    return {
+      action: "nothing",
+      reason: `a dispatch --restart is under way: its new dispatcher has ${RESTART_GRACE_MS / MIN_MS} min to take the lock`,
+    };
 
   const evidence: string[] = [];
   if (rebootedSinceDown) evidence.push(`a reboot since ${toolCmd.prd} down`);

@@ -5,26 +5,13 @@
 // have ended with `claude rm <id>` (the Claude adapter's `remove`), under the job's own config
 // folder. Only a job recorded here is ever removed, never one found by name.
 import { join } from "node:path";
-import { adapterFor } from "../providers/door.ts";
-import { liveState } from "../sessions/door.ts";
+import { removeEnded } from "../sessions/door.ts";
+import type { LaunchedJob } from "../sessions/door.ts";
 import { readStateFile, updateStateFile } from "./lock-holder.ts";
 
-/** A launched helper's job: its record's fields, when it was launched (epoch ms), and the removals that failed. */
-type HelperJob = {
-  bgId: string;
-  configDir?: string;
-  sessionId?: string;
-  pid: number;
-  started?: string;
-  at: number;
-  tries?: number;
-};
+/** A launched helper's job, and when it was launched (epoch ms). */
+type HelperJob = LaunchedJob & { at: number };
 type HelperJobs = { jobs?: HelperJob[] };
-
-/** How many times a job's removal is tried, one a tick. */
-export const REMOVE_TRIES = 3;
-/** How long a job whose state can't be read is kept. */
-const UNREAD_KEEP_MS = 24 * 3600_000;
 
 /** The file of SESSIONS's launched helpers: in .headless, as every *.json of SESSIONS itself is taken for a record. */
 export const helperJobsFile = (sessions: string) => join(sessions, ".headless", "push-helpers.json");
@@ -55,29 +42,14 @@ export function recordHelper(sessions: string, out: string, now = Date.now()) {
   }
 }
 
-/**
- * Removes each recorded helper that has ended. One still running is left alone, as is one whose
- * state can't be read, until it is a day old. A failed removal is said once, at the first, and
- * tried REMOVE_TRIES times in all.
- */
+/** Removes each recorded helper that has ended from its program's list, as sessions' removeEnded has it. */
 export function removeEndedHelpers(sessions: string, out: (line: string) => void, now = Date.now()) {
   const file = helperJobsFile(sessions);
   for (const job of readStateFile<HelperJobs>(file).jobs ?? []) {
-    const live = liveState({ ...job, headless: "true" });
-    if (live.state === "live") continue;
-    let keep: HelperJob | null = null;
-    if (live.state === "unknown") {
-      if (now - job.at < UNREAD_KEEP_MS) continue;
-      out(`push helper: ${job.bgId} left in the list, its state unreadable for a day: ${live.cause}`);
-    } else {
-      const r = adapterFor(null).remove(job);
-      const tries = (job.tries ?? 0) + 1;
-      if (!r.ok && tries === 1)
-        out(`push helper: removing ${job.bgId} failed (tried ${REMOVE_TRIES} times in all): ${r.said}`);
-      if (!r.ok && tries < REMOVE_TRIES) keep = { ...job, tries };
-    }
+    const kept = removeEnded(job, "push helper", out, now);
+    if (kept === job) continue;
     updateStateFile<HelperJobs>(file, (s) => {
-      s.jobs = (s.jobs ?? []).flatMap((j) => (j.bgId !== job.bgId ? [j] : keep ? [keep] : []));
+      s.jobs = (s.jobs ?? []).flatMap((j) => (j.bgId !== job.bgId ? [j] : kept ? [kept] : []));
     });
   }
 }

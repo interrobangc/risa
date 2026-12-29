@@ -7,7 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   RECOVER,
   DEAD_PID,
@@ -33,6 +33,12 @@ const REOPEN_LIMIT = scaledWait(2 * BASE.testTimeout);
 
 describe("recover unattended: the lock, the gated dispatcher, its intent, the migrate marker", () => {
   useRecoverRepo();
+  /** The config a case changed, put back after it. */
+  let was = "";
+  afterEach(() => {
+    if (was) writeFileSync(env.RISA_CONFIG, was);
+    was = "";
+  });
   const lock = () => join(loops, ".dispatch.lock");
   const intent = () => join(loops, ".dispatch-intent.json");
   const recoverLock = () => join(loops, ".recover.lock");
@@ -206,6 +212,22 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     // The stacks it started had a migrate marker each, gone once they passed.
     expect(effects()).toEqual(expect.arrayContaining(["stack start t", "stack start t-2"]));
     expect(readdirSync(migrating())).toEqual([]);
+  });
+
+  it("leaves a stack with no stackStart hook to the project: no failure, and the agent is told (RISA-5725)", () => {
+    coldBoot();
+    was = readFileSync(env.RISA_CONFIG, "utf8");
+    const raw = JSON.parse(was);
+    delete raw.hooks.stackStart;
+    writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
+    const r = recover(["--unattended"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toMatch(/stack t: .*stackStart.*stack up t\)/);
+    expect(effects().filter((l) => l.startsWith("stack start"))).toEqual([]);
+    expect(reports()).toEqual([]);
+    // Told in the opening and in the message it passes on.
+    const said = readFileSync(join(state, "agent-args"), "utf8");
+    expect(said.split("stack t, stack t-2")).toHaveLength(3);
   });
 
   it("--unattended reports a step that gives up, like the stack engine not starting", () => {

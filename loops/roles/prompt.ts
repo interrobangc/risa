@@ -13,7 +13,7 @@ import type { InboxFacts } from "./kinds/inbox.ts";
 import { slice } from "./kinds/slice.ts";
 import type { SliceFacts } from "./kinds/slice.ts";
 import { coordinator, recover, researcher, task, tender, tidy } from "./kinds/standing.ts";
-import type { CoordinatorFacts, ResearcherFacts, TaskFacts } from "./kinds/standing.ts";
+import type { CoordinatorFacts, RecoverFacts, ResearcherFacts, TaskFacts } from "./kinds/standing.ts";
 import { builder, orchestrator, plan } from "./kinds/topic.ts";
 import type { BuilderFacts, OrchestratorFacts, PlanFacts } from "./kinds/topic.ts";
 
@@ -27,7 +27,7 @@ export type PromptFacts = {
   inbox: InboxFacts;
   orchestrator: OrchestratorFacts;
   plan: PlanFacts;
-  recover: CommonFacts;
+  recover: RecoverFacts;
   researcher: ResearcherFacts;
   slice: SliceFacts;
   task: TaskFacts;

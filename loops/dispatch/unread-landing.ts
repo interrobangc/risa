@@ -14,22 +14,29 @@ const FORGET_MS = 24 * 60 * 60_000;
 
 type Marks = NonNullable<DispatchState["landedUnread"]>;
 
+/** Whether topic T is unread for the read they all rest on, not for a cause of its own, in the same words or not. */
+const restsOnAll = ({ all, own }: LandedUnread, t: string) => all !== undefined && !own?.includes(t);
+
 /**
- * WAS (topic → since when, seen last, and whether it was told) brought up to what this tick read, and the topics to
+ * WAS (topic → since when, seen last, whether it was told, and the last cause of its own) brought up to what this tick read, and the topics to
  * tell of at NOW. Only an answer ends a mark, however far apart the ticks are: one that didn't ask keeps it. Pure.
  */
 export function unreadMarks(
   was: Marks | undefined,
-  { topics, asked = [] }: LandedUnread,
+  unread: LandedUnread,
   now: number,
 ): { marks: Marks; due: string[] } {
+  const { topics, asked = [] } = unread;
   const answered = new Set(asked.filter((t) => !Object.hasOwn(topics, t)));
   const marks: Marks = Object.fromEntries(
     Object.entries(was ?? {}).filter(
       ([t, m]) => Object.hasOwn(topics, t) || (!answered.has(t) && now - m.last < FORGET_MS),
     ),
   );
-  for (const t of Object.keys(topics)) marks[t] = { ...marks[t], since: marks[t]?.since ?? now, last: now };
+  for (const [t, why] of Object.entries(topics)) {
+    const own = restsOnAll(unread, t) ? marks[t]?.why : why;
+    marks[t] = { ...marks[t], since: marks[t]?.since ?? now, last: now, ...(own ? { why: own } : {}) };
+  }
   const due = Object.keys(topics).filter((t) => {
     const m = marks[t];
     return m && !m.told && now - m.since >= UNREAD_MIN * 60_000;
@@ -40,22 +47,30 @@ export function unreadMarks(
 /** The messages for the DUE of MARKS, each with the topics it speaks for. Pure. */
 export function unreadWords(
   { marks, due }: ReturnType<typeof unreadMarks>,
-  { topics, all }: LandedUnread,
+  unread: LandedUnread,
   { machine, now }: { machine: string; now: number },
 ): { text: string; covers: string[] }[] {
+  const { topics, all } = unread;
   const minutes = (t: string) => `${Math.floor((now - (marks[t]?.since ?? now)) / 60_000)} min`;
+  const before = (t: string) =>
+    marks[t]?.why ? `, before this for a cause of its own: ${marks[t].why}` : "";
   const till = "Till then it isn't started, reopened or finished, and what waits on it waits.";
-  if (all && due.length)
-    return [
-      {
-        text: `Which topics have landed can't be read on ${machine}: ${all}. Unread for ${UNREAD_MIN} min or more: ${due.map((t) => `${t} (${minutes(t)})`).join(", ")}. Till then none that may have landed is started, reopened or finished, and what waits on one waits. They go on by themselves once git answers.`,
-        covers: due,
-      },
-    ];
-  return due.map((t) => ({
+  // A topic unread for a cause of its own is told with that one, whatever read they all rest on failed too.
+  const shared = due.filter((t) => restsOnAll(unread, t));
+  const own = due.filter((t) => !shared.includes(t));
+  const together = shared.length
+    ? [
+        {
+          text: `Which topics have landed can't be read on ${machine}: ${all}. Unread for ${UNREAD_MIN} min or more: ${shared.map((t) => `${t} (${minutes(t)}${before(t)})`).join(", ")}. Till then none that may have landed is started, reopened or finished, and what waits on one waits. They go on by themselves once git answers.`,
+          covers: shared,
+        },
+      ]
+    : [];
+  const alone = own.map((t) => ({
     text: `Whether ${t} has landed can't be read on ${machine}, for ${minutes(t)} now: ${topics[t]}. ${till} It goes on by itself once git answers.`,
     covers: [t],
   }));
+  return [...together, ...alone];
 }
 
 /** Keeps the marks of UNREAD in the state and tells what is due; a message that couldn't be sent is due again. */
@@ -72,7 +87,7 @@ export function tellUnread(facts: StepFacts, unread: LandedUnread, say: Say) {
       say(`the coordinator wasn't told of ${covers.join(", ")}: ${e instanceof Error ? e.message : e}`);
       continue;
     }
-    for (const t of covers) marks[t] = { since: marks[t]?.since ?? now, last: now, told: true };
+    for (const t of covers) marks[t] = { ...(marks[t] ?? { since: now, last: now }), told: true };
     say(`told the coordinator: ${text}`);
   }
   if (JSON.stringify(marks) === JSON.stringify(was ?? {})) return;

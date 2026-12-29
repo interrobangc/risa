@@ -93,6 +93,15 @@ describe("every kind", () => {
   });
 });
 
+describe("the recovery agent", () => {
+  it("is told what didn't come back, and passes it on, only when something didn't (RISA-5725)", () => {
+    const some = prompt("recover", { ...COMMON, notBack: ["stack oven", "server till"] });
+    expect(some.sections).toEqual(["recover", "not-back", "bye"]);
+    expect(some.text.split("stack oven, server till")).toHaveLength(3);
+    expect(prompt("recover", { ...COMMON, notBack: [] }).text).toBe(LEAST.recover().text);
+  });
+});
+
 describe("the backlog", () => {
   it("opens with the brief, and counts either heading as the user's words", () => {
     const sections = (/** @type {string} */ text) => backlog({ brief: { text } }).sections;

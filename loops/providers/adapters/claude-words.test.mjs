@@ -85,6 +85,8 @@ describe("rowFor", () => {
     expect(rowFor([other, bg], { bgId: "cefb5bdd", sessionId: other.sessionId, name: "x" })).toBe(bg);
     expect(rowFor([interactive, other, bg], { sessionId: SESSION_ID, name: "x" })).toBe(bg);
     expect(rowFor([interactive, other], { sessionId: SESSION_ID, name: "x" })).toBe(other);
+    // An older session of the name, while the new one has no row yet (RISA-5727).
+    expect(rowFor([{ ...other, id: "0a1b2c3d" }], { bgId: "cefb5bdd", name: "x" })).toBeNull();
     expect(rowFor([interactive], { sessionId: interactive.sessionId, name: "x" })).toBeNull();
     expect(rowFor([bg], { sessionId: "nope" })).toBeNull();
     expect(rowFor(null, { sessionId: SESSION_ID })).toBeNull();

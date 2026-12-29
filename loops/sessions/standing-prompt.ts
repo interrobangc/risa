@@ -248,7 +248,10 @@ export async function standingPrompt(
       takesNone(kind, args);
       return prompt("tender", commonFacts(g));
     case "recover":
-      return prompt("recover", commonFacts(g));
+      return prompt("recover", {
+        ...commonFacts(g),
+        notBack: args.filter((_, i) => i > 0 && args[i - 1] === "--not-back"),
+      });
     case "tidy":
       return prompt("tidy", commonFacts(g));
     case "researcher":

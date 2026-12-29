@@ -161,19 +161,22 @@ const envFor = (configDir: string | undefined): NodeJS.ProcessEnv =>
 const configDirOf = (env: NodeJS.ProcessEnv = process.env): string =>
   env.CLAUDE_CONFIG_DIR || defaultHome(env);
 
-/** The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure. */
+/** Whether ROW is the job of BGID, the short id `--bg` printed. */
+const isJob = (row: AgentRow, bgId: string) => typeof row.id === "string" && row.id.startsWith(bgId);
+
+/** The background row of `agents --json` for BGID, else SESSIONID, else NAME (with a BGID, never one whose row says another id); null. Pure. */
 export function rowFor(rows: unknown, { bgId, sessionId, name }: Want): AgentRow | null {
   if (!Array.isArray(rows)) return null;
   const bg = (rows as AgentRow[]).filter((r) => r && typeof r === "object" && r.kind === "background");
   if (bgId) {
-    const byBg = bg.find((r) => typeof r.id === "string" && r.id.startsWith(bgId));
+    const byBg = bg.find((r) => isJob(r, bgId));
     if (byBg) return byBg;
   }
   if (sessionId) {
     const byId = bg.find((r) => r.sessionId === sessionId);
     if (byId) return byId;
   }
-  if (name) return bg.find((r) => r.name === name) ?? null;
+  if (name) return bg.find((r) => r.name === name && !(bgId && r.id)) ?? null;
   return null;
 }
 
@@ -396,7 +399,8 @@ function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv)
     stopIt(row.id ?? bgId);
     throw new Refusal(`${name} didn't start headless: its pid ${row.pid} is gone; stopped`);
   }
-  return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
+  const fields = recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
+  return bgId && isJob(row, bgId) ? fields : { ...fields, guessed: true };
 }
 
 /** How long after a session's start its row is surely there: its recorded start is ps's, whole seconds. */
