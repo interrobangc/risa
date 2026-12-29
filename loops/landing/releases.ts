@@ -55,18 +55,30 @@ const backlog = (): typeof import("../../backlog/door.ts") => require("../../bac
 const runGit = (args: string[]): string =>
   execFileSync("git", args, { encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "pipe"] });
 
+/** The subject git's `Revert "…"` and `Reapply "…"` quote in SUBJECT, however deep, and whether they take it back. */
+function unquoted(subject: string): { inner: string; back: boolean } {
+  let inner = subject;
+  let back = false;
+  for (let m = inner.match(/^(Revert|Reapply) "/); m; m = inner.match(/^(Revert|Reapply) "/)) {
+    if (m[1] === "Revert") back = !back;
+    inner = inner.slice(m[0].length);
+  }
+  return { inner, back };
+}
+
 /**
  * Whether SUBJECT takes back what it names: `revert(…): …`, or git's `Revert "…"` of what doesn't; git's `Revert` of
  * a revert, and its `Reapply "…"`, put it back.
  */
 function takesBack(subject: string): boolean {
-  let rest = subject;
-  let back = false;
-  for (let m = rest.match(/^(Revert|Reapply) "/); m; m = rest.match(/^(Revert|Reapply) "/)) {
-    if (m[1] === "Revert") back = !back;
-    rest = rest.slice(m[0].length);
-  }
-  return /^revert(\([^)]*\))?!?:/i.test(rest) ? !back : back;
+  const { inner, back } = unquoted(subject);
+  return /^revert(\([^)]*\))?!?:/i.test(inner) ? !back : back;
+}
+
+/** Whether a commit is the backlog tool's own, or git's revert or reapply of one, which may be of an older release's. */
+function isBookkeeping(subject: string, message: string): boolean {
+  const { inner } = unquoted(subject);
+  return inner === subject ? backlog().isBacklogMessage(message) : inner.startsWith("chore(backlog): ");
 }
 
 type Commit = {
@@ -106,7 +118,7 @@ function readRange(git: (args: string[]) => string, range: string) {
         parents: parents.split(" ").filter(Boolean),
       },
       reverts: [...message.matchAll(/^This reverts commit ([0-9a-f]{7,40})\b/gm)].map((m) => m[1] as string),
-      bookkeeping: backlog().isBacklogMessage(message),
+      bookkeeping: isBookkeeping(subject, message),
     });
   }
   // A hand-written revert may name a short id.
@@ -233,7 +245,9 @@ export function workBetween(
     for (const u of undone) {
       // Of a revert taken back, the item is in again.
       if (u.bookkeeping || takesBack(u.subject) || u.reverts.length) continue;
-      idsIn(u).forEach(takeOut);
+      const own = idsIn(u);
+      own.forEach(takeOut);
+      if (own.length) continue;
       for (const merge of brought.get(u.id)?.by ?? []) {
         const left = standing(merge);
         for (const id of idsIn(byId.get(merge) as Commit)) if (!left.has(id)) takeOut(id);

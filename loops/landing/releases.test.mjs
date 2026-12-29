@@ -78,6 +78,10 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(between(fix, `Revert "${fix}"`, `Reapply "${fix}"`)).toEqual(["BAKE-2"]);
     expect(between(fix, back, `Revert "${back}"`)).toEqual(["BAKE-2"]);
     expect(between(fix, "revert(oven): the crust waits (OVEN-2)", fix)).toEqual(["BAKE-2"]);
+    // Of the backlog tool's word of an item, one before the last tag too, neither says a thing of its work.
+    const note = "chore(backlog): BAKE-2: note";
+    expect(between(fix, `Revert "${note}"`)).toEqual(["BAKE-2"]);
+    expect(between(`Revert "${note}"`, `Reapply "${note}"`)).toEqual([]);
     expect(between("fix(oven): a revert keeps its crumbs (BAKE-2)")).toEqual(["BAKE-2"]);
   });
 
@@ -122,11 +126,17 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     const { git, commit } = newRepo();
     git(["checkout", "-q", "-b", "side"]);
     const fix = commit("fix(oven): crust, naming no item");
-    commit("fix(oven): rise (BAKE-3)");
+    const rise = commit("fix(oven): rise (BAKE-3)");
     git(["checkout", "-q", "main"]);
     git(["merge", "-q", "--no-ff", "-m", "fix(oven): land both (BAKE-2, BAKE-3)", "side"]);
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    const landing = git(["rev-parse", "HEAD"]).trim();
     commit(`fix: the crust as it was\n\nThis reverts commit ${fix}.`);
-    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS })).toEqual(["BAKE-3"]);
+    expect(now()).toEqual(["BAKE-3"]);
+    // One that names its own item takes that alone.
+    git(["reset", "-q", "--hard", landing]);
+    commit(`fix: the rise as it was\n\nThis reverts commit ${rise}.`);
+    expect(now()).toEqual(["BAKE-2"]);
   });
 
   it("gives the messages of the work there alone: a breaking change kept for later is none", () => {
