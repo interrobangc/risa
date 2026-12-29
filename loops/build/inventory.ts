@@ -302,7 +302,8 @@ function stacksUp(
       continue;
     }
     if (!w.migrating && dockerUp && stackIsUp(w)) continue;
-    const down = recorded ? `the down record had ${w.stack} up` : `${w.class}: ${w.stack} is down`;
+    const seen = w.stackFailed ? `whether ${w.stack} is up can't be read` : `${w.stack} is down`;
+    const down = recorded ? `the down record had ${w.stack} up, and ${seen}` : `${w.class}: ${seen}`;
     const why = w.migrating ? `a migrate was cut off (started ${w.migrating}): rerun it` : down;
     // A project without the hook starts its own stacks: that is no failure (RISA-5725).
     const none = `${why}, and the config sets no stackStart hook: left as it is (${toolCmd.prd} stack up ${w.name})`;

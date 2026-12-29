@@ -490,6 +490,11 @@ describe("each subject alone", () => {
     const inv = inventory(/** @type {any} */ ({ ...REST, worktrees, stackStart: false }));
     expect(lines(inv)).toEqual(["leave-stack shelf", session]);
     expect(inv.actions[0].why).toMatch(/stackStart.*stack up shelf/);
+    // One whose readiness couldn't be read isn't said to be down.
+    const unread = [{ ...up, containersUp: 0, stackFailed: true }];
+    const [left] = inventory(/** @type {any} */ ({ ...REST, worktrees: unread, stackStart: false })).actions;
+    expect(left.why).toContain("can't be read");
+    expect(left.why).not.toContain("is down");
     const running = inventory(/** @type {any} */ ({ ...REST, worktrees: [up], stackStart: false }));
     expect(lines(running)).toEqual([session]);
   });

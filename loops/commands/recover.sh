@@ -318,13 +318,13 @@ after_infrastructure() {
 }
 
 run_actions() {
-  local list step target gc=() sessions=() landings=() record=""
+  local list step target why gc=() sessions=() landings=() record=""
   list=$(inventory --json | node "$bin/recover-lib.ts" actions)
   if grep -q $'^docker start\t' <<<"$list"; then
     start_engine
     list=$(inventory --json | node "$bin/recover-lib.ts" actions)
   fi
-  while IFS=$'\t' read -r -u 3 step target; do
+  while IFS=$'\t' read -r -u 3 step target why; do
     case $step in
       "") ;;
       "docker start") die "recover: the stack engine still doesn't answer" ;;
@@ -337,7 +337,7 @@ run_actions() {
       "stack up") stack_up "$target" || failed+=("stack $target") ;;
       leave-stack)
         # No stackStart hook: the project starts its own (RISA-5725). Said, and told to the recovery agent; no failure.
-        echo "• stack $target: not up by the stackReady hook, and the config sets no stackStart hook: left as it is (${prd_cmd} stack up $target)"
+        echo "• stack $target: $why"
         left+=("stack $target")
         ;;
       serve)
