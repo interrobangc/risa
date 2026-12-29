@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
+import { joinOrRequest, standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testing/door.ts";
@@ -22,7 +22,7 @@ import { type CheckAnswer, notRun, passed, writeAnswer } from "./check-answer.ts
 import { type Blamed, type Judged, blamedAnswer, verdictAnswer } from "./ci-answer.ts";
 import { ciPorts } from "./ci-ports.ts";
 
-const { EXIT, cancelRuns, joinRun, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
+const { EXIT, cancelRuns, kindOf, realIo, rerunInfra, verdictLines } = await ciClient();
 const { backlogCalls, fileTrunkFailures } = await ciFiling();
 const { blame, messageLine, readInfra } = await ciEvidence();
 
@@ -88,13 +88,9 @@ export async function ciCheck(
   let reran = false;
   if (verdict && run) verdict = readInfra(io, verdict, run.databaseId);
   else {
-    // As the gate does: a run of the tip going on another tier's ref is waited for, and stands for nothing
-    // when it leaves no verdict this tier takes.
-    let code = await joinRun({ tier, branch, sha: tip, waitMin, onVerdict }, io);
-    if (code !== EXIT.timeout && !(verdict && verdictMeets(verdict, tier))) {
-      verdict = null;
-      code = await requestRun({ tier, branch, sha: tip, waitMin: left(), onVerdict, onPushed }, io);
-    }
+    const got = await joinOrRequest({ tier, branch, sha: tip, waitMin, onPushed }, io);
+    const { code } = got;
+    ({ verdict, run } = got);
     if (!verdict)
       return notRun(
         code === EXIT.timeout ? `no verdict within ${waitMin} min` : "the run gave no verdict: see its log",

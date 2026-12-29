@@ -6,7 +6,6 @@ export {
   cancelRuns,
   commitRuns,
   findVerdict,
-  joinRun,
   listRuns,
   requestRun,
   rerunInfra,

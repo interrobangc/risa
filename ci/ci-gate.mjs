@@ -147,6 +147,36 @@ function changedFiles(/** @type {Io} */ io, /** @type {string} */ base, /** @typ
 }
 
 /**
+ * The commit's verdict at TIER or higher: of a run going (joinRun), else of one that ended since the caller
+ * looked, else of a new one. A joined run that left no such verdict (cancelled, or it reached less) stands
+ * for nothing, and a runner fault found is no answer: both ask a new run. The gate and a landing's tests
+ * check share it (RISA-5780, RISA-5781).
+ * @param {{ tier: string, branch: string, sha: string, waitMin: number, onPushed?: (ref: string) => void }} request
+ * @param {Io} io
+ * @returns {Promise<{ code: number, verdict: any, run: Run | null }>}
+ */
+export async function joinOrRequest({ tier, branch, sha, waitMin, onPushed }, io) {
+  const deadline = io.now() + waitMin * 60_000;
+  /** @type {{ verdict: any, run: Run | null }} */ let got = { verdict: null, run: null };
+  const onVerdict = (/** @type {any} */ verdict, /** @type {Run} */ run) => {
+    got = { verdict, run };
+  };
+  const joined = await joinRun({ tier, branch, sha, waitMin, onVerdict }, io);
+  if (joined === EXIT.timeout || (joined !== null && got.verdict && verdictMeets(got.verdict, tier)))
+    return { code: joined, ...got };
+  if (joined === null) {
+    const accept = (/** @type {any} */ v) => kindOf(v) !== "infra" && verdictMeets(v, tier);
+    const ended = findVerdict({ sha, accept }, io);
+    if (ended?.verdict) return { code: exitFor(kindOf(ended.verdict)), ...ended };
+  }
+  got = { verdict: null, run: null };
+  io.log(`no ${tier} verdict for ${sha.slice(0, 8)}: requesting one`);
+  const left = Math.max(1, Math.ceil((deadline - io.now()) / 60_000));
+  const code = await requestRun({ tier, branch, sha, waitMin: left, onVerdict, onPushed }, io);
+  return { code, ...got };
+}
+
+/**
  * `ci gate`: whether this branch's tip may land at this tier. Behind a trunk sync it may
  * wait for less: a recheck of what the trunk brought.
  * @param {{ branch: string, sha: string, tier: string, base: string, fixes?: string[], out?: string | null, peek?: boolean, waitMin?: number }} request
@@ -201,15 +231,8 @@ export async function gate(
     if (code === null) io.log("infra: the rerun could not be started");
   }
   if (!verdict) {
-    if (code === null) {
-      code = await joinRun({ tier: need, branch, sha, waitMin, onVerdict }, io);
-      // One that left no verdict this tier takes (cancelled, or it reached less) stands for nothing.
-      if (code !== EXIT.timeout && !(verdict && verdictMeets(verdict, need))) verdict = code = null;
-    }
-    if (code === null) {
-      io.log(`no ${need} verdict for ${sha.slice(0, 8)}: requesting one`);
-      code = await requestRun({ tier: need, branch, sha, waitMin, onVerdict }, io);
-    }
+    if (code === null)
+      ({ code, verdict, run } = await joinOrRequest({ tier: need, branch, sha, waitMin }, io));
     if (!verdict) {
       io.log(`no verdict came back. Retry: ${toolCmd.prd} ci run ${need} --ref ${branch} --wait`);
       return code || EXIT.unknown;

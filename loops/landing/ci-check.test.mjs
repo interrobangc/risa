@@ -162,6 +162,21 @@ describe("which run it reads", () => {
     expect(asked(w)).toEqual([]);
   });
 
+  it("one that ends as this looks is taken, with no second one (RISA-5780)", async () => {
+    const at = { headBranch: "ci/components/prd-t" };
+    const w = world({ verdicts: { 1: verdict({ tier: "components", ranTier: "components" }) } });
+    // Going when the verdicts are read, over by the time a run to join is looked for.
+    let asks = 0;
+    const gh = w.io.gh;
+    w.io.gh = (args) => {
+      if (args[1] !== "list") return gh(args);
+      const going = asks++ === 0 ? { status: "in_progress", conclusion: "" } : {};
+      return { ok: true, out: JSON.stringify([run({ ...at, ...going })]) };
+    };
+    expect(await check(w)).toMatchObject({ result: "passed" });
+    expect(asked(w)).toEqual([]);
+  });
+
   it("with neither, one is asked for", async () => {
     const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
     const own = [];
