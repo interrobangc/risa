@@ -263,7 +263,7 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(r.stderr).toContain("found blockers");
   });
 
-  it("asks for the three yeses and the order itself: --by-user on one it can't read doesn't land (RISA-5627)", async (context) => {
+  it("asks for the two yeses and the order itself: --by-user on one it can't read doesn't land (RISA-5627)", async (context) => {
     const { expect, git, commit, tipOf, record, landOn } = gate(context);
     record("blockers", tipOf(), 3);
     git("checkout", "-q", BRANCH);

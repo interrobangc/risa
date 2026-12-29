@@ -7,10 +7,9 @@
 //          [--question <text> [--offer <a>]… --defaults|--waits]   ask, hard: what it judged
 //          [--trigger charters|running|sent-back]           hard (Fable's HARD call)
 //          [--tip <full sha> --action force|no-review|"decline <thread>"]   land
-//          [--tip <full sha> --action past-rounds --as coordinator|fable]   land: a yes (go) or a no to
+//          [--tip <full sha> --action past-rounds --as coordinator]   land: a yes (go) or a no to
 //                                                          landing that tip past its used-up code review
-//                                                          rounds, from that one's own session; fable
-//                                                          with its --model
+//                                                          rounds, from the coordinator's own session
 //          [--slice <n> --defaults|--waits]                 stall (--waits: a never-list step, only ask)
 //          [--pass 1|2]                                     plan (1 by default; 2 only after a
 //                                                          pass-1 redesign since the draft began)
@@ -81,6 +80,7 @@ import {
   ANSWER_REFUSED_EXIT,
   FULL_SHA,
   PAST_ROUNDS,
+  PAST_ROUNDS_MODEL,
   PAST_ROUNDS_SKEPTIC,
   SkepticError,
   briefParts,
@@ -307,7 +307,7 @@ async function run(argv: string[]) {
 
 /** The topic, the tip and the model of a run on a landing past its review rounds, refused before it costs anything. */
 function pastRoundsAsked(opts: Opts, usage: string) {
-  const { topic, "past-rounds": tip = "", model = PAST_ROUNDS_SKEPTIC } = opts;
+  const { topic, "past-rounds": tip = "", model = PAST_ROUNDS_MODEL } = opts;
   if (opts.kind !== "land" || !topic)
     return fail(`--past-rounds is a land skeptic's, with --topic; ${usage}`);
   if (!FULL_SHA.test(tip)) return fail("--past-rounds needs the full tip it judges");

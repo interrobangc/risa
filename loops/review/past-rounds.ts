@@ -1,41 +1,40 @@
-// A landing past its used-up code review rounds, on an order of the user's (RISA-5627): the three who must say yes,
+// A landing past its used-up code review rounds, on an order of the user's (RISA-5627, RISA-5745): the two who must say yes,
 // each to the very tip. The order is the caller's to read (landing/on-order.ts).
 import { modelFamily } from "../providers/door.ts";
 import { ANSWER_REFUSED, PAST_ROUNDS, SkepticError, type SkepticRecord } from "./verdict-values.ts";
 
-/** Who must say yes, as `--as` names them, and as the record's line does. The last two are read from the model's name. */
+/** Who must say yes, as the records name them, and as the record's line does. */
 const READERS = {
   coordinator: "the coordinator",
-  fable: "the Fable reviewer",
-  opus: "an Opus skeptic",
+  skeptic: "a Fable skeptic",
 } as const;
 
 const NAMES = Object.keys(READERS) as (keyof typeof READERS)[];
 
 type Reader = (typeof NAMES)[number];
 
-/** The model the skeptic's own run answers on, its verdict recorded by that run alone. */
-export const PAST_ROUNDS_SKEPTIC = "opus" satisfies Reader;
+/**
+ * The skeptic, as its own run records it, and nothing else does. A name of its own: under v0.58.0's `fable` a
+ * reviewer's session recorded its yes itself, so that one is no run's.
+ */
+export const PAST_ROUNDS_SKEPTIC = "skeptic" satisfies Reader;
 
-const ofFamily = (who: Reader, model: string | null | undefined) => modelFamily(model) === who;
+/** The family of models that run answers on. */
+export const PAST_ROUNDS_MODEL = "fable";
 
 /** What is known of a session that records a verdict; null: it has no record. */
-export type Speaker = { coordinator: boolean; researcher: boolean; model?: string } | null;
+export type Speaker = { coordinator: boolean } | null;
 
-/** Whose yes or no the session S may record: the coordinator's its own, a Fable research session's the reviewer's. */
-export const readerOf = (s: Speaker): Reader | null =>
-  s?.coordinator ? "coordinator" : s?.researcher && ofFamily("fable", s.model) ? "fable" : null;
-
-/** Throws unless READER, whose verdict it is said to be, is who the session S may speak for. */
+/** Throws unless READER, whose verdict it is said to be, is who the session S may speak for: the coordinator alone, for itself. */
 export function checkSpeaker(reader: string | null, s: () => Speaker): void {
   if (reader === PAST_ROUNDS_SKEPTIC)
     throw new SkepticError(
-      `${READERS.opus}'s verdict is recorded by its own run: skeptic run --kind land --past-rounds <tip>; nothing recorded`,
+      `${READERS[PAST_ROUNDS_SKEPTIC]}'s verdict is recorded by its own run: skeptic run --kind land --past-rounds <tip>; nothing recorded`,
       "speaker",
     );
-  if (reader != null && Object.hasOwn(READERS, reader) && readerOf(s()) !== reader)
+  if (reader === "coordinator" && !s()?.coordinator)
     throw new SkepticError(
-      `only ${READERS[reader as Reader]}'s own session records its yes or no; nothing recorded`,
+      `only ${READERS[reader]}'s own session records its yes or no; nothing recorded`,
       "speaker",
     );
 }
@@ -55,7 +54,7 @@ export function landAnswer(answer: string): { verdict: "go" | "no"; why: string 
   return { verdict, why: why.trim() };
 }
 
-/** Throws unless a verdict on ACTION names its reader, and a reviewer's the model it ran on. */
+/** Throws unless a verdict on ACTION names its reader, and the skeptic's the model it ran on. */
 export function checkReader({
   action,
   reader,
@@ -68,7 +67,7 @@ export function checkReader({
   const who = NAMES.find((n) => n === reader);
   if (!who)
     throw new SkepticError(`a ${PAST_ROUNDS} verdict names who gave it: --as ${NAMES.join("|")}`, "reader");
-  if (who !== "coordinator" && !ofFamily(who, model))
+  if (who === PAST_ROUNDS_SKEPTIC && modelFamily(model) !== PAST_ROUNDS_MODEL)
     throw new SkepticError(
       `${READERS[who]}'s verdict names the model that gave it, one of that family: --model <m>, not ${model ?? "none"}`,
       "model",
@@ -76,16 +75,20 @@ export function checkReader({
 }
 
 /**
- * The three yeses in RECORDS, a topic's, to landing it past its rounds, in NAMES' order: each to a tip that is still
+ * The two yeses in RECORDS, a topic's, to landing it past its rounds, in NAMES' order: each to a tip that is still
  * the one that lands (STANDS). Throws where any of them said no to one, whoever says yes since, or who hasn't said yes.
  */
 export function pastRoundsYes(records: SkepticRecord[], stands: (tip: string) => boolean): SkepticRecord[] {
   const said = records.filter((r) => r.kind === "land" && r.action === PAST_ROUNDS);
   const standing = said.filter((r) => stands(r.tip as string));
-  const nameOf = (r: SkepticRecord) => READERS[r.reader as keyof typeof READERS];
+  // An older release's readers (`fable`, `opus`) are asked no more: their yes counts for nothing, their no still stands.
+  const nameOf = (r: SkepticRecord) => READERS[r.reader as Reader] ?? `an older release's ${r.reader} reader`;
   const no = standing.find((r) => r.verdict !== "go");
   if (no)
-    throw new SkepticError(`${nameOf(no)} said no (${no.id}: ${no.why}), so it goes to the user`, "said-no");
+    throw new SkepticError(
+      `${nameOf(no)} said no (${no.id}: ${no.why}), so it goes back to its builder: fix it, then ask both again on the new commit`,
+      "said-no",
+    );
   const yes = NAMES.map((n) => standing.findLast((r) => r.reader === n));
   const missing = NAMES.filter((_, i) => !yes[i]).map((n) => {
     const older = said.findLast((r) => r.reader === n);
@@ -97,4 +100,4 @@ export function pastRoundsYes(records: SkepticRecord[], stands: (tip: string) =>
 
 /** YES in words: who, each with its record. */
 export const yesesLine = (yes: SkepticRecord[]): string =>
-  `yes from ${yes.map((r) => `${READERS[r.reader as keyof typeof READERS]} (${r.id})`).join(", ")}`;
+  `yes from ${yes.map((r) => `${READERS[r.reader as Reader]} (${r.id})`).join(", ")}`;
