@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -1146,6 +1147,48 @@ describe("the static check", () => {
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
     expect(leases()).toBe(3);
+  });
+
+  it("is only the docs' format once a tip that passed it has nothing but docs since; code beside them, or tooling's docs, run it whole (RISA-5751)", async () => {
+    const formatted = () =>
+      readFileSync(join(kase, "calls"), "utf8")
+        .split("\n")
+        .filter((l) => l.startsWith("prettier"));
+    // The project's Prettier, as its install would leave it in the landing's worktree.
+    write(
+      join(at, "bin"),
+      "pnpm",
+      `#!/bin/sh
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\necho "prettier $*" >> "$CASE/calls"\n[ ! -e "$CASE/unformatted" ]\n' > node_modules/.bin/prettier
+chmod +x node_modules/.bin/prettier
+`,
+    );
+    commit(wt, ".gitignore", ".loops/\nnode_modules/\n");
+    commit(wt, "notes.md", "gone soon\n");
+    expect((await land(["--stop-at-ready"])).code).toBe(0);
+    expect(leases()).toBe(1);
+
+    git(wt, "rm", "-q", "notes.md");
+    commit(wt, "docs/garden.md", "one\n");
+    writeFileSync(join(kase, "unformatted"), "");
+    const bad = await land(["--stop-at-ready"]);
+    expect([bad.code, bad.text.includes("static.log")]).toEqual([1, true]);
+    rmSync(join(kase, "unformatted"));
+    expect((await land(["--stop-at-ready"])).code).toBe(0);
+    const once = "prettier --check --ignore-unknown docs/garden.md";
+    expect(formatted()).toEqual([once, once]);
+    expect(leases()).toBe(1);
+
+    commit(wt, "loops/docs/garden.md", "a role's\n");
+    await land(["--stop-at-ready"]);
+    expect(leases()).toBe(2);
+    write(wt, "docs/garden.md", "two\n");
+    git(wt, "add", "docs/garden.md");
+    commit(wt, "src/two.txt", "more\n");
+    await land(["--stop-at-ready"]);
+    expect(leases()).toBe(3);
+    expect(formatted()).toHaveLength(2);
   });
 });
 
