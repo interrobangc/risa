@@ -250,7 +250,7 @@ export async function sideBySide(
   });
   const two = [
     beside("code review", review),
-    beside("GitHub tests", child("github-tests", f.ciFile, [a.branch])),
+    beside("GitHub tests", child("github-tests", f.ciFile, [a.branch, "--base", trunk])),
   ];
   const hook = a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : [];
   const rest = Promise.all([...two, ...hook]);

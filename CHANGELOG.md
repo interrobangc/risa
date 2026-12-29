@@ -4,16 +4,22 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A second landing call that adds only docs no longer reruns the checks:** `risa check-and-land` asked GitHub for the tier's whole run on any new commit, though the landing's own gate carries a green verdict past docs, and ran the project's whole static check again. It now reads the verdict by the gate's rule, so a run is asked for only where the gate would ask for one (a sync that brought code may need a lower tier alone), and where only Markdown changed since a tip that passed the static check, with no sync between, it checks those files' format with the project's Prettier, beside the doc budget. A changelog, Markdown under the project's tooling folders, or a project without Prettier, gets the whole check as before. A project does nothing (RISA-5751)
+- **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over starts, its session told first. A project does nothing (RISA-5744, RISA-5768)
+- **A hotfix past its review rounds lands on an order of the user's too:** `risa check-and-land hotfix/<name> --order <p-id>`, on the same two yeses, in place of `--by-user`. The order stands in for its code review, never for a review Codex can give. A project does nothing (RISA-5767)
+- **The tag proposal and a release's items leave out what a revert took back, or a merge that kept a branch's work for later**, and the proposal names the landed features by title. A project does nothing (RISA-5673)
+
 ### Changes a project may need to act on
 
 - **`check-and-land --order <p-id>` takes only an entry marked as such an order:** `risa fleet prefer past-rounds <id>`, by the backlog or coordinator session, where the entry's words are one. Once for the whole fleet: mark the order that holds now, or each `--order` is refused, saying so (RISA-5766)
 
+## v0.58.2
+
 ### Other changes
 
 - **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)
-- **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over starts, its session told first. A project does nothing (RISA-5744, RISA-5768)
-- **A hotfix past its review rounds lands on an order of the user's too:** `risa check-and-land hotfix/<name> --order <p-id>`, on the same two yeses, in place of `--by-user`. The order stands in for its code review, never for a review Codex can give. A project does nothing (RISA-5767)
-- **The tag proposal and a release's items leave out what a revert took back, or a merge that kept a branch's work for later**, and the proposal names the landed features by title. A project does nothing (RISA-5673)
 
 ## v0.58.1
 
