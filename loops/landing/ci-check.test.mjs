@@ -119,8 +119,9 @@ describe("which run it reads", () => {
 
   it("a run still going is joined", async () => {
     const w = world({ runs: [run({ status: "in_progress" })], verdicts: { 1: verdict() } });
-    expect(await check(w)).toMatchObject({ result: "passed" });
-    expect(asked(w)).toEqual([]);
+    const own = [];
+    expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
+    expect([asked(w), own]).toEqual([[], []]);
     expect(w.calls.some((c) => c.startsWith("run view 1 "))).toBe(true);
   });
 
@@ -163,8 +164,10 @@ describe("which run it reads", () => {
 
   it("with neither, one is asked for", async () => {
     const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
-    expect(await check(w)).toMatchObject({ result: "passed" });
+    const own = [];
+    expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
     expect(asked(w)).toHaveLength(1);
+    expect(own).toEqual(["ci/unit/prd-t"]);
   });
 
   it.each([

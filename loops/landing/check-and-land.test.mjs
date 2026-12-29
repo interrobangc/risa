@@ -57,6 +57,10 @@ const CHECK = `import { appendFileSync, existsSync, readFileSync, writeFileSync 
 import { spawn } from "node:child_process";
 import { basename, join } from "node:path";
 const name = basename(process.argv[1], ".mjs"), dir = process.env.CASE;
+if (process.argv.includes("--cancel")) {
+  appendFileSync(join(dir, "calls"), "cancel " + process.argv.slice(2).join(" ") + "\\n");
+  process.exit(0);
+}
 const note = (what) => appendFileSync(join(dir, "calls"), name + " " + what + "\\n");
 const said = join(dir, name + ".json");
 const { hang, meets, ...answer } = existsSync(said) ? JSON.parse(readFileSync(said, "utf8")) : {};
@@ -71,6 +75,7 @@ if (hang) {
 while (meets && !readFileSync(join(dir, "calls"), "utf8").includes(meets)) await new Promise((r) => setTimeout(r, 20));
 writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
   JSON.stringify({ result: "passed", note: "fine", findings: [], others: [], ...answer }));
+note("end");
 `;
 
 const git = (dir, ...a) => {
@@ -273,8 +278,10 @@ describe("a prepare step that fails returns at once", () => {
 describe("side by side", () => {
   it("the checks overlap, and every failure, landCheck's too, comes in one report with no landing", async () => {
     hooks({ landCheck: "echo 'the map is stale'; exit 1" });
-    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests start" });
+    answers("review", { meets: "tests start" });
     answers("tests", { ...FAILED("src/two.test.mjs", "expected 2"), meets: "review start" });
+    const finding = { path: "src/two.txt", line: 1, priority: "P1", body: "adds twice", threadId: "T_1" };
+    on("review", `echo '${JSON.stringify({ state: "findings", findings: [finding] })}'; exit 1`);
     const r = await land();
     expect(r.code).toBe(1);
     expect(r.text).toContain("adds twice");
@@ -285,8 +292,26 @@ describe("side by side", () => {
       .filter((e) => e.kind === "land-check")
       .map((e) => [e.check, e.result]);
     expect(Object.fromEntries(checks)).toEqual({
-      ...{ "code review": "failed", "GitHub tests": "failed", Codex: "passed", landCheck: "failed" },
+      ...{ "code review": "passed", "GitHub tests": "failed", Codex: "failed", landCheck: "failed" },
     });
+  });
+
+  it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled; one that fails after the tests cancels nothing (RISA-5770)", async () => {
+    answers("tests", { hang: true });
+    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests start" });
+    on("review", `while :; do sleep 0.1; done`);
+    const r = await land();
+    expect([r.code, r.text.includes("adds twice")], r.text).toEqual([1, true]);
+    expect(r.text).toContain("ended: the code review failed");
+    expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
+    const cancels = () => calls().filter((c) => c === "cancel").length;
+    expect(cancels()).toBe(1);
+    expect(calls()).not.toContain("land");
+
+    answers("tests", {});
+    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests end" });
+    expect((await land()).code).toBe(1);
+    expect(cancels()).toBe(1);
   });
 
   it("Codex's findings block with their thread, and no credits don't", async () => {
@@ -343,16 +368,13 @@ describe("side by side", () => {
     says([found(1, "P1"), found(2, "P2")]);
     on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
     answers("tests", { hang: true });
-    answers("review", FAILED("src/two.txt:1", "adds twice"));
     const out = await land(wait);
     expect(out.code).toBe(75);
     expect(out.text).toContain("GitHub tests STILL OUT");
-    expect(out.text).toContain("adds twice");
+    expect(calls()).not.toContain("cancel");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
     expect(out.text).toContain("P1 case 1");
-    expect(out.text).toMatch(
-      /P2 case 2 \(below P1 on pass 3, but NOT FILED: code review, GitHub tests didn't pass/,
-    );
+    expect(out.text).toMatch(/P2 case 2 \(below P1 on pass 3, but NOT FILED: GitHub tests didn't pass/);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("backlog add");
 
     // The second finding's add hangs: the limit ends it, and the first is still named and kept.

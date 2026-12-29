@@ -25,7 +25,14 @@ import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
 import { parseReadArgs, resolve } from "./ci-args.mjs";
 import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
-import { commitRuns, findTipVerdict, findTrunkVerdict, findVerdict, isVerdict } from "./ci-runs.mjs";
+import {
+  cancelRuns,
+  commitRuns,
+  findTipVerdict,
+  findTrunkVerdict,
+  findVerdict,
+  isVerdict,
+} from "./ci-runs.mjs";
 import { findingKey } from "./finding-key.mjs";
 import { tierData, tierDataProblems, tiersFrom } from "./tier-data.mjs";
 import { fixtureTierData, sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
@@ -1175,7 +1182,7 @@ describe("a narrowed run", () => {
           want: { check: "sign-in" },
         },
       ];
-      cases.forEach(({ name, make, want }, i) => {
+      const written = cases.map(({ name, make, want }, i) => {
         const w = narrowing();
         make(w.io);
         const text = w.inputs["hash-object"] ?? "";
@@ -1183,8 +1190,11 @@ describe("a narrowed run", () => {
         const file = join(dir, String(i), name);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, text);
-        expect(runGroup(prettier, ["--check", "--no-config", file], { stdio: "pipe" }).status).toBe(0);
+        return file;
       });
+      // One start for all: Prettier names each file it would change (RISA-3698).
+      const checked = runGroup(prettier, ["--check", "--no-config", ...written], { encoding: "utf8" });
+      expect(checked.status, checked.stderr).toBe(0);
       expect(readFileSync(join(dir, "0", ".ci-narrowed.json"), "utf8")).toContain('"files": ["a.test.ts"]');
       expect(readFileSync(join(dir, "1", ".ci-narrowed.json"), "utf8")).toContain(`\n    "${long[0]}",\n`);
     } finally {
@@ -2040,6 +2050,14 @@ describe("ci cancel", () => {
       `git push --force-with-lease=refs/heads/${REF}:${SHA} origin :refs/heads/${REF}`,
     );
     expect(w.lines).toContain(`cancelled run 7 on ${REF}`);
+  });
+
+  it("with a ref, that ref's run alone, never another's on the commit (RISA-5770)", async () => {
+    const other = { ...running, databaseId: 9, headBranch: "ci/full/slice-t-2" };
+    const w = cancelWorld([running, other]);
+    expect(cancelRuns({ sha: SHA, ref: REF }, /** @type {any} */ (w.io))).toBe(EXIT.green);
+    expect(w.calls.filter((c) => c.startsWith("gh run cancel"))).toEqual(["gh run cancel 7"]);
+    expect(w.calls.filter((c) => c.startsWith("git push"))).toHaveLength(1);
   });
 
   it("drops the commit's ci/ ref no run started for, and no other commit's (RISA-3172)", async () => {
