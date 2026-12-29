@@ -147,9 +147,9 @@ describe("the finish step", () => {
   });
 });
 
-it("gives all parts of the finish's read one limit together, a tick's (RISA-5694)", () => {
+it("gives all parts of the finish's read one limit together (RISA-5694)", () => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.stubEnv("RISA_DISPATCH_RUN_SECS", "");
+  vi.stubEnv("RISA_DISPATCH_RUN_SECS", "120");
   Object.assign(reads, { on: true, given: [], take: (ms = 0) => vi.setSystemTime(Date.now() + ms) });
   const main = testTempDir("step-finish-");
   const row = (/** @type {string} */ topic) => ({ topic, flags: [] });

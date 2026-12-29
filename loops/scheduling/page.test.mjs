@@ -106,6 +106,7 @@ describe("scheduling's page", () => {
     // 112 before the lead: its lease's rules and hub operations (fleet's lead-rules.ts, lead-hub.ts) are the
     // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. Phone chat's mailbox is
     // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door.
+    // The 117th is shared/deadline.ts, which imports nothing: the store's git calls take their limit from it (RISA-5694).
     const mailbox = [
       "messaging/hub-console.ts",
       "messaging/console-envelope.ts",
@@ -115,7 +116,7 @@ describe("scheduling's page", () => {
     const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
       (f) => !mailbox.includes(f),
     );
-    expect(others.length).toBeLessThanOrEqual(116);
+    expect(others.length).toBeLessThanOrEqual(117);
   });
 
   it("keeps the ledger free of the backlog", () => {

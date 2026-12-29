@@ -289,6 +289,8 @@ function factsOn(topic: string, opts: GatherOpts): FinishFacts {
   const slot = slotOf(loops, worktree?.name ?? topic);
   const inIt = sessionsIn(topic, dir, opts, env, now);
   const journal = journalFacts(branch, () => opts.journal ?? journalOf({ env, root: loops }));
+  // One that failed as the time ran out is no fault of the journal's: the topic is unread, which its caller is told.
+  if (journal.journalError) left();
   const idleMin = Number(env.RISA_FINISH_IDLE_MIN);
 
   return {

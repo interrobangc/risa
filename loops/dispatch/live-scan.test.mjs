@@ -7,6 +7,7 @@ import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
 import { finishDecision } from "./finish.ts";
 import { applyFinish } from "./finish-act.ts";
 import { GitUnread, gatherFinish } from "./finish-facts.ts";
+import { JournalDown } from "../landing/door.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { cwdsOf } from "../shared/processes.ts";
@@ -80,7 +81,7 @@ describe("a claude whose folder can't be read", () => {
     git("commit", "-q", "--allow-empty", "-m", "chore: init");
     mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
     git("worktree", "add", "-q", "-b", "prd/sample", join(main, ".loops/sample"));
-    return (cwds, limit) =>
+    return (cwds, limit, journal = /** @type {any} */ ({ list: () => [] })) =>
       finishDecision({
         ...gatherFinish("sample", {
           limit,
@@ -94,7 +95,7 @@ describe("a claude whose folder can't be read", () => {
           rows: [],
           items: () => [],
           table: claudes(process.pid),
-          journal: /** @type {any} */ ({ list: () => [] }),
+          journal,
           cwds,
         }),
         landed: true,
@@ -157,6 +158,24 @@ describe("a claude whose folder can't be read", () => {
     expect(given).toBeGreaterThan(0);
     expect(given).toBeLessThanOrEqual(2.5);
     expect(() => decide(none, 0)).toThrow(GitUnread);
+  });
+
+  it("is unread where its time ran out in the journal's own read, and waits on a journal that is down (RISA-5694)", () => {
+    const decide = landed();
+    const none = () => new Map([[process.pid, "/elsewhere"]]);
+    const down = (/** @type {number} */ ms) => ({
+      list: () => {
+        const at = Date.now() + ms;
+        vi.spyOn(Date, "now").mockReturnValue(at);
+        throw new JournalDown("the store marker can't be read");
+      },
+    });
+    expect(decide(none, 20_000, down(0))).toMatchObject({
+      kind: "wait",
+      why: expect.stringContaining("journal"),
+    });
+    vi.restoreAllMocks();
+    expect(() => decide(none, 20_000, down(20_000))).toThrow(GitUnread);
   });
 
   it.each([
