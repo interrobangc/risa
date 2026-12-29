@@ -3,6 +3,7 @@
 // drop into a mailbox of this machine (deliverLocal) is a file, or the same signed row where the
 // mailboxes are on the hub.
 import { dirname } from "node:path";
+import { toolCmd } from "../config/config.ts";
 import { hereHub } from "../store/live-backend.ts";
 import { EndedSliceError, checkTo, notLiveWarning, orchestratorIn, resolveTo } from "./address.ts";
 import type { AddressFacts, Naming } from "./address.ts";
@@ -48,9 +49,10 @@ export type SendFacts = Naming & {
   address: (main: string, project: string) => AddressFacts;
   /**
    * The live session that NAME of PROJECT, whose main checkout on this machine is MAIN, goes by now: a researcher
-   * asked for anew was a `backlog-<name>` before researchers had names of their own (RISA-5749); else null.
+   * asked for anew was a `backlog-<name>` before researchers had names of their own (RISA-5749); else null. Not
+   * SURE: no record is left to say whether NAME was that researcher's or another session's.
    */
-  renamed: (main: string, project: string, name: string) => string | null;
+  renamed: (main: string, project: string, name: string) => { name: string; sure: boolean } | null;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
@@ -161,9 +163,14 @@ function sendWork(
   const from = { project: routes.self, machine: routes.machine, session };
   // A reply too, which resolves nothing: what it answers may have come from the session under its old name.
   const goesBy = to != null && route.kind === "local" ? facts.renamed(route.main, project, to) : null;
-  const renamed = goesBy && `${to} is now ${goesBy}: sent to that one`;
+  // Kept for a name nobody reads any more it would be dropped unread, and guessed at it may be another's.
+  if (goesBy && !goesBy.sure)
+    throw new MessageError(
+      `not sent: no session ${to} has a record here, and ${goesBy.name} is live, which may be the one that had that name: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy.name} "<text>"\``,
+    );
+  const renamed = goesBy && `${to} is now ${goesBy.name}: sent to that one`;
   let warning: string | null = renamed;
-  to = goesBy ?? to;
+  to = goesBy?.name ?? to;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);
     try {

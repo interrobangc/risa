@@ -8,9 +8,9 @@ import { DEAD_RECORD_SECS } from "../build/tidy-facts.ts";
 import { tidy } from "../build/tidy.ts";
 import { act } from "./tidy-acts.ts";
 import { collectPlanningLeaks } from "./tidy-sources-rows.ts";
-import { collectBranches, sessionFacts } from "./tidy-sources-work.ts";
+import { collectBranches } from "./tidy-sources-work.ts";
 import { branchKinds } from "../config/config.ts";
-import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { tempDir } from "../test-support/test-temp.mjs";
 
 describe("sessions", () => {
   it("tidy --yes marks a dead headless record ended, and leaves one whose pid changed since the read", () => {
@@ -178,23 +178,5 @@ describe("branches still carrying planning files (RISA-1236)", () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
-  });
-});
-
-describe("an ended session's record with no worktree", () => {
-  it("goes, but for a researcher's from before they had names of their own, which mail goes by (RISA-5749)", () => {
-    const dir = testTempDir("tidy-records-");
-    const ended = { kind: "backlog", ended: "2026-12-01T09:00:00.000Z" };
-    const records = [
-      { name: "backlog-rye", record: { ...ended, role: "researcher" } },
-      { name: "researcher-rye", record: { ...ended, role: "researcher" } },
-      { name: "backlog-oats", record: ended },
-    ];
-    const given = /** @type {any} */ ({ sessionsDir: dir, records });
-    const facts = sessionFacts(given, [], { loops: dir, now: Date.parse("2026-12-02T09:00:00.000Z") });
-    expect(facts.filter((f) => f.worktreeless).map((f) => f.name)).toEqual([
-      "researcher-rye",
-      "backlog-oats",
-    ]);
   });
 });

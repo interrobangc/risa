@@ -106,7 +106,7 @@
     "landing -> store": 21,
     "landing -> test-support": 2,
     "landing -> testing": 8,
-    "messaging -> config": 16,
+    "messaging -> config": 17,
     "messaging -> jobs": 3,
     "messaging -> providers": 2,
     "messaging -> store": 27,

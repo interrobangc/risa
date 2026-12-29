@@ -361,7 +361,9 @@ describe("a session's mark (RISA-5749)", () => {
 
   it("is refused for an ended session, and once a hand-over has said it is rotating", () => {
     record(TIDES, "backlog", { role: "researcher", interactive: false, rotating: true });
-    expect(session(["mark", TIDES, "--interactive"]).status).toBe(2);
+    // The mark it has already is no answer either: the hand-over may have read another.
+    for (const flag of ["--interactive", "--unmark"])
+      expect(session(["mark", TIDES, flag]).status, flag).toBe(2);
     record(TIDES, "backlog", { role: "researcher", interactive: false, ended: new Date().toISOString() });
     expect(session(["mark", TIDES, "--interactive"]).status).toBe(2);
     expect(marked(TIDES)).toBe(false);

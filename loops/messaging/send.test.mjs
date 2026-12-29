@@ -46,7 +46,8 @@ describe("a send", () => {
   it("goes to the session its address goes by now, said, a reply as well; a project not here keeps it (RISA-5749)", () => {
     const facts = (/** @type {any} */ more = {}) =>
       factsOf({
-        renamed: (_main, _project, name) => (name === "backlog-rye" ? "researcher-rye" : null),
+        renamed: (_main, _project, name) =>
+          name === "backlog-rye" ? { name: "researcher-rye", sure: true } : null,
         ...more,
       });
     const args = { text: TEXT, to: "backlog-rye" };
@@ -58,6 +59,16 @@ describe("a send", () => {
     expect(reply.warning).toContain("researcher-rye");
     send({ project: "faraway", ...args, ...s.opts }, facts());
     expect(s.sent().map((m) => m.session)).toEqual(["researcher-rye", "researcher-rye", "backlog-rye"]);
+  });
+
+  it("is refused, naming the live one, when nothing says whose the old name was, a reply as well (RISA-5749)", () => {
+    const facts = factsOf({ renamed: () => ({ name: "researcher-rye", sure: false }) });
+    const s = sender();
+    for (const more of [{ resolve: true }, { inReplyTo: "p1" }])
+      expect(() =>
+        send({ project: "mill", text: TEXT, to: "backlog-rye", ...more, ...s.opts }, facts),
+      ).toThrow(/--to researcher-rye/);
+    expect(s.sent()).toEqual([]);
   });
 
   it("waits in the outbox while the hub is down, and is sent by the next drain", () => {

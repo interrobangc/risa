@@ -170,11 +170,11 @@ describe("a researcher's name from before researchers had their own (RISA-5749)"
     expect(renamed()).toBeNull();
     session("researcher-rye", live);
     // With no record of the old name, whose it was isn't known.
-    expect(renamed()).toBeNull();
+    expect(renamed()).toEqual({ name: "researcher-rye", sure: false });
     for (const other of ["backlog", "task-rye", "researcher-rye", "backlog-oats"])
       expect(renamed(other), other).toBeNull();
     session("backlog-rye", { ...live, ended: AT });
-    expect(renamed()).toBe("researcher-rye");
+    expect(renamed()).toEqual({ name: "researcher-rye", sure: true });
     session("backlog-rye", live);
     expect(renamed()).toBeNull();
   });

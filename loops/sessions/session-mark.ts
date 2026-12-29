@@ -52,20 +52,17 @@ export async function markSession(args: string[], { main, env, send }: Given): P
   if (none) throw new RequestError(none);
   // An ended one opens again by a request, which says the mark.
   if (!recordLive(record)) throw new RequestError(`${name} isn't live: only an open session is marked`);
+  // A hand-over reads the mark once it has said it is rotating, and its start states the one it read: from then
+  // on a mark is refused, by the record as it is at the write.
+  const open = (now: SessionRecord | null) => !!now && !now.ended && !rotatingNow(dir, name, now);
+  const refused = () =>
+    new RequestError(
+      `${name} is handing over, or has ended or started anew just now: nothing was marked; run it again once it is up`,
+    );
+  if (!open(record)) throw refused();
   const words = interactive ? "interactive: it talks to the user itself" : "not interactive";
   if (record!.interactive === interactive) return console.log(`${name} is already ${words}`);
-  // A hand-over reads the mark once it has said it is rotating, and its start states the one it read: from
-  // then on a mark is refused, as the record is at the write.
-  const marked = writeRecord(
-    dir,
-    name,
-    { interactive },
-    { ifPid: record!.pid, when: (now) => !rotatingNow(dir, name, now) },
-  );
-  if (!marked)
-    throw new RequestError(
-      `${name} is handing over, or was started anew just now: nothing was marked; run it again once its fresh session is up`,
-    );
+  if (!writeRecord(dir, name, { interactive }, { ifPid: record!.pid, when: open })) throw refused();
   console.log(`${name} is now ${words}. Its hand-overs keep it.`);
   try {
     console.log(sendWithin({ main, env, session: caller, to: name }, told(interactive), await send()));
@@ -85,7 +82,7 @@ export async function tellUnmarked(
 ): Promise<void> {
   const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), name);
   if (!record || userFacing({ ...record, name })) return;
-  const text = `${name} is not interactive from its hand-over just now: it was opened before sessions were marked, when it could talk to the user itself. Its questions and findings now come through you. If the user talks to it themselves, ask them whether it stays so, and on their word run: ${toolCmd.prd} session mark ${name} --interactive`;
+  const text = `${name} no longer talks to the user itself. On their word it does again: ${toolCmd.prd} session mark ${name} --interactive. If they talk to it, ask them. It was opened before sessions were marked, and came out of its hand-over just now unmarked: its questions and findings now come through you.`;
   console.log(text);
   if (!hasHub(env)) return report(name, text);
   console.log(sendWithin({ main, env, session: name, to: CAPTAIN_SESSION }, text, await send()));
