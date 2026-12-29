@@ -52,7 +52,8 @@
 #    --self` waits on (it reads and removes it), since this runs detached.
 # 2. Ends the old pid: a background session's record (headless, at that pid: its pid the
 #    record's, or the one the daemon moved it to) through `headless.ts stop <name>` (claude
-#    stop <bgId> under the record's config folder; it writes ended), else TERM; then a wait
+#    stop <bgId> under the record's config folder; it writes ended), else TERM. Where that stop can't
+#    tell twice whether the session runs, nothing is ended and the rotation is over (RISA-5708). Then a wait
 #    of up to RISA_ROTATE_WAIT seconds (default 20) for it to go, KILL after it, and, for a
 #    record session.sh wrote in the foreground, for that session.sh to record the end, so
 #    that write can't land on the new record. Then the old pid's mail waits and `asks --watch`
