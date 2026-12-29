@@ -280,6 +280,60 @@ describe("the replacement script", () => {
     expect([s.up(), s.left()]).toEqual([false, []]);
   });
 
+  it.each([
+    ["once", 0],
+    ["each time", 1],
+  ])(
+    "ends no background session by signal alone where the look before its stop fails %s (RISA-5708)",
+    async (often, code) => {
+      mkdirSync(state, { recursive: true });
+      const name = "backlog-harbor";
+      const bin = join(state, "bin");
+      mkdirSync(bin);
+      // ps fails for the stop alone, at its first call or at every one.
+      writeFileSync(
+        join(bin, "ps"),
+        `#!/usr/bin/env bash
+if [[ $(/bin/ps -o args= -p "$PPID") == *"headless.ts stop"* && ( ${code} == 1 || ! -e "$STUB_STATE/ps-failed" ) ]]; then
+  touch "$STUB_STATE/ps-failed"
+  exit 2
+fi
+exec /bin/ps "$@"
+`,
+      );
+      chmodSync(join(bin, "ps"), 0o755);
+      const old = start("bash", ["-c", 'exec -a "$0" sleep 300', join(state, "bg-session")]);
+      const pid = /** @type {number} */ (old.child.pid);
+      const row = {
+        pid,
+        id: "job-1",
+        cwd: main,
+        kind: "background",
+        startedAt: Date.now(),
+        sessionId: "talk-1",
+      };
+      writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+      const own = { headless: true, launchId: "launch-1", sessionId: "talk-1", bgId: "job-1", pid };
+      const started = new Date().toISOString();
+      writeRecord(sessions, name, { kind: "backlog", remote: name, dir: main, started, ...own });
+      const run = { sessions, name, launch: "launch-1" };
+      chat.reserveRun(run);
+      chat.bindRun(run, { conversation: "talk-1", transcript: null, socket: "/s/old.sock" }, "", {});
+      const r = rotateInto({ run, pid }, { RISA_CLAUDE_BIN: stub, PATH: `${bin}:${process.env.PATH}` });
+      const { code: exit, stdout, stderr } = await r.done;
+      expect(existsSync(join(state, "ps-failed"))).toBe(true);
+      expect(exit, stdout + stderr).toBe(code);
+      expect(stderr).not.toContain("by signal");
+      expect(alive(pid)).toBe(often === "each time");
+      if (code) {
+        expect(stderr).toContain("nothing was ended");
+        expect(readRecord(sessions, name)?.rotating).toBeFalsy();
+        // It goes on, so it takes mail as before.
+        expect(chat.readRun(run)?.closing).toBeNull();
+      }
+    },
+  );
+
   it("leaves a session its service moved to another pid meanwhile running, and no longer marked as being replaced", async () => {
     mkdirSync(state, { recursive: true });
     const name = "backlog-harbor";

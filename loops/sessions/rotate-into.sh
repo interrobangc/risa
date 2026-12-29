@@ -52,7 +52,8 @@
 #    --self` waits on (it reads and removes it), since this runs detached.
 # 2. Ends the old pid: a background session's record (headless, at that pid: its pid the
 #    record's, or the one the daemon moved it to) through `headless.ts stop <name>` (claude
-#    stop <bgId> under the record's config folder; it writes ended), else TERM; then a wait
+#    stop <bgId> under the record's config folder; it writes ended), else TERM. Where that stop fails
+#    twice before the program was asked, nothing is ended and the rotation is over (RISA-5708). Then a wait
 #    of up to RISA_ROTATE_WAIT seconds (default 20) for it to go, KILL after it, and, for a
 #    record session.sh wrote in the foreground, for that session.sh to record the end, so
 #    that write can't land on the new record. Then the old pid's mail waits and `asks --watch`
@@ -245,11 +246,15 @@ echo "Rotating $name${reason:+ ($reason)}: ending pid $old, then a fresh headles
 
 # The old turn's rest, when it holds a phone message (step 1); a session with no chat files has none.
 # In that time it may have ended and another process taken its name (a new launch, or its own resumed), which is never this run's to end.
-replaced() {
+replaced() { ends_nothing "$name is another process's now, no longer pid $old's"; }
+# ends_nothing WHY → gives this run up with the old session left as it was.
+ends_nothing() {
   release_slot
   # The same record where its service only moved it to another pid: it goes on, so no longer as one being replaced.
   [[ -z $rec_pid ]] || sessions set "$name" --if-pid "$rec_pid" rotating= >/dev/null 2>&1 || true
-  die "rotate-into: $name is another process's now, no longer pid $old's; nothing was ended"
+  [[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
+    node "$bin/sessions/rotate-facts.ts" chat-reopen "$name" "$rec_process" || true
+  die "rotate-into: $1; nothing was ended"
 }
 code=0
 [[ ! -d ${RISA_SESSIONS_DIR%/*}/.chat/$name ]] ||
@@ -257,9 +262,16 @@ code=0
 ((code != 3)) || replaced
 
 if [[ -n $headless ]]; then
-  code=0
-  node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
+  # 5: it failed before the job's own stop was asked (ps, its service, its record unread), and its service would
+  # resume a session ended by signal alone (RISA-5708): one more try, then this run gives up.
+  for try in 1 2; do
+    code=0
+    node "$bin/sessions/headless.ts" stop "$name" ${rec_process:+"$rec_process" "$old"} || code=$?
+    ((code == 5 && try == 1)) || break
+    sleep 2
+  done
   ((code != 3)) || replaced
+  ((code != 5)) || ends_nothing "the stop of $name failed before its program was asked to stop it"
   ((code == 0)) ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else

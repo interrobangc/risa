@@ -99,8 +99,12 @@ writeFileSync(join(state, "out.json"), JSON.stringify(out));
 `;
 
 // ps as the machine's, but failing for a node whose command line has PS_FAILS in it, on those of its calls (1, 2, …)
-// that PS_CALLS matches, or, with PS_CALLS "stopped", once a stop was asked for.
+// that PS_CALLS matches, or, with PS_CALLS "stopped", once a stop was asked for. The pid PS_GHOST always runs.
 const PS = `#!/usr/bin/env bash
+if [[ -n \${PS_GHOST:-} && "$*" == *"-p $PS_GHOST" ]]; then
+  echo "S 00:30"
+  exit 0
+fi
 if [[ -n \${PS_FAILS:-} && $(/bin/ps -o args= -p "$PPID") == *"$PS_FAILS"* ]]; then
   echo >> "$STUB_STATE/ps-calls"
   if [[ $PS_CALLS == stopped && -e $STUB_STATE/stops || $(($(wc -l < "$STUB_STATE/ps-calls"))) =~ ^($PS_CALLS)$ ]]; then
@@ -494,6 +498,54 @@ wait $!
     ];
     expect(await start(process.execPath, stop, taken).done).toBe(3);
     expect([alive(s.pid), alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, true, false]);
+    expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
+  });
+
+  it.each([
+    ["its record can't be read", HOSTED, "{", {}],
+    ["its record is gone", HOSTED, null, {}],
+    [
+      "its driver can't be read after the look",
+      DRIVEN,
+      "",
+      { PS_FAILS: "headless.ts stop", PS_CALLS: LATER },
+    ],
+  ])("says that no stop was asked when %s (RISA-5708)", async (_, fields, text, fails) => {
+    const s = await session();
+    const row = { pid: s.pid, id: HOSTED.bgId, kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", s.pid, { launchId: "l-1", ...fields });
+    const file = join(sessions, "prd-own.json");
+    if (text === null) rmSync(file);
+    else if (text) writeFileSync(file, text);
+    const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", `l-1.${s.pid}`, String(s.pid)];
+    expect(await start(process.execPath, stop, fails).done).toBe(5);
+    expect(existsSync(join(state, "ps-failed"))).toBe("PS_FAILS" in fails);
+    expect([alive(s.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
+  });
+
+  it("records no end where a new process took the record during the look and the old one reads dead (RISA-5709)", async () => {
+    const s = await session();
+    process.kill(s.pid, "SIGKILL");
+    await s.done;
+    const stray = start("sleep", ["300"]);
+    writeFileSync(join(state, "rows.json"), "[]");
+    record("prd-own", s.pid, { headless: true, launchId: "launch-1", bgId: "c50cd7df" });
+    const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", "--if-live"];
+    expect(await start(process.execPath, stop, { RETAKEN_BY: String(stray.pid) }).done).toBe(3);
+    expect([alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
+    expect(readRecord(sessions, "prd-own")).toMatchObject({ pid: stray.pid });
+    expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
+  });
+
+  it("records no end of a process that outlives the kill, though its service has no job of it (RISA-5710)", async () => {
+    const s = await session();
+    writeFileSync(join(state, "rows.json"), "[]");
+    record("prd-own", s.pid, { headless: true, bgId: "c50cd7df" });
+    const stop = `"$0" "$1" stop prd-own > "$STUB_STATE/stop.out" 2>&1`;
+    const args = ["-c", stop, process.execPath, join(main, "loops/sessions/headless.ts")];
+    expect(await start("bash", args, { STOP_EXIT: "1", PS_GHOST: String(s.pid) }).done).toBe(1);
+    expect(readFileSync(join(state, "stop.out"), "utf8")).toContain(`its process ${s.pid} outlived a kill`);
     expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
   });
 
