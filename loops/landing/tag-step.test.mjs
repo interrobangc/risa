@@ -97,9 +97,17 @@ describe("tagStep", () => {
       "revert(phone): the push waits (ACME-5)",
       "fix(phone): half of a push (ACME-6)",
       "fix(phone): a push's sound (ACME-7)",
+      "fix(phone): half of a late push (ACME-14)",
+      "fix(phone): a push's volume (ACME-15)",
       "feat(phone): a push's page",
     ]);
     const page = git(T0, ["rev-parse", "HEAD^2"]).trim();
+    commit(T0 - 4 * HOUR, "feat(phone): a push's sheet");
+    const sheet = git(T0, ["rev-parse", "HEAD"]).trim();
+    commit(T0 - 4 * HOUR, `fix(phone): no sheet yet\n\nThis reverts commit ${sheet}.`);
+    commit(T0 - 4 * HOUR, "revert(phone): the badge waits (ACME-13)");
+    // Filed by CI on main itself: no landing, though its item is known.
+    commit(T0 - 3 * HOUR, "test(phone): a flaky push is parked (ACME-10)");
     const all = () => [
       ...items(),
       { id: "ACME-5", type: "bug", title: "No push", status: "landed" },
@@ -107,13 +115,18 @@ describe("tagStep", () => {
       { id: "ACME-7", type: "bug", title: "No sound", status: "landed" },
       { id: "ACME-8", type: "feature", title: "The push's page", status: "landed", commit: page },
       { id: "ACME-9", type: "feature", title: "A page to come", status: "triaged", commit: page },
+      { id: "ACME-10", type: "bug", title: "Flaky push", status: "triaged" },
+      { id: "ACME-11", type: "feature", title: "The push's sheet", status: "landed", commit: sheet },
+      { id: "ACME-13", type: "feature", title: "The push's badge", status: "landed", commit: page },
+      { id: "ACME-14", type: "bug", title: "Late push", status: "ready", commit: "f".repeat(40) },
+      { id: "ACME-15", type: "bug", title: "Loud push", status: "ready", commit: page },
     ];
     tagStep(p, g(), { env: {}, out: () => {}, config, items: all, sessions: [] });
     const { ask, ids } = g().state.tagProposal;
-    expect(ids).toEqual(["ACME-1", "ACME-7"]);
+    expect(ids).toEqual(["ACME-1", "ACME-7", "ACME-15"]);
     const { text } = getAsk(p.asks, ask);
     expect(text).toContain("ACME-8 (The push's page)");
-    expect(text).not.toMatch(/ACME-[569]/);
+    expect(text).not.toMatch(/ACME-([569]|1[0134])\b/);
   });
 
   it("offers a minor when a whole topic closed since the tag (RISA-5423)", () => {

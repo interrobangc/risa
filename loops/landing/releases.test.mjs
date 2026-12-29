@@ -1,44 +1,54 @@
 // The release records (loops/landing/releases.ts): the ids between two tags on a throwaway repo,
 // the pure lookups, and the hub-only record helper (loops/store/hub-kinds.ts) with the hub call
 // injected, plus the hub's records.put taking the new kinds on PGlite.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { itemsBetween, listReleases, notices, putRelease, releaseCarrying } from "./releases.ts";
+import { itemsBetween, listReleases, notices, putRelease, releaseCarrying, workBetween } from "./releases.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const IDS = backlogIds({ backlog: { idPrefix: "BAKE", formerIdPrefix: "OVEN" } });
 
-/** A throwaway repo: three commits, each tagged; returns its git. */
-function repoWithTags() {
+/** A throwaway repo at v0.1.0: its git, and a commit of a file of its own. */
+function newRepo() {
   const dir = testTempDir("releases-repo-");
   const git = (/** @type {string[]} */ args) => {
-    const r = runGroup(
-      "git",
-      [
-        "-c",
-        "user.name=Pat Baker",
-        "-c",
-        "user.email=pat@bakery.test",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
-      { cwd: dir, encoding: "utf8", limit: 30 },
-    );
+    const who = [
+      "-c",
+      "user.name=Pat Baker",
+      "-c",
+      "user.email=pat@bakery.test",
+      "-c",
+      "commit.gpgsign=false",
+    ];
+    const r = runGroup("git", [...who, ...args], { cwd: dir, encoding: "utf8", limit: 30 });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     return String(r.stdout);
   };
-  git(["init", "-q", "-b", "main"]);
-  const commit = (/** @type {string} */ subject, /** @type {string} */ tag) => {
-    git(["commit", "-q", "--allow-empty", "-m", subject]);
-    git(["tag", tag]);
+  let made = 0;
+  const commit = (/** @type {string} */ message) => {
+    writeFileSync(join(dir, `loaf-${++made}`), message);
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", message]);
+    return git(["rev-parse", "HEAD"]).trim();
   };
-  commit("feat(oven): a first loaf (BAKE-1)", "v0.1.0");
-  commit("fix(oven): crust and rise (BAKE-2, OVEN-3)", "v0.2.0");
-  commit("feat(shop): opening hours (BAKE-4, BAKE-2)", "v0.3.0");
+  git(["init", "-q", "-b", "main"]);
+  commit("feat(oven): a first loaf (BAKE-1)");
+  git(["tag", "v0.1.0"]);
+  return { git, commit };
+}
+
+/** Three commits, each tagged; returns its git. */
+function repoWithTags() {
+  const { git, commit } = newRepo();
+  commit("fix(oven): crust and rise (BAKE-2, OVEN-3)");
+  git(["tag", "v0.2.0"]);
+  commit("feat(shop): opening hours (BAKE-4, BAKE-2)");
+  git(["tag", "v0.3.0"]);
   return git;
 }
 
@@ -52,17 +62,60 @@ describe("itemsBetween", () => {
 });
 
 describe("itemsBetween past a revert (RISA-5673)", () => {
-  const between = (/** @type {string[]} */ ...subjects) =>
-    itemsBetween("v0.1.0", "v0.2.0", { git: () => subjects.join("\n"), ids: IDS });
+  const between = (/** @type {string[]} */ ...subjects) => {
+    const { git, commit } = newRepo();
+    for (const s of subjects) commit(s);
+    return itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+  };
 
   it("leaves out an id a later revert names, in either form, and keeps one named again after it", () => {
     const fix = "fix(oven): crust (BAKE-2)";
     const other = "fix(oven): rise (BAKE-3)";
-    expect(between(fix, other, "revert(oven): the crust waits (BAKE-2)")).toEqual(["BAKE-3"]);
+    const back = "revert(oven): the crust waits (BAKE-2)";
+    expect(between(fix, other, back)).toEqual(["BAKE-3"]);
     expect(between(fix, other, `Revert "${fix}"`)).toEqual(["BAKE-3"]);
     expect(between(fix, `Revert "${fix}"`, `Revert "Revert "${fix}""`)).toEqual(["BAKE-2"]);
+    expect(between(fix, `Revert "${fix}"`, `Reapply "${fix}"`)).toEqual(["BAKE-2"]);
+    expect(between(fix, back, `Revert "${back}"`)).toEqual(["BAKE-2"]);
     expect(between(fix, "revert(oven): the crust waits (OVEN-2)", fix)).toEqual(["BAKE-2"]);
     expect(between("fix(oven): a revert keeps its crumbs (BAKE-2)")).toEqual(["BAKE-2"]);
+  });
+
+  it("leaves out what a revert names by its commit alone, a landing's whole branch too, until that is reverted", () => {
+    const { git, commit } = newRepo();
+    const now = () => workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    git(["checkout", "-q", "-b", "side"]);
+    const page = commit("feat(shop): a page");
+    commit("fix(shop): its hours (BAKE-5)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "feat(shop): land it", "side"]);
+    expect(now().commits).toContain(page);
+    expect([...now().named.keys()]).toEqual(["BAKE-5"]);
+    const landing = git(["rev-parse", "HEAD"]).trim();
+    const undo = commit(`fix: the shop as it was\n\nThis reverts commit ${landing}, reversing changes.`);
+    expect(now().commits).not.toContain(page);
+    expect(now().named.size).toBe(0);
+    commit(`fix: the shop back\n\nThis reverts commit ${undo}.`);
+    expect(now().commits).toContain(page);
+    expect([...now().named.keys()]).toEqual(["BAKE-5"]);
+  });
+
+  it("leaves out a branch's work a merge brought nothing of, until it comes, and the backlog tool's own commits", () => {
+    const { git, commit } = newRepo();
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): one wait (BAKE-6)");
+    git(["checkout", "-q", "main"]);
+    commit("fix(oven): rise (BAKE-3)");
+    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: kept for the next batch (BAKE-8)", "side"]);
+    commit("chore(backlog): BAKE-7: filed\n\nBacklog-Tool: ci-file");
+    // The trunk's own commits stay, though the branch merged them in changing nothing.
+    git(["checkout", "-q", "side"]);
+    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: merge main", "main"]);
+    git(["checkout", "-q", "main"]);
+    expect(now()).toEqual(["BAKE-3", "BAKE-8"]);
+    git(["cherry-pick", fix]);
+    expect(now()).toEqual(["BAKE-3", "BAKE-8", "BAKE-6"]);
   });
 });
 

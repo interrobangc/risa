@@ -15,6 +15,9 @@
 //                         prevTag..tag (no prevTag: the whole history to TAG), oldest first,
 //                         once each; a former-prefix id (B-772) read as its own (RISA-772); one
 //                         whose last naming is a revert is left out (RISA-5673)
+//   workBetween(prevTag, tag, { git, ids })   those ids, each with its landing; the ids taken out;
+//                         and the commits whose work is in TAG: none a merge brought nothing of,
+//                         none reverted, none the backlog tool's own bookkeeping
 //   putRelease(release, opts) / listReleases(opts)   the hub record, written (an existing
 //                         record's `safe` kept) and listed
 //   markSafe({ project, version, by, at }, opts)   re-puts that record with `safe`; throws
@@ -45,38 +48,158 @@ type HubKindOpts = import("../store/hub-kinds.ts").HubKindOpts;
 
 /** The default git: ARGS run in the current folder, stdout returned. */
 const runGit = (args: string[]): string =>
-  execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-
-/** Whether SUBJECT takes back what it names: `revert(…): …`, or git's `Revert "…"`; a revert of git's revert puts it back. */
-function takesBack(subject: string): boolean {
-  if (/^revert(\([^)]*\))?!?:/i.test(subject)) return true;
-  const [quoted = ""] = subject.match(/^(?:Revert ")+/) ?? [];
-  return (quoted.length / 'Revert "'.length) % 2 === 1;
-}
+  execFileSync("git", args, { encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "pipe"] });
 
 /**
- * The backlog ids named in the subjects of the commits after PREVTAG up to TAG (no PREVTAG:
- * every commit up to TAG), oldest first, each once; former-prefix ids read as current ones.
- * A revert takes out the ids it names, until a later commit names them again (RISA-5673).
+ * Whether SUBJECT takes back what it names: `revert(…): …`, or git's `Revert "…"` of what doesn't; git's `Revert` of
+ * a revert, and its `Reapply "…"`, put it back.
  */
-export function itemsBetween(
+function takesBack(subject: string): boolean {
+  let rest = subject;
+  let back = false;
+  for (let m = rest.match(/^(Revert|Reapply) "/); m; m = rest.match(/^(Revert|Reapply) "/)) {
+    if (m[1] === "Revert") back = !back;
+    rest = rest.slice(m[0].length);
+  }
+  return /^revert(\([^)]*\))?!?:/i.test(rest) ? !back : back;
+}
+
+type Commit = {
+  id: string;
+  /** when it was committed (ms) */
+  when: number;
+  tree: string;
+  parents: string[];
+  subject: string;
+  /** the full ids its message says it reverts */
+  reverts: string[];
+  /** the backlog tool's own: it names an item it writes of, none it carries */
+  bookkeeping: boolean;
+};
+
+/** The commits of RANGE, oldest first, and the tree of each and of the commits it starts from. */
+function readRange(git: (args: string[]) => string, range: string) {
+  const format = "%m%x1f%H%x1f%T%x1f%P%x1f%ct%x1f%s%x1f%b%x00";
+  const log = git(["log", "--boundary", "--topo-order", "--reverse", `--format=${format}`, range, "--"]);
+  const trees = new Map<string, string>();
+  const commits: Commit[] = [];
+  for (const entry of log.split("\0")) {
+    const [mark = "", id = "", tree = "", parents = "", when = "", subject = "", body = ""] = entry
+      .replace(/^\n/, "")
+      .split("\x1f");
+    if (!id) continue;
+    trees.set(id, tree);
+    if (mark === "-") continue;
+    commits.push({
+      ...{ id, tree, subject, when: Number(when) * 1000, parents: parents.split(" ").filter(Boolean) },
+      reverts: [...body.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1] as string),
+      bookkeeping: /^Backlog-Tool:/m.test(body),
+    });
+  }
+  return { commits, trees };
+}
+
+/** The commits FROM reaches in BYID, itself too; past a commit, those NEXT names. Never past one in SEEN, which grows. */
+function reach(
+  from: string | undefined,
+  byId: Map<string, Commit>,
+  next = (c: Commit) => c.parents,
+  seen = new Set<string>(),
+): Set<string> {
+  const todo = [from];
+  for (let id = todo.pop(); id; id = todo.pop()) {
+    const c = byId.get(id);
+    if (!c || seen.has(id)) continue;
+    seen.add(id);
+    todo.push(...next(c));
+  }
+  return seen;
+}
+
+/** Of COMMITS (oldest first), those a later one that stands reverts by its id; of a merge, all it brought. */
+function revertedOf(commits: Commit[], byId: Map<string, Commit>): Set<string> {
+  const out = new Set<string>();
+  for (const c of [...commits].reverse()) {
+    if (out.has(c.id)) continue;
+    for (const id of c.reverts) {
+      out.add(id);
+      const [first, second] = byId.get(id)?.parents ?? [];
+      if (!second) continue;
+      const before = reach(first, byId);
+      for (const brought of reach(second, byId)) if (!before.has(brought)) out.add(brought);
+    }
+  }
+  return out;
+}
+
+/** When each commit came onto the line TIP is the end of (ms): the time of the first commit on it that reaches it. */
+function broughtAt(tip: string, byId: Map<string, Commit>): Map<string, number> {
+  const line = [...reach(tip, byId, (c) => c.parents.slice(0, 1))].reverse();
+  const at = new Map<string, number>();
+  const seen = new Set<string>();
+  for (const id of line)
+    for (const brought of reach(id, byId, undefined, seen))
+      if (!at.has(brought)) at.set(brought, byId.get(id)?.when as number);
+  return at;
+}
+
+/** An id named: when its newest naming came onto the trunk (ms), and whether a landing, a merge there, names it. */
+export type Named = { at: number; landing: boolean };
+
+/**
+ * What the commits after PREVTAG up to TAG (no PREVTAG: every commit up to TAG) carry: the backlog ids their subjects
+ * name (NAMED, oldest first, former-prefix ids read as current ones); the ids a revert TOOK out, until a later commit
+ * names them again; and the COMMITS whose work is in TAG. A merge that changed nothing of its first parent brought
+ * none of the other's: a branch kept its work for later so (RISA-5646, RISA-5673). What its own subject names stays:
+ * the trunk may have had the same change already.
+ */
+export function workBetween(
   prevTag: string | null | undefined,
   tag: string,
   {
     git = runGit,
     ids = backlogIds(),
   }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds> } = {},
-): string[] {
-  const range = prevTag ? `${prevTag}..${tag}` : tag;
-  const subjects = git(["log", "--topo-order", "--reverse", "--format=%s", range, "--"]);
+): { named: Map<string, Named>; took: Set<string>; commits: string[] } {
+  const { commits: read, trees } = readRange(git, prevTag ? `${prevTag}..${tag}` : tag);
+  const byId = new Map(read.map((c) => [c.id, c]));
+  const tip = git(["rev-parse", `${tag}^{commit}`]).trim();
+  const broughtNothing = (c: Commit) => c.parents.length > 1 && trees.get(c.parents[0] as string) === c.tree;
+  const inTag = reach(tip, byId, (c) => (broughtNothing(c) ? c.parents.slice(0, 1) : c.parents));
+  const carried = read.filter((c) => inTag.has(c.id));
+  const reverted = revertedOf(carried, byId);
+  const commits = carried.filter((c) => !reverted.has(c.id) && !c.bookkeeping);
   const find = new RegExp(`\\b${ids.lookupPattern}\\b`, "gi");
-  const seen = new Set<string>();
-  for (const subject of subjects.split("\n")) {
-    const back = takesBack(subject);
-    for (const m of subject.matchAll(find)) seen[back ? "delete" : "add"](ids.normalize(m[0]));
+  const at = broughtAt(tip, byId);
+  const line = reach(tip, byId, (c) => c.parents.slice(0, 1));
+  const named = new Map<string, Named>();
+  const took = new Set<string>();
+  for (const c of commits) {
+    const back = takesBack(c.subject);
+    const landing = c.parents.length > 1 && line.has(c.id) && !broughtNothing(c);
+    for (const m of c.subject.matchAll(find)) {
+      const id = ids.normalize(m[0]);
+      if (back) {
+        named.delete(id);
+        took.add(id);
+      } else {
+        const before = named.get(id);
+        const when = at.get(c.id) as number;
+        named.set(id, {
+          at: Math.max(when, before?.at ?? 0),
+          landing: landing || (before?.landing ?? false),
+        });
+        took.delete(id);
+      }
+    }
   }
-  return [...seen];
+  return { named, took, commits: commits.map((c) => c.id) };
 }
+
+/** workBetween's ids. */
+export const itemsBetween = (...args: Parameters<typeof workBetween>): string[] => [
+  ...workBetween(...args).named.keys(),
+];
 
 /** A release's hub key. */
 export const releaseKey = (r: { project: string; version: string }) => `${r.project}@${r.version}`;
