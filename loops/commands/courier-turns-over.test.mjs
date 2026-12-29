@@ -285,6 +285,8 @@ it("a conversation the hub gives no owner holds up no other, and is asked for ag
   await talker(m, "cook", [typed("two")]);
   let refuses = true;
   const { lines } = await m.start({
+    // Given, the start isn't waited for: a pass is clean only once the hub gives it.
+    connectTo: async () => ({ ...db, end: async () => {}, abort: undefined }),
     seam: async (on, op, args) => {
       if (op === "console.bind" && args.conversation === scout.conversation && refuses)
         throw new Error("no such conversation");
