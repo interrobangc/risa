@@ -114,8 +114,19 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now()).toEqual(["BAKE-2"]);
     // The backlog tool's word of an item, taken back, is none of its work.
     const note = commit("chore(backlog): BAKE-2: note\n\nBacklog-Tool: note");
-    commit(`chore: no note\n\nThis reverts commit ${note}.`);
+    commit(`Revert "chore(backlog): BAKE-2: note"\n\nThis reverts commit ${note}.`);
     expect(now()).toEqual(["BAKE-2"]);
+  });
+
+  it("leaves out an item the landing alone names once a fix it brought is reverted, and keeps those its other fixes name", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): crust, naming no item");
+    commit("fix(oven): rise (BAKE-3)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land both (BAKE-2, BAKE-3)", "side"]);
+    commit(`fix: the crust as it was\n\nThis reverts commit ${fix}.`);
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS })).toEqual(["BAKE-3"]);
   });
 
   it("gives the messages of the work there alone: a breaking change kept for later is none", () => {
