@@ -594,8 +594,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(again.status, again.out).toBe(0);
       expect(readFileSync(plan, "utf8")).toBe(later);
       expect(bgCalls().at(-1).args.at(-1)).toContain("Jam, the rerun");
-      const live = record("slice-s-1");
-      const starts = bgCalls().length;
+      let live = record("slice-s-1");
+      let starts = bgCalls().length;
       /** A restart that can't have the saved plan starts nothing and leaves the session it would have ended. */
       const refusedFor = (/** @type {string} */ why, more = {}) => {
         const r = newSh(["slice", "s", "1", "--restart"], { ...extra, ...more });
@@ -624,6 +624,18 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       refusedFor("can't be fetched");
       renameSync(join(gitDir, "s.base"), join(gitDir, "risa-plans/s.base"));
       renameSync(`${remote}.away`, remote);
+      // A saved plan its prompt would refuse, which is asked for only once the old session is stopped.
+      save(
+        later.replace(
+          "Stack: no · Reads: none · Tests: unit\n\n## Slice 2",
+          "Stack: no · Reads: none · Tests: unit · Model: typo\n\n## Slice 2",
+        ),
+      );
+      refusedFor("slice 1");
+      save(later);
+      expect(newSh(["slice", "s", "1", "--restart"], extra).status).toBe(0);
+      live = record("slice-s-1");
+      starts = bgCalls().length;
       writeFileSync(plan, `${later}\nA note of the slice's own.\n`);
       save(later.replace("the rerun", "the second rerun"));
       refusedFor("plans pull s");

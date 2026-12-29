@@ -14,12 +14,13 @@
 // prompt.sh's stderr is this process's as it is written: a continuing prompt's slot wait shows while it
 // waits (RISA-3527).
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { refreshPlan } from "../planning/door.ts";
+import { planFile, refreshPlan } from "../planning/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
 import {
@@ -37,6 +38,7 @@ import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
 import { liveHeadless, liveId, stopSlice, where } from "./slice-live.ts";
 import { modelOf } from "./slice-model.ts";
+import { fieldsOf } from "./slice-prompt.ts";
 import { handoffMarker } from "./slice-name.ts";
 import { dropStored, leadingBrief } from "./start-brief.ts";
 
@@ -131,7 +133,8 @@ export const restartSlice = (topic: string, n: string, was: string | undefined, 
     refusePlan(w.worktree, topic, n);
     const { record } = refuseHeld();
     try {
-      stopSlice(w, record);
+      // With no record there is none to stop: one that comes up now is another's.
+      if (record) stopSlice(w, record);
     } catch (e) {
       refuseHeld();
       throw e;
@@ -245,10 +248,19 @@ function stalePlan(worktree: string, topic: string): string | null {
   }
 }
 
-/** Throws where slice N would go on by an older plan. */
+/** Throws where slice N would go on by an older plan, or the saved one has no such slice to go on with. */
 function refusePlan(worktree: string, topic: string, n: string) {
   const stale = stalePlan(worktree, topic);
   if (stale) throw new Held(`${stale}, then start slice ${n} again`);
+  const { config } = loadConfig();
+  const file = join(worktree, planFile(config, topic, "plan"));
+  if (!existsSync(file)) return;
+  try {
+    // As its prompt reads it, which comes only once the old session is stopped.
+    fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config);
+  } catch (e) {
+    throw new Held(e instanceof Error ? e.message : String(e));
+  }
 }
 
 /**
