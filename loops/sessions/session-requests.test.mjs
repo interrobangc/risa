@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { START_GRACE_MS } from "../dispatch/keep-alive.ts";
 import { requestStep } from "../test-support/dispatch-calls.ts";
@@ -34,7 +34,7 @@ import {
   RequestsDown,
 } from "./request-store.ts";
 import { pendingPart, requestLine, requestNotice } from "./request-text.ts";
-import { waitLoop } from "./session-command.ts";
+import { sessionCommand, waitLoop } from "./session-command.ts";
 import { RequestError } from "./request-error.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
@@ -300,6 +300,22 @@ describe("a plan-edit task (RISA-3098)", () => {
     expect(readRequests(dir)).toEqual([]);
   });
 
+  it("refuses the command's --interactive on a task before it reads the plan (RISA-5728)", async () => {
+    const brief = join(root, "marked-task.md");
+    writeFileSync(brief, "Plan edit: tides slice 11, Model: opus\n");
+    vi.stubEnv("RISA_REQUESTS_DIR", dir);
+    const never = () => {
+      throw new Error("read");
+    };
+    await expect(
+      sessionCommand(["request", "task", "tides", "--interactive", "--brief", brief], {
+        plans: never,
+        send: never,
+      }),
+    ).rejects.toThrow(/no --interactive/);
+    vi.unstubAllEnvs();
+  });
+
   it("files the task as before for an edit the plan lacks, or one it can't read", () => {
     for (const line of [
       "Plan edit: tides slice 1, Model: opus",
@@ -374,10 +390,29 @@ describe("the open line", () => {
       sh,
     });
 
-  it("opens a record with no role as a plain backlog session, its brief falling back to none", () => {
-    expect(line({ brief: "/b.md" })).toBe(
-      `cd '/m' && prompt="$('/t/loops/prompt.sh' backlog --name 'tides' --brief '/b.md' || '/t/loops/prompt.sh' backlog --name 'tides')" && exec '/t/loops/sessions/session.sh' backlog-tides --kind backlog --managed --headless -- --model 'opus' --remote-control 'backlog - tides' "$prompt"`,
+  it("opens a record with no role as a plain backlog session, on a release whose prompt takes a name and one's that doesn't (RISA-5728)", () => {
+    const bin = join(root, "named-prompt");
+    mkdirSync(bin, { recursive: true });
+    const wrapper = join(bin, "session.sh");
+    writeFileSync(wrapper, `#!/usr/bin/env bash\nprintf '%s ' "$@"\n`);
+    chmodSync(wrapper, 0o755);
+    const opened = (/** @type {string} */ refuses, extra = {}) => {
+      const text = `#!/usr/bin/env bash\n[[ " $* " != *" ${refuses} "* ]] || exit 2\nprintf 'prompt(%s)' "$*"\n`;
+      writeFileSync(join(bin, "prompt.sh"), text);
+      chmodSync(join(bin, "prompt.sh"), 0o755);
+      const request = req("r1", "tides", { brief: "/b.md", ...extra });
+      const r = runGroup("bash", ["-c", requestLine({ request, main: bin, wrapper, sh })], {
+        encoding: "utf8",
+      });
+      return { status: r.status, out: r.stdout };
+    };
+    expect(opened("nothing").out).toMatch(
+      /^backlog-tides --kind backlog --managed .*prompt\(backlog --name tides --brief \/b\.md\) $/,
     );
+    expect(opened("--brief").out).toContain("prompt(backlog --name tides)");
+    expect(opened("--name").out).toContain("prompt(backlog --brief /b.md)");
+    // An interactive one is never opened as one that isn't.
+    expect(opened("--name", { interactive: true }).status).not.toBe(0);
   });
 
   it("passes a researcher's role to the wrapper and renders its prompt, the brief optional", () => {

@@ -15,6 +15,7 @@
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
+import { coordinatorKept } from "../shared/dispatch-names.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -41,16 +42,16 @@ export type Send = (message: {
 const require = createRequire(import.meta.url);
 // By their URLs: a fixture that copies the front door then copies them too (test-loops-files.mjs).
 const LIVE = fileURLToPath(new URL("./coordinator-live.ts", import.meta.url));
-const CALLER = fileURLToPath(new URL("./caller-session.ts", import.meta.url));
+const CALLER = fileURLToPath(new URL("./caller-identity.ts", import.meta.url));
 const liveModule = (): typeof import("./coordinator-live.ts") => require(LIVE);
-const callerModule = (): typeof import("./caller-session.ts") => require(CALLER);
+const callerModule = (): typeof import("./caller-identity.ts") => require(CALLER);
 const RECORD = fileURLToPath(new URL("./record.ts", import.meta.url));
 const recordModule = (): typeof import("./record.ts") => require(RECORD);
 const BACKEND = fileURLToPath(new URL("../store/live-backend.ts", import.meta.url));
 const backendModule = (): typeof import("../store/live-backend.ts") => require(BACKEND);
 
 /** Whether ENV names a hub: with none there are no messages, and the dispatcher keeps no coordinator. */
-export const hasHub = (env: Env) => !!backendModule().hubEnv(env as NodeJS.ProcessEnv).RISA_HUB_URL;
+export const hasHub = (env: Env) => backendModule().hubConfigured(env as NodeJS.ProcessEnv);
 
 /** Who hands over, and whether a coordinator is live to take it now. */
 export type HandsOver = { session: string; live: boolean };
@@ -58,8 +59,8 @@ export type HandsOver = { session: string; live: boolean };
 /**
  * Whether what the caller asks for is the coordinator's to do: null when the caller does it itself (Risa's
  * own call, a caller that is no backlog-kind session or is a task, a project with no coordinator), else who
- * hands it over. A project has a coordinator while one is live, or while its dispatcher keeps one: with a hub
- * configured and RISA_KEEP_SESSIONS not `off` (dispatch's keptKinds). LIVEONLY: only a live one counts.
+ * hands it over. A project has a coordinator while its dispatcher keeps one (coordinatorKept), live just now or
+ * not. LIVEONLY (a restart): while one is live, kept or not.
  */
 export function handOverTo({
   main,
@@ -73,9 +74,8 @@ export function handOverTo({
   if (env[NO_HAND_OVER]) return null;
   const dir = env.RISA_SESSIONS_DIR || recordModule().sessionsDirOf(main);
   const live = liveModule().coordinatorLiveIn(dir);
-  const kept = () => env.RISA_KEEP_SESSIONS !== "off" && hasHub(env);
-  if (!live && (liveOnly || !kept())) return null;
-  const session = callerModule().callerSession(main, env);
+  if (liveOnly ? !live : !coordinatorKept(env, hasHub(env))) return null;
+  const session = callerModule().callerIdentity(main, env);
   const record = session ? recordModule().readRecord(dir, session) : null;
   return session && record?.kind === "backlog" && record.role !== "task" ? { session, live } : null;
 }

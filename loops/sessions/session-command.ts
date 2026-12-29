@@ -15,16 +15,13 @@
 // <text>`) that the topic's plan already holds is not filed: one line says so (request-plan-edit.ts).
 import { oneLine } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
-import { oursAbove } from "../providers/door.ts";
-import { processTable } from "../shared/processes.ts";
 import { connectFailure } from "../store/hub-db.ts";
-import { callerSession } from "./caller-session.ts";
+import { callerIdentity, sessionAbove } from "./caller-identity.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { handOverTo, nowRefusal, toCoordinator } from "./hand-over.ts";
 import type { HandsOver, Send } from "./hand-over.ts";
 import { recordLive } from "./liveness.ts";
-import { recordOfClaude } from "./record-target.ts";
-import { readRecord, readRecords } from "./record.ts";
+import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { cancelRequest, waitOutcome } from "./request-decision.ts";
 import { RequestError } from "./request-error.ts";
@@ -36,6 +33,7 @@ import {
   NAME_RULE,
   REASONS,
   ROLES,
+  TASK_UNMARKED,
   openRequest,
   readAllRequests,
   readRequest,
@@ -138,20 +136,6 @@ async function waitFor(dir: string, args: string[]) {
   return outcome.code;
 }
 
-/** The live session record of the calling shell's ancestor claude, by name, or null. */
-function callerName(sessionsDir: string | undefined) {
-  if (!sessionsDir) return null;
-  try {
-    const table = processTable();
-    const pid = oursAbove(process.pid, table, { background: true });
-    if (!pid) return null;
-    return recordOfClaude(pid, readRecords(sessionsDir), { args: table.get(pid)?.args ?? "" })?.name ?? null;
-  } catch {
-    // fallback: no live holder found (no Claude ancestor, no records) is the usual answer
-    return null;
-  }
-}
-
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
  * send when the coordinator is told. Throws a RequestError on a bad call.
@@ -203,7 +187,7 @@ export async function sessionCommand(
     dir,
     {
       ...asked,
-      from: byCoordinator ? to.session : callerName(process.env.RISA_SESSIONS_DIR),
+      from: byCoordinator ? to.session : sessionAbove(process.env.RISA_SESSIONS_DIR),
       asked: !!byCoordinator,
     },
     asked.role === "task" ? await plans() : undefined,
@@ -244,6 +228,8 @@ function requestOptions([kind, name, ...opts]: string[]) {
     if (why) throw new RequestError(why);
   }
   const role = kind === "backlog" ? null : kind;
+  // Before the brief is read for a plan edit already made, which files nothing.
+  if (role === "task" && interactive) throw new RequestError(TASK_UNMARKED);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (!role && !reason)
     throw new RequestError(
@@ -285,7 +271,7 @@ function open(dir: string, args: string[]) {
   if (!id || !/^r\d+$/.test(id) || more.length)
     throw new RequestError(`usage: ${toolCmd.prd} session open <rN>`);
   const main = process.env.RISA_MAIN || process.cwd();
-  const caller = callerSession(main, process.env) ?? callerName(process.env.RISA_SESSIONS_DIR);
+  const caller = callerIdentity(main, process.env);
   if (caller && caller !== COORDINATOR)
     throw new RequestError(
       `only the coordinator opens a request, or the user from their own terminal, not ${caller}`,

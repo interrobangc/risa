@@ -27,13 +27,15 @@ export function die(text: string): never {
   throw new Exit(refuse(text));
 }
 
+/** Whether ENV is a session's, on any program: Claude Code's own mark, or the name Risa starts each with. */
+const inSession = (env: Env): boolean => !!(env.CLAUDECODE || env.RISA_SESSION_NAME || env.RISA_SESSION);
+
 /**
  * Who started a hotfix given no --by: the user only from a terminal (stdin and stdout both TTYs)
- * outside a Claude session (CLAUDECODE unset, workspace.ts's and service-cli.ts's test), else an
- * agent, whose start runs through (RISA-2446).
+ * outside a session, else an agent, whose start runs through (RISA-2446).
  */
 export function defaultStarter(stdinTTY: boolean, stdoutTTY: boolean, env: Env): "user" | "agent" {
-  return stdinTTY && stdoutTTY && !env.CLAUDECODE ? "user" : "agent";
+  return stdinTTY && stdoutTTY && !inSession(env) ? "user" : "agent";
 }
 
 export type HotfixOptions = {
@@ -115,7 +117,7 @@ export function hotfixOptions(name: string, rest: string[], env: Env): HotfixOpt
     die(`hotfix: --by user, coordinator, tender, orchestrator or agent, not '${by}'`);
   if (interactive && by) die("hotfix: --interactive says the user started it: give no --by with it");
   // An agent's word that the user started it is the mark they ask for by name (RISA-5728).
-  if (by === "user" && env.CLAUDECODE)
+  if (by === "user" && inSession(env))
     die(
       "hotfix: --by user is a terminal's: on the user's word \"interactive\" pass --interactive; else no --by",
     );

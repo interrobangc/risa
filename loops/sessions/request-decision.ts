@@ -92,6 +92,9 @@ function liveBacklog({
   return held;
 }
 
+/** Whether the live session UP is what REQUEST asked for: its role and its mark. */
+export const isAsked = (request: SessionRequest, up: RequestSession): boolean => !otherThan(request, up);
+
 /** Why the live session UP isn't what REQUEST asks for, or null: its role and its mark are the request's. */
 function otherThan(request: SessionRequest, up: RequestSession): string | null {
   const words = (role: string | undefined, interactive: boolean) =>
@@ -177,6 +180,8 @@ export type WatchDecision = {
   action: "confirm" | "wait" | "retry" | "fail";
   request: SessionRequest;
   why: string;
+  /** Confirmed, and over already: it started, and isn't up now. */
+  ended?: true;
 };
 
 /**
@@ -231,9 +236,10 @@ export function watchDecision({
           action: "confirm",
           request,
           why: `lived ${Math.round((ended - started) / 1000)} seconds`,
+          ended: true,
         });
       else if (s.record.ended && s.record.exit === 0)
-        out.push({ action: "confirm", request, why: "ended with exit 0" });
+        out.push({ action: "confirm", request, why: "ended with exit 0", ended: true });
       else miss(`${request.session} ended with exit ${s.record.exit ?? "unknown"}`);
       continue;
     }

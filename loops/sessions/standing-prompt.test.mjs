@@ -145,6 +145,20 @@ describe("a marked and an unmarked session (RISA-5728)", () => {
       expect(rule, kind).toMatch(/ask --report/);
       expect(rule, kind).not.toMatch(/ message /);
     }
+    const { text } = await ask("researcher", ["tides"]);
+    expect(text).not.toMatch(/`\S+ messages?\b/);
+    expect((await ask("researcher", ["tides"], HUB)).text).toMatch(/`\S+ messages\b/);
+  });
+
+  it("an unmarked hotfix's question goes by message, and with no hub by `ask`", async () => {
+    const rule = async (/** @type {Record<string, string>} */ env) =>
+      (await ask("hotfix", ["nobody"], env)).text
+        .split("\n")
+        .find((l) => l.includes("started this hotfix, not the user"));
+    expect(await rule(HUB)).toMatch(/--to coordinator/);
+    const alone = await rule({});
+    expect(alone).toMatch(/the main backlog session by `\S+ ask`/);
+    expect(alone).not.toMatch(/`\S+ message |--to /);
   });
 
   it("only a marked one wears a persona, and a mark without a name is refused", async () => {

@@ -4,7 +4,8 @@ import { dirname } from "node:path";
 import { cycleLandings, cycleTarget } from "./cycle-facts.ts";
 import type { Drain } from "../scheduling/door.ts";
 import { cycleSessions, cycledEntry } from "../sessions/door.ts";
-import { hubConfigured, keptKinds } from "./keep-alive.ts";
+import { keptKinds, sessionsKept } from "../shared/dispatch-names.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
 import { launchBin } from "./launch-bin.ts";
 import { run } from "./run.ts";
 import { readState } from "./state.ts";
@@ -19,7 +20,7 @@ export const cycleStep: Step<{ drain: Drain }> = {
   step(facts, { drain }, say) {
     const { p, g, env } = facts;
     const { now, work } = g.facts;
-    if (work?.on === false || drain.state !== "normal" || env.RISA_KEEP_SESSIONS === "off") return false;
+    if (work?.on === false || drain.state !== "normal" || !sessionsKept(env)) return false;
     const { update } = stepDoor(facts);
     const cycled = cycleSessions({
       main: p.main,

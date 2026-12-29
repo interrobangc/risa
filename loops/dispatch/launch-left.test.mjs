@@ -131,10 +131,13 @@ describe("a planner's launch that fails with its session up", () => {
 describe("a requested session's launch that fails with its session up (RISA-4787)", () => {
   it("is opened, its record naming the session, so nobody asks for a second", () => {
     launchLeavesSession({ row: true, at: main });
+    // An earlier session of the name was interactive: this one, unmarked, takes no mark of its (RISA-5728).
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, "backlog-ux.json"), JSON.stringify({ kind: "backlog", interactive: true }));
     const r = createRequest(join(loops, ".requests"), { name: "ux", now: T0 * 1000 });
     expect(ok()).toContain(`session request ${r.id}: opened backlog-ux`);
     expect(record("backlog-ux")).toMatchObject({
-      ...{ kind: "backlog", remote: r.remote, managed: true, headless: true },
+      ...{ kind: "backlog", remote: r.remote, interactive: false, managed: true, headless: true },
       ...{ pid: Number(readFileSync(pidFile(), "utf8")), sessionId: SESSION_ID },
     });
   });

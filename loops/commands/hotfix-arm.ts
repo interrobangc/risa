@@ -126,8 +126,9 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // The topic a rerun's hotfix follows is its record's (RISA-5242), handed over or opened here.
   follows ||= field("follows");
   // Who started it: a standing worktree's record says, and nothing changes its mark (RISA-5728); with the
-  // worktree gone, an old record's starter doesn't count.
-  const starter = isDir(dir) ? field("by") : "";
+  // worktree gone, an old record's starter doesn't count. A standing one that names no starter is unmarked,
+  // as an agent's.
+  const starter = isDir(dir) && rec ? field("by") || "agent" : "";
   if (starter && by && (by === "user") !== (starter === "user"))
     die(
       `hotfix: ${session} is ${starter === "user" ? "the user's, interactive" : `unmarked, started by ${starter}`}, and stays so: rerun it without ${by === "user" ? "--interactive" : `--by ${by}`}`,

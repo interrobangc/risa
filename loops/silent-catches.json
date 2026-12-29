@@ -52,7 +52,6 @@
   "loops/config/setup.ts": 2,
   "loops/config/types-link.ts": 4,
   "loops/cost/escapes.ts": 1,
-  "loops/dispatch/keep-alive.ts": 1,
   "loops/docs-budget.ts": 2,
   "loops/fleet/fleet-digest.ts": 1,
   "loops/fleet/peers.ts": 1,

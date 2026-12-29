@@ -14,6 +14,7 @@ import type { StandingKind } from "./prompt-kinds.ts";
 import { commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";
 import type { Env, Gathering } from "./prompt-facts.ts";
 import { defaultDir, readRecord } from "./record.ts";
+import { userFacing } from "./captain.ts";
 import { hasHub } from "./hand-over.ts";
 
 /** This tool's install: the folder above loops/. A test that runs a copy of loops/ alone names the one it copied. */
@@ -146,7 +147,8 @@ function hotfixRecord(name: string): { by: string | null; item: string | null } 
   try {
     const record = readRecord(defaultDir(), `hotfix-${name}`) as { by?: string; item?: string } | null;
     const by = record?.by || "agent";
-    return { by: by === "user" ? null : by, item: record?.item || null };
+    const users = userFacing({ name: `hotfix-${name}`, kind: "hotfix", by });
+    return { by: users ? null : by, item: record?.item || null };
   } catch {
     // Not a name a record can have: nobody said who started it.
     return { by: "agent", item: null };
@@ -190,7 +192,15 @@ function hotfixPrompt([name, fix]: string[], g: Gathering): Prompt {
   const { by, item } = hotfixRecord(name);
   // One an agent started talks to no user, so it wears no persona (RISA-1688).
   const persona = by === null ? personaFor("hotfix", `hotfix-${name}`, g) : null;
-  return prompt("hotfix", { ...commonFacts(g), name, by, item, fix: fix || null, persona });
+  return prompt("hotfix", {
+    ...commonFacts(g),
+    name,
+    by,
+    item,
+    fix: fix || null,
+    persona,
+    hub: hasHub(g.env),
+  });
 }
 
 /** Refuses ARGS for a kind that takes none. */

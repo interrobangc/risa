@@ -414,8 +414,10 @@ function requestDoor({
         const found = findLaunched(p.sessions, request.session, p.main, since);
         if (found.state === "live") {
           const { role, model, remote } = request;
+          // Its mark too, set or not: an old record under the name lends it none (RISA-5728).
+          const interactive = request.interactive === true;
           writeRecord(p.sessions, request.session, {
-            ...{ kind: "backlog", role, model, remote, managed: true },
+            ...{ kind: "backlog", role, interactive, model, remote, managed: true },
             ...found.fields,
           });
           return null;

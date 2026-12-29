@@ -107,6 +107,7 @@
     "inboxEvent",
     "inboxTargets",
     "inboxUntrusted",
+    "isAsked",
     "isHeadless",
     "isRequestError",
     "keepsOneWait",

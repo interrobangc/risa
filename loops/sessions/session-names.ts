@@ -17,7 +17,8 @@
 //
 // CLI (the machine's flavor, from the machine config; one that doesn't load reads
 // as the default):
-//   node session-names.ts display <name> <kind> <remote> <project> [<role>] [<interactive>]
+//   node session-names.ts display <name> <kind> <remote> <project>
+//     the display name the session's next one will wear (rotate.sh): its role and mark are its record's
 //   node session-names.ts start <name> <kind> <remote> <project> [<role>] [<interactive>]
 //     the display name, then the persona the session's first record keeps (a
 //     blank line for none; startName): session.sh's, at a session's start, with a
@@ -36,6 +37,7 @@ import {
 } from "./captain.ts";
 import type { Talker, Worn } from "./captain.ts";
 import { defaultDir, readRecord } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
 import {
   DEFAULT_FLAVOR,
   kindOfName,
@@ -134,6 +136,24 @@ export function startName(
   return { display: `${lab ? `${lab} · ` : ""}${base}${tag}`, persona: keep(p) };
 }
 
+/** NAME's record, or null: none, or one that can't be read, which is said. */
+function recorded(name: string): SessionRecord | null {
+  try {
+    return readRecord(defaultDir(), name);
+  } catch (e) {
+    // No records folder: no record.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+/** The role and the mark NAME's record has. */
+const recordedAs = (name: string) => {
+  const record = recorded(name);
+  return { role: record?.role, interactive: record?.interactive === true };
+};
+
 /**
  * session.sh's start answer (the CLI's start; sessions/session-start.ts): the display name and
  * the persona its first record keeps, a hotfix's starter read from its record (prd.sh hotfix
@@ -155,18 +175,7 @@ export function startNamed({
   role?: string | null;
   interactive?: boolean;
 }): { display: string; persona: string } {
-  let by: string | null = null;
-  if (kind === "hotfix") {
-    try {
-      by = readRecord(defaultDir(), name)?.by ?? null;
-    } catch (e) {
-      // No records folder: nobody said who started it.
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        console.error(
-          `session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`,
-        );
-    }
-  }
+  const by = kind === "hotfix" ? (recorded(name)?.by ?? null) : null;
   return startName({ name, kind, remote, project, by, role: role || null, interactive }, machineFlavor());
 }
 
@@ -186,10 +195,12 @@ if (isMain()) {
   const [verb, name, kind, remote, project, role = "", mark] = process.argv.slice(2);
   if ((verb !== "display" && verb !== "start") || !name || !kind || !remote || !project) {
     console.error(
-      "usage: session-names.ts display|start <name> <kind> <remote> <project> [<role>] [<interactive>]",
+      "usage: session-names.ts display <name> <kind> <remote> <project> | start <name> <kind> <remote> <project> [<role>] [<interactive>]",
     );
     process.exit(2);
   }
-  const named = startNamed({ name, kind, remote, project, role, interactive: mark === "true" });
+  // A hand-over keeps a mark that is set, and makes one with none unmarked (rotate-into.sh).
+  const kept = verb === "display" ? recordedAs(name) : { role, interactive: mark === "true" };
+  const named = startNamed({ name, kind, remote, project, ...kept });
   console.log(verb === "start" ? `${named.display}\n${named.persona}` : named.display);
 }

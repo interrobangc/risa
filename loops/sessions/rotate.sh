@@ -65,7 +65,7 @@
 # same name, model and Remote Control (the main one, backlog, under a new
 # captain's name: captain.ts); --brief puts the file at the top of the
 # new prompt (a file it can't use is refused before anything ends, and the file
-# is deleted once read). --brief-path prints where to write one. A session
+# is deleted once read). --brief-path prints where to write one. A backlog-<name>
 # whose record has role researcher reopens the same way, as a researcher (rotate-into.sh
 # reads the role); one with role task is refused: a task never rotates. The inbox
 # session reopens fresh the same way in its own directory, on Opus at low
@@ -112,7 +112,7 @@ refuse() {
   die "$@"
 }
 
-# shown NAME KIND REMOTE [ROLE] [MARK] → the name the fresh session NAME will wear on Remote Control, as
+# shown NAME KIND REMOTE → the name the fresh session NAME will wear on Remote Control, as
 # session.sh qualifies it (session-names.ts display; REMOTE as rotate-into.sh passes it), quoted
 # for a line: ` as "<name>" on Remote Control`; "" when it can't be worked out, and the lines keep
 # their old wording: the rotation never fails over it (RISA-1131). The old session, still running,
@@ -121,7 +121,7 @@ refuse() {
 # session.sh's draw will; the draw itself is session.sh's, unchanged.
 shown() {
   local d
-  d=$(node "$bin/sessions/session-names.ts" display "$1" "$2" "$3" "${project_name:-}" "${4:-}" "${5:-}" 2>/dev/null) || d=""
+  d=$(node "$bin/sessions/session-names.ts" display "$1" "$2" "$3" "${project_name:-}" 2>/dev/null) || d=""
   [[ -z $d || $d == *$'\n'* ]] || printf ' as "%s" on Remote Control' "$d"
 }
 # record_remote NAME → the Remote Control name NAME's record keeps, or "".
@@ -306,8 +306,7 @@ if [[ -n $self ]]; then
       # rotate-into.sh's Remote Control name: the captain drawn for the main one, else the record's.
       remote=$title
       [[ -n $remote ]] || remote=$(record_remote "$self_name")
-      self_mark=$(node "$bin/sessions/sessions.ts" get "$self_name" interactive 2>/dev/null) || self_mark=""
-      as=$(shown "$self_name" backlog "${remote:-$self_name}" "$self_role" "$self_mark")
+      as=$(shown "$self_name" backlog "${remote:-$self_name}")
       if [[ $self_role == researcher ]]; then
         echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a fresh researcher opens${as:- under the same name}."
       elif [[ -n $as ]]; then

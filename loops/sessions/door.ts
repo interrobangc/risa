@@ -165,6 +165,7 @@ export const applyWatch = onCall(requestDecisionModule, "applyWatch");
 export const requestDecision = onCall(requestDecisionModule, "requestDecision");
 export const settleRequest = onCall(requestDecisionModule, "settleRequest");
 export const watchDecision = onCall(requestDecisionModule, "watchDecision");
+export const isAsked = onCall(requestDecisionModule, "isAsked");
 
 const requestTextModule = (): typeof import("./request-text.ts") => require("./request-text.ts");
 export const askerText = onCall(requestTextModule, "askerText");

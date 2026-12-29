@@ -14,10 +14,13 @@ export type HotfixFacts = CommonFacts & {
   /** What to fix, in the words it was started with. */
   fix: string | null;
   persona: PersonaFacts | null;
+  /** Whether messages have a hub to go through; with none its questions are filed as asks. */
+  hub: boolean;
 };
 
-export function hotfix(c: Composer, { name, by, item, fix, persona }: HotfixFacts): Prompt {
+export function hotfix(c: Composer, { name, by, item, fix, persona, hub }: HotfixFacts): Prompt {
   c.fill({ topic: name });
+  if (hub) c.switch("hub");
   if (by === null) c.choose("ask-first");
   else {
     c.choose("run-through");

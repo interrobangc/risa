@@ -452,6 +452,15 @@ const CASES = [
     },
   },
   {
+    name: "--interactive on a standing one whose record names no starter",
+    want: { code: 1, names: ["unmarked"], sessions: { "hotfix-x": { ...KINDS, item: ID } } },
+    args: ["hotfix", "x", "--interactive", "Fix it"],
+    setup: (f) => {
+      worktree("hotfix-x")(f);
+      records({ "hotfix-x": { ...KINDS, item: ID } })(f);
+    },
+  },
+  {
     name: "--interactive on a standing unmarked one",
     want: { code: 1, names: ["unmarked"], sessions: TAKEN("tender") },
     args: ["hotfix", "x", "--interactive", "Fix it"],

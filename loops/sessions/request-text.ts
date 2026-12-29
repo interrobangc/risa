@@ -23,16 +23,19 @@ export const retryCommand = (r: SessionRequest) =>
   `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief ? " --brief <file>" : ""}${r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
 
 /** What came of a request, for its asker. */
-export type RequestOutcome = "opened" | "refused" | "failed" | "up";
+export type RequestOutcome = "opened" | "ended" | "refused" | "failed" | "up";
 
 /**
- * The mailbox message for a request's asker (askerOf): opened (its session is up), refused (the
+ * The mailbox message for a request's asker (askerOf): opened (its session is up), ended (it started, and is
+ * over already), refused (the
  * opener or the decision said no), failed (opened, never started) or up (refused, then seen live).
  * Names the id, the session, why and what clears it.
  */
 export function askerText(r: SessionRequest, { outcome, why }: { outcome: RequestOutcome; why?: string }) {
   if (outcome === "opened")
     return `Session request ${r.id}: ${r.session} is up${r.interactive ? ", interactive: it talks to the user itself" : ""}.`;
+  if (outcome === "ended")
+    return `Session request ${r.id}: ${r.session} started and has already ended, so it isn't up now.`;
   if (outcome === "up")
     return `Session request ${r.id} came up after all: ${r.session} is live; don't open it again.`;
   const what = outcome === "failed" ? "was opened but never started" : "was not opened";
@@ -68,7 +71,12 @@ export function requestLine({
   const mark = r.interactive ? " --interactive" : "";
   const plain = `${script} ${r.role ? `${r.role} ${sh(r.name)}` : `backlog --name ${sh(r.name)}`}${mark}`;
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
-  const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;
+  // An installed release from before extra backlog sessions had a name refuses --name: it is asked without.
+  const unnamed = r.role || r.interactive ? null : `${script} backlog`;
+  const prompt = [
+    ...(r.brief && r.role !== "task" ? [briefed, plain] : [briefed]),
+    ...(unnamed ? [...(r.brief ? [`${unnamed} --brief ${sh(r.brief)}`] : []), unnamed] : []),
+  ].join(" || ");
   const role = r.role ? ` --role ${r.role}` : "";
   const words = program.startWords({ model: r.model, remote: r.remote }).map(sh).join(" ");
   const cli = other ? ` --cli ${other}` : "";

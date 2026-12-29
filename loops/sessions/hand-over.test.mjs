@@ -239,6 +239,17 @@ describe("with a coordinator live", () => {
     expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
   });
 
+  it.each([
+    ["no hub", { RISA_HUB_URL: "" }],
+    ["the kept sessions off", { RISA_KEEP_SESSIONS: "off" }],
+  ])("%s: none is set up, so one still live takes nothing (RISA-5728)", (_why, extra) => {
+    record("backlog", "backlog");
+    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], { ...as("backlog"), ...extra });
+    expect(r.status, r.out).toBe(0);
+    expect(logged("started")).toContain("hotfix-x");
+    expect(sent()).toEqual([]);
+  });
+
   it("a hotfix with neither a fix nor an item is refused, not handed over", () => {
     record("backlog", "backlog");
     expect(hotfix(["--open"], as("backlog")).status).toBe(1);
@@ -348,6 +359,26 @@ describe("a session request (RISA-5728)", () => {
       ["reefs", "pending"],
     ]);
     expect(sent()).toHaveLength(1);
+  });
+
+  it("the user's terminal is no session, though one is live in its checkout: it files and opens itself", () => {
+    record("researcher-reefs", "backlog", { role: "researcher", dir: main });
+    expect(request(TIDES).status).toBe(0);
+    expect(stored()).toMatchObject([{ state: "pending" }]);
+    expect(request(["request", "researcher", "shoals"], as("researcher-reefs")).status).toBe(0);
+    const { id } = stored().find((r) => r.name === "shoals");
+    expect(request(["open", id]).status).toBe(0);
+  });
+
+  it("one that can't be asked for is withdrawn, and says why", () => {
+    record("backlog", "backlog");
+    // A file where the outbox's folder goes: the message can't even wait on this machine.
+    mkdirSync(join(outbox(), ".."), { recursive: true });
+    writeFileSync(outbox(), "");
+    const r = request(TIDES, as("backlog"));
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/withdrawn/);
+    expect(stored()).toMatchObject([{ state: "cancelled" }]);
   });
 
   it.each([

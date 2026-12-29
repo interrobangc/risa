@@ -6,6 +6,7 @@
 import {
   askerOf,
   askerText,
+  isAsked,
   readPending,
   readRequests,
   recordLive,
@@ -66,7 +67,15 @@ export function watchPlan(
   { retry }: { retry: boolean },
 ): { up: Request[]; due: WatchDue[] } {
   const cameUp = (r: Request) =>
-    sessions.some((x) => x.name === r.session && x.live && second(x.record?.started) >= second(r.openingAt));
+    sessions.some(
+      (x) =>
+        x.name === r.session &&
+        x.live &&
+        second(x.record?.started) >= second(r.openingAt) &&
+        // Another request's, opened under the name since, has its own role and mark; an older installed
+        // release's start records no mark, and is an unmarked request's.
+        isAsked(r, { ...x.record, interactive: x.record.interactive ?? false, name: x.name, live: true }),
+    );
   const decided = watchDecision({ requests: requests.filter(isWatched), sessions, claims, now });
   return {
     up: requests.filter(
@@ -131,7 +140,7 @@ export function actOnWatch(
     );
     if (d.action === "fail") sayFailed(d, now, door, say);
     if (d.action === "confirm" && d.request.askedAt)
-      door.tell(d.request, askerText(d.request, { outcome: "opened" }), say);
+      door.tell(d.request, askerText(d.request, { outcome: d.ended ? "ended" : "opened" }), say);
   }
   return done.length > 0 || up.length > 0;
 }

@@ -50,6 +50,8 @@ import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 
 /** What an extra backlog session may be for: work a backlog session does. Anything else is a researcher's. */
 export const REASONS = ["triage", "items", "card", "prd"] as const;
+/** Why a task is never asked for as interactive. */
+export const TASK_UNMARKED = "a task never talks to the user: no --interactive";
 
 /** The usage of `risa session`, which a refused request ends with too. */
 export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
@@ -350,8 +352,7 @@ export function createRequest(
   if (!validName(name)) throw new RequestError(NAME_RULE);
   if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
-  if (role === "task" && interactive)
-    throw new RequestError("a task never talks to the user: no --interactive");
+  if (role === "task" && interactive) throw new RequestError(TASK_UNMARKED);
   if (reason && (role || !REASONS.includes(reason as any)))
     throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);

@@ -1,5 +1,5 @@
 // The names both dispatch and scheduling compare, the `session` of the dispatcher's own asks and the kinds
-// it keeps alive: scheduling may not import dispatch. No imports.
+// it keeps alive, which sessions asks too: neither may import dispatch. No imports.
 
 /** The `session` of the asks the dispatcher files itself. */
 export const DISPATCH_SESSION = "dispatch";
@@ -15,3 +15,19 @@ export const TENDER_KIND = "tender";
  * rows only). Not in KEPT_KINDS, so the drain ends it at a usage limit like the tender.
  */
 export const COORDINATOR_KIND = "coordinator";
+
+type Env = Record<string, string | undefined>;
+/** Whether the dispatcher keeps any session alive: RISA_KEEP_SESSIONS isn't `off`. */
+export const sessionsKept = (env: Env): boolean => env.RISA_KEEP_SESSIONS !== "off";
+/**
+ * The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`,
+ * plus the coordinator when opts.hub (a hub URL is configured).
+ */
+export const keptKinds = (env: Env = process.env, { hub = false }: { hub?: boolean } = {}): string[] => [
+  ...KEPT_KINDS,
+  ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]),
+  ...(hub ? [COORDINATOR_KIND] : []),
+];
+/** Whether a project here has a coordinator set up: its dispatcher keeps one. HUB: whether a hub is configured. */
+export const coordinatorKept = (env: Env, hub: boolean): boolean =>
+  sessionsKept(env) && keptKinds(env, { hub }).includes(COORDINATOR_KIND);

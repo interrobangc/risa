@@ -22,7 +22,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { HubDown, HubOld } from "./hub-db.ts";
-import { cacheDir, hubEnv } from "./live-backend.ts";
+import { cacheDir, hubConfigured, hubEnv } from "./live-backend.ts";
 import { hubCallNow } from "./tick-hub.ts";
 
 /** The state file and the marks folder, in the cache folder. */
@@ -43,8 +43,7 @@ const EMPTY = Object.freeze({ failures: 0, since: null, lastCheck: null, raisedA
 
 const iso = (t: number) => new Date(t).toISOString().replace(/\.\d+Z$/, "Z");
 
-/** Whether a hub is configured: RISA_HUB_URL, else the machine's hub.url. */
-export const hubConfigured = (env = process.env) => Boolean(hubEnv(env).RISA_HUB_URL);
+export { hubConfigured };
 
 /** The state file's path. */
 export const outageFile = (env: NodeJS.ProcessEnv = process.env) => join(cacheDir(env), OUTAGE_FILE);

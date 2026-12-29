@@ -3,20 +3,21 @@
 // opened, and one that keeps dying is asked about, through the step's door. The inbox session that can't
 // open, its folder not trusted yet, is reported once.
 import type { Drain } from "../scheduling/door.ts";
-import {
-  MAX_QUICK_DEATHS,
-  hubConfigured,
-  keepAliveDecision,
-  keepOpenStale,
-  keptKinds,
-} from "./keep-alive.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
+import { MAX_QUICK_DEATHS, keepAliveDecision, keepOpenStale } from "./keep-alive.ts";
 import type { KeepDecision, KeepOpenFacts, ToldLimit } from "./keep-alive.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { Refusal } from "../providers/door.ts";
 import { inboxDirOf, inboxUntrusted, keptModel, programFor, recordChangedAt } from "../sessions/door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
-import { COORDINATOR_KIND, KEEP_SESSION, TENDER_KIND } from "../shared/dispatch-names.ts";
+import {
+  COORDINATOR_KIND,
+  KEEP_SESSION,
+  TENDER_KIND,
+  keptKinds,
+  sessionsKept,
+} from "../shared/dispatch-names.ts";
 import { clock, envAccount } from "../usage/door.ts";
 import type { ModelLimit } from "../usage/door.ts";
 import { modelLimitOn, modelLimitWhere } from "./model-limit.ts";
@@ -144,7 +145,7 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
     // topic work, not the standing sessions (RISA-2867).
     held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
-    off: env.RISA_KEEP_SESSIONS === "off",
+    off: !sessionsKept(env),
     now: g.facts.now,
     work: g.facts.work,
   };

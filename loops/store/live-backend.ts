@@ -180,6 +180,9 @@ export function hubEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv 
   return { ...env, [HUB_VAR]: url ?? "" };
 }
 
+/** Whether a hub is configured: RISA_HUB_URL when set (empty: none), else the machine's hub.url. */
+export const hubConfigured = (env: NodeJS.ProcessEnv = process.env): boolean => Boolean(hubEnv(env)[HUB_VAR]);
+
 /**
  * The hub call the claims make by default: hubCall with the machine's hub URL, in a tick over the tick's connection.
  * TIMEOUTMS: a call's own limit, else hubCall's.
