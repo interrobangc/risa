@@ -107,6 +107,7 @@
     "liftPause",
     "limitActions",
     "loneUrgent",
+    "markPastRounds",
     "mayStartHere",
     "modeInForce",
     "modeText",

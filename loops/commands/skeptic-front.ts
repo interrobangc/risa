@@ -43,7 +43,8 @@
 //                                                          and the last review's answers past one
 //   goals --topic <t> --tip <sha>                          those goals, as a JSON list
 //   order <p-id>                                           whether that entry of the ledger of the user's words
-//                                                          holds for this project now: exit 0, else 1 and why
+//                                                          is an order for landings past the review rounds
+//                                                          that holds for this project now: exit 0, else 1 and why
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
