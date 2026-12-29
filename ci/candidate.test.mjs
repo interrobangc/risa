@@ -1,6 +1,6 @@
 // `pnpm prd ci candidate` on temp repositories: origin is a local bare repository
 // and gh is a fixture, so no test can reach GitHub or the real remote.
-import { realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { copyFixture, removeTemp, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
 
@@ -145,8 +145,10 @@ const eachOwnRepo = (/** @type {"fresh" | "cut"} */ template, { reads = false } 
     repo = join(root, "repo");
     reset();
     if (template === "cut") prs = built.open.map((p) => ({ ...p }));
-    // The guard on every test: the only remote is the bare repository in the temp directory.
-    expect(git(["remote", "get-url", "origin"]).startsWith(root)).toBe(true);
+    // The guard on every test, read with no git started (RISA-3698): the only remote is the bare repository in the temp directory.
+    expect(readFileSync(join(repo, ".git/config"), "utf8").match(/url = .*/g)).toEqual([
+      `url = ${join(root, "origin.git")}`,
+    ]);
   });
   afterEach(() => {
     if (!reads) removeTemp(root);
