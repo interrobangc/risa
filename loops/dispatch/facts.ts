@@ -44,7 +44,7 @@ import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { Handed } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
-import { landedNow, topicOn } from "./landed-now.ts";
+import { landedNow, noteUnread, topicOn } from "./landed-now.ts";
 import type { TopicItems } from "./topic-items.ts";
 import { tickBounds, topicLimit, worktreesOf } from "./worktrees.ts";
 import type { Drain, LandedUnread, PickFacts, UrgentItem } from "../scheduling/door.ts";
@@ -347,7 +347,7 @@ const unlandedOf = (
   main: string,
   rows: Row[],
   worktrees: Tree[],
-  unread: Required<Omit<LandedUnread, "all">>,
+  unread: LandedUnread & { asked: string[] },
 ) =>
   worktrees.flatMap((w) => {
     const t = topicOn(w);
@@ -358,7 +358,7 @@ const unlandedOf = (
       return gitWithin(topicLimit(), () => holdsCode(main, t)) ? [t] : [];
     } catch (e) {
       // Neither landed nor not: the pick leaves it as it is, and the coordinator is told (unread-landing.ts).
-      unread.topics[t] = (e as Error).message;
+      noteUnread(unread, (e as Error).message, [t], false);
       return [];
     }
   });
@@ -419,12 +419,7 @@ export function gather(
   const bounds = {
     ...tickBounds(() => {}),
     asks: (topics: string[]) => landedUnread.asked.push(...topics),
-    unread: (why: string, topics: string[], all: boolean) => {
-      // One unread for a cause of its own this tick keeps it.
-      for (const t of topics)
-        if (!all || !Object.hasOwn(landedUnread.topics, t)) landedUnread.topics[t] = why;
-      if (all) landedUnread.all = why;
-    },
+    unread: (why: string, topics: string[], all: boolean) => noteUnread(landedUnread, why, topics, all),
   };
   const memory = readBacklog ? standingMemory(standing, { rows, worktrees }) : memoryKept(standing);
   const gathered = {

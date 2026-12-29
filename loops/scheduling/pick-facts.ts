@@ -87,8 +87,11 @@ export type PickSession = {
   own?: string | null;
 };
 
-/** `asked`: every topic asked about this tick, one that was read then in no `topics`. */
-export type LandedUnread = { topics: Record<string, string>; all?: string; asked?: string[] };
+/**
+ * `asked`: every topic asked about this tick, one that was read then in no `topics`; `own`: those of `topics` unread
+ * for a cause of their own, not `all`, whose words may be the same.
+ */
+export type LandedUnread = { topics: Record<string, string>; all?: string; own?: string[]; asked?: string[] };
 
 export type PickAsk = {
   id: string;

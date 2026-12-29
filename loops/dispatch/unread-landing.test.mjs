@@ -61,6 +61,7 @@ describe("a topic git gives no answer on", () => {
       topics: { a: "git gone quiet", b: "no branches" },
       asked: ["a", "b"],
       all: "no branches",
+      own: ["a"],
     };
     const since = { a: { since: 0, last: 0 }, b: { since: 0, last: 0 } };
     const words = unreadWords(unreadMarks(since, both, 30 * MIN), both, { machine: "oven", now: 30 * MIN });
@@ -70,6 +71,13 @@ describe("a topic git gives no answer on", () => {
     expect(of("a")[0].text).not.toContain("no branches");
     expect(of("b").map(({ covers }) => covers)).toEqual([["b"]]);
     expect(of("b")[0].text).toContain("no branches");
+    // In the same words too: it stays its own.
+    const same = { ...both, topics: { a: "no branches", b: "no branches" } };
+    const read1 = unreadMarks(since, same, 30 * MIN);
+    expect(read1.marks.a.why).toBe("no branches");
+    expect(read1.marks.b.why).toBeUndefined();
+    const covered = unreadWords(read1, same, { machine: "oven", now: 30 * MIN }).map((w) => w.covers);
+    expect(covered).toEqual([["b"], ["a"]]);
     // One the shared read failed for just now, after a cause of its own: both are named, for it alone.
     const { marks } = unreadMarks(undefined, one, 0);
     const read = unreadMarks({ ...marks, b: { since: 0, last: 0 } }, all, 30 * MIN);

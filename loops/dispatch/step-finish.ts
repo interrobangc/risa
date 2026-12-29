@@ -14,6 +14,7 @@ import { readBacklogOf } from "./facts.ts";
 import { GitUnread, gatherFinish, waitUnread } from "./finish-facts.ts";
 import { failedKey, finishDecision, finishPick } from "./finish.ts";
 import type { FinishDecision } from "./finish.ts";
+import { noteUnread } from "./landed-now.ts";
 import { readState } from "./state.ts";
 import { stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
@@ -70,11 +71,8 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   const until = Date.now() + runLimit();
   const left = () => Math.max(0, until - Date.now());
   const boundsOn = (asked: string[]) =>
-    tickBounds((why, topic) => {
-      if (!topic) seen.all = why;
-      for (const t of topic ? [topic] : asked) unread[t] = why;
-    }, left());
-  if (seen.all) for (const t of topics) unread[t] = seen.all;
+    tickBounds((why, topic) => noteUnread(seen, why, topic ? [topic] : asked, !topic), left());
+  if (seen.all) noteUnread(seen, seen.all, topics, true);
   const asked = topics.filter((t) => !unread[t]);
   seen.asked.push(...asked);
   const plain = landedTopics(p.main, asked, trunk, { rows, items, bounds: boundsOn(asked) });
