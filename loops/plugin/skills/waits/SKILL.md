@@ -23,7 +23,7 @@ A wait on a commit reaching the trunk, a CI result, a PR review or a time is dec
 
 `risa job watch --for <condition> --tell <role>`
 
-- **The condition:** `commit:<text>`, `ci:<sha>`, `review:<topic>`, `job:<id>`, `time:<when>`, or `cmd -- <command>`. It is required.
+- **The condition:** `commit:<text>`, `ci:<sha>`, `review:<topic>`, `job:<id>`, or `time:<when>`. It is required. For a command's success the condition comes last, every other option before it: `risa job watch --tell <role> --for cmd -- <command>`.
 - **Whom it tells:** `orchestrator:<topic>` is the session that runs the topic, a builder too, you or your successor. `backlog` is the backlog session. A wait you declare wakes you; one the coordinator declares wakes the coordinator.
 - **When your topic stands still on it,** add both names: `--blocked "<the step that waits>" --meanwhile "<the other work under way>"`. Only with both does the dispatcher read it as a wait by order: its stuck alarm stays quiet, and if you end this session yourself the wait holds your reopen while it lives. Without them it reads a stall.
 

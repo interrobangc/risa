@@ -109,22 +109,21 @@ it("the waits skill has a blocked topic declare its wait on the commit", () => {
 it("the wave skill briefs a slice's agent by a file, never a command in its prompt", () => {
   const start = sectionOf(file("wave"), "Start the wave's slices") ?? "";
   expect(start).toContain("`risa prompt slice <topic> <n>`");
-  expect(start).toContain("`$(…)`");
+  expect(start).toMatch(/Save `risa prompt slice <topic> <n>` to a file/);
+  expect(start).toMatch(/never `\$\(…\)`/);
 });
 
 // The lander's four states and its start, and no step of a wave among them (RISA-3385).
 it("the wave skill answers each state the lander reads, and takes a wave only at `back`", () => {
   const part = sectionOf(file("wave"), "The lander") ?? "";
-  for (const said of [
-    "`risa lander state <topic>`",
-    "**`running` or `landing`:**",
-    "`risa lander back <topic> --why",
-    "**`landed`, and _Status_ shows no later wave cut:**",
-    "**`landed` or no wave, and _Status_ shows a later wave cut",
-    "**`back`:**",
-    "`risa lander start <topic> --wave <n> --slices <n>:",
-  ])
-    expect(part).toContain(said);
+  const at = (/** @type {RegExp} */ state) =>
+    part.split("\n").find((l) => l.startsWith("- ") && state.test(l)) ?? "";
+  expect(part).toContain("`risa lander state <topic>`");
+  expect(at(/`running` or `landing`/)).toMatch(/risa lander back <topic> --why/);
+  expect(at(/`landed`.*no later wave/)).toMatch(/risa status-trim <topic>/);
+  expect(at(/`landed` or no wave/)).toMatch(/risa lander start/);
+  expect(at(/^- \W*`back`/)).not.toBe("");
+  expect(part).toContain("`risa lander start <topic> --wave <n> --slices <n>:");
   for (const step of ["risa watch", "git merge"]) expect(part).not.toContain(step);
 });
 

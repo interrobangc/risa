@@ -115,6 +115,7 @@ export class Composer {
       loops_dir: facts.loopsDir,
       id_prefix: prefixes.id,
       prd_prefix: prefixes.prd,
+      slice_prefix: prefixes.slice,
       plan_prefix: prefixes.plan,
       hotfix_prefix: prefixes.hotfix,
     });

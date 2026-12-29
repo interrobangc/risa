@@ -179,7 +179,9 @@ describe("the SendMessage name of a project session", () => {
     for (const key of Object.keys(ROLES))
       for (const name of ["alpha", "beta"])
         expect(out(name, key), key).toMatch(
-          new RegExp(`\`risa message ${name} --to <name> "<text>"\`\\. SendMessage is only a faster path`),
+          new RegExp(
+            `\`risa message ${name} --to <name> "<text>"\`\\. SendMessage is only a faster path: one that fails is sent again by that command`,
+          ),
         );
   });
 });

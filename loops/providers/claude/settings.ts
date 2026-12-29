@@ -183,8 +183,8 @@ const GUARD_EVENTS: readonly { on: string; word: GuardWord; matcher: string }[] 
   { on: "SessionStart", word: "compacted", matcher: "compact" },
   { on: "PreToolUse", word: "worktree", matcher: "EnterWorktree" },
 ];
-/** Any release's guard, by its command. */
-const GUARD_COMMAND = /\/launch-guard\.sh\b/;
+/** Any release's guard, by its folder, its script and its word: a project's own script of that name stays. */
+const GUARD_COMMAND = /\/loops\/sessions\/launch-guard\.sh"? (?:compacted|worktree)\b/;
 
 /** An event's ENTRIES without the hooks whose command is OURS: an entry may have others beside it, which stay. */
 const without = (entries: Settings[] | undefined, ours: RegExp): Settings[] =>

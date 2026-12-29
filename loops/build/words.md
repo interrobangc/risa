@@ -15,7 +15,7 @@ several open items is picked (`picked`), or the agent asks (`ask`).
 {{/picked}}
 {{^ids}}
 {{^picked}}
-, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice {{n}}{{#unreadable}}, and the topic's backlog items couldn't be read ({{failed}}): ask your orchestrator for it before your first commit, never a placeholder{{/unreadable}}{{#ask}}: ask your orchestrator for it before your first commit, never a placeholder{{/ask}}
+, ending with the slice and its backlog id in parentheses. The plan names no backlog id for slice {{n}}{{#unreadable}} and the backlog couldn't be read ({{failed}}){{/unreadable}}: ask your orchestrator before your first commit, never a placeholder
 {{/picked}}
 {{/ids}}
 {{/fragment}}

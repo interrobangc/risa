@@ -26,5 +26,7 @@ export const takesPosts = (): Posts => ({
   vars: { [INBOX_MARK]: "1" },
   hook: { file: CONTEXT_SETTINGS, env: { RISA_CONTEXT_HOOK: RECORDER } },
   hand: (event) => `sh ${JSON.stringify(HAND)} ${event} 2>/dev/null || true`,
-  guard: (word) => `sh ${JSON.stringify(GUARD)} ${word} 2>/dev/null || true`,
+  // It never fails the call; a guard that can't run is told to the user, its cause left on stderr.
+  guard: (word) =>
+    `sh ${JSON.stringify(GUARD)} ${word} || echo '{"systemMessage":"Risa: launch-guard.sh ${word} did not run"}'`,
 });

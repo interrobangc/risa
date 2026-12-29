@@ -26,7 +26,6 @@ import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 import {
   DocError,
   GENERIC_DIR,
-  additionsSection,
   dropPointer,
   fillNames,
   knownRoles,
@@ -312,10 +311,14 @@ describe("what a planner reads as it starts (RISA-5736)", () => {
   const OWN =
     "<!-- mine -->\n\n## What to ask\n\nThe price.\n\n## The plan template\n\nA column more.\n\n## Ovens\n\nOnly two.\n";
   /** The start reading with GENERIC as the core's doc and the project's ENTRY for the role. */
-  const start = (/** @type {string} */ generic, /** @type {Record<string, string>} */ entry = {}) => {
+  const start = (
+    /** @type {string} */ generic,
+    /** @type {Record<string, string>} */ entry = {},
+    own = OWN,
+  ) => {
     const at = realpathSync(testTempDir("start-doc-"));
     writeFileSync(join(at, "planner.md"), generic);
-    writeFileSync(join(at, "own.md"), OWN);
+    writeFileSync(join(at, "own.md"), own);
     const { config } = loadConfig({ path: SAMPLE_CONFIG });
     return startDoc("planner", {
       config: { ...config, roles: { planner: entry } },
@@ -336,6 +339,18 @@ describe("what a planner reads as it starts (RISA-5736)", () => {
     expect(sectionOf(text, "The plan template")).toContain("A column more.");
     expect(text).not.toContain("Long.");
     expect(text.match(/The price\./g)).toHaveLength(1);
+  });
+
+  it("takes a start section by its own level, and leaves what comes before the additions' headings", () => {
+    const text = start(
+      PLANNER,
+      { additions: "own.md" },
+      "Read this first.\n\n## From idea to plan\n\n### What to ask\n\nNested.\n\n```md\n## What to ask\n```\n",
+    );
+    expect(heads(text).filter((h) => h === "## What to ask")).toHaveLength(1);
+    expect(text).toContain("Scope.");
+    expect(text).toContain("Read this first.");
+    expect(text.match(/Nested\./g)).toHaveLength(1);
   });
 
   it("is the two sections alone with no additions", () => {
@@ -376,7 +391,9 @@ describe("the fixture project's roles", () => {
     (heading) => {
       const text = roleDoc("planner", { config, root });
       expect(heads(text).filter((h) => h === `## ${heading}`)).toHaveLength(1);
-      const added = /** @type {string} */ (additionsSection("planner", heading, { config, root }));
+      const added = /** @type {string} */ (
+        sectionOf(readFileSync(join(root, config.roles.planner.additions), "utf8"), heading)
+      );
       const body = fillNames(added.slice(added.indexOf("\n")), config).trim();
       expect(body).not.toBe("");
       expect(/** @type {string} */ (sectionOf(text, heading)).trimEnd().endsWith(body)).toBe(true);

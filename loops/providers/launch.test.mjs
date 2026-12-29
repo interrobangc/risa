@@ -29,7 +29,7 @@ const POSTS = {
   vars: { TAKES_POSTS: "1" },
   hook: { file: "", env: { HOOK: "/fictional/recorder.ts" } },
   hand: (/** @type {string} */ event) => `sh /fictional/chat-hand.sh ${event}`,
-  guard: (/** @type {string} */ word) => `sh /fictional/launch-guard.sh ${word}`,
+  guard: (/** @type {string} */ word) => `sh /fictional/loops/sessions/launch-guard.sh ${word}`,
 };
 beforeAll(() => {
   root = tempDir("launch-test-");

@@ -6,7 +6,8 @@
 // Over a limit: move the how-to into the skill for its moment (loops/plugin/skills), never raise the limit.
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { GUIDE_COMMAND, RETIRE_COMMAND } from "../providers/memory-retire.ts";
+import { commitTail } from "../build/commit-tail.ts";
+import { moveLine } from "../providers/memory-retire.ts";
 import { prompt } from "../roles/door.ts";
 import * as make from "../test-support/prompt-facts.ts";
 import { promptLines } from "./fleet-prompt-lines.ts";
@@ -29,7 +30,8 @@ const BUILDING = [...TOPIC, flag("resume"), { "": {}, "no PRD": { hasPrd: false 
 const noHub = { "": {}, "no hub": { hub: false } };
 /** Only a session that talks to the user wears a persona. */
 const talks = { "": {}, "with a persona": { persona: WORN }, "not interactive": { interactive: false } };
-const brief = { "": {}, brief: { brief: "w" } };
+const quoted = { "the user's words in its brief": { brief: "## From the user\n\n- w" } };
+const brief = { "": {}, brief: { brief: "w" }, ...quoted };
 
 /** The fleet's rules, for a fleet of one project with no ranks. */
 const fleetLine = promptLines(
@@ -38,7 +40,7 @@ const fleetLine = promptLines(
   "bake",
 );
 /** The memory notice at its longest (memory-retire.ts). */
-const memoryLine = `auto memory: 2 entries to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`;
+const memoryLine = moveLine("2 entries", true);
 const peer = { name: "p", main: null, backlog: null, lead: null, store: false };
 
 /**
@@ -136,7 +138,13 @@ const KINDS = {
     limit: 800,
     make: make.slice,
     axes: [
-      { "": {}, "with its fields": { fields: ["w"], commitTail: " w" } },
+      { "": {}, "with its fields": { fields: ["w: w", "w: w", "w: w", "w: w", "w: w"] } },
+      {
+        "": {},
+        "an item picked": { commitTail: commitTail(3, [], ["T-1", "T-2"]) },
+        "items not read": { commitTail: commitTail(3, [], [], "w") },
+        "no item": { commitTail: commitTail(3, []) },
+      },
       { "": {}, "no PRD": { hasPrd: false } },
       flag("continuing"),
       { "": {}, "a side project's": { side: { project: "w", home: "/w" } } },
@@ -148,8 +156,12 @@ const KINDS = {
       { "": {}, "an attempt": { attempt: { tag: "w", base: "w" } }, "may step up": { mayStepUp: true } },
     ],
   },
-  task: { limit: 750, make: (_own, common) => make.task({ brief: "w" }, common), axes: [] },
-  recover: { limit: 750, make: (_own, common) => make.LEAST.recover(common), axes: [] },
+  task: { limit: 750, make: make.task, axes: [{ "": { brief: "w" }, ...quoted }] },
+  recover: {
+    limit: 750,
+    make: (own, common) => prompt("recover", { ...COMMON, ...common, ...own }),
+    axes: [{ "": {}, "a stack not back": { notBack: ["w"] } }],
+  },
   tidy: { limit: 750, make: (_own, common) => make.LEAST.tidy(common), axes: [] },
   inbox: {
     limit: 750,

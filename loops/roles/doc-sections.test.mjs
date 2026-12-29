@@ -59,16 +59,21 @@ const cueFiles = [
     text: readFileSync(new URL(`../plugin/skills/${s}/SKILL.md`, import.meta.url), "utf8"),
   })),
 ];
-const cues = cueFiles.flatMap(({ from, text }) =>
+/** The cues in TEXT: each skill and section named together. */
+const cuesIn = (/** @type {string} */ text) =>
   [...text.matchAll(/`(?:risa:|\{\{prd\}\} doc )([a-z]+)`(?: \([^)]*\))?(?:, | \()_([^_]+)_/g)].map((m) => ({
-    from,
     skill: m[1] ?? "",
     section: m[2] ?? "",
-  })),
-);
+  }));
+const cues = cueFiles.flatMap(({ from, text }) => cuesIn(text).map((c) => ({ from, ...c })));
 
-it("finds the cues that name a skill's section", () => {
-  expect(cues.length).toBeGreaterThan(10);
+it("reads a cue in each form it is written in", () => {
+  expect(
+    cuesIn("Open `risa:oven`, _Warm it_, or `{{prd}} doc till` (_Count it_); `risa:shelf` alone."),
+  ).toEqual([
+    { skill: "oven", section: "Warm it" },
+    { skill: "till", section: "Count it" },
+  ]);
 });
 
 it.each(cues)("$from: the $skill skill's $section section exists", ({ skill, section }) => {

@@ -197,7 +197,9 @@ export function startDoc(
   if (entry.replacement) return whole;
   const generic = read(join(genericDir, `${role}.md`), `the ${role} role's generic doc`);
   if (!names.every((name) => partsOf(generic).some((p) => p.heading === name))) return whole;
-  const sections = names.map((name) => sectionOf(whole, name) ?? "");
+  // By its own level: a project may have a ### of the same name inside another section.
+  const merged = partsOf(whole);
+  const sections = names.map((name) => merged.find((p) => p.heading === name)?.lines.join("\n") ?? "");
   const file = entry.additions;
   const own = file
     ? withoutSections(
@@ -216,24 +218,6 @@ export function startDoc(
     .filter(Boolean)
     .join("\n\n")
     .concat("\n");
-}
-
-/**
- * One ## section of a role's additions file alone, as roleDoc reads that file (its
- * leading comment and pointer left out), or undefined when the role has no additions
- * or they have no such section: whether a project replaces part of a generic doc, such
- * as the backlog's _Fix topics_ (RISA-1324). A named file that is missing throws.
- * `heading` is the heading's text, without its #s.
- */
-export function additionsSection(
-  role: string,
-  heading: string,
-  { config, root }: { config: DocConfig; root: string },
-) {
-  const file = config.roles?.[role]?.additions;
-  if (!file) return undefined;
-  const additions = read(join(root, file), `the ${role} role's additions, ${file},`);
-  return sectionOf(dropPointer(additions.replace(LEADING_COMMENT, ""), role), heading);
 }
 
 /**

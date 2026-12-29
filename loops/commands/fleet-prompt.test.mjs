@@ -161,7 +161,7 @@ const lineOf = (/** @type {string} */ text, /** @type {string} */ head) =>
 
 /** Whose each decision is (RISA-2587), in OUT and in the desk skill it points to. */
 const expectRule = (/** @type {string} */ out) => {
-  expect(out).toContain(`\`${cmd} doc desk "The fleet"\``);
+  expect(out).toContain(`\`${cmd} doc desk\``);
   const users = lineOf(out, "  - **The user's:**") ?? "";
   const decide = lineOf(out, "  - **Yours to decide,**") ?? "";
   expect(users).toContain("the never list");

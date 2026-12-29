@@ -114,7 +114,7 @@ describe("the backlog prompt's auto memory line", () => {
 describe("the memory guide", () => {
   it("is a section of the desk skill, naming the commands of the move, which the line points to", () => {
     memory(ENTRIES);
-    const [, name] = /doc desk "([^"]+)"/.exec(render().line) ?? [];
+    const [, name] = /doc desk, _([^_]+)_/.exec(render().line) ?? [];
     expect(name).toBeDefined();
     const desk = readFileSync(new URL("../plugin/skills/desk/SKILL.md", import.meta.url), "utf8");
     const guide = sectionOf(desk, name ?? "") ?? "";

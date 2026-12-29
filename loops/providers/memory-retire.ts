@@ -15,7 +15,7 @@ export { MARKER };
 
 /** The command that retires, and the guide that says how to move the entries first. */
 export const RETIRE_COMMAND = "risa backlog memory retire";
-export const GUIDE_COMMAND = 'risa doc desk "Move the auto memory"';
+export const GUIDE_COMMAND = "risa doc desk, _Move the auto memory_";
 
 type Env = Record<string, string | undefined>;
 type Config = Record<string, any>;
@@ -201,6 +201,12 @@ export function undo(
   };
 }
 
+/** The line of entries still to move, WHAT they are; PREFSFIRST: the preferences aren't in the private store yet. */
+export const moveLine = (what: string, prefsFirst: boolean) =>
+  prefsFirst
+    ? `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`
+    : `auto memory: ${what} to move: follow the guide (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND}`;
+
 /**
  * The backlog prompt's line, or null, from the store's last fetched copies only: not
  * retired, the count of the memory file's entries to move (or its index's text), the
@@ -230,9 +236,7 @@ export function memoryNotice(
     const what = entries.length
       ? `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`
       : "the index";
-    if (prefsHome({ env, fetch: false }) !== "store")
-      return `auto memory: ${what} to move once the preferences are in the private store (they come first); then follow the guide (${GUIDE_COMMAND}) and run ${RETIRE_COMMAND}`;
-    return `auto memory: ${what} to move: follow the guide (${GUIDE_COMMAND}), then run ${RETIRE_COMMAND}`;
+    return moveLine(what, prefsHome({ env, fetch: false }) !== "store");
   } catch (e) {
     // fallback: the prompt's line is advisory; any failure prints none, said in one line
     console.error(

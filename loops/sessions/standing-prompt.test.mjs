@@ -258,7 +258,7 @@ describe("a guide task that is a skill now (RISA-5736)", () => {
         () => "",
         (e) => e.message,
       );
-      const [, name, section] = / doc ([a-z]+)(?: "([^"]+)")?$/.exec(said) ?? [];
+      const [, name, section] = / doc ([a-z]+)(?:, _([^_]+)_)?$/.exec(said) ?? [];
       expect(SKILLS).toContain(name);
       if (!section) return;
       const text = readFileSync(new URL(`../plugin/skills/${name}/SKILL.md`, import.meta.url), "utf8");

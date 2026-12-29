@@ -41,11 +41,11 @@ function briefAt(file: string | undefined): string {
 export const GUIDE_MOVED: Record<string, string> = {
   handoff: "handoff",
   session: "sessions",
-  prd: 'desk "Write a PRD"',
-  run: 'desk "What to run next"',
-  issue: 'desk "A new issue"',
-  directive: 'desk "A directive for a running topic"',
-  memory: 'desk "Move the auto memory"',
+  prd: "desk, _Write a PRD_",
+  run: "desk, _What to run next_",
+  issue: "desk, _A new issue_",
+  directive: "desk, _A directive for a running topic_",
+  memory: "desk, _Move the auto memory_",
 };
 
 /** What a prompt says of other areas, handed in by its front (commands/prompt-front.ts). */

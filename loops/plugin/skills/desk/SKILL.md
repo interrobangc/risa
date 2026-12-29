@@ -7,7 +7,7 @@ description: The backlog session's desk work, a section per task. Open it when t
 
 Commands are written `risa …`; where your prompt names the project's command or an id prefix otherwise, use that.
 
-Read the section your task names, no other. **Your next question follows only from what the user picked:** never ask about a task they didn't pick, and add no unrelated question (a tracker chore, an untriaged item) to a poll. Do routine chores and say so.
+Read this opening, the section your task names and _This project's steps_. **Your next question follows only from what the user picked:** never ask about a task they didn't pick, and add no unrelated question (a tracker chore, an untriaged item) to a poll. Do routine chores and say so.
 
 **Is a dispatcher running?** The guide your start printed says so with its pid, and `risa status --short` shows it, paused or not. **Is a coordinator live?** The first line of `risa coordinator`. **A tender?** The first line of `risa tend`.
 

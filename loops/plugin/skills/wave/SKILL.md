@@ -52,7 +52,9 @@ While any works, keep one `risa watch <topic> --wait` running, beside your one w
 
 Finished slices go into `prd/<topic>` in plan order:
 
-`git merge --no-ff -m "feat(<topic>): <what it adds> (slice <n>, <id>)" slice/<topic>/<n>`
+`git merge --no-ff -m "feat(<topic>): <what it adds> (slice <n>, <id>)" <the slice's branch>`
+
+Your prompt names the slices' branches.
 
 - **Not merged but built again:** a hand-off with exactly `rerun on opus` under its first line, or one whose `--handoff` read prints `the check failed twice (…): run … --redo check-failed-twice`, whatever its text says: `risa slice <topic> <n> --redo check-failed-twice`. One with `rerun on opus (stepped-up)` there: `risa slice <topic> <n> --redo stepped-up`. Commit _Status_ before either.
 - **No local quick check** after a merge or a sync when a CI run follows: that run is the gate.
