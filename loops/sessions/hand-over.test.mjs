@@ -6,6 +6,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { listAsks } from "../attention/door.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MAX_TEXT } from "../messaging/messages.ts";
@@ -314,6 +315,90 @@ describe("with no coordinator live (RISA-5728)", () => {
     expect(r.status, r.out).toBe(0);
     expect(logged("started")).toContain("hotfix-x");
     expect(sent()).toEqual([]);
+  });
+});
+
+describe("a session's mark (RISA-5749)", () => {
+  const session = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+    run([join(main, "loops/commands/session-front.ts"), ...args], {
+      RISA_SESSIONS_DIR: join(loops, ".sessions"),
+      ...extra,
+    });
+  const marked = (/** @type {string} */ name) =>
+    JSON.parse(readFileSync(join(loops, ".sessions", `${name}.json`), "utf8")).interactive;
+  const TIDES = "backlog-tides";
+
+  it("is set and taken back by the main backlog session, the coordinator or a terminal, and the session told", () => {
+    record("backlog", "backlog");
+    record("coordinator", "coordinator");
+    record(TIDES, "backlog", { role: "researcher" });
+    expect(session(["mark", TIDES, "--interactive"], as("backlog")).status).toBe(0);
+    expect(marked(TIDES)).toBe(true);
+    expect(session(["mark", TIDES, "--interactive"], as("coordinator")).status).toBe(0);
+    expect(sent()).toMatchObject([{ session: TIDES, from: { session: "backlog" } }]);
+    expect(session(["mark", TIDES, "--unmark"], as("coordinator")).status).toBe(0);
+    expect(marked(TIDES)).toBe(false);
+    expect(session(["mark", TIDES, "--interactive"]).status).toBe(0);
+    expect(marked(TIDES)).toBe(true);
+    expect(sent()).toHaveLength(3);
+  });
+
+  it("changes nothing for another session, its own included, nor on one with no mark or handing over", () => {
+    const mine = { role: "researcher", interactive: false };
+    record("backlog", "backlog");
+    record(TIDES, "backlog", mine);
+    record("backlog-reefs", "backlog", { ...mine, rotating: true, rotatingAt: new Date().toISOString() });
+    record("task-chore", "backlog", { role: "task" });
+    record("hotfix-x", "hotfix");
+    expect(session(["mark", TIDES, "--interactive"], as(TIDES)).status).toBe(2);
+    for (const name of ["backlog-reefs", "task-chore", "hotfix-x", "backlog", "researcher-nobody"])
+      expect(session(["mark", name, "--interactive"], as("backlog")).status, name).toBe(2);
+    for (const name of [TIDES, "backlog-reefs"]) expect(marked(name)).toBe(false);
+    for (const name of ["task-chore", "hotfix-x", "backlog"]) expect(marked(name)).toBeUndefined();
+    expect(existsSync(join(loops, ".sessions", "researcher-nobody.json"))).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+
+  it("is refused for an ended session, and once a hand-over has said it is rotating", () => {
+    record(TIDES, "backlog", { role: "researcher", interactive: false, rotating: true });
+    // The mark it has already is no answer either: the hand-over may have read another.
+    for (const flag of ["--interactive", "--unmark"])
+      expect(session(["mark", TIDES, flag]).status, flag).toBe(2);
+    record(TIDES, "backlog", { role: "researcher", interactive: false, ended: new Date().toISOString() });
+    expect(session(["mark", TIDES, "--interactive"]).status).toBe(2);
+    expect(marked(TIDES)).toBe(false);
+    expect(sent()).toEqual([]);
+  });
+
+  it("stands when the session can't be told, which is said", () => {
+    record(TIDES, "backlog", { role: "researcher", interactive: false });
+    mkdirSync(join(outbox(), ".."), { recursive: true });
+    writeFileSync(outbox(), "");
+    const r = session(["mark", TIDES, "--interactive"]);
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("wasn't told");
+    expect(marked(TIDES)).toBe(true);
+  });
+
+  it("that a hand-over left out is told to the main backlog session, one it kept isn't", () => {
+    record(TIDES, "backlog", { role: "researcher", interactive: true });
+    expect(session(["unmarked", TIDES]).status).toBe(0);
+    expect(sent()).toEqual([]);
+    record(TIDES, "backlog", { role: "researcher", interactive: false });
+    expect(session(["unmarked", TIDES]).status).toBe(0);
+    const [m, ...more] = sent();
+    expect(more).toEqual([]);
+    expect(m).toMatchObject({ session: "backlog", from: { session: TIDES } });
+    expect(m.text).toContain(`session mark ${TIDES} --interactive`);
+  });
+
+  it("left out with no hub is a report in the session's name, which the main backlog session relays", () => {
+    record(TIDES, "backlog", { role: "researcher", interactive: false });
+    const asks = join(root, "asks-hubless");
+    const r = session(["unmarked", TIDES], { RISA_HUB_URL: "", RISA_ASKS_DIR: asks });
+    expect(r.status, r.out).toBe(0);
+    expect(sent()).toEqual([]);
+    expect(listAsks(asks, { all: true })).toMatchObject([{ kind: "report", session: TIDES }]);
   });
 });
 

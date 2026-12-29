@@ -120,10 +120,19 @@ function unknownFlag(command: string, args: string[]): string | null {
         "start:--by-user",
       ].includes(at) ||
       /^(plan|hotfix):--model=/.test(at) ||
-      /^hotfix:--(by|item)=/.test(at)
+      /^hotfix:--(by|item|follows)=/.test(at)
     )
       continue;
-    if (["plan:--model", "hotfix:--model", "hotfix:--by", "hotfix:--item", "slice:--redo"].includes(at)) {
+    if (
+      [
+        "plan:--model",
+        "hotfix:--model",
+        "hotfix:--by",
+        "hotfix:--item",
+        "hotfix:--follows",
+        "slice:--redo",
+      ].includes(at)
+    ) {
       skip = true;
       continue;
     }

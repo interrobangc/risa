@@ -50,6 +50,19 @@ describe("a reply", () => {
     expect(c.open()).toEqual([]);
   });
 
+  it("to a session of this machine that goes by a new name is refused and its message kept, one of another's sent (RISA-5749)", async () => {
+    const c = caller();
+    const facts = factsOf({ renamed: () => "researcher-rye" });
+    for (const machine of ["beta", ROUTES.machine])
+      c.given({ from: { ...from, machine, session: "backlog-rye" } });
+    const answer = (/** @type {string} */ id) =>
+      reply({ id, text: "Proofed", session: "tender", ...c.opts }, { dir: c.who.dir, folder: null }, facts);
+    await answer("m1");
+    await expect(answer("m2")).rejects.toThrow(/--to researcher-rye/);
+    expect(c.sent().map((m) => m.session)).toEqual(["backlog-rye"]);
+    expect(c.open()).toEqual(["m2"]);
+  });
+
   it("to a peer with no usable session name goes to its project's mailbox", async () => {
     const c = caller();
     for (const session of [null, "two words", "console"]) c.given({ from: { ...from, session } });

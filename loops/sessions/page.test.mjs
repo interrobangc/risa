@@ -115,6 +115,7 @@ describe("sessions' page", () => {
       "open-session.sh: commands/open-front.ts",
       "rotate-into.sh: commands/cli.ts",
       "rotate-into.sh: commands/rotate-front.ts",
+      "rotate-into.sh: commands/session-front.ts",
       "rotate-into.sh: commands/slice-front.ts",
       "rotate-into.sh: prompt.sh",
       "rotate-into.sh: store/brief-home.ts",

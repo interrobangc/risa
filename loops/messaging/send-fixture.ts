@@ -47,6 +47,7 @@ export const factsOf = (given: Partial<SendFacts> = {}): SendFacts => ({
   routes: () => ROUTES,
   refetched: never("a fetch"),
   address: never("an address"),
+  renamed: () => null,
   defaultTo: () => null,
   reader: () => ({ lead: "alpha" }),
   ...given,

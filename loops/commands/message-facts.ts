@@ -28,12 +28,13 @@ import {
   readRecord,
   restartLine,
   idleDownTopics,
+  rotatingNow,
   sessionFacts,
   sessionsDirFor,
   sessionsDirOf,
   sliceIdle,
 } from "../sessions/door.ts";
-import type { HoldersWatch } from "../sessions/door.ts";
+import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { liveBackend } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
@@ -294,6 +295,21 @@ export function sendFacts(
         return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
       },
     }),
+    renamed: (there, project, name) => {
+      const own = topicOfName(name, "backlog");
+      if (!own || name !== nameOf("backlog", own)) return null;
+      const now = nameOf("researcher", own);
+      const dir = project === here().self ? sessionsDirFor(there, env) : sessionsDirOf(there);
+      const { seats, recordOf } = sessionFacts(dir, { names: [name, now] });
+      // One handing over has ended for a moment, and its fresh session reads its mail.
+      const up = (n: string) =>
+        seats.some((s) => s.name === n && s.live) || rotatingNow(dir, n, recordOf(n) as SessionRecord | null);
+      if (up(name) || !up(now)) return null;
+      // Its record says whose the old name was: a plain extra backlog session's was never this researcher. The
+      // tidy drops an ended one's within the hour.
+      const was = recordOf(name);
+      return !was || was.role === "researcher" ? now : null;
+    },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
