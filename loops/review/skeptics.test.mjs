@@ -511,23 +511,26 @@ describe("the two yeses to a landing past its review rounds (RISA-5627, RISA-574
       expect(may("skeptic", any)).toBe(false);
   });
 
-  it("aren't enough past the no of an older release's reader, whose yes counts for nothing", () => {
-    const older = (/** @type {string} */ verdict, reader = "fable") => {
-      const r = say("coordinator");
-      const file = join(dir, `${r.id}.json`);
-      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), reader, verdict }));
-      return r.id;
-    };
-    // v0.58.0 took a Fable session's own word, no skeptic's run.
-    for (const reader of ["fable", "opus"]) older("go", reader);
-    say("coordinator");
-    expect(refusal(yes)).toBe("missing-yes");
-    say("coordinator");
-    say("skeptic");
-    expect(yes().map((r) => r.reader)).toEqual(["coordinator", "skeptic"]);
-    older("no");
-    expect(refusal(yes)).toBe("said-no");
-  });
+  it.each(["fable", "opus"])(
+    "aren't enough past the no of an older release's %s reader, whose yes counts for nothing",
+    (reader) => {
+      const older = (/** @type {string} */ verdict) => {
+        const r = say("coordinator");
+        const file = join(dir, `${r.id}.json`);
+        writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), reader, verdict }));
+        return r.id;
+      };
+      // v0.58.0 took a Fable session's own word, no skeptic's run.
+      older("go");
+      say("coordinator");
+      expect(refusal(yes)).toBe("missing-yes");
+      say("coordinator");
+      say("skeptic");
+      expect(yes().map((r) => r.reader)).toEqual(["coordinator", "skeptic"]);
+      const no = older("no");
+      expect(refusal(yes), no).toBe("said-no");
+    },
+  );
 
   it("read from the skeptic's own answer only a verdict and its why: a go with more said is none", () => {
     expect(landAnswer("**go**\n\nthe fix holds\n")).toEqual({ verdict: "go", why: "the fix holds" });
