@@ -26,7 +26,7 @@ import { isMain } from "../shared/is-main.mjs";
 import type { Facts, LockFacts } from "../build/door.ts";
 import { type Journal, JournalDown, isTree, journalOf } from "../landing/door.ts";
 import { branchKinds, sharedNames, toolCmd } from "../config/config.ts";
-import { fact, runHook } from "../config/hooks.ts";
+import { fact, hasHook, runHook } from "../config/hooks.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { listLeases } from "../queueing/door.ts";
 import { pathsOf, readDispatchLock, readDownRecord, readIntent, readRecoverLock } from "../dispatch/door.ts";
@@ -319,6 +319,7 @@ export function collectFacts({
     recover,
     managed,
     docker: { running: dockerUp },
+    stackStart: hasHook("stackStart", env),
     testDb,
     downRecord: down.record,
     downRecordPath: down.path,

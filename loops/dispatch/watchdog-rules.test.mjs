@@ -12,6 +12,7 @@ import {
   backoffMs,
   capStep,
   decide,
+  RESTART_GRACE_MS,
   limitedOf,
   nextState,
 } from "./watchdog-rules.ts";
@@ -45,6 +46,12 @@ const rebooted = (over = {}) =>
     ],
     ...over,
   });
+
+/** INTENT as the watchdog's facts give it. */
+const keptAs = (intent) => ({
+  intentWhy: intent.why,
+  restartAt: intent.by === "--restart" ? intent.at : undefined,
+});
 
 describe("decide", () => {
   it("asks in this order: each answer stands over every one after it", () => {
@@ -150,10 +157,10 @@ describe("decide", () => {
   });
 
   it("reopens a dispatcher a --restart stopped when its successor never started (RISA-4204)", () => {
-    const kept = signalIntent("SIGTERM", "--restart", NOW);
+    const kept = signalIntent("SIGTERM", "--restart", NOW - RESTART_GRACE_MS);
     expect(kept).not.toBeNull();
     const down = decide(
-      facts({ dispatcher: { lock: "none", pid: null, paused: null }, intent: true, intentWhy: kept.why }),
+      facts({ dispatcher: { lock: "none", pid: null, paused: null }, intent: true, ...keptAs(kept) }),
     );
     expect(down.action).toBe("recover");
     expect(down.reason).toContain("--restart");
@@ -161,6 +168,30 @@ describe("decide", () => {
       action: "nothing",
       healthy: true,
     });
+  });
+
+  it("runs no recover while a --restart's successor has its time to take the lock (RISA-5726)", () => {
+    const during = (over = {}) =>
+      decide(
+        facts({
+          intent: true,
+          ...keptAs(signalIntent("SIGTERM", "--restart", NOW - 10_000)),
+          dispatcher: { lock: "none", pid: null, paused: null },
+          ...over,
+        }),
+      );
+    expect(during()).toMatchObject({ action: "nothing" });
+    // Not healthy: that would end an incident that still runs.
+    expect(during().healthy).toBeUndefined();
+    // A crash beside it waits too: its recover would restart the dispatcher a second time.
+    const crashed = { name: "prd-gamma", kind: "prd", managed: false, started: iso(NOW - MIN), live: false };
+    expect(during({ sessions: [crashed] }).action).toBe("nothing");
+    // A successor that took the lock and died is down at once, as is one ended by a stray signal.
+    expect(during({ dispatcher: { lock: "stale", pid: DEAD_PID, paused: null } }).action).toBe("recover");
+    expect(during(keptAs(signalIntent("SIGTERM", "", NOW - 10_000))).action).toBe("recover");
+    // A time that can't be read, or is still to come, holds nothing back.
+    expect(during({ restartAt: "soon" }).action).toBe("recover");
+    expect(during({ restartAt: iso(NOW + MIN) }).action).toBe("recover");
   });
 
   it("a deliberate stop drops an intent an earlier stray signal kept (RISA-3416)", () => {

@@ -139,16 +139,36 @@ detach() {
     "$1" "$2"
 }
 
-# end_session PID NAME → ends NAME's session at PID after a close: a background session's record
-# (headless) through headless.ts stop (its job, by its own id), the caller's own background claude
-# through claude stop (end-own.sh end_own_pid), else end_pid. Never a signal to a background session
-# while its job stands: Claude Code's job host resumes it (RISA-4382).
+# end_session PID NAME [RECORD] → ends NAME's session at PID after a close, whose rm has dropped its
+# record: RECORD is a background session's, as hold_ending kept it, "" for any other. That one ends through
+# headless.ts stop (its job, by its own id), the caller's own background claude through claude stop
+# (end-own.sh end_own_pid), else end_pid. One whose stop was never asked (stop_headless's 5) is left
+# running, never signalled: this says so and exits 1 (RISA-5723).
 end_session() {
-  if [[ $(node "$bin/sessions/sessions.ts" get "$2" headless 2>/dev/null) == true ]]; then
-    node "$bin/sessions/headless.ts" stop "$2" && return 0
+  local rc=0
+  if [[ -n ${3:-} ]]; then
+    stop_headless "$2" --as "$3" || rc=$?
+    ((rc != 0)) || return 0
+    ((rc != 5)) ||
+      die "rotate: $2 (pid $1) is still running, though its topic is closed: its stop failed before its program was asked. End it in Claude Code's session list"
     echo "rotate: the headless stop of $2 failed: ending pid $1 by signal." >&2
   fi
   end_own_pid "$1" "$2"
+}
+# hold_ending → holds $name for a close until this script ends, by the start claim (sessions.ts claim), so no
+# start and no other rotation's fresh session takes the name while its rm runs, which drops the record by that
+# name; then sets ending to the background session's record the close is to end, "" for any other, or for one
+# found by the calling shell alone. Refuses when the name is held, or its record is no longer the session at
+# $pid: another took it while the close was judged, and its job is not this one's to stop (RISA-5723).
+hold_ending() {
+  local held unrecorded=""
+  ending=""
+  held=$(node "$bin/sessions/sessions.ts" claim "$name" $$ --ending "$pid" 2>&1) ||
+    refuse "rotate: another start or close of $name is under way ($held); nothing was closed"
+  trap 'node "$bin/sessions/sessions.ts" release "$name" $$ || echo "rotate: the hold on $name was not dropped (above); it ends with this process" >&2' EXIT
+  [[ $how == "its record" ]] || unrecorded=unrecorded
+  ending=$(node "$bin/sessions/rotate-facts.ts" ending "$name" "$pid" $unrecorded) ||
+    refuse "rotate: $name's session can't be ended by its record (above); nothing was closed"
 }
 # clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)
 # before a start, so a wait on this start (handoff-wait) never reads an earlier attempt's
@@ -509,6 +529,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   [[ -z $waits ]] || echo "The replan of $topic waits: $waits. Rotating as usual."
   if ((rc == 4)); then
     rc=0
+    hold_ending
     out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
     if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
       echo "Replan dropped: $topic is done."
@@ -520,17 +541,18 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
     echo "Ending $name (pid $pid): its worktree is gone."
     # Logged before the end: ending the caller's own session may take this script with it.
     rotate_log replan
-    end_session "$pid" "$name"
+    end_session "$pid" "$name" "$ending"
     exit 0
   fi
   case $rc in
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
+      hold_ending
       (cd "$main" && "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.
       rotate_log closed
-      end_session "$pid" "$name"
+      end_session "$pid" "$name" "$ending"
       exit 0
       ;;
     1) ;;

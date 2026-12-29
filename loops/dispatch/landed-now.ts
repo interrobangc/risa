@@ -10,6 +10,7 @@ import {
   triagedOf,
   workItemsLeft,
 } from "../landing/door.ts";
+import type { LandedUnread } from "../scheduling/door.ts";
 import type { TopicItems } from "./topic-items.ts";
 
 type Row = { topic: string; state: string; flags?: string[] };
@@ -88,4 +89,18 @@ export function landedNow(
     unread: (why: string, topic?: string) => bounds.unread(why, topic ? [topic] : topics, !topic),
   };
   return withItemsLanded(main, landedTopics(main, topics, undefined, { rows, items, bounds: each }), items);
+}
+
+/**
+ * Notes in SEEN that git gave no answer on TOPICS, and WHY: ALL where a read they all rest on failed, else each for a
+ * cause of its own, which it then keeps this tick (RISA-5695).
+ */
+export function noteUnread(seen: LandedUnread, why: string, topics: string[], all: boolean) {
+  const own = (seen.own ??= []);
+  if (all) seen.all = why;
+  for (const t of topics) {
+    if (all && own.includes(t)) continue;
+    if (!all) own.push(t);
+    seen.topics[t] = why;
+  }
 }

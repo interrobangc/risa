@@ -84,7 +84,7 @@
 //                                             claude's cwd (adoptRecord), set to
 //                                             its pid as target's reopen does,
 //                                             saying so on stderr
-//   node sessions.ts claim <name> <pid> [--alone start|rotation]
+//   node sessions.ts claim <name> <pid> [--alone start|rotation] [--ending <pid>]
 //                                             the start claim (RISA-1961): wrapper PID
 //                                             (session.sh's own) takes <name>.pending,
 //                                             before its slow steps; exit 3, naming
@@ -93,7 +93,9 @@
 //                                             PID did (a second start lost the race);
 //                                             with --alone also for any live session or
 //                                             rotation under way, saying which (startHolder;
-//                                             `rotation`: the rotation's own start)
+//                                             `rotation`: the rotation's own start);
+//                                             --ending: a close's, of the session at
+//                                             that pid, which never holds it (rotate.sh)
 //   node sessions.ts release <name> <pid>    drops the claim while PID holds it
 //   node sessions.ts pending <name>          the pid of a live wrapper still starting
 //                                             NAME (exit 1: none)
@@ -279,16 +281,19 @@ if (isMain(import.meta.url)) {
         if (!name || !Number.isInteger(pid) || pid <= 0) fail(`usage: sessions.ts ${cmd} <name> <pid>`, 2);
         let alone: "start" | "rotation" | undefined;
         let begun: number | undefined;
-        const claimUsage = "usage: sessions.ts claim <name> <pid> [--alone start|rotation] [--begun <ms>]";
+        let ending: number | undefined;
+        const claimUsage =
+          "usage: sessions.ts claim <name> <pid> [--alone start|rotation] [--begun <ms>] [--ending <pid>]";
         for (let i = 0; i < flags.length; i += 2) {
           const [flag, value] = [flags[i], flags[i + 1]];
           if (flag === "--alone" && (value === "start" || value === "rotation")) alone = value;
           else if (flag === "--begun" && /^\d+$/.test(value ?? "")) begun = Number(value);
+          else if (flag === "--ending" && /^\d+$/.test(value ?? "")) ending = Number(value);
           else fail(claimUsage, 2);
         }
         if (cmd === "release") releasePending(dir, name, pid);
         else {
-          const c = claimPending(dir, name, pid, processOf, Date.now(), alone, begun);
+          const c = claimPending(dir, name, pid, processOf, Date.now(), alone, begun, ending);
           if ("held" in c)
             fail(alone ? (c.why ?? `${name} is already starting (pid ${c.held})`) : String(c.held), 3);
         }

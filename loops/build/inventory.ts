@@ -60,6 +60,7 @@ export const STEPS = [
   "clear-lock",
   "test-db up",
   "stack up",
+  "leave-stack",
   "serve",
   "dispatch",
   "drop-dispatch-intent",
@@ -143,6 +144,8 @@ export type Facts = {
   /** session names whose record the dispatcher manages */
   managed?: string[];
   docker?: { running: boolean };
+  /** false: the config sets no stackStart hook, so nothing here can start a stack again */
+  stackStart?: boolean;
   /** installed false: the hook's installed=no (nothing to bring back) */
   testDb?: { running: boolean; installed?: boolean };
   downRecord?: {
@@ -289,7 +292,7 @@ function wantedUp(worktrees: Classed[], brought: Facts["downRecord"]) {
 function stacksUp(
   worktrees: Classed[],
   stacks: Classed[],
-  { dockerUp, recorded }: { dockerUp: boolean; recorded: boolean },
+  { dockerUp, recorded, startable }: { dockerUp: boolean; recorded: boolean; startable: boolean },
 ): Part {
   const part: Part = { actions: [], warnings: [] };
   const cutOff = recoveryOrder(worktrees.filter((w) => w.migrating && w.stack && !stacks.includes(w)));
@@ -299,9 +302,16 @@ function stacksUp(
       continue;
     }
     if (!w.migrating && dockerUp && stackIsUp(w)) continue;
-    const down = recorded ? `the down record had ${w.stack} up` : `${w.class}: ${w.stack} is down`;
+    const seen = w.stackFailed ? `whether ${w.stack} is up can't be read` : `${w.stack} is down`;
+    const down = recorded ? `the down record had ${w.stack} up, and ${seen}` : `${w.class}: ${seen}`;
     const why = w.migrating ? `a migrate was cut off (started ${w.migrating}): rerun it` : down;
-    part.actions.push({ step: "stack up", target: w.name, why });
+    // A project without the hook starts its own stacks: that is no failure (RISA-5725).
+    const none = `${why}, and the config sets no stackStart hook: left as it is (${toolCmd.prd} stack up ${w.name})`;
+    part.actions.push(
+      startable
+        ? { step: "stack up", target: w.name, why }
+        : { step: "leave-stack", target: w.name, why: none },
+    );
   }
   return part;
 }
@@ -434,7 +444,11 @@ export function inventory(facts: Facts) {
   const landings = (facts.landings ?? []).filter((l) => l.branch);
 
   const wanted = wantedUp(worktrees, facts.downRecord);
-  const stacks = stacksUp(worktrees, wanted.stacks, { dockerUp, recorded });
+  const stacks = stacksUp(worktrees, wanted.stacks, {
+    dockerUp,
+    recorded,
+    startable: facts.stackStart !== false,
+  });
   const servers = serversUp(wanted.servers, recorded);
   const warnings = [
     ...readingWarnings(facts, { disk: diskOf(facts), takenOver: locks.takenOver, worktrees }),

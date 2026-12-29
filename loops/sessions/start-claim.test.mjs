@@ -42,6 +42,28 @@ describe("the start claim (RISA-1961)", () => {
     expect(claimPending(dir, "prd-t", 300, reused, now)).toEqual({ ok: true });
   });
 
+  it("is never taken from a holder ps couldn't read (RISA-5723)", () => {
+    const dir = testTempDir("sessions-claim-");
+    const ps = procs({ 100: "2026-12-03T19:00:00Z" });
+    expect(claimPending(dir, "prd-hold", 100, ps, now)).toEqual({ ok: true });
+    const take = (/** @type {any} */ state) =>
+      claimPending(
+        dir,
+        "prd-hold",
+        200,
+        () => null,
+        now,
+        undefined,
+        undefined,
+        undefined,
+        () => state,
+      );
+    expect(take({ state: "unknown", cause: "ps failed" })).toEqual({ held: 100 });
+    const proc = { startedMs: Date.parse("2026-12-03T19:00:00Z") };
+    expect(take({ state: "running", proc })).toEqual({ held: 100 });
+    expect(take({ state: "gone" })).toEqual({ ok: true });
+  });
+
   it("replaces a dead claim under the takeover guard, dropping a guard whose holder is gone", () => {
     const dir = testTempDir("sessions-claim-");
     const ps = procs({ 300: "2026-12-03T19:09:00Z" });

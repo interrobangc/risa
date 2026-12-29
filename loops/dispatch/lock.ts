@@ -11,6 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { createWhole } from "../shared/create-whole.ts";
 import { lockHolder } from "./lock-holder.ts";
 
 /** How long a takeover guard's owner file may stand before it counts as a crashed taker's and is removed. */
@@ -146,7 +147,7 @@ export function takeLock(
   const deadline = Date.now() + TAKEOVER_WAIT_MS;
   for (;;) {
     try {
-      writeFileSync(lock, `${pid}\n`, { flag: "wx" });
+      createWhole(lock, `${pid}\n`);
       return { ok: true };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
@@ -177,7 +178,7 @@ export function takeLock(
       } catch {
         // fallback: already gone
       }
-      writeFileSync(lock, `${pid}\n`, { flag: "wx" });
+      createWhole(lock, `${pid}\n`);
       return { ok: true };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;

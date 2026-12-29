@@ -56,6 +56,37 @@ describe("a topic git gives no answer on", () => {
     for (const word of ["a has landed", "oven", "30 min", "git gone quiet"]) expect(text).toContain(word);
   });
 
+  it("is told with its own cause while a read the others rest on fails (RISA-5695)", () => {
+    const both = {
+      topics: { a: "git gone quiet", b: "no branches" },
+      asked: ["a", "b"],
+      all: "no branches",
+      own: ["a"],
+    };
+    const since = { a: { since: 0, last: 0 }, b: { since: 0, last: 0 } };
+    const words = unreadWords(unreadMarks(since, both, 30 * MIN), both, { machine: "oven", now: 30 * MIN });
+    const of = (/** @type {string} */ t) => words.filter(({ covers }) => covers.includes(t));
+    expect(of("a")).toHaveLength(1);
+    expect(of("a")[0].text).toContain("git gone quiet");
+    expect(of("a")[0].text).not.toContain("no branches");
+    expect(of("b").map(({ covers }) => covers)).toEqual([["b"]]);
+    expect(of("b")[0].text).toContain("no branches");
+    // In the same words too: it stays its own.
+    const same = { ...both, topics: { a: "no branches", b: "no branches" } };
+    const read1 = unreadMarks(since, same, 30 * MIN);
+    expect(read1.marks.a.why).toBe("no branches");
+    expect(read1.marks.b.why).toBeUndefined();
+    const covered = unreadWords(read1, same, { machine: "oven", now: 30 * MIN }).map((w) => w.covers.join());
+    expect(covered.toSorted()).toEqual(["a", "b"]);
+    // One the shared read failed for just now, after a cause of its own: both are named, for it alone.
+    const { marks } = unreadMarks(undefined, one, 0);
+    const read = unreadMarks({ ...marks, b: { since: 0, last: 0 } }, all, 30 * MIN);
+    const [{ text, covers }, ...more] = unreadWords(read, all, { machine: "oven", now: 30 * MIN });
+    expect([covers, more]).toEqual([["a", "b"], []]);
+    expect(text).toContain("no branches");
+    expect(text.split("git gone quiet")).toHaveLength(2);
+  });
+
   it("nobody asks about any more is forgotten in the end", () => {
     const elsewhere = { topics: {}, asked: ["b"] };
     expect(unreadMarks({ a: { since: 0, last: 0 } }, elsewhere, 25 * 60 * MIN).marks).toEqual({});

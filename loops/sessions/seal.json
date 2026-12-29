@@ -146,6 +146,8 @@
     "releaseAsk",
     "releaseCommand",
     "releaseScript",
+    "removeEnded",
+    "removeEndedInboxes",
     "reportGoneCompanion",
     "requestDecision",
     "requestLine",
