@@ -1,5 +1,4 @@
 // A command run beside others in one test case (check-plan.test.mjs, planning/plan-check.test.mjs).
-import type { ChildProcess } from "node:child_process";
 import { spawnGroup } from "./test-temp.mjs";
 
 /**
@@ -7,7 +6,11 @@ import { spawnGroup } from "./test-temp.mjs";
  * ECONNRESET with some of it unread): no fault of the run, whose exit and output say what happened, and never an
  * uncaught error (RISA-4281, RISA-5750). Any other error on it goes to FAIL.
  */
-export function feedStdin(child: ChildProcess, input: string, fail: (e: Error) => void): void {
+export function feedStdin(
+  child: ReturnType<typeof spawnGroup>,
+  input: string,
+  fail: (e: Error) => void,
+): void {
   child.stdin?.on("error", (e: NodeJS.ErrnoException) => {
     if (e.code !== "EPIPE" && e.code !== "ECONNRESET") fail(e);
   });
