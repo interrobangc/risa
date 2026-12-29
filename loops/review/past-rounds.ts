@@ -85,7 +85,7 @@ export function pastRoundsYes(records: SkepticRecord[], stands: (tip: string) =>
   const nameOf = (r: SkepticRecord) => READERS[r.reader as Reader] ?? `an older release's ${r.reader} reader`;
   const no = standing.find((r) => r.verdict !== "go");
   if (no)
-    throw new SkepticError(`${nameOf(no)} said no (${no.id}: ${no.why}), so it goes to the user`, "said-no");
+    throw new SkepticError(`${nameOf(no)} said no (${no.id}: ${no.why}), so it goes back to its builder: fix it, then ask both again on the new commit`, "said-no");
   const yes = NAMES.map((n) => standing.findLast((r) => r.reader === n));
   const missing = NAMES.filter((_, i) => !yes[i]).map((n) => {
     const older = said.findLast((r) => r.reader === n);

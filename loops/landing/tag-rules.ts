@@ -42,20 +42,17 @@ export const breakingSince = (messages: string[]) =>
     );
   });
 
-/** Whether ITEM landed as one of COMMITS (full ids): it may name several, each maybe short. */
-export const landedAs = (item: { commit?: string }, commits: string[]): boolean =>
-  (item.commit ?? "").split(/[\s,]+/).some((id) => id !== "" && commits.some((c) => c.startsWith(id)));
-
 /**
- * The topics of DONE finished since the tag: an item of theirs landed as one of COMMITS, since a landing's
- * subject may name a module, not the topic. Pure.
+ * The topics of DONE finished since the tag: an item of theirs landed as one of COMMITS (full ids), since a
+ * landing's subject may name a module, not the topic. An item may name several, each maybe short. Pure.
  */
 export const closedSince = (
   done: string[],
   items: { prd?: string; commit?: string }[],
   commits: string[],
 ): string[] => {
-  const landed = new Set(items.filter((i) => landedAs(i, commits)).map((i) => i.prd));
+  const isIn = (id: string) => id !== "" && commits.some((c) => c.startsWith(id));
+  const landed = new Set(items.filter((i) => (i.commit ?? "").split(/[\s,]+/).some(isIn)).map((i) => i.prd));
   return done.filter((t) => landed.has(t));
 };
 
@@ -89,30 +86,26 @@ export function proposalDue({
   };
 }
 
-/** The question's text; FEATURES: those landed since that are no fix, named by title (RISA-5673). */
+/** The question's text. */
 export function proposalText({
   version,
   lastTag,
   breaking,
   closed = [],
   fixes,
-  features = [],
 }: {
   version: string;
   lastTag: string;
   breaking: boolean;
   closed?: string[];
   fixes: { id: string; title?: string }[];
-  features?: { id: string; title?: string }[];
 }) {
-  const list = (of: { id: string; title?: string }[]) =>
-    of.map((f) => (f.title ? `${f.id} (${f.title})` : f.id)).join(", ");
-  const also = features.length ? ` The features: ${list(features)}.` : "";
+  const list = fixes.map((f) => (f.title ? `${f.id} (${f.title})` : f.id)).join(", ");
   const major = ((versionParts(lastTag)?.[0] as number | undefined) ?? 0) >= 1;
   const why = !breaking
     ? closed.length
       ? `a minor: ${closed.join(", ")} closed since ${lastTag}`
       : `a patch: nothing since ${lastTag} is breaking, and no topic closed`
     : `a ${major ? "major" : "minor"}: a commit since ${lastTag} is breaking`;
-  return `Tag Risa v${version}? The fixes landed since ${lastTag}: ${list(fixes)}.${also} It is ${why}.`;
+  return `Tag Risa v${version}? The fixes landed since ${lastTag}: ${list}. It is ${why}.`;
 }

@@ -11,8 +11,7 @@
 //       budget, the load gate), so a caller keeping only the last line reads it (RISA-2275).
 //   node slice-front.ts restart <topic> <n> [--was <id>]
 //       its session stopped, then started again, going on; the same lines and exits. ID: what `holder`
-//       printed as the command began (empty: none). A plan that can't be brought up to the saved one starts
-//       nothing either, exit 3, its session left as it was
+//       printed as the command began (empty: none)
 //   node slice-front.ts holder <topic> <n>    the id of its live session, or an empty line
 //   node slice-front.ts live <topic> <n>      exit 0 when its record is live and headless, else 1
 //   node slice-front.ts enabled               exit 0 when this machine starts slices headless, else 1

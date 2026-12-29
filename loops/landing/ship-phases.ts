@@ -29,7 +29,7 @@ export type Send = (args: {
 
 /** The default git: ARGS run in the current folder, stdout returned. */
 export const runGit = (args: string[]) =>
-  execFileSync("git", args, { encoding: "utf8", maxBuffer: Infinity, stdio: ["ignore", "pipe", "pipe"] });
+  execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 /** The project's backlog items, the archive's too (a release may carry an item already archived). */
 export async function backlogItems(

@@ -58,7 +58,7 @@ An order of the user's in the ledger (`risa fleet prefs`; its scope this project
 
 1. **Send the coordinator** the tip, the last blockers with your answer to each, and the order's id. You run a fresh Fable skeptic: a land brief on the same facts, the full tip in it, _Running a skeptic_ with `--kind land --past-rounds <tip>`, which runs on Fable and records its answer itself.
 2. **The coordinator records its own,** from its own session, a yes as `go`: `risa skeptic record --kind land --action past-rounds --as coordinator --topic <topic> --tip <tip> --verdict go|no --why "<one line>"`. Nobody records another's.
-3. **File no question to the user before both have answered.** A no, or a yes that can't be had, then becomes one, as a landing with no order does. A new commit needs two new yeses; a plain merge of the trunk doesn't.
+3. **File no question to the user before both have answered.** A no comes back to you: fix what it names and ask both again on the new commit. It becomes a question only if you still disagree after that, or a yes can't be had. A new commit needs two new yeses; a plain merge of the trunk doesn't.
 4. **With both:** the landing call again with `--order <p-id>`, never `--by-user`. It checks the order and both yeses as it starts and up to the merge, and refuses naming what is missing. The order replaces the review rounds only: the tests and Codex gate as ever. It tells the user of the landing itself; a line reading NOT TOLD is yours to file. A hotfix goes to the user instead.
 
 ### Running a skeptic

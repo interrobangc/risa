@@ -119,9 +119,6 @@ export function parseMessage(raw: string) {
   return { subject, backlog, tools: backlog ? tools : [], ids: backlog ? unique(ids) : [], blocks };
 }
 
-/** Whether a commit of this MESSAGE is the backlog tool's own: of an item it writes of, never of its work. */
-export const isBacklogMessage = (message: string): boolean => parseMessage(message).backlog;
-
 /**
  * The message of HEAD with one more write folded in: the subject lists every
  * id (and the commands), the body keeps each write's lines.
