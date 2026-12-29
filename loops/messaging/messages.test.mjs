@@ -98,10 +98,12 @@ describe("the mailbox", () => {
     expect(createMessage(dir, local("mine")).id).toBe("m2");
   });
 
-  it("gives creates run at once in separate processes distinct ids", async () => {
+  it("gives creates run at once in separate processes distinct ids, and one storeId one message", async () => {
     const dir = fresh();
     const script = `import { createMessage } from ${JSON.stringify(join(HERE, "../messaging/messages.ts"))};
-      for (let i = 0; i < 5; i++) createMessage(process.argv[1], { from: { project: "fixture", machine: "m" }, to: "sample", text: "t" + i });`;
+      const put = (text, storeId) => createMessage(process.argv[1], { from: { project: "fixture", machine: "m" }, to: "sample", text, storeId });
+      for (let i = 0; i < 5; i++) put("t" + i);
+      for (let i = 0; i < 40; i++) put("once", "key-" + i);`;
     const run = () =>
       new Promise((resolve, reject) => {
         const p = spawn(process.execPath, ["--input-type=module", "-e", script, dir], { stdio: "inherit" });
@@ -109,9 +111,12 @@ describe("the mailbox", () => {
         p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))));
       });
     await Promise.all([run(), run(), run()]);
-    const ids = listMessages(dir).map((m) => m.id);
-    expect(ids).toHaveLength(15);
-    expect(new Set(ids).size).toBe(15);
+    const all = listMessages(dir);
+    expect(new Set(all.map((m) => m.id)).size).toBe(all.length);
+    expect(all.filter((m) => !m.storeId)).toHaveLength(15);
+    const keys = all.flatMap((m) => m.storeId ?? []);
+    expect(keys.sort()).toEqual([...new Set(keys)]);
+    expect(keys).toHaveLength(40);
   });
 
   it("writes nothing and returns null for a storeId already there, done or not", () => {

@@ -25,8 +25,8 @@ export type ReviewerLaunch = Pick<OneShot, "permissionMode" | "hook" | "hookLink
   machine: { cli: string; model?: string; effort?: Effort } | null;
   /** its whole environment */
   env: NodeJS.ProcessEnv;
-  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run */
-  onOutage?: (program: string, why: string, model: string) => void;
+  /** told of a PROGRAM found out, WHY and the model that runs instead, on every such run; it tells beside that model's run, never throwing, and holds this process up no longer once STOP is aborted */
+  onOutage?: (program: string, why: string, model: string, stop: AbortSignal) => Promise<void>;
   /** told of a program that answered */
   onAnswer?: (program: string) => void;
 };
@@ -121,6 +121,15 @@ const runChild = (
 const waited = (ms: number) =>
   ms % 60_000 === 0 ? `${ms / 60_000} minute${ms === 60_000 ? "" : "s"}` : `${ms / 1000} seconds`;
 
+/** DONE's end, or UNTIL where that comes first (null: no limit). */
+async function within(until: number | null, done: Promise<unknown>): Promise<void> {
+  if (until == null) return void (await done);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise((r) => (timer = setTimeout(r, Math.max(0, until - Date.now()))));
+  await Promise.race([done, late]);
+  clearTimeout(timer);
+}
+
 /** A run whose program is out, for WHY: another reviewer may still give the answer. */
 class ProgramOut extends Error {}
 
@@ -175,24 +184,37 @@ export async function runSkeptic({
   const notes: string[] = [];
   const choose = () => skepticModel({ role, authors, asked, machine, flags, out: passed });
   let choice = choose();
-  for (;;) {
-    const { cli, model, effort, why } = choice;
-    const program = adapterFor(cli);
-    // What a failure names: the program and the model, so a logged-out account's line reads as that program's.
-    const on = `${program.label} skeptic (${model})`;
-    say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
-    try {
-      const answer = await runOn(on, { program, model, effort });
-      onAnswer?.(cli);
-      if (out) writeFileSync(out, answer);
-      return { answer, model, note: notes.length ? `${notes.join("; ")}: ran on ${model} instead` : null };
-    } catch (e) {
-      if (!(e instanceof ProgramOut)) throw e;
-      passed.push(cli);
-      notes.push(e.message);
-      choice = choose();
-      say?.(`skeptic: ${e.message}: running on ${choice.model} instead`);
-      onOutage?.(cli, e.message, choice.model);
+  const telling: (Promise<void> | undefined)[] = [];
+  const stop = new AbortController();
+  try {
+    return await answered();
+  } finally {
+    await within(until, Promise.all(telling));
+    // What still tells would keep this process up past its limit.
+    stop.abort();
+  }
+
+  /** The answer of the first reviewer whose program is there. */
+  async function answered(): Promise<SkepticAnswer> {
+    for (;;) {
+      const { cli, model, effort, why } = choice;
+      const program = adapterFor(cli);
+      // What a failure names: the program and the model, so a logged-out account's line reads as that program's.
+      const on = `${program.label} skeptic (${model})`;
+      say?.(`skeptic: ${model}${effort ? ` at ${effort}` : ""} on ${program.label}: ${why}`);
+      try {
+        const answer = await runOn(on, { program, model, effort });
+        onAnswer?.(cli);
+        if (out) writeFileSync(out, answer);
+        return { answer, model, note: notes.length ? `${notes.join("; ")}: ran on ${model} instead` : null };
+      } catch (e) {
+        if (!(e instanceof ProgramOut)) throw e;
+        passed.push(cli);
+        notes.push(e.message);
+        choice = choose();
+        say?.(`skeptic: ${e.message}: running on ${choice.model} instead`);
+        telling.push(onOutage?.(cli, e.message, choice.model, stop.signal));
+      }
     }
   }
 
@@ -222,7 +244,8 @@ export async function runSkeptic({
       if (r.error || r.status !== 0) {
         // A folder that is gone fails a start with the same code as a command that isn't there.
         const missing = (r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" && existsSync(cwd);
-        const why = program.outage({ said: r.stderr, missing });
+        // One ended by a signal says nothing of its program.
+        const why = r.signal ? null : program.outage({ said: r.stderr, missing });
         if (why) throw new ProgramOut(why);
         const ended = r.error?.message ?? (r.signal ? `killed (${r.signal})` : `exit ${r.status}`);
         const said = (r.stderr || r.stdout || "").trim().split("\n").slice(-5).join("\n");

@@ -28,10 +28,12 @@
 //   ask --decided --skeptic <id> --topic <t> --question <text> --option <a>… --chose <a|n>
 //                                     file what a skeptic decided: settled, never pushed, listed
 //                                     under "decided for you"
-//   ask --topic <t> --report <text> [--unless-same]                         file a report;
+//   ask --topic <t> --report <text> [--unless-same | --once <key>]          file a report;
 //                                     --unless-same files nothing when this machine's newest report
 //                                     on the topic and session not expired by age (open, or dismissed
-//                                     by the user) has the same text: it prints that one's id
+//                                     by the user) has the same text: it prints that one's id;
+//                                     --once: a report the project has under KEY already, a dismissed
+//                                     one too, is printed in its place, whoever filed it (RISA-5453)
 //   ask --wait <id> [--timeout <s>]   print the answer once there is one (exit 0); 75 at the timeout.
 //                                     It applies a due default (then says so on a second line).
 //                                     Exit 76: the go-between hasn't relayed it within

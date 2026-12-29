@@ -661,9 +661,15 @@ export function createMessage(
     throw new MessageError(`${dir} is on the hub: a message is put there with deliverLocal, never as a file`);
   const at = now ?? Date.now();
   mkdirSync(dir, { recursive: true });
-  const present = readAll(dir, at);
-  if (storeId && present.some((m) => m.storeId === storeId)) return null;
-  if (signed && present.some((m) => m.console?.id === signed.id)) return null;
+  /** Whether the message is there already, by its storeId or its console id. */
+  const isThere = () =>
+    readAll(dir, at).some(
+      (m) => (storeId && m.storeId === storeId) || (signed && m.console?.id === signed.id),
+    );
+  // The number before the look: the same message put here meanwhile has this number or a later one, so the link
+  // below fails on it and it is looked for again.
+  let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
+  if (isThere()) return null;
   const base = {
     storeId: storeId || null,
     from: { project: from.project, machine: from.machine, session: from.session ?? null },
@@ -679,7 +685,6 @@ export function createMessage(
     ...(hubId != null ? { hubId } : {}),
     ...(typeof verified === "boolean" ? { verified } : {}),
   };
-  let n = Math.max(readSeq(dir), ...idNumbers(dir)) + 1;
   for (;;) {
     const record = { id: `m${n}`, ...base };
     const tmp = tmpName(dir);
@@ -688,6 +693,7 @@ export function createMessage(
       linkSync(tmp, join(dir, `${record.id}.json`));
     } catch (e) {
       if (errCode(e) !== "EEXIST") throw e;
+      if (isThere()) return null;
       n++;
       continue;
     } finally {

@@ -1,16 +1,18 @@
 import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { adapterFor } from "../providers/door.ts";
 import { describe as roleGets } from "../roles/door.ts";
 import { CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE } from "../sessions/agent-cli.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { listRecords } from "./record-store.ts";
 import { ANSWER_REFUSED_EXIT } from "./verdict-values.ts";
 import { skepticAgents } from "./skeptic-agents.ts";
+import { runSkeptic } from "./skeptic-run.ts";
 
 const SKEPTIC = fileURLToPath(new URL("../commands/skeptic-front.ts", import.meta.url));
 const LAUNCH = new URL("../commands/reviewer-launch.ts", import.meta.url).href;
@@ -273,6 +275,38 @@ describe("risa skeptic run", () => {
       expect(env.RISA_NO_SESSION).toBe("1");
     },
   );
+});
+
+describe("runSkeptic told of a program that is out", () => {
+  it("waits for the telling no longer than its own time limit, and keeps the answer", async () => {
+    const { dir } = setup();
+    vi.stubEnv("RISA_CLAUDE_BIN", join(dir, "claude"));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    /** @type {AbortSignal | undefined} */
+    let stop;
+    const onOutage = vi.fn((_program, _why, _model, signal) => {
+      stop = signal;
+      return new Promise(() => {});
+    });
+    const got = await runSkeptic({
+      brief: join(dir, "brief.md"),
+      cwd: dir,
+      timeLimit: scaledWait(4000),
+      launch: () => ({
+        ...{ authors: ["claude"], machine: null, permissionMode: "auto", turnLine: ONE_SHOT_TURN_LINE },
+        ...{ hook: DEFAULT_HOOK, hookLink: CONTEXT_LINK, onOutage },
+        env: childEnv({
+          PATH: `${dir}${delimiter}${process.env.PATH}`,
+          FAKE_ARGV: join(dir, "argv.json"),
+          FAKE_ANSWER: "decide: keep",
+          FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+        }),
+      }),
+    });
+    expect(got.answer).toBe("decide: keep");
+    expect(onOutage).toHaveBeenCalledOnce();
+    expect(stop?.aborted).toBe(true);
+  });
 });
 
 describe("runSkeptic given an agent", () => {

@@ -12,6 +12,7 @@
     "loops/store/private-store-write.ts"
   ],
   "exports": [
+    "DONE_KEEP_MS",
     "KEEP_MS",
     "MAX_TEXT",
     "MessageError",

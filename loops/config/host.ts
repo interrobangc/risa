@@ -70,33 +70,45 @@ export function onPath(cmd: string, env = process.env) {
 /**
  * CMD ARGS in its own process group, bounded: "ok", "exit <n>", "timed out" or
  * "failed: <why>". At the limit the group is killed (a hook that hangs, and
- * anything it started).
+ * anything it started), and so it is where this process is told to end meanwhile,
+ * since nothing else would bound it then.
  */
 export const runBounded = (cmd: string, args: string[], seconds: number): Promise<string> =>
   new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(cmd, args, { detached: true, stdio: ["ignore", "ignore", "inherit"] });
-    } catch (e) {
-      resolve(`failed: ${e instanceof Error ? e.message : String(e)}`);
-      return;
-    }
-    const timer = setTimeout(() => {
+    const killGroup = () => {
       try {
         process.kill(-(child.pid as number), "SIGKILL");
       } catch {
         /* gone */
       }
-      resolve("timed out");
+    };
+    const told = () => {
+      killGroup();
+      process.exit(143);
+    };
+    // Before the start: a signal that comes as CMD starts would end this process and leave it running.
+    process.once("SIGTERM", told);
+    try {
+      child = spawn(cmd, args, { detached: true, stdio: ["ignore", "ignore", "inherit"] });
+    } catch (e) {
+      process.off("SIGTERM", told);
+      resolve(`failed: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    const settle = (result: string) => {
+      clearTimeout(timer);
+      process.off("SIGTERM", told);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      killGroup();
+      settle("timed out");
     }, seconds * 1000);
-    child.once("error", (e: Error) => {
-      clearTimeout(timer);
-      resolve(`failed: ${e.message}`);
-    });
-    child.once("exit", (code: number | null, signal: string | null) => {
-      clearTimeout(timer);
-      resolve(code === 0 ? "ok" : `exit ${code ?? signal}`);
-    });
+    child.once("error", (e: Error) => settle(`failed: ${e.message}`));
+    child.once("exit", (code: number | null, signal: string | null) =>
+      settle(code === 0 ? "ok" : `exit ${code ?? signal}`),
+    );
   });
 
 // ---- the CLIs --------------------------------------------------------------------

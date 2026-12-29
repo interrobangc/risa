@@ -18,10 +18,11 @@ export const readRecordFile = (file: string) => {
   }
 };
 
-/** Read, change and write FILE under a short lock: hooks, commands and the dispatcher all write one. What was written. */
+/** Read, change and write FILE under a short lock: hooks, commands and the dispatcher all write one. What was written; CHANGE's undefined writes nothing. */
 export const updateRecord = (file: string, change: (r: any) => any) =>
   underLock(file, () => {
     const next = change(readRecordFile(file));
+    if (next === undefined) return next;
     const tmp = `${file}.${process.pid}.tmp`;
     writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
     renameSync(tmp, file);

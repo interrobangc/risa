@@ -18,7 +18,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { askHere } from "../test-support/ask-here.ts";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { asksDirOf } from "../attention/door.ts";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { noteOutage } from "../providers/door.ts";
 import { fileAsk } from "../commands/ask-filing.ts";
@@ -50,7 +52,8 @@ beforeAll(() => {
   repo = join(root, "repo");
   makeRepo(repo, { files: { ...sampleData(), "work/backlog.md": `# Backlog\n\n## Items\n${ITEM}` } });
   mkdirSync(join(root, "bin"));
-  for (const [name, text] of Object.entries({ claude: FAKE, osascript: "#!/bin/sh\n" })) {
+  const noted = '#!/bin/sh\necho "$2" >> "$NOTED"\n';
+  for (const [name, text] of Object.entries({ claude: FAKE, osascript: "#!/bin/sh\n", noted })) {
     writeFileSync(join(root, "bin", name), text);
     chmodSync(join(root, "bin", name), 0o755);
   }
@@ -68,7 +71,7 @@ beforeAll(() => {
 const fs = require("node:fs");
 const argv = process.argv.slice(2);
 fs.writeFileSync(process.env.FAKE_ARGV, JSON.stringify(argv));
-if (process.env.FAKE_CODEX_SAYS) { console.error(process.env.FAKE_CODEX_SAYS); process.exit(1); }
+if (process.env.FAKE_CODEX_SAYS) { fs.writeSync(2, process.env.FAKE_CODEX_SAYS + "\\n"); if (process.env.FAKE_CODEX_KILLED) process.kill(process.pid, "SIGKILL"); process.exit(1); }
 fs.writeFileSync(argv[argv.indexOf("--output-last-message") + 1], process.env.FAKE_ANSWER);
 `,
   );
@@ -190,19 +193,116 @@ describe("ask --evidence", () => {
     // The notes' folder is a file here, so none can be written.
     const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
     writeFileSync(notes, "");
+    const mail = () => listMessages(ownMailbox(repo, env)).filter((m) => m.text.includes("logged out"));
+    const before = mail().length;
     for (const _ of [1, 2]) {
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(1);
+      expect(mail()).toHaveLength(before + 1);
     }
     rmSync(notes);
-    noteOutage({ ...env }, "codex", "Codex is logged out", Date.now());
+    noteOutage({ ...env }, "codex", "Codex is logged out");
     const [note] = readdirSync(notes);
-    const old = new Date(Date.now() - 600_000);
-    utimesSync(join(notes, note), old, old);
+    const left = readFileSync(join(notes, note), "utf8");
+    // The second time its teller had told of it, and died before it marked that.
     for (const _ of [1, 2]) {
+      writeFileSync(join(notes, note), left);
+      const old = new Date(Date.now() - 600_000);
+      utimesSync(join(notes, note), old, old);
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
       expect(reports()).toBe(2);
+      expect(mail()).toHaveLength(before + 2);
+      expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
     }
+    // Left unmarked for longer than a done message is kept, it may have been sent: the user alone is told.
+    const since = new Date(Date.now() - 6 * 24 * 60 * 60_000);
+    writeFileSync(join(notes, note), JSON.stringify({ ...JSON.parse(left), since: since.toISOString() }));
+    utimesSync(join(notes, note), since, since);
+    const r = await withEvidence("ask\nIt costs money.\n", undefined, out);
+    expect(r.stderr).toContain("the coordinator isn't told of the outage");
+    expect(reports()).toBe(3);
+    expect(mail()).toHaveLength(before + 2);
+    expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
+  });
+
+  it("tells of an outage another project noted, whose teller died, in that project", async () => {
+    const other = join(dirname(env.RISA_ACCOUNT_STATE), "other");
+    makeRepo(other, { files: sampleData() });
+    noteOutage({ ...env }, "codex", "Codex is logged out", { by: other });
+    const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
+    const old = new Date(Date.now() - 600_000);
+    utimesSync(join(notes, readdirSync(notes)[0]), old, old);
+    const r = await withEvidence("ask\nIt costs money.\n", undefined, {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    const kindsIn = (/** @type {string} */ dir) =>
+      readdirSync(dir)
+        .filter((f) => /^a\d+\.json$/.test(f))
+        .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")).kind);
+    expect(kindsIn(asksDirOf(other, {}))).toEqual(["report"]);
+    expect(kindsIn(asks)).toEqual(["question"]);
+    expect(
+      listMessages(ownMailbox(other, {})).map((m) => m.text),
+      r.stderr,
+    ).toEqual([expect.stringContaining("logged out")]);
+  });
+
+  it("tells once an outage though no run can note it, whatever the session and the program's own line", async () => {
+    const reports = () =>
+      readdirSync(asks).filter(
+        (f) => /^a\d+\.json$/.test(f) && JSON.parse(readFileSync(join(asks, f), "utf8")).kind === "report",
+      ).length;
+    writeFileSync(join(dirname(env.RISA_ACCOUNT_STATE), "program-outages"), "");
+    const notified = join(dirname(env.RISA_ACCOUNT_STATE), "notified");
+    for (const [session, at] of [
+      ["prd-gate", "9:40 AM"],
+      ["prd-barn", "2:15 PM"],
+    ]) {
+      const r = await withEvidence("ask\nIt costs money.\n", undefined, {
+        RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+        RISA_SESSION: session,
+        RISA_ASK_NOTIFY: "noted",
+        NOTED: notified,
+        FAKE_CODEX_SAYS: `ERROR: You've hit your usage limit. Try again at ${at}.`,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(reports(), r.stderr).toBe(1);
+    }
+    const heard = readFileSync(notified, "utf8").trim().split("\n");
+    expect(heard.filter((kind) => kind === "report")).toHaveLength(1);
+  });
+
+  it("ends at its limit though the notification of an outage's report hangs, and the hook with it", async () => {
+    const hook = join(root, "bin", "hangs");
+    const pid = join(dirname(env.RISA_ACCOUNT_STATE), "hook.pid");
+    writeFileSync(hook, '#!/bin/sh\n[ "$2" != report ] || { echo $$ >"$HOOK_PID"; exec sleep 300; }\n');
+    chmodSync(hook, 0o755);
+    const r = asked("ask\nIt costs money.\n", [...EVIDENCED(), ...DEFAULTS], {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      RISA_ASK_SKEPTIC_MIN: String(scaledWait(6000) / 60_000),
+      RISA_ASK_NOTIFY: hook,
+      RISA_ASK_NOTIFY_TIMEOUT: "250",
+      HOOK_PID: pid,
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain("stopped with the review");
+    const ids = readdirSync(asks).filter((f) => /^a\d+\.json$/.test(f));
+    expect(ids.map((f) => stored(asks, f.replace(".json", "")).kind).sort()).toEqual(["question", "report"]);
+    await expect.poll(() => alive(Number(readFileSync(pid, "utf8")))).toBe(false);
+  });
+
+  it("passes over no program whose run was ended by a signal, whatever it had said", () => {
+    const r = asked("ask\nFine.\n", [...EVIDENCED(), ...DEFAULTS], {
+      RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+      FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+      FAKE_CODEX_KILLED: "1",
+    });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("killed (SIGKILL)");
+    nothing();
   });
 
   it("files it as decided on decide, with the option offered whatever its case", async () => {

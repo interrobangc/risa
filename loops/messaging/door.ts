@@ -24,6 +24,7 @@ export type { LogHere, RunRef, StopHere } from "./run-publish.ts";
 export type { RunHere } from "./courier-pass.ts";
 export type { MoveFacts, SessionHere } from "./mailbox-move.ts";
 export {
+  DONE_KEEP_MS,
   MAX_TEXT,
   MessageError,
   RISA_SENDER,
