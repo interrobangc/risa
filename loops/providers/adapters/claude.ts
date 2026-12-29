@@ -396,7 +396,8 @@ function start(name: string, args: string[], want: Want, env: NodeJS.ProcessEnv)
     stopIt(row.id ?? bgId);
     throw new Refusal(`${name} didn't start headless: its pid ${row.pid} is gone; stopped`);
   }
-  return recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
+  const fields = recordFields({ ...row, id: row.id ?? bgId ?? undefined }, startedMs, configDirOf(env));
+  return bgId && row.id?.startsWith(bgId) ? fields : { ...fields, guessed: true };
 }
 
 /** How long after a session's start its row is surely there: its recorded start is ps's, whole seconds. */

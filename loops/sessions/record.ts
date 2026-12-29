@@ -121,6 +121,10 @@ export function recordedAccount(
   return typeof account === "string" ? account : null;
 }
 
+/** Whether A and B, two reads of one name's record, name the same launch under the same process: none is only none's. */
+export const sameProcess = (a: SessionRecord | null, b: SessionRecord | null): boolean =>
+  (["pid", "launchId", "bgId", "started"] as const).every((k) => a?.[k] === b?.[k]);
+
 /** Which session RECORD names, the same one across a daemon restart (which changes its pid). */
 export const sessionIdOf = (record: Record<string, any> | null | undefined): string =>
   String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");

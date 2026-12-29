@@ -32,7 +32,7 @@
 import { readFileSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { isMain } from "../shared/is-main.mjs";
-import { defaultDir, isHeadless, readRecord, readRecordStrict } from "./record.ts";
+import { defaultDir, isHeadless, readRecord, readRecordStrict, sameProcess } from "./record.ts";
 import { processIdOf } from "./chat-run.ts";
 import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
@@ -319,13 +319,19 @@ export function rotationFacts({
 
 /**
  * The record of NAME's background session at PID, which a close is to end once its rm has dropped that record; null
- * for a session that is none. Throws when the record can't be read or is no longer the session's at PID.
+ * for a session that is none. Throws when the record can't be read or is no longer the session's at PID, once the
+ * LOOK at it, about a second on a hosted one, is over too.
  */
-export function endingOf(sessions: string, name: string, pid: number): SessionRecord | null {
+export function endingOf(
+  sessions: string,
+  name: string,
+  pid: number,
+  look: typeof liveState = liveState,
+): SessionRecord | null {
   const record = readRecordStrict(sessions, name);
-  const now = record && liveState(record);
+  const now = record && look(record);
   if (now?.state === "unknown") throw new Error(`whether ${name} runs can't be told: ${now.cause}`);
-  if (now?.state !== "live" || now.pid !== pid)
+  if (now?.state !== "live" || now.pid !== pid || !sameProcess(readRecordStrict(sessions, name), record))
     throw new Error(`${name}'s record is no longer that of the session at pid ${pid}`);
   return record && isHeadless(record) ? record : null;
 }

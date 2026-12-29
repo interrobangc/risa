@@ -68,14 +68,20 @@ function writeJob(sessions: string, job: InboxJob) {
 }
 
 /**
- * Keeps the job a launch of inbox session NAME started, by its record's FIELDS. A failure is one line and never the
+ * Keeps the job a launch of inbox session NAME started, by its record's FIELDS; one GUESSED may be
+ * another session's, so it isn't kept. A failure is one line and never the
  * launch's: the session runs, and only stays in the list once it has ended.
  */
-export function keepInboxJob(sessions: string, name: string, fields: Record<string, unknown>) {
+export function keepInboxJob(
+  sessions: string,
+  name: string,
+  fields: Record<string, unknown>,
+  guessed = false,
+) {
   const text = (k: string) => (fields[k] ? String(fields[k]) : undefined);
   const bgId = text("bgId");
   try {
-    if (!bgId || !/^[\w-]+$/.test(bgId)) throw new Error("its launch gave no job id");
+    if (guessed || !bgId || !/^[\w-]+$/.test(bgId)) throw new Error("its launch gave no job id");
     mkdirSync(inboxJobs(sessions), { recursive: true });
     writeJob(sessions, {
       name,
@@ -92,7 +98,8 @@ export function keepInboxJob(sessions: string, name: string, fields: Record<stri
 
 /**
  * Takes each inbox session launched from SESSIONS that has ended out of its program's list. One isn't looked at until
- * the record names another or has its end: it runs, or is to be opened again on its conversation. No record says neither.
+ * the record names another or has its end: it runs, or is to be opened again on its conversation. A record with
+ * neither, one written before a launch, says nothing of it.
  */
 export function removeEndedInboxes(sessions: string, out: (line: string) => void, now = Date.now()) {
   let files: string[];
@@ -108,7 +115,7 @@ export function removeEndedInboxes(sessions: string, out: (line: string) => void
     try {
       const job = JSON.parse(readFileSync(file, "utf8")) as InboxJob;
       const record = readRecordStrict(sessions, job.name);
-      if (!record || (record.bgId === job.bgId && !record.ended)) continue;
+      if (!record?.ended && (!record?.bgId || record.bgId === job.bgId)) continue;
       const kept = removeEnded(job, "inbox session", out, now);
       if (!kept) rmSync(file, { force: true });
       else if (kept !== job) writeJob(sessions, kept);

@@ -101,6 +101,9 @@ describe("an ended inbox session", () => {
   it("is kept while no record says it was replaced or ended", () => {
     keep(job("abab7777"));
     tick();
+    // The one the dispatcher writes before it opens the session.
+    writeRecord(sessions, "inbox", { kind: "inbox", managed: true });
+    tick();
     expect([removed(), left()]).toEqual([[], ["abab7777.json"]]);
   });
 

@@ -43,6 +43,7 @@ import {
   readRecord,
   readRecordStrict,
   writeRecord,
+  sameProcess,
 } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { isLive, liveState } from "./liveness.ts";
@@ -106,8 +107,9 @@ function launch(
   const run = { sessions: dir, name, launch: launchId };
   if (program.can.posts || program.can.companion) reserveRun(run, { program: program.id });
   try {
-    const fields = { settingsFile: "", chat: "", ...program.launch(asked), ...other, launchId };
-    if (kind === "inbox" && program.can.hosted) keepInboxJob(dir, name, fields);
+    const { guessed, ...said } = program.launch(asked);
+    const fields = { settingsFile: "", chat: "", ...said, ...other, launchId };
+    if (kind === "inbox" && program.can.hosted) keepInboxJob(dir, name, fields, guessed);
     return fields;
   } catch (e) {
     dropRun(run);
@@ -181,7 +183,7 @@ function resume(name: string, words: string[]) {
       { program: program.id },
     );
   const woken = kept(fields);
-  if (record.kind === "inbox" && program.can.hosted) keepInboxJob(defaultDir(), name, woken);
+  if (record.kind === "inbox" && program.can.hosted) keepInboxJob(defaultDir(), name, woken, fields.guessed);
   return woken;
 }
 
@@ -285,7 +287,7 @@ function steadyLook(name: string, only?: string): { seen: SessionRecord | null; 
   const now = liveState(seen);
   if (now.state === "unknown") throw cause(now.cause);
   const after = read();
-  if (["pid", "launchId", "bgId", "started"].some((k) => after?.[k] !== seen?.[k]))
+  if (!sameProcess(after, seen))
     throw new Taken(`${name} was taken by another process during the look at it; ${nothing}`);
   if (now.state === "dead") return { seen, now };
   const p = processProbe(now.pid);

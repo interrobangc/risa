@@ -50,7 +50,7 @@ const SESSION_ID = "cefb5bdd-937a-4c2e-9b1d-5f0a7e3c2d18";
 // The id the stub's fresh `--bg` picks, as Claude Code's does, whatever --session-id says (RISA-3012).
 const CHOSEN = "d4c3b2a1-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
-// The stub claude. STUB_BG=untrusted: `--bg` refused; STUB_ROW=never: no row;
+// The stub claude. STUB_BG=untrusted: `--bg` refused, =unsaid: its id not said; STUB_ROW=never: no row;
 // STUB_PID: the row's pid; STUB_STALE: an older background row of the same name, listed first.
 // STUB_PROBE: a script `--bg` starts as the session, under its settings' env; the row shows
 // only once the probe has written <state>/probe-first (its first wait began before the row).
@@ -67,7 +67,7 @@ if (a[0] === "--bg") {
   }
   const sid = v("--resume") ?? "${CHOSEN}", id = sid.slice(0, 8), name = v("--name") ?? "woken";
   console.log("Starting background service…");
-  console.log("backgrounded · " + id + " · " + name);
+  console.log((process.env.STUB_BG === "unsaid" ? "started " : "backgrounded · ") + id + " · " + name);
   console.log("  claude agents          list sessions");
   console.log("  claude attach " + id + "   open it");
   if (process.env.STUB_PROBE) {
@@ -245,6 +245,15 @@ describe("session.sh --headless", () => {
       pid: pidA,
       configDir: "/acct/project",
     });
+  });
+
+  it("keeps no job for an inbox session whose launch said no id: the row may be an older one's (RISA-5727)", () => {
+    const words = ["launch", "inbox", "inbox", "--display", "inbox", "--", "a prompt"];
+    const r = headless(words, { STUB_BG: "unsaid", STUB_STALE: String(pidB) });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toContain("no job id");
+    expect(r.stdout).not.toContain("guessed");
+    expect(existsSync(join(sessions, ".headless", "inbox-jobs", "5ca1ab1e.json"))).toBe(false);
   });
 
   it("tracks the id --bg chose, not the launch's, past an older row of the same name (RISA-3012)", () => {

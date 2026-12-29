@@ -163,6 +163,13 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       writeRecord(sessions, "prd-fx", { kind: "prd", topic: "fx", pid: fresh, started });
       expect(() => endingOf(sessions, "prd-fx", old)).toThrow(`pid ${old}`);
       expect(endingOf(sessions, "prd-fx", fresh)).toBeNull();
+      // Taken during the look, which still finds the old one running.
+      writeRecord(sessions, "prd-fx", { pid: old });
+      const taken = () => {
+        writeRecord(sessions, "prd-fx", { pid: fresh });
+        return /** @type {any} */ ({ state: "live", pid: old });
+      };
+      expect(() => endingOf(sessions, "prd-fx", old, taken)).toThrow(`pid ${old}`);
       expect(() => endingOf(sessions, "prd-none", old)).toThrow(`pid ${old}`);
     });
 
