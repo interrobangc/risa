@@ -13,6 +13,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -570,7 +571,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
       expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
       expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
-      // A session that goes on reads the plan as saved since (RISA-5744); a copy with edits of its own is kept, said.
+      // A session that goes on reads the plan as saved since (RISA-5744); a copy with edits of its own is kept, and nothing starts.
       const plan = join(loops, "s-1/plans/s-plan.md");
       const later = seed["sample/s-plan.md"].replace("Slice 1: Jam", "Slice 1: Jam, the rerun");
       const save = (/** @type {string} */ text) => {
@@ -592,13 +593,36 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const again = newSh(["slice", "s", "1", "--restart"], extra);
       expect(again.status, again.out).toBe(0);
       expect(readFileSync(plan, "utf8")).toBe(later);
+      expect(bgCalls().at(-1).args.at(-1)).toContain("Jam, the rerun");
+      const live = record("slice-s-1");
+      const starts = bgCalls().length;
+      /** A restart that can't have the saved plan starts nothing and leaves the session it would have ended. */
+      const refusedFor = (/** @type {string} */ why, more = {}) => {
+        const r = newSh(["slice", "s", "1", "--restart"], { ...extra, ...more });
+        expect(r.status, r.out).toBe(3);
+        expect(r.out).toContain("nothing started");
+        expect(r.out).toContain(why);
+        expect(bgCalls()).toHaveLength(starts);
+        expect(record("slice-s-1")).toEqual(live);
+      };
+      // The store away: the last fetched copy may lack what was saved since.
+      renameSync(remote, `${remote}.away`);
+      refusedFor("can't be fetched");
+      renameSync(`${remote}.away`, remote);
       writeFileSync(plan, `${later}\nA note of the slice's own.\n`);
       save(later.replace("the rerun", "the second rerun"));
-      const kept = newSh(["slice", "s", "1", "--restart"], extra);
-      expect(kept.status, kept.out).toBe(0);
-      expect(kept.out).toContain("started headless: slice-s-1");
-      expect(kept.out).toContain("may be older than the saved one");
+      refusedFor("plans pull s");
       expect(readFileSync(plan, "utf8")).toContain("A note of the slice's own.");
+      // A rotation has ended the old session already: its successor starts, told first that its plan may be old.
+      const stop = [join(main, "loops/sessions/headless.ts"), "stop", "slice-s-1"];
+      expect(run("node", stop, { RISA_SESSIONS_DIR: join(loops, ".sessions") }).status).toBe(0);
+      const next = run(
+        "node",
+        [join(main, "loops/commands/slice-front.ts"), "start", "s", "1", "--continue", "--rotation"],
+        extra,
+      );
+      expect(next.status, next.out).toBe(0);
+      expect(bgCalls().at(-1).args.at(-1).split("\n")[0]).toContain("plans pull s");
       // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
       const redo = run(
         "node",

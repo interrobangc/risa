@@ -514,11 +514,15 @@ export function pull(
 
 /**
  * pull into DIR where it holds a store copy of TOPIC already; false: it holds none (a repo topic's worktree), and
- * nothing is read. Refuses and throws as pull does.
+ * nothing is read. Refuses and throws as pull does, and on a store that can't be fetched now: the last fetched copy
+ * may lack what another machine saved since.
  */
-export function refresh(config: Config, topic: string, dir: string, opts: PullOpts = {}): boolean {
+export function refresh(config: Config, topic: string, dir: string, opts: Opts = {}): boolean {
   if (!readBase(dir, topic)) return false;
-  const { code, lines } = pull(config, topic, dir, opts);
+  const planning = planningStore(config);
+  if (planning && !storeFor(planning.repo, { env: opts.env ?? process.env }).renew())
+    throw new PlanError("the store can't be fetched now, so what was saved last isn't known");
+  const { code, lines } = pull(config, topic, dir, { ...opts, fetch: false });
   if (code) throw new PlanError(lines.join("; "));
   return true;
 }

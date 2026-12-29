@@ -55,7 +55,7 @@ export function headlessPrompt({
   return `${parts.join("\n\n")}\n`;
 }
 
-/** Another session holds the slice: nothing started, and no agent to spawn. */
+/** Another session holds the slice, or its plan can't be brought up: nothing started, and no agent to spawn. */
 class Held extends Error {}
 
 /**
@@ -78,6 +78,8 @@ export type StartOptions = {
   brief: string | null;
   /** The rotation's own start, which its marking never refuses. */
   rotation?: boolean;
+  /** The worktree's copy of the plan was brought up already. */
+  planRead?: boolean;
 };
 
 /** What a start is handed: how scheduling picks the account, and where its line goes. */
@@ -111,8 +113,10 @@ export const restartSlice = (topic: string, n: string, was: string | undefined, 
     const now = liveId(w);
     if (rotatingNow(w.sessions, w.name, readRecord(w.sessions, w.name)) || (now && now !== (was ?? now)))
       throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
+    // Before the stop: a refused restart leaves the session it would have ended.
+    refusePlan(w.worktree, topic, n);
     stopSlice(w);
-    start(topic, n, { continuing: true, brief: null }, given);
+    start(topic, n, { continuing: true, brief: null, planRead: true }, given);
   });
 
 /** The id of the session slice N runs in now, or "". */
@@ -150,7 +154,7 @@ function launch(
   w: ReturnType<typeof where>,
   topic: string,
   n: string,
-  { continuing, brief: given, rotation }: StartOptions,
+  { continuing, brief: given, rotation, planRead }: StartOptions,
   account: AccountBeside,
   left: { drop: string | null },
 ) {
@@ -161,7 +165,10 @@ function launch(
     if (holder) throw new Held(holder);
   };
   refuseHeld();
-  if (continuing) freshPlan(w.worktree, topic, n);
+  // A rotation has ended the old session: its successor starts all the same, and is told.
+  const stale = continuing && rotation ? stalePlan(w.worktree, topic) : null;
+  if (stale) console.error(`slice ${topic}-${n}: ${stale}`);
+  if (continuing && !rotation && !planRead) refusePlan(w.worktree, topic, n);
   const brief = leadingBrief(w, topic, n, { given, continuing });
   if (!continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
@@ -170,7 +177,7 @@ function launch(
   }
   const prompt = headlessPrompt({
     prompt: slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli }),
-    brief: brief.text,
+    brief: [stale, brief.text].filter(Boolean).join("\n\n"),
     n,
   });
   // The continuing prompt waits for a slice slot: a rotation's successor may be up by now.
@@ -204,18 +211,24 @@ function launch(
 }
 
 /**
- * The store's plan as it is now over slice N's copy: a session that goes on read the section its worktree was
- * made with, and handed the old work off again (RISA-5744). One that can't be brought up is said, and starts.
+ * The store's plan as it is now over a slice's copy: a session that goes on read the section its worktree was made
+ * with, and handed the old work off again (RISA-5744). Null once it is, or where the plan is the repo's; else why it
+ * couldn't be, and what mends it, the copy left as it was.
  */
-function freshPlan(worktree: string, topic: string, n: string) {
+function stalePlan(worktree: string, topic: string): string | null {
   try {
     refreshPlan(loadConfig().config, topic, worktree);
+    return null;
   } catch (e) {
     const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
-    console.error(
-      `slice ${topic}-${n}: its copy of the plan may be older than the saved one, as it couldn't be brought up: ${why}. Once mended: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}, then tell its session to read its section again`,
-    );
+    return `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${why}. Before going by it: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}`;
   }
+}
+
+/** Throws where slice N would go on by an older plan. */
+function refusePlan(worktree: string, topic: string, n: string) {
+  const stale = stalePlan(worktree, topic);
+  if (stale) throw new Held(`${stale}, then start slice ${n} again`);
 }
 
 /**
