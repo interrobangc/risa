@@ -146,7 +146,7 @@ describe("check-run.sh", () => {
 
 // The failed step and files: the case above. The counts and the flakes: the quiet slice check's cases below.
 describe("check-run.sh failure fields", () => {
-  it("logs the files Vitest names and those that only timed out, for the affected-tests command's text (RISA-3217)", () => {
+  it("logs the files Vitest names and those that only timed out, for the affected-tests command's text (RISA-3217), and in a full check's two Vitest runs, with the load at start and end (RISA-2173)", () => {
     const printed = join(root, "vitest-out");
     writeFileSync(
       printed,
@@ -158,6 +158,17 @@ describe("check-run.sh failure fields", () => {
     expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
       failedFiles: ["a.test.ts", "b.test.ts"],
       timedOutFiles: ["a.test.ts"],
+    });
+    // No one summary adds up, and no step named a file: what a full check of two tiers prints.
+    writeFileSync(
+      printed,
+      " FAIL  |unit| a.test.ts > waits\nError: Test timed out in 5000ms.\n\n Test Files  1 failed | 9 passed (10)\n" +
+        " FAIL  |tooling| b.test.ts > adds\nAssertionError: expected 1 to be 2\n\n Test Files  1 failed | 4 passed (5)\n",
+    );
+    expect(run("full", "wave", `cat "${printed}"; exit 1`).status).toBe(1);
+    expect(parseLog(readFileSync(logFile, "utf8")).runs.at(-1)).toMatchObject({
+      ...{ mode: "full", exit: 1, failedFiles: ["a.test.ts", "b.test.ts"] },
+      ...{ loadStart: expect.any(Number), loadEnd: expect.any(Number) },
     });
   });
 
