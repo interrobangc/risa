@@ -208,7 +208,7 @@ async function sendReply(
     { project, text, session, to, toMachine, inReplyTo: linked, env, ...hubOpts, queued },
     facts,
   );
-  return sent.warning ? `${sent.line}\n${sent.warning}` : sent.line;
+  return sent.line;
 }
 
 /** A sent message's row: `shownAt`, when a session was first shown it (a mailbox on the hub only), else null. */

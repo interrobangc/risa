@@ -6,7 +6,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 **Its door** (the only thing other code may use):
 
-- **Send:** one message to an address (a session's name, `backlog`, `coordinator`, a role with its topic, another project or machine), a reply, a console's signed send, a hand-over's send; what came of it (delivered here, on the hub, in the outbox). A send or a reply to a researcher's old name (`backlog-<name>`) goes to the live `researcher-<name>` here, or is refused naming it once no record says whose the old name was (`renamed`, RISA-5749).
+- **Send:** one message to an address (a session's name, `backlog`, `coordinator`, a role with its topic, another project or machine), a reply, a console's signed send, a hand-over's send; what came of it (delivered here, on the hub, in the outbox). A send or a reply to a researcher's old name (`backlog-<name>`) is refused, naming the `researcher-<name>` up here (`renamed`, RISA-5749), never sent on by itself.
 - **The mailbox:** a session's own, list, show, the marks (claimed, released, shown, done), the thread, what was sent, the move of a mailbox when a checkout moves.
 - **The envelope:** a console's key, to tell its messages from a peer's. Signing, checking and the machine's key stay inside.
 - **Transport:** the outbox read and its retry, the pickup and its watcher (start, stop, the record of one), a drop into a local mailbox.

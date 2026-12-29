@@ -43,32 +43,15 @@ describe("a send", () => {
     expect(readdirSync(s.dir).filter((f) => !OWN_FILES.has(f))).toEqual([]);
   });
 
-  it("goes to the session its address goes by now, said, a reply as well; a project not here keeps it (RISA-5749)", () => {
-    const facts = (/** @type {any} */ more = {}) =>
-      factsOf({
-        renamed: (_main, _project, name) =>
-          name === "backlog-rye" ? { name: "researcher-rye", sure: true } : null,
-        ...more,
-      });
-    const args = { text: TEXT, to: "backlog-rye" };
+  it("to a researcher's old name is refused, naming the live one, a reply as well; a project not here keeps it (RISA-5749)", () => {
+    const facts = factsOf({ renamed: () => "researcher-rye" });
     const s = sender();
-    const address = () => ({ ...NOBODY, live: new Set(["researcher-rye"]) });
-    const r = sendResult({ project: "mill", ...args, resolve: true, ...s.opts }, facts({ address }));
-    expect(r.warning).toContain("researcher-rye");
-    const reply = sendResult({ project: "mill", ...args, inReplyTo: "p1", ...s.opts }, facts());
-    expect(reply.warning).toContain("researcher-rye");
-    send({ project: "faraway", ...args, ...s.opts }, facts());
-    expect(s.sent().map((m) => m.session)).toEqual(["researcher-rye", "researcher-rye", "backlog-rye"]);
-  });
-
-  it("is refused, naming the live one, when nothing says whose the old name was, a reply as well (RISA-5749)", () => {
-    const facts = factsOf({ renamed: () => ({ name: "researcher-rye", sure: false }) });
-    const s = sender();
+    const args = { text: TEXT, to: "backlog-rye", ...s.opts };
     for (const more of [{ resolve: true }, { inReplyTo: "p1" }])
-      expect(() =>
-        send({ project: "mill", text: TEXT, to: "backlog-rye", ...more, ...s.opts }, facts),
-      ).toThrow(/--to researcher-rye/);
+      expect(() => send({ project: "mill", ...args, ...more }, facts)).toThrow(/--to researcher-rye/);
     expect(s.sent()).toEqual([]);
+    send({ project: "faraway", ...args }, facts);
+    expect(s.sent().map((m) => m.session)).toEqual(["backlog-rye"]);
   });
 
   it("waits in the outbox while the hub is down, and is sent by the next drain", () => {

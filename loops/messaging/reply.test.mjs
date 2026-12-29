@@ -50,18 +50,17 @@ describe("a reply", () => {
     expect(c.open()).toEqual([]);
   });
 
-  it("goes by this machine's records of a renamed session only when it was sent from this machine (RISA-5749)", async () => {
+  it("to a session of this machine that goes by a new name is refused and its message kept, one of another's sent (RISA-5749)", async () => {
     const c = caller();
-    const facts = factsOf({ renamed: () => ({ name: "researcher-rye", sure: true }) });
-    const machines = ["beta", ROUTES.machine];
-    for (const machine of machines) c.given({ from: { ...from, machine, session: "backlog-rye" } });
-    for (const id of ["m1", "m2"])
-      await reply(
-        { id, text: "Proofed", session: "tender", ...c.opts },
-        { dir: c.who.dir, folder: null },
-        facts,
-      );
-    expect(c.sent().map((m) => m.session)).toEqual(["backlog-rye", "researcher-rye"]);
+    const facts = factsOf({ renamed: () => "researcher-rye" });
+    for (const machine of ["beta", ROUTES.machine])
+      c.given({ from: { ...from, machine, session: "backlog-rye" } });
+    const answer = (/** @type {string} */ id) =>
+      reply({ id, text: "Proofed", session: "tender", ...c.opts }, { dir: c.who.dir, folder: null }, facts);
+    await answer("m1");
+    await expect(answer("m2")).rejects.toThrow(/--to researcher-rye/);
+    expect(c.sent().map((m) => m.session)).toEqual(["backlog-rye"]);
+    expect(c.open()).toEqual(["m2"]);
   });
 
   it("to a peer with no usable session name goes to its project's mailbox", async () => {

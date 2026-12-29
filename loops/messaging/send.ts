@@ -48,11 +48,11 @@ export type SendFacts = Naming & {
   /** What an address is resolved from in PROJECT, whose main checkout on this machine is MAIN. */
   address: (main: string, project: string) => AddressFacts;
   /**
-   * The session, live or handing over, that NAME of PROJECT, whose main checkout on this machine is MAIN, goes by now: a researcher
-   * asked for anew was a `backlog-<name>` before researchers had names of their own (RISA-5749); else null. Not
-   * SURE: no record is left to say whether NAME was that researcher's or another session's.
+   * The session up here, live or handing over, that NAME of PROJECT, whose main checkout on this machine is MAIN,
+   * may go by now: a researcher asked for anew was a `backlog-<name>` before researchers had names of their own
+   * (RISA-5749); else null.
    */
-  renamed: (main: string, project: string, name: string) => { name: string; sure: boolean } | null;
+  renamed: (main: string, project: string, name: string) => string | null;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
@@ -164,17 +164,15 @@ function sendWork(
   const { routes, project, route } = routeOf(named, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: routes.self, machine: routes.machine, session };
-  // A reply too, which resolves nothing: what it answers may have come from the session under its old name.
+  // A reply too, which resolves nothing: kept for a name nobody reads any more it would be dropped unread. Never
+  // sent on by itself, as the row would reach any machine's session of the new name.
   const recorded = route.kind === "local" && (toMachine === null || toMachine === routes.machine);
   const goesBy = to != null && recorded ? facts.renamed(route.main, project, to) : null;
-  // Kept for a name nobody reads any more it would be dropped unread, and guessed at it may be another's.
-  if (goesBy && !goesBy.sure)
+  if (goesBy)
     throw new MessageError(
-      `not sent: no session ${to} has a record here, and ${goesBy.name} is live, which may be the one that had that name: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy.name} "<text>"\``,
+      `not sent: no session ${to} is up here, and ${goesBy} is, which had that name if it is the same researcher: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\``,
     );
-  const renamed = goesBy && `${to} is now ${goesBy.name}: sent to that one`;
-  let warning: string | null = renamed;
-  to = goesBy?.name ?? to;
+  let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);
     try {
@@ -186,7 +184,7 @@ function sendWork(
       throw keptFor(e, deliverLocal(dir, message, { ...hubOpts, env }));
     }
     const quiet = address.idle(to);
-    warning = renamed ?? notLiveWarning(to, address, facts);
+    warning = notLiveWarning(to, address, facts);
     if (quiet)
       warning = `${to} is idle since ${quiet.since}: nothing reads its mailbox until it is woken. SendMessage to it, or ${quiet.restart}`;
   }

@@ -308,7 +308,7 @@ export function sendFacts(
       // Its record says whose the old name was: a plain extra backlog session's was never this researcher. The
       // tidy drops an ended one's within the hour.
       const was = recordOf(name);
-      return !was || was.role === "researcher" ? { name: now, sure: !!was } : null;
+      return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
     reader: (project, session, inProcess) => {
