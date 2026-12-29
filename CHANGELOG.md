@@ -4,13 +4,16 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **An open session can be made interactive on your word:** `risa session mark <session> --interactive` (`--unmark` takes it back), for a researcher or an extra backlog session, tells the session and is kept over its hand-overs; run it from a terminal, or tell the main backlog session or the coordinator. A session opened before there were marks could talk to you itself and comes out of its first hand-over unmarked: the main backlog session is now told so, and with which command to change it. A project whose user talks to such a session marks it once upgraded (RISA-5749)
+- **Mail to a researcher's old name says the new one:** a message or a reply to `backlog-<name>` is refused, naming `researcher-<name>`, where that one is up on the machine and no session has the old name; it was kept unread before. A project does nothing (RISA-5749)
+- **`risa hotfix <name> --follows <topic>` is taken again:** the command's flag check refused it. A project does nothing (RISA-5741)
+- **Every role starts on a shorter prompt:** it holds who the session is, what it owns, its rules, its guards and when to open each skill; the steps moved into skills, opened when their moment comes. Each kind has a word limit that a test holds. A session is told after a compaction to open its skill again, and one that calls EnterWorktree is refused with what to do instead. A planner reads the two sections of its handbook it starts with (`risa doc planner --start`), and prints what its plan is judged by with `risa prompt skeptic plan --topic <t> --checklist`. A project does nothing (RISA-5736, RISA-4714)
+
 ### Changes a project may need to act on
 
 - **`risa prompt backlog --guide <task>` is gone:** a task's rules are a section of the new skill `risa:desk` (`risa doc desk "<section>"`), and the old command says which. A project whose own docs name it changes them. A project can add its own steps to each of the six new skills (`desk`, `lanes`, `planning`, `takeover`, `waits`, `wave`) with `roles.<skill>.additions` in its config, as to the others (RISA-5736)
-
-### Other changes
-
-- **Every role starts on a shorter prompt:** it holds who the session is, what it owns, its rules, its guards and when to open each skill; the steps moved into skills, opened when their moment comes. Each kind has a word limit that a test holds. A session is told after a compaction to open its skill again, and one that calls EnterWorktree is refused with what to do instead. A planner reads the two sections of its handbook it starts with (`risa doc planner --start`), and prints what its plan is judged by with `risa prompt skeptic plan --topic <t> --checklist`. A project does nothing (RISA-5736, RISA-4714)
 
 ## v0.58.0
 

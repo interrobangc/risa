@@ -109,6 +109,8 @@ exit "$code"`;
       const stubs = {
         "prompt.sh": `#!/usr/bin/env bash\n${prompt}echo "prompt.sh $*"\n`,
         "commands/cost-front.ts": "export {};\n",
+        "commands/session-front.ts":
+          'import { appendFileSync } from "node:fs";\nappendFileSync(`${process.env.STUB_STATE}/told`, `${process.argv.slice(2).join(" ")}\\n`);\n',
         ...(session ? { "sessions/session.sh": `#!/usr/bin/env bash\n${session}` } : {}),
       };
       real = Object.keys(stubs).map((f) => [f, readFileSync(scripts(f), "utf8")]);
@@ -709,6 +711,27 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         const rendered = args.at(-1) ?? "";
         expect(rendered.startsWith(prompt), rendered).toBe(true);
         expect(rendered.includes("--interactive")).toBe(interactive === true);
+        // Only one that had no mark could talk to the user until now, and no longer does (RISA-5749).
+        const told = join(state, "told");
+        expect(existsSync(told) ? readFileSync(told, "utf8") : "").toBe(
+          interactive === undefined ? `unmarked ${name}\n` : "",
+        );
+      });
+
+      it("keeps a mark given while the old session was still ending (RISA-5749)", async () => {
+        const name = "researcher-tides";
+        const fields = { kind: "backlog", model: "sonnet", remote: name, role: "researcher" };
+        const { s, pid } = await seeded(name, { ...fields, interactive: false }, main);
+        // The user's word lands as this run begins, its facts read already.
+        const ahead = scripts("sessions/sessions.ts");
+        const r = runLine(
+          `cd ${main} && node() { case "$*" in *"sessions.ts set ${name} rotating=true"*) command node ${ahead} set ${name} interactive=true;; esac; command node "$@"; }; export -f node; ${scripts("sessions/rotate-into.sh")} ${name} ${pid}`,
+          { STUB_NAME: name },
+        );
+        await s.done;
+        expect(r.status, r.stderr).toBe(0);
+        const args = handed();
+        expect(args.slice(0, args.indexOf("--"))).toContain("--interactive");
       });
 
       for (const failing of [true, false]) {

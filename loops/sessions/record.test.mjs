@@ -110,6 +110,23 @@ describe("a session's record on disk", () => {
 });
 
 describe("reads and writes", () => {
+  it("writes under the record's lock, and only while WHEN says so of it as it is", () => {
+    const dir = testTempDir("record-");
+    writeRecord(dir, "backlog-tides", { kind: "backlog", interactive: false });
+    let locked = false;
+    const when = (/** @type {any} */ now) => {
+      locked = existsSync(join(dir, "backlog-tides.json.lock"));
+      return !now.rotating;
+    };
+    expect(writeRecord(dir, "backlog-tides", { interactive: true }, { when })).toMatchObject({
+      interactive: true,
+    });
+    expect(locked).toBe(true);
+    writeRecord(dir, "backlog-tides", { rotating: true });
+    expect(writeRecord(dir, "backlog-tides", { interactive: false }, { when })).toBeNull();
+    expect(readRecord(dir, "backlog-tides")?.interactive).toBe(true);
+  });
+
   it("says a record that won't parse on stderr and still lists the others", () => {
     const dir = testTempDir("sessions-unparsed-");
     writeFileSync(join(dir, "good.json"), JSON.stringify({ pid: 42 }));

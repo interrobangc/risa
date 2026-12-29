@@ -10,6 +10,7 @@
 //   session wait <rN> [--timeout s]   until the start watch confirms the request's
 //                                 session (exit 0), refused, failed or cancelled (1), or the timeout (2)
 //   session cancel <rN> [--why <text>]   withdraws a pending request not yet being opened (RISA-3766)
+//   session mark <session> --interactive | --unmark   an open session's mark, on the user's word (session-mark.ts)
 //
 // A task whose brief names a plan edit (`Plan edit: <topic> slice <n>, <Field>: <value>`, or `… adds:
 // <text>`) that the topic's plan already holds is not filed: one line says so (request-plan-edit.ts).
@@ -42,6 +43,8 @@ import {
 import type { SessionRequest } from "./request-store.ts";
 import { listLine } from "./request-text.ts";
 import { briefProblem } from "./rotate-facts.ts";
+import { markSession, tellUnmarked } from "./session-mark.ts";
+import type { Report } from "./session-mark.ts";
 import { sessionStart } from "./start-reading.ts";
 
 /** How often `session wait` reads the request and its session's record. */
@@ -138,15 +141,22 @@ async function waitFor(dir: string, args: string[]) {
 
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
- * send when the coordinator is told. Throws a RequestError on a bad call.
+ * send when the coordinator is told, REPORT for the report filed where there is no hub. Throws a RequestError on a bad call.
  */
 export async function sessionCommand(
   argv: string[],
-  { plans, send }: { plans: () => PlanReader | Promise<PlanReader>; send: () => Send | Promise<Send> },
+  {
+    plans,
+    send,
+    report,
+  }: { plans: () => PlanReader | Promise<PlanReader>; send: () => Send | Promise<Send>; report: Report },
 ) {
+  const main = process.env.RISA_MAIN || process.cwd();
+  const [cmd, ...rest] = argv;
+  if (cmd === "mark") return markSession(rest, { main, env: process.env, send });
+  if (cmd === "unmarked") return tellUnmarked(rest, { main, env: process.env, send, report });
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
-  const [cmd, ...rest] = argv;
   if (cmd === "start") {
     if (rest.length) throw new RequestError(`usage: ${toolCmd.prd} session start`);
     process.exitCode = await sessionStart();
@@ -178,7 +188,6 @@ export async function sessionCommand(
   if (cmd === "open") return open(dir, rest);
   if (cmd !== "request") throw new RequestError(USAGE);
   const { now, ...asked } = requestOptions(rest);
-  const main = process.env.RISA_MAIN || process.cwd();
   // A backlog-kind session's is the coordinator's to open: kept, and asked for.
   const to = handOverTo({ main, env: process.env });
   if (to?.live && now) throw new RequestError(nowRefusal("this session"));

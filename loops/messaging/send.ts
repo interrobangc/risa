@@ -3,6 +3,7 @@
 // drop into a mailbox of this machine (deliverLocal) is a file, or the same signed row where the
 // mailboxes are on the hub.
 import { dirname } from "node:path";
+import { toolCmd } from "../config/config.ts";
 import { hereHub } from "../store/live-backend.ts";
 import { EndedSliceError, checkTo, notLiveWarning, orchestratorIn, resolveTo } from "./address.ts";
 import type { AddressFacts, Naming } from "./address.ts";
@@ -46,6 +47,12 @@ export type SendFacts = Naming & {
   refetched: () => RouteFacts;
   /** What an address is resolved from in PROJECT, whose main checkout on this machine is MAIN. */
   address: (main: string, project: string) => AddressFacts;
+  /**
+   * The session up here, live or handing over, that NAME of PROJECT, whose main checkout on this machine is MAIN,
+   * may go by now: a researcher asked for anew was a `backlog-<name>` before researchers had names of their own
+   * (RISA-5749); else null.
+   */
+  renamed: (main: string, project: string, name: string) => string | null;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
@@ -83,6 +90,8 @@ export type SendArgs = SendOpts & {
   /** The address in PROJECT. */
   to?: string | null;
   inReplyTo?: string | null;
+  /** The machine TO wrote from, for a reply; null: not known. This machine's records say nothing of another's session. */
+  toMachine?: string | null;
   /** TO is resolved, and refused when nothing answers to it; else only its form is checked. */
   resolve?: boolean;
   /** The sender's own id for it: sent again under it, it is the same message (localId). */
@@ -140,6 +149,7 @@ function sendWork(
     session = null,
     to = null,
     inReplyTo = null,
+    toMachine = null,
     resolve = false,
     storeId = null,
     env = process.env,
@@ -154,6 +164,14 @@ function sendWork(
   const { routes, project, route } = routeOf(named, facts);
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: routes.self, machine: routes.machine, session };
+  // A reply too, which resolves nothing: kept for a name nobody reads any more it would be dropped unread. Never
+  // sent on by itself, as the row would reach any machine's session of the new name.
+  const recorded = route.kind === "local" && (toMachine === null || toMachine === routes.machine);
+  const goesBy = to != null && recorded ? facts.renamed(route.main, project, to) : null;
+  if (goesBy)
+    throw new MessageError(
+      `not sent: no session ${to} is up here, and ${goesBy} is, which had that name if it is the same researcher: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\``,
+    );
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);

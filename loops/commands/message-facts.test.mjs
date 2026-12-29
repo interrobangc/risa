@@ -162,6 +162,47 @@ describe("a send's address", () => {
   });
 });
 
+describe("a researcher's name from before researchers had their own (RISA-5749)", () => {
+  const renamed = (name = "backlog-rye") => sendFacts(main, { env }).renamed(main, "bakery", name);
+  const live = { kind: "backlog", role: "researcher", pid: process.pid };
+
+  it("is the live one asked for anew, while no session answers to the old name", () => {
+    expect(renamed()).toBeNull();
+    session("researcher-rye", live);
+    // With no record of the old name, whose it was isn't known.
+    expect(renamed()).toBe("researcher-rye");
+    for (const other of ["backlog", "task-rye", "researcher-rye", "backlog-oats"])
+      expect(renamed(other), other).toBeNull();
+    session("backlog-rye", { ...live, ended: AT });
+    expect(renamed()).toBe("researcher-rye");
+    session("backlog-rye", live);
+    expect(renamed()).toBeNull();
+  });
+
+  it("is one handing over, its last run ended, and none while the old name's is", () => {
+    const over = {
+      ...live,
+      ended: new Date().toISOString(),
+      rotating: true,
+      rotatingAt: new Date().toISOString(),
+    };
+    session("researcher-rye", over);
+    session("backlog-rye", { ...live, ended: AT });
+    expect(renamed()).toBe("researcher-rye");
+    session("backlog-rye", over);
+    expect(renamed()).toBeNull();
+  });
+
+  it("is none for a plain extra backlog session's, nor once the researcher has ended", () => {
+    session("researcher-rye", live);
+    session("backlog-rye", { kind: "backlog", pid: process.pid, ended: AT });
+    expect(renamed()).toBeNull();
+    session("backlog-rye", { ...live, ended: AT });
+    session("researcher-rye", { ...live, ended: AT });
+    expect(renamed()).toBeNull();
+  });
+});
+
 describe("a topic's holder", () => {
   const holder = (topic = "oats") =>
     holderOf(topic, "bakery", { store: () => store, machine: "alpha" }, { env });

@@ -22,7 +22,7 @@ First check that none is open on the same work: `risa status`, `risa session req
 
 ## Interactive or not
 
-**Only on the user's word "interactive"** do you pass `--interactive`: that session talks to the user itself. Never infer it from who asked, where they typed or how big the work is. Without it the session is unmarked: its questions and findings reach the user through the main backlog session. Tell the user which it is: "not interactive: its questions come through me". A task never is.
+**Only on the user's word "interactive"** do you pass `--interactive`: that session talks to the user itself. Never infer it from who asked, where they typed or how big the work is. Without it the session is unmarked: its questions and findings reach the user through the main backlog session. Tell the user which it is: "not interactive: its questions come through me". A task never is. When the user says it of a researcher or an extra backlog session already open, `risa session mark <session> --interactive` (`--unmark` takes it back) changes it and tells that session; only the main backlog session, the coordinator or the user's own terminal may run it.
 
 ## Ask for it
 

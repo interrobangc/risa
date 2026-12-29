@@ -292,6 +292,9 @@ export function usage(n: Names): string {
                               coordinator, which opens it, and a message brings the outcome (--now: with none live,
                               on the user's "now", the dispatcher opens it at once)
     session open <rN>         open a request asked of the coordinator (its own command, or the user's in a terminal)
+    session mark <session> --interactive | --unmark   an open researcher or extra backlog session talks to the
+                              user itself from now on, or no longer: on the user's word alone, from the main
+                              backlog session, the coordinator or their own terminal; kept over its hand-overs
     session requests [--json] the pending requests, and those settled in the last day
     session wait <rN> [--timeout s]   wait for a request's session: confirmed (exit 0) once it started,
                               refused or failed with why (1), waiting at the timeout (2)
