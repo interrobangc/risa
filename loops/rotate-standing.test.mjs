@@ -183,7 +183,10 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       setUp(idle());
       const pid = inBackground();
       const other = standIn().pid;
-      expect(claimPending(sessions, "prd-fx", other)).toEqual({ ok: true });
+      // The session is named, as ps's whole seconds may give it a later start than the other's.
+      const began = Date.now();
+      const held = claimPending(sessions, "prd-fx", other, processOf, began, undefined, undefined, pid);
+      expect(held).toEqual({ ok: true });
       const r = run("sessions/rotate.sh", ["fx"], caps);
       expect(r.status, r.stdout + r.stderr).toBe(1);
       expect(r.stderr).toContain(`(${other}); nothing was closed`);
