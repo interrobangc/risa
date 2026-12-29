@@ -1,8 +1,7 @@
 // Each kind's prompt from fictional facts, in one place: the tests of which sections a fact turns on
 // (roles/prompt.test.mjs) and of how long a prompt may be (commands/prompt-size.test.mjs) make theirs
 // from these. Pure: no process starts.
-import { prompt } from "../roles/door.ts";
-import type { CommonFacts, Prompt, PromptFacts, PromptKind } from "../roles/door.ts";
+import { prompt, type CommonFacts, type Prompt, type PromptFacts, type PromptKind } from "../roles/door.ts";
 
 export const COMMON: CommonFacts = {
   commands: {
