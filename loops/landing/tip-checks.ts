@@ -17,7 +17,7 @@ import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { checkPlanFor, isDocsFile } from "../check-plan.ts";
-import { MAP_PATH, loadConfig, sharedNames } from "../config/config.ts";
+import { MAP_PATH, configPath, loadConfig, sharedNames } from "../config/config.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { type Cause, type PhaseResult } from "./phase-result.ts";
 import { gitIn, trimmed } from "./phase-run.ts";
@@ -216,6 +216,14 @@ export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
     return refuse(`${f.branch}'s tip moved during the tooling tests: nothing landed`, 1, "tip-moved");
   return passed(`tooling tests (\`${command}\`) passed on ${at}`);
 }
+
+/**
+ * Whether FILES are all Markdown that no check of the project's code reads, by the config ENV and the
+ * repo at DIR give. Markdown under its tooling isn't: its checks may (Risa's own read its role docs' headings).
+ */
+export const plainDocs = (files: string[], env: NodeJS.ProcessEnv, dir: string): boolean =>
+  files.every((file) => file.endsWith(".md") && isDocsFile(file)) &&
+  !checkPlanFor(loadConfig({ path: configPath(env, dir) }), { repo: dir }).planCheck(files, "quick").tooling;
 
 type Options = {
   branch: string;

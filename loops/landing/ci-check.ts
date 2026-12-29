@@ -3,17 +3,15 @@
 // and the trunk by testing's blame (its door's ciEvidence). It decides no landing: `risa land` reads the
 // same verdict again at the queue's head.
 //
-//   node ci-check.ts <branch> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
+//   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
 //
 // Run in a worktree at the tip: the branch's, or a landing's, told which branch by name (LANDING_BRANCH). The log is stdout, the answer (check-answer.ts) goes in --answer.
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { standingVerdict } from "../../ci/ci-gate.mjs";
-import { verdictMeets } from "../../ci/gate.mjs";
+import { standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
 import { loadConfig } from "../config/config.ts";
-import { trunkRef } from "../review/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testing/door.ts";
 import { type CheckAnswer, notRun, passed, writeAnswer } from "./check-answer.ts";
@@ -143,13 +141,14 @@ if (isMain(import.meta.url)) {
   const [branch, ...argv] = process.argv.slice(2);
   const opts = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 2) opts.set(argv[i]!, argv[i + 1] ?? "");
-  const [tip, main, answer, minutes] = ["--tip", "--main", "--answer", "--minutes"].map((o) => opts.get(o));
-  if (!branch || !tip || !main || !answer || !minutes)
-    throw new Error("usage: ci-check.ts <branch> --tip <sha> --main <main> --answer <file> --minutes <n>");
+  const [base, tip, main, answer, minutes] = ["--base", "--tip", "--main", "--answer", "--minutes"].map((o) =>
+    opts.get(o),
+  );
+  if (!branch || !base || !tip || !main || !answer || !minutes)
+    throw new Error(
+      "usage: ci-check.ts <branch> --base <ref> --tip <sha> --main <main> --answer <file> --minutes <n>",
+    );
   const noWorkflow = noCiWorkflow(main, tip);
-  const { trunk } = loadConfig().config.branches;
-  const base = trunkRef(process.cwd(), trunk);
-  if (!base) throw new Error(`no trunk ${trunk} in ${process.cwd()}`);
   const result = await ciCheck(
     { branch, tip, base, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
     checkIo(),

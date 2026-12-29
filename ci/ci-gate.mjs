@@ -35,6 +35,9 @@ import { TABLE_FILE } from "./test-times.mjs";
 import { browserNotRunLines, ciTiers } from "./tier-data.mjs";
 import { kindOf } from "./verdict-shape.mjs";
 
+/** Beside standingVerdict, for its caller. */
+export { verdictMeets };
+
 /**
  * @typedef {import("./backlog-calls.mjs").FilingIo} Io
  * @typedef {import("./ci-io.mjs").Run} Run

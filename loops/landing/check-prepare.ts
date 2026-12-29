@@ -5,9 +5,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { checkPlanFor } from "../check-plan.ts";
-import { configPath, loadConfig } from "../config/config.ts";
-import { isMarkdownDoc } from "../package-diff.ts";
 import { PREPARE_TRAILER, gitOut } from "../review/door.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
 import { type Attempt, runHook, since, tail } from "./check-groups.ts";
@@ -15,6 +12,7 @@ import { TreeRefused, configOf, installIn } from "./landing-tree.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import type { CheckRun } from "./landing-report.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
+import { plainDocs } from "./tip-checks.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
 
@@ -33,18 +31,16 @@ class Returned extends Error {
 /**
  * The docs changed since FROM, the last tip of attempt A that passed the static check, when nothing else
  * did: their format is then all that check could say anew, as the doc budget is a step of its own
- * (RISA-5751). Null: there is more to check, or git or the check plan can't say. Markdown under the
- * project's tooling is no such doc: its checks may read it (Risa's own read its role docs' headings).
+ * (RISA-5751). Null: there is more to check, or git or the check plan can't say.
  */
 function docsSince(a: Attempt, from: string | undefined): string[] | null {
   if (!from || gitOut(a.dir, "merge-base", "--is-ancestor", from, "HEAD") === null) return null;
   const files = gitOut(a.dir, "diff", "--name-only", "--no-renames", "-z", from, "HEAD")
     ?.split("\0")
     .filter(Boolean);
-  if (!files?.length || !files.every(isMarkdownDoc)) return null;
+  if (!files?.length) return null;
   try {
-    const plan = checkPlanFor(loadConfig({ path: configPath(a.env, a.dir) }), { repo: a.dir });
-    return plan.planCheck(files, "quick").tooling ? null : files;
+    return plainDocs(files, a.env, a.dir) ? files : null;
   } catch (e) {
     a.out(
       `check-and-land: the check plan can't be read (${e instanceof Error ? e.message : String(e)}): the whole static check runs`,
