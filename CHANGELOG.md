@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **An open session can be made interactive on your word:** `risa session mark <session> --interactive` (`--unmark` takes it back), for a researcher or an extra backlog session, tells the session and is kept over its hand-overs; run it from a terminal, or tell the main backlog session or the coordinator. A session opened before there were marks could talk to you itself and comes out of its first hand-over unmarked: the main backlog session is now told so, and with which command to change it. A project whose user talks to such a session marks it once upgraded (RISA-5749)
+- **Mail to a researcher's old name reaches it:** a message or a reply to `backlog-<name>` goes to `researcher-<name>` where that one is live on the machine and no session has the old name, and the sender is told. A project does nothing (RISA-5749)
+- **`risa hotfix <name> --follows <topic>` is taken again:** the command's flag check refused it. A project does nothing (RISA-5741)
+
+## v0.58.0
+
 ### Changes a project may need to act on
 
 - **You talk only to the sessions you asked for as interactive:** a researcher, an extra backlog session or a hotfix opens interactive only on your word "interactive" (`--interactive` on `risa session request` and `risa hotfix`); any other sends its questions and findings through the main backlog session. A backlog session no longer opens a session itself: its command asks the coordinator, live or not, which opens it with `risa session open <rN>`, and a message brings the outcome; `--now`, on your "now", opens it at once while no coordinator is live. Researchers and tasks are named `researcher-<name>` and `task-<name>`, no longer `backlog-<name>`. `risa status` shows each session's role and marks the interactive ones, and the hub's `activity` fact has both (`role`, `interactive`). What a project does: a script or a role addition that runs `risa session request backlog <name>` adds `--for triage|items|card|prd`; one in a Claude session that passes `risa hotfix --by user` passes `--interactive` instead, or nothing; one that finds a task or a researcher by `backlog-<name>` uses the new name. Sessions already open keep their name, and talk to you until their next hand-over (RISA-5728)
@@ -38,9 +46,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The watchdog waits out a `risa dispatch --restart`:** it ran a recovery while the new dispatcher was still starting. That one now has two minutes to take its lock; after them the watchdog brings it back as before. A project does nothing (RISA-5726)
 - **Ended inbox sessions leave Claude Code's session list:** a rotated or signed-off one stayed in it for good. The dispatcher now removes each from the list once it has ended; its conversation is kept. One started before this release stays. A project does nothing (RISA-5727)
 - **A topic git gives no answer on is told of with its own cause,** also when the read that all topics rest on fails at the same time. A project does nothing (RISA-5695)
-- **An open session can be made interactive on your word:** `risa session mark <session> --interactive` (`--unmark` takes it back), for a researcher or an extra backlog session, tells the session and is kept over its hand-overs; run it from a terminal, or tell the main backlog session or the coordinator. A session opened before there were marks could talk to you itself and comes out of its first hand-over unmarked: the main backlog session is now told so, and with which command to change it. A project whose user talks to such a session marks it once upgraded (RISA-5749)
-- **Mail to a researcher's old name reaches it:** a message or a reply to `backlog-<name>` goes to `researcher-<name>` where that one is live on the machine and no session has the old name, and the sender is told. A project does nothing (RISA-5749)
-- **`risa hotfix <name> --follows <topic>` is taken again:** the command's flag check refused it. A project does nothing (RISA-5741)
 
 ## v0.57.0
 
