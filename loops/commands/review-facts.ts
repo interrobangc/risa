@@ -53,8 +53,7 @@ export function speaker(): Speaker {
   if (!name) return null;
   const own = readRecord(sessionsDirFor(mainOf(repoHere(), name), process.env), name);
   if (!own?.kind) return null;
-  const { kind, role, model } = own;
-  return { coordinator: countsAs(kind).project === "coordinator", researcher: role === "researcher", model };
+  return { coordinator: countsAs(own.kind).project === "coordinator" };
 }
 
 type Order = Pick<Ledger["prefs"][number], "id" | "scope" | "droppedAt">;
