@@ -34,7 +34,10 @@ const COMMON = {
   prefsInStore: false,
   noAgentTool: false,
 };
-const BACKLOG = { brief: null, peers: [], fleetLine: "", memoryLine: "", waits: [], persona: null };
+const BACKLOG = {
+  ...{ brief: null, peers: [], fleetLine: "", memoryLine: "", waits: [], persona: null },
+  ...{ extra: null, interactive: true, hub: true },
+};
 const HOTFIX = { name: "trim", by: null, item: null, fix: null, persona: null };
 const TRUNK_INBOX = {
   mainPrd: "bake -C /srv/bakery",
@@ -114,7 +117,15 @@ const LEAST = {
   inbox: (common) => prompt("inbox", { ...COMMON, ...common, ...TRUNK_INBOX }),
   recover: (common) => prompt("recover", { ...COMMON, ...common }),
   researcher: (common) =>
-    prompt("researcher", { ...COMMON, ...common, name: "flows", brief: null, persona: null }),
+    prompt("researcher", {
+      ...COMMON,
+      ...common,
+      name: "flows",
+      brief: null,
+      persona: null,
+      interactive: true,
+      hub: true,
+    }),
   task: (common) => prompt("task", { ...COMMON, ...common, name: "ship-v1", brief: "Ship it." }),
   tender: (common) => prompt("tender", { ...COMMON, ...common }),
   tidy: (common) => prompt("tidy", { ...COMMON, ...common }),
@@ -347,7 +358,14 @@ describe("the coordinator, the tender, a researcher and a task", () => {
   it("open a researcher and a task with their brief, and only the researcher wears a persona", () => {
     const text = '## From the user\n\n- "ship it"';
     const persona = { persona: { rank: "Lieutenant", name: "Tilly" }, flavor: "starfleet" };
-    const researcher = prompt("researcher", { ...COMMON, name: "flows", brief: text, persona });
+    const researcher = prompt("researcher", {
+      ...COMMON,
+      name: "flows",
+      brief: text,
+      persona,
+      interactive: true,
+      hub: true,
+    });
     expect(researcher.sections).toEqual(["researcher", "brief", "flavor"]);
     const task = prompt("task", { ...COMMON, name: "ship-v1", brief: text });
     for (const p of [researcher, task]) expect(p.text).toContain('- "ship it"');

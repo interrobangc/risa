@@ -13,7 +13,7 @@
 // inbox re-run from the keeper's checkout starts the session with the keeper as its project, never
 // the hop's own program. No output is compared as text.
 // Tests ./arms.ts and ./arms-checkout.ts through bin/risa and ./cli.ts.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { prefixesOf } from "./here.ts";
@@ -96,13 +96,23 @@ if (env.STUB_LOG) appendFileSync(env.STUB_LOG, \`\${lines.join("\\n")}\\n\`);
 ${body}
 `;
 
+/** The names the module at PATH under loops/ exports, for its stub. */
+const exportsOf = (/** @type {string} */ path) =>
+  [
+    ...readFileSync(new URL(`../${path}`, import.meta.url), "utf8").matchAll(
+      /^export (?:async )?(?:const|function) (\w+)/gm,
+    ),
+  ].map(([, name]) => name);
+
 /** The captain: a fictional name; STUB_CAPTAIN=fail fails. */
 const CAPTAIN_RUN = NODE_STUB(`if (env.STUB_CAPTAIN === "fail") process.exit(1);
 console.log("captain-orla");
 `);
 /** Sessions' door imports captain.ts too (a start asks it which program runs): the stub speaks only when it is the file started. */
 const CAPTAIN = CAPTAIN_RUN.replace("\n", '\nif (process.argv[1]?.endsWith("/captain.ts")) {\n').concat(
-  `}\nexport const ${["CAPTAINS", "CAPTAIN_SESSION", "keptPersona", "listingAhead", "listingOf", "machineFlavor", "machineHeld", "machinePersona", "nextCaptain", "pickCaptain", "wornBy", "wornNow"].map((n) => `${n} = undefined`).join(", ")};\n`,
+  `}\nexport const ${exportsOf("sessions/captain.ts")
+    .map((n) => `${n} = undefined`)
+    .join(", ")};\n`,
 );
 
 /** The planner's model: STUB_PLANNER (default fable); fail fails. */

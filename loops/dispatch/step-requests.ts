@@ -2,9 +2,9 @@
 // opens counts) and before the starts: the oldest pending one is opened, served or refused.
 import { readFileSync } from "node:fs";
 import {
-  coordinatorText,
+  askerOf,
+  askerText,
   DEFAULT_MAX_BACKLOG_SESSIONS,
-  fromCoordinator,
   readRequests,
   requestDecision,
   isRequestError,
@@ -66,6 +66,8 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
       sessions: g.records.map((r: GatherRecord) => ({
         name: r.name,
         kind: r.record.kind,
+        role: r.record.role,
+        interactive: r.record.interactive,
         live: r.live && r.name !== ended,
         rotating: r.record.rotating === true,
         rotatingAt: r.rotatingAt,
@@ -89,8 +91,8 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
 }
 
 /**
- * Does D: opens, serves or refuses its request, with a notice either way, and a refusal of the
- * coordinator's told to its mailbox. Returns whether it acted.
+ * Does D: opens, serves or refuses its request, with a notice either way; a refusal, and one asked of the
+ * coordinator that is served, told to its asker's mailbox (one opened is, once the start watch confirms it). Returns whether it acted.
  */
 export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: number, door: Door, say: Say) {
   const { request } = d;
@@ -124,8 +126,8 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
     `session request ${request.id}: ${served ? `served (${why})` : opened ? `opened ${request.session}` : `refused (${why})`}`,
   );
   // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
-  if (!opened && fromCoordinator(request))
-    door.tell(request, coordinatorText(request, { outcome: "refused", why }), say);
+  if (!opened && askerOf(request)) door.tell(request, askerText(request, { outcome: "refused", why }), say);
+  else if (served && request.askedAt) door.tell(request, askerText(request, { outcome: "opened" }), say);
   try {
     door.notice(requestNotice(request, { opened, why }), now);
   } catch (e) {

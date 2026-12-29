@@ -76,7 +76,7 @@ const once = <T>(read: () => T) => {
 export async function runPreconditions(stage: string, o: Options): Promise<PhaseResult> {
   if (stage === "path") {
     const session = basename(o.worktree);
-    return hotfixPath(session, hotfixRecord(session, o.main).by);
+    return hotfixPath(session, hotfixRecord(session, o.main));
   }
   const { config } = loadConfig();
   const { prd: risa, backlog } = config.tool;

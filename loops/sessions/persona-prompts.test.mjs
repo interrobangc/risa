@@ -27,9 +27,10 @@ makeRepo(main, { files: { "work/plans/T-plan.md": PLAN, "work/plans/T-prd.md": "
 copyBacklog(main, { cli: false });
 const NONE = join(root, "machine-none.json");
 writeFileSync(NONE, JSON.stringify({ flavor: "none", repos: [] }));
-// A hotfix an agent started (its record's by, prd.sh hotfix --by).
+// A hotfix the user started and one an agent did (its record's by, risa hotfix --by).
 mkdirSync(join(main, ".loops/.sessions"), { recursive: true });
 writeFileSync(join(main, ".loops/.sessions/hotfix-a.json"), JSON.stringify({ kind: "hotfix", by: "agent" }));
+writeFileSync(join(main, ".loops/.sessions/hotfix-h.json"), JSON.stringify({ kind: "hotfix", by: "user" }));
 
 /** Run prompt.sh with ARGS; MACHINE is RISA_MACHINE_CONFIG (empty: none). */
 const prompt = (/** @type {string[]} */ args, { machine = "", captain = "" } = {}) =>

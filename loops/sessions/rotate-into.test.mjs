@@ -688,6 +688,29 @@ echo "$*" >"$SLICE_STATE/prompt-args"
 
     describe("rotate-into's", () => {
       stubStarts({ session: HANDED });
+
+      // The mark goes with a researcher and an extra backlog session; none recorded, from before the
+      // marks, comes out unmarked (RISA-5728).
+      it.each([
+        ["researcher-tides", "researcher", true, "prompt.sh researcher tides --interactive"],
+        ["researcher-tides", "researcher", false, "prompt.sh researcher tides"],
+        ["backlog-tides", undefined, true, "prompt.sh backlog --name tides --interactive"],
+        ["backlog-tides", undefined, undefined, "prompt.sh backlog --name tides"],
+      ])("%s, role %s, its mark %s, hands over as it is", async (name, role, interactive, prompt) => {
+        const fields = { kind: "backlog", model: "sonnet", remote: name, role, interactive };
+        const { s, pid } = await seeded(name, fields, main);
+        const r = runLine(`cd ${main} && ${scripts("sessions/rotate-into.sh")} ${name} ${pid}`, {
+          STUB_NAME: name,
+        });
+        await s.done;
+        expect(r.status, r.stderr).toBe(0);
+        const args = handed();
+        expect(args.slice(0, args.indexOf("--")).includes("--interactive")).toBe(interactive === true);
+        const rendered = args.at(-1) ?? "";
+        expect(rendered.startsWith(prompt), rendered).toBe(true);
+        expect(rendered.includes("--interactive")).toBe(interactive === true);
+      });
+
       for (const failing of [true, false]) {
         it(`a rotate-into whose start ${failing ? "fails keeps" : "succeeds, its --waiter alive (RISA-2216), drops"} the brief and leaves no .rotating copy`, async () => {
           const { s, pid } = await seededBacklog();

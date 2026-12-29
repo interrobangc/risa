@@ -17,7 +17,11 @@ const request = (id, session, extra = {}) => ({
   ...extra,
 });
 /** @returns {any} */
-const live = (name, started) => ({ name, live: true, record: { started } });
+const live = (name, started, extra = {}) => ({
+  name,
+  live: true,
+  record: { kind: "backlog", interactive: false, started, ...extra },
+});
 const facts = (more = {}) => ({ requests: [], sessions: [], claims: [], inspected: true, now: NOW, ...more });
 const ids = (/** @type {any[]} */ due) => due.map((d) => `${d.action} ${d.request.id}`);
 
@@ -56,6 +60,26 @@ describe("the start watch's plan", () => {
     );
     expect([up.map((r) => r.id), due]).toEqual([["r1"], []]);
   });
+
+  it("a later request's session under the name, of another mark or role, is not the refused one come up", () => {
+    const refused = { state: "refused", from: "coordinator" };
+    const requests = [
+      request("r1", "researcher-ebb", { ...refused, role: "researcher", interactive: true }),
+      request("r2", "researcher-ebb", { ...refused, role: "researcher" }),
+      request("r3", "researcher-ebb", refused),
+    ];
+    const sessions = [live("researcher-ebb", at(3), { role: "researcher" })];
+    expect(watchPlan(facts({ requests, sessions }), { retry: true }).up.map((r) => r.id)).toEqual(["r2"]);
+  });
+
+  it("knows a confirmed one that is over already from one that is up", () => {
+    const ended = { ...live("backlog-ebb", at(4)), live: false };
+    ended.record = { ...ended.record, ended: at(3), exit: 0 };
+    const due = (/** @type {any} */ s) =>
+      watchPlan(facts({ requests: [request("r1", "backlog-ebb")], sessions: [s] }), { retry: true }).due;
+    expect(due(ended)).toMatchObject([{ action: "confirm", ended: true }]);
+    expect(due(live("backlog-ebb", at(3)))[0]).not.toHaveProperty("ended");
+  });
 });
 
 describe("the start watch's act", () => {
@@ -85,6 +109,22 @@ describe("the start watch's act", () => {
       "notice",
       "notice",
     ]);
+  });
+
+  it("tells the asker of one asked of the coordinator that it is up, and that it failed (RISA-5728)", () => {
+    const asked = { askedAt: at(9) };
+    const { calls } = act({
+      up: [],
+      due: [
+        { action: "confirm", request: request("r5", "backlog-ebb", asked) },
+        { action: "confirm", request: request("r6", "backlog-flow") },
+        { action: "confirm", request: request("r8", "backlog-tide", asked), ended: true },
+        { action: "fail", request: request("r7", "backlog-neap", asked), why: "twice" },
+      ],
+    });
+    const told = calls.filter(([name]) => name === "tell");
+    expect(told.map(([, id]) => id)).toEqual(["r5", "r8", "r7"]);
+    expect(told.map(([, , text]) => / is up/.test(text))).toEqual([true, false, false]);
   });
 
   it("notes a notice that failed on its request", () => {

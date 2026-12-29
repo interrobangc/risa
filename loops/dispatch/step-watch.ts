@@ -1,10 +1,12 @@
 // The start watch as a step of the tick (cut from steps.ts, RISA-5075): each opened session request is
 // confirmed, reopened (back to pending, for the request step) or failed (sessions' watchDecision), and the
-// coordinator hears of a failed one of its, and of a refused one whose session came up after all. It runs
+// asker hears in its mailbox of a failed one, of a refused one whose session came up after all, and of a
+// confirmed one it asked the coordinator for. It runs
 // through a usage limit and on another machine's home: its confirm and fail open nothing.
 import {
-  coordinatorText,
-  fromCoordinator,
+  askerOf,
+  askerText,
+  isAsked,
   readPending,
   readRequests,
   recordLive,
@@ -55,7 +57,7 @@ function readWatch({ p, g }: StepFacts): WatchFacts {
 const second = (at: string | undefined) => Math.floor(Date.parse(at ?? "") / 1000);
 
 /**
- * What the step does. `up`: the coordinator's refused requests whose session came up after all (r14), its
+ * What the step does. `up`: the refused requests with an asker to tell whose session came up after all (r14), its
  * record live and started at or after the request's openingAt (the opener ran), not yet told. `due`: what
  * the watch says of each opened one, its waits left out, a retry too unless RETRY. A process table that
  * can't be read leaves every liveness unknown: only a confirm, which needs none, applies (RISA-2208). Pure.
@@ -65,11 +67,18 @@ export function watchPlan(
   { retry }: { retry: boolean },
 ): { up: Request[]; due: WatchDue[] } {
   const cameUp = (r: Request) =>
-    sessions.some((x) => x.name === r.session && x.live && second(x.record?.started) >= second(r.openingAt));
+    sessions.some(
+      (x) =>
+        x.name === r.session &&
+        x.live &&
+        second(x.record?.started) >= second(r.openingAt) &&
+        // Another request's, opened under the name since, has its own role and mark.
+        isAsked(r, { ...x.record, name: x.name, live: true }),
+    );
   const decided = watchDecision({ requests: requests.filter(isWatched), sessions, claims, now });
   return {
     up: requests.filter(
-      (r) => r.state === "refused" && fromCoordinator(r) && r.openingAt && !r.liveToldAt && cameUp(r),
+      (r) => r.state === "refused" && askerOf(r) && r.openingAt && !r.liveToldAt && cameUp(r),
     ),
     due: decided.filter(
       (d) => d.action !== "wait" && (retry || d.action !== "retry") && (inspected || d.action === "confirm"),
@@ -77,9 +86,9 @@ export function watchPlan(
   };
 }
 
-/** Tells of a request that failed: the coordinator when it is its own, and a notice for its requester. */
+/** Tells of a request that failed: its asker's mailbox, and a notice for its requester. */
 function sayFailed({ request, why }: WatchDue, now: number, door: StepDoor, say: Say) {
-  if (fromCoordinator(request)) door.tell(request, coordinatorText(request, { outcome: "failed", why }), say);
+  if (askerOf(request)) door.tell(request, askerText(request, { outcome: "failed", why }), say);
   try {
     door.notice(requestNotice(request, { opened: false, failed: true, why }), now);
   } catch (e) {
@@ -109,13 +118,13 @@ export function actOnWatch(
 ): boolean {
   for (const r of up) {
     if (dryRun) {
-      say(`session watch ${r.id}: would tell the coordinator ${r.session} came up after all`);
+      say(`session watch ${r.id}: would tell ${askerOf(r)} ${r.session} came up after all`);
       continue;
     }
     say(`session watch ${r.id}: refused, but ${r.session} came up after all`);
     // Stamped even when the send fails (tellFailed says so): told once.
     door.markRequest(r.id, { liveToldAt: new Date(now).toISOString() });
-    door.tell(r, coordinatorText(r, { outcome: "up" }), say);
+    door.tell(r, askerText(r, { outcome: "up" }), say);
   }
   if (dryRun) {
     for (const d of due)
@@ -129,6 +138,8 @@ export function actOnWatch(
       `session watch ${d.request.id}: ${d.action === "retry" ? "reopens" : `${d.action}s`} ${d.request.session} (${d.why})`,
     );
     if (d.action === "fail") sayFailed(d, now, door, say);
+    if (d.action === "confirm" && d.request.askedAt)
+      door.tell(d.request, askerText(d.request, { outcome: d.ended ? "ended" : "opened" }), say);
   }
   return done.length > 0 || up.length > 0;
 }

@@ -16,6 +16,8 @@ export interface ActivityRow {
   name: string;
   pid: number;
   label: string | null;
+  role: string;
+  interactive: boolean;
   state: ActivityState;
   since: string | null;
   userAt: string | null;

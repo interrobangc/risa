@@ -22,7 +22,7 @@ Whatever else is on the trunk rides along.
 
 The dispatcher's message says the user answered `"Tag v<x>"` and carries the exact request line for a ship task.
 
-1. Check none is open: no `ship-v<x-y-z>` request pending or just opened in `risa session requests`, no `backlog-ship-` session in `risa status | grep backlog-ship-`.
+1. Check none is open: no `ship-v<x-y-z>` request pending or just opened in `risa session requests`, no `task-ship-` session in `risa status | grep -E '(task|backlog)-ship-'` (`backlog-ship-`: one opened before the names changed).
 2. One is open: file nothing, and say so in your report. None: run the line as it stands, and confirm the task started (`risa:sessions`, or `risa doc sessions`).
 
 With no coordinator live, the dispatcher opens the task itself.

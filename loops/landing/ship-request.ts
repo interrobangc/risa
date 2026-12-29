@@ -22,6 +22,15 @@ import { TAG_TOPIC } from "./tag-rules.ts";
 export const shipRequestName = (version: string) => pinName(version).replace(/^pin-/, "ship-");
 
 /**
+ * Whether SESSION is named as VERSION's ship task: a task's name, or the one it had before tasks had
+ * names of their own (`backlog-ship-…`), for a ship open while the release goes in.
+ */
+export const isShipTask = (session: string | null | undefined, version: string) => {
+  const name = shipRequestName(version);
+  return session === sessionNameOf(name, "task") || session === sessionNameOf(name);
+};
+
+/**
  * Whether SESSION is the ship task for VERSION with the user's recorded yes: its name is
  * VERSION's own, and one of ASKS is a tag proposal of ASKER's (the dispatcher's session) the user (no default, no triager) answered
  * "Tag v<VERSION>". The name alone never passes. Pure.
@@ -32,7 +41,7 @@ export const shipTaskYes = (
   asks: Ask[],
   asker: string,
 ) =>
-  session === sessionNameOf(shipRequestName(version)) &&
+  isShipTask(session, version) &&
   asks.some(
     (a) =>
       a.topic === TAG_TOPIC &&

@@ -19,10 +19,10 @@
 #     it reads whether the dispatcher runs: then deciding what runs next is moving and holding rows.
 #     --brief puts the file's text at the top, under "Brief from the session before";
 #     --no-brief says at the top that the context watch rotated the last session with none
-#   prompt.sh researcher <name> [--brief <file>]   a research session (backlog-<name>) the user
+#   prompt.sh researcher <name> [--brief <file>]   a research session (researcher-<name>) the user
 #     talks to: read-only but for research notes (risa research), each topic an index note
 #     linking subpage notes; the brief as the backlog's (session-roles, RISA-2082)
-#   prompt.sh task <name> --brief <file>   a task session (backlog-<name>): the brief's known
+#   prompt.sh task <name> --brief <file>   a task session (task-<name>): the brief's known
 #     steps, no edits, off-path questions to the coordinator; it never rotates
 #   prompt.sh inbox                    the inbox agent, in its own directory outside the repository
 #     (prd inbox): self-contained, so it reads no doc; it adds, rewords, moves and removes unfiled inbox lines, nothing else

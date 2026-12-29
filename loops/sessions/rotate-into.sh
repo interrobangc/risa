@@ -5,7 +5,7 @@
 # (session.sh --headless: `claude --bg`, no tab), reached from Remote Control.
 #
 #   rotate-into.sh prd-<topic> <old pid> [--reason <text>]
-#   rotate-into.sh backlog[-<name>] <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
+#   rotate-into.sh backlog[-<name>]|researcher-<name> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
@@ -26,7 +26,7 @@
 # A slice's --brief is put the same way before its start and dropped once the start
 # succeeded; a failed start keeps both copies for --restart (commands/slice-front.ts reads
 # the local draft, else the store's copy, on any machine).
-# A backlog-<name> whose record has role researcher (session-roles, RISA-2082) reopens
+# A researcher-<name>, whose record has role researcher (session-roles, RISA-2082) reopens
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
 # <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
 # refuses before anything ends: a task never rotates.
@@ -99,7 +99,7 @@ source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
 name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
@@ -171,6 +171,9 @@ fi
 # run); a researcher reopens with its role and prompt. Only backlog-<name> carries one.
 role=""
 [[ $kind != backlog || $name == backlog ]] || role=$rec_role
+# Its mark goes with it (RISA-5728); a record with none, from before there were marks, comes out unmarked.
+interactive=""
+[[ $kind != backlog || $name == backlog || $rec_interactive != true ]] || interactive=1
 [[ $role != task ]] ||
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
@@ -412,9 +415,11 @@ if [[ $kind == backlog ]]; then
   [[ -z $brief ]] || ! put_brief || stored=1
   # The old session is gone, so a brief that went bad now costs the brief, never the session.
   prompt=""
-  # A researcher's prompt (prompt.sh researcher <name>); its brief leads it as the backlog's does.
-  pkind=(backlog)
-  [[ $role != researcher ]] || pkind=(researcher "${name#backlog-}") no_brief=""
+  # A researcher's prompt (prompt.sh researcher <name>, the name after its lead: researcher-, or backlog-
+  # for one opened before researchers had names of their own); its brief leads it as the backlog's does.
+  pkind=(backlog ${topic:+--name "$topic"})
+  [[ $role != researcher ]] || pkind=(researcher "$topic") no_brief=""
+  [[ -z $interactive ]] || pkind+=(--interactive)
   if [[ -n $brief ]]; then
     if prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
       kept_brief=$brief
@@ -427,7 +432,7 @@ if [[ $kind == backlog ]]; then
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.

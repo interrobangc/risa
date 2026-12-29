@@ -1,7 +1,7 @@
-// What the tick tells the coordinator's mailbox (cut from steps.ts, RISA-5075): one text once per key, or
-// one about a session request it filed.
-import { markRequest } from "../sessions/door.ts";
-import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
+// What the tick tells a mailbox (cut from steps.ts, RISA-5075): the coordinator one text once per key, or
+// the asker of a session request what came of it.
+import { askerOf, markRequest } from "../sessions/door.ts";
+import { COORDINATOR_KIND, DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import type { Handed } from "./handed.ts";
 import { readState, updateState } from "./state.ts";
@@ -63,22 +63,25 @@ export function tellOnce(
 }
 
 /**
- * Tells the coordinator's mailbox TEXT about R, a request it filed; a failed send is
+ * Tells the asker of R (sessions' askerOf) TEXT in its mailbox; a failed send is
  * noted on R (tellFailed), as a failed notice is (RISA-2230). Returns whether it sent.
  */
-export function tellCoordinator(
+export function tellAsker(
   p: ReturnType<typeof pathsOf>,
-  r: { id: string },
+  r: Parameters<typeof askerOf>[0],
   text: string,
   { tell, out }: { tell: Tell; out: (l: string) => void },
 ) {
+  const asker = askerOf(r) ?? COORDINATOR_KIND;
   try {
-    tell(text);
-    out(`  told the coordinator's mailbox`);
+    // The project's own mailbox is the coordinator's.
+    if (asker === COORDINATOR_KIND) tell(text);
+    else tell(text, asker);
+    out(`  told the ${asker}'s mailbox`);
     return true;
   } catch (e) {
     const tellFailed = e instanceof Error ? e.message : String(e);
-    out(`  its coordinator message failed: ${tellFailed}`);
+    out(`  its message to the ${asker} failed: ${tellFailed}`);
     try {
       markRequest(p.requests, r.id, { tellFailed });
     } catch (err) {

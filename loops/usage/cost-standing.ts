@@ -35,9 +35,9 @@
 // session.sh starts that at each standing session's start.
 //
 // - backfillNamed(main, { log, tag, env }): the one-time backfill for named backlog sessions
-//   (`backlog-<name>`) that ran before their hooks tagged them (RISA-1813): each top-level
+//   (`backlog-<name>`, `researcher-<name>`, `task-<name>`) that ran before their hooks tagged them (RISA-1813): each top-level
 //   transcript of MAIN's project folder whose custom title (within its first 20 lines) is
-//   `backlog - <name>[ (…)]` gets its `session-claude` event, once per id (TAG, the caller's writer), and the stamp
+//   `<role> - <name>[ (…)]` gets its `session-claude` event, once per id (TAG, the caller's writer), and the stamp
 //   goes, so the next sweep reads these older files. It does both under the sweep's lock
 //   (RISA-1845: a sweep in flight would otherwise stamp over the removal): while a fresh
 //   run holds it, it retries every second for up to BACKFILL_WAIT_MS (30 s, never past
@@ -298,11 +298,14 @@ export function sweepStanding({
   }
 }
 
-/** A named backlog session's custom title: `backlog - <name>`, maybe a `(…)` after. */
-const NAMED_TITLE = /^backlog - ([a-z0-9-]+)( \(.*\))?$/;
+/** A named backlog-kind session's custom title: `backlog - <name>`, `researcher - <name>` or `task - <name>`, maybe a `(…)` after. */
+const NAMED_TITLE = /^(backlog|researcher|task) - ([a-z0-9-]+)( \(.*\))?$/;
 
-/** The name in a transcript's custom title (`backlog - <name>`), else null. */
-const namedBacklog = (path: string) => NAMED_TITLE.exec(program().wrote.title(path) ?? "")?.[1] ?? null;
+/** The session a transcript's custom title names (`backlog - <name>`: `backlog-<name>`), else null. */
+const namedBacklog = (path: string) => {
+  const m = NAMED_TITLE.exec(program().wrote.title(path) ?? "");
+  return m ? `${m[1]}-${m[2]}` : null;
+};
 
 /**
  * Tags the named backlog sessions' transcripts of the checkout MAIN in its run log LOG, once
@@ -345,7 +348,7 @@ export function backfillNamed(
       found++;
       const fields = {
         sessionKind: "backlog",
-        name: `backlog-${name}`,
+        name,
         id: wrote.run({ transcript }),
         transcript,
       };

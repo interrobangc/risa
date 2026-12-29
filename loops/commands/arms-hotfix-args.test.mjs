@@ -33,6 +33,7 @@ describe("risa hotfix's refused arguments", () => {
     for (const args of [
       [],
       ["x", "--by", "boss"],
+      ["x", "--interactive", "--by", "user"],
       ["x", "--item"],
       ["x", "--item", "--open"],
       ["x", "--model"],
@@ -42,14 +43,21 @@ describe("risa hotfix's refused arguments", () => {
       ["x", "Fix it", "now"],
     ])
       expect(run("hotfix", args, h, start), args.join(" ")).toBe(1);
+    // A session never says the user started it but by the mark they ask for (RISA-5728).
+    const inSession = { ...h, env: { ...h.env, CLAUDECODE: "1" } };
+    expect(run("hotfix", ["x", "--by", "user", "Fix it"], inSession, start)).toBe(1);
+    // One on another program has Risa's name for it alone.
+    const named = { ...h, env: { ...h.env, RISA_SESSION_NAME: "backlog" } };
+    expect(run("hotfix", ["x", "--by", "user", "Fix it"], named, start)).toBe(1);
     expect(existsSync(loops), "the .loops folder").toBe(false);
   });
 });
 
 describe("who started a hotfix given no --by", () => {
-  it("is the user only from a terminal outside a Claude session", () => {
+  it("is the user only from a terminal outside a session", () => {
     expect(defaultStarter(true, true, {})).toBe("user");
     expect(defaultStarter(true, true, { CLAUDECODE: "1" })).toBe("agent");
+    expect(defaultStarter(true, true, { RISA_SESSION_NAME: "backlog" })).toBe("agent");
     expect(defaultStarter(false, true, {})).toBe("agent");
     expect(defaultStarter(true, false, {})).toBe("agent");
   });

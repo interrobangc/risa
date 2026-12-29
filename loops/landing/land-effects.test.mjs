@@ -395,9 +395,10 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
     return r.stderr;
   };
 
-  it("names the user as the chooser for one the user started, or with no record", () => {
-    for (const by of [null, "user"])
-      expect(refusal(by)).toContain('the user chooses: ask them "PR or local?", then pass --pr or --local');
+  it("names the user as the chooser for one the user started, and not with no record (RISA-5728)", () => {
+    const users = 'the user chooses: ask them "PR or local?", then pass --pr or --local';
+    expect(refusal(null)).not.toContain(users);
+    expect(refusal("user")).toContain(users);
   });
 
   // land.sh reads any by but the user's alike: one session's kind stands for them all.

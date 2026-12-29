@@ -1,6 +1,6 @@
 // A session script or a command in another release's loops folder, which may hold
 // it under sessions/ (commands/) or flat; and the loops folder a session script sits in, either way.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 /** NAME's path in LOOPSDIR: sessions/NAME when that release has it, else the flat one. */
@@ -27,3 +27,10 @@ export function scriptLoops(script: string): string {
   const dir = dirname(script);
   return basename(dir) === "sessions" ? dirname(dir) : dir;
 }
+
+/**
+ * Whether the release of WRAPPER (its session.sh) knows a mark, and so a named backlog prompt: both came with
+ * RISA-5728. One that isn't there is no older release.
+ */
+export const releaseMarks = (wrapper: string): boolean =>
+  !existsSync(wrapper) || readFileSync(wrapper, "utf8").includes("--interactive");

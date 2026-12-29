@@ -8,7 +8,7 @@
 // - `session`, keyed by pid: each session fact as `sessions` gives it;
 // - `account`, keyed by name (state-accounts.ts, its login cache CACHE kept by the caller);
 // - `activity`, one per live recorded session of each configured repo, keyed `<project>/<name>`:
-//   { project, session, label, state, since, userAt, commands, subagents, jobs, context: { size, limit,
+//   { project, session, label, role, interactive (whether it talks to the user itself: true or false), state, since, userAt, commands, subagents, jobs, context: { size, limit,
 //   hard, over, note } }, a missing reading null. fleet_read.console_activity carries `fact` whole;
 // - `session-record` and `job` (recordFacts);
 // - `presence`, one per activity row, as `presence` gives it;
@@ -201,7 +201,7 @@ function repoRows(
 /** One `activity` fact per row of PROJECT's ROWS, keyed `<project>/<name>`. */
 function activityFacts(rows: Row[], project: string): Fact[] {
   return rows.map((r) => {
-    const { name, label, state, since, userAt, commands, subagents, jobs, context } = r;
+    const { name, label, role, interactive, state, since, userAt, commands, subagents, jobs, context } = r;
     return {
       kind: "activity",
       key: `${project}/${name}`,
@@ -209,6 +209,8 @@ function activityFacts(rows: Row[], project: string): Fact[] {
         project,
         session: name,
         label: label ?? null,
+        role: role ?? null,
+        interactive: interactive === true,
         state,
         since,
         userAt: userAt ?? null,

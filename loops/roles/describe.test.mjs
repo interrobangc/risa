@@ -227,11 +227,11 @@ describe("what else a role gets", () => {
     expect(gets("fleet-brief").tools.claude?.only).toEqual([]);
   });
 
-  it("is attended when a person talks with it: a hotfix by its starter, a backlog session but a task", () => {
+  it("is attended when a person talks with it: a hotfix by its starter, a researcher or a backlog session by its mark", () => {
     const attended = (/** @type {string} */ role, by = "") => gets(role, { by }).attended;
     expect(namesOf("kinds").filter((k) => attended(k, "coordinator"))).toEqual(["backlog", "inbox"]);
     expect([attended("hotfix"), attended("hotfix", "user"), attended("hotfix", "coordinator")]).toEqual([
-      true,
+      false,
       true,
       false,
     ]);
@@ -240,7 +240,13 @@ describe("what else a role gets", () => {
       roleOfSession("backlog"),
       roleOfSession("hotfix", "task"),
     ]).toEqual(["task", "backlog", "hotfix"]);
-    expect([attended("researcher"), attended("task")]).toEqual([true, false]);
+    // By its mark (RISA-5728); a session from before there were marks talks to the user.
+    for (const role of ["researcher", "backlog"])
+      expect(
+        [true, false, undefined].map((interactive) => gets(role, { interactive }).attended),
+        role,
+      ).toEqual([true, false, true]);
+    expect(gets("task", { interactive: true }).attended).toBe(false);
   });
 });
 
@@ -263,6 +269,15 @@ describe("a session's name", () => {
   it("is no kind's when it only looks like one", () => {
     for (const name of ["", "prd-", "planner", "slice-a", "slice-3", "tender-2", "recovery", "x"])
       expect(kindOfName(name), name).toBeNull();
+    // A researcher and a task have names of their own, and read as the backlog sessions they run as.
+    expect(["researcher", "task", "backlog"].map((r) => nameOf(r, "x"))).toEqual([
+      "researcher-x",
+      "task-x",
+      "backlog-x",
+    ]);
+    for (const name of ["researcher-x", "task-x", "backlog-x"])
+      expect(readName(name)).toEqual({ kind: "backlog", topic: "x", n: null });
+    expect(nameOf("orchestrator", "x")).toBe("prd-x");
     expect(() => nameOf("prd")).toThrow(/without a topic/);
     expect(() => nameOf("inbox", "x")).toThrow(/for x/);
   });

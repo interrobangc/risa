@@ -10,11 +10,11 @@
 //   session_request_ids), its id set to it, state its state (default pending); returns the row.
 // - requests.list({ project, machine?, state?, id? }): PROJECT's rows, by id number; only
 //   MACHINE's, STATE's or the one ID's when given.
-// - requests.change({ project, id, state, changedAt, record }): the compare-and-set: writes
-//   RECORD (its state the row's) only while the row's state is STATE and its changedAt
+// - requests.change({ project, id, state, changedAt, record, machine? }): the compare-and-set: writes
+//   RECORD (and MACHINE, given one: the row is that machine's from then on) (its state the row's) only while the row's state is STATE and its changedAt
 //   CHANGEDAT, its changedAt moved past both the clock and the old one: { won: true, row }; else
 //   { won: false, row: the row as it stands, or null when gone }.
-// - requests.prune({ project, before }): deletes PROJECT's settled rows (not pending) whose
+// - requests.prune({ project, before }): deletes PROJECT's settled rows (never one asked or pending) whose
 //   record's doneAt is before BEFORE (an ISO time); returns the ids deleted.
 //
 // Each refuses a missing project (and machine, id or record where named) and answers HubOld
@@ -35,7 +35,7 @@ export type RequestRow = {
   record: Record<string, unknown>;
 };
 
-const STATES = new Set(["pending", "opened", "refused", "failed", "cancelled"]);
+const STATES = new Set(["asked", "pending", "opened", "refused", "failed", "cancelled"]);
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 /** NAME's text argument KEY, refused when missing or empty. */
@@ -108,15 +108,16 @@ async function changeRequest(db: Db, a: any) {
   const state = textArg("requests.change", a, "state");
   const changedAt = textArg("requests.change", a, "changedAt");
   if (Number.isNaN(Date.parse(changedAt))) throw new Error(`requests.change: no time: ${changedAt}`);
+  if (a?.machine != null && !isText(a.machine)) throw new Error("requests.change: machine is not a name");
   const record = { ...recordArg("requests.change", a), id };
   await needRequests(db);
   const [won] = await db.query(
     `update session_requests
-     set record = $5::text::jsonb, state = $6,
+     set record = $5::text::jsonb, state = $6, machine = coalesce($7::text, machine),
        changed_at = greatest(clock_timestamp(), changed_at + interval '1 microsecond')
      where project = $1 and id = $2 and state = $3 and changed_at = $4::timestamptz
      returning ${ROW}`,
-    [project, id, state, changedAt, JSON.stringify(record), record.state],
+    [project, id, state, changedAt, JSON.stringify(record), record.state, a?.machine ?? null],
   );
   if (won) return { won: true, row: rowOf(won) };
   const [now] = await db.query(`select ${ROW} from session_requests where project = $1 and id = $2`, [
@@ -133,7 +134,7 @@ async function pruneRequests(db: Db, a: any) {
   await needRequests(db);
   const rows = await db.query(
     `delete from session_requests
-     where project = $1 and state <> 'pending'
+     where project = $1 and state not in ('asked', 'pending')
        and record->>'doneAt' ~ '^\\d{4}-\\d\\d-\\d\\dT' and (record->>'doneAt')::timestamptz < $2::timestamptz
      returning id`,
     [project, new Date(before).toISOString()],

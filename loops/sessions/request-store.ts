@@ -1,10 +1,11 @@
 // The session requests as they are kept: one JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR), or a row on the hub. What a tick does with one is request-decision.ts's.
 //
-// { id, kind, name, session (backlog-<name>), remote (`backlog - <name>`), role (researcher or task,
-// absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
+// { id, kind, name, session (<role>-<name>, `backlog-<name>` with no role), remote (`<role> - <name>`), role (researcher or
+// task, absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
 // drain and tidy read it as one), model (sonnet for a task, else opus), brief (a task's is required),
-// from, requestedAt, state (pending, opened, refused, failed: opened, but its session never started, or
+// interactive (true when the user asked for it so), for (what an extra backlog session is for), from,
+// requestedAt, askedAt, state (asked: waiting for the coordinator to open it; pending, opened, refused, failed: opened, but its session never started, or
 // cancelled: withdrawn by its requester), why, noticeFailed (why the requester's notice couldn't post),
 // doneAt, openingAt (stamped before the opener runs), retried (1 once the start watch reopened it),
 // confirmedAt (when its session was seen started), tellFailed (why the coordinator's mailbox message
@@ -35,7 +36,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ConfigError, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { describe } from "../roles/door.ts";
+import { describe, nameOf } from "../roles/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { withRetry } from "../store/hub-db.ts";
 import type { RetryOpts } from "../store/hub-db.ts";
@@ -47,8 +48,11 @@ import { programFor, startRefusal } from "./program-choice.ts";
 import { RequestError } from "./request-error.ts";
 import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 
+/** What an extra backlog session may be for: work a backlog session does. Anything else is a researcher's. */
+export const REASONS = ["triage", "items", "card", "prd"] as const;
+
 /** The usage of `risa session`, which a refused request ends with too. */
-export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--brief <file>] [--model <m>] | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
+export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
 
 /** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
 export const requestModel = (role: string | null | undefined): string =>
@@ -77,11 +81,18 @@ export type SessionRequest = {
   session: string;
   remote: string;
   role?: "researcher" | "task";
+  /** The user asked for it as interactive: it opens marked. */
+  interactive?: true;
+  /** What an extra backlog session is for (REASONS). */
+  for?: string;
   model: string;
   brief: string | null;
   from: string | null;
   requestedAt: string;
-  state: "pending" | "opened" | "refused" | "failed" | "cancelled";
+  /** `asked`: a backlog-kind session's, waiting for the coordinator to open it (openRequest); the dispatcher leaves it alone. */
+  state: "asked" | "pending" | "opened" | "refused" | "failed" | "cancelled";
+  /** when it was asked of the coordinator: its outcome is told to `from`'s mailbox */
+  askedAt?: string;
   why?: string;
   noticeFailed?: string;
   doneAt?: string;
@@ -97,9 +108,11 @@ export type SessionRequest = {
 export const validName = (name: unknown) =>
   typeof name === "string" && name.length <= MAX_NAME && NAME.test(name);
 
-export const sessionNameOf = (name: string) => `backlog-${name}`;
+/** The session a request for NAME in ROLE (none: an extra backlog session) opens: `researcher-<name>`. */
+export const sessionNameOf = (name: string, role?: string | null) => nameOf(role || "backlog", name);
 
-export const remoteNameOf = (name: string) => `backlog - ${name}`;
+/** Its Remote Control name: `researcher - <name>`. */
+export const remoteNameOf = (name: string, role?: string | null) => `${role || "backlog"} - ${name}`;
 
 const idOf = (r: { id: string }) => Number(r.id.slice(1));
 
@@ -205,21 +218,27 @@ const noRow = (id: string) => Object.assign(new RequestError(`no request ${id}`)
  * One change of row ID on the hub: NEXT maps the row's record (its brief's text kept) to its
  * next, or null to leave it; then one compare-and-set on the state and change time read. A
  * loser rereads and asks NEXT again. OWN: only this machine's row (the opener's and the
- * watch's acts); else any machine's. Returns the written request, or null when NEXT left it.
+ * watch's acts); else any machine's. TAKE: the row is this machine's from then on. Returns the written request, or null when NEXT left it.
  */
 export function changeRow(
   hub: Hub,
   dir: string,
   id: string,
   next: (record: any) => Record<string, unknown> | null,
-  { own = true }: { own?: boolean } = {},
+  { own = true, take = false }: { own?: boolean; take?: boolean } = {},
 ): SessionRequest | null {
   for (let tries = 0; ; tries++) {
     const [row] = hub.sure("requests.list", { id, ...(own ? { machine: hub.machine } : {}) }) ?? [];
     if (!row) throw noRow(id);
     const record = next(row.record);
     if (record === null) return null;
-    const r = hub.sure("requests.change", { id, state: row.state, changedAt: row.changedAt, record });
+    const r = hub.sure("requests.change", {
+      id,
+      state: row.state,
+      changedAt: row.changedAt,
+      record,
+      ...(take ? { machine: hub.machine } : {}),
+    });
     if (r?.won) return fromRow(dir, r.row);
     if (tries >= 9)
       throw new RequestError(`request ${id} is busy (changed ten times as it was read); try again`);
@@ -292,15 +311,36 @@ function readFolder(dir: string) {
 /** Deletes requests settled over KEEP_SETTLED_MS ago, and their briefs. */
 export function prune(dir: string, now: number) {
   for (const r of readFolder(dir)) {
-    if (r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS)) continue;
+    if (r.state === "asked" || r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS))
+      continue;
     if (r.brief) gone(r.brief);
     gone(join(dir, `${r.id}.json`));
   }
 }
 
+/** Refuses what a request of ROLE can't have, or lacks: createRequest's rule, and the command's before it reads a plan. */
+export function checkAsked({
+  role,
+  brief,
+  interactive,
+  reason,
+}: {
+  role: string | null;
+  brief: string | null;
+  interactive: boolean;
+  reason: string | null;
+}): void {
+  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
+  if (role === "task" && interactive)
+    throw new RequestError("a task never talks to the user: no --interactive");
+  if (reason && (role || !REASONS.includes(reason as any)))
+    throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
+}
+
 /**
  * Files a request; returns it. The brief is copied in before the request
- * appears, so the dispatcher never sees a request whose brief isn't there yet.
+ * appears, so the dispatcher never sees a request whose brief isn't there yet. ASKED: it waits for the
+ * coordinator to open it (openRequest).
  */
 export function createRequest(
   dir: string,
@@ -310,6 +350,9 @@ export function createRequest(
     brief = null,
     model = null,
     from = null,
+    interactive = false,
+    reason = null,
+    asked = false,
     now = Date.now(),
   }: {
     name: string;
@@ -317,12 +360,15 @@ export function createRequest(
     brief?: string | null;
     model?: string | null;
     from?: string | null;
+    interactive?: boolean;
+    reason?: string | null;
+    asked?: boolean;
     now?: number;
   },
 ) {
   if (!validName(name)) throw new RequestError(NAME_RULE);
   if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
-  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
+  checkAsked({ role, brief, interactive, reason });
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
   // The program follows the model named: one no program runs, or a kind its program can't run, is refused
   // here, before the request is stored.
@@ -336,21 +382,28 @@ export function createRequest(
     }
     if (why) throw new RequestError(why);
   }
+  const at = new Date(now).toISOString();
+  // What both homes store alike.
+  const words = {
+    ...(interactive ? { interactive } : {}),
+    ...(reason ? { for: reason } : {}),
+    from: from || null,
+    requestedAt: at,
+    ...(asked ? { askedAt: at, state: "asked" as const } : { state: "pending" as const }),
+  };
   const hub = hubOf(dir);
   if (hub) {
     pruneHub(hub, dir, now);
     const record = {
       kind: "backlog",
       name,
-      session: sessionNameOf(name),
-      remote: remoteNameOf(name),
+      session: sessionNameOf(name, role),
+      remote: remoteNameOf(name, role),
       ...(role ? { role } : {}),
       model: model || requestModel(role),
       brief: null,
       ...(brief ? { briefText: readFileSync(brief, "utf8") } : {}),
-      from: from || null,
-      requestedAt: new Date(now).toISOString(),
-      state: "pending",
+      ...words,
     };
     return fromRow(dir, hub.sure("requests.create", { machine: hub.machine, record }));
   }
@@ -371,14 +424,12 @@ export function createRequest(
       id: `r${n}`,
       kind: "backlog",
       name,
-      session: sessionNameOf(name),
-      remote: remoteNameOf(name),
+      session: sessionNameOf(name, role),
+      remote: remoteNameOf(name, role),
       ...(role ? { role: role as "researcher" | "task" } : {}),
       model: model || requestModel(role),
       brief: stored,
-      from: from || null,
-      requestedAt: new Date(now).toISOString(),
-      state: "pending",
+      ...words,
     };
     const tmp = tmpName(dir);
     writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
@@ -437,6 +488,27 @@ export function stampRequest(dir: string, id: string, now = Date.now()) {
     const next = { ...current, openingAt: new Date(now).toISOString() };
     writeRequest(dir, file, next);
     return next;
+  });
+}
+
+/**
+ * Opens request ID, asked of the coordinator: `asked` to `pending`, this machine's from now on, so its
+ * dispatcher opens it with the brief and the mark it was asked with. Refuses (RequestError) one in any other state.
+ */
+export function openRequest(dir: string, id: string): SessionRequest {
+  const next = (current: any) => {
+    if (current.state !== "asked")
+      throw new RequestError(`request ${id} is ${current.state}, not waiting to be opened`);
+    return { ...current, state: "pending" };
+  };
+  const hub = hubOf(dir);
+  if (hub) return changeRow(hub, dir, id, next, { own: false, take: true }) as SessionRequest;
+  const file = join(dir, `${id}.json`);
+  if (!readRequest(dir, id)) throw noRow(id);
+  return withRequestLock(dir, id, () => {
+    const opened = next(JSON.parse(readFileSync(file, "utf8")));
+    writeRequest(dir, file, opened);
+    return opened;
   });
 }
 

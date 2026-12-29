@@ -7,13 +7,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
 import { shWord } from "../config/host.ts";
-import { GUIDE_TASKS, prompt } from "../roles/door.ts";
+import { GUIDE_TASKS, nameOf, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";
 import type { StandingKind } from "./prompt-kinds.ts";
 import { commonFacts, gathering, outputOf, personaFor, waitsFor } from "./prompt-facts.ts";
 import type { Env, Gathering } from "./prompt-facts.ts";
 import { defaultDir, readRecord } from "./record.ts";
+import { userFacing } from "./captain.ts";
+import { hasHub } from "./hand-over.ts";
 
 /** This tool's install: the folder above loops/. A test that runs a copy of loops/ alone names the one it copied. */
 const toolDir = (env: Env) =>
@@ -73,9 +75,20 @@ async function memoryLine({ main, env, project }: Gathering): Promise<string> {
   );
 }
 
-async function backlogPrompt(args: string[], g: Gathering, given: StandingGiven): Promise<Prompt> {
+/** ARGS without `--interactive`, and whether it was there. */
+function marked(args: string[]): { interactive: boolean; rest: string[] } {
+  const rest = args.filter((a) => a !== "--interactive");
+  return { interactive: rest.length < args.length, rest };
+}
+
+async function backlogPrompt(all: string[], g: Gathering, given: StandingGiven): Promise<Prompt> {
+  const { interactive, rest } = marked(all);
+  // An extra backlog session's own name; the main one has none.
+  const extra = rest[0] === "--name" ? named("backlog", rest[1]) : null;
+  const args = extra === null ? rest : rest.slice(2);
   const [flag, value] = args;
   const common = commonFacts(g);
+  if (interactive && extra === null) throw new PromptRefusal("backlog --interactive goes with --name <name>");
   if (flag === "--guide") {
     const tasks = GUIDE_TASKS.join(" ");
     if (args.length > 2) throw new PromptRefusal(`backlog --guide takes at most one task (${tasks})`);
@@ -90,19 +103,24 @@ async function backlogPrompt(args: string[], g: Gathering, given: StandingGiven)
     return prompt("backlog-guide", { ...common, task, dispatcher: given.dispatcherPid(g.main) });
   }
   if (args.length && flag !== "--brief" && flag !== "--no-brief")
-    throw new PromptRefusal("backlog takes only --brief <file>, --no-brief or --guide [<task>]");
+    throw new PromptRefusal(
+      "backlog takes only [--name <name> [--interactive]] and --brief <file> or --no-brief, or --guide [<task>]",
+    );
   const brief = flag === "--brief" ? { text: briefAt(value) } : flag === "--no-brief" ? "none" : null;
   const [fleet, memory] = await Promise.all([fleetLine(g), memoryLine(g)]);
-  // Its persona is the admiral drawn at its start, not one its name gives.
-  const admiral = g.env.RISA_CAPTAIN;
+  // The main one's persona is the admiral drawn at its start; an extra one's its name gives, when interactive.
+  const wears = extra === null ? g.env.RISA_CAPTAIN : interactive ? nameOf("backlog", extra) : null;
   return prompt("backlog", {
     ...common,
     brief,
     peers: given.peers(g.main, g.env),
     fleetLine: fleet,
     memoryLine: memory,
-    waits: waitsFor("backlog", g),
-    persona: admiral ? personaFor("backlog", admiral, g) : null,
+    waits: waitsFor(extra === null ? "backlog" : nameOf("backlog", extra), g),
+    persona: wears ? personaFor("backlog", wears, g) : null,
+    extra,
+    interactive: extra === null || interactive,
+    hub: hasHub(g.env),
   });
 }
 
@@ -124,34 +142,40 @@ async function inboxFacts(g: Gathering): Promise<PromptFacts["inbox"]["inbox"]> 
   return { store, command: `node ${shWord(script)}`, projects };
 }
 
-/** NAME's hotfix: who started it, null for the user or nobody said, and the item it fixes. */
+/** NAME's hotfix: who started it, null for the user, `agent` when nobody said, and the item it fixes. */
 function hotfixRecord(name: string): { by: string | null; item: string | null } {
   try {
     const record = readRecord(defaultDir(), `hotfix-${name}`) as { by?: string; item?: string } | null;
-    const by = record?.by || null;
-    return { by: by === "user" ? null : by, item: record?.item || null };
+    const by = record?.by || "agent";
+    const users = userFacing({ name: `hotfix-${name}`, kind: "hotfix", by });
+    return { by: users ? null : by, item: record?.item || null };
   } catch {
     // Not a name a record can have: nobody said who started it.
-    return { by: null, item: null };
+    return { by: "agent", item: null };
   }
 }
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 /** A session's name, and what it takes after it. */
-function named(kind: "researcher" | "task", name: string | undefined): string {
+function named(kind: "researcher" | "task" | "backlog", name: string | undefined): string {
   if (name && NAME.test(name)) return name;
-  const usage = kind === "task" ? "--brief <file>" : "[--brief <file>]";
-  throw new PromptRefusal(`${kind} <name> ${usage}: the name is lowercase words and dashes`);
+  const usage = {
+    task: "task <name> --brief <file>",
+    researcher: "researcher <name> [--interactive] [--brief <file>]",
+    backlog: "backlog --name <name> [--interactive]",
+  }[kind];
+  throw new PromptRefusal(`${usage}: the name is lowercase words and dashes`);
 }
 
-function researcherPrompt(args: string[], g: Gathering): Prompt {
+function researcherPrompt(all: string[], g: Gathering): Prompt {
+  const { interactive, rest: args } = marked(all);
   const name = named("researcher", args[0]);
   if (args.length > 1 && (args[1] !== "--brief" || args.length !== 3))
-    throw new PromptRefusal("researcher <name> takes only --brief <file>");
+    throw new PromptRefusal("researcher <name> takes only --interactive and --brief <file>");
   const brief = args.length > 1 ? briefAt(args[2]) : null;
-  const persona = personaFor("researcher", `backlog-${name}`, g);
-  return prompt("researcher", { ...commonFacts(g), name, brief, persona });
+  const persona = interactive ? personaFor("researcher", nameOf("researcher", name), g) : null;
+  return prompt("researcher", { ...commonFacts(g), name, brief, persona, interactive, hub: hasHub(g.env) });
 }
 
 function taskPrompt(args: string[], g: Gathering): Prompt {
@@ -168,7 +192,15 @@ function hotfixPrompt([name, fix]: string[], g: Gathering): Prompt {
   const { by, item } = hotfixRecord(name);
   // One an agent started talks to no user, so it wears no persona (RISA-1688).
   const persona = by === null ? personaFor("hotfix", `hotfix-${name}`, g) : null;
-  return prompt("hotfix", { ...commonFacts(g), name, by, item, fix: fix || null, persona });
+  return prompt("hotfix", {
+    ...commonFacts(g),
+    name,
+    by,
+    item,
+    fix: fix || null,
+    persona,
+    hub: hasHub(g.env),
+  });
 }
 
 /** Refuses ARGS for a kind that takes none. */

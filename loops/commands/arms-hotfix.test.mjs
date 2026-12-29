@@ -212,7 +212,7 @@ const CASES = [
   },
   {
     name: "a queued filing already recorded",
-    want: { code: 1, made: true, sessions: { "hotfix-x": { by: "agent", filing: "f3" } } },
+    want: { code: 1, made: true, sessions: { "hotfix-x": { ...KINDS, by: "agent", filing: "f3" } } },
     args: ["hotfix", "x", "Fix it"],
     setup: (f) => {
       records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
@@ -229,7 +229,7 @@ const CASES = [
       prompt: P("SAM-90: Fix it"),
       made: true,
       items: [],
-      sessions: { "hotfix-x": { by: "agent", item: "SAM-90" } },
+      sessions: { "hotfix-x": { ...KINDS, by: "agent", item: "SAM-90" } },
     },
     args: ["hotfix", "x", "Fix it"],
     setup: (f) => {
@@ -258,7 +258,7 @@ const CASES = [
       prompt: P("SAM-90: Fix it"),
       made: true,
       items: [],
-      sessions: { "hotfix-x": { by: "agent", item: "SAM-90" } },
+      sessions: { "hotfix-x": { ...KINDS, by: "agent", item: "SAM-90" } },
     },
     args: ["hotfix", "x", "Fix it"],
     setup: (f) => {
@@ -417,10 +417,57 @@ const CASES = [
       made: true,
       backlog: [SET()],
       items: [],
-      sessions: { "hotfix-x": { by: "agent", item: ID } },
+      sessions: { "hotfix-x": { ...KINDS, by: "agent", item: ID } },
     },
     args: ["hotfix", "x", `${ID}: Keep the row`],
     setup: records({ "hotfix-x": { by: "agent", item: ID } }),
+  },
+  // The mark (RISA-5728): a new worktree's is its own start's, a standing one's its record's.
+  {
+    name: "--interactive in a Claude session: the user's",
+    want: { code: 0, launch: [HINT], prompt: P("Fix it"), made: true, sessions: BY_USER },
+    args: ["hotfix", "x", "--interactive", "Fix it"],
+    env: { CLAUDECODE: "1" },
+  },
+  {
+    name: "a new hotfix under a name the user's once had, its worktree gone",
+    want: {
+      code: 0,
+      launch: [HINT],
+      prompt: P("SAM-90: Fix it"),
+      made: true,
+      backlog: [ADD("Fix it", "coordinator")],
+      sessions: FILED("coordinator"),
+    },
+    args: ["hotfix", "x", "--by", "coordinator", "Fix it"],
+    setup: records(BY_USER),
+  },
+  {
+    name: "a rerun of the user's standing one by the coordinator",
+    want: { code: 1, names: ["interactive"], sessions: BY_USER },
+    args: ["hotfix", "x", "--by", "coordinator", "Fix it"],
+    setup: (f) => {
+      worktree("hotfix-x")(f);
+      records(BY_USER)(f);
+    },
+  },
+  {
+    name: "--interactive on a standing one whose record names no starter",
+    want: { code: 1, names: ["unmarked"], sessions: { "hotfix-x": { ...KINDS, item: ID } } },
+    args: ["hotfix", "x", "--interactive", "Fix it"],
+    setup: (f) => {
+      worktree("hotfix-x")(f);
+      records({ "hotfix-x": { ...KINDS, item: ID } })(f);
+    },
+  },
+  {
+    name: "--interactive on a standing unmarked one",
+    want: { code: 1, names: ["unmarked"], sessions: TAKEN("tender") },
+    args: ["hotfix", "x", "--interactive", "Fix it"],
+    setup: (f) => {
+      worktree("hotfix-x")(f);
+      records(TAKEN("tender"))(f);
+    },
   },
   {
     name: "--open headless, the machine config's permission mode",

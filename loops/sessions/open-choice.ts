@@ -10,7 +10,7 @@
 //       hotfix: the same with hotfix-<name>, the recorded model and "$(loops/prompt.sh hotfix <name>)"
 //   - a backlog or recovery session, always fresh in the main checkout (it holds
 //     many conversations, so --continue could resume the wrong one), on its
-//     recorded model.
+//     recorded model; a researcher as a researcher (--role, its own prompt); a task is refused.
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
@@ -379,7 +379,16 @@ export function chooseMainCommand({
 }: {
   name: string;
   main: string;
-  record: { kind?: string; managed?: boolean; model?: string; remote?: string; dir?: string; cli?: string };
+  record: {
+    kind?: string;
+    role?: string;
+    interactive?: boolean;
+    managed?: boolean;
+    model?: string;
+    remote?: string;
+    dir?: string;
+    cli?: string;
+  };
   wrapper?: string;
   inboxDir?: string;
   captain?: string;
@@ -389,10 +398,16 @@ export function chooseMainCommand({
   tenderTools?: string | null;
 }): Choice {
   const kind = record.kind ?? "";
-  const role = MAIN_PROMPTS[kind];
-  if (!role)
+  const asks = MAIN_PROMPTS[kind];
+  if (!asks)
     throw new Error(
       `open: ${name} is a ${kind || "kindless"} record, not a backlog, recovery or inbox one, nor the tender or the coordinator`,
+    );
+  // A backlog-kind session's own role: a researcher comes back as one. A task is its brief, which no record keeps.
+  const role = kind === "backlog" && record.role ? record.role : null;
+  if (role === "task")
+    throw new Error(
+      `open: ${name} is a task, which is its brief and never comes back: request it again (${toolCmd.prd} session request task ${topicOfName(name, kind) ?? "<name>"} --brief <file>)`,
     );
   const managed = record.managed === true;
   if (kind === "inbox")
@@ -428,6 +443,10 @@ export function chooseMainCommand({
       : captained
         ? (captain ?? pickCaptain(record.remote))
         : record.remote || name;
+  // An extra backlog session's or a researcher's own name and its mark, which a reopening keeps.
+  const own = kind === "backlog" ? topicOfName(name, kind) : null;
+  const mark = own && record.interactive === true ? " --interactive" : "";
+  const words = own ? `${role ?? `${asks} --name`} ${sh(own)}${mark}` : asks;
   return {
     session: name,
     ...(captained ? { title: remote } : {}),
@@ -438,8 +457,8 @@ export function chooseMainCommand({
     managed,
     headless: true as const,
     command:
-      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless${cli} -- ` +
-      `${shWords(program.startWords({ model, permissionMode, only, remote }))}"$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${forProgram}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${role})"`,
+      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${role ? ` --role ${sh(role)}` : ""}${mark}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless${cli} -- ` +
+      `${shWords(program.startWords({ model, permissionMode, only, remote }))}"$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${forProgram}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${words})"`,
   };
 }
 

@@ -6,13 +6,11 @@
 // The display name is `<name> (<project>)`, led by `<Abbr> <Name> · ` when the
 // session has a persona (RISA-1039: `Adm Morrow · backlog (caretook)`, the rank's
 // short form from the flavor pack): the main backlog shows `backlog (<project>)`
-// and its given admiral; a `backlog - <name>` request session gets no persona.
-// Only the sessions the user talks to wear one (RISA-1688): the main backlog,
-// inbox, a hotfix the user started (its record's by: user, or none) and a
-// researcher (a backlog-kind session with role researcher, wearing the researcher
-// role's persona; a task's role wears none); theirs comes from the flavor module on
-// its record name. Orchestrator, plan, slice,
-// recover and an agent-started hotfix get none. A name
+// and its given admiral.
+// Only the sessions that talk to the user wear one (captain.ts's userFacing, RISA-1688, RISA-5728): the
+// main backlog, inbox, a hotfix the user started or asked for as interactive (its record's by: user),
+// and a researcher or an extra backlog session marked interactive, a researcher the researcher role's;
+// theirs comes from the flavor module on its record name. Every other session gets none. A name
 // already qualified is kept, in either order: the old one,
 // `<name> (<project>) · <Rank> <Name>`, still reads back (readDisplayName). The
 // record keeps the bare name the caller gave.
@@ -20,24 +18,31 @@
 // CLI (the machine's flavor, from the machine config; one that doesn't load reads
 // as the default):
 //   node session-names.ts display <name> <kind> <remote> <project>
-//   node session-names.ts start <name> <kind> <remote> <project> [<role>]
+//     the display name the session's next one will wear (rotate.sh): its role and mark are its record's
+//   node session-names.ts start <name> <kind> <remote> <project> [<role>] [<interactive>]
 //     the display name, then the persona the session's first record keeps (a
 //     blank line for none; startName): session.sh's, at a session's start, with a
-//     backlog session's role (researcher or task); a hotfix's starter is read from
-//     its record
+//     backlog session's role (researcher or task) and its mark (`true`); a hotfix's
+//     starter is read from its record
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { CAPTAIN_SESSION, keptPersona, machineFlavor, machinePersona } from "./captain.ts";
-import type { Worn } from "./captain.ts";
+import {
+  CAPTAIN_SESSION,
+  isMainBacklog,
+  keptPersona,
+  machineFlavor,
+  machinePersona,
+  personaRole,
+  wearsPersona,
+} from "./captain.ts";
+import type { Talker, Worn } from "./captain.ts";
 import { defaultDir, readRecord } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
 import {
   DEFAULT_FLAVOR,
-  describe,
-  isRole,
   kindOfName,
   label,
   personaOfLabel,
-  roleOfSession,
   sessionPersona,
   shortLabel,
 } from "../roles/door.ts";
@@ -55,9 +60,6 @@ export const MACHINE_TAG = "[A-Z]{2}-";
  * request-decision.ts's matchers skip it to the session's own name.
  */
 export const PERSONA_TAG = "[A-Z][A-Za-z]*(?: [A-Z][A-Za-z]*)+ · ";
-
-/** Whether NAME, KIND is the main backlog session (its record name and kind). */
-const isMainBacklog = (name: string, kind: string) => name === CAPTAIN_SESSION && kind === "backlog";
 
 /**
  * A display name read back, in either order (`Adm Morrow · backlog (caretook)`, or
@@ -77,53 +79,23 @@ export function readDisplayName(
 }
 
 /**
- * Whether the session of KIND with ROLE (a backlog session's own), started by BY (a hotfix's
- * record's by), is one the user talks to, and so wears a persona (RISA-1688): agent roles' word.
- */
-export const userFacing = (
-  kind: string,
-  by: string | null | undefined,
-  role: string | null | undefined = null,
-): boolean => {
-  const name = roleOfSession(kind, role);
-  return isRole(name) && describe(name, { when: "open", by }).attended;
-};
-
-/** The flavor role whose persona the session of KIND with ROLE wears: a researcher's is its role's. */
-const personaRole = (kind: string, role: string | null | undefined) =>
-  kind === "backlog" && role === "researcher" ? "researcher" : kind;
-
-/**
- * The persona of the session NAME of KIND, whose Remote Control name is REMOTE:
- * the main backlog's given admiral (one word of letters, worn with the backlog
- * pool's rank, or the persona a qualified REMOTE carries), none for any other
- * backlog session or a session the user doesn't talk to (userFacing, on BY and
- * ROLE), else the role's hashed one (captain.ts's machinePersona): a researcher's
- * (a backlog session with role researcher) the researcher role's. WORN: the names worn on the
- * machine (wornNow), for a caller that labels many; read here by default.
+ * The persona of SESSION, whose Remote Control name is its `remote`: none for one that wears none
+ * (captain.ts's wearsPersona); the main backlog's given admiral (one word of letters, worn with the
+ * backlog pool's rank, or the persona a qualified `remote` carries); else its role's hashed one
+ * (captain.ts's machinePersona), past the names other live sessions on the machine wear (RISA-1063).
+ * WORN: those names (wornNow), for a caller that labels many; read here by default.
  */
 export function personaOf(
-  {
-    name,
-    kind,
-    remote,
-    by,
-    role,
-  }: { name: string; kind: string; remote?: string | null; by?: string | null; role?: string | null },
+  session: Talker & { remote?: string | null },
   flavor: string = DEFAULT_FLAVOR,
   worn?: Worn,
 ): Persona | null {
-  if (!userFacing(kind, by, role)) return null;
-  if (role === "researcher" && kind === "backlog")
-    return machinePersona("researcher", name, flavor, { worn });
-  if (kind === "backlog") {
-    if (!isMainBacklog(name, kind) || !remote || remote === CAPTAIN_SESSION) return null;
-    const read = readDisplayName(remote, flavor);
-    if (read) return read.persona;
-    return sessionPersona("backlog", remote, flavor);
-  }
-  // The role's hashed one, stepped past names other live sessions on the machine wear (RISA-1063).
-  return machinePersona(kind, name, flavor, { worn });
+  if (!wearsPersona(session)) return null;
+  if (!isMainBacklog(session)) return machinePersona(personaRole(session), session.name, flavor, { worn });
+  const { remote } = session;
+  if (!remote || remote === CAPTAIN_SESSION) return null;
+  const read = readDisplayName(remote, flavor);
+  return read ? read.persona : sessionPersona("backlog", remote, flavor);
 }
 
 /** The session's label (`Captain Sisko`), or "". */
@@ -138,7 +110,7 @@ export const sessionLabel = (
  * REMOTE, in PROJECT: REMOTE itself when it is already qualified.
  */
 export const displayName = (
-  session: { name: string; kind: string; remote: string; project: string },
+  session: Parameters<typeof startName>[0],
   flavor: string = DEFAULT_FLAVOR,
 ): string => startName(session, flavor).display;
 
@@ -149,39 +121,44 @@ export const displayName = (
  * persona the outside sees from the start (RISA-1064).
  */
 export function startName(
-  {
-    name,
-    kind,
-    remote,
-    project,
-    by,
-    role,
-  }: {
-    name: string;
-    kind: string;
-    remote: string;
-    project: string;
-    by?: string | null;
-    role?: string | null;
-  },
+  { project, ...session }: Talker & { remote: string; project: string },
   flavor: string = DEFAULT_FLAVOR,
 ): { display: string; persona: string } {
+  const { name, remote } = session;
   const tag = ` (${project})`;
-  const worn = personaRole(kind, role);
-  const keep = (p: Persona | null | undefined) => keptPersona(worn, name, p, flavor) ?? "";
+  const keep = (p: Persona | null | undefined) => keptPersona(personaRole(session), name, p, flavor) ?? "";
   // The new order ends with the project; the old one carries it before ` · `.
   if (remote.endsWith(tag) || remote.includes(`${tag} · `))
     return { display: remote, persona: keep(readDisplayName(remote, flavor)?.persona) };
-  const base = isMainBacklog(name, kind) ? CAPTAIN_SESSION : remote;
-  const p = personaOf({ name, kind, remote, by, role }, flavor);
+  const base = isMainBacklog(session) ? CAPTAIN_SESSION : remote;
+  const p = personaOf(session, flavor);
   const lab = shortLabel(p, flavor);
   return { display: `${lab ? `${lab} · ` : ""}${base}${tag}`, persona: keep(p) };
 }
 
+/** NAME's record, or null: none, or one that can't be read, which is said. */
+function recorded(name: string): SessionRecord | null {
+  try {
+    return readRecord(defaultDir(), name);
+  } catch (e) {
+    // No records folder: no record.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+      console.error(`session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+/** The role and the mark NAME's record has. */
+const recordedAs = (name: string) => {
+  const record = recorded(name);
+  return { role: record?.role, interactive: record?.interactive === true };
+};
+
 /**
  * session.sh's start answer (the CLI's start; sessions/session-start.ts): the display name and
  * the persona its first record keeps, a hotfix's starter read from its record (prd.sh hotfix
- * writes it before the session starts), in the machine's flavor.
+ * writes it before the session starts), in the machine's flavor. INTERACTIVE: the mark this start
+ * gives, since the session has no record yet.
  */
 export function startNamed({
   name,
@@ -189,26 +166,17 @@ export function startNamed({
   remote,
   project,
   role,
+  interactive = false,
 }: {
   name: string;
   kind: string;
   remote: string;
   project: string;
   role?: string | null;
+  interactive?: boolean;
 }): { display: string; persona: string } {
-  let by: string | null = null;
-  if (kind === "hotfix") {
-    try {
-      by = readRecord(defaultDir(), name)?.by ?? null;
-    } catch (e) {
-      // No records folder: read as the user's.
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        console.error(
-          `session-names: reading ${name}'s record: ${e instanceof Error ? e.message : String(e)}`,
-        );
-    }
-  }
-  return startName({ name, kind, remote, project, by, role: role || null }, machineFlavor());
+  const by = kind === "hotfix" ? (recorded(name)?.by ?? null) : null;
+  return startName({ name, kind, remote, project, by, role: role || null, interactive }, machineFlavor());
 }
 
 /** Whether the session named is an orchestrator, by its name: the only one whose report is a landing's. */
@@ -224,11 +192,15 @@ const isMain = () => {
 };
 
 if (isMain()) {
-  const [verb, name, kind, remote, project, role = ""] = process.argv.slice(2);
+  const [verb, name, kind, remote, project, role = "", mark] = process.argv.slice(2);
   if ((verb !== "display" && verb !== "start") || !name || !kind || !remote || !project) {
-    console.error("usage: session-names.ts display|start <name> <kind> <remote> <project> [<role>]");
+    console.error(
+      "usage: session-names.ts display <name> <kind> <remote> <project> | start <name> <kind> <remote> <project> [<role>] [<interactive>]",
+    );
     process.exit(2);
   }
-  const named = startNamed({ name, kind, remote, project, role });
+  // A hand-over keeps a mark that is set, and makes one with none unmarked (rotate-into.sh).
+  const kept = verb === "display" ? recordedAs(name) : { role, interactive: mark === "true" };
+  const named = startNamed({ name, kind, remote, project, ...kept });
   console.log(verb === "start" ? `${named.display}\n${named.persona}` : named.display);
 }

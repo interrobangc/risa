@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DocError, SKILLS, SKILLS_DIR, knownRoles, roleDoc, skillExtras } from "./docs.ts";
+import { REASONS, ROLES } from "../sessions/request-store.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
@@ -70,6 +71,16 @@ describe.each(SKILLS)("the %s skill", (name) => {
     expect(() => roleDoc(name, { config, root })).toThrow(DocError);
     expect(() => skillExtras(name, { config, root })).toThrow(DocError);
   });
+});
+
+it("the sessions skill gives the command that asks for each kind of session (RISA-5728)", () => {
+  const text = file("sessions");
+  for (const kind of ["backlog", ...ROLES])
+    expect(text, kind).toMatch(new RegExp(`risa session request ${kind} <name>`));
+  expect(text).toMatch(/risa hotfix <name> --open/);
+  for (const flag of ["--interactive", "--now"]) expect(text).toContain(flag);
+  const reasons = /--for ([a-z|]+)/.exec(text)?.[1] ?? "";
+  expect(reasons.split("|").sort()).toEqual([...REASONS].sort());
 });
 
 it("the command refuses --extras for a role that is no skill", () => {

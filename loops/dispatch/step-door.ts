@@ -57,7 +57,7 @@ import type { HubCall } from "./step-early.ts";
 import type { Say, StepFacts } from "./step.ts";
 import { markSwapEnded, swapDeps } from "./swap-reopen.ts";
 import type { SwapDeps } from "./swap-reopen.ts";
-import { mailboxTell, tellCoordinator, tellOnce } from "./tell.ts";
+import { mailboxTell, tellAsker, tellOnce } from "./tell.ts";
 import { wake } from "./wake.ts";
 import { launchLimit } from "./worktrees.ts";
 
@@ -414,8 +414,10 @@ function requestDoor({
         const found = findLaunched(p.sessions, request.session, p.main, since);
         if (found.state === "live") {
           const { role, model, remote } = request;
+          // Its mark too, set or not: an old record under the name lends it none (RISA-5728).
+          const interactive = request.interactive === true;
           writeRecord(p.sessions, request.session, {
-            ...{ kind: "backlog", role, model, remote, managed: true },
+            ...{ kind: "backlog", role, interactive, model, remote, managed: true },
             ...found.fields,
           });
           return null;
@@ -490,7 +492,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
     mail: (text, to) => tell(text, to),
-    tell: (request, text, say) => tellCoordinator(p, request, text, { tell, out: say }),
+    tell: (request, text, say) => tellAsker(p, request, text, { tell, out: say }),
     notice: (text, now) =>
       void createNotice(p.notices, { text, session: DISPATCH_SESSION, minutes: 360, now }),
     update: (change) => void updateState(p.state, change),
