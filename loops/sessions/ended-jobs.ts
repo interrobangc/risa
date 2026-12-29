@@ -91,8 +91,8 @@ export function keepInboxJob(sessions: string, name: string, fields: Record<stri
 }
 
 /**
- * Takes each inbox session launched from SESSIONS that has ended out of its program's list. The one the record names
- * isn't looked at until its end is recorded: it runs, or is to be opened again on its conversation.
+ * Takes each inbox session launched from SESSIONS that has ended out of its program's list. One isn't looked at until
+ * the record names another or has its end: it runs, or is to be opened again on its conversation. No record says neither.
  */
 export function removeEndedInboxes(sessions: string, out: (line: string) => void, now = Date.now()) {
   let files: string[];
@@ -108,7 +108,7 @@ export function removeEndedInboxes(sessions: string, out: (line: string) => void
     try {
       const job = JSON.parse(readFileSync(file, "utf8")) as InboxJob;
       const record = readRecordStrict(sessions, job.name);
-      if (record?.bgId === job.bgId && !record.ended) continue;
+      if (!record || (record.bgId === job.bgId && !record.ended)) continue;
       const kept = removeEnded(job, "inbox session", out, now);
       if (!kept) rmSync(file, { force: true });
       else if (kept !== job) writeJob(sessions, kept);

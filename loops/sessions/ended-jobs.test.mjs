@@ -1,6 +1,6 @@
 // An inbox session that has ended leaves its program's list (RISA-5727): the job its launch kept, removed once
 // known dead, never the one its record still names. Against the stub claude of the dispatcher's launches.
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bgCalls, bgClaudeStub } from "../test-support/bg-claude-stub.ts";
@@ -40,6 +40,8 @@ const job = (/** @type {string} */ bgId, more = {}) => ({
   ...more,
 });
 const keep = (/** @type {ReturnType<typeof job>} */ j) => keepInboxJob(sessions, "inbox", j);
+/** The record names a later session: every job kept here is a former one's. */
+const replaced = () => writeRecord(sessions, "inbox", { kind: "inbox", headless: "true", bgId: "99990000" });
 const tick = (now = Date.now()) => removeEndedInboxes(sessions, (l) => said.push(l), now);
 const removed = () => bgCalls(state).filter((c) => c.args[0] === "rm");
 const left = () => readdirSync(join(sessions, ".headless", "inbox-jobs"));
@@ -77,6 +79,7 @@ describe("an ended inbox session", () => {
   it("whose removal fails is tried a few times, said once, then left", () => {
     process.env.STUB_RM_FAIL = "1";
     keep(job("dddd4444"));
+    replaced();
     for (let i = 0; i < REMOVE_TRIES + 2; i++) tick();
     expect(removed()).toHaveLength(REMOVE_TRIES);
     expect(said).toHaveLength(1);
@@ -88,12 +91,17 @@ describe("an ended inbox session", () => {
     tick();
     expect(said).toEqual([]);
     keep(job("ffff6666"));
+    replaced();
     writeFileSync(join(sessions, ".headless", "inbox-jobs", "bad.json"), "{");
     tick();
     expect(removed().map((c) => c.args[1])).toEqual(["ffff6666"]);
     expect(said).toHaveLength(1);
-    rmSync(join(sessions, ".headless"), { recursive: true });
-    expect(existsSync(join(sessions, ".headless"))).toBe(false);
+  });
+
+  it("is kept while no record says it was replaced or ended", () => {
+    keep(job("abab7777"));
+    tick();
+    expect([removed(), left()]).toEqual([[], ["abab7777.json"]]);
   });
 
   // Last: the list that couldn't be read is remembered a moment.
@@ -101,6 +109,7 @@ describe("an ended inbox session", () => {
     // The list can't be read: a claude that isn't there.
     process.env.RISA_CLAUDE_BIN = join(state, "none");
     keep(job("eeee5555"));
+    replaced();
     const now = Date.now() + 10 * DAY;
     tick(now);
     tick(now + DAY - 1);

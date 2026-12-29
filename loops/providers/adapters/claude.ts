@@ -161,7 +161,7 @@ const envFor = (configDir: string | undefined): NodeJS.ProcessEnv =>
 const configDirOf = (env: NodeJS.ProcessEnv = process.env): string =>
   env.CLAUDE_CONFIG_DIR || defaultHome(env);
 
-/** The background row of `agents --json` for BGID, else SESSIONID, else NAME; null. Pure. */
+/** The background row of `agents --json` for BGID, else SESSIONID, else NAME (with a BGID, never one whose row says another id); null. Pure. */
 export function rowFor(rows: unknown, { bgId, sessionId, name }: Want): AgentRow | null {
   if (!Array.isArray(rows)) return null;
   const bg = (rows as AgentRow[]).filter((r) => r && typeof r === "object" && r.kind === "background");
@@ -173,7 +173,7 @@ export function rowFor(rows: unknown, { bgId, sessionId, name }: Want): AgentRow
     const byId = bg.find((r) => r.sessionId === sessionId);
     if (byId) return byId;
   }
-  if (name) return bg.find((r) => r.name === name) ?? null;
+  if (name) return bg.find((r) => r.name === name && !(bgId && r.id)) ?? null;
   return null;
 }
 
