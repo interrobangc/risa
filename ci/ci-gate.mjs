@@ -35,6 +35,9 @@ import { TABLE_FILE } from "./test-times.mjs";
 import { browserNotRunLines, ciTiers } from "./tier-data.mjs";
 import { kindOf } from "./verdict-shape.mjs";
 
+/** Beside standingVerdict, for its caller. */
+export { verdictMeets };
+
 /**
  * @typedef {import("./backlog-calls.mjs").FilingIo} Io
  * @typedef {import("./ci-io.mjs").Run} Run
@@ -125,6 +128,25 @@ function findGateVerdict({ sha, base, tier, touched, refreshes }, io) {
 }
 
 /**
+ * The verdict that vouches for SHA at TIER as `ci gate` reads it, for a caller that asks before the
+ * landing does (landing/ci-check.ts, RISA-5751): behind docs or a vouched sync no new run is due, and
+ * behind any other sync only `need` is. The branch's own changes are its diff against BASE.
+ * @param {{ sha: string, base: string, tier: string }} request
+ * @param {Io} io
+ * @returns {import("./gate.mjs").Walked | null} null when git or GitHub can't be read
+ */
+export function standingVerdict({ sha, base, tier }, io) {
+  const touched = changedFiles(io, base, sha);
+  return touched && findGateVerdict({ sha, base, tier, touched, refreshes: [] }, io);
+}
+
+/** What the branch at SHA changed against BASE; null when git can't say. */
+function changedFiles(/** @type {Io} */ io, /** @type {string} */ base, /** @type {string} */ sha) {
+  const diff = io.git(["diff", "--name-only", "--no-renames", `${base}...${sha}`]);
+  return diff.ok ? (diff.out ? diff.out.split("\n") : []) : null;
+}
+
+/**
  * `ci gate`: whether this branch's tip may land at this tier. Behind a trunk sync it may
  * wait for less: a recheck of what the trunk brought.
  * @param {{ branch: string, sha: string, tier: string, base: string, fixes?: string[], out?: string | null, peek?: boolean, waitMin?: number }} request
@@ -134,9 +156,8 @@ export async function gate(
   { branch, sha, tier, base, fixes = [], out = null, peek = false, waitMin = DEFAULT_WAIT_MIN },
   io,
 ) {
-  const diff = io.git(["diff", "--name-only", "--no-renames", `${base}...${sha}`]);
-  if (!diff.ok) return unknown(io, "could not read what the branch changed");
-  const touched = diff.out ? diff.out.split("\n") : [];
+  const touched = changedFiles(io, base, sha);
+  if (!touched) return unknown(io, "could not read what the branch changed");
   /** @type {string[]} */ const refreshes = [];
   const found = findGateVerdict({ sha, base, tier, touched, refreshes }, io);
   if (found === null) return unknown(io, "GitHub can't be reached");

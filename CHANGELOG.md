@@ -6,12 +6,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)
+- **A second landing call that adds only docs no longer reruns the checks:** `risa check-and-land` asked GitHub for the tier's whole run on any new commit, though the landing's own gate carries a green verdict past docs, and ran the project's whole static check again. It now reads the verdict by the gate's rule, so a run is asked for only where the gate would ask for one (a sync that brought code may need a lower tier alone), and where only Markdown changed since a tip that passed the static check, with no sync between, it checks those files' format with the project's Prettier, beside the doc budget. A changelog, Markdown under the project's tooling folders, or a project without Prettier, gets the whole check as before. A project does nothing (RISA-5751)
 - **Every role starts on a shorter prompt:** it holds who the session is, what it owns, its rules, its guards and when to open each skill; the steps moved into skills, opened when their moment comes. Each kind has a word limit that a test holds. A session is told after a compaction to open its skill again, and one that calls EnterWorktree is refused with what to do instead. A planner reads the two sections of its handbook it starts with (`risa doc planner --start`), and prints what its plan is judged by with `risa prompt skeptic plan --topic <t> --checklist`. A project does nothing (RISA-5736, RISA-4714)
 
 ### Changes a project may need to act on
 
 - **`risa prompt backlog --guide <task>` is gone:** a task's rules are a section of the new skill `risa:desk` (`risa doc desk`), and the old command says which. A project whose own docs name it changes them. A project can add its own steps to each of the six new skills (`desk`, `lanes`, `planning`, `takeover`, `waits`, `wave`) with `roles.<skill>.additions` in its config, as to the others (RISA-5736)
+
+## v0.58.2
+
+### Other changes
+
+- **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)
 
 ## v0.58.1
 

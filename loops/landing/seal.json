@@ -54,6 +54,7 @@
     "attention",
     "backlog",
     "ci/brake-notice.mjs",
+    "ci/ci-gate.mjs",
     "ci/gate.mjs",
     "config",
     "fleet",

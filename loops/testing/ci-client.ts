@@ -5,6 +5,7 @@ export { DEFAULT_WAIT_MIN, EXIT, realIo } from "../../ci/ci-io.mjs";
 export {
   commitRuns,
   findVerdict,
+  joinRun,
   listRuns,
   requestRun,
   rerunInfra,
