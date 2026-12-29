@@ -76,8 +76,8 @@ describe("a topic git gives no answer on", () => {
     const read1 = unreadMarks(since, same, 30 * MIN);
     expect(read1.marks.a.why).toBe("no branches");
     expect(read1.marks.b.why).toBeUndefined();
-    const covered = unreadWords(read1, same, { machine: "oven", now: 30 * MIN }).map((w) => w.covers);
-    expect(covered).toEqual([["b"], ["a"]]);
+    const covered = unreadWords(read1, same, { machine: "oven", now: 30 * MIN }).map((w) => w.covers.join());
+    expect(covered.toSorted()).toEqual(["a", "b"]);
     // One the shared read failed for just now, after a cause of its own: both are named, for it alone.
     const { marks } = unreadMarks(undefined, one, 0);
     const read = unreadMarks({ ...marks, b: { since: 0, last: 0 } }, all, 30 * MIN);

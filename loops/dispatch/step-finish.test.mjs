@@ -167,4 +167,6 @@ it("gives all parts of the finish's read one limit together (RISA-5694)", () => 
     ["gatherFinish", 5_000],
     ["gatherFinish", 1_000],
   ]);
+  // Each is unread for its own cause (RISA-5695).
+  expect(facts.g.facts.landedUnread.own.toSorted()).toEqual(["a", "b"]);
 });

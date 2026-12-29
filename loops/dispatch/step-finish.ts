@@ -104,7 +104,7 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
     return { topic, tip: facts.tip, name, decision: decisionOn(facts, p.sessions) };
   };
   const note = (topic: string, why: string) => {
-    if (!noTable) unread[topic] ??= why;
+    if (!noTable && !unread[topic]) noteUnread(seen, why, [topic], false);
   };
   const found = new Map(
     fromAnywhere(landed).map((topic) => [
