@@ -304,9 +304,11 @@ describe("the front door's steps before a start", () => {
       ["slice", "t", "--restart"],
       ["slice", "t", "--continue"],
       ["start", "t", "--by-user"],
+      ["hotfix", "h-1", "--open", "--follows", "t", "the fix"],
+      ["hotfix", "h-1", "--follows=t"],
     ]) {
       const ok = run(f, args);
-      // slice and start are ts entries: only that the flag check let them through.
+      // slice, start and hotfix are ts entries: only that the flag check let them through.
       expect(ok.err, args.join(" ")).not.toContain("unknown flag");
     }
   });
