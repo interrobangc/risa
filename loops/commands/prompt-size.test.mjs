@@ -7,6 +7,8 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { commitTail } from "../build/commit-tail.ts";
+import { formatFields, sliceFields } from "../planning/door.ts";
+import { FLAVORS, poolOf } from "../roles/persona.ts";
 import { moveLine } from "../providers/memory-retire.ts";
 import { prompt } from "../roles/door.ts";
 import * as make from "../test-support/prompt-facts.ts";
@@ -15,7 +17,7 @@ import { promptLines } from "./fleet-prompt-lines.ts";
 /** @typedef {import("../roles/door.ts").PromptKind} Kind */
 /** @typedef {Record<string, object>} Axis a fact's versions, each by its name */
 
-const { COMMON, WORN } = make;
+const { COMMON } = make;
 const { preferences: _preferences, ...noPrefs } = COMMON.paths;
 /** Where the preferences are, and whether the session runs on a program with no agents: every kind's. */
 const PLACES = [
@@ -23,13 +25,30 @@ const PLACES = [
   { "": {}, "on Codex": { noAgentTool: true } },
 ];
 const waits = { "": {}, waits: { waits: [{ id: "w", condition: "w" }] } };
-const persona = { "": {}, persona: { persona: WORN } };
+const words = (/** @type {string} */ text) => text.split(/\s+/).filter(Boolean).length;
+/** ROLE's longest name in each pack, as facts with EXTRA. */
+const worn = (/** @type {string} */ role, extra = {}) =>
+  Object.fromEntries(
+    FLAVORS.flatMap((flavor) => {
+      const [persona] = poolOf(role, flavor).toSorted(
+        (a, b) => words(`${b.rank} ${b.name}`) - words(`${a.rank} ${a.name}`),
+      );
+      return persona
+        ? [[`a ${flavor} persona${Object.keys(extra)}`, { ...extra, persona: { persona, flavor } }]]
+        : [];
+    }),
+  );
+/** A slice's facts as its plan's FIELDS line gives them, the defaults and warnings of those left out too. */
+const planned = (/** @type {string} */ fields) => {
+  const read = sliceFields(`## Slice 3: w\n\n${fields}\n`, 3);
+  return { fields: formatFields(read).split("\n"), warnings: read.warnings };
+};
 const flag = (/** @type {string} */ name) => ({ "": {}, [name]: { [name]: true } });
 const TOPIC = [flag("fixes"), flag("auto"), flag("storeTopic"), waits];
 const BUILDING = [...TOPIC, flag("resume"), { "": {}, "no PRD": { hasPrd: false } }];
 const noHub = { "": {}, "no hub": { hub: false } };
 /** Only a session that talks to the user wears a persona. */
-const talks = { "": {}, "with a persona": { persona: WORN }, "not interactive": { interactive: false } };
+const talks = { "": {}, ...worn("researcher"), "not interactive": { interactive: false } };
 const quoted = { "the user's words in its brief": { brief: "## From the user\n\n- w" } };
 const brief = { "": {}, brief: { brief: "w" }, ...quoted };
 
@@ -82,8 +101,8 @@ const KINDS = {
       },
       {
         "": {},
-        "with a persona": { persona: WORN },
-        "an extra one": { extra: "w", persona: WORN },
+        ...worn("backlog"),
+        ...worn("backlog", { extra: "w" }),
         "an extra one, not interactive": { extra: "w", interactive: false },
       },
       {
@@ -126,7 +145,7 @@ const KINDS = {
       // Only the user's own wears a persona, and only another's has its item named.
       {
         "": {},
-        "with a persona": { persona: WORN },
+        ...worn("hotfix"),
         "a coordinator's": { by: "coordinator", item: "w" },
         "an orchestrator's": { by: "orchestrator", item: "w" },
       },
@@ -138,7 +157,12 @@ const KINDS = {
     limit: 800,
     make: make.slice,
     axes: [
-      { "": {}, "with its fields": { fields: ["w: w", "w: w", "w: w", "w: w", "w: w"] } },
+      {
+        "": {},
+        "every field": planned("Stack: no · Reads: w · Tests: w · Model: opus · Blocked by: none · Repo: w"),
+        "fields left out": planned("Repo: w · Model: sonnet · Blocked by: none · Check: t.test.mjs"),
+        "no fields": planned(""),
+      },
       {
         "": {},
         "an item picked": { commitTail: commitTail(3, [], ["T-1", "T-2"]) },
@@ -149,7 +173,6 @@ const KINDS = {
       flag("continuing"),
       { "": {}, "a side project's": { side: { project: "w", home: "/w" } } },
       { "": {}, "a brief": { brief: "w" }, "built again": { redoBrief: "w", brief: "w" } },
-      { "": {}, warned: { warnings: ["w"] } },
       flag("testFile"),
       flag("ownSession"),
       { "": {}, "a stack": { stack: { portEnv: "w" } } },
@@ -167,7 +190,7 @@ const KINDS = {
     limit: 750,
     make: make.inbox,
     axes: [
-      persona,
+      { "": {}, ...worn("inbox") },
       {
         "": {},
         "a store": { inbox: { store: "w", command: "w", projects: [] } },
@@ -186,8 +209,6 @@ const KINDS = {
 };
 /** The common facts one kind alone turns on. @type {Partial<Record<Kind, Axis[]>>} */
 const COMMON_AXES = { coordinator: [{ "": {}, "the project's additions": { additions: true } }] };
-
-const words = (/** @type {string} */ text) => text.split(/\s+/).filter(Boolean).length;
 
 /**
  * KIND's longest version: its name and its words. Every pick of every fact together is thousands of

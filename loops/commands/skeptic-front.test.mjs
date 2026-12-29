@@ -2,7 +2,7 @@
 // with RISA_SKEPTIC_DIR set: nothing reads or writes the real .loops/.skeptic. The brief's rules come from
 // the fixture project (fixture-project/). A brief is checked by its parts, never by wording (RISA-2879);
 // a code brief's cases are skeptic-front-code.test.mjs's.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getRecord, listRecords, planChecklist, questionHash } from "../review/door.ts";
@@ -213,6 +213,7 @@ describe("the commands", () => {
       join(main, "plans/backlog.md"),
       "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `lamp` | builder | — | — | notes |\n\n## Items\n",
     );
+    let config = join(FIXTURE, "risa.json");
     const ask = (/** @type {string[]} */ ...args) =>
       runGroup(process.execPath, [SKEPTIC, "brief", ...args], {
         cwd: main,
@@ -220,7 +221,7 @@ describe("the commands", () => {
         env: {
           ...process.env,
           RISA_SKEPTIC_DIR: dir,
-          RISA_CONFIG: join(FIXTURE, "risa.json"),
+          RISA_CONFIG: config,
           RISA_MACHINE_CONFIG: "",
           RISA_HUB_URL: "",
           RISA_MAIN: main,
@@ -235,6 +236,14 @@ describe("the commands", () => {
       ["ask", "--topic", "wick", "--checklist"],
     ])
       expect(ask(...args).status, args.join(" ")).toBe(1);
+    // Rules that can't be read are said, and no checklist is printed in their place.
+    const given = JSON.parse(readFileSync(config, "utf8"));
+    config = join(main, "risa.json");
+    writeFileSync(config, JSON.stringify({ ...given, paths: { ...given.paths, preferences: "gone.md" } }));
+    const unread = ask("plan", "--topic", "wick", "--checklist");
+    expect(unread.status).toBe(1);
+    expect(unread.stderr).toContain("gone.md");
+    expect(unread.stdout).toBe("");
   });
 
   it("prints a brief from an evidence file and refuses a missing one", () => {

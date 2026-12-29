@@ -38,14 +38,14 @@ function briefAt(file: string | undefined): string {
  * What `--guide <task>` printed before those rules were skills (RISA-4692, RISA-5736), and what prints
  * them now: a session opened before that still asks for them.
  */
-export const GUIDE_MOVED: Record<string, string> = {
-  handoff: "handoff",
-  session: "sessions",
-  prd: "desk, _Write a PRD_",
-  run: "desk, _What to run next_",
-  issue: "desk, _A new issue_",
-  directive: "desk, _A directive for a running topic_",
-  memory: "desk, _Move the auto memory_",
+export const GUIDE_MOVED: Record<string, { doc: string; section?: string }> = {
+  handoff: { doc: "handoff" },
+  session: { doc: "sessions" },
+  prd: { doc: "desk", section: "Write a PRD" },
+  run: { doc: "desk", section: "What to run next" },
+  issue: { doc: "desk", section: "A new issue" },
+  directive: { doc: "desk", section: "A directive for a running topic" },
+  memory: { doc: "desk", section: "Move the auto memory" },
 };
 
 /** What a prompt says of other areas, handed in by its front (commands/prompt-front.ts). */
@@ -105,10 +105,10 @@ async function backlogPrompt(all: string[], g: Gathering, given: StandingGiven):
   if (interactive && extra === null) throw new PromptRefusal("backlog --interactive goes with --name <name>");
   if (flag === "--guide") {
     if (value !== undefined) {
-      const doc = Object.hasOwn(GUIDE_MOVED, value) ? GUIDE_MOVED[value] : undefined;
+      const moved = Object.hasOwn(GUIDE_MOVED, value) ? GUIDE_MOVED[value] : undefined;
       throw new PromptRefusal(
-        doc
-          ? `that guide is a skill now: run ${common.commands.prd} doc ${doc}`
+        moved
+          ? `that guide is a skill now: run \`${common.commands.prd} doc ${moved.doc}\`${moved.section ? ` and follow its section _${moved.section}_` : ""}`
           : `backlog --guide takes nothing after it, not ${value}: each task's rules are in ${common.commands.prd} doc desk`,
       );
     }

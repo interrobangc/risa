@@ -108,7 +108,6 @@ it("the waits skill has a blocked topic declare its wait on the commit", () => {
 // The Agent tool runs no shell, so a `$(…)` prompt would reach a slice's agent as text (RISA-1619).
 it("the wave skill briefs a slice's agent by a file, never a command in its prompt", () => {
   const start = sectionOf(file("wave"), "Start the wave's slices") ?? "";
-  expect(start).toContain("`risa prompt slice <topic> <n>`");
   expect(start).toMatch(/Save `risa prompt slice <topic> <n>` to a file/);
   expect(start).toMatch(/never `\$\(…\)`/);
 });

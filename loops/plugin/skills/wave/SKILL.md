@@ -27,6 +27,11 @@ Start every slice whose blockers are merged, as many at once as the plan allows,
 2. **Every other one gets one background agent.** Save `risa prompt slice <topic> <n>` to a file in your temp folder and give the agent a one-line prompt: Read that file whole first and follow it. The Agent tool runs no shell, so never `$(…)` or a placeholder: the hook refuses it.
 3. **Its model** is what your handbook's _Models_ gives; note it in _Status_.
 
+## Where a slice is
+
+- **One of this project's:** the folder and branch your prompt gives. It merges into the topic's branch, in your worktree.
+- **One with a `Repo: <project>` field** is in that project, none of it in yours. Under that project's main checkout, its worktree is `.loops/<this project>-<topic>-<n>` and the topic's there is `.loops/<this project>-<topic>`. That project's own prefixes name the branches: read each with `git -C <that worktree> branch --show-current`. It merges into the topic's branch there, in the topic's worktree there.
+
 ## Watch them
 
 While any works, keep one `risa watch <topic> --wait` running, beside your one wait. When it prints, act on each slice's action, **marking first** (`risa watch <topic> --mark <n> <mark>`):
@@ -50,11 +55,11 @@ While any works, keep one `risa watch <topic> --wait` running, beside your one w
 
 ## Merge
 
-Finished slices go into `prd/<topic>` in plan order:
+Finished slices go into the topic's branch in plan order:
 
-`git merge --no-ff -m "feat(<topic>): <what it adds> (slice <n>, <id>)" <the slice's branch>`
+`git -C <the topic's worktree> merge --no-ff -m "feat(<topic>): <what it adds> (slice <n>, <id>)" <the slice's branch>`
 
-Your prompt names the slices' branches.
+_Where a slice is_ gives both, also for a slice in another project.
 
 - **Not merged but built again:** a hand-off with exactly `rerun on opus` under its first line, or one whose `--handoff` read prints `the check failed twice (…): run … --redo check-failed-twice`, whatever its text says: `risa slice <topic> <n> --redo check-failed-twice`. One with `rerun on opus (stepped-up)` there: `risa slice <topic> <n> --redo stepped-up`. Commit _Status_ before either.
 - **No local quick check** after a merge or a sync when a CI run follows: that run is the gate.
