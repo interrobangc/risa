@@ -5,6 +5,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { writeRecord } from "./sessions/record.ts";
+import { processOf } from "./shared/processes.ts";
+import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import {
   git,
@@ -12,6 +15,7 @@ import {
   MERGED,
   main,
   loops,
+  sessions,
   state,
   scripts,
   stubPid,
@@ -120,6 +124,49 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
     },
     scaledWait(60_000),
   );
+
+  describe("a background session (RISA-5723)", () => {
+    /** prd-fx as a background session of its program's: a process, its row and its record. */
+    const inBackground = () => {
+      const { pid } = standIn();
+      const sessionId = "0b5e1d2c-4a3f-4e6d-8c7b-9a1f2e3d4c5b";
+      const row = { pid, id: "0b5e1d2c", kind: "background", sessionId, status: "idle", state: "waiting" };
+      mkdirSync(state, { recursive: true });
+      writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+      const started = new Date(/** @type {any} */ (processOf(pid)).startedMs).toISOString();
+      const fields = { kind: "prd", topic: "fx", headless: "true", bgId: row.id, sessionId, pid, started };
+      writeRecord(sessions, "prd-fx", { ...fields, dir: fxDir() });
+      return pid;
+    };
+    const stops = () =>
+      (existsSync(join(state, "calls")) ? readFileSync(join(state, "calls"), "utf8") : "")
+        .split("\n")
+        .filter((l) => l.startsWith('["stop"'));
+
+    it("is ended by its program's own stop, though the close has dropped its record", async () => {
+      setUp(idle());
+      const pid = inBackground();
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(stops()).toEqual(['["stop","0b5e1d2c"]']);
+      expect(r.stderr).not.toContain("by signal");
+      await until(() => processOf(pid) === null);
+      // The record stays gone: its end isn't written on a new one.
+      expect(existsSync(join(sessions, "prd-fx.json"))).toBe(false);
+    });
+
+    it("is left running, and said, when its stop was never asked", () => {
+      setUp(idle());
+      const pid = inBackground();
+      // With no job named, the stop fails before the program is asked.
+      writeRecord(sessions, "prd-fx", { bgId: "" });
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(r.stderr).toContain(`prd-fx (pid ${pid}) is still running`);
+      expect(processOf(pid)).not.toBeNull();
+      expect(stops()).toEqual([]);
+    });
+  });
 
   it("refuses when the close's rm fails, the session left running", async () => {
     setUp(idle());

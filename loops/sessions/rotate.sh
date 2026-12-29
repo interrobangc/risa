@@ -139,16 +139,39 @@ detach() {
     "$1" "$2"
 }
 
-# end_session PID NAME → ends NAME's session at PID after a close: a background session's record
-# (headless) through headless.ts stop (its job, by its own id), the caller's own background claude
-# through claude stop (end-own.sh end_own_pid), else end_pid. Never a signal to a background session
-# while its job stands: Claude Code's job host resumes it (RISA-4382).
+# end_session PID NAME [RECORD] → ends NAME's session at PID after a close, whose rm has dropped its
+# record: RECORD is what that said before (JSON, or ""). A background session (headless) ends through
+# headless.ts stop (its job, by its own id), the caller's own background claude through claude stop
+# (end-own.sh end_own_pid), else end_pid. Never a signal to a background session whose stop was never
+# asked: Claude Code's job host resumes it (RISA-4382), so one that fails before that (exit 5) is tried
+# once more, then the session is left running, and this says so and exits 1 (RISA-5723).
 end_session() {
-  if [[ $(node "$bin/sessions/sessions.ts" get "$2" headless 2>/dev/null) == true ]]; then
-    node "$bin/sessions/headless.ts" stop "$2" && return 0
+  local rc=0 try
+  if [[ -n ${3:-} && $(is_headless "$3") == true ]]; then
+    for try in 1 2; do
+      rc=0
+      node "$bin/sessions/headless.ts" stop "$2" --as "$3" || rc=$?
+      ((rc == 5 && try == 1)) || break
+      sleep 2
+    done
+    ((rc != 0)) || return 0
+    ((rc != 5)) ||
+      die "rotate: $2 (pid $1) is still running, though its topic is closed: its stop failed before its program was asked. End it in Claude Code's session list"
     echo "rotate: the headless stop of $2 failed: ending pid $1 by signal." >&2
   fi
   end_own_pid "$1" "$2"
+}
+# read_ending → sets ending to the record of the session a close is to end, before its rm drops it: "" for one
+# found by the calling shell alone, as a record of its name would be another's.
+read_ending() {
+  ending=""
+  [[ $how == "its record" ]] || return 0
+  ending=$(node "$bin/sessions/sessions.ts" get "$name") && [[ -n $ending ]] ||
+    refuse "rotate: $name's record can't be read, so a close couldn't end its session; nothing was closed"
+}
+# is_headless RECORD → true when that record's JSON says a background session.
+is_headless() {
+  node -e 'const r = JSON.parse(process.argv[1]); process.stdout.write(String(String(r.headless) === "true"))' "$1"
 }
 # clear_refused NAME → drops NAME's refusal file (rotate-into.sh's, sessions/rotate.ts refusalFile)
 # before a start, so a wait on this start (handoff-wait) never reads an earlier attempt's
@@ -509,6 +532,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   [[ -z $waits ]] || echo "The replan of $topic waits: $waits. Rotating as usual."
   if ((rc == 4)); then
     rc=0
+    read_ending
     out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
     if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
       echo "Replan dropped: $topic is done."
@@ -520,17 +544,18 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
     echo "Ending $name (pid $pid): its worktree is gone."
     # Logged before the end: ending the caller's own session may take this script with it.
     rotate_log replan
-    end_session "$pid" "$name"
+    end_session "$pid" "$name" "$ending"
     exit 0
   fi
   case $rc in
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
+      read_ending
       (cd "$main" && "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.
       rotate_log closed
-      end_session "$pid" "$name"
+      end_session "$pid" "$name" "$ending"
       exit 0
       ;;
     1) ;;
