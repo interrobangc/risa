@@ -98,7 +98,7 @@ describe("backlog ci-file", () => {
     /** @type {any[]} */ let filed;
     beforeAll(() => {
       head = git(repo, "rev-parse", "HEAD");
-      const out = file([flake, b, c, { ...c, note: "flaked again" }, d]);
+      const out = file([{ ...flake, note: "flaked once more" }, b, c, { ...c, note: "flaked again" }, d]);
       expect(out.pushed).toBe(null);
       filed = out.filed;
     });
@@ -110,6 +110,7 @@ describe("backlog ci-file", () => {
       const text = readFileSync(join(repo, "plans/backlog.md"), "utf8");
       expect(text.match(/### B-/g)).toHaveLength(4);
       expect(text).toContain("[ci-key k1]");
+      expect(text.slice(text.indexOf("### B-1"), text.indexOf("### B-2"))).toContain("flaked once more");
     });
 
     it("files a brake-list flake with no entry", () => {
@@ -144,8 +145,7 @@ describe("backlog ci-file", () => {
     git(other, "commit", "-q", "--allow-empty", "-m", "elsewhere");
     git(other, "push", "-q", "origin", "dev");
     const theirs = git(other, "rev-parse", "HEAD");
-    const three = { ...flake, key: "k5", title: "CI flake: e", quarantine: { file: FILE, name: "three" } };
-    const out = file([three], "--push");
+    const out = file([], "--push");
     expect(out).toMatchObject({ removed: [`${FILE}\tone\tB-1`], pushed: false });
     expect(list()).not.toContain("B-1");
     expect(readFileSync(join(repo, LIST), "utf8")).not.toContain("B-1");

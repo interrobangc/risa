@@ -7,7 +7,7 @@ import { copyFixture, removeTemp, tempDir } from "../loops/test-support/test-tem
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, withOldGit } from "../loops/test-support/git-init.mjs";
+import { gitInit, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED } from "./candidate.mjs";
 import { EXIT, main } from "./ci.mjs";
 import { applyFindings } from "./filing.mjs";
@@ -255,9 +255,7 @@ const useRepo = (/** @type {string} */ dir) => {
   tip = built.tip;
   reset();
   // The guard on every test, read with no git started (RISA-3698): the only remote is the bare repository in the temp directory.
-  expect(readFileSync(join(repo, ".git/config"), "utf8").match(/url = .*/g)).toEqual([
-    `url = ${join(root, "origin.git")}`,
-  ]);
+  expect(remoteUrls(repo)).toEqual([join(root, "origin.git")]);
 };
 // A copy for each test of the describes that call this, those that push or merge;
 // releasePasses' cases read no repository.
