@@ -41,7 +41,7 @@ export type SliceFacts = CommonFacts & {
 };
 
 /** The most words of the fields' warnings a prompt quotes: a plan's malformed value can be of any length. */
-const WARNED = 15;
+const WARNED = 10;
 const cut = (text: string) => {
   const words = text.split(/\s+/);
   return words.length > WARNED ? `${words.slice(0, WARNED).join(" ")} …` : text;

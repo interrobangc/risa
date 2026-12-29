@@ -10,8 +10,10 @@ import { commitTail } from "../build/commit-tail.ts";
 import { headlessPrompt } from "../build/slice-start.ts";
 import { formatFields, sliceFields } from "../planning/door.ts";
 import { FLAVORS, poolOf } from "../roles/persona.ts";
+import { codexPreface } from "../providers/adapters/codex.ts";
 import { moveLine } from "../providers/memory-retire.ts";
 import { prompt } from "../roles/door.ts";
+import { LONG_RUN_TURN_LINE } from "../sessions/agent-cli.ts";
 import * as make from "../test-support/prompt-facts.ts";
 import { promptLines } from "./fleet-prompt-lines.ts";
 
@@ -245,7 +247,10 @@ function longest(kind) {
         Object.assign({}, ...facts.slice(0, own.length)),
         Object.assign({}, ...facts.slice(own.length)),
       ).text;
-      counted.set(key, { version: picks.filter(Boolean).join(", ") || "plain", words: words(text) });
+      counted.set(key, {
+        version: picks.filter(Boolean).join(", ") || "plain",
+        words: words(text),
+      });
     }
     return counted.get(key);
   };
@@ -269,6 +274,11 @@ function longest(kind) {
 }
 
 describe("a prompt's length", () => {
+  // Before every run on Codex, a skeptic's and a job's too, so it is in no kind's own count.
+  it.each([true, false])("what a launch on Codex adds is within 120 (the user's own session: %s)", (user) => {
+    expect(words(codexPreface(LONG_RUN_TURN_LINE, user))).toBeLessThanOrEqual(120);
+  });
+
   it("has a limit for every kind there are words for", () => {
     const kinds = readdirSync(new URL("../roles/words/", import.meta.url))
       .map((f) => f.replace(/\.md$/, ""))

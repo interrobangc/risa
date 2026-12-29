@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
 import { shWord } from "../config/host.ts";
-import { GUIDE_SECTION } from "../providers/door.ts";
+import { GUIDE_SECTION } from "../config/names.ts";
 import { nameOf, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";

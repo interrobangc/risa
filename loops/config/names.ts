@@ -8,6 +8,9 @@ import { fileURLToPath } from "node:url";
 /** The agent program a role or a record that names none runs on. */
 export const DEFAULT_PROGRAM = "claude";
 
+/** The section of the `desk` skill that says how to move the auto memory: the notice and the old guide name it. */
+export const GUIDE_SECTION = "Move the auto memory";
+
 /** The lists declared in the folders of LOOPS, by their names; a list two areas declare is theirs joined. */
 export function namesIn(loops: string): Record<string, readonly string[]> {
   const lists: Record<string, string[]> = {};

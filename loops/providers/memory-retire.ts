@@ -5,10 +5,11 @@
 // `memoryNotice` is the backlog prompt's one line: entries still to move, or entries
 // that reached the store (or changed there) after the retirement.
 import { createHash } from "node:crypto";
+import { GUIDE_SECTION } from "../config/names.ts";
 import { machineName } from "../config/machine-name.ts";
 import { INDEX, copiesIn, memoryDir, parseStore, readLocal, safeOnly, storeOf, sync } from "./memory-copy.ts";
 import type { Files, Result as SyncResult } from "./memory-copy.ts";
-import { GUIDE_SECTION, MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
+import { MARKER, liveMarker, markerAt, memoryRetired } from "./memory-retired.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 export { MARKER };

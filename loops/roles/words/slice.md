@@ -5,7 +5,7 @@ You are the agent for slice {{n}} of the "{{topic}}" PRD.
 - **Read {{redo_brief}} first:** it says why this slice reruns on opus. Answer each reason.{{/redo-brief}}
 - {{agents_doc}} is already in your context. {{#brief}}Your slice's section and what it needs from {{> plan-and-prd}}{{^has-prd}}{{> no-prd}}{{/has-prd}} are at the end: open the whole file only for what they leave open.{{/brief}}{{^brief}}Read {{#has-prd}}{{> prd-read}}{{/has-prd}}slice {{n}} in {{plans_dir}}/{{topic}}-plan.md{{^has-prd}}{{> no-prd}}{{/has-prd}}.{{/brief}} Then read the docs its Reads field names: a role's doc, even by its file, is `{{prd}} doc <role>`.
 - Read your handbook (`{{prd}} doc loop`) and follow it exactly, with the rules across PRDs it points to.
-- This slice's fields:
+- Its fields:
 {{fields}}
 {{#fields-warning}}
 - Incomplete fields ({{warnings}}) take their defaults: no stack, nothing extra to read. Looks wrong? Ask.
@@ -18,7 +18,7 @@ You are the agent for slice {{n}} of the "{{topic}}" PRD.
 {{> skills}}
   - `risa:check`, as a slice: any check
   - `risa:wave`, _For a slice_: your stack, a helper, a fix request
-  - `risa:waits`, _A slice's waits_: a long command, an outside wait
+  - `risa:waits`, _A slice's waits_: a command past two minutes is a job, an outside wait is declared
   - `risa:handoff`, _A slice's hand-off_: your hand-off
 
 **Commands**:

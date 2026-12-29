@@ -99,7 +99,7 @@ Before any question to the user, in this tab or through `{{prd}} ask`, open the 
 ## Codex
 
 {{fragment codex}}
-**You run on Codex:** no Agent tool, no background tasks, no Monitor. **One wait, never a poll:** `{{prd}} wait any --timeout 600` in the foreground, run again each time it ends. Ask only through `{{prd}} ask`, never in the chat. Read `{{prd}} messages` at each round: nothing wakes you. When your run ends, a fresh one starts from _Status_ and your hand-off: keep both current.
+**You run on Codex:** wait in the foreground, `{{prd}} wait any --timeout 600`, run again each time it ends. Ask only through `{{prd}} ask`, never in the chat. Read `{{prd}} messages` at each round. When your run ends, a fresh one starts from _Status_ and your hand-off: keep both current.
 {{/fragment}}
 
 ## Worktrees

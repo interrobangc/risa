@@ -45,8 +45,9 @@ describe("the pure parts", () => {
     const addendum = text.slice(text.indexOf("THE SLICE PROMPT") + "THE SLICE PROMPT".length);
     expect(addendum).toContain("risa rotate --self --brief <file>");
     expect(addendum).toMatch(/headless/);
-    // The slice prompt itself asks for the line the hand-off is read by.
-    expect(slicePrompt().text).toContain(handoffMarker(3));
+    // The slice prompt itself asks for the line the hand-off is read by, as a session of its own too.
+    for (const ownSession of [true, false])
+      expect(headlessPrompt({ prompt: slicePrompt({ ownSession }).text })).toContain(handoffMarker(3));
     const plain = headlessPrompt({ prompt: "P" });
     expect(plain.startsWith("P\n\n")).toBe(true);
   });
