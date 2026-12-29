@@ -127,9 +127,13 @@ export function startHeadless(launch: HeadlessLaunch): HeadlessStart {
 
 /**
  * Stops the headless session NAME of SESSIONS, if it is one; with ONLY, a record of it, none but that one's process.
- * Returns why it, or the one that took its place, runs on, or null.
+ * Returns why it runs on, or that NAME is another's now (`taken`: nothing stopped), or null.
  */
-export function stopHeadless(name: string, sessions: string, only?: SessionRecord | null): string | null {
+export function stopHeadless(
+  name: string,
+  sessions: string,
+  only?: SessionRecord | null,
+): string | { taken: string } | null {
   if (!isHeadless(readRecord(sessions, name))) return null;
   const words = ["stop", name, ...(only ? [processIdOf(only)] : [])];
   const r = spawnSync("node", [join(HERE, "headless.ts"), ...words], {
@@ -138,6 +142,8 @@ export function stopHeadless(name: string, sessions: string, only?: SessionRecor
     stdio: ["ignore", "pipe", "pipe"],
   });
   if (r.status === 0) return null;
+  // Whatever the lists say of it: one just started may be in none yet (RISA-4352).
+  if (r.status === 3) return { taken: saidLast(r.stderr) };
   const record = readRecord(sessions, name);
   if (!isHeadless(record) || !recordLive(record)) return null;
   return saidLast(r.stderr) || `headless stop exited ${r.status}`;

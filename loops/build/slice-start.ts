@@ -36,7 +36,7 @@ import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
-import { liveHeadless, liveId, stopSlice, where } from "./slice-live.ts";
+import { liveHeadless, liveId, stopSlice, Taken, where } from "./slice-live.ts";
 import { modelOf } from "./slice-model.ts";
 import { fieldsOf } from "./slice-prompt.ts";
 import { handoffMarker } from "./slice-name.ts";
@@ -127,17 +127,17 @@ export const restartSlice = (topic: string, n: string, was: string | undefined, 
         throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
       return { record, now };
     };
-    was = refuseHeld().now;
+    const first = refuseHeld();
+    was = first.now;
     // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
-    // rotation may end in them: who holds the slice is asked again, and the stop is of that session alone.
+    // rotation may end in them: who holds the slice is asked again, and the stop is of the first session alone.
     refusePlan(w.worktree, topic, n);
     const { record } = refuseHeld();
+    if (!first.record && record) throw new Held(`${w.name} was just started by another command`);
     try {
-      // With no record there is none to stop: one that comes up now is another's.
-      if (record) stopSlice(w, record);
+      if (first.record) stopSlice(w, first.record);
     } catch (e) {
-      refuseHeld();
-      throw e;
+      throw e instanceof Taken ? new Held(e.message) : e;
     }
     start(topic, n, { continuing: true, brief: null, planRead: true }, given);
   });
@@ -189,7 +189,7 @@ function launch(
   };
   refuseHeld();
   // A rotation has ended the old session: its successor starts all the same, and is told.
-  const stale = continuing && rotation ? stalePlan(w.worktree, topic) : null;
+  const stale = continuing && rotation ? bringPlan(w.worktree, topic).stale : null;
   if (stale) console.error(`slice ${topic}-${n}: ${stale}`);
   if (continuing && !rotation && !planRead) refusePlan(w.worktree, topic, n);
   const brief = leadingBrief(w, topic, n, { given, continuing });
@@ -235,32 +235,38 @@ function launch(
 
 /**
  * The store's plan as it is now over a slice's copy: a session that goes on read the section its worktree was made
- * with, and handed the old work off again (RISA-5744). Null once it is, or where the plan is the repo's; else why it
- * couldn't be, and what mends it, the copy left as it was.
+ * with, and handed the old work off again (RISA-5744). STORED: the plan is the store's, not the repo's. STALE:
+ * why it couldn't be brought up, and what mends it, the copy left as it was; else null.
  */
-function stalePlan(worktree: string, topic: string): string | null {
+function bringPlan(worktree: string, topic: string): { stored: boolean; stale: string | null } {
   try {
-    refreshPlan(loadConfig().config, topic, worktree);
-    return null;
+    return { stored: refreshPlan(loadConfig().config, topic, worktree), stale: null };
   } catch (e) {
     const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
-    return `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${why}. Before going by it: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}`;
+    const stale = `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${why}. Before going by it: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}`;
+    return { stored: true, stale };
   }
 }
 
 /** Throws where slice N would go on by an older plan, or the saved one has no such slice to go on with. */
 function refusePlan(worktree: string, topic: string, n: string) {
-  const stale = stalePlan(worktree, topic);
+  const { stored, stale } = bringPlan(worktree, topic);
   if (stale) throw new Held(`${stale}, then start slice ${n} again`);
   const { config } = loadConfig();
   const file = join(worktree, planFile(config, topic, "plan"));
-  if (!existsSync(file)) return;
+  const gone = `the saved plan of ${topic} has no slice ${n} to go on with`;
+  if (!existsSync(file)) {
+    if (stored) throw new Held(gone);
+    return;
+  }
+  let found: boolean;
   try {
     // As its prompt reads it, which comes only once the old session is stopped.
-    fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config);
+    found = fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config).found;
   } catch (e) {
     throw new Held(e instanceof Error ? e.message : String(e));
   }
+  if (stored && !found) throw new Held(gone);
 }
 
 /**

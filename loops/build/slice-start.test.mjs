@@ -605,6 +605,23 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         expect(bgCalls()).toHaveLength(starts);
         expect(record("slice-s-1")).toEqual(live);
       };
+      // Its successor up by then, and in no list yet, so read as dead: not this restart's to stop.
+      const theirs = {
+        ...JSON.parse(readFileSync(join(loops, ".sessions/slice-s-1.json"), "utf8")),
+        bgId: "0000feed",
+        pid: 1,
+      };
+      const own = readFileSync(join(loops, ".sessions/slice-s-1.json"), "utf8");
+      writeFileSync(
+        join(bin, "meanwhile"),
+        `cat > '${join(loops, ".sessions/slice-s-1.json")}' <<'END'\n${JSON.stringify(theirs)}\nEND\n`,
+      );
+      const late = newSh(["slice", "s", "1", "--restart"], extra);
+      expect(late.status, late.out).toBe(3);
+      expect(late.out).toContain("nothing started");
+      expect(bgCalls()).toHaveLength(starts);
+      rmSync(join(bin, "meanwhile"));
+      writeFileSync(join(loops, ".sessions/slice-s-1.json"), own);
       // A rotation that begins while the store is fetched: its session isn't this restart's to stop.
       const file = join(loops, ".sessions/slice-s-1.json");
       const before = readFileSync(file, "utf8");
@@ -632,6 +649,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         ),
       );
       refusedFor("slice 1");
+      save(later.replace("## Slice 1:", "## Slice 3:"));
+      refusedFor("no slice 1");
       save(later);
       expect(newSh(["slice", "s", "1", "--restart"], extra).status).toBe(0);
       live = record("slice-s-1");

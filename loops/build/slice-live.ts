@@ -37,10 +37,14 @@ export function sliceRunsAlone(topic: string, n: string, env: NodeJS.ProcessEnv 
   }
 }
 
+/** The slice is another session's now, so its stop stopped nothing. */
+export class Taken extends Error {}
+
 /** Stops W's session when it is headless, with ONLY, a record of it, none but that one; one that runs on throws. */
 export function stopSlice(w: ReturnType<typeof where>, only?: ReturnType<typeof readRecord>) {
   const why = stopHeadless(w.name, w.sessions, only);
-  if (why) throw new Failure(why);
+  if (why === null) return;
+  throw typeof why === "string" ? new Failure(why) : new Taken(why.taken);
 }
 
 /** The id of W's live session, or "". */
