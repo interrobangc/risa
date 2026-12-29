@@ -31,7 +31,7 @@ export type RequestSession = {
 };
 
 /**
- * The session name behind a claude process's backlog Remote Control name, or
+ * The session name behind a claude process's backlog, researcher or task Remote Control name, or
  * null. A captain's name (captain.ts) is the main session's: `backlog`.
  */
 export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
@@ -41,10 +41,10 @@ export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
   if (CAPTAINS.some((c) => new RegExp(`^(?:${MACHINE_TAG})?${c}(?=\\s|$)`).test(named)))
     return CAPTAIN_SESSION;
   const m = new RegExp(
-    `^(?:${PERSONA_TAG})?(?:${MACHINE_TAG})?backlog(?:( - |-)([a-z0-9]+(?:-[a-z0-9]+)*))?(?=\\s|$)`,
+    `^(?:${PERSONA_TAG})?(?:${MACHINE_TAG})?(?:(backlog|researcher|task)(?: - |-)([a-z0-9]+(?:-[a-z0-9]+)*)|backlog)(?=\\s|$)`,
   ).exec(named);
   if (!m) return null;
-  return m[2] ? sessionNameOf(m[2]) : "backlog";
+  return m[1] && m[2] ? sessionNameOf(m[2], m[1]) : CAPTAIN_SESSION;
 }
 
 /** The backlog names a live record or a running process holds: sessions up now, not just starting or rotating. */

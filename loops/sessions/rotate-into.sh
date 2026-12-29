@@ -5,7 +5,7 @@
 # (session.sh --headless: `claude --bg`, no tab), reached from Remote Control.
 #
 #   rotate-into.sh prd-<topic> <old pid> [--reason <text>]
-#   rotate-into.sh backlog[-<name>] <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
+#   rotate-into.sh backlog[-<name>]|researcher-<name> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
@@ -26,7 +26,7 @@
 # A slice's --brief is put the same way before its start and dropped once the start
 # succeeded; a failed start keeps both copies for --restart (commands/slice-front.ts reads
 # the local draft, else the store's copy, on any machine).
-# A backlog-<name> whose record has role researcher (session-roles, RISA-2082) reopens
+# A researcher-<name>, whose record has role researcher (session-roles, RISA-2082) reopens
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
 # <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
 # refuses before anything ends: a task never rotates.
@@ -99,7 +99,7 @@ source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
 name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
@@ -412,9 +412,10 @@ if [[ $kind == backlog ]]; then
   [[ -z $brief ]] || ! put_brief || stored=1
   # The old session is gone, so a brief that went bad now costs the brief, never the session.
   prompt=""
-  # A researcher's prompt (prompt.sh researcher <name>); its brief leads it as the backlog's does.
+  # A researcher's prompt (prompt.sh researcher <name>, the name after its lead: researcher-, or backlog-
+  # for one opened before researchers had names of their own); its brief leads it as the backlog's does.
   pkind=(backlog)
-  [[ $role != researcher ]] || pkind=(researcher "${name#backlog-}") no_brief=""
+  [[ $role != researcher ]] || pkind=(researcher "$topic") no_brief=""
   if [[ -n $brief ]]; then
     if prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then
       kept_brief=$brief

@@ -529,7 +529,7 @@ describe("backfillNamed (RISA-1813)", () => {
     const main = join(root, "main");
     const projects = join(root, "projects");
     const log = join(root, "run-log.jsonl");
-    const title = JSON.stringify({ type: "custom-title", customTitle: "backlog - shape-up (risa)" });
+    const title = JSON.stringify({ type: "custom-title", customTitle: "researcher - shape-up (risa)" });
     put(join(projects, projectFolder(main), "n1.jsonl"), jsonl(user("shape"), title, reply("bf-cli")));
     // No hub: the backfill tags before the sweep needs one.
     const env = {
@@ -549,7 +549,7 @@ describe("backfillNamed (RISA-1813)", () => {
       expect(r.stdout).toContain(`tagged ${tagged} of 1 `);
       const events = readFileSync(log, "utf8").trim().split("\n");
       expect(events.map((l) => JSON.parse(l))).toMatchObject([
-        { kind: "session-claude", sessionKind: "backlog", name: "backlog-shape-up", id: "n1" },
+        { kind: "session-claude", sessionKind: "backlog", name: "researcher-shape-up", id: "n1" },
       ]);
     }
   });

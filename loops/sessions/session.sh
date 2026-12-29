@@ -106,7 +106,7 @@
 # folder; a failure is one `memory: not synced (<reason>)` line, never the session's.
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
-# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
+# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, researcher-<name>, task-<name>, inbox,
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
 # RISA-1926) gets its job result Stop hook and the context watch's and usage hooks in its
 # settings, and RISA_SESSION_NAME and RISA_CONTEXT_HOOK. Every Claude kind's settings take

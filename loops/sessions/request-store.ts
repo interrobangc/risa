@@ -1,8 +1,8 @@
 // The session requests as they are kept: one JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR), or a row on the hub. What a tick does with one is request-decision.ts's.
 //
-// { id, kind, name, session (backlog-<name>), remote (`backlog - <name>`), role (researcher or task,
-// absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
+// { id, kind, name, session (<role>-<name>, `backlog-<name>` with no role), remote (`<role> - <name>`), role (researcher or
+// task, absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
 // drain and tidy read it as one), model (sonnet for a task, else opus), brief (a task's is required),
 // from, requestedAt, state (pending, opened, refused, failed: opened, but its session never started, or
 // cancelled: withdrawn by its requester), why, noticeFailed (why the requester's notice couldn't post),
@@ -35,7 +35,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { ConfigError, configIn, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
-import { describe } from "../roles/door.ts";
+import { describe, nameOf } from "../roles/door.ts";
 import { raiseSeq, readSeq } from "../shared/folder-seq.ts";
 import { withRetry } from "../store/hub-db.ts";
 import type { RetryOpts } from "../store/hub-db.ts";
@@ -97,9 +97,11 @@ export type SessionRequest = {
 export const validName = (name: unknown) =>
   typeof name === "string" && name.length <= MAX_NAME && NAME.test(name);
 
-export const sessionNameOf = (name: string) => `backlog-${name}`;
+/** The session a request for NAME in ROLE (none: an extra backlog session) opens: `researcher-<name>`. */
+export const sessionNameOf = (name: string, role?: string | null) => nameOf(role || "backlog", name);
 
-export const remoteNameOf = (name: string) => `backlog - ${name}`;
+/** Its Remote Control name: `researcher - <name>`. */
+export const remoteNameOf = (name: string, role?: string | null) => `${role || "backlog"} - ${name}`;
 
 const idOf = (r: { id: string }) => Number(r.id.slice(1));
 
@@ -342,8 +344,8 @@ export function createRequest(
     const record = {
       kind: "backlog",
       name,
-      session: sessionNameOf(name),
-      remote: remoteNameOf(name),
+      session: sessionNameOf(name, role),
+      remote: remoteNameOf(name, role),
       ...(role ? { role } : {}),
       model: model || requestModel(role),
       brief: null,
@@ -371,8 +373,8 @@ export function createRequest(
       id: `r${n}`,
       kind: "backlog",
       name,
-      session: sessionNameOf(name),
-      remote: remoteNameOf(name),
+      session: sessionNameOf(name, role),
+      remote: remoteNameOf(name, role),
       ...(role ? { role: role as "researcher" | "task" } : {}),
       model: model || requestModel(role),
       brief: stored,

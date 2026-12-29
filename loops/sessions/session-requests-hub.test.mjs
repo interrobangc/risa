@@ -137,7 +137,7 @@ describe("session requests on the hub", () => {
       expect(seen).toMatchObject({
         id: r.id,
         name: "tides",
-        session: "backlog-tides",
+        session: "task-tides",
         state: "opened",
         machine: "mac-a",
         from: "backlog",

@@ -281,8 +281,8 @@ export function usage(n: Names): string {
                               hotfix, a planner): its messages or questions, its jobs, its role's doc and the
                               preferences, each under its command; what is too long to print, in a file it names
     session request backlog|researcher|task <name> [--brief <file>] [--model <m>]   ask the dispatcher for
-                              another backlog-kind session, backlog-<name> (Remote Control "backlog - <name>"),
-                              plain or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
+                              another backlog-kind session, <role>-<name> (Remote Control "<role> - <name>"),
+                              plain (backlog) or in a role (a task needs its --brief, runs on sonnet); the outcome is a notice
     session requests [--json] the pending requests, and those settled in the last day
     session wait <rN> [--timeout s]   wait for a request's session: confirmed (exit 0) once it started,
                               refused or failed with why (1), waiting at the timeout (2)

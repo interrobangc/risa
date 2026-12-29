@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configIn } from "../config/config.ts";
 import { shWord } from "../config/host.ts";
-import { GUIDE_TASKS, prompt } from "../roles/door.ts";
+import { GUIDE_TASKS, nameOf, prompt } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
 import { PromptRefusal } from "./prompt-kinds.ts";
 import type { StandingKind } from "./prompt-kinds.ts";
@@ -150,7 +150,7 @@ function researcherPrompt(args: string[], g: Gathering): Prompt {
   if (args.length > 1 && (args[1] !== "--brief" || args.length !== 3))
     throw new PromptRefusal("researcher <name> takes only --brief <file>");
   const brief = args.length > 1 ? briefAt(args[2]) : null;
-  const persona = personaFor("researcher", `backlog-${name}`, g);
+  const persona = personaFor("researcher", nameOf("researcher", name), g);
   return prompt("researcher", { ...commonFacts(g), name, brief, persona });
 }
 

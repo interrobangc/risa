@@ -81,6 +81,15 @@ describe("the decision", () => {
     const served = { action: "serve", request: { id: "r2" } };
     expect(decide({ requests, sessions: [live("backlog-a")] })).toMatchObject(served);
     expect(decide({ requests, processes: ["claude --remote-control backlog - a Hi"] })).toMatchObject(served);
+    // A researcher's process is found by its own title, and is no backlog session of that name.
+    const processes = ["claude --remote-control researcher - a Hi"];
+    const researcher = req("r3", "a", {
+      role: "researcher",
+      session: "researcher-a",
+      remote: "researcher - a",
+    });
+    expect(decide({ requests: [researcher], processes })).toMatchObject({ action: "serve" });
+    expect(decide({ requests, processes })).toMatchObject({ action: "open" });
     expect(
       decide({
         requests,

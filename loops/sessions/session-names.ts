@@ -6,7 +6,7 @@
 // The display name is `<name> (<project>)`, led by `<Abbr> <Name> · ` when the
 // session has a persona (RISA-1039: `Adm Morrow · backlog (caretook)`, the rank's
 // short form from the flavor pack): the main backlog shows `backlog (<project>)`
-// and its given admiral; a `backlog - <name>` request session gets no persona.
+// and its given admiral; an extra one, `backlog - <name>`, gets no persona.
 // Only the sessions the user talks to wear one (RISA-1688): the main backlog,
 // inbox, a hotfix the user started (its record's by: user, or none) and a
 // researcher (a backlog-kind session with role researcher, wearing the researcher

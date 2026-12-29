@@ -65,7 +65,7 @@
 # same name, model and Remote Control (the main one, backlog, under a new
 # captain's name: captain.ts); --brief puts the file at the top of the
 # new prompt (a file it can't use is refused before anything ends, and the file
-# is deleted once read). --brief-path prints where to write one. A backlog-<name>
+# is deleted once read). --brief-path prints where to write one. A session
 # whose record has role researcher reopens the same way, as a researcher (rotate-into.sh
 # reads the role); one with role task is refused: a task never rotates. The inbox
 # session reopens fresh the same way in its own directory, on Opus at low

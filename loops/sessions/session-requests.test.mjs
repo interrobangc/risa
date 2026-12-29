@@ -108,13 +108,22 @@ describe("the store", () => {
       ...both,
       role: "researcher",
       model: "opus",
-      remote: "backlog - tides",
+      session: "researcher-tides",
+      remote: "researcher - tides",
     });
-    expect(task).toMatchObject({ ...both, role: "task", model: "sonnet", session: "backlog-ship-v1-2-3" });
+    expect(task).toMatchObject({
+      ...both,
+      role: "task",
+      model: "sonnet",
+      session: "task-ship-v1-2-3",
+      remote: "task - ship-v1-2-3",
+    });
     expect(createRequest(dir, { name: "chore", role: "task", brief, model: "opus", now: NOW }).model).toBe(
       "opus",
     );
-    expect(createRequest(dir, { name: "plain", now: NOW })).not.toHaveProperty("role");
+    const plain = createRequest(dir, { name: "plain", now: NOW });
+    expect(plain).toMatchObject({ session: "backlog-plain", remote: "backlog - plain" });
+    expect(plain).not.toHaveProperty("role");
   });
 
   it("refuses an unknown role, and a task with no brief", () => {
@@ -476,8 +485,8 @@ describe("the command", () => {
     expect(cli("request", "researcher", "tides").status).toBe(0);
     expect(cli("request", "task", "ship-v1", "--brief", brief).status).toBe(0);
     expect(readRequests(dir).map((r) => [r.session, r.role, r.model])).toEqual([
-      ["backlog-tides", "researcher", "opus"],
-      ["backlog-ship-v1", "task", "sonnet"],
+      ["researcher-tides", "researcher", "opus"],
+      ["task-ship-v1", "task", "sonnet"],
     ]);
   });
 

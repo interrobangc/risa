@@ -224,7 +224,7 @@ const standing: Entry = {
 
 /**
  * Every role and session kind Risa starts. `orchestrator` and `topic-planner` are the kinds `prd` and
- * `plan`; `researcher` and `task` are backlog sessions with a role of their own.
+ * `plan`; `researcher` and `task` are backlog sessions with a role, and names, of their own.
  */
 export const ROLES = {
   prd: orchestrator,
@@ -246,9 +246,10 @@ export const ROLES = {
     handsOff: "branch",
   }),
   backlog: role("backlog", backlog),
-  researcher: role("researcher", backlog),
+  researcher: role("researcher", { ...backlog, names: { lead: "researcher-" } }),
   task: role("task", {
     ...backlog,
+    names: { lead: "task-" },
     models: { request: { usual: SONNET }, otherwise: { usual: OPUS, from: ["recorded"] } },
     attended: false,
     handsOff: null,

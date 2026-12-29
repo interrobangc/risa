@@ -271,6 +271,18 @@ describe("backlog, recovery and hotfix sessions", () => {
     );
   });
 
+  it("a stopped researcher reopens as a researcher, also under the name it had before; a task is refused", () => {
+    const reopen = (/** @type {string} */ name, /** @type {string} */ role) =>
+      chooseMainCommand({ name, main: "/m", wrapper, record: { kind: "backlog", role, remote: name } });
+    for (const name of ["researcher-tides", "backlog-tides"]) {
+      const { session, command } = reopen(name, "researcher");
+      expect(session).toBe(name);
+      expect(command).toContain(`${wrapper} ${name} --kind backlog --role researcher `);
+      expect(command).toContain('"$(/o/prompt.sh researcher tides)"');
+    }
+    expect(() => reopen("task-ship-v1", "task")).toThrow(/is a task.*session request task ship-v1/);
+  });
+
   it("a recovery session opens fresh with its prompt and no model unless one was recorded", () => {
     expect(
       chooseMainCommand({ name: "recover", main: "/m", wrapper, record: { kind: "recovery" } }).command,
