@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { createWhole } from "../shared/create-whole.ts";
 import { processOf } from "../shared/processes.ts";
 import type { Proc } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
@@ -79,6 +80,8 @@ export function startHolder(
  * `why`), whenever it started: `rotation` is the rotation's own start, `start` any other.
  * BEGUN (RISA-1973) is PID's begin in ms as the wrapper read it itself (session.sh's start_t0),
  * used in place of ps's second-precision start when given.
+ * ENDING is the session a close holds the name to end (rotate.sh): it is no start that got through first,
+ * however lately it began.
  */
 export function claimPending(
   dir: string,
@@ -88,6 +91,7 @@ export function claimPending(
   now = Date.now(),
   alone: "start" | "rotation" | undefined = undefined,
   begun: number | undefined = undefined,
+  ending: number | undefined = undefined,
 ): { ok: true } | { held: number; why?: string } {
   const refusal = liveDirRefusal(dir);
   if (refusal) throw new Error(refusal);
@@ -113,6 +117,7 @@ export function claimPending(
   if (
     r?.pid &&
     r.pid !== pid &&
+    r.pid !== ending &&
     isLive(r, procOf(r.pid, now), now) &&
     Date.parse(r.started ?? "") > startedMs
   ) {
@@ -146,20 +151,6 @@ function dropStaleGuard(guard: string, text: string, pid: number): void {
 }
 
 /**
- * Creates FILE holding BODY whole, or throws EEXIST when it exists: written to a temp file and
- * linked into place, so a reader never sees it empty and takes it for a dead claim.
- */
-function createWhole(file: string, body: string, pid: number): void {
-  const tmp = `${file}.${pid}.new`;
-  writeFileSync(tmp, body);
-  try {
-    linkSync(tmp, file);
-  } finally {
-    unlinkSync(tmp);
-  }
-}
-
-/**
  * Takes NAME's claim file for PID (claimPending's): {ok: true}, or {held: pid} for another live
  * wrapper's.
  */
@@ -179,7 +170,7 @@ function takeClaim(
   const guard = `${f}.takeover`;
   for (let tries = 0; tries < 100; tries++) {
     try {
-      createWhole(f, body, pid);
+      createWhole(f, body);
       return { ok: true };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
@@ -189,7 +180,7 @@ function takeClaim(
     if (other !== null) return { held: other };
     let guarded = false;
     try {
-      createWhole(guard, body, pid);
+      createWhole(guard, body);
       guarded = true;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;

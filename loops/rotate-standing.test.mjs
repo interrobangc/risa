@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writeRecord } from "./sessions/record.ts";
 import { endingOf } from "./sessions/rotate-facts.ts";
+import { claimPending, releasePending } from "./sessions/start-claim.ts";
 import { processOf } from "./shared/processes.ts";
 import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -154,6 +155,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       await until(() => processOf(pid) === null);
       // The record stays gone: its end isn't written on a new one.
       expect(existsSync(join(sessions, "prd-fx.json"))).toBe(false);
+      expect(existsSync(join(sessions, "prd-fx.pending"))).toBe(false);
     });
 
     it("is never another that took its name while the close was judged", () => {
@@ -171,6 +173,18 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       };
       expect(() => endingOf(sessions, "prd-fx", old, taken)).toThrow(`pid ${old}`);
       expect(() => endingOf(sessions, "prd-none", old)).toThrow(`pid ${old}`);
+    });
+
+    it("is left as it is, its worktree too, while another start of the name is under way", () => {
+      setUp(idle());
+      const pid = inBackground();
+      const other = standIn().pid;
+      expect(claimPending(sessions, "prd-fx", other)).toEqual({ ok: true });
+      const r = run("sessions/rotate.sh", ["fx"], caps);
+      expect(r.status, r.stdout + r.stderr).toBe(1);
+      expect(r.stderr).toContain(`(${other}); nothing was closed`);
+      expect([existsSync(fxDir()), stops(), processOf(pid) === null]).toEqual([true, [], false]);
+      releasePending(sessions, "prd-fx", other);
     });
 
     it("is left running, and said, when its stop was never asked", () => {
