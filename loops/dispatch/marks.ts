@@ -49,12 +49,23 @@ export function pidAlive(pid: number | null | undefined) {
 /** Whether a recover runs in MAIN, and the pid its lock holds. */
 export const readRecoverLock = (main: string) => recoverLock(main, pidAlive);
 
-/** The dispatcher's lock in MAIN: none, live, or stale (its pid is gone, or it names none), and its pid. */
-export function readDispatchLock(main: string): { lock: "none" | "live" | "stale"; pid: number | null } {
+/**
+ * The dispatcher's lock in MAIN: none, live, or stale (its pid is gone, or it names none), and its pid. A stale one is
+ * looked at once more: a dispatcher that ends frees it between two reads, and its successor may have it by then.
+ */
+export function readDispatchLock(
+  main: string,
+  alive = pidAlive,
+): { lock: "none" | "live" | "stale"; pid: number | null } {
   const file = pathsOf(main).lock;
-  if (!existsSync(file)) return { lock: "none", pid: null };
-  const pid = pidIn(file);
-  return { lock: pidAlive(pid) ? "live" : "stale", pid };
+  const look = () => {
+    if (!existsSync(file)) return { lock: "none", pid: null } as const;
+    const pid = pidIn(file);
+    if (alive(pid)) return { lock: "live", pid } as const;
+    return existsSync(file) ? ({ lock: "stale", pid } as const) : ({ lock: "none", pid: null } as const);
+  };
+  const first = look();
+  return first.lock === "stale" ? look() : first;
 }
 
 function writeMark(file: string, mark: object) {
