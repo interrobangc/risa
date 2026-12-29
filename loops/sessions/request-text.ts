@@ -10,7 +10,7 @@ import { adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { programFor } from "./program-choice.ts";
-import { scriptLoops } from "./release-script.ts";
+import { releaseMarks, scriptLoops } from "./release-script.ts";
 import { RequestsDown, readAllRequests, requestModel } from "./request-store.ts";
 import type { SessionRequest } from "./request-store.ts";
 
@@ -69,14 +69,12 @@ export function requestLine({
   const other = program.id === programOf(null) ? null : program.id;
   const script = `${other ? `${AGENT_CLI_VAR}=${other} ` : ""}${sh(join(scriptLoops(wrapper), "prompt.sh"))}`;
   const mark = r.interactive ? " --interactive" : "";
-  const plain = `${script} ${r.role ? `${r.role} ${sh(r.name)}` : `backlog --name ${sh(r.name)}`}${mark}`;
+  // An older installed release has no named backlog prompt: there an unmarked one is asked for as it always was.
+  const named = r.interactive || releaseMarks(wrapper);
+  const asked = r.role ? `${r.role} ${sh(r.name)}` : named ? `backlog --name ${sh(r.name)}` : "backlog";
+  const plain = `${script} ${asked}${mark}`;
   const briefed = r.brief ? `${plain} --brief ${sh(r.brief)}` : plain;
-  // An installed release from before extra backlog sessions had a name refuses --name: it is asked without.
-  const unnamed = r.role || r.interactive ? null : `${script} backlog`;
-  const prompt = [
-    ...(r.brief && r.role !== "task" ? [briefed, plain] : [briefed]),
-    ...(unnamed ? [...(r.brief ? [`${unnamed} --brief ${sh(r.brief)}`] : []), unnamed] : []),
-  ].join(" || ");
+  const prompt = r.brief && r.role !== "task" ? `${briefed} || ${plain}` : briefed;
   const role = r.role ? ` --role ${r.role}` : "";
   const words = program.startWords({ model: r.model, remote: r.remote }).map(sh).join(" ");
   const cli = other ? ` --cli ${other}` : "";

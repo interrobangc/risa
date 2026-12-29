@@ -120,7 +120,13 @@ export function handOver({
   now?: boolean;
   liveOnly?: boolean;
 }): number | null {
-  const to = handOverTo({ main, env, liveOnly });
+  let to: HandsOver | null;
+  try {
+    to = handOverTo({ main, env, liveOnly });
+  } catch (e) {
+    console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}: nothing was done`);
+    return 1;
+  }
   if (!to || (now && !to.live)) return null;
   const refusal = now ? nowRefusal(request.what) : request.refusal;
   if (refusal) {

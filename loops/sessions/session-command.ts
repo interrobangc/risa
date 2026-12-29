@@ -33,10 +33,10 @@ import {
   NAME_RULE,
   REASONS,
   ROLES,
-  TASK_UNMARKED,
   openRequest,
   readAllRequests,
   readRequest,
+  checkAsked,
   validName,
 } from "./request-store.ts";
 import type { SessionRequest } from "./request-store.ts";
@@ -229,8 +229,7 @@ function requestOptions([kind, name, ...opts]: string[]) {
   }
   const role = kind === "backlog" ? null : kind;
   // Before the brief is read for a plan edit already made, which files nothing.
-  if (role === "task" && interactive) throw new RequestError(TASK_UNMARKED);
-  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
+  checkAsked({ role, brief, interactive, reason });
   if (!role && !reason)
     throw new RequestError(
       `an extra backlog session says what it is for: --for ${REASONS.join("|")}. Research, or anything else, is a researcher's: ${toolCmd.prd} session request researcher ${name}`,

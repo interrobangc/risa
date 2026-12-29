@@ -50,8 +50,6 @@ import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 
 /** What an extra backlog session may be for: work a backlog session does. Anything else is a researcher's. */
 export const REASONS = ["triage", "items", "card", "prd"] as const;
-/** Why a task is never asked for as interactive. */
-export const TASK_UNMARKED = "a task never talks to the user: no --interactive";
 
 /** The usage of `risa session`, which a refused request ends with too. */
 export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>]`;
@@ -320,6 +318,25 @@ export function prune(dir: string, now: number) {
   }
 }
 
+/** Refuses what a request of ROLE can't have, or lacks: createRequest's rule, and the command's before it reads a plan. */
+export function checkAsked({
+  role,
+  brief,
+  interactive,
+  reason,
+}: {
+  role: string | null;
+  brief: string | null;
+  interactive: boolean;
+  reason: string | null;
+}): void {
+  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
+  if (role === "task" && interactive)
+    throw new RequestError("a task never talks to the user: no --interactive");
+  if (reason && (role || !REASONS.includes(reason as any)))
+    throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
+}
+
 /**
  * Files a request; returns it. The brief is copied in before the request
  * appears, so the dispatcher never sees a request whose brief isn't there yet. ASKED: it waits for the
@@ -351,10 +368,7 @@ export function createRequest(
 ) {
   if (!validName(name)) throw new RequestError(NAME_RULE);
   if (role && !ROLES.includes(role as any)) throw new RequestError(`not a role: ${role}. ${USAGE}`);
-  if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
-  if (role === "task" && interactive) throw new RequestError(TASK_UNMARKED);
-  if (reason && (role || !REASONS.includes(reason as any)))
-    throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
+  checkAsked({ role, brief, interactive, reason });
   if (model && !MODEL.test(model)) throw new RequestError(`not a model name: ${model}`);
   // The program follows the model named: one no program runs, or a kind its program can't run, is refused
   // here, before the request is stored.

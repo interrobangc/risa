@@ -72,9 +72,8 @@ export function watchPlan(
         x.name === r.session &&
         x.live &&
         second(x.record?.started) >= second(r.openingAt) &&
-        // Another request's, opened under the name since, has its own role and mark; an older installed
-        // release's start records no mark, and is an unmarked request's.
-        isAsked(r, { ...x.record, interactive: x.record.interactive ?? false, name: x.name, live: true }),
+        // Another request's, opened under the name since, has its own role and mark.
+        isAsked(r, { ...x.record, name: x.name, live: true }),
     );
   const decided = watchDecision({ requests: requests.filter(isWatched), sessions, claims, now });
   return {

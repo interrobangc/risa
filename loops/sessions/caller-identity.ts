@@ -10,21 +10,25 @@ import { readRecords, sessionsDirOf } from "./record.ts";
 
 type Env = Record<string, string | undefined>;
 
-/** The live session record, in SESSIONSDIR, of the program the calling shell runs under, by name, or null. */
+/**
+ * The live session record, in SESSIONSDIR, of the program the calling shell runs under, by name; null: none
+ * above it. Throws when the process table can't be read: that is no answer, never "no session".
+ */
 export function sessionAbove(sessionsDir: string | undefined): string | null {
   if (!sessionsDir) return null;
+  let table: ReturnType<typeof processTable>;
   try {
-    const table = processTable();
-    const pid = oursAbove(process.pid, table, { background: true });
-    if (!pid) return null;
-    return recordOfClaude(pid, readRecords(sessionsDir), { args: table.get(pid)?.args ?? "" })?.name ?? null;
-  } catch {
-    // fallback: no live holder found (no Claude ancestor, no records) is the usual answer
-    return null;
+    table = processTable();
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(`can't tell which session asks: the process table can't be read (${why})`, { cause: e });
   }
+  const pid = oursAbove(process.pid, table, { background: true });
+  if (!pid) return null;
+  return recordOfClaude(pid, readRecords(sessionsDir), { args: table.get(pid)?.args ?? "" })?.name ?? null;
 }
 
-/** The session the caller is, by its own identity, in MAIN with ENV; null: none, as the user's own terminal. */
+/** The session the caller is, by its own identity, in MAIN with ENV; null: none, as the user's own terminal. Throws as sessionAbove does. */
 export const callerIdentity = (main: string, env: Env): string | null =>
   callerSession(main, { ...env, RISA_NO_SESSION: "1" }) ??
   sessionAbove(env.RISA_SESSIONS_DIR || sessionsDirOf(main));

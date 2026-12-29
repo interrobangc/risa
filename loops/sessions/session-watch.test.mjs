@@ -434,7 +434,10 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     refusedAt("ebb", "backlog");
     // Live, but started before the opener ran: not this request's session.
     expect(step(p, env, { now, records: [rec("tides", now - 3 * MIN, {}, true)] })).toBe(false);
-    const records = [rec("tides", now - MIN, {}, true), rec("ebb", now - MIN, {}, true)];
+    // Nor one with no mark: from before there were any, so it talks to the user, as this request doesn't.
+    expect(step(p, env, { now, records: [rec("tides", now - MIN, {}, true)] })).toBe(false);
+    const unmarked = { interactive: false };
+    const records = [rec("tides", now - MIN, unmarked, true), rec("ebb", now - MIN, unmarked, true)];
     expect(step(p, env, { now, records })).toBe(true);
     step(p, env, { now: now + MIN, records });
     const sent = box();

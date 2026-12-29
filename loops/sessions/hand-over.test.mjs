@@ -370,6 +370,20 @@ describe("a session request (RISA-5728)", () => {
     expect(request(["open", id]).status).toBe(0);
   });
 
+  it("files and opens nothing for a caller it can't tell: the process table can't be read", () => {
+    const bin = join(root, "no-ps");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "ps"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
+    const blind = { PATH: `${bin}:${env.PATH}` };
+    const r = request(TIDES, blind);
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/can't tell which session asks/);
+    expect(stored()).toEqual([]);
+    const h = hotfix(["--item", "B-1", "--by", "agent", "--open"], blind);
+    expect(h.status, h.out).toBe(1);
+    expect(logged("started")).toBe("");
+  });
+
   it("one that can't be asked for is withdrawn, and says why", () => {
     record("backlog", "backlog");
     // A file where the outbox's folder goes: the message can't even wait on this machine.
