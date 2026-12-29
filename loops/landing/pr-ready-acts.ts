@@ -201,13 +201,8 @@ function runReady(o: Options): PhaseResult {
     {
       ...landing,
       ...{ number, base: o.base, prd: o.branch.startsWith(prefixes.prd), row: o.row, codexOff: o.codexOff },
-      ...{
-        noReview: o.noReview,
-        byUser: o.byUser && !process.env[LAND_ORDER],
-        synced: o.synced,
-        before: o.before,
-        wait,
-      },
+      ...{ noReview: o.noReview, byUser: o.byUser, order: process.env[LAND_ORDER] ?? "" },
+      ...{ synced: o.synced, before: o.before, wait },
     },
     {
       tip: facts.tip,
@@ -226,13 +221,8 @@ function runReady(o: Options): PhaseResult {
         noted(
           facts.creditsGate(o.verdicts + verdicts, because, hotfixOf(o.branch, config)?.topic ?? topic, tip),
         ),
-      authorize(because, tip) {
-        const order = process.env[LAND_ORDER];
-        if (order) {
-          const why = `${because}, nor does --order ${order}, which stands for the code review alone`;
-          return { outcome: "refuse", cause: "codex", why, exit: 1 };
-        }
-        return noted(
+      authorize: (because, tip) =>
+        noted(
           wordFor(
             {
               ...{ action: "no-review", tip, because, risa: config.tool.prd, say },
@@ -240,8 +230,7 @@ function runReady(o: Options): PhaseResult {
             },
             { dir: o.skepticDir, topic, base: o.base, main: o.main },
           ),
-        );
-      },
+        ),
     },
   );
   return ready.outcome === "go" ? { ...ready, values: { ...ready.values, number, repo, verdicts } } : ready;

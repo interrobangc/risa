@@ -60,7 +60,7 @@ function ready(reads, pr = {}, facts = {}) {
     {
       ...LANDING,
       ...{ number: "7", base: "dev", prd: true, row: "standing", codexOff: "" },
-      ...{ noReview: false, byUser: false, synced: false, before: "", wait: "20" },
+      ...{ noReview: false, byUser: false, order: "", synced: false, before: "", wait: "20" },
       ...pr,
     },
     {
@@ -146,6 +146,16 @@ describe("prReady", () => {
       const clean = ready(["clean"], off);
       expect(clean.calls).toEqual([]);
       expect(clean.r.values?.codex_off).toBe("");
+    });
+
+    it("never lands on an order of the user's in place of a review Codex can give (RISA-5767)", () => {
+      const ordered = { noReview: true, byUser: true, order: "p9" };
+      for (const more of [{}, { synced: true, before: "out-of-credits" }]) {
+        const { r, calls } = ready(["findings"], { ...ordered, ...more });
+        expect(r).toMatchObject(refused("codex"));
+        expect(calls).toEqual([]);
+      }
+      expect(ready(["out-of-credits"], ordered).calls).toEqual([expect.stringMatching(/^credits /)]);
     });
 
     it("out of credits, takes it only under --no-review; another state takes a word", () => {
