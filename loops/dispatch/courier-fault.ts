@@ -39,7 +39,8 @@ function readJson(path: string) {
 /** Whether the failure since SINCE is reported. A mark that can't be read says no: a report filed again under its key is none. */
 function isTold(env: NodeJS.ProcessEnv, since: number): boolean {
   try {
-    return readJson(toldOf(env)) === since;
+    // One from before it came is of an earlier failure; one told late never takes a later one's place.
+    return Number(readJson(toldOf(env)) ?? 0) >= since;
   } catch {
     // fallback: its telling is tried again, and its mark written again
     return false;
@@ -115,8 +116,8 @@ export async function followCourier({
     // Another project's watchdog isn't the machine config's: it knows nothing of the courier.
     if (did === "not-configured") return;
     if (did !== "failed") {
-      // Its lock alone: another project's watchdog is just writing it.
-      if (existsSync(noteOf(env)) || existsSync(`${noteOf(env)}.lock`))
+      // Its lock alone: another project's watchdog is just writing it. Asked first, as the note is there once that is gone.
+      if (existsSync(`${noteOf(env)}.lock`) || existsSync(noteOf(env)))
         withNote(env, () => rmSync(noteOf(env), { force: true }));
       return;
     }
@@ -137,7 +138,7 @@ export async function followCourier({
     const id = await file(main, env, run, log, args, "courier");
     if (!id) return;
     log(`courier: its failure is reported (${id})`);
-    if (since !== null) writeJson(toldOf(env), since);
+    if (since !== null && !isTold(env, since)) writeJson(toldOf(env), since);
   } catch (e) {
     log(`courier: its failure couldn't be followed: ${why(e)}`);
   }

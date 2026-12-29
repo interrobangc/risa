@@ -159,8 +159,8 @@ type Is = (v: unknown) => boolean;
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
 const isText: Is = (v) => typeof v === "string";
-/** An id or a name: the hub refuses an empty one. */
-const isName: Is = (v) => isText(v) && v !== "";
+/** An id or a name: the hub refuses an empty one, and Postgres one with a NUL. */
+const isName: Is = (v) => typeof v === "string" && v !== "" && !v.includes("\0");
 const isNumber: Is = (v) => typeof v === "number";
 const orNull =
   (is: Is): Is =>

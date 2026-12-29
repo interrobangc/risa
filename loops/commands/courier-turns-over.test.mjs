@@ -283,16 +283,17 @@ it("a conversation the hub gives no owner holds up no other, and is asked for ag
   const m = await machine();
   const scout = await talker(m, "scout", [typed("one")]);
   await talker(m, "cook", [typed("two")]);
-  let refused = 0;
+  let refuses = true;
   const { lines } = await m.start({
     seam: async (on, op, args) => {
-      if (op === "console.bind" && args.conversation === scout.conversation && refused++ < 6)
+      if (op === "console.bind" && args.conversation === scout.conversation && refuses)
         throw new Error("no such conversation");
       return call(on, op, args);
     },
   });
   await soon(() => textsOf(m)).toEqual(["two"]);
   await soon(() => lines.join()).toContain("has no owner: no such conversation");
+  refuses = false;
   await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "two"]);
 });
 
