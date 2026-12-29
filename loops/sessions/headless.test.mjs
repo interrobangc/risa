@@ -331,12 +331,14 @@ describe("session.sh --headless --resume", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const { hooks, ...settings } = JSON.parse(readFileSync(settingsFile, "utf8"));
-    // The hand aside (chat-hand-settings.test.mjs), everything is as it was.
+    // The hand and the guards aside (chat-hand-settings.test.mjs), everything is as it was.
     const isHand = (/** @type {any} */ e) =>
       e.hooks.some((/** @type {any} */ h) => /chat-hand/.test(h.command));
+    const isOurs = (/** @type {any} */ e) =>
+      isHand(e) || e.hooks.some((/** @type {any} */ h) => /launch-guard/.test(h.command));
     const plain = Object.entries(hooks).map(([on, entries]) => [
       on,
-      entries.filter((/** @type {any} */ e) => !isHand(e)),
+      entries.filter((/** @type {any} */ e) => !isOurs(e)),
     ]);
     expect({
       ...settings,

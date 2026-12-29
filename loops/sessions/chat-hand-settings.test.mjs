@@ -1,5 +1,5 @@
-// Every Claude launch has the hand (chat-hand.sh) at the seven events of a conversation, once, beside the
-// hooks it had: gathered and made into settings as a real launch is. Nothing is started.
+// Every Claude launch has the hand (chat-hand.sh) at the seven events of a conversation, once, and the two
+// guards (launch-guard.sh), beside the hooks it had: gathered and made into settings as a real launch is. Nothing is started.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,11 +32,27 @@ const hands = (settings) =>
       return words.length ? [[event, words.join()]] : [];
     }),
   );
-/** SETTINGS' hooks without the hand. @param {any} settings */
+const isGuard = (/** @type {any} */ h) => h.command.includes("launch-guard.sh");
+/** SETTINGS' guards: event, matcher and word of each. @param {any} settings */
+const guards = (settings) =>
+  Object.entries(settings.hooks).flatMap(([event, entries]) =>
+    entries.flatMap((/** @type {any} */ e) =>
+      e.hooks
+        .filter(isGuard)
+        .map((/** @type {any} */ h) => `${event} ${e.matcher} ${/ ([a-z]+) 2>/.exec(h.command)?.[1]}`),
+    ),
+  );
+const GUARDS = ["PreToolUse EnterWorktree worktree", "SessionStart compact compacted"];
+/** SETTINGS' hooks without the hand and the guards. @param {any} settings */
 const others = (settings) =>
   Object.fromEntries(
     Object.entries(settings.hooks)
-      .map(([event, entries]) => [event, entries.filter((/** @type {any} */ e) => !e.hooks.some(isHand))])
+      .map(([event, entries]) => [
+        event,
+        entries.filter(
+          (/** @type {any} */ e) => !e.hooks.some((/** @type {any} */ h) => isHand(h) || isGuard(h)),
+        ),
+      ])
       .filter(([, entries]) => entries.length),
   );
 
@@ -83,6 +99,7 @@ describe("the hand in a launch's settings", () => {
       const matchers = settings.hooks.PreToolUse.filter((/** @type {any} */ e) => e.hooks.some(isHand));
       expect(matchers.map((/** @type {any} */ e) => e.matcher)).toEqual(["AskUserQuestion"]);
       expect(hands(before)).toEqual({});
+      expect(guards(settings).sort()).toEqual(GUARDS);
       expect(others(settings)).toEqual(before.hooks);
     },
   );
@@ -99,7 +116,9 @@ describe("the hand in a launch's settings", () => {
     expect(read()).toEqual(settings);
     writeFileSync(
       file,
-      JSON.stringify(settings).replaceAll("/loops/sessions/chat-hand.sh", "-old/chat-hand.sh"),
+      JSON.stringify(settings)
+        .replaceAll("/loops/sessions/chat-hand.sh", "-old/chat-hand.sh")
+        .replaceAll("/loops/sessions/launch-guard.sh", "-old/launch-guard.sh"),
     );
     mark();
     expect(read()).toEqual(settings);
