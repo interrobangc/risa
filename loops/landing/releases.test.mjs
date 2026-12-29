@@ -110,8 +110,24 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now()).toEqual(["BAKE-2"]);
     const undo = commit(`fix: the crust as it was\n\nThis reverts commit ${fix}.`);
     expect(now()).toEqual([]);
-    commit(`fix: the crust back\n\nThis reverts commit ${undo}.`);
+    commit(`fix: the crust back\n\nThis reverts commit ${undo.slice(0, 9)}.`);
     expect(now()).toEqual(["BAKE-2"]);
+    // The backlog tool's word of an item, taken back, is none of its work.
+    const note = commit("chore(backlog): BAKE-2: note\n\nBacklog-Tool: note");
+    commit(`chore: no note\n\nThis reverts commit ${note}.`);
+    expect(now()).toEqual(["BAKE-2"]);
+  });
+
+  it("gives the messages of the work there alone: a breaking change kept for later is none", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    commit("feat(shop)!: new hours");
+    git(["checkout", "-q", "main"]);
+    commit("fix(oven): rise (BAKE-3)\n\nIts why.");
+    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: kept for the next batch", "side"]);
+    const { messages } = workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    expect(messages.some((m) => m.includes("Its why."))).toBe(true);
+    expect(messages.join("\n")).not.toContain("new hours");
   });
 
   it("leaves out a branch's work a merge brought nothing of, until it comes, and the backlog tool's own commits", () => {
@@ -123,7 +139,7 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     commit("fix(oven): rise (BAKE-3)");
     git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: kept for the next batch (BAKE-8)", "side"]);
     commit("chore(backlog): BAKE-7: filed\n\nBacklog-Tool: ci-file");
-    const quoting = commit("docs: BAKE-10: a trailer\n\nBacklog-Tool: add\nends such a commit.\n\nBy: Pat");
+    const quoting = commit("docs: such a commit ends (BAKE-10)\n\nBacklog-Tool: add");
     expect(workBetween("v0.1.0", "HEAD", { git, ids: IDS }).commits).toContain(quoting);
     git(["reset", "-q", "--hard", "HEAD^"]);
     // The trunk's own commits stay, though the branch merged them in changing nothing.

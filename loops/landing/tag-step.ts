@@ -115,7 +115,7 @@ export function tagStep(
     }
     const config = opts.config ?? loadConfig({ env }).config;
     const ids = backlogIds(config);
-    const { named, took, commits } = workBetween(lastTag, ref, { git, ids });
+    const { named, took, commits, messages } = workBetween(lastTag, ref, { git, ids });
     if (!named.size) return;
     const items = opts.items ? opts.items() : backlogItems(config, p.main);
     const byId = new Map(items.map((i) => [String(i.id).toUpperCase(), i]));
@@ -131,8 +131,7 @@ export function tagStep(
       .filter((l) => isFix(l.item))
       .map(({ id, at, item }) => ({ id, title: item.title, at }));
     if (!fixes.length) return;
-    const messages = git(["log", "--format=%B%x00", `${lastTag}..${ref}`, "--"]).split("\0");
-    const breaking = breakingSince(messages.map((m: string) => m.replace(/^\n+/, "")));
+    const breaking = breakingSince(messages);
     // The topics are read only once a proposal is due, and may still make it a minor.
     const closed: string[] = [];
     const judge = () =>

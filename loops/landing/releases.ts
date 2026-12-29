@@ -28,7 +28,7 @@
 //
 // releaseCarrying and notices are pure; `git` (args → stdout) and the hub call are injected in tests.
 import { execFileSync } from "node:child_process";
-import { TOOL_TRAILER } from "../../backlog/door.ts";
+import { isBacklogMessage } from "../../backlog/door.ts";
 import { backlogIds } from "../config/config.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { compareVersions } from "../shared/versions.ts";
@@ -72,7 +72,8 @@ type Commit = {
   tree: string;
   parents: string[];
   subject: string;
-  /** the full ids its message says it reverts */
+  message: string;
+  /** the ids its message says it reverts, whole where it is one of these commits */
   reverts: string[];
   /** the backlog tool's own: it names an item it writes of, none it carries */
   bookkeeping: boolean;
@@ -80,24 +81,33 @@ type Commit = {
 
 /** The commits of RANGE, oldest first, and the tree of each and of the commits it starts from. */
 function readRange(git: (args: string[]) => string, range: string) {
-  const tool = `%(trailers:key=${TOOL_TRAILER},valueonly)`;
-  const format = `%m%x1f%H%x1f%T%x1f%P%x1f%ct%x1f%s%x1f${tool}%x1f%b%x00`;
+  const format = "%m%x1f%H%x1f%T%x1f%P%x1f%ct%x1f%s%x1f%B%x00";
   const log = git(["log", "--boundary", "--topo-order", "--reverse", `--format=${format}`, range, "--"]);
   const trees = new Map<string, string>();
   const commits: Commit[] = [];
   for (const entry of log.split("\0")) {
-    const [mark = "", id = "", tree = "", parents = "", when = "", subject = "", tool = "", body = ""] = entry
+    const [mark = "", id = "", tree = "", parents = "", when = "", subject = "", message = ""] = entry
       .replace(/^\n/, "")
       .split("\x1f");
     if (!id) continue;
     trees.set(id, tree);
     if (mark === "-") continue;
     commits.push({
-      ...{ id, tree, subject, when: Number(when) * 1000, parents: parents.split(" ").filter(Boolean) },
-      reverts: [...body.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1] as string),
-      bookkeeping: tool.trim() !== "",
+      ...{
+        id,
+        tree,
+        subject,
+        message,
+        when: Number(when) * 1000,
+        parents: parents.split(" ").filter(Boolean),
+      },
+      reverts: [...message.matchAll(/^This reverts commit ([0-9a-f]{7,40})\b/gm)].map((m) => m[1] as string),
+      bookkeeping: isBacklogMessage(message),
     });
   }
+  // A hand-written revert may name a short id.
+  const whole = (id: string) => (id.length < 40 && commits.find((c) => c.id.startsWith(id))?.id) || id;
+  for (const c of commits) c.reverts = c.reverts.map(whole);
   return { commits, trees };
 }
 
@@ -163,8 +173,9 @@ export type Work = {
   named: Map<string, Brought>;
   /** the ids a revert took out */
   took: Set<string>;
-  /** the commits whose work is there */
+  /** the commits whose work is there, and their whole messages */
   commits: string[];
+  messages: string[];
 };
 
 /**
@@ -207,7 +218,8 @@ export function workBetween(
     for (const id of takes.get(c.id) ?? []) {
       const back = byId.get(id);
       // Of a revert taken back, the item is in again.
-      if (back && !takesBack(back.subject) && !back.reverts.length) idsIn(back).forEach(takeOut);
+      if (back && !back.bookkeeping && !takesBack(back.subject) && !back.reverts.length)
+        idsIn(back).forEach(takeOut);
     }
     for (const id of idsIn(c)) {
       if (takesBack(c.subject)) takeOut(id);
@@ -220,7 +232,7 @@ export function workBetween(
       }
     }
   }
-  return { named, took, commits: commits.map((c) => c.id) };
+  return { named, took, commits: commits.map((c) => c.id), messages: commits.map((c) => c.message) };
 }
 
 /** workBetween's ids. */
