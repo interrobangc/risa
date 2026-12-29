@@ -396,27 +396,39 @@ describe("the open line", () => {
     );
   });
 
-  it("asks an older installed release, which knows no mark, for the prompt it has; never this one (RISA-5728)", () => {
-    const on = (/** @type {string} */ options, extra = {}) => {
-      const wrapper = join(testTempDir("older-release-"), "session.sh");
-      writeFileSync(wrapper, `#!/usr/bin/env bash\n# ${options}\n`);
-      return requestLine({
-        request: req("r1", "tides", { brief: "/b.md", ...extra }),
-        main: "/m",
-        wrapper,
-        sh,
+  it("opens it on this release by its name alone, and on an older one, which knows no mark, as that one can (RISA-5728)", () => {
+    const bin = testTempDir("open-backlog-");
+    const wrapper = join(bin, "session.sh");
+    /** Runs the line on a release whose session.sh takes OPTIONS and whose prompt fails on REFUSES: the wrapper's arguments. */
+    const opened = (/** @type {string} */ options, /** @type {string} */ refuses, extra = {}) => {
+      const capture = `#!/usr/bin/env bash\n# ${options}\nprintf '%s\\n' "$@"\n`;
+      const prompt = `#!/usr/bin/env bash\n[[ " $* " != *" ${refuses} "* ]] || exit 2\necho "prompt: $*"\n`;
+      writeFileSync(wrapper, capture, { mode: 0o755 });
+      writeFileSync(join(bin, "prompt.sh"), prompt, { mode: 0o755 });
+      const request = req("r1", "tides", { brief: "/b.md", ...extra });
+      const r = runGroup("bash", ["-c", requestLine({ request, main: bin, wrapper, sh })], {
+        encoding: "utf8",
       });
+      return r.status === 0 ? r.stdout.trimEnd().split("\n") : null;
     };
-    const older = on("--role");
-    expect(older).toMatch(/prompt\.sh' backlog --brief '\/b\.md' \|\| \S+prompt\.sh' backlog\)"/);
-    expect(older).toContain(
-      "--managed --headless -- --model 'opus' --remote-control 'backlog - tides' \"$prompt\"",
+    const args = (/** @type {string} */ prompt, /** @type {string[]} */ ...mark) => [
+      ...["backlog-tides", "--kind", "backlog", ...mark, "--managed", "--headless", "--"],
+      ...["--model", "opus", "--remote-control", "backlog - tides", `prompt: ${prompt}`],
+    ];
+    const now = "--role --interactive";
+    expect(opened(now, "nothing")).toEqual(args("backlog --name tides --brief /b.md"));
+    expect(opened(now, "--brief")).toEqual(args("backlog --name tides"));
+    // A named prompt that fails opens nothing: never one with the main session's prompt.
+    expect(opened(now, "--name")).toBeNull();
+    const marked = { interactive: true };
+    expect(opened(now, "--brief", marked)).toEqual(
+      args("backlog --name tides --interactive", "--interactive"),
     );
-    // A failed prompt here is asked again as the named one alone.
-    expect(on("--role --interactive").match(/backlog --name 'tides'/g)).toHaveLength(2);
-    expect(on("--role --interactive")).not.toMatch(/prompt\.sh' backlog(\)| --brief)/);
-    // An interactive one keeps its mark, which the older release refuses.
-    expect(on("--role", { interactive: true })).toContain("backlog --name 'tides' --interactive");
+    expect(opened(now, "--interactive", marked)).toBeNull();
+    const older = "--role";
+    expect(opened(older, "--name")).toEqual(args("backlog --brief /b.md"));
+    expect(opened(older, "--brief")).toEqual(args("backlog"));
+    expect(opened(older, "--name", marked)).toBeNull();
   });
 
   it("passes a researcher's role to the wrapper and renders its prompt, the brief optional", () => {
