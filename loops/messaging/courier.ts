@@ -38,6 +38,10 @@ const NEVER_MADE_MS = 60_000;
 
 /** A take: the run that asked, by its records' folder, its name and launch, and the take's token. */
 export type TakeId = { folder: string; name: string; launch: string; token: string };
+/** A session's run file that can't be read: where it is, why, and when it was last written (ms). */
+export type BadFile = { name: string; launch: string; path: string; why: string; at: number };
+/** How long after a bad file couldn't be told of it is tried again. */
+const TELL_AGAIN_MS = 5 * 60_000;
 /** What the courier is told of this machine; none of it reaches the hub but `holders`. */
 export type CourierFacts = {
   machine: string;
@@ -46,23 +50,31 @@ export type CourierFacts = {
   /**
    * The live sessions whose records are in FOLDER, and what sessions there left with no answer known, by name. The run
    * file of one that is over goes, unless KEEP says that a conversation it names is still to be read. FAULTS: the runs
-   * whose conversation can't be asked for, which `logs` tells too.
+   * whose conversation can't be asked for, which `logs` tells too. BAD: the run files that can't be read: each costs
+   * its own session alone, and is told to the project (`tellBad`).
    */
   look(
     folder: string,
     now: number,
     keep: (log: LogHere) => boolean,
-  ): Promise<{ runs: Omit<RunHere, "project">[]; left: { name: string; ids: string[] }[]; faults: string[] }>;
+  ): Promise<{
+    runs: Omit<RunHere, "project">[];
+    left: { name: string; ids: string[] }[];
+    bad: BadFile[];
+    faults: string[];
+  }>;
+  /** Tells PROJECT, whose records' folder is FOLDER, of FILE, once however often it is asked; throws where it can't. */
+  tellBad(folder: string, file: BadFile): Promise<void>;
   /** The machine whose claim holds a name's topic, or null, as the hub's claims say now. */
   holders(db: Db): Promise<(project: string, name: string) => string | null>;
   /** Why the session of ASK may take nothing now, or null. */
   whyNot(ask: HandAsk): string | null;
   /** A take is announced (`ok`), or may not be made; settled with what it claimed; or was lost: what it claimed is left. */
-  beginTake(take: TakeId): string;
-  settleTake(take: TakeId, ids: string[]): void;
+  beginTake(take: TakeId): Promise<string>;
+  settleTake(take: TakeId, ids: string[]): Promise<void>;
   /** IDS of the take have a bad signature, kept with it until they are rejected. */
-  badTake(take: TakeId, ids: string[]): void;
-  lostTake(take: TakeId, ids: string[]): void;
+  badTake(take: TakeId, ids: string[]): Promise<void>;
+  lostTake(take: TakeId, ids: string[]): Promise<void>;
   /** The takes in FOLDER no hook waits for any more. */
   openTakes(folder: string, now: number): (TakeId & { at: number; bad: string[] })[];
   setOwner(
@@ -70,17 +82,21 @@ export type CourierFacts = {
     conversation: string,
     owner: Owner,
     ours: boolean,
-  ): void;
+  ): Promise<void>;
   /** Those left are told. */
-  clearLeft(folder: string, name: string, ids: string[]): void;
+  clearLeft(folder: string, name: string, ids: string[]): Promise<void>;
   flag(run: RunHere, up: boolean): void;
   wake(run: RunHere, text: string): Promise<PostResult>;
   /** The conversations the run files in FOLDER name, for those whose program's file can be read so; FAULTS: what couldn't be read. */
   logs(folder: string): { logs: LogHere[]; faults: string[] };
   /** CONVERSATION, which RUN held before, is done with; false: there is more of it than was SEEN. */
-  readLog(run: RunRef, conversation: string, seen: { size: number; stops: string[] } | null): boolean;
-  /** STOP is settled: by the message ENTRY, or null, its answer never came. */
-  stopTold(stop: StopHere, entry: string | null): void;
+  readLog(
+    run: RunRef,
+    conversation: string,
+    seen: { sizes: Record<string, number>; stops: string[] } | null,
+  ): Promise<boolean>;
+  /** STOP is settled: by the message ENTRY, or null, its answer never came. OPEN: the turns of its conversation's Stops that still wait. */
+  stopTold(stop: StopHere, entry: string | null, open: (string | null)[]): Promise<void>;
   /** No conversation in FOLDER is to be read. */
   forgetLogs(folder: string): void;
 };
@@ -179,8 +195,8 @@ export async function runCourier(
     const project = facts.projects().find((p) => p.folder === folder)?.project;
     if (!project) return { refused: "its project isn't one of this machine's" };
     /** Nothing was asked of the hub. */
-    const no = (refused: string) => {
-      facts.settleTake(id, []);
+    const no = async (refused: string) => {
+      await facts.settleTake(id, []);
       return { refused };
     };
     if (signal.aborted) return no("the courier is stopping");
@@ -196,7 +212,7 @@ export async function runCourier(
       return no("the claims can't be read");
     }
     if (holder !== null && holder !== facts.machine) return no(`${holder} runs its topic`);
-    const begun = facts.beginTake(id);
+    const begun = await facts.beginTake(id);
     if (begun !== "ok") return no(begun);
     const who = { project, name, machine: facts.machine, run: launch, conversation, token, room };
     let answer: TakeAnswer;
@@ -208,25 +224,25 @@ export async function runCourier(
       return { refused: "the hub didn't answer" };
     }
     if ("refused" in answer) {
-      facts.setOwner(id, conversation, answer.owner, false);
+      await facts.setOwner(id, conversation, answer.owner, false);
       return no("the conversation is another session's");
     }
     if (answer.used) {
-      facts.lostTake(id, answer.used);
+      await facts.lostTake(id, answer.used);
       return { refused: "this take was made before" };
     }
     const key = readConsoleKey(env);
     const good = answer.messages.filter((m) => verifyConsoleEnvelope(m, key) !== "bad");
     const bad = answer.messages.filter((m) => !good.includes(m)).map((m) => m.id);
     try {
-      if (bad.length) facts.badTake(id, bad);
+      if (bad.length) await facts.badTake(id, bad);
       await reject(bad, token);
     } catch (e) {
       // The token stays here too: a pass rejects these and tells the others, as none was given.
       say(`a bad signature for ${project}/${name} isn't rejected yet: ${why(e)}`);
       return { refused: "the hub didn't answer" };
     }
-    facts.settleTake(
+    await facts.settleTake(
       id,
       good.map((m) => m.id),
     );
@@ -253,16 +269,18 @@ export async function runCourier(
       machine: facts.machine,
       tokens: open.map((t) => t.token),
     });
-    for (const t of open) {
-      const ids = claimed[t.token] ?? [];
-      const bad = ids.filter((id) => t.bad.includes(id));
-      await reject(bad, t.token);
-      if (ids.length || asked - t.at >= NEVER_MADE_MS)
-        facts.lostTake(
-          t,
-          ids.filter((id) => !bad.includes(id)),
-        );
-    }
+    // One whose session's lock is held is left to the next pass, and holds up no other session's.
+    for (const t of open)
+      await part(async () => {
+        const ids = claimed[t.token] ?? [];
+        const bad = ids.filter((id) => t.bad.includes(id));
+        await reject(bad, t.token);
+        if (ids.length || asked - t.at >= NEVER_MADE_MS)
+          await facts.lostTake(
+            t,
+            ids.filter((id) => !bad.includes(id)),
+          );
+      });
   }
 
   async function bind(run: RunHere) {
@@ -270,7 +288,7 @@ export async function runCourier(
     const { project, name, conversation } = run;
     const owner: Owner = await call("console.bind", { project, name, conversation });
     const ours = owner.project === project && owner.name === name;
-    facts.setOwner(run, conversation, owner, ours);
+    await facts.setOwner(run, conversation, owner, ours);
     run.owner = ours ? "ours" : owner;
     if (!ours)
       log(`${project}/${name} is on ${owner.project}/${owner.name}'s conversation: it takes no phone chat`);
@@ -279,6 +297,20 @@ export async function runCourier(
   async function wake(run: SeenRun) {
     const r = await facts.wake(run, wakeText());
     if (r.ok === false) log(`${run.project}/${run.name} wasn't woken: ${r.reason}`);
+  }
+
+  /** When each bad run file was last told of, or its telling tried; Infinity: it is told. */
+  const badTold = new Map<string, number>();
+  /** Tells of FILE, beside the pass, as that takes seconds. */
+  function tellBad(folder: string, file: BadFile) {
+    const key = `${file.path} ${file.at}`;
+    if (Date.now() - (badTold.get(key) ?? -Infinity) < TELL_AGAIN_MS) return;
+    badTold.set(key, Infinity);
+    log(`${file.name} takes no phone chat: ${file.path} can't be read: ${file.why}`);
+    facts.tellBad(folder, file).catch((e) => {
+      badTold.set(key, Date.now());
+      log(`${file.path} couldn't be told of: ${why(e)}`);
+    });
   }
 
   /** STEP, whose fault is told and stops nothing beside it, unless the hub itself is out. */
@@ -320,16 +352,18 @@ export async function runCourier(
         await settleLost(folder);
         if (!on.includes(project)) facts.forgetLogs(folder);
         const seen = await facts.look(folder, Date.now(), publisher.keep);
+        for (const file of seen.bad) if (on.includes(project)) tellBad(folder, file);
         // The publisher tells those of a project switched on.
         if (!on.includes(project)) faults.push(...seen.faults);
         for (const run of seen.runs) {
           const holder = holderOf(project, run.name);
           runs.push({ ...run, project, mayTake: holder === null || holder === facts.machine });
         }
-        for (const { name, ids } of seen.left) {
-          await call("console.unanswered", { ids, machine: facts.machine });
-          facts.clearLeft(folder, name, ids);
-        }
+        for (const { name, ids } of seen.left)
+          await part(async () => {
+            await call("console.unanswered", { ids, machine: facts.machine });
+            await facts.clearLeft(folder, name, ids);
+          });
       });
     await part(async () => {
       if (faults.length) throw new Error(faults.join("; "));

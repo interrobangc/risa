@@ -1,5 +1,7 @@
 // The courier (`courier.ts`) with its real facts, run files, socket and hub (one freshHub for the file), and the session's own hook
 // played by the test (courier-fixture.ts). The courier's own process is courier-process.test.mjs's.
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
 import { askCourier } from "../messaging/door.ts";
@@ -17,6 +19,7 @@ import {
   stateOf,
   useCourierHub,
 } from "../test-support/courier-fixture.ts";
+import { courierFacts } from "./courier-facts.ts";
 
 const CONSOLE_OPS = /^(console|courier)\./;
 
@@ -251,6 +254,24 @@ describe("a take cut off", () => {
     for (const id of [first, second]) expect((await stateOf(id)).unansweredAt).toBeNull();
   });
 
+  it("whose session's lock is held holds up no other session, and is settled once that is free", async () => {
+    const m = await machine();
+    const scout = await m.session("scout");
+    const cook = await m.session("cook");
+    chat.beginTake(scout.run, "token-lost");
+    scout.age(61_000);
+    const lock = join(m.home, "bakery", ".loops", ".chat", "scout", "lock");
+    mkdirSync(lock);
+    // With a connection of its own the start waits for no whole pass, which the lock keeps from coming.
+    await m.start({ connectTo: async () => ({ ...db, end: async () => {}, abort: undefined }) });
+    await m.send("for the cook", { to: "cook" });
+    await soon(() => cook.flag()).toBe(true);
+    expect(await cook.take()).toEqual(["for the cook"]);
+    expect(Object.keys(scout.file().takes)).toHaveLength(1);
+    rmSync(lock, { recursive: true });
+    await soon(() => scout.file().takes).toEqual({});
+  });
+
   it.each([false, true])(
     "after the claim: the message is told as unanswered and never given (its hook gave up first: %s)",
     async (gaveUp) => {
@@ -362,4 +383,55 @@ describe("the courier's own row", () => {
     );
     expect([scout.file().owner, scout.flag()]).toEqual([null, false]);
   });
+});
+
+it("a run file that can't be read costs its own session alone, and the project is told of it once", async () => {
+  const m = await machine();
+  const scout = await m.session("scout");
+  const cook = await m.session("cook");
+  const path = join(m.home, "bakery", ".loops", ".chat", "scout", `${scout.run.launch}.json`);
+  /** @type {{ path: string, why: string }[]} */
+  const told = [];
+  const lost = '{"v":1,"takes":{"t":null},"claimed":[],"left":[]}';
+  const bare = '{"v":1,"takes":{},"claimed":[],"left":[]}';
+  const odd = [
+    { claimed: [{ id: "m", token: "k", at: 1, held: { toString: null } }] },
+    { conversation: "", transcript: "talk.jsonl" },
+    { waited: {} },
+    { conversation: "a\0b" },
+    { conversation: "\ud800" },
+    { takes: { "a\0b": { at: 1 } } },
+  ].map((over) => JSON.stringify({ ...scout.file(), ...over }));
+  for (const text of ['{"v":1,"ma', "{}", lost, bare, ...odd]) {
+    told.length = 0;
+    writeFileSync(path, text);
+    const waits = await m.send("for the scout");
+    const id = await m.send("for the cook", { to: "cook" });
+    const { stop, called } = await m.start({
+      tellBad: async (_folder, file) => {
+        told.push(file);
+        if (told.length === 1) throw new Error("no store");
+      },
+    });
+    await soon(() => cook.flag()).toBe(true);
+    expect(await cook.take()).toEqual(["for the cook"]);
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 3);
+    // One that couldn't be told is tried again only minutes later.
+    expect(told).toMatchObject([{ path, name: "scout" }]);
+    expect((await stateOf(waits)).state).toBe("queued");
+    expect((await stateOf(id)).state).not.toBe("queued");
+    chat.endTurn(cook.run);
+    await stop();
+  }
+});
+
+it("a run file that can't be read is one report in its project, over a restart of the courier too", async () => {
+  const m = await machine();
+  const file = { name: "scout", path: join(m.home, "l1.json"), why: "it isn't a run file", at: 5 };
+  for (const at of [5, 5, 6])
+    await courierFacts({ env: m.env, log: () => {} }).tellBad(m.sessions, { ...file, at });
+  const asks = readdirSync(join(m.home, "bakery", ".loops", ".asks")).filter((f) => /^a\d+\.json$/.test(f));
+  expect(asks).toHaveLength(2);
 });

@@ -33,7 +33,7 @@ import { pidLive, rotatingNow } from "./liveness.ts";
 import { isHeadless, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
-/** A conversation the launch held before a clear, not yet read to its end. */
+/** A conversation the launch held before a clear, or its own in the file it was in before, not yet read to its end. */
 export type EarlierLog = { conversation: string; transcript: string };
 /**
  * A turn that ended with an answer: what it SAID as a hash (providers' saidAtStop), kept until the answer is found in
@@ -155,14 +155,70 @@ const fresh = (now: number, program?: string): RunFile => ({
   waited: null,
 });
 
-/** RUN's file, or null when there is none. */
+type Is = (v: unknown) => boolean;
+type Fields = Record<string, unknown>;
+const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
+const isText: Is = (v) => typeof v === "string";
+/** An id or a name: the hub refuses an empty one, and Postgres one with a NUL or half a character, with all that is asked beside it. */
+const isName: Is = (v) => typeof v === "string" && v !== "" && !v.includes("\0") && v.isWellFormed();
+const isNumber: Is = (v) => typeof v === "number";
+const orNull =
+  (is: Is): Is =>
+  (v) =>
+    v === null || is(v);
+const orAbsent =
+  (is: Is): Is =>
+  (v) =>
+    v === undefined || is(v);
+const isList =
+  (is: Is): Is =>
+  (v) =>
+    Array.isArray(v) && v.every(is);
+/** An object each of whose fields named in FIELDS is what that says. */
+const isOf =
+  (fields: Record<string, Is>): Is =>
+  (v) =>
+    isObject(v) && Object.entries(fields).every(([name, is]) => is(v[name]));
+
+/**
+ * Whether a file holds every field its readers use without a look, in its shape: one that didn't would throw in them,
+ * and cost every session. EARLIER and STOPS came later (RunFile).
+ */
+const isRunFile = isOf({
+  made: isNumber,
+  program: orAbsent(isText),
+  conversation: orNull(isName),
+  owner: orNull((v) => v === "ours" || isOf({ project: isName, name: isName })(v)),
+  transcript: orNull(isText),
+  socket: orNull(isText),
+  turn: orNull(isOf({ id: orNull(isText), at: isNumber })),
+  asking: orNull(isOf({ at: isNumber })),
+  takes: (v) =>
+    isObject(v) &&
+    Object.keys(v).every(isName) &&
+    Object.values(v).every(isOf({ at: isNumber, bad: orAbsent(isList(isText)) })),
+  claimed: isList(isOf({ id: isName, token: isName, at: isNumber, held: orAbsent(isNumber) })),
+  left: isList(isName),
+  closing: orNull(isNumber),
+  waited: orAbsent(orNull(isNumber)),
+  earlier: orAbsent(isList(isOf({ conversation: isName, transcript: isText }))),
+  stops: orAbsent(
+    isList(isOf({ id: isName, conversation: isName, turn: orNull(isText), at: isNumber, said: isText })),
+  ),
+});
+
+/** RUN's file, or null when there is none. Throws where it can't be read, or isn't a run's. */
 export function readRun(run: Run): RunFile | null {
+  let text: string;
   try {
-    return JSON.parse(readFileSync(fileOf(run), "utf8"));
+    text = readFileSync(fileOf(run), "utf8");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
+  const file: unknown = JSON.parse(text);
+  if (!isRunFile(file)) throw new Error("it isn't a run file");
+  return file as RunFile;
 }
 
 const marker = (file: string, on: boolean) => {
@@ -185,7 +241,20 @@ const filesOf = (run: Run): string[] => {
     .map((f) => join(folder, f));
 };
 
-const locked = <T>(sessions: string, name: string, fn: () => T, waitMs = LOCK_WAIT_MS): T =>
+/** How long a change that names no wait of its own waits for the lock. */
+let usualWait = LOCK_WAIT_MS;
+/** FN, whose changes each try their lock once: one that is held throws ChatBusy. FN waits for nothing itself. */
+export function atOnce<T>(fn: () => T): T {
+  const was = usualWait;
+  usualWait = NO_WAIT;
+  try {
+    return fn();
+  } finally {
+    usualWait = was;
+  }
+}
+
+const locked = <T>(sessions: string, name: string, fn: () => T, waitMs = usualWait): T =>
   withLock(join(folderOf(sessions, name), "lock"), fn, { Error: ChatBusy, what: `${name}'s chat`, waitMs });
 
 /** FN's change made to RUN's file under the lock, waited for WAITMS (or, by its `remove`, the file gone), and its answer; WITHOUT is the answer with no file. */
@@ -293,11 +362,15 @@ export function bindRun(
         // The end the mark was for has come: the process started again takes mail, and is waited for afresh.
         if (!samePlace) file.closing = null;
       }
-      if (file.conversation !== conversation) {
-        file.owner = null;
-        const earlier = (file.earlier ?? []).filter((e) => e.conversation !== conversation);
-        if (file.conversation !== null && file.transcript)
-          earlier.push({ conversation: file.conversation, transcript: file.transcript });
+      if (file.conversation !== conversation) file.owner = null;
+      if (file.conversation !== conversation || file.transcript !== transcript) {
+        const was = { conversation: file.conversation, transcript: file.transcript };
+        const isNow = (e: EarlierLog) => e.conversation === conversation && e.transcript === transcript;
+        const isWas = (e: EarlierLog) =>
+          e.conversation === was.conversation && e.transcript === was.transcript;
+        const earlier = (file.earlier ?? []).filter((e) => !isNow(e) && !isWas(e));
+        if (was.conversation !== null && was.transcript)
+          earlier.push({ conversation: was.conversation, transcript: was.transcript });
         if (earlier.length) file.earlier = earlier;
         else delete file.earlier;
       }
@@ -472,11 +545,32 @@ export function runsIn(sessions: string): Run[] {
   );
 }
 
-/** Every run file of the sessions of SESSIONS' folder. */
+/** Every run file of the sessions of SESSIONS' folder; one that can't be read is left out, and badRuns names it. */
 export const chatRuns = (sessions: string): { run: Run; file: RunFile }[] =>
   runsIn(sessions).flatMap((run) => {
-    const file = readRun(run);
-    return file ? [{ run, file }] : [];
+    try {
+      const file = readRun(run);
+      return file ? [{ run, file }] : [];
+    } catch {
+      // fallback: it costs only its own session, and the courier's look tells of it
+      return [];
+    }
+  });
+
+/** A run file that can't be read: its path, why, and when it was last written (ms), which tells it from a later one. */
+export type BadRun = { name: string; launch: string; path: string; why: string; at: number };
+
+/** The run files of SESSIONS' folder that can't be read. */
+export const badRuns = (sessions: string): BadRun[] =>
+  runsIn(sessions).flatMap((run) => {
+    try {
+      readRun(run);
+      return [];
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      const at = Math.round(runWrittenAt(run) ?? 0);
+      return [{ name: run.name, launch: run.launch, path: fileOf(run), why, at }];
+    }
   });
 
 /** When RUN's file was last written (ms); null: it is gone. */

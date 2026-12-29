@@ -15,6 +15,8 @@ const live = { live: () => true };
 function folder() {
   const sessions = join(testTempDir("chat-logs"), ".loops", ".sessions");
   /** Scout's LAUNCH, made AGO ms before now and on CONVERSATION. */
+  // Each Stop comes after the one before.
+  let ended = 0;
   const scout = (launch = "launch-1", conversation = "talk-1", ago = 0) => {
     const run = { sessions, name: "scout", launch };
     chat.reserveRun(run, { now: NOW - ago });
@@ -30,7 +32,7 @@ function folder() {
       run,
       bind,
       stop: (/** @type {string} */ turn, said = "a-hash", on = conversation) =>
-        logs.noteStop(run, on, { turn, said }, NOW),
+        logs.noteStop(run, on, { turn, said }, NOW + ++ended),
       file: () => /** @type {chat.RunFile} */ (chat.readRun(run)),
       path: join(dirname(sessions), chat.CHAT_FOLDER, "scout", `${launch}.json`),
     };
@@ -75,17 +77,31 @@ describe("a conversation before a clear", () => {
     const { sessions, scout } = folder();
     const transcript = join(dirname(sessions), "talk.jsonl");
     const s = scout();
-    chat.bindRun(s.run, { conversation: "talk-a", transcript, socket: "/s/launch-1" }, "", {});
+    const older = join(dirname(sessions), "older.jsonl");
+    const bind = (/** @type {string} */ conversation, /** @type {string} */ file, socket = "/s/woken") =>
+      chat.bindRun(s.run, { conversation, transcript: file, socket }, "", {});
+    bind("talk-a", older, "/s/launch-1");
+    // Woken as another process, it has the conversation in another file.
+    bind("talk-a", transcript);
     s.stop("t1", "same", "talk-a");
-    s.bind("talk-b");
+    bind("talk-b", "/logs/talk-b.jsonl");
     const stops = (s.file().stops ?? []).map((x) => x.id);
-    const read = (/** @type {any} */ seen) => logs.readLog(s.run, "talk-a", seen);
+    // Read while it was empty, or never seen: gone now, either may be back with more.
+    expect(logs.readLog(s.run, "talk-a", { sizes: { [older]: 0, [transcript]: 0 }, stops })).toBe(false);
+    writeFileSync(older, "");
+    const unseen = { sizes: { [older]: 0 }, stops };
+    expect(logs.readLog(s.run, "talk-a", unseen)).toBe(false);
+    const read = (/** @type {any} */ { size, stops }, old = 0) =>
+      logs.readLog(s.run, "talk-a", { sizes: { [transcript]: size, [older]: old }, stops });
     expect(read({ size: 3, stops })).toBe(false);
     writeFileSync(transcript, "four");
     expect(read({ size: 3, stops })).toBe(false);
     expect(read({ size: 4, stops: [] })).toBe(false);
     expect(s.file().earlier?.map((e) => e.conversation)).toContain("talk-a");
-    expect(read({ size: 4, stops })).toBe(true);
+    // Any of its files counts, not the last alone.
+    writeFileSync(older, "more");
+    expect(read({ size: 4, stops })).toBe(false);
+    expect(read({ size: 4, stops }, 4)).toBe(true);
     expect(s.file().earlier?.map((e) => e.conversation)).not.toContain("talk-a");
   });
 
@@ -109,7 +125,7 @@ describe("a turn that ended", () => {
     expect(s.file().stops).toBeUndefined();
     s.stop("t1");
     expect(s.file().stops).toEqual([
-      { id: expect.any(String), conversation: "talk-1", turn: "t1", at: NOW, said: "a-hash" },
+      { id: expect.any(String), conversation: "talk-1", turn: "t1", at: NOW + 1, said: "a-hash" },
     ]);
   });
 
@@ -143,6 +159,23 @@ describe("a turn that ended", () => {
     logs.stopTold(third.run, third.id, "message-3");
     expect(now.file().stops?.map((s) => s.entry)).toEqual(["message-3"]);
     expect(old.file().stops?.map((s) => s.entry)).toEqual([undefined]);
+  });
+
+  it("keeps its message known as used while another Stop of its turn waits, though a later turn's is settled", () => {
+    const { scout, read } = folder();
+    const s = scout();
+    for (const turn of ["t1", "t1", "t2"]) s.stop(turn);
+    const [first, second, later] = read().logs[0].stops;
+    logs.stopTold(first.run, first.id, "message-1");
+    logs.stopTold(later.run, later.id, "message-3");
+    expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-1", undefined, "message-3"]);
+    logs.stopTold(second.run, second.id, null, ["t2"]);
+    expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-3"]);
+    // One that waits in another run's file counts as well.
+    s.stop("t3");
+    const last = read().logs[0].stops.at(-1);
+    if (last) logs.stopTold(last.run, last.id, "message-4", ["t2"]);
+    expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-3", "message-4"]);
   });
 });
 

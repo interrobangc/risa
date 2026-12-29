@@ -144,6 +144,8 @@ async function keepCourier({ main, env, log }: Run) {
   const c = ensureCourier({ main, env });
   if (c.did === "started" || c.did === "replaced") log(`courier ${c.did}`);
   else if (c.did === "failed") log(`courier failed: ${c.message}`);
+  const { followCourier } = await import("./courier-fault.ts");
+  await followCourier({ main, env, log, now: nowOf(env), did: c.did, message: c.message });
 }
 
 /** The hub's pause, before the decision reads this machine's copy of it. */

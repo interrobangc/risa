@@ -50,6 +50,8 @@ export type AppendAsk = {
   end: boolean;
   closedAt?: string | null;
   entries: RunTurnEntry[];
+  /** They are of another file of RUN's than the one the position is in: that stays the launch's it was. */
+  beside?: boolean;
 };
 /** ADDED is there only when the append was made. */
 export type AppendAnswer = { position: number; added?: number } | { refused: "conversation"; owner: Owner };
@@ -145,13 +147,14 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
     for (const e of entries)
       if (e.role === "mail" && e.token) await markSeen(t, String(e.text).split(","), e.token);
     const [moved] = await t.query(
-      `update run_logs l set position = $2, machine = $3, run = $4, published_at = now(),
+      `update run_logs l set position = $2, machine = $3, published_at = now(),
+         run = case when $7::boolean then l.run else $4 end,
          caught_up_at = case when $5::boolean then coalesce(l.caught_up_at, now()) else l.caught_up_at end,
          closed_at = case when $5::boolean then $6::timestamptz else l.closed_at end
        from (select caught_up_at, closed_at from run_logs where conversation = $1) was
        where l.conversation = $1
        returning (l.caught_up_at, l.closed_at) is distinct from (was.caught_up_at, was.closed_at) as turned`,
-      [a.conversation, a.to, a.machine, a.run, !!a.end, a.closedAt ?? null],
+      [a.conversation, a.to, a.machine, a.run, !!a.end, a.closedAt ?? null, !!a.beside],
     );
     if (added.length || moved.turned) await t.query("select pg_notify('run_turns', $1)", [a.project]);
     await trim(t);

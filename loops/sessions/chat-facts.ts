@@ -2,6 +2,7 @@
 // CourierFacts, as far as sessions knows them, from the records and the run files (chat-run.ts).
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { KEEP_MS } from "../messaging/door.ts";
 import type { CourierFacts, HandAsk, LogHere, RunHere, RunRef, TakeId } from "../messaging/door.ts";
 import { adapterFor, unknownProgram } from "../providers/door.ts";
@@ -18,6 +19,30 @@ const LIVE_MS = 20_000;
 
 /** How long a run's lock may stay held before that is told. */
 const BUSY_MS = 5_000;
+
+/** How long a step of a take waits for its run's lock: what it says must not be lost. */
+const TAKE_WAIT_MS = 5_000;
+/** The same for its first step, before anything is claimed, whose hand waits two seconds in all. */
+const BEGIN_WAIT_MS = 1_000;
+/** The same for what the next pass or round tries again: a holder that runs lets go within it. */
+const BRIEF_WAIT_MS = 100;
+const RETRY_MS = 25;
+
+/**
+ * CHANGE's answer once its run's lock is free, waited for WAITMS; then it throws ChatBusy. The wait holds up nothing
+ * else of the courier's, which has one thread for every session's takes and replies. CHANGE may be made in part and
+ * then again from its start.
+ */
+async function whenFree<T>(change: () => T, waitMs: number): Promise<T> {
+  for (let left = waitMs; ; left -= RETRY_MS) {
+    try {
+      return chat.atOnce(change);
+    } catch (e) {
+      if (!(e instanceof chat.ChatBusy) || left <= 0) throw e;
+    }
+    await sleep(RETRY_MS);
+  }
+}
 
 type Row = { name: string; record: SessionRecord };
 /** Whether a session ran when it was last asked, and under which pid. */
@@ -91,10 +116,12 @@ function whyNot({ folder, name, launch }: HandAsk): string | null {
 }
 
 /** The facts sessions gives. The lives it has read are kept between the passes of one courier. */
-export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holders"> {
+export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holders" | "tellBad"> {
   const lives = new Map<string, Life>();
-  /** Since when each run's lock was held whenever takeIn tried it. */
+  /** Since when each run's lock was held whenever takeIn tried it, and each name's whenever its look did. */
   const busy = new Map<string, number>();
+  /** By folder: since when each name's lock was held whenever forgetLogs tried it. */
+  const unforgotten = new Map<string, Map<string, number>>();
   const keyOf = (folder: string, { record }: Pick<Row, "record">) =>
     `${folder}/${record.pid}/${record.started}`;
 
@@ -157,6 +184,19 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
   }
   const faultsOf = (failed: Map<string, string | null>) =>
     [...failed].flatMap(([run, why]) => (why === null ? [] : `${run}'s conversation isn't taken in: ${why}`));
+  /** The session that KEY of `busy` is FOLDER's look's of, or null: a run's, or another folder's. */
+  const nameIn = (folder: string, key: string): string | null => {
+    const name = key.startsWith(`${folder}/`) ? key.slice(folder.length + 1) : "/";
+    return name.includes("/") ? null : name;
+  };
+  /** The sessions of FOLDER whose lock has been held at each look for BUSY_MS. */
+  const heldLong = (folder: string) => {
+    const looked = [...busy].map(([key, since]) => [nameIn(folder, key), since] as const);
+    const long = [...looked, ...(unforgotten.get(folder) ?? [])].flatMap(([name, since]) =>
+      name === null || Date.now() - since < BUSY_MS ? [] : [`${name}'s chat stays locked`],
+    );
+    return [...new Set(long)];
+  };
   /** Whether RUN, which couldn't be taken in, is still worth trying. */
   const isRecent = (run: chat.Run, file: chat.RunFile, now: number) =>
     now - (lastWrite(run, file) ?? now) < KEEP_MS;
@@ -167,13 +207,16 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
       ({ record }) => record.pid && !record.ended && !unknownProgram(record),
     );
     await readLives(folder, rows, now);
+    const bad = chat.badRuns(folder);
+    const isBad = (name: string, launch: string) => bad.some((b) => b.name === name && b.launch === launch);
     const pidOf = (r: Row) => lives.get(keyOf(folder, r))?.pid ?? null;
     const runs = rows.flatMap((r): Omit<RunHere, "project">[] => {
       const pid = pidOf(r);
       if (pid === null) return [];
       const { name, record } = r;
       const launch = chat.launchOf(record);
-      const file = launch ? chat.readRun({ sessions: folder, name, launch }) : null;
+      const unread = isBad(name, launch);
+      const file = launch && !unread ? chat.readRun({ sessions: folder, name, launch }) : null;
       const adapter = adapterFor(record);
       const socket = file?.socket ?? null;
       return [
@@ -190,7 +233,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
           turnAt: file?.turn?.at ?? null,
           asking: !!file && chat.isAsking(file, now),
           closed:
-            chat.closedToMail(folder, name, record) ?? (file && chat.isClosing(file, now) ? "closing" : null),
+            chat.closedToMail(folder, name, record) ??
+            (unread ? "its chat file can't be read" : file && chat.isClosing(file, now) ? "closing" : null),
         },
       ];
     });
@@ -203,10 +247,9 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     const held = (name: string) =>
       [...failed.keys()].some((of) => of.startsWith(`${name}/`) && busy.has(`${folder}/${of}`));
     const names = [...new Set(chat.chatRuns(folder).map(({ run }) => run.name))].filter((n) => !held(n));
-    const left = names
-      .map((name) => ({
-        name,
-        ids: chat.leftOf(folder, name, {
+    const leftIn = (name: string) =>
+      chat.atOnce(() =>
+        chat.leftOf(folder, name, {
           now,
           live,
           keep: (run, file) =>
@@ -221,40 +264,70 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
             if (own) discard?.(own);
           },
         }),
-      }))
-      .filter(({ ids }) => ids.length);
-    return { runs, left, faults: faultsOf(failed) };
+      );
+    // One this look leaves out, gone or told by takeIn, is no longer held by its account.
+    for (const key of busy.keys()) {
+      const name = nameIn(folder, key);
+      if (name !== null && !names.includes(name)) busy.delete(key);
+    }
+    const left = names.flatMap((name) => {
+      const key = `${folder}/${name}`;
+      try {
+        const ids = leftIn(name);
+        busy.delete(key);
+        return ids.length ? [{ name, ids }] : [];
+      } catch (e) {
+        // One whose lock is held costs only its own session, until the next look.
+        if (!(e instanceof chat.ChatBusy)) throw e;
+        if (!busy.has(key)) busy.set(key, Date.now());
+        return [];
+      }
+    });
+    return { runs, left, bad, faults: [...faultsOf(failed), ...heldLong(folder)] };
   }
 
   return {
     look,
     whyNot,
-    beginTake: (t) => chat.beginTake(runOf(t), t.token),
-    badTake: (t, ids) => chat.badTake(runOf(t), t.token, ids),
-    settleTake: (t, ids) => chat.settleTake(runOf(t), t.token, ids),
-    lostTake: (t, ids) => {
-      // As its hook would have: whatever it claimed never reached the agent.
-      chat.dropTake(runOf(t), t.token);
-      chat.settleTake(runOf(t), t.token, ids);
-      chat.forgetTake(runOf(t), t.token);
-    },
+    beginTake: (t) => whenFree(() => chat.beginTake(runOf(t), t.token), BEGIN_WAIT_MS),
+    badTake: (t, ids) => whenFree(() => chat.badTake(runOf(t), t.token, ids), TAKE_WAIT_MS),
+    settleTake: (t, ids) => whenFree(() => chat.settleTake(runOf(t), t.token, ids), TAKE_WAIT_MS),
+    lostTake: (t, ids) =>
+      whenFree(() => {
+        // As its hook would have: whatever it claimed never reached the agent.
+        chat.dropTake(runOf(t), t.token);
+        chat.settleTake(runOf(t), t.token, ids);
+        chat.forgetTake(runOf(t), t.token);
+      }, BRIEF_WAIT_MS),
     openTakes: (folder, now) =>
       chat
         .openTakes(folder, now)
         .map(({ run, ...take }) => ({ folder, name: run.name, launch: run.launch, ...take })),
-    setOwner: (run, conversation, owner, ours) => chat.setOwner(runOf(run), conversation, owner, ours),
-    clearLeft: chat.clearLeft,
+    setOwner: (run, conversation, owner, ours) =>
+      whenFree(() => chat.setOwner(runOf(run), conversation, owner, ours), BRIEF_WAIT_MS),
+    clearLeft: (folder, name, ids) => whenFree(() => chat.clearLeft(folder, name, ids), BRIEF_WAIT_MS),
     logs: (folder) => {
       // As the last look read them: a session that has just started runs.
       const live = (record: SessionRecord) => lives.get(keyOf(folder, { record }))?.pid !== null;
+      // Published, it has nothing to forget.
+      unforgotten.delete(folder);
       // First, on the publisher's own beat: a launch nobody bound is read as soon as any other.
       const failed = faultsOf(takeIn(folder));
       const found = logs.logsOf(folder, { live });
-      return { logs: found.logs.flatMap(readable), faults: [...found.faults, ...failed] };
+      return {
+        logs: found.logs.flatMap(readable),
+        faults: [...found.faults, ...failed, ...heldLong(folder)],
+      };
     },
-    readLog: (run, conversation, seen) => logs.readLog(runOf(run), conversation, seen),
-    stopTold: (stop, entry) => logs.stopTold(runOf(stop.run), stop.id, entry),
-    forgetLogs: logs.forgetLogs,
+    readLog: (run, conversation, seen) =>
+      whenFree(() => logs.readLog(runOf(run), conversation, seen), BRIEF_WAIT_MS),
+    stopTold: (stop, entry, open) =>
+      whenFree(() => logs.stopTold(runOf(stop.run), stop.id, entry, open), BRIEF_WAIT_MS),
+    forgetLogs: (folder) => {
+      const was = unforgotten.get(folder);
+      const held = logs.forgetLogs(folder).map((name) => [name, was?.get(name) ?? Date.now()] as const);
+      unforgotten.set(folder, new Map(held));
+    },
     flag: ({ folder, name }, up) => {
       const file = chat.mailFlag(folder, name);
       if (up === existsSync(file)) return;

@@ -3,7 +3,8 @@
 // and none for being one too many.
 import { randomUUID } from "node:crypto";
 import { statSync } from "node:fs";
-import { change, chatRuns, isOver, readRun, runWrittenAt, runsIn } from "./chat-run.ts";
+import { isUsedUp } from "../shared/used-up.ts";
+import { ChatBusy, atOnce, change, chatRuns, isOver, readRun, runWrittenAt, runsIn } from "./chat-run.ts";
 import type { EarlierLog, Run, RunFile, StopNote } from "./chat-run.ts";
 import { pidLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
@@ -41,21 +42,26 @@ export const noteStop = (
         waitMs,
       );
 
-/** The conversations FILE names, with their transcripts: its own, then those before it. */
-const namedIn = (file: RunFile): EarlierLog[] => [
-  ...(file.conversation !== null && file.transcript
-    ? [{ conversation: file.conversation, transcript: file.transcript }]
-    : []),
-  ...(file.earlier ?? []),
-];
+/** The conversations FILE names, each with its transcripts, the one it was in last first: its own, then those before it. */
+function namedIn(file: RunFile): Map<string, string[]> {
+  const named = new Map<string, string[]>();
+  const add = (conversation: string, transcript: string) =>
+    named.set(conversation, [...(named.get(conversation) ?? []), transcript]);
+  if (file.conversation !== null && file.transcript) add(file.conversation, file.transcript);
+  for (const e of [...(file.earlier ?? [])].reverse()) add(e.conversation, e.transcript);
+  return named;
+}
 
 /** What RUN's FILE alone keeps to be read; OVER: its session is. */
 export const logsIn = (run: Run, file: RunFile, over: boolean): Log[] =>
-  namedIn(file).map(({ conversation, transcript }) => {
-    const held = !over && conversation === file.conversation;
+  [...namedIn(file)].map(([conversation, transcripts]) => {
+    const writtenAt = runWrittenAt(run) ?? file.made;
     return {
       conversation,
-      runs: [{ ...run, held, transcript, writtenAt: runWrittenAt(run) ?? file.made, program: file.program }],
+      runs: transcripts.map((transcript, i) => {
+        const held = !over && i === 0 && conversation === file.conversation;
+        return { ...run, held, transcript, writtenAt, program: file.program };
+      }),
       stops: (file.stops ?? []).filter((s) => s.conversation === conversation).map((s) => ({ ...s, run })),
     };
   });
@@ -97,22 +103,26 @@ export function logsOf(
 const orNothing = <T>(list: T[]) => (list.length ? list : undefined);
 
 /**
- * RUN's CONVERSATION, held before, is done with. SEEN: what of it was read, its transcript's SIZE and its Stops; where
- * there is more by now, as the run went back to it and left it again, or the transcript is gone, nothing goes and the
- * answer is false.
+ * RUN's CONVERSATION, held before, is done with. SEEN: what of it was read, by the SIZES of its transcripts, and its
+ * Stops; where there is more by now in any, as the run went back to it and left it again, or one is gone, nothing goes
+ * and the answer is false.
  */
 export const readLog = (
   run: Run,
   conversation: string,
-  seen: { size: number; stops: string[] } | null = null,
+  seen: { sizes: Record<string, number>; stops: string[] } | null = null,
 ): boolean =>
   change(run, true, (file) => {
     if (file.conversation === conversation) return true;
-    const log = file.earlier?.find((e) => e.conversation === conversation);
-    if (seen && log) {
-      const size = statSync(log.transcript, { throwIfNoEntry: false })?.size;
+    const its = (file.earlier ?? []).filter((e) => e.conversation === conversation);
+    if (seen && its.length) {
+      const isSeen = ({ transcript }: EarlierLog) => {
+        // One that is gone is no empty one: it may be back with more.
+        const size = statSync(transcript, { throwIfNoEntry: false })?.size;
+        return size !== undefined && size === seen.sizes[transcript];
+      };
       const known = (s: StopNote) => s.conversation !== conversation || seen.stops.includes(s.id);
-      if (size !== seen.size || !(file.stops ?? []).every(known)) return false;
+      if (!its.every(isSeen) || !(file.stops ?? []).every(known)) return false;
     }
     file.earlier = orNothing((file.earlier ?? []).filter((e) => e.conversation !== conversation));
     file.stops = orNothing((file.stops ?? []).filter((s) => s.conversation !== conversation));
@@ -121,24 +131,33 @@ export const readLog = (
 
 /**
  * RUN's Stop ID is settled: by the message ENTRY, or null, its answer never came. It stays, as its message is used up,
- * until a Stop of a later turn is settled.
+ * until a Stop of a later turn is settled and every one of its own turn is, however late: OPEN are the turns of those
+ * that wait, in any run's file.
  */
-export const stopTold = (run: Run, id: string, entry: string | null) =>
+export const stopTold = (run: Run, id: string, entry: string | null, open: (string | null)[] = []) =>
   change(run, undefined, (file) => {
     const stop = file.stops?.find((s) => s.id === id);
     if (!stop) return;
     stop.entry = entry;
-    const usedUp = (s: StopNote) =>
-      s.conversation === stop.conversation && s.entry !== undefined && s.turn !== stop.turn;
-    file.stops = file.stops?.filter((s) => !usedUp(s));
+    const its = file.stops?.filter((s) => s.conversation === stop.conversation) ?? [];
+    file.stops = file.stops?.filter((s) => !its.includes(s) || !isUsedUp(s, its, open));
   });
 
-/** Nothing in SESSIONS' folder is to be read: its project isn't published. */
-export function forgetLogs(sessions: string) {
+/** Nothing in SESSIONS' folder is to be read: its project isn't published. A run whose lock is held is left to the next call: the answer is their sessions' names. */
+export function forgetLogs(sessions: string): string[] {
+  const held = new Set<string>();
   for (const { run, file } of chatRuns(sessions))
     if (file.earlier || file.stops)
-      change(run, undefined, (f) => {
-        delete f.earlier;
-        delete f.stops;
-      });
+      try {
+        atOnce(() =>
+          change(run, undefined, (f) => {
+            delete f.earlier;
+            delete f.stops;
+          }),
+        );
+      } catch (e) {
+        if (!(e instanceof ChatBusy)) throw e;
+        held.add(run.name);
+      }
+  return [...held];
 }

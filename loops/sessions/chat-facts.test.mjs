@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { chatFacts } from "./chat-facts.ts";
+import { noteStop } from "./chat-logs.ts";
 import * as chat from "./chat-run.ts";
 
 const DAY = 86_400_000;
@@ -69,4 +70,55 @@ it("one that can't be read is kept for 30 days since it was last written, howeve
   chmodSync(file, 0o000);
   await look();
   expect([chat.readRun(run), existsSync(file)]).toEqual([null, false]);
+});
+
+it("a held lock costs only its own session: a take waits for it with the thread free, a look leaves it for later", async () => {
+  const p = project();
+  const stuck = p.launch("scout");
+  const other = p.launch("baker");
+  const facts = chatFacts();
+  facts.logs(p.sessions);
+  const take = (/** @type {typeof stuck} */ { run }) => ({
+    folder: p.sessions,
+    name: run.name,
+    launch: run.launch,
+    token: `k-${run.name}`,
+  });
+  for (const one of [stuck, other]) expect(await facts.beginTake(take(one))).toBe("ok");
+  mkdirSync(stuck.lock);
+  const settled = facts.settleTake(take(stuck), ["m-scout"]);
+  await facts.settleTake(take(other), ["m-baker"]);
+  expect(chat.readRun(stuck.run)?.claimed).toEqual([]);
+  rmSync(stuck.lock, { recursive: true });
+  await settled;
+  expect(chat.readRun(stuck.run)?.claimed).toMatchObject([{ id: "m-scout" }]);
+
+  mkdirSync(stuck.lock);
+  const look = () => facts.look(p.sessions, Date.now() + DAY, () => true);
+  expect(await look()).toMatchObject({ left: [{ name: "baker", ids: ["m-baker"] }], faults: [] });
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6_000 });
+  expect((await look()).faults).toEqual(["scout's chat stays locked"]);
+  await expect(facts.clearLeft(p.sessions, "scout", ["m-scout"])).rejects.toThrow("locked");
+  rmSync(stuck.lock, { recursive: true });
+  const { left, faults } = await look();
+  expect([left.map((l) => l.name).sort(), faults]).toEqual([["baker", "scout"], []]);
+});
+
+it("a lock held while a project switched off has what is to be read dropped is told once it stays", async () => {
+  const p = project();
+  const { run, lock } = p.launch("scout");
+  chat.bindRun(run, { conversation: "th", transcript: "th.jsonl", socket: null }, "", {});
+  noteStop(run, "th", { turn: "t1", said: "hot" });
+  const facts = chatFacts();
+  mkdirSync(lock);
+  const pass = async () => {
+    facts.forgetLogs(p.sessions);
+    return (await facts.look(p.sessions, Date.now(), () => true)).faults;
+  };
+  expect(await pass()).toEqual([]);
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 6_000 });
+  expect(await pass()).toContain("scout's chat stays locked");
+  rmSync(lock, { recursive: true });
+  expect(await pass()).toEqual([]);
+  expect(chat.readRun(run)?.stops).toBeUndefined();
 });

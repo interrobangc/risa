@@ -116,6 +116,173 @@ describe("a conversation two names are on", () => {
     await soon(() => textsOf(m)).toEqual(["one", "two"]);
   });
 
+  it("is read from its start when the same launch wakes with it in another file, and the old file's end comes too", async () => {
+    for (const left of ["held", "left and done with", "left, gone back to and over"]) {
+      const m = await machine();
+      const first = typed("one");
+      const scout = await talker(m, "scout", [first, noise(5_000)]);
+      const { conversation, run, socket } = scout;
+      const { stop } = await m.start();
+      await soon(async () => (await logOf(conversation))?.caught_up_at).toBeTruthy();
+      const bind = (/** @type {string} */ to, /** @type {string} */ transcript, on = socket) =>
+        chat.bindRun(run, { conversation: to, transcript, socket: on }, "", {});
+      if (left !== "held") {
+        const next = join(m.home, "next.jsonl");
+        writeFileSync(next, "");
+        scout.rest();
+        bind(`next-${m.project}`, next);
+        await soon(async () => (await logOf(conversation)).closed_at).toBeTruthy();
+        await soon(() => scout.file().earlier).toBeUndefined();
+      }
+      await stop();
+      const held = left === "held";
+      if (held) scout.add(answer("said while the courier was down"));
+      const other = join(m.home, "other.jsonl");
+      writeFileSync(other, jsonl([first, answer("two"), noise(9_000)]));
+      // Woken as another process of the same launch, or gone back to in the same one.
+      bind(conversation, other, held ? `${socket}-woken` : socket);
+      if (left.endsWith("over")) scout.end();
+      await m.start();
+      const all = ["one", "two", ...(held ? ["said while the courier was down"] : [])];
+      await soon(async () => (await textsOf(m)).sort()).toEqual(all.sort());
+    }
+  });
+
+  it("comes from its new file though much is left to read of the old one", async () => {
+    const m = await machine();
+    const first = typed("one");
+    const scout = await talker(m, "scout", [first]);
+    await m.start();
+    await soon(async () => (await logOf(scout.conversation))?.caught_up_at).toBeTruthy();
+    scout.add(noise(900_000), noise(900_000), noise(900_000), answer("the old one's end"));
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    await m.session("scout", { conversation: scout.conversation, transcript: other, launch: "launch-again" });
+    await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "the old one's end", "two"]);
+  });
+
+  it("has an older run's answer its next one's file lacks, and only then the older's run file goes", async () => {
+    const m = await machine();
+    const first = typed("one", "t1");
+    const scout = await talker(m, "scout", [first]);
+    const { stop } = await m.start();
+    await soon(() => textsOf(m)).toEqual(["one"]);
+    await stop();
+    scout.add(answer("the older's own"));
+    scout.stop("the older's own", "t1", 60_000);
+    scout.rest();
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    await m.session("scout", { conversation: scout.conversation, transcript: other, launch: "launch-again" });
+    const path = join(dirname(m.sessions), chat.CHAT_FOLDER, "scout", `${scout.run.launch}.json`);
+    writeFileSync(path, JSON.stringify({ ...scout.file(), made: Date.now() - DAY }));
+    await m.start();
+    await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "the older's own", "two"]);
+    const again = { ...scout.run, launch: "launch-again" };
+    appendFileSync(other, jsonl([typed("three", "t2"), answer("yes")]));
+    const yes = saidAtStop(JSON.stringify({ last_assistant_message: "yes" }));
+    noteStop(again, scout.conversation, { turn: "t2", said: yes }, Date.now() - 20_000);
+    await soon(() => scout.file()).toBeNull();
+    expect((await textsOf(m)).sort()).toEqual(["one", "the older's own", "three", "two", "yes"]);
+  });
+
+  it("keeps its place as its newer run's while the older's file is read on, also over a restart", async () => {
+    const m = await machine();
+    const first = typed("one");
+    const scout = await talker(m, "scout", [first]);
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    await m.session("scout", { conversation: scout.conversation, transcript: other, launch: "launch-again" });
+    await m.start();
+    await soon(async () => (await logOf(scout.conversation))?.caught_up_at).toBeTruthy();
+    const { position } = await logOf(scout.conversation);
+    scout.add(answer("the older's end"));
+    await soon(() => textsOf(m)).toContain("the older's end");
+    expect(await logOf(scout.conversation)).toMatchObject({ position, run: "launch-again" });
+  });
+
+  it("has a line its older live run is still writing only once that is whole", async () => {
+    const m = await machine();
+    const first = typed("one");
+    const scout = await talker(m, "scout", [first]);
+    const whole = jsonl([answer("said slowly")]);
+    appendFileSync(scout.talk, whole.slice(0, 40));
+    scout.rest();
+    const other = join(m.home, "other.jsonl");
+    writeFileSync(other, jsonl([first, answer("two")]));
+    // Another session of the same name holds it too: its record is its own, so the older one still runs.
+    const again = { ...scout.run, launch: "launch-again" };
+    chat.reserveRun(again);
+    const { conversation } = scout;
+    chat.bindRun(again, { conversation, transcript: other, socket: `${scout.socket}-again` }, "", {});
+    const { called } = await m.start();
+    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 10);
+    appendFileSync(scout.talk, whole.slice(40));
+    await soon(() => textsOf(m)).toEqual(["one", "two", "said slowly"]);
+  });
+
+  it("has an answer told as missing only once its older file could be looked in", async () => {
+    for (const read of [false, true]) {
+      const m = await machine();
+      const first = typed("one", "t1");
+      const scout = await talker(m, "scout", [first, answer("the older's own")]);
+      const other = join(m.home, "other.jsonl");
+      writeFileSync(other, jsonl([first, typed("two", "t2"), answer("yes")]));
+      const { conversation } = scout;
+      const again = await m.session("scout", { conversation, transcript: other, launch: "launch-again" });
+      onTestFinished(() => chmodSync(scout.talk, 0o600));
+      const shut = () => chmodSync(scout.talk, 0o000);
+      if (!read) shut();
+      const { called, lines } = await m.start();
+      await soon(() => textsOf(m)).toContain("yes");
+      if (read) await soon(() => textsOf(m)).toContain("the older's own");
+      // Read to its end before, it isn't opened again but for the answer.
+      shut();
+      scout.stop("the older's own", "t1", 60_000);
+      const yes = saidAtStop(JSON.stringify({ last_assistant_message: "yes" }));
+      noteStop(again.run, conversation, { turn: "t2", said: yes }, Date.now() - 50_000);
+      await soon(() => again.file().stops?.map((s) => typeof s.entry)).toEqual(["string"]);
+      await soon(() => lines.join("\n")).toMatch(/file from before can't be (?:read|looked in).*EACCES/);
+      const appends = () => called.filter((op) => op === "console.queued").length;
+      const before = appends();
+      await soon(appends).toBeGreaterThan(before + 3);
+      expect(await textsOf(m)).not.toContain("uncaptured");
+      chmodSync(scout.talk, 0o600);
+      await soon(() => scout.file()?.stops?.every((s) => s.entry !== undefined) ?? true).toBe(true);
+      expect((await textsOf(m)).sort()).toEqual(["one", "the older's own", "two", "yes"]);
+    }
+  });
+
+  it("has an answer of a turn used once, though a later turn is settled while the older file is out of reach", async () => {
+    const m = await machine();
+    const first = typed("one", "t1");
+    const scout = await talker(m, "scout", [first]);
+    const other = join(m.home, "other.jsonl");
+    // The turn ended twice with the same word: the second is in no file.
+    writeFileSync(other, jsonl([first, answer("OK"), typed("two", "t2"), answer("yes")]));
+    const { conversation } = scout;
+    const again = await m.session("scout", { conversation, transcript: other, launch: "launch-again" });
+    const ends = { OK: ["t1", 60_000], "OK ": ["t1", 50_000], yes: ["t2", 40_000] };
+    for (const [text, [turn, ago]] of Object.entries(ends)) {
+      const said = saidAtStop(JSON.stringify({ last_assistant_message: text.trim() }));
+      noteStop(again.run, conversation, { turn: String(turn), said }, Date.now() - Number(ago));
+    }
+    chmodSync(scout.talk, 0o000);
+    onTestFinished(() => chmodSync(scout.talk, 0o600));
+    const { called } = await m.start();
+    const entries = () => again.file().stops?.map((s) => typeof s.entry);
+    await soon(entries).toEqual(["string", "undefined", "string"]);
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 3);
+    expect(entries()).toEqual(["string", "undefined", "string"]);
+    chmodSync(scout.talk, 0o600);
+    await soon(() => textsOf(m)).toEqual(["one", "OK", "two", "yes", "uncaptured"]);
+  });
+
   it("has no missing answer of that run's, bound before or by the publisher", async () => {
     for (const bound of [true, false]) {
       const m = await machine();
@@ -133,6 +300,26 @@ describe("a conversation two names are on", () => {
       expect(await textsOf(m)).toEqual(["one", "uncaptured"]);
     }
   });
+});
+
+it("a conversation the hub gives no owner holds up no other, and is asked for again", async () => {
+  const m = await machine();
+  const scout = await talker(m, "scout", [typed("one")]);
+  await talker(m, "cook", [typed("two")]);
+  let refuses = true;
+  const { lines } = await m.start({
+    // Given, the start isn't waited for: a pass is clean only once the hub gives it.
+    connectTo: async () => ({ ...db, end: async () => {}, abort: undefined }),
+    seam: async (on, op, args) => {
+      if (op === "console.bind" && args.conversation === scout.conversation && refuses)
+        throw new Error("no such conversation");
+      return call(on, op, args);
+    },
+  });
+  await soon(() => textsOf(m)).toEqual(["two"]);
+  await soon(() => lines.join()).toContain("has no owner: no such conversation");
+  refuses = false;
+  await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "two"]);
 });
 
 describe("a conversation that is over", () => {
@@ -279,6 +466,30 @@ describe("a conversation that is over", () => {
     await soon(() => scout.file()).toBeNull();
     expect(lines.join("\n")).toMatch(/can't be checked: EACCES.*shut\/talk\.jsonl/);
     expect(lines.join("\n")).toContain("given up");
+  });
+
+  it("is kept while any file its launch had it in is young, though the one it was in last is over 30 days old", async () => {
+    const m = await machine();
+    const old = join(m.home, "old.jsonl");
+    writeFileSync(old, jsonl([typed("one")]));
+    utimesSync(old, new Date(), new Date(Date.now() - 31 * DAY));
+    const scout = await talker(m, "scout", [typed("two"), answer("unread till now")]);
+    const { conversation, run, socket } = scout;
+    chat.bindRun(run, { conversation, transcript: old, socket: `${socket}-woken` }, "", {});
+    scout.rest();
+    scout.end();
+    const { held, open } = gate();
+    const { called } = await m.start({
+      seam: async (on, op, args) => {
+        if (op === "run_turns.positions") await held;
+        return call(on, op, args);
+      },
+    });
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    await soon(passes).toBeGreaterThan(3);
+    expect(scout.file()).not.toBeNull();
+    open();
+    await soon(async () => (await textsOf(m)).sort()).toEqual(["one", "two", "unread till now"]);
   });
 
   it("in a folder that can't be entered holds up no other conversation, nor the pass", async () => {

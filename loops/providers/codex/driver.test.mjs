@@ -623,6 +623,23 @@ describe("codex-driver companion", CASE, () => {
     expect(d.state().companion).toBeUndefined();
   });
 
+  it("tries a companion it gave up again before the thread is due, as it is still owed a turn's end (RISA-5698)", async () => {
+    const dir = testTempDir("co-");
+    const [told, said, at, repaired] = ["told", "say", "at", "repaired"].map((f) => join(dir, f));
+    const body = `if (!require("node:fs").existsSync(process.argv[4])) process.exit(1);${STAND_IN}`;
+    const d = start(ENDS, {
+      companion: [process.execPath, "-e", body, told, said, at, repaired],
+      companionRestartMs: 5,
+    });
+    await wait(() => d.state()?.companion === "gone", "the companion given up");
+    writeFileSync(repaired, "");
+    await wait(
+      () => fakeRecord(told).some((l) => l.tell === "turn-end"),
+      "the companion told the turn's end",
+    );
+    expect(d.sent("turn/start")).toHaveLength(1);
+  });
+
   it("starts no more than a few carry-on turns with nobody to say the session is over, still trying its companion (RISA-4848)", async () => {
     const ends = Array.from({ length: 40 }, (_, i) => completed(`turn-${i + 1}`));
     const d = start([{ on: "turn/start", send: ends }], {

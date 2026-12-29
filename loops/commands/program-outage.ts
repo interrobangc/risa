@@ -10,84 +10,21 @@
 // once a day in each project, a second outage that day untold; and one whose first project's checkout has gone from
 // the machine is told in the project that finds it, again if the first had filed it. One not marked as told within
 // the days a done message is kept goes to the user alone, as nothing says any more whether the coordinator had it.
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { asksDirOf } from "../attention/door.ts";
-import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
+import { loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { DONE_KEEP_MS, MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { clearOutage, noteOutage, outageKey, outageTold } from "../providers/door.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
-import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { projectEnv, reportOnce, runCommand } from "./report-once.ts";
+import type { Told } from "./report-once.ts";
 
 /** The topic its report is filed under, and the sender its message names. */
 const TOPIC = "skeptics";
 /** This file, run as a command: `program-outage.ts <main checkout> <text> <key> [<since>]` sends the coordinator's message. */
 const SELF = "program-outage.ts";
-/** How long each command may take. */
-const LIMIT_MS = 40_000;
-
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** The project told, by its main checkout, the environment its commands get, and what ends them. */
-type Told = { main: string; env: NodeJS.ProcessEnv; stop: AbortSignal };
-
-/**
- * Runs SCRIPT, a command of this folder, with ARGS in TOLD's project; throws saying why it failed. It runs
- * beside its caller, whose own work it doesn't hold up, in a process group of its own: at its limit, or once told to
- * stop, the whole group gets a TERM at once, a hub call it waits in too, and nothing of it holds this process any more.
- */
-async function run(script: string, args: string[], { main, env, stop }: Told): Promise<void> {
-  stop.throwIfAborted();
-  const child = spawn(process.execPath, [...TS_HOOK_ARGS, join(import.meta.dirname, script), ...args], {
-    cwd: main,
-    env,
-    detached: true,
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  let said = "";
-  child.stderr.setEncoding("utf8").on("data", (d: string) => void (said += d));
-  const ends = AbortSignal.any([stop, AbortSignal.timeout(LIMIT_MS)]);
-  const [status, signal] = await new Promise<[number | null, string | null]>((done, failed) => {
-    let ended = false;
-    const end = () => {
-      try {
-        // Once it has ended its number may be another process's.
-        if (!ended) process.kill(-(child.pid as number), "SIGTERM");
-      } catch {
-        // fallback: gone, or never started: nothing is left to stop
-      }
-      // What it had warned of by then is said too.
-      if (said.trim()) console.error(said.trimEnd());
-      child.stderr.destroy();
-      child.unref();
-      failed(new Error(stop.aborted ? "stopped with the review" : `no end in ${LIMIT_MS / 1000} s`));
-    };
-    ends.addEventListener("abort", end, { once: true });
-    child.once("exit", () => void (ended = true));
-    child.once("error", (e: Error) => {
-      ends.removeEventListener("abort", end);
-      failed(e);
-    });
-    child.once("close", (code: number | null, sig: string | null) => {
-      ends.removeEventListener("abort", end);
-      done([code, sig]);
-    });
-  });
-  if (status !== 0) {
-    const lines = said.trim().split("\n");
-    // A crash ends with its stack and node's version: its own line says more.
-    const line = lines.find((l) => /^\w*Error: /.test(l)) || lines.at(-1);
-    throw new Error(line || (signal ? `killed (${signal})` : `exit ${status}`));
-  }
-  // What it warned of is said here, as it would be by itself.
-  if (said.trim()) console.error(said.trimEnd());
-}
-
-/** Files TEXT as a report to the user, once under KEY. */
-const report = (told: Told, text: string, key: string) =>
-  run("ask-front.ts", ["ask", "--topic", TOPIC, "--report", text, "--once", key], told);
 
 /**
  * How long after an outage began its message may still be sent: an hour less than a done message is kept, so one sent
@@ -119,10 +56,7 @@ function deliver(main: string, text: string, key: string, since?: string) {
 function toldIn(by: string | undefined, main: string, env: NodeJS.ProcessEnv): Omit<Told, "stop"> {
   if (!by || by === main || !existsSync(by))
     return { main, env: { ...env, RISA_ASKS_DIR: env.RISA_ASKS_DIR || asksDirOf(main, env) } };
-  // This project's own places are not that one's.
-  const its: NodeJS.ProcessEnv = { ...env, RISA_CONFIG: configIn(by) ?? join(by, CONFIG_NAME) };
-  for (const name of ["RISA_ASKS_DIR", "RISA_MESSAGES_DIR", "RISA_SESSIONS_DIR"]) delete its[name];
-  return { main: by, env: { ...its, RISA_ASKS_DIR: asksDirOf(by, its) } };
+  return { main: by, env: projectEnv(by, env) };
 }
 
 /** What the runs in MAIN's project tell, under ENV. */
@@ -142,9 +76,9 @@ export const outageTeller = (main: string, env: NodeJS.ProcessEnv) => ({
     try {
       const key = `outage ${machineName()} ${outageKey(env, program)} ${from}`;
       const told = { ...toldIn(news?.by, main, env), stop };
-      await report(told, text, key);
+      await reportOnce(told, { topic: TOPIC, text, key });
       step = "the user is told, but the coordinator's message";
-      await run(SELF, [told.main, text, key, ...(news ? [news.since] : [])], told);
+      await runCommand(SELF, [told.main, text, key, ...(news ? [news.since] : [])], told);
       step = "both are told, but noting that";
       if (news) outageTold(env, program, news.since);
     } catch (e) {

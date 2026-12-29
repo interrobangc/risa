@@ -64,7 +64,7 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {
     const die = (now) => now === when && process.kill(process.pid, "SIGKILL");
     const log = (line) => console.log(line);
     const facts = courierFacts({ log });
-    await runCourier({ ...facts, settleTake: (t, ids) => { facts.settleTake(t, ids); die("settled"); } }, {
+    await runCourier({ ...facts, settleTake: async (t, ids) => { await facts.settleTake(t, ids); die("settled"); } }, {
       signal: new AbortController().signal,
       log,
       call: async (db, op, args) => {
