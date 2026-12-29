@@ -19,7 +19,7 @@ import { describe as roleGets } from "../roles/door.ts";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { askHere } from "../test-support/ask-here.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { alive, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { alive, removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksDirOf } from "../attention/door.ts";
 import { listMessages, ownMailbox } from "../messaging/door.ts";
 import { noteOutage } from "../providers/door.ts";
@@ -292,6 +292,41 @@ describe("ask --evidence", () => {
     const ids = readdirSync(asks).filter((f) => /^a\d+\.json$/.test(f));
     expect(ids.map((f) => stored(asks, f.replace(".json", "")).kind).sort()).toEqual(["question", "report"]);
     await expect.poll(() => alive(Number(readFileSync(pid, "utf8")))).toBe(false);
+  });
+
+  it.each([
+    ["while the next reviewer runs", { FAKE_HANG: "1" }],
+    ["while it waits for the telling alone", {}],
+  ])("interrupted %s, leaves no notification of an outage's report running (RISA-5720)", async (_, more) => {
+    const hook = join(root, "bin", "hangs-too");
+    const pid = join(dirname(env.RISA_ACCOUNT_STATE), "hook.pid");
+    writeFileSync(
+      hook,
+      '#!/bin/sh\n[ "$2" != report ] || { echo $$ >"$HOOK_PID.new"; mv "$HOOK_PID.new" "$HOOK_PID"; exec sleep 300; }\n',
+    );
+    chmodSync(hook, 0o755);
+    const review = spawnGroup(process.execPath, [ASK, "ask", ...ON_GATE, ...EVIDENCED(), ...DEFAULTS], {
+      cwd: repo,
+      stdio: "ignore",
+      env: {
+        ...env,
+        RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
+        RISA_ASK_NOTIFY: hook,
+        RISA_ASK_NOTIFY_TIMEOUT: "250",
+        HOOK_PID: pid,
+        FAKE_ANSWER: "ask\nIt costs money.\n",
+        FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
+        ...more,
+      },
+    });
+    const ended = new Promise((done) => review.once("exit", done));
+    const within = { timeout: scaledWait(30_000) };
+    await expect.poll(() => existsSync(pid), within).toBe(true);
+    if (more.FAKE_HANG) await expect.poll(() => existsSync(`${env.FAKE_ARGV}.pids`), within).toBe(true);
+    // As a terminal's Ctrl-C: the review's whole group, which the telling isn't in.
+    process.kill(-Number(review.pid), "SIGTERM");
+    await ended;
+    await expect.poll(() => alive(Number(readFileSync(pid, "utf8"))), within).toBe(false);
   });
 
   it("passes over no program whose run was ended by a signal, whatever it had said", () => {
