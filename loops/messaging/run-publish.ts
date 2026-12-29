@@ -201,7 +201,17 @@ export function startPublisher(
       const f = followed.get(conversation) as Followed;
       const p = known[conversation];
       const { name } = (runs.find((r) => r.held) ?? runs[0]) as LogRun;
-      f.owner = p?.owner ?? (await call("console.bind", { project, name, conversation }));
+      try {
+        f.owner = p?.owner ?? (await call("console.bind", { project, name, conversation }));
+      } catch (e) {
+        if (e instanceof HubDown || e instanceof HubOld) throw e;
+        // fallback: one the hub won't have costs only itself, and is asked for again at the next round
+        say(
+          `bind ${conversation}`,
+          `${project}/${name}'s conversation ${conversation} has no owner: ${why(e)}`,
+        );
+        continue;
+      }
       f.stored = f.read = p?.position ?? 0;
       f.storedBy = p?.run ?? null;
       f.reader = null;
@@ -392,7 +402,8 @@ export function startPublisher(
   async function settleStops(p: Project, log: OwnLog, f: Followed, all: boolean): Promise<boolean> {
     const used = log.stops.flatMap((s) => s.entry ?? []);
     let settled = true;
-    for (const stop of unsettled(log).sort((a, b) => a.at - b.at)) {
+    const open = new Set(unsettled(log));
+    for (const stop of [...open].sort((a, b) => a.at - b.at)) {
       const age = now() - stop.at;
       if (age < SETTLE_MS) return false;
       let entry: string | null | undefined = null;
@@ -414,7 +425,12 @@ export function startPublisher(
         };
         if (!(await append(p, log, f, { to: f.read, end: true, entries: [missing] }))) return false;
       }
-      await facts.stopTold(stop, entry);
+      open.delete(stop);
+      await facts.stopTold(
+        stop,
+        entry,
+        [...open].map((s) => s.turn),
+      );
     }
     return settled;
   }

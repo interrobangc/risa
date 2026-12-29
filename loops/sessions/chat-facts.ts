@@ -321,7 +321,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     },
     readLog: (run, conversation, seen) =>
       whenFree(() => logs.readLog(runOf(run), conversation, seen), BRIEF_WAIT_MS),
-    stopTold: (stop, entry) => whenFree(() => logs.stopTold(runOf(stop.run), stop.id, entry), BRIEF_WAIT_MS),
+    stopTold: (stop, entry, open) =>
+      whenFree(() => logs.stopTold(runOf(stop.run), stop.id, entry, open), BRIEF_WAIT_MS),
     forgetLogs: (folder) => {
       const was = unforgotten.get(folder);
       const held = logs.forgetLogs(folder).map((name) => [name, was?.get(name) ?? Date.now()] as const);

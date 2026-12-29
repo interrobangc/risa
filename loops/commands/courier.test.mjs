@@ -394,7 +394,12 @@ it("a run file that can't be read costs its own session alone, and the project i
   const told = [];
   const lost = '{"v":1,"takes":{"t":null},"claimed":[],"left":[]}';
   const bare = '{"v":1,"takes":{},"claimed":[],"left":[]}';
-  for (const text of ['{"v":1,"ma', "{}", lost, bare]) {
+  const odd = [
+    { claimed: [{ id: "m", token: "k", at: 1, held: { toString: null } }] },
+    { conversation: "", transcript: "talk.jsonl" },
+    { waited: {} },
+  ].map((over) => JSON.stringify({ ...scout.file(), ...over }));
+  for (const text of ['{"v":1,"ma', "{}", lost, bare, ...odd]) {
     told.length = 0;
     writeFileSync(path, text);
     const waits = await m.send("for the scout");

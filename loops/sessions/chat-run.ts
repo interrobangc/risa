@@ -159,6 +159,8 @@ type Is = (v: unknown) => boolean;
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
 const isText: Is = (v) => typeof v === "string";
+/** An id or a name: the hub refuses an empty one. */
+const isName: Is = (v) => isText(v) && v !== "";
 const isNumber: Is = (v) => typeof v === "number";
 const orNull =
   (is: Is): Is =>
@@ -184,19 +186,21 @@ const isOf =
  */
 const isRunFile = isOf({
   made: isNumber,
-  conversation: orNull(isText),
-  owner: orNull((v) => v === "ours" || isOf({ project: isText, name: isText })(v)),
+  program: orAbsent(isText),
+  conversation: orNull(isName),
+  owner: orNull((v) => v === "ours" || isOf({ project: isName, name: isName })(v)),
   transcript: orNull(isText),
   socket: orNull(isText),
   turn: orNull(isOf({ id: orNull(isText), at: isNumber })),
   asking: orNull(isOf({ at: isNumber })),
   takes: (v) => isObject(v) && Object.values(v).every(isOf({ at: isNumber, bad: orAbsent(isList(isText)) })),
-  claimed: isList(isOf({ id: isText, token: isText, at: isNumber })),
-  left: isList(isText),
+  claimed: isList(isOf({ id: isName, token: isName, at: isNumber, held: orAbsent(isNumber) })),
+  left: isList(isName),
   closing: orNull(isNumber),
-  earlier: orAbsent(isList(isOf({ conversation: isText, transcript: isText }))),
+  waited: orAbsent(orNull(isNumber)),
+  earlier: orAbsent(isList(isOf({ conversation: isName, transcript: isText }))),
   stops: orAbsent(
-    isList(isOf({ id: isText, conversation: isText, turn: orNull(isText), at: isNumber, said: isText })),
+    isList(isOf({ id: isName, conversation: isName, turn: orNull(isText), at: isNumber, said: isText })),
   ),
 });
 

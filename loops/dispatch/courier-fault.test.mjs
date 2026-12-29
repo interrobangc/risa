@@ -1,5 +1,5 @@
 // The word on a courier that can't be installed (courier-fault.ts), its report filed by a stand-in.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -103,7 +103,6 @@ it("that ran while its report was filed fails anew after, and that is told too",
     void m.at(LASTING_MS + 2, "failed", "mill");
   });
   await m.at(LASTING_MS);
-  expect(JSON.parse(readFileSync(m.note, "utf8"))).toMatchObject({ told: false });
   await m.at(2 * LASTING_MS + 2, "failed", "mill");
   expect(m.filed).toHaveLength(2);
   const once = machine([], "a", () => void once.at(LASTING_MS + 1, "started", "mill"));
@@ -137,4 +136,10 @@ it("that ran is cleared past a lock a killed watchdog left, so its next failure 
   expect([existsSync(m.note), existsSync(`${m.note}.lock`)]).toEqual([false, false]);
   for (const ms of [2 * LASTING_MS, 3 * LASTING_MS]) await m.at(ms);
   expect(m.filed).toHaveLength(2);
+  // Its lock alone there, another's note is just being written: that is waited for, and cleared.
+  await m.at(3 * LASTING_MS + 1, "started");
+  mkdirSync(`${m.note}.lock`);
+  utimesSync(`${m.note}.lock`, ago, ago);
+  await m.at(3 * LASTING_MS + 2, "started");
+  expect(existsSync(`${m.note}.lock`)).toBe(false);
 });

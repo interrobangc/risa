@@ -126,15 +126,17 @@ export const readLog = (
 
 /**
  * RUN's Stop ID is settled: by the message ENTRY, or null, its answer never came. It stays, as its message is used up,
- * until a Stop of a later turn is settled and every one of its own turn is, however late.
+ * until a Stop of a later turn is settled and every one of its own turn is, however late: OPEN are the turns of those
+ * that wait, in any run's file.
  */
-export const stopTold = (run: Run, id: string, entry: string | null) =>
+export const stopTold = (run: Run, id: string, entry: string | null, open: (string | null)[] = []) =>
   change(run, undefined, (file) => {
     const stop = file.stops?.find((s) => s.id === id);
     if (!stop) return;
     stop.entry = entry;
     const its = file.stops?.filter((s) => s.conversation === stop.conversation) ?? [];
-    const isOpen = (turn: string | null) => its.some((s) => s.turn === turn && s.entry === undefined);
+    const isOpen = (turn: string | null) =>
+      open.includes(turn) || its.some((s) => s.turn === turn && s.entry === undefined);
     const isPassed = (was: StopNote) =>
       its.some((s) => s.entry !== undefined && s.turn !== was.turn && s.at > was.at);
     file.stops = file.stops?.filter((s) => !its.includes(s) || isOpen(s.turn) || !isPassed(s));

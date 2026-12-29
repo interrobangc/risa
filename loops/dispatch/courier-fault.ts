@@ -13,37 +13,57 @@ import type { Run } from "./incident.ts";
 export const LASTING_MS = 10 * 60_000;
 /** How long the project that is to tell of it may leave it untold before another's takes that over (it may be gone). */
 export const OTHERS_MS = 3 * LASTING_MS;
-/** SINCE: its first failure (ms); BY: the project, by its main checkout, that tells of it, from BYAT on; TOLD: the report is filed. */
-type Failing = { since: number; by: string; byAt: number; told: boolean };
+/** SINCE: its first failure (ms); BY: the project, by its main checkout, that tells of it, from BYAT on; TOLD: its report is filed. */
+type Noted = { since: number; by: string; byAt: number };
+type Failing = Noted & { told: boolean };
 
 const noteOf = (env: NodeJS.ProcessEnv) => join(machineHome(env), "courier-failed.json");
+/**
+ * Holds the start (SINCE) of the last failure that was reported. Beside the note, and by that start: the one who files
+ * takes seconds, and by then the note may be gone, or a later failure's, which this mark is never taken for.
+ */
+const toldOf = (env: NodeJS.ProcessEnv) => join(machineHome(env), "courier-told.json");
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The note, or null for none; throws where it can't be read. */
-function readNote(env: NodeJS.ProcessEnv): Failing | null {
-  let text: string;
+/** What the file PATH, one of the two, holds; null: it isn't there. Throws where it can't be read. */
+function readJson(path: string) {
   try {
-    text = readFileSync(noteOf(env), "utf8");
+    return JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
-  const note = JSON.parse(text);
+}
+
+/** Whether the failure since SINCE is reported. A mark that can't be read says no: a report filed again under its key is none. */
+function isTold(env: NodeJS.ProcessEnv, since: number): boolean {
+  try {
+    return readJson(toldOf(env)) === since;
+  } catch {
+    // fallback: its telling is tried again, and its mark written again
+    return false;
+  }
+}
+
+/** The note, or null for none; throws where it can't be read. */
+function readNote(env: NodeJS.ProcessEnv): Failing | null {
+  if (!existsSync(noteOf(env))) return null;
+  const note = readJson(noteOf(env));
   if (typeof note?.since !== "number" || typeof note.byAt !== "number" || typeof note.by !== "string")
     throw new Error("it isn't a note of a failure");
-  return { since: note.since, by: note.by, byAt: note.byAt, told: note.told === true };
+  return { since: note.since, by: note.by, byAt: note.byAt, told: isTold(env, note.since) };
 }
 
 /** Whole at once, for a reader that takes no lock. */
-function writeNote(env: NodeJS.ProcessEnv, note: Failing) {
-  const part = `${noteOf(env)}.${process.pid}`;
-  writeFileSync(part, JSON.stringify(note));
-  renameSync(part, noteOf(env));
+function writeJson(path: string, what: Noted | number) {
+  const part = `${path}.${process.pid}`;
+  writeFileSync(part, JSON.stringify(what));
+  renameSync(part, path);
 }
 
 /**
- * FN with the note its own: each project's watchdog changes it, and one that files its report takes seconds between.
+ * FN with the note its own: each project's watchdog changes it.
  * A lock that a killed one left is waited out: a courier that runs again must clear the note, or its next failure
  * would pass for this one, told already.
  */
@@ -62,13 +82,12 @@ const noteFailure = (env: NodeJS.ProcessEnv, main: string, now: number, log: (li
       log(`courier: the note of its failure can't be read, so it fails since now: ${why(e)}`);
     }
     if (!note) {
-      writeNote(env, { since: now, by: main, byAt: now, told: false });
+      writeJson(noteOf(env), { since: now, by: main, byAt: now });
       // One that can't be read back would begin the ten minutes anew at each run: it throws.
       note = readNote(env) as Failing;
     } else if (!note.told && note.by !== main && now - note.byAt >= OTHERS_MS) {
       // Of several that take it over the first has it, and tells at its next run.
-      note = { ...note, by: main, byAt: now };
-      writeNote(env, note);
+      writeJson(noteOf(env), { since: note.since, by: main, byAt: now });
       return { note, tells: false };
     }
     return { note, tells: !note.told && note.by === main && now - note.since >= LASTING_MS };
@@ -96,7 +115,9 @@ export async function followCourier({
     // Another project's watchdog isn't the machine config's: it knows nothing of the courier.
     if (did === "not-configured") return;
     if (did !== "failed") {
-      if (existsSync(noteOf(env))) withNote(env, () => rmSync(noteOf(env), { force: true }));
+      // Its lock alone: another project's watchdog is just writing it.
+      if (existsSync(noteOf(env)) || existsSync(`${noteOf(env)}.lock`))
+        withNote(env, () => rmSync(noteOf(env), { force: true }));
       return;
     }
     // A report's key is its project's, so one project's watchdog tells, not each at once.
@@ -116,12 +137,7 @@ export async function followCourier({
     const id = await file(main, env, run, log, args, "courier");
     if (!id) return;
     log(`courier: its failure is reported (${id})`);
-    if (since === null) return;
-    withNote(env, () => {
-      // It may have run meanwhile, by another project's watchdog: that failure's note is gone, or a later one's.
-      const note = readNote(env);
-      if (note?.since === since) writeNote(env, { ...note, told: true });
-    });
+    if (since !== null) writeJson(toldOf(env), since);
   } catch (e) {
     log(`courier: its failure couldn't be followed: ${why(e)}`);
   }

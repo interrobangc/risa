@@ -155,8 +155,13 @@ describe("a turn that ended", () => {
     logs.stopTold(first.run, first.id, "message-1");
     logs.stopTold(later.run, later.id, "message-3");
     expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-1", undefined, "message-3"]);
-    logs.stopTold(second.run, second.id, null);
+    logs.stopTold(second.run, second.id, null, ["t2"]);
     expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-3"]);
+    // One that waits in another run's file counts as well.
+    s.stop("t3");
+    const last = read().logs[0].stops.at(-1);
+    if (last) logs.stopTold(last.run, last.id, "message-4", ["t2"]);
+    expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-3", "message-4"]);
   });
 });
 
