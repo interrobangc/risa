@@ -493,90 +493,125 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
 
   // RISA-4554: a start ran `prd list`, `plans show`, `plans pull` and `list --prd` as a backlog
   // command each, and three of them fetched the store.
-  it("a start of a store topic fetches the store once and starts no backlog command", () => {
-    const remote = join(root, "store.git");
-    expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
-    const seed = {
-      "sample/s-plan.md":
-        "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: Plum\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n",
-      "sample/backlog.md":
-        "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
-        "| `s` | — | — | — | the store topic |\n| `r` | replan | — | — | to plan again |\n\n## Items\n\n" +
-        "### B-7 · feature · Plum jam\n\n- status: in-progress\n- prd: s\n",
-    };
-    const identity = Object.fromEntries(
-      ["AUTHOR", "COMMITTER"].flatMap((w) => [
-        [`GIT_${w}_NAME`, "Test"],
-        [`GIT_${w}_EMAIL`, "test@example.com"],
-      ]),
-    );
-    for (const [k, v] of Object.entries(identity)) vi.stubEnv(k, v);
-    try {
-      storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
-        Object.keys(seed),
-        () => seed,
-        "seed",
-        { log: () => {} },
+  // Three starts and a rerun in one store: twice a case's limit.
+  it(
+    "a start of a store topic fetches the store once and starts no backlog command",
+    { timeout: scaledWait(120_000) },
+    () => {
+      const remote = join(root, "store.git");
+      expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
+      const seed = {
+        "sample/s-plan.md":
+          "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: Plum\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n",
+        "sample/backlog.md":
+          "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
+          "| `s` | — | — | — | the store topic |\n| `r` | replan | — | — | to plan again |\n\n## Items\n\n" +
+          "### B-7 · feature · Plum jam\n\n- status: in-progress\n- prd: s\n",
+      };
+      const identity = Object.fromEntries(
+        ["AUTHOR", "COMMITTER"].flatMap((w) => [
+          [`GIT_${w}_NAME`, "Test"],
+          [`GIT_${w}_EMAIL`, "test@example.com"],
+        ]),
       );
-    } finally {
-      vi.unstubAllEnvs();
-    }
-    const config = join(root, "store-config.json");
-    writeFileSync(
-      config,
-      JSON.stringify({
-        ...JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")),
-        name: "sample",
-        inbox: { repo: remote, planning: true },
-      }),
-    );
-    git(main, "branch", "prd/s");
-    git(main, "branch", "prd/r");
-    // A git first on the PATH logs each fetch in the store's clone; the backlog command, each run.
-    const bin = join(root, "store-bin");
-    const log = join(root, "store-calls");
-    mkdirSync(bin);
-    const realGit = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
-    writeFileSync(
-      join(bin, "git"),
-      `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}' ;; esac\nexec '${realGit}' "$@"\n`,
-    );
-    chmodSync(join(bin, "git"), 0o755);
-    const cli = join(main, "loops/commands/backlog-front.ts");
-    writeFileSync(
-      cli,
-      `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, "backlog " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(1);\n`,
-    );
-    const extra = {
-      RISA_CONFIG: config,
-      RISA_INBOX_STORE: join(root, "clones"),
-      PATH: `${bin}:${env.PATH}`,
-      STUB_REAL_PROMPT: "1",
-      // Every session's launch syncs its memory (session.sh), no read of the slice's start.
-      RISA_MEMORY_SYNC: "off",
-    };
-    // The brief's drop, after the start's line (RISA-4485), is a store write of its own.
-    const briefHome = join(main, "loops/store/brief-home.ts");
-    writeFileSync(briefHome, "");
-    const r = newSh(["slice", "s", "1"], extra);
-    expect(r.status, r.out).toBe(0);
-    expect(r.stdout, r.out).toContain("started headless: slice-s-1");
-    expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
-    // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
-    expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
-    expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
-    // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
-    const redo = run(
-      "node",
-      [join(main, "loops/commands/slice-front.ts"), "redo", "s", "2", "check-failed-twice"],
-      extra,
-    );
-    expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
-    // And the registry's rows: a topic to plan again gets no slice.
-    const refused = newSh(["slice", "r", "1"], extra);
-    expect(refused.status, refused.out).toBe(1);
-    expect(refused.out).toContain("r is flagged replan");
-  });
+      for (const [k, v] of Object.entries(identity)) vi.stubEnv(k, v);
+      try {
+        storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).writeFiles(
+          Object.keys(seed),
+          () => seed,
+          "seed",
+          { log: () => {} },
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+      const config = join(root, "store-config.json");
+      writeFileSync(
+        config,
+        JSON.stringify({
+          ...JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")),
+          name: "sample",
+          inbox: { repo: remote, planning: true },
+        }),
+      );
+      git(main, "branch", "prd/s");
+      git(main, "branch", "prd/r");
+      // A git first on the PATH logs each fetch in the store's clone; the backlog command, each run.
+      const bin = join(root, "store-bin");
+      const log = join(root, "store-calls");
+      mkdirSync(bin);
+      const realGit = String(runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout).trim();
+      writeFileSync(
+        join(bin, "git"),
+        `#!/bin/sh\ncase "$*" in *clones/*" fetch "*) echo fetch >> '${log}' ;; esac\nexec '${realGit}' "$@"\n`,
+      );
+      chmodSync(join(bin, "git"), 0o755);
+      const cli = join(main, "loops/commands/backlog-front.ts");
+      writeFileSync(
+        cli,
+        `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, "backlog " + process.argv.slice(2).join(" ") + "\\n");\nprocess.exit(1);\n`,
+      );
+      const extra = {
+        RISA_CONFIG: config,
+        RISA_INBOX_STORE: join(root, "clones"),
+        PATH: `${bin}:${env.PATH}`,
+        STUB_REAL_PROMPT: "1",
+        // Every session's launch syncs its memory (session.sh), no read of the slice's start.
+        RISA_MEMORY_SYNC: "off",
+      };
+      // The brief's drop, after the start's line (RISA-4485), is a store write of its own.
+      const briefHome = join(main, "loops/store/brief-home.ts");
+      const realBriefHome = readFileSync(briefHome, "utf8");
+      writeFileSync(briefHome, "");
+      const r = newSh(["slice", "s", "1"], extra);
+      expect(r.status, r.out).toBe(0);
+      expect(r.stdout, r.out).toContain("started headless: slice-s-1");
+      expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
+      // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
+      expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
+      expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
+      // A session that goes on reads the plan as saved since (RISA-5744); a copy with edits of its own is kept, said.
+      const plan = join(loops, "s-1/plans/s-plan.md");
+      const later = seed["sample/s-plan.md"].replace("Slice 1: Jam", "Slice 1: Jam, the rerun");
+      const save = (/** @type {string} */ text) => {
+        for (const [k, v] of Object.entries(identity)) vi.stubEnv(k, v);
+        try {
+          storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-seed") } }).write(
+            "sample/s-plan.md",
+            () => text,
+            "a later plan",
+            { log: () => {} },
+          );
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      };
+      save(later);
+      // A session that goes on reads its brief there.
+      writeFileSync(briefHome, realBriefHome);
+      const again = newSh(["slice", "s", "1", "--restart"], extra);
+      expect(again.status, again.out).toBe(0);
+      expect(readFileSync(plan, "utf8")).toBe(later);
+      writeFileSync(plan, `${later}\nA note of the slice's own.\n`);
+      save(later.replace("the rerun", "the second rerun"));
+      const kept = newSh(["slice", "s", "1", "--restart"], extra);
+      expect(kept.status, kept.out).toBe(0);
+      expect(kept.out).toContain("started headless: slice-s-1");
+      expect(kept.out).toContain("may be older than the saved one");
+      expect(readFileSync(plan, "utf8")).toContain("A note of the slice's own.");
+      // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
+      const redo = run(
+        "node",
+        [join(main, "loops/commands/slice-front.ts"), "redo", "s", "2", "check-failed-twice"],
+        extra,
+      );
+      expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
+      // And the registry's rows: a topic to plan again gets no slice.
+      const refused = newSh(["slice", "r", "1"], extra);
+      expect(refused.status, refused.out).toBe(1);
+      expect(refused.out).toContain("r is flagged replan");
+    },
+  );
 
   it("restarts a slice v0.43.1 started, stopping its session first, with the --continue prompt and its hand-off kept, then reruns it", () => {
     const old = realpathSync(unpackRelease("v0.43.1"));

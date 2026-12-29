@@ -14,6 +14,7 @@ export {
   planAnswer,
   pull as pullPlan,
   reformat,
+  refresh as refreshPlan,
   save as savePlan,
   show as showPlan,
 } from "./plan-copy.ts";

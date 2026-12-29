@@ -16,8 +16,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { loadConfig, toolCmd } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { refreshPlan } from "../planning/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
 import { programFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
@@ -159,6 +161,7 @@ function launch(
     if (holder) throw new Held(holder);
   };
   refuseHeld();
+  if (continuing) freshPlan(w.worktree, topic, n);
   const brief = leadingBrief(w, topic, n, { given, continuing });
   if (!continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
@@ -198,6 +201,21 @@ function launch(
   brief.taken();
   // The fresh session has its brief: the store's copy goes (rotate-into.sh drops its own --brief's).
   if (continuing && brief.found) left.drop = "left there, only a --continue start under 24 hours reads it";
+}
+
+/**
+ * The store's plan as it is now over slice N's copy: a session that goes on read the section its worktree was
+ * made with, and handed the old work off again (RISA-5744). One that can't be brought up is said, and starts.
+ */
+function freshPlan(worktree: string, topic: string, n: string) {
+  try {
+    refreshPlan(loadConfig().config, topic, worktree);
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    console.error(
+      `slice ${topic}-${n}: its copy of the plan may be older than the saved one, as it couldn't be brought up: ${why}. Once mended: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}, then tell its session to read its section again`,
+    );
+  }
 }
 
 /**

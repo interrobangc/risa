@@ -513,6 +513,17 @@ export function pull(
 }
 
 /**
+ * pull into DIR where it holds a store copy of TOPIC already; false: it holds none (a repo topic's worktree), and
+ * nothing is read. Refuses and throws as pull does.
+ */
+export function refresh(config: Config, topic: string, dir: string, opts: PullOpts = {}): boolean {
+  if (!readBase(dir, topic)) return false;
+  const { code, lines } = pull(config, topic, dir, opts);
+  if (code) throw new PlanError(lines.join("; "));
+  return true;
+}
+
+/**
  * The local files that differ from their base, as one store commit; refuses when the
  * store's copy of one is no longer its base, or when a heading of the store's copies is in
  * none of the files after the save (a dropped section; DROP lets it go: RISA-4306). Records
