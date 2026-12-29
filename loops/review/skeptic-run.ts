@@ -37,6 +37,9 @@ export type SkepticAnswer = { answer: string; model: string; note: string | null
 /** How long a stopped skeptic's process group has after SIGTERM before SIGKILL. */
 const GRACE_MS = 2_000;
 
+/** The signals that interrupt a run. */
+const SIGNALS: readonly NodeJS.Signals[] = ["SIGINT", "SIGTERM", "SIGHUP"];
+
 /** What a skeptic's process left: its output, and how it ended. */
 type Ran = {
   stdout: string;
@@ -87,7 +90,7 @@ const runChild = (
       if (child.pid) await stopGroup(child.pid);
       then();
     };
-    const signals: NodeJS.Signals[] = own ? ["SIGINT", "SIGTERM", "SIGHUP"] : [];
+    const signals = own ? SIGNALS : [];
     const interrupted = (signal: NodeJS.Signals) =>
       void stop(() => {
         for (const s of signals) process.removeListener(s, interrupted);
@@ -186,12 +189,22 @@ export async function runSkeptic({
   let choice = choose();
   const telling: (Promise<void> | undefined)[] = [];
   const stop = new AbortController();
+  // What still tells is in process groups of its own, which no signal to this one reaches.
+  const interrupted = (signal: NodeJS.Signals) => {
+    stop.abort();
+    // Another listener (a reviewer's run) ends this process in its own time; with none, it ends as it would have.
+    if (process.listenerCount(signal) > 1) return;
+    process.removeListener(signal, interrupted);
+    process.kill(process.pid, signal);
+  };
+  for (const s of SIGNALS) process.on(s, interrupted);
   try {
     return await answered();
   } finally {
     await within(until, Promise.all(telling));
     // What still tells would keep this process up past its limit.
     stop.abort();
+    for (const s of SIGNALS) process.removeListener(s, interrupted);
   }
 
   /** The answer of the first reviewer whose program is there. */
