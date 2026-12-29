@@ -31,7 +31,9 @@ function liveRun(sessions: string, name: string): { run: Run; file: RunFile; pro
 function stillIts(sessions: string, name: string, live: { file: RunFile; process: string }, file: RunFile) {
   const record = readRecord(sessions, name);
   const { socket } = live.file;
-  return record !== null && processIdOf(record) === live.process && (socket === null || file.socket === socket);
+  return (
+    record !== null && processIdOf(record) === live.process && (socket === null || file.socket === socket)
+  );
 }
 
 export type CloseAnswer = "clear" | "wait" | "late";

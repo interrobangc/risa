@@ -504,7 +504,12 @@ wait $!
   it.each([
     ["its record can't be read", HOSTED, "{", {}],
     ["its record is gone", HOSTED, null, {}],
-    ["its driver can't be read after the look", DRIVEN, "", { PS_FAILS: "headless.ts stop", PS_CALLS: LATER }],
+    [
+      "its driver can't be read after the look",
+      DRIVEN,
+      "",
+      { PS_FAILS: "headless.ts stop", PS_CALLS: LATER },
+    ],
   ])("says that no stop was asked when %s (RISA-5708)", async (_, fields, text, fails) => {
     const s = await session();
     const row = { pid: s.pid, id: HOSTED.bgId, kind: "background", startedAt: Date.now() };

@@ -34,7 +34,14 @@ import { toolCmd } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { defaultDir, launchFolder, liveDirRefusal, readRecord, readRecordStrict, writeRecord } from "./record.ts";
+import {
+  defaultDir,
+  launchFolder,
+  liveDirRefusal,
+  readRecord,
+  readRecordStrict,
+  writeRecord,
+} from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { isLive, liveState } from "./liveness.ts";
 import type { LiveState } from "./liveness.ts";
