@@ -127,7 +127,7 @@ describe("a topic git gives no answer on, landed or not (RISA-5617)", () => {
     for (const min of [31, 32]) tick(min, unread);
     expect(told).toEqual([expect.stringMatching(/a has landed can't be read on oven.*git gone quiet/)]);
     expect(readState(state)).toEqual({
-      landedUnread: { a: { since: later(0), last: later(32), told: true } },
+      landedUnread: { a: { since: later(0), last: later(32), told: true, why: "git gone quiet" } },
     });
     tick(33, { topics: {}, asked: ["a"] });
     expect(readState(state).landedUnread).toBeUndefined();

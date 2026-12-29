@@ -420,7 +420,9 @@ export function gather(
     ...tickBounds(() => {}),
     asks: (topics: string[]) => landedUnread.asked.push(...topics),
     unread: (why: string, topics: string[], all: boolean) => {
-      for (const t of topics) landedUnread.topics[t] = why;
+      // One unread for a cause of its own this tick keeps it.
+      for (const t of topics)
+        if (!all || !Object.hasOwn(landedUnread.topics, t)) landedUnread.topics[t] = why;
       if (all) landedUnread.all = why;
     },
   };
