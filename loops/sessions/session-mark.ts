@@ -1,0 +1,75 @@
+// Whether an open session is interactive, changed on the user's word (RISA-5749): `session mark <session>
+// --interactive | --unmark`, kept in its record and so by every hand-over (rotate-into.sh). And what the main
+// backlog session is told when a session from before there were marks hands over and comes out unmarked: it
+// talked to the user until then, and stops.
+import { toolCmd } from "../config/config.ts";
+import { callerIdentity } from "./caller-identity.ts";
+import { CAPTAIN_SESSION, userFacing } from "./captain.ts";
+import { COORDINATOR } from "./coordinator-live.ts";
+import { hasHub, sendWithin } from "./hand-over.ts";
+import type { Send } from "./hand-over.ts";
+import { recordLive, rotatingNow } from "./liveness.ts";
+import { readRecord, sessionsDirOf, writeRecord } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
+import { RequestError } from "./request-error.ts";
+
+type Given = { main: string; env: NodeJS.ProcessEnv; send: () => Send | Promise<Send> };
+
+const USAGE = () => `usage: ${toolCmd.prd} session mark <session> --interactive | --unmark`;
+
+/** Why the session NAME, whose record is RECORD, has no mark to change, or null. */
+function noMark(name: string, record: SessionRecord | null): string | null {
+  if (!record) return `no session ${name} has a record here`;
+  if (name === CAPTAIN_SESSION) return "the main backlog session always talks to the user";
+  if (record.role === "task") return `${name} is a task, which never talks to the user`;
+  return record.kind === "backlog"
+    ? null
+    : `only a researcher or an extra backlog session is marked, not ${name} (${record.kind ?? "of no kind"})`;
+}
+
+const told = (interactive: boolean) =>
+  interactive
+    ? "You are interactive from now on, on the user's word: you talk to them yourself, and your own questions go to them directly (the skill risa:asking says how), no longer through the main backlog session. Your hand-overs keep it."
+    : "You are no longer interactive, on the user's word: your questions and findings go to the main backlog session, which brings them to the user. Your hand-overs keep it.";
+
+/** `session mark`: the mark in the record, and the session told of it when it is live. */
+export async function markSession(args: string[], { main, env, send }: Given): Promise<void> {
+  const [name, flag, ...more] = args;
+  if (!name || name.startsWith("-") || more.length || !["--interactive", "--unmark"].includes(flag ?? ""))
+    throw new RequestError(USAGE());
+  const interactive = flag === "--interactive";
+  const caller = callerIdentity(main, env);
+  if (caller && caller !== COORDINATOR && caller !== CAPTAIN_SESSION)
+    throw new RequestError(
+      `only the main backlog session or the coordinator marks a session, on the user's word, or the user from their own terminal, not ${caller}`,
+    );
+  const dir = env.RISA_SESSIONS_DIR || sessionsDirOf(main);
+  const record = readRecord(dir, name);
+  const none = noMark(name, record);
+  if (none) throw new RequestError(none);
+  // Its start states the mark it was given, over one written meanwhile.
+  if (rotatingNow(dir, name, record))
+    throw new RequestError(`${name} is handing over just now: mark it once its fresh session is up`);
+  const words = interactive ? "interactive: it talks to the user itself" : "not interactive";
+  if (record!.interactive === interactive) return console.log(`${name} is already ${words}`);
+  if (!writeRecord(dir, name, { interactive }, { ifPid: record!.pid }))
+    throw new Error(`${name} was started anew meanwhile: nothing was marked; run it again`);
+  console.log(`${name} is now ${words}. Its hand-overs keep it.`);
+  if (!recordLive(record)) return;
+  try {
+    console.log(sendWithin({ main, env, session: caller, to: name }, told(interactive), await send()));
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    console.error(`${name} wasn't told, so tell it yourself (it learns it at its next hand-over): ${why}`);
+  }
+}
+
+/** `session unmarked <session>`, rotate-into.sh's own: the main backlog session is told NAME came out unmarked. */
+export async function tellUnmarked([name = ""]: string[], { main, env, send }: Given): Promise<void> {
+  const record = readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), name);
+  if (!record || userFacing({ ...record, name })) return;
+  const text = `${name} is not interactive from its hand-over just now: it was opened before sessions were marked, when it could talk to the user itself. Its questions and findings now come through you. If the user talks to it themselves, ask them whether it stays so, and on their word run: ${toolCmd.prd} session mark ${name} --interactive`;
+  console.log(text);
+  if (hasHub(env))
+    console.log(sendWithin({ main, env, session: name, to: CAPTAIN_SESSION }, text, await send()));
+}

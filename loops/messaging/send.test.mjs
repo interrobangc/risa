@@ -43,6 +43,22 @@ describe("a send", () => {
     expect(readdirSync(s.dir).filter((f) => !OWN_FILES.has(f))).toEqual([]);
   });
 
+  it("goes to the session its address goes by now, said, a reply as well; a project not here keeps it (RISA-5749)", () => {
+    const facts = (/** @type {any} */ more = {}) =>
+      factsOf({
+        renamed: (_main, _project, name) => (name === "backlog-rye" ? "researcher-rye" : null),
+        ...more,
+      });
+    const args = { text: TEXT, to: "backlog-rye" };
+    const s = sender();
+    const address = () => ({ ...NOBODY, live: new Set(["researcher-rye"]) });
+    const r = sendResult({ project: "mill", ...args, resolve: true, ...s.opts }, facts({ address }));
+    expect(r.warning).toContain("researcher-rye");
+    send({ project: "mill", ...args, inReplyTo: "p1", ...s.opts }, facts());
+    send({ project: "faraway", ...args, ...s.opts }, facts());
+    expect(s.sent().map((m) => m.session)).toEqual(["researcher-rye", "researcher-rye", "backlog-rye"]);
+  });
+
   it("waits in the outbox while the hub is down, and is sent by the next drain", () => {
     const s = sender("down");
     const r = sendResult({ project: "faraway", text: TEXT, ...s.opts }, factsOf());

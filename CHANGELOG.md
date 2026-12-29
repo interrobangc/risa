@@ -38,6 +38,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The watchdog waits out a `risa dispatch --restart`:** it ran a recovery while the new dispatcher was still starting. That one now has two minutes to take its lock; after them the watchdog brings it back as before. A project does nothing (RISA-5726)
 - **Ended inbox sessions leave Claude Code's session list:** a rotated or signed-off one stayed in it for good. The dispatcher now removes each from the list once it has ended; its conversation is kept. One started before this release stays. A project does nothing (RISA-5727)
 - **A topic git gives no answer on is told of with its own cause,** also when the read that all topics rest on fails at the same time. A project does nothing (RISA-5695)
+- **An open session can be made interactive on your word:** `risa session mark <session> --interactive` (`--unmark` takes it back), for a researcher or an extra backlog session, tells the session and is kept over its hand-overs; run it from a terminal, or tell the main backlog session or the coordinator. A session opened before there were marks could talk to you itself and comes out of its first hand-over unmarked: the main backlog session is now told so, and with which command to change it. A project whose user talks to such a session marks it once upgraded (RISA-5749)
+- **Mail to a researcher's old name reaches it:** a message or a reply to `backlog-<name>` goes to `researcher-<name>` where that one is live on the machine and no session has the old name, and the sender is told. A project does nothing (RISA-5749)
+- **`risa hotfix <name> --follows <topic>` is taken again:** the command's flag check refused it. A project does nothing (RISA-5741)
 
 ## v0.57.0
 

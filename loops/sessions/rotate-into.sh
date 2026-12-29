@@ -174,8 +174,8 @@ fi
 role=""
 [[ $kind != backlog || $name == backlog ]] || role=$rec_role
 # Its mark goes with it (RISA-5728); a record with none, from before there were marks, comes out unmarked.
-interactive=""
-[[ $kind != backlog || $name == backlog || $rec_interactive != true ]] || interactive=1
+# Read again just before the start: the user may have it marked until this run says it is rotating.
+interactive="" came_unmarked=""
 [[ $role != task ]] ||
   die "rotate-into: $name is a task session, which never rotates (one short known run): it finishes its step, tells the coordinator what is left and ends; nothing was ended"
 managed=""
@@ -358,6 +358,9 @@ start_fresh() {
     # The keeper hop may have started it on the keeper's record: this one is not left rotating.
     [[ $kind != inbox ]] || sessions set "$name" rotating= >/dev/null 2>&1 || true
     echo "$name rotated into a fresh headless session${agent_label:+ on $agent_label}."
+    # The user may talk to it daily, and it no longer answers them itself (RISA-5749).
+    [[ -z $came_unmarked ]] || node "$bin/commands/session-front.ts" unmarked "$name" ||
+      echo "rotate-into: the main backlog session wasn't told that $name is no longer interactive (the line above): on the user's word, $prd_cmd session mark $name --interactive" >&2
     exit 0
   fi
   why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
@@ -402,6 +405,11 @@ if [[ $kind == backlog ]]; then
   if [[ $name == backlog ]]; then
     # A new session, a new captain; with none drawn, Remote Control backlog rather than no session.
     remote=${captain:-$(node "$bin/sessions/captain.ts" next 2>/dev/null || echo backlog)}
+  fi
+  if [[ $name != backlog ]]; then
+    mark=$(node "$bin/sessions/sessions.ts" get "$name" interactive) || mark=$rec_interactive
+    [[ $mark != true ]] || interactive=1
+    [[ -n $mark ]] || came_unmarked=1
   fi
   # The prompt names the captain (sessions/prompt-facts.ts personaFor); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote

@@ -46,6 +46,11 @@ export type SendFacts = Naming & {
   refetched: () => RouteFacts;
   /** What an address is resolved from in PROJECT, whose main checkout on this machine is MAIN. */
   address: (main: string, project: string) => AddressFacts;
+  /**
+   * The live session that NAME of PROJECT, whose main checkout on this machine is MAIN, goes by now: a researcher
+   * asked for anew was a `backlog-<name>` before researchers had names of their own (RISA-5749); else null.
+   */
+  renamed: (main: string, project: string, name: string) => string | null;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
@@ -155,6 +160,10 @@ function sendWork(
   if (route.kind === "refused") throw new MessageError(`not sent: ${route.why}`);
   const from = { project: routes.self, machine: routes.machine, session };
   let warning: string | null = null;
+  // A reply too, which resolves nothing: what it answers may have come from the session under its old name.
+  const goesBy = to != null && route.kind === "local" ? facts.renamed(route.main, project, to) : null;
+  const renamed = goesBy && `${to} is now ${goesBy}: sent to that one`;
+  to = goesBy ?? to;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);
     try {
@@ -166,7 +175,7 @@ function sendWork(
       throw keptFor(e, deliverLocal(dir, message, { ...hubOpts, env }));
     }
     const quiet = address.idle(to);
-    warning = notLiveWarning(to, address, facts);
+    warning = renamed ?? notLiveWarning(to, address, facts);
     if (quiet)
       warning = `${to} is idle since ${quiet.since}: nothing reads its mailbox until it is woken. SendMessage to it, or ${quiet.restart}`;
   }

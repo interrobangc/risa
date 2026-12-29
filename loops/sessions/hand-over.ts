@@ -34,7 +34,8 @@ export type Send = (message: {
   main: string;
   project: string;
   text: string;
-  session: string;
+  /** The sender; null: no session, as the user's own terminal. */
+  session: string | null;
   to: string;
   env: Env;
 }) => string;
@@ -90,15 +91,22 @@ export const handedLine = (what: string, live: boolean) =>
     ? `Handed to the live coordinator: ${what}. Nothing was done here; it does it and answers you.`
     : `Handed to the coordinator: ${what}. None is live, so it waits in its mailbox for the next one; nothing was done here. On the user's "now", run it again with --now.`;
 
-/** Sends TEXT from the backlog-kind SESSION to the project's coordinator; the send's line. Throws when it can't. */
-export function toCoordinator(
-  { main, env, session }: { main: string; env: Env; session: string },
+/** Sends TEXT from SESSION (null: no session) to the session TO of this project; the send's line. Throws when it can't. */
+export function sendWithin(
+  { main, env, session, to }: { main: string; env: Env; session: string | null; to: string },
   text: string,
   send: Send,
 ): string {
   const project = storeNameOf(loadConfig({ env }).config);
-  return send({ main, project, text, session, to: "coordinator", env });
+  return send({ main, project, text, session, to, env });
 }
+
+/** Sends TEXT from the backlog-kind SESSION to the project's coordinator; as sendWithin. */
+export const toCoordinator = (
+  from: { main: string; env: Env; session: string },
+  text: string,
+  send: Send,
+): string => sendWithin({ ...from, to: "coordinator" }, text, send);
 
 /**
  * Null when the caller carries on itself; else the exit code, the request sent to the coordinator

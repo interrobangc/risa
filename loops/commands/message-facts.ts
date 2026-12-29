@@ -294,6 +294,19 @@ export function sendFacts(
         return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
       },
     }),
+    renamed: (there, project, name) => {
+      const own = topicOfName(name, "backlog");
+      if (!own || name !== nameOf("backlog", own)) return null;
+      const now = nameOf("researcher", own);
+      const { seats, recordOf } = sessionFacts(
+        project === here().self ? sessionsDirFor(there, env) : sessionsDirOf(there),
+        { names: [name, now] },
+      );
+      const live = (n: string) => seats.some((s) => s.name === n && s.live);
+      // Of the old name, a plain extra backlog session was never this researcher.
+      const was = recordOf(name);
+      return !live(name) && live(now) && (!was || was.role === "researcher") ? now : null;
+    },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
