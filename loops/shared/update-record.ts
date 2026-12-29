@@ -29,11 +29,14 @@ export const updateRecord = (file: string, change: (r: any) => any) =>
     return next;
   });
 
-/** FN's answer, run with FILE's short lock (a folder beside it) held; throws when another holds it too long. */
-export function underLock<T>(file: string, fn: () => T): T {
+/** Longer than a holder that died leaves the lock: a wait of it fails only where others take it again and again. */
+export const PAST_STALE_MS = LOCK_STALE_MS + 1000;
+
+/** FN's answer, run with FILE's short lock (a folder beside it) held; throws when another holds it for WAITMS. */
+export function underLock<T>(file: string, fn: () => T, waitMs = LOCK_WAIT_MS): T {
   mkdirSync(dirname(file), { recursive: true });
   const lock = `${file}.lock`;
-  const deadline = Date.now() + LOCK_WAIT_MS;
+  const deadline = Date.now() + waitMs;
   for (;;) {
     try {
       mkdirSync(lock);

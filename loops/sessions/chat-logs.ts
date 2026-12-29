@@ -126,16 +126,18 @@ export const readLog = (
 
 /**
  * RUN's Stop ID is settled: by the message ENTRY, or null, its answer never came. It stays, as its message is used up,
- * until a Stop of a later turn is settled.
+ * until a Stop of a later turn is settled and every one of its own turn is, however late.
  */
 export const stopTold = (run: Run, id: string, entry: string | null) =>
   change(run, undefined, (file) => {
     const stop = file.stops?.find((s) => s.id === id);
     if (!stop) return;
     stop.entry = entry;
-    const usedUp = (s: StopNote) =>
-      s.conversation === stop.conversation && s.entry !== undefined && s.turn !== stop.turn;
-    file.stops = file.stops?.filter((s) => !usedUp(s));
+    const its = file.stops?.filter((s) => s.conversation === stop.conversation) ?? [];
+    const isOpen = (turn: string | null) => its.some((s) => s.turn === turn && s.entry === undefined);
+    const isPassed = (was: StopNote) =>
+      its.some((s) => s.entry !== undefined && s.turn !== was.turn && s.at > was.at);
+    file.stops = file.stops?.filter((s) => !its.includes(s) || isOpen(s.turn) || !isPassed(s));
   });
 
 /** Nothing in SESSIONS' folder is to be read: its project isn't published. A run whose lock is held is left to the next call: the answer is their sessions' names. */

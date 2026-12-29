@@ -233,6 +233,33 @@ describe("a conversation two names are on", () => {
     }
   });
 
+  it("has an answer of a turn used once, though a later turn is settled while the older file is out of reach", async () => {
+    const m = await machine();
+    const first = typed("one", "t1");
+    const scout = await talker(m, "scout", [first]);
+    const other = join(m.home, "other.jsonl");
+    // The turn ended twice with the same word: the second is in no file.
+    writeFileSync(other, jsonl([first, answer("OK"), typed("two", "t2"), answer("yes")]));
+    const { conversation } = scout;
+    const again = await m.session("scout", { conversation, transcript: other, launch: "launch-again" });
+    const ends = { OK: ["t1", 60_000], "OK ": ["t1", 50_000], yes: ["t2", 40_000] };
+    for (const [text, [turn, ago]] of Object.entries(ends)) {
+      const said = saidAtStop(JSON.stringify({ last_assistant_message: text.trim() }));
+      noteStop(again.run, conversation, { turn: String(turn), said }, Date.now() - Number(ago));
+    }
+    chmodSync(scout.talk, 0o000);
+    onTestFinished(() => chmodSync(scout.talk, 0o600));
+    const { called } = await m.start();
+    const entries = () => again.file().stops?.map((s) => typeof s.entry);
+    await soon(entries).toEqual(["string", "undefined", "string"]);
+    const passes = () => called.filter((op) => op === "console.queued").length;
+    const before = passes();
+    await soon(passes).toBeGreaterThan(before + 3);
+    expect(entries()).toEqual(["string", "undefined", "string"]);
+    chmodSync(scout.talk, 0o600);
+    await soon(() => textsOf(m)).toEqual(["one", "OK", "two", "yes", "uncaptured"]);
+  });
+
   it("has no missing answer of that run's, bound before or by the publisher", async () => {
     for (const bound of [true, false]) {
       const m = await machine();

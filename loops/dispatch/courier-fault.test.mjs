@@ -1,5 +1,5 @@
 // The word on a courier that can't be installed (courier-fault.ts), its report filed by a stand-in.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -124,4 +124,17 @@ it("whose note can't be read says so, and is told: ten minutes on, or at once wh
   mkdirSync(m.note);
   await m.at(3 * LASTING_MS);
   expect(m.word(1, "--once")).toBe("courier galley 2026-11-30");
+});
+
+it("that ran is cleared past a lock a killed watchdog left, so its next failure is told", async () => {
+  const m = machine();
+  for (const ms of [0, LASTING_MS]) await m.at(ms);
+  // Left some seconds ago: not yet long enough to be taken over at once.
+  mkdirSync(`${m.note}.lock`);
+  const ago = new Date(Date.now() - 3_000);
+  utimesSync(`${m.note}.lock`, ago, ago);
+  await m.at(LASTING_MS + 1, "started");
+  expect([existsSync(m.note), existsSync(`${m.note}.lock`)]).toEqual([false, false]);
+  for (const ms of [2 * LASTING_MS, 3 * LASTING_MS]) await m.at(ms);
+  expect(m.filed).toHaveLength(2);
 });

@@ -584,13 +584,14 @@ export function startPublisher(
       // Gone or out of reach, it may have more: the run is kept until it is too old.
       if (f.done && log.runs.every((r) => isRead(r, f))) return false;
       // A newer run's file names it too: what this one still has is its own answers, each a message used up until a
-      // later turn's is settled.
+      // later turn's is settled, and every one of its own turn, whichever run's.
       const [newest, ...older] = f.runs.filter((r) => isOwners(r, f));
       if (!older.some((r) => r.launch === run.launch) || !newest || newest.launch === run.launch) return true;
       // And what its files have that the newest's lacks.
       const { transcript } = newest;
       if (!log.runs.every((r) => r.transcript === transcript || isRead(r, f))) return true;
       const later = (s: StopHere) =>
+        !f.stops.some((o) => o.entry === undefined && o.turn === s.turn) &&
         f.stops.some((o) => o.entry !== undefined && o.turn !== s.turn && o.at > s.at);
       return log.stops.some((s) => !later(s));
     },

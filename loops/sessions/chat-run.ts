@@ -155,26 +155,50 @@ const fresh = (now: number, program?: string): RunFile => ({
   waited: null,
 });
 
+type Is = (v: unknown) => boolean;
 type Fields = Record<string, unknown>;
 const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
-const isText = (v: unknown) => typeof v === "string";
-const isListOf = (v: unknown, is: (one: unknown) => boolean) => Array.isArray(v) && v.every(is);
-/** Whether V is a list of objects whose fields TEXTS are strings. */
-const isListWith = (v: unknown, ...texts: string[]) =>
-  isListOf(v, (one) => isObject(one) && texts.every((t) => isText(one[t])));
-const orNone = (v: unknown, is: (v: unknown) => boolean) => v === undefined || v === null || is(v);
+const isText: Is = (v) => typeof v === "string";
+const isNumber: Is = (v) => typeof v === "number";
+const orNull =
+  (is: Is): Is =>
+  (v) =>
+    v === null || is(v);
+const orAbsent =
+  (is: Is): Is =>
+  (v) =>
+    v === undefined || is(v);
+const isList =
+  (is: Is): Is =>
+  (v) =>
+    Array.isArray(v) && v.every(is);
+/** An object each of whose fields named in FIELDS is what that says. */
+const isOf =
+  (fields: Record<string, Is>): Is =>
+  (v) =>
+    isObject(v) && Object.entries(fields).every(([name, is]) => is(v[name]));
 
-/** Whether FILE holds what its readers go into without a look: a list or a take of another shape would throw there, and cost every session. */
-const isRunFile = (file: unknown): boolean =>
-  isObject(file) &&
-  isObject(file.takes) &&
-  Object.values(file.takes).every((t) => isObject(t) && orNone(t.bad, (bad) => isListOf(bad, isText))) &&
-  isListWith(file.claimed, "id", "token") &&
-  isListOf(file.left, isText) &&
-  [file.conversation, file.transcript, file.socket].every((v) => orNone(v, isText)) &&
-  [file.turn, file.asking].every((v) => orNone(v, isObject)) &&
-  orNone(file.earlier, (v) => isListWith(v, "conversation", "transcript")) &&
-  orNone(file.stops, (v) => isListWith(v, "id", "conversation", "said"));
+/**
+ * Whether a file holds every field its readers use without a look, in its shape: one that didn't would throw in them,
+ * and cost every session. EARLIER and STOPS came later (RunFile).
+ */
+const isRunFile = isOf({
+  made: isNumber,
+  conversation: orNull(isText),
+  owner: orNull((v) => v === "ours" || isOf({ project: isText, name: isText })(v)),
+  transcript: orNull(isText),
+  socket: orNull(isText),
+  turn: orNull(isOf({ id: orNull(isText), at: isNumber })),
+  asking: orNull(isOf({ at: isNumber })),
+  takes: (v) => isObject(v) && Object.values(v).every(isOf({ at: isNumber, bad: orAbsent(isList(isText)) })),
+  claimed: isList(isOf({ id: isText, token: isText, at: isNumber })),
+  left: isList(isText),
+  closing: orNull(isNumber),
+  earlier: orAbsent(isList(isOf({ conversation: isText, transcript: isText }))),
+  stops: orAbsent(
+    isList(isOf({ id: isText, conversation: isText, turn: orNull(isText), at: isNumber, said: isText })),
+  ),
+});
 
 /** RUN's file, or null when there is none. Throws where it can't be read, or isn't a run's. */
 export function readRun(run: Run): RunFile | null {

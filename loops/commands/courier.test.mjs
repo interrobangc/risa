@@ -393,7 +393,8 @@ it("a run file that can't be read costs its own session alone, and the project i
   /** @type {{ path: string, why: string }[]} */
   const told = [];
   const lost = '{"v":1,"takes":{"t":null},"claimed":[],"left":[]}';
-  for (const text of ['{"v":1,"ma', "{}", lost]) {
+  const bare = '{"v":1,"takes":{},"claimed":[],"left":[]}';
+  for (const text of ['{"v":1,"ma', "{}", lost, bare]) {
     told.length = 0;
     writeFileSync(path, text);
     const waits = await m.send("for the scout");

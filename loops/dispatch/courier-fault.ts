@@ -5,7 +5,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { machineName } from "../config/machine-name.ts";
 import { machineHome } from "../config/machine.ts";
-import { underLock } from "../shared/update-record.ts";
+import { PAST_STALE_MS, underLock } from "../shared/update-record.ts";
 import { defaultRun, file } from "./incident.ts";
 import type { Run } from "./incident.ts";
 
@@ -42,8 +42,12 @@ function writeNote(env: NodeJS.ProcessEnv, note: Failing) {
   renameSync(part, noteOf(env));
 }
 
-/** FN with the note its own: each project's watchdog changes it, and one that files its report takes seconds between. */
-const withNote = <T>(env: NodeJS.ProcessEnv, fn: () => T): T => underLock(noteOf(env), fn);
+/**
+ * FN with the note its own: each project's watchdog changes it, and one that files its report takes seconds between.
+ * A lock that a killed one left is waited out: a courier that runs again must clear the note, or its next failure
+ * would pass for this one, told already.
+ */
+const withNote = <T>(env: NodeJS.ProcessEnv, fn: () => T): T => underLock(noteOf(env), fn, PAST_STALE_MS);
 /** Whether E says that another watchdog had the note all the while. */
 const isLocked = (e: unknown) =>
   e instanceof Error && (e.cause as NodeJS.ErrnoException | undefined)?.code === "EEXIST";

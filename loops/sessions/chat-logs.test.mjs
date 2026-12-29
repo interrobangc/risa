@@ -15,6 +15,8 @@ const live = { live: () => true };
 function folder() {
   const sessions = join(testTempDir("chat-logs"), ".loops", ".sessions");
   /** Scout's LAUNCH, made AGO ms before now and on CONVERSATION. */
+  // Each Stop comes after the one before.
+  let ended = 0;
   const scout = (launch = "launch-1", conversation = "talk-1", ago = 0) => {
     const run = { sessions, name: "scout", launch };
     chat.reserveRun(run, { now: NOW - ago });
@@ -30,7 +32,7 @@ function folder() {
       run,
       bind,
       stop: (/** @type {string} */ turn, said = "a-hash", on = conversation) =>
-        logs.noteStop(run, on, { turn, said }, NOW),
+        logs.noteStop(run, on, { turn, said }, NOW + ++ended),
       file: () => /** @type {chat.RunFile} */ (chat.readRun(run)),
       path: join(dirname(sessions), chat.CHAT_FOLDER, "scout", `${launch}.json`),
     };
@@ -109,7 +111,7 @@ describe("a turn that ended", () => {
     expect(s.file().stops).toBeUndefined();
     s.stop("t1");
     expect(s.file().stops).toEqual([
-      { id: expect.any(String), conversation: "talk-1", turn: "t1", at: NOW, said: "a-hash" },
+      { id: expect.any(String), conversation: "talk-1", turn: "t1", at: NOW + 1, said: "a-hash" },
     ]);
   });
 
@@ -143,6 +145,18 @@ describe("a turn that ended", () => {
     logs.stopTold(third.run, third.id, "message-3");
     expect(now.file().stops?.map((s) => s.entry)).toEqual(["message-3"]);
     expect(old.file().stops?.map((s) => s.entry)).toEqual([undefined]);
+  });
+
+  it("keeps its message known as used while another Stop of its turn waits, though a later turn's is settled", () => {
+    const { scout, read } = folder();
+    const s = scout();
+    for (const turn of ["t1", "t1", "t2"]) s.stop(turn);
+    const [first, second, later] = read().logs[0].stops;
+    logs.stopTold(first.run, first.id, "message-1");
+    logs.stopTold(later.run, later.id, "message-3");
+    expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-1", undefined, "message-3"]);
+    logs.stopTold(second.run, second.id, null);
+    expect(s.file().stops?.map((x) => x.entry)).toEqual(["message-3"]);
   });
 });
 
