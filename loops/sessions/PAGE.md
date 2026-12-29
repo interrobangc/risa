@@ -97,7 +97,7 @@ The base (config, shared, and of the store the modules the seal names), and the 
 
 - `launch-facts.ts`: build's `handoff-hook.ts`, a slice's Stop hook, in the settings it writes: the program that writes its hand-off.
 - `rotate.sh`: `rotate-front.ts` (the plan's saved state, outstanding runs and rows), `slice-front.ts live` (whether a slice's own session is live), `close-verdict.ts` (close or go on), `rm.sh` (the close itself), `new.sh` (a topic's worktree made again when its folder is gone and origin has its branch) and `stack-lib.sh`.
-- `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `slice-front.ts start` (a slice's next session), `prompt.sh` (the next session's prompt), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
+- `rotate-into.sh`: `rotate-front.ts` (the hand-over's facts, a slice's slot), `slice-front.ts start` (a slice's next session), `prompt.sh` (the next session's prompt), `session-front.ts unmarked` (the main backlog session told of a session that came out unmarked), `cli.ts` (`risa inbox`, checked, then run) and the store's `brief-home.ts` (where a brief is kept).
 - `end-session.sh`: `end-front.ts` (the waiting ids) and `message-pickup.ts` (drops the ended session's mailbox).
 - `open-session.sh`: `open-front.ts` (what other areas know of the topic).
 - `session.sh`: `cost-front.ts` (what the session spent) and planning's `builder-topic.ts` (whether its topic has a builder).
