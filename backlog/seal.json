@@ -24,6 +24,7 @@
     "fileReport",
     "heldText",
     "heldTopics",
+    "isBacklogMessage",
     "isCheckpoint",
     "isFinished",
     "newInboxLines",

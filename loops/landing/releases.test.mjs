@@ -1,44 +1,54 @@
 // The release records (loops/landing/releases.ts): the ids between two tags on a throwaway repo,
 // the pure lookups, and the hub-only record helper (loops/store/hub-kinds.ts) with the hub call
 // injected, plus the hub's records.put taking the new kinds on PGlite.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { itemsBetween, listReleases, notices, putRelease, releaseCarrying } from "./releases.ts";
+import { itemsBetween, listReleases, notices, putRelease, releaseCarrying, workBetween } from "./releases.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const IDS = backlogIds({ backlog: { idPrefix: "BAKE", formerIdPrefix: "OVEN" } });
 
-/** A throwaway repo: three commits, each tagged; returns its git. */
-function repoWithTags() {
+/** A throwaway repo at v0.1.0: its git, and a commit of a file of its own. */
+function newRepo() {
   const dir = testTempDir("releases-repo-");
   const git = (/** @type {string[]} */ args) => {
-    const r = runGroup(
-      "git",
-      [
-        "-c",
-        "user.name=Pat Baker",
-        "-c",
-        "user.email=pat@bakery.test",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
-      { cwd: dir, encoding: "utf8", limit: 30 },
-    );
+    const who = [
+      "-c",
+      "user.name=Pat Baker",
+      "-c",
+      "user.email=pat@bakery.test",
+      "-c",
+      "commit.gpgsign=false",
+    ];
+    const r = runGroup("git", [...who, ...args], { cwd: dir, encoding: "utf8", limit: 30 });
     if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
     return String(r.stdout);
   };
-  git(["init", "-q", "-b", "main"]);
-  const commit = (/** @type {string} */ subject, /** @type {string} */ tag) => {
-    git(["commit", "-q", "--allow-empty", "-m", subject]);
-    git(["tag", tag]);
+  let made = 0;
+  const commit = (/** @type {string} */ message) => {
+    writeFileSync(join(dir, `loaf-${++made}`), message);
+    git(["add", "-A"]);
+    git(["commit", "-q", "-m", message]);
+    return git(["rev-parse", "HEAD"]).trim();
   };
-  commit("feat(oven): a first loaf (BAKE-1)", "v0.1.0");
-  commit("fix(oven): crust and rise (BAKE-2, OVEN-3)", "v0.2.0");
-  commit("feat(shop): opening hours (BAKE-4, BAKE-2)", "v0.3.0");
+  git(["init", "-q", "-b", "main"]);
+  commit("feat(oven): a first loaf (BAKE-1)");
+  git(["tag", "v0.1.0"]);
+  return { git, commit };
+}
+
+/** Three commits, each tagged; returns its git. */
+function repoWithTags() {
+  const { git, commit } = newRepo();
+  commit("fix(oven): crust and rise (BAKE-2, OVEN-3)");
+  git(["tag", "v0.2.0"]);
+  commit("feat(shop): opening hours (BAKE-4, BAKE-2)");
+  git(["tag", "v0.3.0"]);
   return git;
 }
 
@@ -48,6 +58,125 @@ describe("itemsBetween", () => {
     expect(itemsBetween("v0.1.0", "v0.3.0", { git, ids: IDS })).toEqual(["BAKE-2", "BAKE-3", "BAKE-4"]);
     expect(itemsBetween("v0.2.0", "v0.3.0", { git, ids: IDS })).toEqual(["BAKE-4", "BAKE-2"]);
     expect(itemsBetween(null, "v0.2.0", { git, ids: IDS })).toEqual(["BAKE-1", "BAKE-2", "BAKE-3"]);
+  });
+});
+
+describe("itemsBetween past a revert (RISA-5673)", () => {
+  const between = (/** @type {string[]} */ ...subjects) => {
+    const { git, commit } = newRepo();
+    for (const s of subjects) commit(s);
+    return itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+  };
+
+  it("leaves out an id a later revert names, in either form, and keeps one named again after it", () => {
+    const fix = "fix(oven): crust (BAKE-2)";
+    const other = "fix(oven): rise (BAKE-3)";
+    const back = "revert(oven): the crust waits (BAKE-2)";
+    expect(between(fix, other, back)).toEqual(["BAKE-3"]);
+    expect(between(fix, other, `Revert "${fix}"`)).toEqual(["BAKE-3"]);
+    expect(between(fix, `Revert "${fix}"`, `Revert "Revert "${fix}""`)).toEqual(["BAKE-2"]);
+    expect(between(fix, `Revert "${fix}"`, `Reapply "${fix}"`)).toEqual(["BAKE-2"]);
+    expect(between(fix, back, `Revert "${back}"`)).toEqual(["BAKE-2"]);
+    expect(between(fix, "revert(oven): the crust waits (OVEN-2)", fix)).toEqual(["BAKE-2"]);
+    // Of the backlog tool's word of an item, one before the last tag too, neither says a thing of its work.
+    const note = "chore(backlog): BAKE-2: note";
+    expect(between(fix, `Revert "${note}"`)).toEqual(["BAKE-2"]);
+    expect(between(`Revert "${note}"`, `Reapply "${note}"`)).toEqual([]);
+    expect(between("fix(oven): a revert keeps its crumbs (BAKE-2)")).toEqual(["BAKE-2"]);
+  });
+
+  it("leaves out what a revert names by its commit alone, a landing's whole branch too, until that is reverted", () => {
+    const { git, commit } = newRepo();
+    const now = () => workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    git(["checkout", "-q", "-b", "side"]);
+    const page = commit("feat(shop): a page");
+    commit("fix(shop): its hours (BAKE-5)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "feat(shop): land it", "side"]);
+    expect(now().commits).toContain(page);
+    expect([...now().named.keys()]).toEqual(["BAKE-5"]);
+    const landing = git(["rev-parse", "HEAD"]).trim();
+    const undo = commit(`fix: the shop as it was\n\nThis reverts commit ${landing}, reversing changes.`);
+    expect(now().commits).not.toContain(page);
+    expect(now().named.size).toBe(0);
+    commit(`fix: the shop back\n\nThis reverts commit ${undo}.`);
+    expect(now().commits).toContain(page);
+    expect([...now().named.keys()]).toEqual(["BAKE-5"]);
+  });
+
+  it("leaves out an item a landing names too, once its fix alone is reverted by its commit, until it lands again", () => {
+    const { git, commit } = newRepo();
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): crust (BAKE-2)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land it (BAKE-2)", "side"]);
+    expect(now()).toEqual(["BAKE-2"]);
+    const undo = commit(`fix: the crust as it was\n\nThis reverts commit ${fix}.`);
+    expect(now()).toEqual([]);
+    commit(`fix: the crust back\n\nThis reverts commit ${undo.slice(0, 9)}.`);
+    expect(now()).toEqual(["BAKE-2"]);
+    // The backlog tool's word of an item, taken back, is none of its work.
+    const note = commit("chore(backlog): BAKE-2: note\n\nBacklog-Tool: note");
+    commit(`Revert "chore(backlog): BAKE-2: note"\n\nThis reverts commit ${note}.`);
+    expect(now()).toEqual(["BAKE-2"]);
+  });
+
+  it("leaves out an item the landing alone names once a fix it brought is reverted, and keeps those its other fixes name", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): crust, naming no item");
+    const rise = commit("fix(oven): rise (BAKE-3)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land both (BAKE-2, BAKE-3)", "side"]);
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    const landing = git(["rev-parse", "HEAD"]).trim();
+    commit(`fix: the crust as it was\n\nThis reverts commit ${fix}.`);
+    expect(now()).toEqual(["BAKE-3"]);
+    // One that names its own item takes that alone.
+    git(["reset", "-q", "--hard", landing]);
+    commit(`fix: the rise as it was\n\nThis reverts commit ${rise}.`);
+    expect(now()).toEqual(["BAKE-2"]);
+  });
+
+  it("gives the messages of the work there alone: a breaking change kept for later is none", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    commit("feat(shop)!: new hours");
+    git(["checkout", "-q", "main"]);
+    commit("fix(oven): rise (BAKE-3)\n\nIts why.");
+    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: kept for the next batch", "side"]);
+    const { messages } = workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    expect(messages.some((m) => m.includes("Its why."))).toBe(true);
+    expect(messages.join("\n")).not.toContain("new hours");
+  });
+
+  it("leaves out a branch's work a merge brought nothing of, until it comes, and the backlog tool's own commits", () => {
+    const { git, commit } = newRepo();
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): one wait (BAKE-6)");
+    git(["checkout", "-q", "main"]);
+    commit("fix(oven): rise (BAKE-3)");
+    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: kept for the next batch (BAKE-8)", "side"]);
+    commit("chore(backlog): BAKE-7: filed\n\nBacklog-Tool: ci-file");
+    const quoting = commit("docs: such a commit ends (BAKE-10)\n\nBacklog-Tool: add");
+    expect(workBetween("v0.1.0", "HEAD", { git, ids: IDS }).commits).toContain(quoting);
+    git(["reset", "-q", "--hard", "HEAD^"]);
+    // The trunk's own commits stay, though the branch merged them in changing nothing.
+    git(["checkout", "-q", "side"]);
+    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: merge main", "main"]);
+    git(["checkout", "-q", "main"]);
+    expect(now()).toEqual(["BAKE-3"]);
+    // More work on that branch, landed as usual: git brings that alone.
+    git(["checkout", "-q", "side"]);
+    git(["reset", "-q", "--hard", "HEAD^"]);
+    commit("fix(oven): a second wait (BAKE-9)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land it", "side"]);
+    expect(now()).toEqual(["BAKE-3", "BAKE-9"]);
+    git(["cherry-pick", fix]);
+    expect(now()).toEqual(["BAKE-3", "BAKE-9", "BAKE-6"]);
   });
 });
 

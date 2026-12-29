@@ -7,6 +7,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)
+- **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, or edits of its own in the copy) a restart is refused, exit 3, and the session it would have ended goes on; a hand-over starts, its session told first. A project does nothing (RISA-5744)
+- **The tag proposal and a release's items leave out what a revert took back, or a merge that kept a branch's work for later**, and the proposal names the landed features by title. A project does nothing (RISA-5673)
 
 ## v0.58.1
 
