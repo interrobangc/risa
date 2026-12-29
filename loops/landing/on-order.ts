@@ -1,6 +1,6 @@
 // A landing past its code review rounds on an order of the user's (RISA-5627): `check-and-land --order <p-id>` is
-// `--by-user` where the order, an entry of the ledger of their words, holds now, and the coordinator, the Fable
-// reviewer and an Opus skeptic have each recorded a yes to the tip. Asked as the landing starts, before `land`, and by
+// `--by-user` where the order, an entry of the ledger of their words, holds now, and the coordinator and
+// a Fable skeptic have each recorded a yes to the tip. Asked as the landing starts, before `land`, and by
 // `land` itself up to its last look before the merge (code-gate.ts): the order may be dropped, or one of them say no,
 // while the checks run or the landing waits its turn.
 import { spawnSync } from "node:child_process";

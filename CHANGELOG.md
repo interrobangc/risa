@@ -9,6 +9,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **An open session can be made interactive on your word:** `risa session mark <session> --interactive` (`--unmark` takes it back), for a researcher or an extra backlog session, tells the session and is kept over its hand-overs; run it from a terminal, or tell the main backlog session or the coordinator. A session opened before there were marks could talk to you itself and comes out of its first hand-over unmarked: the main backlog session is now told so, and with which command to change it. A project whose user talks to such a session marks it once upgraded (RISA-5749)
 - **Mail to a researcher's old name says the new one:** a message or a reply to `backlog-<name>` is refused, naming `researcher-<name>`, where that one is up on the machine and no session has the old name; it was kept unread before. A project does nothing (RISA-5749)
 - **`risa hotfix <name> --follows <topic>` is taken again:** the command's flag check refused it. A project does nothing (RISA-5741)
+- **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land`); no Opus skeptic's. A project whose own docs name a third reader drops it (RISA-5745)
 
 ## v0.58.0
 

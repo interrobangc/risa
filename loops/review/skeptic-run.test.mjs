@@ -104,7 +104,7 @@ describe("risa skeptic run", () => {
     expect(prompt.trimEnd().split("\n").at(-1)).toMatch(/reads of the hub aren't available/);
   });
 
-  it("records an Opus skeptic's yes to a landing past its review rounds itself, asked that whatever its brief asks (RISA-5627)", () => {
+  it("records a Fable skeptic's yes to a landing past its review rounds itself, asked that whatever its brief asks (RISA-5627)", () => {
     const { dir, run, argv } = setup(CLAUDE);
     const TIP = "a".repeat(40);
     const records = join(dir, "records");
@@ -116,7 +116,7 @@ describe("risa skeptic run", () => {
         FAKE_ANSWER: answer,
       });
     expect(ask("go\nit holds", [], "bbbbbbb").status).toBe(1);
-    expect(ask("go\nit holds", ["--model", "sonnet"]).status).toBe(1);
+    expect(ask("go\nit holds", ["--model", "opus"]).status).toBe(1);
     expect(ask("go\nit holds\nbut read this").status).toBe(ANSWER_REFUSED_EXIT);
     expect(listRecords(records)).toEqual([]);
     const r = ask("go\nit holds");
@@ -124,7 +124,15 @@ describe("risa skeptic run", () => {
     const asked = argv().join("\n");
     expect(asked.indexOf(TIP)).toBeGreaterThan(asked.indexOf("be declined?"));
     expect(listRecords(records)).toMatchObject([
-      { kind: "land", action: "past-rounds", reader: "opus", verdict: "go", tip: TIP, topic: "t" },
+      {
+        kind: "land",
+        action: "past-rounds",
+        reader: "fable",
+        model: "fable",
+        verdict: "go",
+        tip: TIP,
+        topic: "t",
+      },
     ]);
   });
 

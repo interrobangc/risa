@@ -54,12 +54,12 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 
 ### Past the review rounds
 
-An order of the user's in the ledger (`risa fleet prefs`; its scope this project or all) may let finished work past round-3 blockers land without asking them. It stands on three yeses to the very tip, the report's other checks passed; whether the order holds now (some are for a night only) is the coordinator's to say.
+An order of the user's in the ledger (`risa fleet prefs`; its scope this project or all) may let finished work past round-3 blockers land without asking them. It stands on two yeses to the very tip, the report's other checks passed; whether the order holds now (some are for a night only) is the coordinator's to say.
 
-1. **Send the coordinator** the tip, the last blockers with your answer to each, and the order's id. It asks the Fable reviewer; you run the Opus skeptic: a land brief on the same facts, the full tip in it, _Running a skeptic_ with `--kind land --past-rounds <tip>`, which records its answer itself.
-2. **The other two record their own,** each from its own session, a yes as `go`: `risa skeptic record --kind land --action past-rounds --as coordinator|fable --topic <topic> --tip <tip> --verdict go|no --why "<one line>"` (the Fable reviewer with `--model <m>`). Nobody records another's.
-3. **File no question to the user before the three have answered.** A no, or a yes that can't be had, then becomes one, as a landing with no order does. A new commit needs three new yeses; a plain merge of the trunk doesn't.
-4. **With all three:** the landing call again with `--order <p-id>`, never `--by-user`. It checks the order and the three as it starts and up to the merge, and refuses naming what is missing. The order replaces the review rounds only: the tests and Codex gate as ever. It tells the user of the landing itself; a line reading NOT TOLD is yours to file. A hotfix goes to the user instead.
+1. **Send the coordinator** the tip, the last blockers with your answer to each, and the order's id. You run a fresh Fable skeptic: a land brief on the same facts, the full tip in it, _Running a skeptic_ with `--kind land --past-rounds <tip>`, which runs on Fable and records its answer itself.
+2. **The coordinator records its own,** from its own session, a yes as `go`: `risa skeptic record --kind land --action past-rounds --as coordinator --topic <topic> --tip <tip> --verdict go|no --why "<one line>"`. Nobody records another's.
+3. **File no question to the user before both have answered.** A no, or a yes that can't be had, then becomes one, as a landing with no order does. A new commit needs two new yeses; a plain merge of the trunk doesn't.
+4. **With both:** the landing call again with `--order <p-id>`, never `--by-user`. It checks the order and both yeses as it starts and up to the merge, and refuses naming what is missing. The order replaces the review rounds only: the tests and Codex gate as ever. It tells the user of the landing itself; a line reading NOT TOLD is yours to file. A hotfix goes to the user instead.
 
 ### Running a skeptic
 

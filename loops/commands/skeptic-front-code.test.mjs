@@ -196,8 +196,8 @@ describe("rounds and the brief, in a repo", async () => {
     expect(await other("prd-t", "opus", "opus")).toBe(1);
     expect(await other("coordinator", "fable", "fable")).toBe(1);
     expect(await other("backlog-lamp", "coordinator", "fable")).toBe(1);
-    expect(await other("backlog-lamp", "fable", "fable")).toBe(0);
-    expect(listRecords(dir).map((r) => r.reader)).toEqual(["coordinator", "fable"]);
+    expect(await other("backlog-lamp", "fable", "fable")).toBe(1);
+    expect(listRecords(dir).map((r) => r.reader)).toEqual(["coordinator"]);
     const held = await run("order", "p9");
     expect(held).toMatchObject({ code: 1, out: "" });
     expect(held.err).toContain("p9 can't be read");
