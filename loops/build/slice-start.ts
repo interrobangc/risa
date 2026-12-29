@@ -14,19 +14,31 @@
 // prompt.sh's stderr is this process's as it is written: a continuing prompt's slot wait shows while it
 // waits (RISA-3527).
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadConfig, toolCmd } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
+import { planFile, refreshPlan } from "../planning/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
-import { programFor, readRecord, rotatingNow, startHeadless, startHolder } from "../sessions/door.ts";
+import {
+  programFor,
+  readRecord,
+  recordLive,
+  rotatingNow,
+  sessionIdOf,
+  startHeadless,
+  startHolder,
+} from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
-import { liveHeadless, liveId, stopSlice, where } from "./slice-live.ts";
+import { liveHeadless, liveId, stopSlice, Taken, where } from "./slice-live.ts";
 import { modelOf } from "./slice-model.ts";
+import { fieldsOf } from "./slice-prompt.ts";
 import { handoffMarker } from "./slice-name.ts";
 import { dropStored, leadingBrief } from "./start-brief.ts";
 
@@ -53,7 +65,7 @@ export function headlessPrompt({
   return `${parts.join("\n\n")}\n`;
 }
 
-/** Another session holds the slice: nothing started, and no agent to spawn. */
+/** Another session holds the slice, or its plan can't be brought up: nothing started, and no agent to spawn. */
 class Held extends Error {}
 
 /**
@@ -76,6 +88,8 @@ export type StartOptions = {
   brief: string | null;
   /** The rotation's own start, which its marking never refuses. */
   rotation?: boolean;
+  /** The worktree's copy of the plan was brought up already. */
+  planRead?: boolean;
 };
 
 /** What a start is handed: how scheduling picks the account, and where its line goes. */
@@ -106,11 +120,29 @@ export const startSlice = (topic: string, n: string, options: StartOptions, give
 export const restartSlice = (topic: string, n: string, was: string | undefined, given: StartGiven) =>
   outcomeOf(() => {
     const w = where(topic, n);
-    const now = liveId(w);
-    if (rotatingNow(w.sessions, w.name, readRecord(w.sessions, w.name)) || (now && now !== (was ?? now)))
-      throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${now}`);
-    stopSlice(w);
-    start(topic, n, { continuing: true, brief: null }, given);
+    const refuseHeld = () => {
+      const record = readRecord(w.sessions, w.name);
+      const id = sessionIdOf(record);
+      const now = recordLive(record) ? id : "";
+      // One that took WAS's place and hasn't ended holds it too, though no list has it yet (RISA-4352).
+      const replaced = record && !record.ended && was && id !== was;
+      if (rotatingNow(w.sessions, w.name, record) || replaced || (now && now !== (was ?? now)))
+        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${id}`);
+      return { record, now };
+    };
+    const first = refuseHeld();
+    was = first.now;
+    // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
+    // rotation may end in them: who holds the slice is asked again, and the stop is of the first session alone.
+    refusePlan(w.worktree, topic, n);
+    const { record } = refuseHeld();
+    if (!first.record && record) throw new Held(`${w.name} was just started by another command`);
+    try {
+      if (first.record) stopSlice(w, first.record);
+    } catch (e) {
+      throw e instanceof Taken ? new Held(e.message) : e;
+    }
+    start(topic, n, { continuing: true, brief: null, planRead: true }, given);
   });
 
 /** The id of the session slice N runs in now, or "". */
@@ -148,7 +180,7 @@ function launch(
   w: ReturnType<typeof where>,
   topic: string,
   n: string,
-  { continuing, brief: given, rotation }: StartOptions,
+  { continuing, brief: given, rotation, planRead }: StartOptions,
   account: AccountBeside,
   left: { drop: string | null },
 ) {
@@ -159,6 +191,10 @@ function launch(
     if (holder) throw new Held(holder);
   };
   refuseHeld();
+  // A rotation has ended the old session: its successor starts all the same, and is told.
+  const stale = continuing && rotation ? bringPlan(w.worktree, topic).stale : null;
+  if (stale) console.error(`slice ${topic}-${n}: ${stale}`);
+  if (continuing && !rotation && !planRead) refusePlan(w.worktree, topic, n);
   const brief = leadingBrief(w, topic, n, { given, continuing });
   if (!continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
@@ -167,7 +203,7 @@ function launch(
   }
   const prompt = headlessPrompt({
     prompt: slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli }),
-    brief: brief.text,
+    brief: [stale, brief.text].filter(Boolean).join("\n\n"),
     n,
   });
   // The continuing prompt waits for a slice slot: a rotation's successor may be up by now.
@@ -198,6 +234,42 @@ function launch(
   brief.taken();
   // The fresh session has its brief: the store's copy goes (rotate-into.sh drops its own --brief's).
   if (continuing && brief.found) left.drop = "left there, only a --continue start under 24 hours reads it";
+}
+
+/**
+ * The store's plan as it is now over a slice's copy: a session that goes on read the section its worktree was made
+ * with, and handed the old work off again (RISA-5744). STORED: the plan is the store's, not the repo's. STALE:
+ * why it couldn't be brought up, and what mends it, the copy left as it was; else null.
+ */
+function bringPlan(worktree: string, topic: string): { stored: boolean; stale: string | null } {
+  try {
+    return { stored: refreshPlan(loadConfig().config, topic, worktree), stale: null };
+  } catch (e) {
+    const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    const stale = `the plan in ${worktree} may be older than the saved one, as it couldn't be brought up: ${why}. Before going by it: ${toolCmd.prd} backlog plans pull ${topic} --dir ${worktree}`;
+    return { stored: true, stale };
+  }
+}
+
+/** Throws where slice N would go on by an older plan, or the saved one has no such slice to go on with. */
+function refusePlan(worktree: string, topic: string, n: string) {
+  const { stored, stale } = bringPlan(worktree, topic);
+  if (stale) throw new Held(`${stale}, then start slice ${n} again`);
+  const { config } = loadConfig();
+  const file = join(worktree, planFile(config, topic, "plan"));
+  const gone = `the saved plan of ${topic} has no slice ${n} to go on with`;
+  if (!existsSync(file)) {
+    if (stored) throw new Held(gone);
+    return;
+  }
+  let found: boolean;
+  try {
+    // As its prompt reads it, which comes only once the old session is stopped.
+    found = fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config).found;
+  } catch (e) {
+    throw new Held(e instanceof Error ? e.message : String(e));
+  }
+  if (stored && !found) throw new Held(gone);
 }
 
 /**
