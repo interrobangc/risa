@@ -19,8 +19,8 @@
 //       reopened and command too, which session.sh would otherwise overwrite, as an input is no reopen.
 //   node headless.ts stop <name> [--if-live] [<process> [<pid>]]
 //       (exit 3, with nothing stopped, when NAME's record is another process's than PROCESS, chat-run.ts processIdOf, or it
-//       runs under another pid than PID, its program's service having started it again; exit 5, with nothing stopped and
-//       no stop tried, when that look can't be made) the program's own stop (failing, under each of the machine's account folders and the default:
+//       runs under another pid than PID, its program's service having started it again; exit 5, with nothing stopped,
+//       when it fails before the program's own stop was asked, whatever the cause) the program's own stop (failing, under each of the machine's account folders and the default:
 //       stopDirs, RISA-4382), then the record's `ended`; when the stop fails and the record's own process still
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
 //       With --if-live (`end`'s): exit 4 when it is dead, its end recorded, and 5 when that can't be told; else it says first that it ends it, as stopping the
@@ -34,7 +34,7 @@ import { toolCmd } from "../config/config.ts";
 import { accountsOf, headlessKinds, loadMachineConfig } from "../config/machine.ts";
 import { mainOf } from "../config/host.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { defaultDir, launchFolder, liveDirRefusal, readRecord, writeRecord } from "./record.ts";
+import { defaultDir, launchFolder, liveDirRefusal, readRecord, readRecordStrict, writeRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { isLive, liveState } from "./liveness.ts";
 import type { LiveState } from "./liveness.ts";
@@ -229,24 +229,37 @@ function runsStill(name: string, record: SessionRecord, said = ""): boolean {
 
 /** Stops nothing: NAME's record is another process's than the one meant, or was taken while it was looked at. */
 class Taken extends Refusal {}
-/** Stops nothing, and no stop was tried: whether NAME's session runs can't be told now. */
-class Untold extends Refusal {}
+/** Whether this run has asked a program to stop its session: until then a failure leaves it untouched (exit 5). */
+let asked = false;
+/** PROGRAM's own stop of RECORD's session. */
+function ask(program: ReturnType<typeof adapterFor>, record: RunnerRecord): Stopped {
+  asked = true;
+  return program.stop(record);
+}
 
 /**
  * NAME's record and whether its session runs, ONLY its process where given, both still so once the look, about a
  * second on a hosted one, is over: its service or a fresh launch may have taken the record meanwhile, and a stop by
  * its job's id would end what runs now. One look, never a second at what took it: a change is Taken, and what can't
- * be read is Untold, with its cause.
+ * be read, its record too, a refusal with its cause.
  */
 function steadyLook(name: string, only?: string): { seen: SessionRecord | null; now: LiveState } {
   const nothing = "nothing was stopped";
-  const seen = readRecord(defaultDir(), name);
+  const cause = (why: string) => new Refusal(`whether ${name} runs can't be told (${why}); ${nothing}`);
+  // An unreadable record is never an absent one, which reads as a session that is gone.
+  const read = () => {
+    try {
+      return readRecordStrict(defaultDir(), name);
+    } catch (e) {
+      throw cause(`its record: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const seen = read();
   if (only && seen && processIdOf(seen) !== only)
     throw new Taken(`${name} is another process's now, not ${only}'s; ${nothing}`);
   const now = liveState(seen);
-  const cause = (why: string) => new Untold(`whether ${name} runs can't be told (${why}); ${nothing}`);
   if (now.state === "unknown") throw cause(now.cause);
-  const after = readRecord(defaultDir(), name);
+  const after = read();
   if (["pid", "launchId", "bgId", "started"].some((k) => after?.[k] !== seen?.[k]))
     throw new Taken(`${name} was taken by another process during the look at it; ${nothing}`);
   if (now.state === "dead") return { seen, now };
@@ -268,7 +281,7 @@ function stopHosted(name: string, record: SessionRecord & RunnerRecord) {
   const program = adapterFor(record);
   const r = stopAnywhere(
     record,
-    (rec) => program.stop(rec),
+    (rec) => ask(program, rec),
     stopDirs(record.configDir, accountDirs(), defaultHome()),
   );
   if (r.ok) return;
@@ -350,7 +363,7 @@ if (isMain(import.meta.url)) {
       if (!program.can.hosted) {
         // No service of the program's: the session is its own process tree, judged by its pid and start.
         if (runsStill(name, record)) {
-          const r = program.stop(asLaunched(name, record));
+          const r = ask(program, asLaunched(name, record));
           if (!r.ok) throw new Refusal(`couldn't stop ${name}: ${r.said}`);
           // Stopped, but by the signal: why its own stop didn't do it.
           if (r.said) console.error(`headless: ${name}: ${r.said}`);
@@ -372,6 +385,6 @@ if (isMain(import.meta.url)) {
     } else throw new Refusal(usage);
   } catch (e) {
     console.error(`headless: ${e instanceof Error ? e.message : String(e)}`);
-    process.exitCode = e instanceof Taken ? 3 : e instanceof Untold ? 5 : 1;
+    process.exitCode = e instanceof Taken ? 3 : cmd === "stop" && !asked ? 5 : 1;
   }
 }

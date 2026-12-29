@@ -501,6 +501,24 @@ wait $!
     expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
   });
 
+  it.each([
+    ["its record can't be read", HOSTED, "{", {}],
+    ["its record is gone", HOSTED, null, {}],
+    ["its driver can't be read after the look", DRIVEN, "", { PS_FAILS: "headless.ts stop", PS_CALLS: LATER }],
+  ])("says that no stop was asked when %s (RISA-5708)", async (_, fields, text, fails) => {
+    const s = await session();
+    const row = { pid: s.pid, id: HOSTED.bgId, kind: "background", startedAt: Date.now() };
+    writeFileSync(join(state, "rows.json"), JSON.stringify([row]));
+    record("prd-own", s.pid, { launchId: "l-1", ...fields });
+    const file = join(sessions, "prd-own.json");
+    if (text === null) rmSync(file);
+    else if (text) writeFileSync(file, text);
+    const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", `l-1.${s.pid}`, String(s.pid)];
+    expect(await start(process.execPath, stop, fails).done).toBe(5);
+    expect(existsSync(join(state, "ps-failed"))).toBe("PS_FAILS" in fails);
+    expect([alive(s.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
+  });
+
   it("records no end where a new process took the record during the look and the old one reads dead (RISA-5709)", async () => {
     const s = await session();
     process.kill(s.pid, "SIGKILL");

@@ -52,8 +52,8 @@
 #    --self` waits on (it reads and removes it), since this runs detached.
 # 2. Ends the old pid: a background session's record (headless, at that pid: its pid the
 #    record's, or the one the daemon moved it to) through `headless.ts stop <name>` (claude
-#    stop <bgId> under the record's config folder; it writes ended), else TERM. Where that stop can't
-#    tell twice whether the session runs, nothing is ended and the rotation is over (RISA-5708). Then a wait
+#    stop <bgId> under the record's config folder; it writes ended), else TERM. Where that stop fails
+#    twice before the program was asked, nothing is ended and the rotation is over (RISA-5708). Then a wait
 #    of up to RISA_ROTATE_WAIT seconds (default 20) for it to go, KILL after it, and, for a
 #    record session.sh wrote in the foreground, for that session.sh to record the end, so
 #    that write can't land on the new record. Then the old pid's mail waits and `asks --watch`
@@ -262,7 +262,7 @@ code=0
 ((code != 3)) || replaced
 
 if [[ -n $headless ]]; then
-  # 5: the look before the stop failed (ps, its service), so the job's own stop was never tried, and its service would
+  # 5: it failed before the job's own stop was asked (ps, its service, its record unread), and its service would
   # resume a session ended by signal alone (RISA-5708): one more try, then this run gives up.
   for try in 1 2; do
     code=0
@@ -271,7 +271,7 @@ if [[ -n $headless ]]; then
     sleep 2
   done
   ((code != 3)) || replaced
-  ((code != 5)) || ends_nothing "whether $name runs can't be told, so its stop wasn't tried"
+  ((code != 5)) || ends_nothing "the stop of $name failed before its program was asked to stop it"
   ((code == 0)) ||
     echo "rotate-into: the headless stop of $name failed: ending pid $old by signal." >&2
 else

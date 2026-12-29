@@ -441,7 +441,7 @@ describe("headless.ts stop and attach-line", () => {
 
   it("refuses a record that isn't headless", () => {
     writeRecord(sessions, "plan-T", { kind: "plan", pid: pidA });
-    expect(headless(["stop", "plan-T"]).status).toBe(1);
+    expect(headless(["stop", "plan-T"]).status).toBe(5);
     expect(headless(["attach-line", "plan-T"]).stderr).toMatch(/no headless record/);
   });
 });

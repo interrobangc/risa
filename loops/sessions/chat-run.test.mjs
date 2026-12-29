@@ -8,7 +8,7 @@ import { processOf } from "../shared/processes.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { closeDue, closeRun, endWaits, endsWaiting } from "./chat-close.ts";
+import { closeDue, closeRun, endWaits, endsWaiting, reopenRun } from "./chat-close.ts";
 import * as chat from "./chat-run.ts";
 import { readRecord, writeRecord } from "./record.ts";
 
@@ -321,18 +321,33 @@ describe("closing a run", () => {
     expect(closeRun(s.sessions, "scout", NOW, own)).toBe("wait");
   });
 
-  it("leaves alone a process that took over while the ask waited for the lock", async () => {
+  it("takes mail again once its session goes on after all, asked for its own process", () => {
     const s = inTurn();
     s.take("k", "m1");
+    expect(s.close()).toBe("wait");
+    reopenRun(s.sessions, "scout", "launch-0.1");
+    expect(s.file()?.closing).toBe(NOW);
+    reopenRun(s.sessions, "scout", chat.processIdOf(/** @type {any} */ (readRecord(s.sessions, "scout"))));
+    expect(s.file()).toMatchObject({ closing: null, waited: null });
+    expect(s.take("k2", "m2")).toBe("ok");
+  });
+
+  it.each([
+    ["closeRun", null],
+    ["reopenRun", NOW],
+  ])("leaves alone a process that took over while %s waited for the lock", async (fn, closing) => {
+    const s = inTurn();
+    s.take("k", "m1");
+    if (closing) s.close();
     const asked = join(testTempDir("chat-close"), "asked");
     const script = `
-      const [module, run, asked] = process.argv.slice(1);
+      const [module, run, asked, fn] = process.argv.slice(1);
       import(module).then((m) => {
         const r = JSON.parse(run);
         require("node:fs").writeFileSync(asked, "");
-        console.log(m.closeRun(r.sessions, r.name));
+        console.log(m[fn](r.sessions, r.name));
       });`;
-    const args = ["-e", script, join(import.meta.dirname, "chat-close.ts"), JSON.stringify(s.run), asked];
+    const args = ["-e", script, join(import.meta.dirname, "chat-close.ts"), JSON.stringify(s.run), asked, fn];
     const pause = (/** @type {number} */ ms) =>
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     let out = "";
@@ -352,8 +367,8 @@ describe("closing a run", () => {
     );
     await done;
     expect(existsSync(asked)).toBe(true);
-    expect(out).toBe("clear\n");
-    expect(s.file()?.closing).toBeNull();
+    expect(out).toBe(fn === "closeRun" ? "clear\n" : "undefined\n");
+    expect(s.file()?.closing).toBe(closing);
   });
 
   it("is clear for a session that is over", () => {

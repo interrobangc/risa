@@ -27,6 +27,13 @@ function liveRun(sessions: string, name: string): { run: Run; file: RunFile; pro
   return file && runs(record) ? { run, file, process: processIdOf(record) } : null;
 }
 
+/** Under the lock, whether NAME is LIVE's process yet, FILE its run's: its launch may have been resumed while the lock was waited for. */
+function stillIts(sessions: string, name: string, live: { file: RunFile; process: string }, file: RunFile) {
+  const record = readRecord(sessions, name);
+  const { socket } = live.file;
+  return record !== null && processIdOf(record) === live.process && (socket === null || file.socket === socket);
+}
+
 export type CloseAnswer = "clear" | "wait" | "late";
 const closeAnswer = (file: RunFile, now: number): CloseAnswer =>
   !holdsMail(file, now) ? "clear" : now - (file.closing ?? now) < closeWaitMs() ? "wait" : "late";
@@ -42,11 +49,7 @@ export function closeRun(sessions: string, name: string, now = Date.now(), only 
   const live = liveRun(sessions, name);
   if (!live || (only && live.process !== only)) return "clear";
   return change(live.run, "clear", (file) => {
-    // Its launch may have been resumed while this waited for the lock: that process isn't the one to close.
-    const record = readRecord(sessions, name);
-    const { socket } = live.file;
-    if (!record || processIdOf(record) !== live.process || (socket !== null && file.socket !== socket))
-      return "clear";
+    if (!stillIts(sessions, name, live, file)) return "clear";
     if (file.closing === null || now - file.closing >= CLOSING_KEPT_MS) file.closing = now;
     const answer = closeAnswer(file, now);
     file.waited = answer === "wait" ? now : null;
@@ -59,6 +62,7 @@ export function reopenRun(sessions: string, name: string, only = "") {
   const live = liveRun(sessions, name);
   if (!live || (only && live.process !== only)) return;
   change(live.run, undefined, (file) => {
+    if (!stillIts(sessions, name, live, file)) return;
     file.closing = null;
     file.waited = null;
   });
