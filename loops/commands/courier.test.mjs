@@ -1,6 +1,6 @@
 // The courier (`courier.ts`) with its real facts, run files, socket and hub (one freshHub for the file), and the session's own hook
 // played by the test (courier-fixture.ts). The courier's own process is courier-process.test.mjs's.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
@@ -19,6 +19,7 @@ import {
   stateOf,
   useCourierHub,
 } from "../test-support/courier-fixture.ts";
+import { courierFacts } from "./courier-facts.ts";
 
 const CONSOLE_OPS = /^(console|courier)\./;
 
@@ -391,7 +392,8 @@ it("a run file that can't be read costs its own session alone, and the project i
   const path = join(m.home, "bakery", ".loops", ".chat", "scout", `${scout.run.launch}.json`);
   /** @type {{ path: string, why: string }[]} */
   const told = [];
-  for (const text of ['{"v":1,"ma', "{}"]) {
+  const lost = '{"v":1,"takes":{"t":null},"claimed":[],"left":[]}';
+  for (const text of ['{"v":1,"ma', "{}", lost]) {
     told.length = 0;
     writeFileSync(path, text);
     const waits = await m.send("for the scout");
@@ -414,4 +416,13 @@ it("a run file that can't be read costs its own session alone, and the project i
     chat.endTurn(cook.run);
     await stop();
   }
+});
+
+it("a run file that can't be read is one report in its project, over a restart of the courier too", async () => {
+  const m = await machine();
+  const file = { name: "scout", path: join(m.home, "l1.json"), why: "it isn't a run file", at: 5 };
+  for (const at of [5, 5, 6])
+    await courierFacts({ env: m.env, log: () => {} }).tellBad(m.sessions, { ...file, at });
+  const asks = readdirSync(join(m.home, "bakery", ".loops", ".asks")).filter((f) => /^a\d+\.json$/.test(f));
+  expect(asks).toHaveLength(2);
 });

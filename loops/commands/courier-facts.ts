@@ -9,7 +9,7 @@ import { chatFacts, sessionsDirOf } from "../sessions/door.ts";
 import type { Db } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { claimHolder } from "./claim-holder.ts";
-import { envOf, reportOnce } from "./report-once.ts";
+import { projectEnv, reportOnce } from "./report-once.ts";
 
 /** How long the projects are taken as read. */
 const PROJECTS_MS = 30_000;
@@ -49,7 +49,7 @@ export function courierFacts({
       const main = projects().find((p) => p.folder === folder)?.main;
       if (!main) return;
       const text = `The session ${name} takes no phone chat on ${machineName(env)}, as its chat file can't be read (${why}): ${path}. Its phone messages wait, and one it was given and hadn't answered isn't told of. Every other session goes on. Start the session again, or remove the file once it is over.`;
-      const told = { main, env: envOf(main, env) };
+      const told = { main, env: projectEnv(main, env) };
       await reportOnce(told, { topic: "courier", text, key: `chat file ${path} ${at}` });
     },
     holders: async (db: Db) => {

@@ -120,6 +120,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
   const lives = new Map<string, Life>();
   /** Since when each run's lock was held whenever takeIn tried it, and each name's whenever its look did. */
   const busy = new Map<string, number>();
+  /** By folder: since when each name's lock was held whenever forgetLogs tried it. */
+  const unforgotten = new Map<string, Map<string, number>>();
   const keyOf = (folder: string, { record }: Pick<Row, "record">) =>
     `${folder}/${record.pid}/${record.started}`;
 
@@ -188,11 +190,13 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     return name.includes("/") ? null : name;
   };
   /** The sessions of FOLDER whose lock has been held at each look for BUSY_MS. */
-  const heldLong = (folder: string) =>
-    [...busy].flatMap(([key, since]) => {
-      const name = nameIn(folder, key);
-      return name === null || Date.now() - since < BUSY_MS ? [] : [`${name}'s chat stays locked`];
-    });
+  const heldLong = (folder: string) => {
+    const looked = [...busy].map(([key, since]) => [nameIn(folder, key), since] as const);
+    const long = [...looked, ...(unforgotten.get(folder) ?? [])].flatMap(([name, since]) =>
+      name === null || Date.now() - since < BUSY_MS ? [] : [`${name}'s chat stays locked`],
+    );
+    return [...new Set(long)];
+  };
   /** Whether RUN, which couldn't be taken in, is still worth trying. */
   const isRecent = (run: chat.Run, file: chat.RunFile, now: number) =>
     now - (lastWrite(run, file) ?? now) < KEEP_MS;
@@ -305,6 +309,8 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     logs: (folder) => {
       // As the last look read them: a session that has just started runs.
       const live = (record: SessionRecord) => lives.get(keyOf(folder, { record }))?.pid !== null;
+      // Published, it has nothing to forget.
+      unforgotten.delete(folder);
       // First, on the publisher's own beat: a launch nobody bound is read as soon as any other.
       const failed = faultsOf(takeIn(folder));
       const found = logs.logsOf(folder, { live });
@@ -316,7 +322,11 @@ export function chatFacts(): Omit<CourierFacts, "machine" | "projects" | "holder
     readLog: (run, conversation, seen) =>
       whenFree(() => logs.readLog(runOf(run), conversation, seen), BRIEF_WAIT_MS),
     stopTold: (stop, entry) => whenFree(() => logs.stopTold(runOf(stop.run), stop.id, entry), BRIEF_WAIT_MS),
-    forgetLogs: logs.forgetLogs,
+    forgetLogs: (folder) => {
+      const was = unforgotten.get(folder);
+      const held = logs.forgetLogs(folder).map((name) => [name, was?.get(name) ?? Date.now()] as const);
+      unforgotten.set(folder, new Map(held));
+    },
     flag: ({ folder, name }, up) => {
       const file = chat.mailFlag(folder, name);
       if (up === existsSync(file)) return;

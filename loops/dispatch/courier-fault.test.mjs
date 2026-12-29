@@ -1,5 +1,5 @@
 // The word on a courier that can't be installed (courier-fault.ts), its report filed by a stand-in.
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -7,8 +7,8 @@ import { LASTING_MS, OTHERS_MS, followCourier } from "./courier-fault.ts";
 
 const T0 = Date.parse("2026-11-30T09:00:00.000Z");
 
-/** A machine whose reports end with the exits in ENDS, then well, each under an id of the letter IDS. */
-function machine(/** @type {number[]} */ ends = [], ids = "a") {
+/** A machine whose reports end with the exits in ENDS, then well, each under an id of the letter IDS; MEANWHILE runs as one is filed. */
+function machine(/** @type {number[]} */ ends = [], ids = "a", meanwhile = () => {}) {
   const home = testTempDir("courier-fault");
   const env = { HOME: home, RISA_MACHINE_NAME: "galley" };
   /** @type {string[][]} */
@@ -16,6 +16,7 @@ function machine(/** @type {number[]} */ ends = [], ids = "a") {
   /** @type {string[]} */
   const lines = [];
   const run = (/** @type {string} */ _cmd, /** @type {string[]} */ args) => {
+    meanwhile();
     const status = ends.shift() ?? 0;
     if (!status) filed.push(args);
     return { status, out: status ? "no store" : `${ids}${filed.length}` };
@@ -89,4 +90,38 @@ it("is told once queued, the hub out of reach: no other project tells of it too"
   for (const ms of [0, LASTING_MS, LASTING_MS + 1]) await m.at(ms);
   for (const ms of [OTHERS_MS, OTHERS_MS + 1]) await m.at(ms, "failed", "mill");
   expect(m.filed).toHaveLength(1);
+});
+
+it("that ran while its report was filed fails anew after, and that is told too", async () => {
+  /** @type {(() => void)[]} */
+  const between = [];
+  const m = machine([], "a", () => between.shift()?.());
+  await m.at(0);
+  // Another project's watchdog starts it, then finds it failing again, all while the first one's report is filed.
+  between.push(() => {
+    void m.at(LASTING_MS + 1, "started", "mill");
+    void m.at(LASTING_MS + 2, "failed", "mill");
+  });
+  await m.at(LASTING_MS);
+  expect(JSON.parse(readFileSync(m.note, "utf8"))).toMatchObject({ told: false });
+  await m.at(2 * LASTING_MS + 2, "failed", "mill");
+  expect(m.filed).toHaveLength(2);
+  const once = machine([], "a", () => void once.at(LASTING_MS + 1, "started", "mill"));
+  for (const ms of [0, LASTING_MS]) await once.at(ms);
+  expect([once.filed.length, existsSync(once.note)]).toEqual([1, false]);
+});
+
+it("whose note can't be read says so, and is told: ten minutes on, or at once where none can be read back", async () => {
+  const m = machine();
+  await m.at(0);
+  writeFileSync(m.note, "{");
+  await m.at(LASTING_MS);
+  expect(m.lines.join()).toMatch(/note of its failure can't be read.*JSON/);
+  expect(m.filed).toEqual([]);
+  await m.at(2 * LASTING_MS);
+  expect(m.filed).toHaveLength(1);
+  rmSync(m.note);
+  mkdirSync(m.note);
+  await m.at(3 * LASTING_MS);
+  expect(m.word(1, "--once")).toBe("courier galley 2026-11-30");
 });

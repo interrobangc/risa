@@ -155,6 +155,27 @@ const fresh = (now: number, program?: string): RunFile => ({
   waited: null,
 });
 
+type Fields = Record<string, unknown>;
+const isObject = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
+const isText = (v: unknown) => typeof v === "string";
+const isListOf = (v: unknown, is: (one: unknown) => boolean) => Array.isArray(v) && v.every(is);
+/** Whether V is a list of objects whose fields TEXTS are strings. */
+const isListWith = (v: unknown, ...texts: string[]) =>
+  isListOf(v, (one) => isObject(one) && texts.every((t) => isText(one[t])));
+const orNone = (v: unknown, is: (v: unknown) => boolean) => v === undefined || v === null || is(v);
+
+/** Whether FILE holds what its readers go into without a look: a list or a take of another shape would throw there, and cost every session. */
+const isRunFile = (file: unknown): boolean =>
+  isObject(file) &&
+  isObject(file.takes) &&
+  Object.values(file.takes).every((t) => isObject(t) && orNone(t.bad, (bad) => isListOf(bad, isText))) &&
+  isListWith(file.claimed, "id", "token") &&
+  isListOf(file.left, isText) &&
+  [file.conversation, file.transcript, file.socket].every((v) => orNone(v, isText)) &&
+  [file.turn, file.asking].every((v) => orNone(v, isObject)) &&
+  orNone(file.earlier, (v) => isListWith(v, "conversation", "transcript")) &&
+  orNone(file.stops, (v) => isListWith(v, "id", "conversation", "said"));
+
 /** RUN's file, or null when there is none. Throws where it can't be read, or isn't a run's. */
 export function readRun(run: Run): RunFile | null {
   let text: string;
@@ -164,10 +185,9 @@ export function readRun(run: Run): RunFile | null {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
-  const file = JSON.parse(text) as RunFile | null;
-  if (!file?.takes || !Array.isArray(file.claimed) || !Array.isArray(file.left))
-    throw new Error("it isn't a run file");
-  return file;
+  const file: unknown = JSON.parse(text);
+  if (!isRunFile(file)) throw new Error("it isn't a run file");
+  return file as RunFile;
 }
 
 const marker = (file: string, on: boolean) => {

@@ -313,7 +313,7 @@ export function startPublisher(
         continue;
       }
       const entries = published(got.entries);
-      const a = { to: f.stored, end: false, entries, run: run.launch };
+      const a = { to: f.stored, end: false, entries, run: run.launch, beside: true };
       if (entries.length && !(await append(p, log, f, a))) return { more: true, all: false };
       f.others.set(file, got.end);
       if (got.end < got.size) {
@@ -324,12 +324,19 @@ export function startPublisher(
     return { more, all };
   }
 
-  /** One append for LOG, of RUN's file if it isn't the one read, up to TO, whose answer F takes in; false where the hub had it otherwise. */
+  /** One append for LOG, of RUN's file where it is one BESIDE the one read, up to TO, whose answer F takes in; false where the hub had it otherwise. */
   async function append(
     { project }: Project,
     log: OwnLog,
     f: Followed,
-    a: { to: number; end: boolean; entries: RunTurnEntry[]; closedAt?: string; run?: string },
+    a: {
+      to: number;
+      end: boolean;
+      entries: RunTurnEntry[];
+      closedAt?: string;
+      run?: string;
+      beside?: boolean;
+    },
   ): Promise<boolean> {
     const { name, launch } = log.read;
     const { conversation } = log;
@@ -355,32 +362,47 @@ export function startPublisher(
     return true;
   }
 
-  /** The message in a file of LOG that is the answer STOP ended with, none of USED; null: it is in none. */
-  function answerOf(stop: StopHere, log: OwnLog, f: Followed, used: string[]): string | null {
+  /** The message in a file of LOG that is the answer STOP ended with, none of USED; null: it is in none; undefined: one couldn't be looked in. */
+  function answerOf(stop: StopHere, log: OwnLog, f: Followed, used: string[]): string | null | undefined {
     const ask = { hash: stop.said, turn: stop.turn, settled: used, stop: stop.id };
     const found = log.read.said({ ...ask, end: f.read });
     if (found !== null) return found;
-    for (const run of log.runs)
+    let all = true;
+    for (const run of log.runs) {
+      const of = `answer ${run.transcript}`;
       try {
         const file = fileOf(run);
         const end = f.others.get(file);
         const entry = end === undefined || file === f.reader ? null : run.said({ ...ask, end });
+        said.delete(of);
         if (entry !== null) return entry;
-      } catch {
-        // fallback: a file that can't be read has no answer now; readOthers has told of it
+      } catch (e) {
+        // fallback: its answer is looked for again at the next round
+        say(of, `${run.name}'s conversation file from before can't be looked in for an answer: ${why(e)}`);
+        all = false;
       }
-    return null;
+    }
+    return all ? null : undefined;
   }
 
-  /** LOG's finished turns whose answer had its time to come: each found in the file, or told as not captured. False: later. */
-  async function settleStops(p: Project, log: OwnLog, f: Followed): Promise<boolean> {
+  /**
+   * LOG's finished turns whose answer had its time to come: each found in a file, or told as not captured, that only
+   * where ALL its files are read to their ends. False: later.
+   */
+  async function settleStops(p: Project, log: OwnLog, f: Followed, all: boolean): Promise<boolean> {
     const used = log.stops.flatMap((s) => s.entry ?? []);
+    let settled = true;
     for (const stop of unsettled(log).sort((a, b) => a.at - b.at)) {
       const age = now() - stop.at;
       if (age < SETTLE_MS) return false;
-      let entry: string | null = null;
+      let entry: string | null | undefined = null;
       if (age >= KEEP_MS) tell(`an answer of ${iso(stop.at)} of ${p.project}/${stop.run.name} is given up`);
       else entry = answerOf(stop, log, f, used);
+      if (entry === undefined || (entry === null && !all && age < KEEP_MS)) {
+        // It may be in what wasn't read: one after it that is found is settled all the same.
+        settled = false;
+        continue;
+      }
       if (entry !== null) used.push(entry);
       else if (age < KEEP_MS) {
         const missing: RunTurnEntry = {
@@ -394,7 +416,7 @@ export function startPublisher(
       }
       await facts.stopTold(stop, entry);
     }
-    return true;
+    return settled;
   }
 
   /**
@@ -454,7 +476,7 @@ export function startPublisher(
     if (more) return true;
     if (got.end < got.size && !(await takeTail(p, log, f))) return false;
     f.behind = null;
-    if (!(await settleStops(p, log, f)) || log.held || f.done) return false;
+    if (!(await settleStops(p, log, f, others.all)) || log.held || f.done) return false;
     const { mtimeMs, size } = statFile(log.read);
     if (now() - mtimeMs < SETTLE_MS || size !== f.read) return false;
     const stops = log.stops.map((s) => s.id);
@@ -552,7 +574,8 @@ export function startPublisher(
       if (!projects().some((p) => p.folder === run.folder)) return false;
       const f = followed.get(log.conversation);
       if (f && !isOwners(run, f)) return false;
-      if (tooOld(run)) {
+      // Its launch may have had it in several files: the last one written counts.
+      if (log.runs.every(tooOld)) {
         const label = `${run.name}'s conversation ${log.conversation}`;
         say(log.conversation, `${label} was last written over ${KEEP_DAYS} days ago: it is given up`);
         return false;

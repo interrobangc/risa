@@ -138,8 +138,9 @@ export const stopTold = (run: Run, id: string, entry: string | null) =>
     file.stops = file.stops?.filter((s) => !usedUp(s));
   });
 
-/** Nothing in SESSIONS' folder is to be read: its project isn't published. A run whose lock is held is left to the next call. */
-export function forgetLogs(sessions: string) {
+/** Nothing in SESSIONS' folder is to be read: its project isn't published. A run whose lock is held is left to the next call: the answer is their sessions' names. */
+export function forgetLogs(sessions: string): string[] {
+  const held = new Set<string>();
   for (const { run, file } of chatRuns(sessions))
     if (file.earlier || file.stops)
       try {
@@ -151,5 +152,7 @@ export function forgetLogs(sessions: string) {
         );
       } catch (e) {
         if (!(e instanceof ChatBusy)) throw e;
+        held.add(run.name);
       }
+  return [...held];
 }

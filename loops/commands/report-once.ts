@@ -13,7 +13,7 @@ const LIMIT_MS = 40_000;
 export type Told = { main: string; env: NodeJS.ProcessEnv; stop?: AbortSignal };
 
 /** ENV for the commands of the project whose main checkout is MAIN: no other project's config or folders are in it. */
-export function envOf(main: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function projectEnv(main: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const its: NodeJS.ProcessEnv = { ...env, RISA_CONFIG: configIn(main) ?? join(main, CONFIG_NAME) };
   for (const name of ["RISA_ASKS_DIR", "RISA_MESSAGES_DIR", "RISA_SESSIONS_DIR"]) delete its[name];
   return { ...its, RISA_ASKS_DIR: asksDirOf(main, its) };

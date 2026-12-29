@@ -17,7 +17,7 @@ import { machineName } from "../config/machine-name.ts";
 import { DONE_KEEP_MS, MAX_TEXT, deliverLocal, ownMailbox } from "../messaging/door.ts";
 import { clearOutage, noteOutage, outageKey, outageTold } from "../providers/door.ts";
 import { headOf, isMain } from "../shared/is-main.mjs";
-import { envOf, reportOnce, runCommand } from "./report-once.ts";
+import { projectEnv, reportOnce, runCommand } from "./report-once.ts";
 import type { Told } from "./report-once.ts";
 
 /** The topic its report is filed under, and the sender its message names. */
@@ -56,7 +56,7 @@ function deliver(main: string, text: string, key: string, since?: string) {
 function toldIn(by: string | undefined, main: string, env: NodeJS.ProcessEnv): Omit<Told, "stop"> {
   if (!by || by === main || !existsSync(by))
     return { main, env: { ...env, RISA_ASKS_DIR: env.RISA_ASKS_DIR || asksDirOf(main, env) } };
-  return { main: by, env: envOf(by, env) };
+  return { main: by, env: projectEnv(by, env) };
 }
 
 /** What the runs in MAIN's project tell, under ENV. */
