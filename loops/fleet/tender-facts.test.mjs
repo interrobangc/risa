@@ -6,6 +6,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "no
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
+import { activityRows } from "../sessions/activity.ts";
 import { limitsFor } from "../sessions/context-size.ts";
 import { SCAN_SEC, recordFacts, tenderFacts, withHubFacts } from "./tender-facts.ts";
 import { scanners } from "../commands/state-tender.ts";
@@ -23,6 +24,8 @@ const ROW = (name, state) => ({
   name,
   pid: 4300,
   label: null,
+  role: name,
+  interactive: name === "backlog",
   state,
   since: "2026-12-01T08:59:00.000Z",
   userAt: null,
@@ -83,6 +86,8 @@ describe("tenderFacts activity", () => {
       project: "sample",
       session: "backlog",
       label: null,
+      role: "backlog",
+      interactive: true,
       state: row.state,
       since: row.since,
       userAt: null,
@@ -91,6 +96,51 @@ describe("tenderFacts activity", () => {
       jobs: row.jobs,
       context: { size: null, limit: null, hard: null, over: null, note: null },
     });
+  });
+
+  it("says of each live session its role and whether the user asked for it as interactive (RISA-5728)", () => {
+    const { home, machine } = machineWithTwoRepos();
+    const sessions = join(home, "sample", ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const put = (name, fields) =>
+      writeFileSync(
+        join(sessions, `${name}.json`),
+        JSON.stringify({ pid: 4242, started: new Date(T0).toISOString(), ...fields }),
+      );
+    const published = () =>
+      Object.fromEntries(
+        facts(home, machine, ({ path, now }) =>
+          activityRows(join(path, ".loops", ".sessions"), {
+            ...{ now, jobs: { main: path }, flavor: "none", proc: () => ({ startedMs: T0 }) },
+          }),
+        ).map((f) => [f.key.replace("sample/", ""), [f.fact.role, f.fact.interactive]]),
+      );
+    const researcher = { kind: "backlog", role: "researcher" };
+    put("backlog", { kind: "backlog", interactive: false });
+    put("inbox", { kind: "inbox" });
+    put("researcher-tides", { ...researcher, interactive: true });
+    put("researcher-reefs", { ...researcher, interactive: false });
+    put("backlog-lists", { kind: "backlog", interactive: false });
+    put("task-chore", { kind: "backlog", role: "task", interactive: false });
+    put("hotfix-theirs", { kind: "hotfix", by: "user" });
+    put("hotfix-own", { kind: "hotfix", by: "coordinator" });
+    put("coordinator", { kind: "coordinator" });
+    // One from before there were marks, until its hand-over writes one.
+    put("backlog-old", researcher);
+    expect(published()).toEqual({
+      backlog: ["backlog", true],
+      inbox: ["inbox", true],
+      "researcher-tides": ["researcher", true],
+      "researcher-reefs": ["researcher", false],
+      "backlog-lists": ["backlog", false],
+      "task-chore": ["task", false],
+      "hotfix-theirs": ["hotfix", true],
+      "hotfix-own": ["hotfix", false],
+      coordinator: ["coordinator", false],
+      "backlog-old": ["researcher", true],
+    });
+    put("backlog-old", { ...researcher, interactive: false });
+    expect(published()["backlog-old"]).toEqual(["researcher", false]);
   });
 
   it("publishes a session's context use, label and last user turn; nulls without them", () => {

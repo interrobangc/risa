@@ -74,8 +74,8 @@ export type Role = {
   drops: readonly Drop[];
   /** Null: none of its own. */
   settings: { tab: SettingsName | null; background: SettingsName | null };
-  /** Whether a person talks with it; `starter`: when the user started it. */
-  attended: boolean | "starter";
+  /** Whether a person talks with it; `starter`: when the user started it; `marked`: when the user asked for it as interactive. */
+  attended: boolean | "starter" | "marked";
   handsOff: HandOff | null;
   /** The model wanted of each provider, by occasion; an occasion not named is `otherwise`. */
   models: Readonly<Record<AgentCli, Readonly<Partial<Record<Occasion | "otherwise", ModelRule>>>>>;
@@ -211,7 +211,7 @@ const backlog: Entry = {
   tools: { claude: { allowed: BACKLOG_TOOLS, only: "any" } },
   drops: EVERYTHING,
   settings: CONTEXT,
-  attended: true,
+  attended: "marked",
   handsOff: "brief",
 };
 /** The tender and the coordinator: roles of their own, but the backlog's for the account and the login. */
@@ -224,7 +224,7 @@ const standing: Entry = {
 
 /**
  * Every role and session kind Risa starts. `orchestrator` and `topic-planner` are the kinds `prd` and
- * `plan`; `researcher` and `task` are backlog sessions with a role of their own.
+ * `plan`; `researcher` and `task` are backlog sessions with a role, and names, of their own.
  */
 export const ROLES = {
   prd: orchestrator,
@@ -246,9 +246,10 @@ export const ROLES = {
     handsOff: "branch",
   }),
   backlog: role("backlog", backlog),
-  researcher: role("researcher", backlog),
+  researcher: role("researcher", { ...backlog, names: { lead: "researcher-" } }),
   task: role("task", {
     ...backlog,
+    names: { lead: "task-" },
     models: { request: { usual: SONNET }, otherwise: { usual: OPUS, from: ["recorded"] } },
     attended: false,
     handsOff: null,

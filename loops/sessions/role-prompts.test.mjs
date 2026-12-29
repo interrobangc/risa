@@ -25,7 +25,7 @@ beforeAll(() => {
   writeFileSync(brief, `## From the user\n\n${QUOTE}\n\n## Steps\n\n1. risa ship 1.4.0\n`);
   writeFileSync(empty, " \n\n");
   const cases = {
-    researcher: ["researcher", "flows"],
+    researcher: ["researcher", "flows", "--interactive"],
     researcherBrief: ["researcher", "flows", "--brief", brief],
     researcherEmpty: ["researcher", "flows", "--brief", empty],
     task: ["task", "ship-v1", "--brief", brief],
@@ -162,7 +162,9 @@ describe("the SendMessage name of a project session", () => {
     for (const name of ["alpha", "beta"]) {
       const config = join(dir, `${name}.json`);
       writeFileSync(config, JSON.stringify({ ...sample, name }, null, 2));
-      const parts = renderPrompts(config, { cases: Object.values(ROLES) })
+      // With a hub: with none a hotfix sends no message (standing-prompt.test.mjs).
+      const env = { RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
+      const parts = renderPrompts(config, { cases: Object.values(ROLES), env })
         .split(/^===== /m)
         .slice(1);
       byProject.set(name, new Map(Object.keys(ROLES).map((key, i) => [key, parts[i] ?? ""])));

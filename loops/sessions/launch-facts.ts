@@ -11,6 +11,7 @@ import { adapterFor, launchChoice, startEnv } from "../providers/door.ts";
 import type { Launch, LaunchWords } from "../providers/door.ts";
 import { countsAs, describe, roleOfSession } from "../roles/door.ts";
 import type { RoleFacts } from "../roles/door.ts";
+import { userFacing } from "./captain.ts";
 import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
 import { programFor } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
@@ -107,6 +108,8 @@ export type LaunchAsk = {
   kind: string;
   /** The role a session of KIND goes by (session.sh --role), if any. */
   role?: string | null;
+  /** The mark this start gives it (session.sh --interactive). */
+  interactive?: boolean;
   /** The program; none: the default one. */
   cli?: string | null;
   background: boolean;
@@ -154,11 +157,8 @@ export function launchOf(ask: LaunchAsk): Launch {
   const link = contextLink(LOOPS, ask.env.PATH);
   const machine = loadMachineConfig({ env: ask.env });
   // Read before the account is chosen: a swap in between is a later one, so the session hears of it.
-  const seen = swapsSeen(
-    isSessionName(name) ? readRecord(sessions, name) : null,
-    accountsOf(machine),
-    ask.env,
-  );
+  const record = isSessionName(name) ? readRecord(sessions, name) : null;
+  const seen = swapsSeen(record, accountsOf(machine), ask.env);
   const env: NodeJS.ProcessEnv = { ...ask.env };
   for (const k of SESSION_ENV) delete env[k];
   Object.assign(env, { RISA_SESSION_NAME: name, RISA_CONTEXT_HOOK: script, [SWAP_SEEN]: seen });
@@ -208,6 +208,10 @@ export function launchOf(ask: LaunchAsk): Launch {
     project: main,
     trusted: !errand,
     turnLine: LONG_RUN_TURN_LINE,
+    interactive: userFacing({
+      ...{ name, kind, role: ask.role, interactive: ask.interactive === true },
+      by: record?.by as string | undefined,
+    }),
     writable: [...homeFolders(env), ...(main ? [join(main, ".loops"), join(main, ".git")] : [])],
     companion: program.can.companion ? companionOf(program.id) : undefined,
   };

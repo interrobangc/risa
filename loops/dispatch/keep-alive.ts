@@ -36,31 +36,9 @@
 // Beside its action each decision says how the session stands (`stands`, standOf): the step that reports one
 // that is down and can't open goes by that alone (step-kept-down.ts, RISA-5515).
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
-import { WORK_VAR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
-import type { Machine } from "../config/machine.ts";
-import { COORDINATOR_KIND, KEPT_KINDS, TENDER_KIND } from "../shared/dispatch-names.ts";
+import { WORK_VAR } from "../config/machine.ts";
+import { keptKinds } from "../shared/dispatch-names.ts";
 
-/**
- * The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`,
- * plus the coordinator when opts.hub (a hub URL is configured: live-backend.ts hubEnv).
- */
-export const keptKinds = (
-  env: Record<string, string | undefined> = process.env,
-  { hub = false }: { hub?: boolean } = {},
-) => [...KEPT_KINDS, ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]), ...(hub ? [COORDINATOR_KIND] : [])];
-/**
- * Whether a hub is configured, as live-backend.ts hubEnv reads it: RISA_HUB_URL when set (empty:
- * none), else the machine config's `hub.url`; an unreadable machine config is none. For keptKinds.
- */
-export function hubConfigured(env: Record<string, string | undefined> = process.env) {
-  let machine: Machine | null = null;
-  try {
-    if (env.RISA_HUB_URL === undefined) machine = loadMachineConfig({ env });
-  } catch {
-    /* none */
-  }
-  return Boolean(hubUrlOf(machine, env));
-}
 /** The answers the keep-alive question offers. */
 export const KEEP_OPTIONS = ["open again", "stop keeping it alive"];
 /** This many quick deaths in a row get the question instead of another open. */

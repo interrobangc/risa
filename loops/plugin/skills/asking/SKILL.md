@@ -12,7 +12,8 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 ## Where the question goes
 
 - **Nobody watches your tab** (your prompt says so): always `risa ask`, never AskUserQuestion.
-- **The user talks to you there** (a backlog, research or hotfix session of theirs): ask in the tab, as below.
+- **The user talks to you there** (the main backlog session, the inbox, a session they asked for as interactive, their own hotfix): ask in the tab, as below. On Codex, with no dialog: in plain text, at the end of your reply.
+- **A researcher or an extra backlog session they didn't ask for as interactive:** send your question to the main backlog session, as your prompt says. When the user writes in your session, answer them there; later questions still go through it.
 - **An attended planner or orchestrator:** run `risa asks --go-between` first. `none`: ask in the tab, and send no PushNotification. `live`: the backlog session relays every question, so use `risa ask`.
 
 ## In the tab

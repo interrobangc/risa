@@ -196,7 +196,12 @@ describe("session.sh's first record (RISA-1064)", () => {
     // The tool repo's live session of the same name holds the hashed officer.
     const self = processOf(process.pid);
     const started = new Date(self?.startedMs ?? Date.now()).toISOString();
-    writeRecord(join(tool, ".loops/.sessions"), name, { kind: "hotfix", pid: process.pid, started });
+    writeRecord(join(tool, ".loops/.sessions"), name, {
+      ...{ kind: "hotfix", by: "user" },
+      ...{ pid: process.pid, started },
+    });
+    // Its own, as hotfix-arm.ts leaves it before the start.
+    writeRecord(join(project, ".loops/.sessions"), name, { kind: "hotfix", by: "user" });
     const run = (/** @type {string} */ n) =>
       spawnSync(
         "bash",
@@ -667,6 +672,7 @@ describe("session.sh's node starts (RISA-3588)", () => {
     );
     chmodSync(join(shim, "node"), 0o755);
     const name = "hotfix-lantern-wicks";
+    writeRecord(join(project, ".loops/.sessions"), name, { kind: "hotfix", by: "user" });
     const r = runGroup(
       "bash",
       [join(tool, "loops/sessions/session.sh"), name, "--", "--remote-control", name, "a prompt"],

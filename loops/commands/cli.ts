@@ -110,9 +110,15 @@ function unknownFlag(command: string, args: string[]): string | null {
     }
     const at = `${command}:${a}`;
     if (
-      ["plan:--open", "hotfix:--open", "slice:--restart", "slice:--continue", "start:--by-user"].includes(
-        at,
-      ) ||
+      [
+        "plan:--open",
+        "hotfix:--open",
+        "hotfix:--interactive",
+        "hotfix:--now",
+        "slice:--restart",
+        "slice:--continue",
+        "start:--by-user",
+      ].includes(at) ||
       /^(plan|hotfix):--model=/.test(at) ||
       /^hotfix:--(by|item)=/.test(at)
     )

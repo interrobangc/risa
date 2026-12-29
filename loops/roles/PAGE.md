@@ -28,6 +28,8 @@ Each rule prevents a mistake already made once.
 - Which names other live sessions wear: the caller hands in the held names. _Mistake: the prompts' `flavor-line.ts` imported `sessions/captain.ts`._
 - Jobs and sandboxes. _Mistake: a planner job's role rule lived in `job-agent.ts` (RISA-3754)._
 
+**Whom a person attends** turns on facts for three: a hotfix by its starter, a researcher and an extra backlog session by their mark (`attended`, RISA-5728).
+
 **Others must never:** decide by a role's name. A model, a limit, a tool list, "tender and coordinator count as backlog", a name's prefix: each is asked of describe. _Mistakes: model tables copied into five areas; a test for `plan-` scattered through dispatch and `bye.ts`._ Nor compose a role's prompt themselves, nor tell a session's role by its prompt's opening words. And the base never imports this area: the role and flavor names are data it collects.
 
 ## How to abstract here

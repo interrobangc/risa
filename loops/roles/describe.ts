@@ -40,6 +40,8 @@ export type RoleFacts = {
   roles?: Record<string, { session?: { keep?: unknown } }> | null;
   /** Who started it, as its session was told. */
   by?: string | null;
+  /** Its mark: whether the user asked for it as interactive; none: a session from before there were marks, which talks to the user. */
+  interactive?: boolean | null;
 };
 
 /** The model wanted of each provider; one left out: the account's own default there. */
@@ -133,7 +135,12 @@ export function describe(role: string, facts: RoleFacts): RoleGets {
     agents: AGENTS,
     drops: entry.drops.filter((d) => !(Array.isArray(kept) && kept.includes(d))),
     settings,
-    attended: attended === "starter" ? !facts.by || facts.by === "user" : attended,
+    attended:
+      attended === "starter"
+        ? facts.by === "user"
+        : attended === "marked"
+          ? facts.interactive !== false
+          : attended,
     handsOff,
     reviewers: entry.reviewers ?? [],
   };
@@ -167,9 +174,15 @@ export const roleOfSession = (kind: string, role?: string | null): string =>
 /** What a session's name says: its kind, the topic (or job, or label) after the lead, and a slice's number. */
 export type NameParts = { kind: string; topic: string | null; n: number | null };
 
-/** Each session kind with names, once. */
+/** Whether NAME, whose entry is R, only names a kind again (`orchestrator`): it has that kind's own names. */
+const isAlias = (name: string, r: Role) => r.kind !== name && r.names === ROLES[r.kind as RoleName]?.names;
+
+/**
+ * Each entry with names of its own, once, as the kind it runs as: a researcher's and a task's name
+ * read as a backlog session's.
+ */
 const NAMED: [string, Naming][] = Object.entries(ROLES as Record<string, Role>).flatMap(([name, r]) =>
-  r.names && r.kind === name ? [[name, r.names] as [string, Naming]] : [],
+  r.names && r.kind && !isAlias(name, r) ? [[r.kind, r.names] as [string, Naming]] : [],
 );
 
 /** What NAME says of its session, or null: no kind has names like it. */
@@ -200,7 +213,7 @@ export const topicWorkedOn = (name: string): string | null => {
   return parts && roleOf(parts.kind).names?.topic ? parts.topic : null;
 };
 
-/** The name of KIND's session on TOPIC (a slice's: with N); with no topic, its whole name. */
+/** The name of KIND's (or a role's) session on TOPIC (a slice's: with N); with no topic, its whole name. */
 export function nameOf(kind: string, topic?: string | null, n?: string | number): string {
   const { own, lead } = roleOf(kind).names ?? {};
   const name = topic ? lead && `${lead}${topic}${n === undefined ? "" : `-${n}`}` : own;

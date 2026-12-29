@@ -267,8 +267,27 @@ describe("backlog, recovery and hotfix sessions", () => {
         record: { kind: "backlog", model: "sonnet", managed: true, remote: "backlog - x" },
       }).command,
     ).toBe(
-      `cd /m && ${wrapper} backlog-x --kind backlog --managed --headless -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog)"`,
+      `cd /m && ${wrapper} backlog-x --kind backlog --managed --headless -- --model sonnet --permission-mode auto --remote-control 'backlog - x' "$(/o/prompt.sh backlog --name x)"`,
     );
+    // Its mark goes with it, to the wrapper and the prompt (RISA-5728).
+    const { command } = chooseMainCommand({
+      ...{ name: "backlog-x", main: "/m", wrapper },
+      record: { kind: "backlog", interactive: true, remote: "backlog - x" },
+    });
+    expect(command).toContain("--kind backlog --interactive --headless");
+    expect(command).toContain("prompt.sh backlog --name x --interactive)");
+  });
+
+  it("a stopped researcher reopens as a researcher, also under the name it had before; a task is refused", () => {
+    const reopen = (/** @type {string} */ name, /** @type {string} */ role) =>
+      chooseMainCommand({ name, main: "/m", wrapper, record: { kind: "backlog", role, remote: name } });
+    for (const name of ["researcher-tides", "backlog-tides"]) {
+      const { session, command } = reopen(name, "researcher");
+      expect(session).toBe(name);
+      expect(command).toContain(`${wrapper} ${name} --kind backlog --role researcher `);
+      expect(command).toContain('"$(/o/prompt.sh researcher tides)"');
+    }
+    expect(() => reopen("task-ship-v1", "task")).toThrow(/is a task.*session request task ship-v1/);
   });
 
   it("a recovery session opens fresh with its prompt and no model unless one was recorded", () => {

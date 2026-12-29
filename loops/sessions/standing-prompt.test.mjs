@@ -3,7 +3,7 @@
 // turns on is roles/prompt.test.mjs's.
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { standingGiven } from "../commands/prompt-given.ts";
 import { flavorLine, personaFor } from "../roles/door.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -47,6 +47,12 @@ describe("the persona", () => {
   const line = (/** @type {string[]} */ held = []) =>
     `${flavorLine("hotfix", personaFor("hotfix", "hotfix-login", "starfleet", held))}\n`;
 
+  beforeAll(() => {
+    // The user's hotfix: an agent's wears none.
+    writeRecord(join(root, "worn"), "hotfix-login", { kind: "hotfix", by: "user" });
+  });
+  beforeEach(() => void vi.stubEnv("RISA_SESSIONS_DIR", join(root, "worn")));
+
   it("is the machine's flavor's, none under none, and the default's for a config that doesn't load", async () => {
     expect((await ask("hotfix", ["login"])).text.endsWith(line())).toBe(true);
     const none = file("none.json", JSON.stringify({ flavor: "none", repos: [] }));
@@ -63,6 +69,7 @@ describe("the persona", () => {
     const repo = join(root, "other");
     writeRecord(join(repo, ".loops/.sessions"), "hotfix-other", {
       kind: "hotfix",
+      by: "user",
       persona: worn,
       pid: process.pid,
       started: new Date(processOf(process.pid)?.startedMs ?? Date.now()).toISOString(),
@@ -80,7 +87,7 @@ describe("the persona", () => {
 });
 
 describe("a hotfix's record", () => {
-  it("says who started it and its item; the user's, or none, asks first", async () => {
+  it("says who started it and its item; only the user's asks first, and nobody recorded is an agent's", async () => {
     const dir = join(root, "sessions");
     vi.stubEnv("RISA_SESSIONS_DIR", dir);
     for (const [name, by] of [
@@ -92,8 +99,73 @@ describe("a hotfix's record", () => {
     expect(theirs.sections).toEqual(expect.arrayContaining(["to-orchestrator", "item", "fix"]));
     expect(theirs.sections).not.toContain("flavor");
     expect(theirs.text).toContain("SAM-7");
-    for (const name of ["b", "nobody", "a/b"])
-      expect((await ask("hotfix", [name])).sections, name).toEqual(["hotfix", "ask-first", "bye", "flavor"]);
+    expect((await ask("hotfix", ["b"])).sections).toEqual(["hotfix", "ask-first", "bye", "flavor"]);
+    for (const name of ["nobody", "a/b"])
+      expect((await ask("hotfix", [name])).sections, name).toEqual(["hotfix", "run-through", "close", "bye"]);
+  });
+});
+
+describe("a marked and an unmarked session (RISA-5728)", () => {
+  const HUB = { RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
+  const TO_MAIN = /message \S+ --to backlog "/;
+  const DIALOG = "AskUserQuestion";
+
+  it.each([
+    ["a marked researcher", "researcher", ["tides", "--interactive"]],
+    ["the main backlog session", "backlog", []],
+    ["a marked extra one", "backlog", ["--name", "tides", "--interactive"]],
+  ])("%s asks the user itself", async (_who, kind, args) => {
+    const { sections, text } = await ask(kind, args, HUB);
+    expect(sections).not.toContain("unmarked");
+    expect(text).not.toMatch(/reach the user through the main backlog session/);
+    expect(sections.includes("extra")).toBe(args.includes("--name"));
+  });
+
+  it.each([
+    ["researcher", ["tides"]],
+    ["backlog", ["--name", "tides"]],
+  ])("an unmarked %s goes through the main backlog session", async (kind, args) => {
+    const { sections, text } = await ask(kind, args, HUB);
+    expect(sections).toContain("unmarked");
+    expect(sections).not.toContain("flavor");
+    expect(text).toMatch(TO_MAIN);
+    expect(text).toContain(`no ${DIALOG}`);
+    // No poll or dialog of its own: the only mention forbids it.
+    expect(text.split(DIALOG)).toHaveLength(2);
+  });
+
+  it("with no hub, asks through `ask`, which the main one relays, never by message", async () => {
+    for (const [kind, args] of /** @type {const} */ ([
+      ["researcher", ["tides"]],
+      ["backlog", ["--name", "tides"]],
+    ])) {
+      const rule = (await ask(kind, [...args])).text
+        .split("\n")
+        .find((l) => l.includes("You reach the user"));
+      expect(rule, kind).toMatch(/ask --report/);
+      expect(rule, kind).not.toMatch(/ message /);
+    }
+    const { text } = await ask("researcher", ["tides"]);
+    expect(text).not.toMatch(/`\S+ messages?\b/);
+    expect((await ask("researcher", ["tides"], HUB)).text).toMatch(/`\S+ messages\b/);
+  });
+
+  it("an unmarked hotfix's question goes by message, and with no hub by `ask`", async () => {
+    const rule = async (/** @type {Record<string, string>} */ env) =>
+      (await ask("hotfix", ["nobody"], env)).text
+        .split("\n")
+        .find((l) => l.includes("started this hotfix, not the user"));
+    expect(await rule(HUB)).toMatch(/--to coordinator/);
+    const alone = await rule({});
+    expect(alone).toMatch(/the main backlog session by `\S+ ask`/);
+    expect(alone).not.toMatch(/`\S+ message |--to /);
+  });
+
+  it("only a marked one wears a persona, and a mark without a name is refused", async () => {
+    expect((await ask("researcher", ["tides", "--interactive"])).sections).toContain("flavor");
+    expect((await ask("backlog", ["--name", "tides", "--interactive"])).sections).toContain("flavor");
+    await expect(ask("backlog", ["--interactive"])).rejects.toThrow(/--name/);
+    await expect(ask("backlog", ["--name", "Bad Name"])).rejects.toThrow(/lowercase words and dashes/);
   });
 });
 

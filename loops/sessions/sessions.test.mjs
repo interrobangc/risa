@@ -1038,12 +1038,15 @@ describe.concurrent("sessions start through the wrapper", () => {
   );
 
   // A rerun with no --by, one with no record and an unknown starter: commands/arms-hotfix.test.mjs.
-  it("a rerun's --by sets the starter again, its item kept (RISA-1562)", async (context) => {
+  it("a rerun's --by never changes whose a standing hotfix is, its record left as it was (RISA-5728)", async (context) => {
     const { sessions, record, run, stubBacklog } = await setup(context);
     stubBacklog();
     writeRecord(sessions, "hotfix-menu", byCoordinator);
-    expect((await run("commands/cli.ts", ["hotfix", "menu", "--by=user"])).status).toBe(0);
-    expect(record("hotfix-menu")).toMatchObject({ by: "user", item: "B-1" });
+    const before = record("hotfix-menu");
+    expect((await run("commands/cli.ts", ["hotfix", "menu", "--interactive"])).status).toBe(1);
+    expect(record("hotfix-menu")).toEqual(before);
+    expect((await run("commands/cli.ts", ["hotfix", "menu", "--by=tender"])).status).toBe(0);
+    expect(record("hotfix-menu")).toMatchObject({ by: "coordinator", item: "B-1" });
   });
 
   it("pnpm prd plan <topic> --open with no terminal starts the planner in the background, running no claude here", async (context) => {

@@ -65,7 +65,7 @@ describe("answerStep", () => {
 
     settleRequest(r.p.requests, req.id, { state: "opened", now: T0 });
     tick(r, T0 + HOUR / 2); // under an hour since the filing
-    const live = [{ name: "backlog-ship-v0-1-1", live: true }];
+    const live = [{ name: "task-ship-v0-1-1", live: true }];
     tick(r, T0 + 2 * HOUR, { sessions: live }); // its session still runs
     expect(readRequests(r.p.requests)).toHaveLength(1);
 
@@ -333,14 +333,24 @@ describe("answerStep", () => {
     expect(box.posts()).toHaveLength(1);
   });
 
+  it("a researcher's request named like the ship is not the ship", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1");
+    createRequest(r.p.requests, { name: "ship-v0-1-1", role: "researcher", now: T0 });
+    tick(r, T0);
+    expect(readRequests(r.p.requests).map((q) => q.role)).toEqual(["researcher", "task"]);
+  });
+
   // RISA-2089: a ship the backlog session or the coordinator started on the same yes.
   it("a yes while the ship's session is live routes nothing; the tag clears it, or its death re-routes", () => {
     for (const end of ["tag", "dies"]) {
+      // A ship open since before tasks had names of their own is in hand too.
+      const name = end === "tag" ? "task-ship-v0-1-1" : "backlog-ship-v0-1-1";
       const r = proposed();
       answerAsk(r.p.asks, r.id, "Tag v0.1.1");
       const box = mailbox(r);
       const live = { coordinatorLive: () => true, message: box.message };
-      tick(r, T0, { ...live, sessions: [{ name: "backlog-ship-v0-1-1", live: true }] });
+      tick(r, T0, { ...live, sessions: [{ name, live: true }] });
       expect(box.posts()).toEqual([]);
       expect(readRequests(r.p.requests)).toEqual([]);
       expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.1.1", request: null, refiles: 0 });

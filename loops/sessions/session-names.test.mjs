@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
-import { keptPersona, machineHeld, machinePersona, wornBy } from "./captain.ts";
+import { keptPersona, machineHeld, machinePersona, userFacing, wornBy } from "./captain.ts";
 import { label, personaFor, poolOf, shortLabel } from "../roles/persona.ts";
 import { backlogRemoteOf } from "./request-decision.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
@@ -111,6 +111,45 @@ beforeEach(() => {
   rmSync(sessions, { recursive: true, force: true });
 });
 
+/** The record hotfix-arm.ts leaves before a hotfix's first start: who started it. */
+const startedBy = (name, by) => {
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind: "hotfix", by }));
+};
+
+describe("whether a session is interactive: it talks to the user itself (RISA-5728)", () => {
+  it.each([
+    ["the main backlog session", { name: "backlog", kind: "backlog" }, true],
+    [
+      "the main one, whatever its record says",
+      { name: "backlog", kind: "backlog", interactive: false },
+      true,
+    ],
+    ["a marked extra one", { name: "backlog-x", kind: "backlog", interactive: true }, true],
+    ["an unmarked extra one", { name: "backlog-x", kind: "backlog", interactive: false }, false],
+    ["an extra one from before the marks", { name: "backlog-x", kind: "backlog" }, true],
+    [
+      "a marked researcher",
+      { name: "researcher-x", kind: "backlog", role: "researcher", interactive: true },
+      true,
+    ],
+    [
+      "an unmarked researcher",
+      { name: "researcher-x", kind: "backlog", role: "researcher", interactive: false },
+      false,
+    ],
+    ["a task", { name: "task-x", kind: "backlog", role: "task", interactive: true }, false],
+    ["the user's hotfix", { name: "hotfix-x", kind: "hotfix", by: "user" }, true],
+    ["an agent's", { name: "hotfix-x", kind: "hotfix", by: "agent" }, false],
+    ["one nobody is recorded for", { name: "hotfix-x", kind: "hotfix" }, false],
+    ["the inbox", { name: "inbox", kind: "inbox" }, true],
+    ["a planner", { name: "plan-x", kind: "plan" }, false],
+    ["a kind nobody knows", { name: "x", kind: "" }, false],
+  ])("%s", (_who, session, says) => {
+    expect(userFacing(session)).toBe(says);
+  });
+});
+
 describe("session.sh names the session for the outside", () => {
   it("the main backlog: `Adm <given> · backlog (<project>)`, its --name; the record keeps the admiral", () => {
     const shown = `Adm Janeway · backlog (${PROJECT})`;
@@ -122,6 +161,7 @@ describe("session.sh names the session for the outside", () => {
   });
 
   it("a hotfix the user started: `Lcdr <its hashed name> · hotfix-t (<project>)`, the same on a second start", () => {
+    startedBy("hotfix-t", "user");
     const shown = `${shortLabel(personaFor("hotfix", "hotfix-t"))} · hotfix-t (${PROJECT})`;
     expect(shortLabel(personaFor("hotfix", "hotfix-t"))).toMatch(/^Lcdr \S+$/);
     for (let i = 0; i < 2; i++) {
@@ -225,7 +265,7 @@ describe("session.sh names the session for the outside", () => {
 });
 
 describe("a researcher wears the researcher persona; a task none (RISA-2082)", () => {
-  const roled = (name, role, remote) => {
+  const roled = (name, role, remote, flags = []) => {
     const r = runGroup(
       "bash",
       [
@@ -235,6 +275,7 @@ describe("a researcher wears the researcher persona; a task none (RISA-2082)", (
         "backlog",
         "--role",
         role,
+        ...flags,
         "--",
         "--remote-control",
         remote,
@@ -250,14 +291,20 @@ describe("a researcher wears the researcher persona; a task none (RISA-2082)", (
     const p = personaFor("researcher", "backlog-dig");
     expect(p).not.toBeNull();
     const shown = `${shortLabel(p)} · backlog - dig (${PROJECT})`;
-    const args = roled("backlog-dig", "researcher", "backlog - dig");
+    const args = roled("backlog-dig", "researcher", "backlog - dig", ["--interactive"]);
     expect(after(args, "--remote-control")).toBe(shown);
     expect(after(args, "--name")).toBe(shown);
     expect(record("backlog-dig")).toMatchObject({
       kind: "backlog",
       role: "researcher",
+      interactive: true,
       remote: "backlog - dig",
     });
+    // Unmarked, it wears none, whatever its record from before says (RISA-5728).
+    const plain = roled("backlog-dig", "researcher", "backlog - dig");
+    expect(after(plain, "--remote-control")).toBe(`backlog - dig (${PROJECT})`);
+    expect(record("backlog-dig").interactive).toBe(false);
+    expect(sessionLabel({ ...record("backlog-dig"), name: "backlog-dig" })).toBe("");
     const rec = { name: "backlog-dig", kind: "backlog", remote: "backlog - dig", role: "researcher" };
     expect(sessionLabel(rec)).toBe(label(p));
     expect(wornBy("backlog-dig", { kind: "backlog", role: "researcher" })).toBe(p.name);
@@ -333,9 +380,15 @@ describe("a display name read back (RISA-1039)", () => {
   it("leads with the abbreviated rank: `Adm Morrow · backlog (caretook)`", () => {
     expect(displayName({ ...main, remote: "Morrow" })).toBe("Adm Morrow · backlog (caretook)");
     const lcdr = personaFor("hotfix", "hotfix-x");
-    expect(displayName({ name: "hotfix-x", kind: "hotfix", remote: "hotfix-x", project: P })).toBe(
-      `${shortLabel(lcdr)} · hotfix-x (caretook)`,
+    expect(
+      displayName({ name: "hotfix-x", kind: "hotfix", by: "user", remote: "hotfix-x", project: P }),
+    ).toBe(`${shortLabel(lcdr)} · hotfix-x (caretook)`);
+    // A marked extra backlog session draws from the backlog's pool; one from before the marks has none.
+    const extra = { name: "backlog-x", kind: "backlog", remote: "backlog - x", project: P };
+    expect(displayName({ ...extra, interactive: true })).toBe(
+      `${shortLabel(personaFor("backlog", "backlog-x"))} · backlog - x (caretook)`,
     );
+    expect(displayName(extra)).toBe("backlog - x (caretook)");
   });
 
   it("an old-order name is qualified and reads back to the same role, project and persona", () => {
@@ -471,6 +524,7 @@ describe("a pushed question carries the asking session's label", () => {
   };
 
   it("a user-started hotfix's push leads with its persona; the ask holds the bare question", () => {
+    startedBy("hotfix-t", "user");
     const officer = label(personaFor("hotfix", "hotfix-t"));
     expect(ask({ RISA_SESSION_NAME: "hotfix-t" })).toBe(
       `Now send a PushNotification: ${officer} · demo: ${Q}`,

@@ -3,7 +3,7 @@
 // reach, so a message sent waits signed in the machine's outbox, read here. new.sh, session.sh and
 // prompt.sh are stubs (the worktree's folder, a log of the start), the running dispatcher a process
 // holding the lock, and the tool's command a stub that records the dispatcher it would start.
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
@@ -52,6 +52,7 @@ beforeAll(() => {
         "loops/dispatch.mjs",
         "loops/dispatch/open-hotfix.ts",
         "loops/commands/message-send.ts",
+        "loops/commands/session-front.ts",
         "loops/sessions/sessions.ts",
       ]),
     extra: ["shared/lib.sh", "backlog-config.sh"],
@@ -171,6 +172,18 @@ describe("with a coordinator live", () => {
     expect(item()).toBe(before);
   });
 
+  it("carries the mark, in place of who opens it, and never gains one; --now is refused (RISA-5728)", () => {
+    record("backlog", "backlog");
+    expect(hotfix(["--open", "--interactive", "Keep the last row"], as("backlog")).status).toBe(0);
+    expect(hotfix(["--open", "Keep the last row"], as("backlog")).status).toBe(0);
+    expect(sent().map((m) => [/ --interactive /.test(m.text), / --by /.test(m.text)])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    expect(hotfix(["--open", "--now", "Keep the last row"], as("backlog")).status).toBe(1);
+    expect(sent()).toHaveLength(2);
+  });
+
   it("a rerun of a follow-up hands over the topic its record follows, and no model (RISA-5242)", () => {
     record("backlog", "backlog");
     record("hotfix-x", "hotfix", { topic: "x", follows: "garden" });
@@ -226,6 +239,17 @@ describe("with a coordinator live", () => {
     expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
   });
 
+  it.each([
+    ["no hub", { RISA_HUB_URL: "" }],
+    ["the kept sessions off", { RISA_KEEP_SESSIONS: "off" }],
+  ])("%s: none is set up, so one still live takes nothing (RISA-5728)", (_why, extra) => {
+    record("backlog", "backlog");
+    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], { ...as("backlog"), ...extra });
+    expect(r.status, r.out).toBe(0);
+    expect(logged("started")).toContain("hotfix-x");
+    expect(sent()).toEqual([]);
+  });
+
   it("a hotfix with neither a fix nor an item is refused, not handed over", () => {
     record("backlog", "backlog");
     expect(hotfix(["--open"], as("backlog")).status).toBe(1);
@@ -234,7 +258,7 @@ describe("with a coordinator live", () => {
 
   it("without --open the worktree is made here", () => {
     record("backlog", "backlog");
-    expect(hotfix(["--by", "user", "Keep the last row"], as("backlog")).status).toBe(0);
+    expect(hotfix(["--interactive", "Keep the last row"], as("backlog")).status).toBe(0);
     expect(existsSync(join(loops, "hotfix-x"))).toBe(true);
     expect(sent()).toEqual([]);
   });
@@ -260,12 +284,128 @@ describe("with a coordinator live", () => {
   });
 });
 
-it("with no coordinator live, a backlog session does both itself", () => {
-  record("backlog", "backlog");
-  const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], as("backlog"));
-  expect(r.status, r.out).toBe(0);
-  expect(logged("started")).toContain("hotfix-x");
-  restart(as("backlog"));
-  expect(logged("dispatcher")).toContain("dispatch --every");
-  expect(sent()).toEqual([]);
+describe("with no coordinator live (RISA-5728)", () => {
+  beforeEach(() => record("backlog", "backlog"));
+  const OPEN = ["--item", "B-1", "--by", "agent", "--open"];
+
+  it("a hotfix waits in its mailbox for the next one, and says so; a restart is done here", () => {
+    const r = hotfix(OPEN, as("backlog"));
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toMatch(/None is live/);
+    expect(sent()).toHaveLength(1);
+    expect(logged("started")).toBe("");
+    restart(as("backlog"));
+    expect(logged("dispatcher")).toContain("dispatch --every");
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("--now opens it here", () => {
+    const r = hotfix([...OPEN, "--now"], as("backlog"));
+    expect(r.status, r.out).toBe(0);
+    expect(logged("started")).toContain("hotfix-x");
+    expect(sent()).toEqual([]);
+  });
+
+  it.each([
+    ["no hub", { RISA_HUB_URL: "" }],
+    ["the kept sessions off", { RISA_KEEP_SESSIONS: "off" }],
+  ])("%s: no coordinator is set up, so it opens it here", (_why, extra) => {
+    const r = hotfix(OPEN, { ...as("backlog"), ...extra });
+    expect(r.status, r.out).toBe(0);
+    expect(logged("started")).toContain("hotfix-x");
+    expect(sent()).toEqual([]);
+  });
+});
+
+describe("a session request (RISA-5728)", () => {
+  const request = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+    run([join(main, "loops/commands/session-front.ts"), ...args], {
+      ...{ RISA_SESSIONS_DIR: join(loops, ".sessions"), RISA_REQUESTS_DIR: join(loops, ".requests") },
+      ...extra,
+    });
+  const stored = () => {
+    const dir = join(loops, ".requests");
+    const files = existsSync(dir) ? readdirSync(dir).filter((f) => /^r\d+\.json$/.test(f)) : [];
+    return files.map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+  };
+  const TIDES = ["request", "researcher", "tides", "--interactive"];
+
+  it("a backlog session's is asked of the live coordinator in one message, which opens it", () => {
+    record("coordinator", "coordinator");
+    record("backlog", "backlog");
+    const r = request(TIDES, as("backlog"));
+    expect(r.status, r.out).toBe(0);
+    expect(stored()).toMatchObject([{ state: "asked", interactive: true, from: "backlog" }]);
+    const [m, ...more] = sent();
+    expect(more).toEqual([]);
+    expect(m).toMatchObject({ session: "coordinator", from: { session: "backlog" } });
+    expect(m.text).toMatch(/Open researcher tides, interactive: .* session open r1$/);
+    expect(request(["open", "r1"], as("backlog")).status).toBe(2);
+    expect(stored()[0].state).toBe("asked");
+    expect(request(["open", "r1"], as("coordinator")).status).toBe(0);
+    expect(stored()[0]).toMatchObject({ state: "pending", interactive: true });
+    expect(request(["open", "r1"], as("coordinator")).status).toBe(2);
+  });
+
+  it("--now is refused while one is live, and files it for the dispatcher while none is; without it, it waits", () => {
+    record("backlog", "backlog");
+    expect(request(TIDES, as("backlog")).out).toMatch(/None is live/);
+    expect(request(["open", "r1"]).status).toBe(0);
+    expect(request(["request", "researcher", "reefs", "--now"], as("backlog")).status).toBe(0);
+    record("coordinator", "coordinator");
+    expect(request(["request", "researcher", "shoals", "--now"], as("backlog")).status).toBe(2);
+    expect(stored().map((x) => [x.name, x.state])).toEqual([
+      ["tides", "pending"],
+      ["reefs", "pending"],
+    ]);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("the user's terminal is no session, though one is live in its checkout: it files and opens itself", () => {
+    record("researcher-reefs", "backlog", { role: "researcher", dir: main });
+    expect(request(TIDES).status).toBe(0);
+    expect(stored()).toMatchObject([{ state: "pending" }]);
+    expect(request(["request", "researcher", "shoals"], as("researcher-reefs")).status).toBe(0);
+    const { id } = stored().find((r) => r.name === "shoals");
+    expect(request(["open", id]).status).toBe(0);
+  });
+
+  it("files and opens nothing for a caller it can't tell: the process table can't be read", () => {
+    const bin = join(root, "no-ps");
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, "ps"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
+    const blind = { PATH: `${bin}:${env.PATH}` };
+    const r = request(TIDES, blind);
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/can't tell which session asks/);
+    expect(stored()).toEqual([]);
+    const h = hotfix(["--item", "B-1", "--by", "agent", "--open"], blind);
+    expect(h.status, h.out).toBe(1);
+    expect(logged("started")).toBe("");
+  });
+
+  it("one that can't be asked for is withdrawn, and says why", () => {
+    record("backlog", "backlog");
+    // A file where the outbox's folder goes: the message can't even wait on this machine.
+    mkdirSync(join(outbox(), ".."), { recursive: true });
+    writeFileSync(outbox(), "");
+    const r = request(TIDES, as("backlog"));
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/withdrawn/);
+    expect(stored()).toMatchObject([{ state: "cancelled" }]);
+  });
+
+  it.each([
+    ["a task", "task-chore", "backlog", { role: "task" }, {}],
+    ["the coordinator", "coordinator", "coordinator", {}, {}],
+    ["a terminal", "", "", {}, {}],
+    ["Risa's own call", "backlog", "backlog", {}, { [NO_HAND_OVER]: "1" }],
+    ["a project with no coordinator set up", "backlog", "backlog", {}, { RISA_KEEP_SESSIONS: "off" }],
+  ])("%s files it for the dispatcher at once", (_who, name, kind, extra, vars) => {
+    if (name) record(name, kind, extra);
+    expect(request(TIDES, { ...as(name), ...vars }).status).toBe(0);
+    expect(stored()).toMatchObject([{ state: "pending" }]);
+    expect(stored()[0]).not.toHaveProperty("askedAt");
+    expect(sent()).toEqual([]);
+  });
 });

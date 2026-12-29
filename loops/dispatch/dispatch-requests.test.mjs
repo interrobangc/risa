@@ -158,7 +158,9 @@ describe("the session-request tick", () => {
     // The prompt is the last word.
     const prompt = args.at(-1);
     expect(prompt).toMatch(/## Brief from the session before[\s\S]*Fictional task: sort the reminders/);
-    expect(prompt.indexOf("Fictional task")).toBeLessThan(prompt.indexOf("You are the new backlog"));
+    expect(prompt.indexOf("Fictional task")).toBeLessThan(
+      prompt.indexOf("You are the extra backlog session"),
+    );
     expect(record("backlog-reminders")).toMatchObject({
       kind: "backlog",
       managed: true,
@@ -293,7 +295,10 @@ describe("a served request's recheck", () => {
     mkdirSync(p.sessions, { recursive: true });
     const live = [`backlog-${name}`, "backlog-other"];
     for (const s of live)
-      writeFileSync(join(p.sessions, `${s}.json`), JSON.stringify({ kind: "backlog", pid: 1 }));
+      writeFileSync(
+        join(p.sessions, `${s}.json`),
+        JSON.stringify({ kind: "backlog", interactive: false, pid: 1 }),
+      );
     const gathered = new Map([[1, { args: `claude --remote-control backlog - ${name} You are` }]]);
     let table = gathered;
     const r = createRequest(p.requests, { name, now });
@@ -302,7 +307,7 @@ describe("a served request's recheck", () => {
       facts: { now, work: null },
       records: live.map((s) => ({
         name: s,
-        record: { kind: "backlog", pid: 1 },
+        record: { kind: "backlog", interactive: false, pid: 1 },
         live: true,
         rotatingAt: null,
       })),
@@ -326,7 +331,7 @@ describe("a served request's recheck", () => {
     const { stored, read } = tick("still", "live");
     expect(stored.state).toBe("opened");
     expect(stored.confirmedAt).toBeTruthy();
-    expect(read).toEqual([{ kind: "backlog", pid: 1 }]);
+    expect(read).toEqual([{ kind: "backlog", interactive: false, pid: 1 }]);
   });
 
   it("leaves one whose session has ended since the tick's gather to the open path", () => {

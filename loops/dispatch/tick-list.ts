@@ -7,7 +7,8 @@ import { accountNameOf } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
-import { hubConfigured } from "./keep-alive.ts";
+import { sessionsKept } from "../shared/dispatch-names.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
 import type { KeepOpenFacts } from "./keep-alive.ts";
 import { settleLeftStep } from "./launch-left.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
@@ -144,7 +145,7 @@ const accountFor = (t: Taken) =>
 /** Whether TOPIC's start has an account with room here; with no start to come, it has. */
 const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
 /** The keep-alive is on, and the inbox's home here. */
-const keepsInbox = (t: Taken) => t.env.RISA_KEEP_SESSIONS !== "off" && !need(t, "lead").inboxWhy;
+const keepsInbox = (t: Taken) => sessionsKept(t.env) && !need(t, "lead").inboxWhy;
 
 // ---- before the facts --------------------------------------------------------------
 

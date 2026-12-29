@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--interactive] [--topic <t>] [--auto] [--managed] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
@@ -25,7 +25,10 @@
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
 # conversation id, below), role (--role, a backlog kind's researcher or task:
 # which prompt a rotation renders; written blank on every start without it, so a
-# later session under the name never keeps an old role), persona (with a Remote Control
+# later session under the name never keeps an old role), interactive (--interactive: the user
+# asked for this researcher or extra backlog session so, and it talks to them itself, RISA-5728;
+# true or false on every backlog kind's start, never kept from an earlier session's; the main
+# backlog session's is always true), persona (with a Remote Control
 # name: the one its display name wears when stepped off its hash, else cleared),
 # builder (a builder topic's session, builder-topic.ts; cleared on every other start),
 # release (every kind's: this tool folder's package.json version, which a new
@@ -106,7 +109,7 @@
 # folder; a failure is one `memory: not synced (<reason>)` line, never the session's.
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
-# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, inbox,
+# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, researcher-<name>, task-<name>, inbox,
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
 # RISA-1926) gets its job result Stop hook and the context watch's and usage hooks in its
 # settings, and RISA_SESSION_NAME and RISA_CONTEXT_HOOK. Every Claude kind's settings take
@@ -294,11 +297,12 @@ old_node_stop() {
 unset old_node
 name=${1:-}; (($#)) && shift
 [[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
-kind="" topic="" role="" alone="" auto=false managed=false headless=false resume=false plain=false cli=""
+kind="" topic="" role="" interactive=false alone="" auto=false managed=false headless=false resume=false plain=false cli=""
 while (($#)); do
   case $1 in
     --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator}; shift ;;
     --role) role=${2:?--role researcher|task}; shift ;;
+    --interactive) interactive=true ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
@@ -308,7 +312,7 @@ while (($#)); do
     --cli) cli=${2:?--cli <program>}; shift ;;
     --alone) alone=${2:?--alone start|rotation}; shift ;;
     --) shift; break ;;
-    *) die "session.sh: unknown option $1 (--kind, --role, --topic, --auto, --managed, --headless, --resume, --cli, --alone, then -- and claude's args; --plain, then -- and a whole command)" ;;
+    *) die "session.sh: unknown option $1 (--kind, --role, --interactive, --topic, --auto, --managed, --headless, --resume, --cli, --alone, then -- and claude's args; --plain, then -- and a whole command)" ;;
   esac
   shift
 done
@@ -338,6 +342,13 @@ kind=$got_kind
 [[ -z $role || -n $got_role_kind ]] || die "session.sh: --role researcher|task, not $role"
 [[ -z $role || $got_role_kind == "$kind" ]] || die "session.sh: --role goes with a $got_role_kind session, not $kind"
 role_field="role=$role"
+! $interactive || [[ $kind == backlog && $role != task ]] || die "session.sh: --interactive goes with a researcher or a backlog session, not ${role:-$kind}"
+# The mark, stated at every backlog kind's start; any other kind has none.
+interactive_field=interactive=
+if [[ $kind == backlog ]]; then
+  [[ $name != backlog ]] || interactive=true
+  interactive_field=interactive=$interactive
+fi
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
@@ -376,7 +387,7 @@ if $plain; then how=plain; elif $resume; then how=resume; elif $headless; then h
 # terminal's command line and environment come back whole. The program is asked whether it is new enough for what
 # it is given; a stand-in (RISA_CLAUDE_BIN: tests, a wrapper) isn't, the trace saying so. A background session's own launch is headless.ts's, below.
 ask=(--out "$answers" --claim "$name" $$ --begun "$start_t0" ${alone:+--alone "$alone"} --release "$bin/../package.json"
-  --how "$how" ${cli:+--cli "$cli"} --kind "$kind" --role "$role" --main "${main:-$(pwd -P)}" --project "$project_name")
+  --how "$how" ${cli:+--cli "$cli"} --kind "$kind" --role "$role" --interactive "$interactive" --main "${main:-$(pwd -P)}" --project "$project_name")
 answers_rc=0
 bounded answers "" node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$bin/sessions/session-start.ts" "${ask[@]}" -- "$@" || answers_rc=$?
 start_step answers
@@ -660,10 +671,10 @@ if $headless; then
     # Taken before the launch, so the woken session's first heartbeat comes after it.
     kept=(reopened="$(now)")
   else
-    launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"})
+    launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"} --interactive "$interactive")
     [[ -z $cli ]] || launch+=(--cli "$cli")
     # cli= first: the default program's launch clears another's, any other prints its own.
-    kept=(model="$model" remote="$remote" reopened= handedOff= cli= "$role_field" ${persona_field:+"$persona_field"})
+    kept=(model="$model" remote="$remote" reopened= handedOff= cli= "$role_field" "$interactive_field" ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || exit 1
   start_step "headless launch"
@@ -688,12 +699,12 @@ code=0
 if $plain; then plain_field=plain=true; cli_field=cli=; set -- "${plain_cmd[@]}"; else plain_field=plain=; cli_field=cli=$cli; set -- "${launch_args[@]}"; fi
 export -f bounded no_answer pid_tree start_now start_line start_step
 RISA_CLAIM_PID=$wrapper_pid drop_brief=$drop_brief start_name=$start_name start_log=$start_log start_at=$start_at start_t0=$start_t0 \
-  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= "${20}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
+  bash -c 'bounded record "not starting" node "$1" set "$2" --release "$RISA_CLAIM_PID" pid=$$ kind="$3" topic="$4" started="$5" command="$6" auto="$7" managed="$8" model="$9" remote="${10}" dir="${11}" rotating= ended= selfEnded= idleEnd= exit= bye= removing= lander= reopened= headless= sessionId= launchId= bgId= configDir= settingsFile= chat= "${20}" "${21}" ${13:+"${13}"} ${14:+"${14}"} ${15:+"${15}"} ${16:+"${16}"} "${17}" "${18}" "${19}" &&
   echo $$ > "${12}" && start_step record && { [[ -z $drop_brief ]] || rm -f "$drop_brief"; } && unset drop_brief && start_now && start_line "exec $((start_ms - start_t0))ms since begun" &&
   export -nf bounded no_answer pid_tree start_now start_line start_step && unset start_name start_log start_at start_t0 RISA_CLAIM_PID &&
-  shift 20 && export RISA_SESSION_PID=$$ &&
+  shift 21 && export RISA_SESSION_PID=$$ &&
   { [[ -z ${RISA_SESSION_TMP:-} ]] || export TMPDIR=$RISA_SESSION_TMP CLAUDE_CODE_TMPDIR=$RISA_SESSION_TMP; } && exec "$@"' _ \
-  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$@" || code=$?
+  "$bin/sessions/sessions.ts" "$name" "$kind" "$topic" "$(now_ms)" "$command" "$auto" "$managed" "$model" "$remote" "$(pwd -P)" "$pidfile" "$persona_field" "$session_field" "$release_field" "$handed_field" "$role_field" "$plain_field" "$builder_field" "$cli_field" "$interactive_field" "$@" || code=$?
 
 pid=$(cat "$pidfile" 2>/dev/null || true)
 if [[ -z $pid ]]; then

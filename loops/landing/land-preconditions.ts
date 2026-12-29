@@ -49,14 +49,14 @@ export function finishAnswer({ code, out }: Finish): PhaseResult {
   return code === CARD_EXIT ? refuse("card", why) : refuse("skeptic", why);
 }
 
-/** A hotfix's landing with neither --pr nor --local, BY whom its session record says it was started. */
-export function hotfixPath(session: string, by: string): PhaseResult {
+/** A hotfix's landing with neither --pr nor --local: whether it is the user's (USERS), and BY whom its record says it was started. */
+export function hotfixPath(session: string, { by, users }: { by: string; users: boolean }): PhaseResult {
   const lands = "a hotfix lands through a PR or locally, and";
-  if (!by || by === "user")
+  if (users)
     return refuse("usage", `${lands} the user chooses: ask them "PR or local?", then pass --pr or --local`);
   return refuse(
     "usage",
-    `${lands} ${session}'s session chooses (started by ${by}, not the user): --local for a docs or tooling-only fix or a one-file fix with green CI, else --pr; ask the user nothing`,
+    `${lands} ${session}'s session chooses (started by ${by || "an agent"}, not the user): --local for a docs or tooling-only fix or a one-file fix with green CI, else --pr; ask the user nothing`,
   );
 }
 

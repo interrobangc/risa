@@ -416,6 +416,7 @@ const restartHandedOver = (p: Paths, o: Asked, { send }: Handed) =>
       text: `Restart the dispatcher. Run: ${toolCmd.prd} dispatch --restart${o.everySet ? ` --every ${o.every}` : ""}`,
     },
     send,
+    liveOnly: true,
   });
 
 async function main(handed: Handed) {

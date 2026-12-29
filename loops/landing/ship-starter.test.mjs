@@ -121,10 +121,13 @@ describe("starterProblem", () => {
         coordinatorLive: true,
         shipTaskYes: shipTaskYes(session, version, asks, "dispatch"),
       }) === null;
-    const task = "backlog-ship-v0-4-2";
+    const task = "task-ship-v0-4-2";
     expect(passes(task, "0.4.2", [yes])).toBe(true);
+    // One open since before tasks had names of their own.
+    expect(passes("backlog-ship-v0-4-2", "0.4.2", [yes])).toBe(true);
+    expect(passes("researcher-ship-v0-4-2", "0.4.2", [yes])).toBe(false);
     // Another version's task, or this one's for another version.
-    expect(passes("backlog-ship-v0-4-1", "0.4.2", [yes])).toBe(false);
+    expect(passes("task-ship-v0-4-1", "0.4.2", [yes])).toBe(false);
     expect(passes(task, "0.5.0", [yes, { ...yes, answer: "Tag v0.5.0" }])).toBe(false);
     for (const asks of [
       [],

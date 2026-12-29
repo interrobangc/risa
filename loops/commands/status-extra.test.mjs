@@ -132,14 +132,20 @@ describe("statusParts", () => {
     record("plan-c", { pid: 3, kind: "plan", started: ago(5 * H), ended: ago(H), exit: 0 });
     record("backlog", { pid: 4, kind: "backlog", started: ago(H) });
     record("hotfix-t", { pid: 5, kind: "hotfix", started: ago(H) });
+    // By its role, and marked when it talks to the user itself (RISA-5728).
+    const dig = { kind: "backlog", role: "researcher", started: ago(H) };
+    record("researcher-dig", { pid: 6, ...dig, interactive: true });
+    record("researcher-sift", { pid: 7, ...dig, interactive: false });
     record("old", { pid: 4, started: ago(60 * H), ended: ago(48 * H), exit: 0 });
     const out = statusParts(sessions, asks, { now: NOW, live: (r) => !r.ended });
     expect(out).toContain("SESSIONS");
     expect(out).toMatch(/prd-a +prd +live +3h +run-through +managed +no size yet$/m);
     expect(out).toMatch(/prd-b +prd +live, rotating +2h +asks first +by hand +no size yet$/m);
     expect(out).toMatch(/plan-c +plan +ended +5h +asks first +by hand$/m);
-    expect(out).toMatch(/backlog +backlog +live +1h/);
+    expect(out).toMatch(/backlog +backlog, interactive +live +1h/);
     expect(out).toMatch(/hotfix-t +hotfix +live +1h/);
+    expect(out).toMatch(/researcher-dig +researcher, interactive +live/);
+    expect(out).toMatch(/researcher-sift +researcher +live/);
     expect(out).not.toContain("old ");
     expect(out).not.toContain("OPEN ASKS");
   });

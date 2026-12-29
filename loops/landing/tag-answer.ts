@@ -16,7 +16,7 @@
 //                         createRequest). It keeps `ship: { version, proposal, via, brief,
 //                         request, at, refiles }` (`proposal`: the proposal's ask id) (`via`: coordinator or request) until a `v*` tag at or above
 //                         <x> exists; while none does and the task isn't in hand (its session
-//                         `backlog-ship-v<x-y-z>` live, a request for it pending or opened within
+//                         `task-ship-v<x-y-z>` live, a request for it pending or opened within
 //                         STARTGRACEMS), it routes again by liveness an hour after the last
 //                         route, at most twice, except that a coordinator still live is asked once
 //                         per route and not again while it lives (it may hold the ship on purpose;
@@ -46,13 +46,13 @@ import {
   coordinatorLiveIn,
   createRequest as createRequestDefault,
   readRequests as readRequestsDefault,
-  sessionNameOf,
   sessionsDirOf,
 } from "../sessions/door.ts";
 import { compareVersions } from "../shared/versions.ts";
 import type { ReportSignal } from "./report-signal.ts";
 import { shipsDirOf } from "./ship-place.ts";
 import {
+  isShipTask,
   shipBrief,
   shipBriefFile,
   shipMessage,
@@ -70,6 +70,10 @@ type ShipMessage = { storeId: string; text: string; now: number };
 export const REFILE_MS = 3_600_000;
 /** How many times a ship request is filed again before the signal. */
 export const MAX_REFILES = 2;
+
+/** Whether R asks for VERSION's ship task: a researcher or a backlog session of that name is none. */
+const isShipRequest = (r: { name: string; role?: string }, version: string) =>
+  r.role === "task" && r.name === shipRequestName(version);
 
 /** The dispatcher's answer step (see the header). Run it beside tagStep, under its conditions. */
 export function answerStep(
@@ -159,7 +163,7 @@ export function answerStep(
       }
       // A request for it already pending (a repeated step, or the coordinator's) is the route.
       const pending = readRequests(p.requests).find(
-        (r) => r.name === shipRequestName(version) && r.state === "pending",
+        (r) => isShipRequest(r, version) && r.state === "pending",
       );
       if (pending) return { via: "request", brief, request: pending.id };
       const r = createRequest(p.requests, {
@@ -180,13 +184,12 @@ export function answerStep(
     r.via === "coordinator" ? "the coordinator asked to open it" : `request ${r.request} filed`;
   /** Whether the ship task is in hand: its session live, a request for it pending or just opened. */
   const inHand = (version: string) => {
-    const name = shipRequestName(version);
-    const reqs = readRequests(p.requests).filter((r) => r.name === name);
+    const reqs = readRequests(p.requests).filter((r) => isShipRequest(r, version));
     if (reqs.some((r) => r.state === "pending")) return true;
     if (reqs.some((r) => r.state === "opened" && now - Date.parse(r.doneAt ?? "") < startGraceMs))
       return true;
     const sessions = opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, live: r.live }));
-    return sessions.some((s) => s.name === sessionNameOf(name) && s.live);
+    return sessions.some((s) => isShipTask(s.name, version) && s.live);
   };
   try {
     if (prior.ship) {

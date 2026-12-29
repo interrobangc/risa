@@ -21,7 +21,7 @@ it("a hotfix's branch gives its worktree's name, a topic named like one stays a 
   expect(hotfixOf("hotfix/", config)).toBeNull();
 });
 
-it("a hotfix is the user's unless its record names another starter", () => {
+it("a hotfix is the user's only when its record says they started it", () => {
   const main = testTempDir("land-target-");
   const sessions = join(main, ".loops/.sessions");
   mkdirSync(sessions, { recursive: true });
@@ -29,8 +29,8 @@ it("a hotfix is the user's unless its record names another starter", () => {
     if (record) writeFileSync(join(sessions, "hotfix-lamp.json"), JSON.stringify(record));
     return hotfixRecord("hotfix-lamp", main, {});
   };
-  expect(of(null)).toEqual({ item: "", by: "", users: true });
+  expect(of(null)).toEqual({ item: "", by: "", users: false });
   expect(of({ by: "user", item: "B-7" })).toEqual({ item: "B-7", by: "user", users: true });
-  expect(of({ item: "B-7" }).users).toBe(true);
+  expect(of({ item: "B-7" }).users).toBe(false);
   expect(of({ by: "agent" }).users).toBe(false);
 });

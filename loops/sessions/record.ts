@@ -45,6 +45,8 @@ export type SessionRecord = {
   removing?: string;
   persona?: string;
   role?: string;
+  /** The user asked for this researcher or extra backlog session as interactive: it talks to them itself. */
+  interactive?: boolean;
   session?: string;
   release?: string;
   by?: string;
@@ -264,7 +266,7 @@ function keepEndedIndex(dir: string, ended: Record<string, string>): void {
   }
 }
 
-/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, plain, rotating: booleans; key=: removed). */
+/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, interactive, plain, rotating: booleans; key=: removed). */
 export function parseFields(words: string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   for (const w of words) {
@@ -279,7 +281,8 @@ export function parseFields(words: string[]): Record<string, unknown> {
       key === "managed" ||
       key === "plain" ||
       key === "rotating" ||
-      key === "builder"
+      key === "builder" ||
+      key === "interactive"
     )
       fields[key] = value === "true" || value === "1";
     else fields[key] = value;
