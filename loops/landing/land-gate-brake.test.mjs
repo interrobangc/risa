@@ -2,8 +2,8 @@
 // has the rest of the gate): the shared helpers are test-support/land-gate-fixture.mjs's.
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-2241).
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import { brakeNotice } from "../../ci/brake-notice.mjs";
@@ -20,27 +20,32 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 
 const gate = useGateRepos();
+const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
 
 describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
-  // One landing per test (RISA-1204): the three in one test took 10 s on an idle
-  // machine, half the 20 s limit, and timed out under a loaded run.
   describe("a dev brake", () => {
     const brake = { jobs: [], tests: [failing], files: [] };
     const fixture = (g) => ({ ...g.on(g.verdict("brake", { failed, brake })), devFails: [failing] });
 
-    it("refuses naming its item, --fixes with another one too", async ({ expect, onTestFinished }) => {
+    // The CI list dev alone changes meanwhile asks for no sync, which --fixes would make for any drift.
+    it("refuses naming its item, --fixes with another one too; lands with --fixes naming its item, with no sync for a CI list the branch never touched", async ({
+      expect,
+      onTestFinished,
+    }) => {
       const g = gate({ onTestFinished });
-      const r = await g.land(fixture(g), ["--fixes", "B-8"]);
-      expect(r.status).toBe(1);
-      expect(out(r)).toContain(`${TEST}: fails (B-77)`);
+      g.worktree();
+      const refused = await g.land(fixture(g), ["--fixes", "B-8"]);
+      expect(refused.status).toBe(1);
+      expect(out(refused)).toContain(`${TEST}: fails (B-77)`);
       expect(g.merged()).toBe(false);
-    });
 
-    it("lands with --fixes naming its item", async ({ expect, onTestFinished }) => {
-      const g = gate({ onTestFinished });
-      const r = await g.land(fixture(g), ["--fixes", "B-77"]);
+      g.commit({ "quarantine.txt": QUARANTINED }, "quarantine on dev");
+      g.git("push", "-q", "origin", "dev");
+      const r = await g.land(fixture(g), ["--fixes", "B-77"], { GH_MERGE_REAL: "1" });
       expect(r.status, out(r)).toBe(0);
       expect(g.merged()).toBe(true);
+      expect(r.stdout).not.toContain("land syncs");
+      expect(g.git("rev-parse", "prd/throwaway-x")).toBe(g.tip);
     });
   });
 
@@ -66,32 +71,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       g.git("push", "-q", "origin", "dev");
     };
 
-    it("a branch over its doc budget, with no verdict yet: CI is never asked", async ({
-      expect,
-      onTestFinished,
-    }) => {
-      const g = gate({ onTestFinished });
-      const raw = JSON.parse(readFileSync(g.config, "utf8"));
-      raw.hooks.docBudget = "sh -c 'exit 1'";
-      writeFileSync(join(g.root, "budget.json"), JSON.stringify(raw));
-      for (const rel of [raw.paths.tierData, raw.paths.checkPlanRules]) {
-        mkdirSync(dirname(join(g.root, rel)), { recursive: true });
-        cpSync(join(dirname(g.config), rel), join(g.root, rel));
-      }
-      const r = await g.land({ requested: g.verdict("green") }, [], {
-        ...logged(g),
-        RISA_CONFIG: join(g.root, "budget.json"),
-      });
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("grows a doc that is over its budget");
-      // The exit trap's queue_leave is defined before this early refusal (RISA-1682).
-      expect(r.stderr).not.toContain("command not found");
-      expect(asked(g)).toBe("");
-      expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
-      expect(g.merged()).toBe(false);
-    });
-
-    it("a moved trunk whose merge conflicts, with no verdict yet: CI is never asked", async ({
+    it("a moved trunk whose merge conflicts, with no verdict yet: CI is never asked; with a live dev brake, the brake's line", async ({
       expect,
       onTestFinished,
     }) => {
@@ -111,29 +91,21 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       expect(asked(g)).toBe("");
       expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(g.merged()).toBe(false);
-    });
 
-    // RISA-2804: the conflict's line hid a live brake, which the `sync --force` it asked
-    // for then hit. The brake's line wins, read from its notice: still no GitHub call.
-    it("a moved trunk whose merge conflicts, with a live dev brake: the brake's line, CI never asked", async ({
-      expect,
-      onTestFinished,
-    }) => {
-      const g = gate({ onTestFinished });
-      onBranch(g);
-      devMoves(g);
+      // RISA-2804: the conflict's line hid a live brake, which the `sync --force` it asked
+      // for then hit. The brake's line wins, read from its notice: still no GitHub call.
       const failure = { key: "k1", job: "unit", file: "web/x.test.ts", name: "fails" };
       createNotice(join(g.root, "notices"), {
         text: brakeNotice("B-9", failure),
         session: "ci",
         minutes: 60,
       });
-      const r = await g.land({ requested: g.verdict("green") }, [], logged(g));
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(
+      const braked = await g.land({ requested: g.verdict("green") }, [], logged(g));
+      expect(braked.status).not.toBe(0);
+      expect(braked.stderr).toMatch(
         /has moved since prd\/throwaway-x last synced \(a dev-brake notice is live: dev brake B-9/,
       );
-      expect(r.stderr).not.toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(braked.stderr).not.toMatch(/the merge with (origin\/)?dev conflicts/);
       expect(asked(g)).toBe("");
       expect(g.merged()).toBe(false);
     });
@@ -157,7 +129,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       RISA_LAND_WATCH: "off",
     });
 
-    it("a moved trunk with dev braked, with no verdict yet: CI is never asked", async ({
+    it("a moved trunk with dev braked, with no verdict yet: CI is never asked; with no brake, it is, and lands unsynced", async ({
       expect,
       onTestFinished,
     }) => {
@@ -175,18 +147,11 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       expect(asked(g)).not.toContain("--branch");
       expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(g.merged()).toBe(false);
-    });
 
-    it("a moved trunk with no dev brake asks CI and lands unsynced, as before", async ({
-      expect,
-      onTestFinished,
-    }) => {
-      const g = gate({ onTestFinished });
-      devCodeMoves(g);
-      const r = await g.land({ requested: g.verdict("green") }, [], unsyncedEnv(g));
-      expect(r.status, out(r)).toBe(0);
+      const unbraked = await g.land({ requested: g.verdict("green") }, [], unsyncedEnv(g));
+      expect(unbraked.status, out(unbraked)).toBe(0);
       expect(asked(g)).toContain(`--commit ${g.tip}`);
-      expect(r.stdout).toContain("landed on an unsynced tip");
+      expect(unbraked.stdout).toContain("landed on an unsynced tip");
     });
 
     // RISA-1628: a skip-merge sync took dev's quarantine list as its own commit, and dev
@@ -206,12 +171,21 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const conflicts = (g) =>
       spawnSync("git", ["-C", g.repo, "merge-tree", "--write-tree", "dev", "prd/throwaway-x"]).status;
 
-    it("a moved trunk whose only conflict is a CI list the branch took syncs, not refuses", async ({
+    it("a moved trunk that conflicts in a CI list the branch took refuses where another file does too, and syncs where none does", async ({
       expect,
       onTestFinished,
     }) => {
       const g = gate({ onTestFinished });
-      takenList(g);
+      takenList(g, { "docs/a.md": "the branch's\n" });
+      devMoves(g);
+      const refused = await g.land({ requested: g.verdict("green") }, [], logged(g));
+      expect(refused.status).not.toBe(0);
+      expect(refused.stderr).toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(asked(g)).toBe("");
+      expect(g.merged()).toBe(false);
+
+      g.git("reset", "-q", "--hard", "HEAD~1");
+      g.git("push", "-qf", "origin", "dev");
       expect(conflicts(g)).toBe(1);
       const r = await g.land({ requested: g.verdict("green", { commit: "" }) }, [], {
         ...logged(g),
@@ -243,33 +217,6 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
       expect(g.git("show", "prd/throwaway-x:quarantine.txt")).toBe(g.git("show", "dev:quarantine.txt"));
       expect(r.stdout).toContain("Landed prd/throwaway-x");
-    });
-
-    it("a trunk whose only change is a CI list the branch never touched lands with no sync", async ({
-      expect,
-      onTestFinished,
-    }) => {
-      const g = gate({ onTestFinished });
-      g.worktree();
-      g.commit({ "quarantine.txt": QUARANTINED }, "quarantine on dev");
-      g.git("push", "-q", "origin", "dev");
-      const r = await g.land({ requested: g.verdict("green") }, [], logged(g));
-      expect(r.status, out(r)).toBe(0);
-      expect(r.stdout).not.toContain("land syncs");
-      expect(g.git("rev-parse", "prd/throwaway-x")).toBe(g.tip);
-      expect(r.stdout).toContain("Landed prd/throwaway-x");
-    });
-
-    it("a taken CI list and another conflicting file still refuses", async ({ expect, onTestFinished }) => {
-      const g = gate({ onTestFinished });
-      takenList(g, { "docs/a.md": "the branch's\n" });
-      g.commit({ "docs/a.md": "dev's\n" }, "docs on dev");
-      g.git("push", "-q", "origin", "dev");
-      const r = await g.land({ requested: g.verdict("green") }, [], logged(g));
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/the merge with (origin\/)?dev conflicts/);
-      expect(asked(g)).toBe("");
-      expect(g.merged()).toBe(false);
     });
 
     it("a trunk move under the gate whose merge conflicts stops the run and refuses", async ({

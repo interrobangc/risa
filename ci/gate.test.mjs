@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-import { decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { decideGate, needsBlame, trunkPassed, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
 
 const failing = { job: "unit", file: "a.test.ts", name: "fails" };
 const placed = { ...failing, key: "k", brake: false };
@@ -192,6 +192,22 @@ describe("decideGate", () => {
       expect(out).toMatchObject({ land: false, code: 1 });
       expect(out.lines.join("\n")).toContain("the static job (B-9)");
     });
+  });
+});
+
+describe("trunkPassed", () => {
+  const blamed = (code, over, trunkRunId = 900) => ({ code, split: split(over), ids: new Map(), trunkRunId });
+  it("names the trunk's run where it passed a failure of the branch's", () => {
+    expect(trunkPassed(blamed(2, { branch: [placed] }))).toBe("900");
+  });
+  it.each([
+    ["it failed there too", blamed(0, { dev: [placed] })],
+    ["some failures can't be placed", blamed(5, { branch: [placed], unknown: [placed] })],
+    ["the trunk lacks the test's file", blamed(2, { branch: [{ ...placed, absent: true }] })],
+    ["a job failed with no file", blamed(2, { branch: [{ job: "unit", key: "j", brake: false }] })],
+    ["no comparison ran", blamed(2, { branch: [placed] }, null)],
+  ])("names none where %s", (_, of) => {
+    expect(trunkPassed(of)).toBeNull();
   });
 });
 

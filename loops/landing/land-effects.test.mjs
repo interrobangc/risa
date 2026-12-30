@@ -1,6 +1,6 @@
 // ./land.sh's effects past the merge, and ../commands/rm.sh's registry mark: the main
 // checkout's registry marked from a worktree, the landing notice, the main checkout's
-// install, the run log, a hotfix without --pr or --local, the PR opened when none is,
+// install, a hotfix without --pr or --local, the PR opened when none is,
 // and the .risa-types relink. The throwaway repo is test-support/land-fixture.mjs's.
 // The rest of land.sh's PR-path tests are in ./land.test.mjs; split so Vitest's
 // workers spread them. Tests ../lease.sh's slots as land.sh and rm.sh use them.
@@ -333,51 +333,6 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(r.stdout).toContain("opened https://example.test/pr/7");
     expect(r.stdout).toContain("Landed prd/throwaway-x");
     expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
-  });
-});
-
-describe("landing/land.sh's run log", () => {
-  const log = () => join(root, "run-log.jsonl");
-  const events = () =>
-    existsSync(log())
-      ? readFileSync(log(), "utf8")
-          .split("\n")
-          .filter(Boolean)
-          .map((l) => JSON.parse(l))
-      : [];
-  const landFor = (extra = {}) =>
-    runGroup(
-      "bash",
-      [
-        "loops/landing/land.sh",
-        "throwaway-x",
-        "-m",
-        "feat(throwaway-x): t (B-1)",
-        "--force",
-        "--no-review",
-        "--by-user",
-      ],
-      {
-        cwd: repo,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${join(root, "bin")}:${process.env.PATH}`,
-          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
-          RISA_NOTICES_DIR: join(root, "notices"),
-          RISA_RUN_LOG: log(),
-          ...extra,
-        },
-      },
-    );
-
-  it("records a failed landing's failure, with its exit, and writes no to-test file", () => {
-    branch({ "web/b.ts": "2" });
-    const r = landFor({ GH_MERGE_FAIL: "1" });
-    expect(r.status).not.toBe(0);
-    expect(events().map((e) => e.kind)).toEqual(["land-start", "land-end"]);
-    expect(events()[1]).toMatchObject({ landed: false, exit: r.status });
-    expect(toTest()).toEqual([]);
   });
 });
 

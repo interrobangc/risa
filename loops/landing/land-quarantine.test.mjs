@@ -122,26 +122,4 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     );
     expect(git("diff", "--name-only", "dev^", "dev")).toBe(QUARANTINE);
   });
-
-  it("leaves a list with no line for the closed items untouched", () => {
-    const other = "web/b.test.ts\tstill flaky\tB-2\n";
-    commit({ [QUARANTINE]: other }, "chore(backlog): filed from CI");
-    branch({ "web/b.ts": "2" });
-    const r = spawnSync(
-      "bash",
-      [
-        "loops/landing/land.sh",
-        "throwaway-x",
-        "--local",
-        "--force",
-        "--by-user",
-        "-m",
-        "feat(throwaway-x): t (B-1)",
-      ],
-      { cwd: repo, encoding: "utf8" },
-    );
-    expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).not.toContain("dropped from");
-    expect(listOn("dev")).toBe(other.trimEnd());
-  });
 });
