@@ -363,7 +363,8 @@ describe("localTestPgUrl on a server that runs and doesn't answer (RISA-5886)", 
     await new Promise((done) => mute.listen(0, "127.0.0.1", () => done(null)));
     onTestFinished(() => void mute.close());
     const { port } = /** @type {import("node:net").AddressInfo} */ (mute.address());
-    const c = await pgClient(`postgres://u@127.0.0.1:${port}/none`, 60, 0.3);
+    // Without SSL whatever PGSSLMODE says: a client asking for it first would use up READY (RISA-5951).
+    const c = await pgClient(`postgres://u@127.0.0.1:${port}/none?sslmode=disable`, 60, 0.3);
     onTestFinished(() => c.end().then(() => {}));
     const givenUp = () => expect(c.query(QUERY)).rejects.toMatchObject({ code: "QUERY_TIMEOUT" });
     // On a busy machine the first may be given up while still connecting; the second starts on a server that has been asked.
