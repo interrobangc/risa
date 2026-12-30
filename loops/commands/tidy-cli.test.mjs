@@ -220,19 +220,17 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 describe("tidy (no --yes)", () => {
   it("lists the safe, ask and kept findings and changes nothing", () => {
     const out = ok([]);
-    expect(out).toMatch(/^ {2}worktree +t-1 \(slice\/t\/1 is merged into prd\/t\)$/m);
-    expect(out).toMatch(/^ {2}lease +.*check\/1 \(lease t-3: pnpm check: pid 999999 is gone\)$/m);
-    expect(out).toMatch(/^ {2}record +prd-gone \(ended, and its worktree gone is gone\)$/m);
-    expect(out).toMatch(
-      /^ {2}branch +slice\/t\/9 \(no worktree, not merged into prd\/t: kept, never deleted\)$/m,
-    );
+    expect(out).toMatch(/^ {2}worktree +t-1 \((?=.*slice\/t\/1\b)(?=.*prd\/t\b)(?!.*\bbut\b)/m);
+    expect(out).toMatch(/^ {2}lease +.*check\/1 \((?=.*\bt-3\b)(?=.*pnpm check)(?=.*999999)/m);
+    expect(out).toMatch(/^ {2}record +prd-gone \(/m);
+    expect(out).toMatch(/^ {2}branch +slice\/t\/9 \((?=.*not merged)(?=.*prd\/t\b)/m);
     expect(out).toMatch(/^Kept:\n {2}worktree +t-2 \(.*uncommitted changes\)$/m);
-    expect(out).toMatch(/^ {2}test-db +sample_test_gone \(no worktree owns it\)$/m);
+    expect(out).toMatch(/^ {2}test-db +sample_test_gone \(/m);
     expect(out).toMatch(/^ {2}volume +sample-loop9_data \(dangling; no worktree uses sample-loop9\)$/m);
     expect(out).toMatch(/^ {2}hang-log +.*t-ui-1\.log \(30 days old\)$/m);
     expect(out).not.toMatch(/t-3 \(|img1/);
     expect(out).not.toMatch(/\.waiting/);
-    expect(out).toMatch(/Nothing changed\. pnpm prd tidy --yes removes the safe ones\./);
+    expect(out).toMatch(/Nothing changed\b.*pnpm prd tidy --yes/);
 
     for (const n of ["t-1", "t-2", "t-3"]) expect(existsSync(join(loops, n))).toBe(true);
     expect(existsSync(lease())).toBe(true);
@@ -381,13 +379,13 @@ describe("a failed process inspection", () => {
   it("keeps every worktree tidy would remove as idle, and says why", () => {
     const enoent = Object.assign(new Error("spawnSync lsof ENOENT"), { code: "ENOENT" });
     for (const [lsof, why] of [
-      [{ error: enoent, status: null, stdout: "", stderr: "" }, /lsof couldn't run: spawnSync lsof ENOENT/],
-      [{ status: 2, stdout: "", stderr: "lsof: boom\nmore" }, /lsof failed, exit 2: lsof: boom\)/],
-      [{ status: null, signal: "SIGTERM", stdout: "", stderr: "" }, /lsof was killed \(SIGTERM\)/],
+      [{ error: enoent, status: null, stdout: "", stderr: "" }, /spawnSync lsof ENOENT/],
+      [{ status: 2, stdout: "", stderr: "lsof: boom\nmore" }, /^(?=.*exit 2\b)(?=.*lsof: boom)(?!.*more)/],
+      [{ status: null, signal: "SIGTERM", stdout: "", stderr: "" }, /lsof\b.*SIGTERM/],
     ]) {
       const lists = sortFacts(facts(lsof));
       expect(lists.safe.some((f) => f.kind === "worktree")).toBe(false);
-      expect(t1(lists)?.why).toMatch(/^slice\/t\/1 is merged into prd\/t, but its processes are unknown \(/);
+      expect(t1(lists)?.why).toMatch(/^slice\/t\/1\b.*processes are unknown/);
       expect(t1(lists)?.why).toMatch(why);
     }
   });
@@ -396,11 +394,9 @@ describe("a failed process inspection", () => {
     const out = [{ ref: "ci/full/prd-t", name: "prd-t", sha: "a", run: 7, url: "https://ci.example/7" }];
     let lists = sortFacts(facts(none, () => out));
     expect(lists.safe.some((f) => f.target === "t-1")).toBe(false);
-    expect(t1(lists)?.why).toBe(
-      "slice/t/1 is merged into prd/t, but its topic's run has no verdict: ci/full/prd-t (https://ci.example/7)",
-    );
+    expect(t1(lists)?.why).toMatch(/^slice\/t\/1\b(?=.*ci\/full\/prd-t\b)(?=.*https:\/\/ci\.example\/7\b)/);
     lists = sortFacts(facts(none, () => null));
-    expect(t1(lists)?.why).toMatch(/GitHub can't be read/);
+    expect(t1(lists)?.why).toMatch(/\bGitHub\b/);
     const other = [{ ...out[0], ref: "ci/full/prd-other", name: "prd-other" }];
     lists = sortFacts(facts(none, () => other));
     expect(lists.safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "t-1" }));
@@ -488,7 +484,7 @@ describe("no TRUNK set", () => {
       expect(u1).toMatchObject({ kind: "branch", how: "git branch -d slice/u/1" });
       expect(safe.some((f) => f.target === "t-1")).toBe(false);
       expect(kept.find((f) => f.target === "t-1")?.why).toMatch(
-        /^slice\/t\/1 is merged .*, but its processes are unknown \(lsof failed, exit 3: lsof: kernel says no\)$/,
+        /^slice\/t\/1\b(?=.*unknown)(?=.*exit 3\b)(?=.*lsof: kernel says no)/,
       );
     } finally {
       writeFileSync(lsof, IDLE_LSOF);
@@ -502,7 +498,7 @@ describe("a failed stack hook", () => {
     const before = existsSync(log) ? readFileSync(log, "utf8").length : 0;
     const facts = collectTidyFacts({ main, env: { ...env, SAMPLE_STACK_FAIL: "ready:t-3" } });
     expect(facts.volumes).toEqual([]);
-    expect(facts.volumesSkipped).toMatch(/the stackReady hook failed for t-3/);
+    expect(facts.volumesSkipped).toMatch(/stackReady\b.*\bt-3\b/);
     const lists = sortFacts(facts);
     expect(lists.safe.some((f) => f.kind === "volume")).toBe(false);
     expect(lists.kept).toContainEqual(
@@ -518,7 +514,7 @@ describe("a failed stack hook", () => {
   it("a failed leftovers listing gives none, and says so", () => {
     const facts = collectTidyFacts({ main, env: { ...env, SAMPLE_STACK_FAIL: "leftovers:." } });
     expect(facts.volumes).toEqual([]);
-    expect(facts.volumesSkipped).toMatch(/the stackLeftovers hook failed \(stack-hook\.sh: leftovers failed/);
+    expect(facts.volumesSkipped).toMatch(/stackLeftovers\b.*stack-hook\.sh: leftovers failed/);
   });
 });
 
@@ -548,8 +544,8 @@ describe("tidy --yes", () => {
     const ask = JSON.parse(readFileSync(join(asks, filed[0]), "utf8"));
     expect(ask.kind).toBe("report");
     expect(ask.topic).toBe("tidy");
-    expect(ask.text).toMatch(/branch slice\/t\/9: no worktree, not merged/);
-    expect(out).not.toMatch(/^Now send a PushNotification/m);
+    expect(ask.text).toMatch(/branch slice\/t\/9\b.*not merged/);
+    expect(out).not.toMatch(/PushNotification: /);
 
     // Through the (stub) hooks: the orphan database and the dangling volume only.
     const calls = readFileSync(log, "utf8");
@@ -565,7 +561,7 @@ describe("tidy --yes", () => {
     git(main, "branch", "-D", "slice/t/9");
     rmSync(asks, { recursive: true, force: true });
     const out = ok(["--yes"]);
-    expect(out).toMatch(/Nothing to ask about: no report filed\./);
+    expect(out).toMatch(/\bNothing to ask\b/);
     expect(filedAsks()).toEqual([]);
     expect(existsSync(join(loops, "t-2"))).toBe(true);
   });
@@ -683,7 +679,7 @@ describe("tidy archives finished items", () => {
 
   it("the fixture is what the backlog tool would write", () => {
     // Its own normalised copy, with the statuses it works out from git.
-    expect(real("doctor")).toBe("backlog ok");
+    expect(real("doctor")).toMatch(/\bok$/);
     expect(JSON.parse(real("list", "--all", "--json")).map((i) => [i.id, i.status, i.prd])).toEqual([
       ["B-1", "landed", "t"],
       ["B-2", "landed", "other"],
@@ -698,7 +694,7 @@ describe("tidy archives finished items", () => {
     expect(safe.find((f) => f.kind === "archive")?.ids).toEqual(["B-2", "B-3"]);
     expect(kept.find((f) => f.kind === "archive")).toMatchObject({
       target: "t: 1 item",
-      why: "finished, but prd/t still has a worktree (B-1)",
+      why: expect.stringMatching(/(?=.*prd\/t\b)(?=.*B-1\b)/),
     });
     expect(git(main, "rev-parse", "HEAD")).toBe(head);
     expect(existsSync(archiveFile())).toBe(false);

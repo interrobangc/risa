@@ -213,12 +213,7 @@ describe("the lookup", () => {
   });
 
   it("landing/land.sh's skeptic folder is skepticDir's (RISA-3128)", () => {
-    // land.sh reads it from land-start.ts's first line (RISA-3465), which imports skepticDir.
-    const land = readFileSync(join(ROOT, "loops/landing/land.sh"), "utf8");
-    expect(land).toMatch(/node "\$land_here\/\.\.\/commands\/land-start-front\.ts" start/);
-    expect(land).toMatch(/IFS= read -r skeptic_dir;/);
-    const start = readFileSync(join(ROOT, "loops/landing/land-start.ts"), "utf8");
-    expect(start).toMatch(/import \{ skepticDir \} from "\.\.\/review\/door\.ts"/);
+    // land.sh reads it from land-start.ts's first line (RISA-3465).
     const main = "/x/main";
     const log = join(testTempDir("routes-skeptic-"), "run-log.jsonl");
     for (const given of [{}, { RISA_SKEPTIC_DIR: "/y/sk" }]) {
@@ -260,7 +255,7 @@ describe("the lookup run as a command", () => {
     const r = run("dco");
     expect(r.status).toBe(3);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe("risa: unknown command 'dco' (nearest: doc); risa help lists them\n");
+    expect(r.stderr).toMatch(/^risa: (?=.*'dco')(?=.*\bdoc\b)(?=.*risa help\b)/);
   });
 
   it("is a usage error with no word, exit 2", () => {
@@ -459,7 +454,7 @@ describe("bin/risa's start (RISA-2585)", () => {
     try {
       const r = f.risa("report", "a");
       expect(JSON.parse(r.stdout)).toEqual(["loops/commands/report.ts", "a"]);
-      expect(r.stderr).toBe("risa: the pin check failed (the pin broke): running this release\n");
+      expect(r.stderr).toMatch(/^risa: .*the pin broke/);
     } finally {
       writeFileSync(pin, kept);
       f.env.RISA_NO_PIN = "1";

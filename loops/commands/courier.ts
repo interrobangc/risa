@@ -75,7 +75,11 @@ async function project(name: string, what: string, env: NodeJS.ProcessEnv): Prom
   }
   // A mistyped name would be switched on for no one, and read as done.
   const here = projectsHere({ env, log: console.error }).some((p) => p.project === name);
-  if (!here && !(await hub("backlog.state", { project: name })).rows) {
+  const known = async () =>
+    (await hub("backlog.state", { project: name })).rows ||
+    // One that is on already may be known by another machine's config alone (RISA-6084).
+    (await hub("console.switched", { project: name })).since;
+  if (!here && !(await known())) {
     console.error(
       `${name}: neither this machine's config nor the hub has a project of this name: nothing changed`,
     );

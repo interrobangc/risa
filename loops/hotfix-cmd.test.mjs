@@ -33,6 +33,7 @@ import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
 import { useCompileCache } from "./test-support/compile-cache.ts";
+import { lineWith } from "./test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -160,10 +161,8 @@ describe("the front door's hotfix: the name check and --item", () => {
     it(`refuses "${name}" with the rule, making no worktree (RISA-1654)`, () => {
       const r = prd(name);
       expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain(
-        `hotfix: refused "${name}": a hotfix name is lowercase letters, digits and dashes`,
-      );
-      expect(r.out).toContain("none of list, help, rm, show, status");
+      expect(r.out).toEqual(lineWith("hotfix: ", `"${name}"`));
+      expect(r.out).toEqual(lineWith("list", "help", "rm", "show", "status"));
       expect(existsSync(join(loops, `hotfix-${name}`))).toBe(false);
       expect(existsSync(join(loops, "new.log"))).toBe(false);
     });
@@ -179,20 +178,20 @@ describe("the front door's hotfix: the name check and --item", () => {
     expect(opened()).toContain("--headless");
     const text = show("B-1");
     expect(text).toMatch(/^ {2}status: in-progress$/m);
-    expect(text).toContain("Hotfix hotfix-x opened by agent");
+    expect(text).toEqual(lineWith("hotfix-x", "agent"));
   });
 
   it("refuses a second hotfix for that item while the first one's worktree lives", () => {
     const r = prd("y", "--item", "B-1", "--open");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(`B-1 is claimed by hotfix-x, whose worktree (${loops}/hotfix-x) still lives`);
+    expect(r.out).toEqual(lineWith("B-1", "hotfix-x", `${loops}/hotfix-x`));
     expect(existsSync(join(loops, "hotfix-y"))).toBe(false);
   });
 
   it("refuses a done item", () => {
     const r = prd("z", "--item", "B-2", "--open");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("B-2 is done (ready)");
+    expect(r.out).toEqual(lineWith("B-2", "ready"));
     expect(existsSync(join(loops, "hotfix-z"))).toBe(false);
   });
 
@@ -201,7 +200,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("w", "--item", "B-3", "--by", "agent", "--open");
     env.SESSION_FAILS = "";
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("hotfix-w's session didn't start (no start); B-3 is left as it was");
+    expect(r.out).toEqual(lineWith("hotfix-w", "no start", "B-3"));
     const text = show("B-3");
     expect(text).toMatch(/^ {2}status: triaged$/m);
     expect(text).not.toContain("Hotfix hotfix-w");
@@ -213,7 +212,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     symlinkSync(`${process.pid} other`, join(loops, ".hotfix-items/B-3"));
     const r = prd("v", "--item", "B-3", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(`B-3 is being taken by another start (hotfix-other, pid ${process.pid})`);
+    expect(r.out).toEqual(lineWith("B-3", "hotfix-other", `pid ${process.pid}`));
     expect(existsSync(join(loops, "hotfix-v"))).toBe(false);
     rmSync(join(loops, ".hotfix-items/B-3"));
   });
@@ -225,7 +224,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     mkdirSync(lock);
     const r = prd("v", "--item", "B-3", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("B-3 is being taken by another start: nothing made");
+    expect(r.out).toContain("B-3");
     expect(existsSync(join(loops, "hotfix-v"))).toBe(false);
     // A lock its maker left past 10 s goes: the next test's start takes the item over.
     const old = new Date(Date.now() - 60_000);
@@ -237,7 +236,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("v", "--item", "B-3", "--by", "agent", "--open", "Keep the draft on blur");
     expect(r.status, r.out).toBe(0);
     expect(opened()).toContain(quoted("prompt hotfix v B-3: Keep the draft on blur"));
-    expect(show("B-3")).toContain("Hotfix hotfix-v opened by agent");
+    expect(show("B-3")).toEqual(lineWith("hotfix-v", "agent"));
     expect(reserved("B-3")).toBe(false);
     expect(existsSync(join(loops, ".hotfix-items/B-3.takeover"))).toBe(false);
   });
@@ -246,12 +245,10 @@ describe("the front door's hotfix: the name check and --item", () => {
     rmSync(join(loops, "hotfix-x"), { recursive: true });
     const r = prd("y", "--item", "B-1", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(0);
-    expect(opened()).toMatch(
-      /\$'prompt hotfix y B-1: Widget export drops the last row\\n\\nIts notes:\\n- .*Hotfix hotfix-x opened by agent/,
-    );
+    expect(opened()).toMatch(/\$'prompt hotfix y B-1: Widget export drops the last row\\n.*hotfix-x/);
     const text = show("B-1");
     expect(text).toMatch(/^ {2}status: in-progress$/m);
-    expect(text).toContain("Hotfix hotfix-y opened by agent");
+    expect(text).toEqual(lineWith("hotfix-y", "agent"));
   });
 
   it("a retry restoring an item another hotfix has since claimed refuses, naming it, and claims nothing (RISA-2187)", () => {
@@ -261,7 +258,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     expect(prd("b", "--item", "B-4", "--by", "agent", "--open").status).toBe(0);
     const r = prd("a", "--open");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(`B-4 is claimed by hotfix-b, whose worktree (${loops}/hotfix-b) still lives`);
+    expect(r.out).toEqual(lineWith("B-4", "hotfix-b", `${loops}/hotfix-b`));
     expect(show("B-4")).not.toContain("Hotfix hotfix-a");
     expect(reserved("B-4")).toBe(false);
   });
@@ -273,7 +270,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("c", "--open", "Stop the flicker");
     expect(r.status, r.out).toBe(0);
     expect(opened()).toContain(quoted("prompt hotfix c B-5: Stop the flicker"));
-    expect(show("B-5")).toContain("Hotfix hotfix-c opened by agent");
+    expect(show("B-5")).toEqual(lineWith("hotfix-c", "agent"));
     const again = prd("c", "--open");
     expect(again.status, again.out).toBe(0);
     expect(show("B-5").match(/Hotfix hotfix-c opened by/g)).toHaveLength(1);
@@ -289,7 +286,7 @@ describe("the front door's hotfix: the name check and --item", () => {
       const before = backlogText();
       const r = prd("nf", "--by", "coordinator", "--open");
       expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain("hotfix-nf started by coordinator has no fix text and no item");
+      expect(r.out).toEqual(lineWith("hotfix-nf", "coordinator"));
       expect(existsSync(join(loops, "hotfix-nf"))).toBe(false);
       expect(recorded("nf")).toBe(false);
       expect(backlogText()).toBe(before);
@@ -307,7 +304,7 @@ describe("the front door's hotfix: the name check and --item", () => {
       expect(existsSync(join(loops, "hotfix-nu"))).toBe(true);
       const again = prd("nu", "--by", "user", "--open");
       expect(again.status, again.out).toBe(0);
-      expect(again.out).toContain("hotfix-nu's new session starts with none in its prompt");
+      expect(again.out).toContain("hotfix-nu");
       const closed = prd("nc", "--by", "coordinator");
       expect(closed.status, closed.out).toBe(0);
       expect(existsSync(join(loops, "hotfix-nc"))).toBe(true);

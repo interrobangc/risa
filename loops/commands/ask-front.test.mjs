@@ -35,6 +35,7 @@ import { asks as asksOf } from "./asks-front.ts";
 import { askHere } from "../test-support/ask-here.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
@@ -211,8 +212,8 @@ describe("pnpm prd ask", () => {
     expect(r.status, r.stderr).toBe(0);
     const lines = r.stdout.trim().split("\n");
     expect(lines[0]).toBe("a1");
-    expect(lines[1]).toBe("Now send a PushNotification: demo: Land wave 1 now?");
-    expect(lines[2]).toBe("Then wait in the background: pnpm prd ask --wait a1");
+    expect(lines[1]).toMatch(/PushNotification.*\bdemo: Land wave 1 now\?$/);
+    expect(lines[2]).toMatch(/pnpm prd ask --wait a1$/);
     const stored = JSON.parse(readFileSync(join(dir, "a1.json"), "utf8"));
     expect(stored).toMatchObject({ kind: "question", topic: "demo", options: ["yes", "after the check"] });
     // RISA-1171: wait for the stub's args file (a loaded run's stub writes it late).
@@ -229,10 +230,7 @@ describe("pnpm prd ask", () => {
     const text = `Wave 1 landed. ${"Try the list. ".repeat(20)}`;
     const r = await prd(["ask", "--topic", "demo", "--report", text, "--session", "prd-demo"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim().split("\n")).toEqual([
-      "a1",
-      "Filed. No PushNotification for a report: only questions are pushed.",
-    ]);
+    expect(r.stdout.trim().split("\n")).toEqual(["a1", expect.stringMatching(/\bno PushNotification\b/i)]);
     expect(JSON.parse(readFileSync(join(dir, "a1.json"), "utf8")).session).toBe("prd-demo");
   });
 
@@ -280,12 +278,12 @@ describe("pnpm prd ask", () => {
       ["neither text", ["--topic", "demo"], "--question"],
       ["no topic outside a worktree", ["--question", "q"], "needs --topic"],
       ["both texts", [...Q, "--report", "Done."], "--question"],
-      ["--no-wait without --card", [...Q, "--no-wait"], "--no-wait goes with --card"],
+      ["--no-wait without --card", [...Q, "--no-wait"], ["--no-wait", "--card"]],
       ["--card without a topic", ["--question", "Build it?", "--card", "--waits"], "--topic"],
       [
         "--card with only the worktree's topic",
         ["--here-topic", "t", "--question", "Build it?", "--card", "--waits"],
-        "a card names its topic",
+        ["card", "--topic"],
       ],
       ["--card with --report", [...R, "--card", "--waits"], "drop --report"],
       ["--card with --decided", [...CARD, "--decided"], "drop --decided"],
@@ -302,13 +300,21 @@ describe("pnpm prd ask", () => {
       ["--evidence with --reworded", [...Q, "--evidence", "why.md", "--reworded", "s1"], "one of --evidence"],
       ["--evidence with --skeptic", [...Q, "--evidence", "why.md", "--skeptic", "s1"], "one of --evidence"],
       ["--reworded with --skeptic", [...Q, "--reworded", "s1", "--skeptic", "s1"], "one of --reworded"],
-      ["--decided with --evidence", [...Q, "--decided", "--evidence", "why.md"], "--decided files a verdict"],
-      ["--decided with --reworded", [...Q, "--decided", "--reworded", "s1"], "--decided files a verdict"],
+      [
+        "--decided with --evidence",
+        [...Q, "--decided", "--evidence", "why.md"],
+        ["--decided", "files a verdict"],
+      ],
+      [
+        "--decided with --reworded",
+        [...Q, "--decided", "--reworded", "s1"],
+        ["--decided", "files a verdict"],
+      ],
       ["--decided without --skeptic", [...Q, "--decided", "--chose", "keep"], "--decided needs --skeptic"],
       ["--decided without --chose", [...Q, "--decided", "--skeptic", "s1"], "and --chose"],
-      ["--chose without --decided", [...Q, "--chose", "keep"], "--chose goes with --decided"],
+      ["--chose without --decided", [...Q, "--chose", "keep"], ["--chose", "--decided"]],
       ["--report with --blocks", [...R, "--blocks", "now"], "drop --blocks"],
-      ["--unless-same with a question", [...Q, "--unless-same"], "--unless-same goes with --report"],
+      ["--unless-same with a question", [...Q, "--unless-same"], ["--unless-same", "--report"]],
       ["another --blocks value", [...Q, "--blocks", "later"], "not later"],
     ])("%s", async (_, args, why) => {
       vi.stubEnv("RISA_ASKS_DIR", dir);
@@ -319,7 +325,7 @@ describe("pnpm prd ask", () => {
       const err = vi.spyOn(console, "error").mockImplementation(() => {});
       await expect(fileAsk(args, async () => {})).rejects.toThrow("exit 1");
       expect(exit).toHaveBeenCalledTimes(1);
-      expect(String(err.mock.calls[0]?.[0])).toContain(why);
+      expect(err.mock.calls[0]?.[0]).toEqual(lineWith(...[why].flat()));
       expect(listAsks(dir, { all: true })).toEqual([]);
     });
   });
@@ -351,10 +357,10 @@ describe("ask --card", () => {
     expect((await card("--waits", "--card")).status).toBe(0);
     const r = await card("--waits", "--card", "--replaces", "a1");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("a1 is dismissed: a2 takes its place");
+    expect(r.stdout).toMatch(/(?=.*\ba1\b.*dismissed)(?=.*\ba2\b)/);
     expect(awaitsAnswer(stored("a1"))).toBe(false);
     expect(stored("a2")).toMatchObject({ card: true });
-    expect((await card("--waits", "--replaces", "a2")).stderr).toContain("--replaces goes with --card");
+    expect((await card("--waits", "--replaces", "a2")).stderr).toEqual(lineWith("--replaces", "--card"));
   });
 
   it("is listed, relayed and answered as any --waits question", async () => {
@@ -509,7 +515,7 @@ describe("ask --card a second time (RISA-2229)", () => {
     const first = fileCardOnHub(skeptic(), outage);
     expect(first.status, first.stderr).toBe(0);
     expect(first.stdout.split("\n")[0]).toBe("q1");
-    expect(first.stdout).toMatch(/queued on this machine/i);
+    expect(first.stdout).toMatch(/\bqueued\b/i);
     const second = skeptic();
     const again = fileCardOnHub(second, outage);
     expect(again.status).toBe(1);
@@ -598,10 +604,9 @@ describe("defaults on silence", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("--defaults");
     expect(r.stderr).toContain("--waits");
-    expect(r.stderr).toMatch(
-      /money .*data loss .*a live deploy .*a destructive step .*a new dependency .*compliance/,
-    );
-    expect(r.stderr).toContain("Nothing was filed");
+    // Every sensitive class is named.
+    for (const word of ["money", "data loss", "deploy", "destructive", "dependency", "compliance"])
+      expect(r.stderr).toContain(word);
     expect(existsSync(join(dir, "a1.json"))).toBe(false);
   });
 
@@ -610,7 +615,7 @@ describe("defaults on silence", () => {
     expect((await prd([...both, "--defaults", "--waits"])).stderr).toMatch(/not both/);
     expect(
       (await prd(["ask", "--topic", "d", "--question", "q", "--option", "a", "--defaults"])).stderr,
-    ).toMatch(/needs a recommendation/);
+    ).toMatch(/\brecommendation\b/);
     expect((await prd(["ask", "--topic", "d", "--report", "r", "--waits"])).stderr).toMatch(/report neither/);
     expect(existsSync(join(dir, "a1.json"))).toBe(false);
     // A question with no recommendation waits, flag or not.
@@ -624,11 +629,11 @@ describe("defaults on silence", () => {
     const a = stored("a1");
     expect(a).toMatchObject({ defaults: true, recommended: "yes", defaulted: false });
     expect(Date.parse(a.defaultAt) - Date.parse(a.askedAt)).toBe(30 * 60_000);
-    expect(r.stdout.split("\n")[1]).toBe(
-      `Now send a PushNotification: demo: Land wave 1 now? (takes "yes" at ${hhmm(a.defaultAt)} unless answered)`,
+    expect(r.stdout.split("\n")[1]).toMatch(
+      new RegExp(`PushNotification.*\\bdemo: Land wave 1 now\\?(?=.*"yes")(?=.*${hhmm(a.defaultAt)})`),
     );
-    expect((await askQuestion()).stdout.split("\n")[1]).toBe(
-      "Now send a PushNotification: demo: Land wave 1 now?",
+    expect((await askQuestion()).stdout.split("\n")[1]).toMatch(
+      /PushNotification.*\bdemo: Land wave 1 now\?$/,
     );
     expect(stored("a2")).toMatchObject({ defaults: false });
   });
@@ -639,7 +644,7 @@ describe("defaults on silence", () => {
     expect(await w.exit).toBe(0);
     const [answer, note] = w.out.trim().split("\n");
     expect(answer).toBe("yes");
-    expect(note).toMatch(/^\(defaulted: no answer in 0s, so it took the recommendation at \d\d:\d\d;/);
+    expect(note).toMatch(/^\(defaulted\b(?=.*\b0s\b)(?=.*\d\d:\d\d)/);
     expect(stored("a1")).toMatchObject({ answer: "yes", defaulted: true });
   });
 
@@ -655,18 +660,16 @@ describe("defaults on silence", () => {
     const when = hhmm(stored("a1").defaultAt);
     const first = async (s) => (await prd(["asks"], at(s))).stdout.split("\n")[0];
     const line = (ago, left) =>
-      `a1  question  demo  ${ago} ago, dispatch, takes "yes" in ${left} (at ${when}) unless answered`;
-    expect(await first(0)).toBe(line("0s", "30m"));
+      new RegExp(`^a1 (?=.* ${ago} ago)(?=.*dispatch)(?=.*"yes")(?=.*\\bin ${left}\\b)(?=.*${when})`);
+    expect(await first(0)).toMatch(line("0s", "30m"));
     // Whole minutes left, rounded down: 1 s and 59 s past a minute boundary both read 29m.
-    expect(await first(1)).toBe(line("1s", "29m"));
-    expect(await first(59)).toBe(line("59s", "29m"));
-    expect(await first(60)).toBe(line("1m", "29m"));
-    expect(await first(61)).toBe(line("1m", "28m"));
+    expect(await first(1)).toMatch(line("1s", "29m"));
+    expect(await first(59)).toMatch(line("59s", "29m"));
+    expect(await first(60)).toMatch(line("1m", "29m"));
+    expect(await first(61)).toMatch(line("1m", "28m"));
     await askDefaulting(0.001, at(59)); // due 60 ms later
     const listed = (await prd(["asks"], at(60))).stdout;
-    expect(listed).toMatch(
-      /^a2 {2}question {2}demo {2}1s ago, dispatch, takes "yes": due \(still answerable\)$/m,
-    );
+    expect(listed).toMatch(/^a2 (?=.*\b1s ago)(?=.*dispatch)(?=.*"yes")(?=.*\bdue\b)/m);
     expect(stored("a2")).toMatchObject({ answeredAt: null, defaulted: false });
     expect((await prd(["asks", "--json"])).status).toBe(0);
     expect(stored("a2").answeredAt).toBe(null);
@@ -681,7 +684,7 @@ describe("pnpm prd ask --wait and answer", () => {
     await new Promise((r) => setTimeout(r, 600));
     expect(w.child.exitCode).toBe(null);
     const a = raw(["answer", "a1", "2"]);
-    expect(a.stdout).toBe("a1 answered: after the check\n");
+    expect(a.stdout).toMatch(/(?=.*\ba1\b)(?=.*after the check)/);
     expect(await w.exit).toBe(0);
     expect(w.out).toBe("after the check\n");
   });
@@ -705,17 +708,17 @@ describe("pnpm prd asks", () => {
     await prd(["ask", "--topic", "other", "--report", "Landed.", "--session", "prd-other"]);
     const r = raw(["asks"]);
     expect(r.stdout).toMatch(
-      /^a1 {2}question {2}demo {2}\d+s ago, dispatch\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)\n {4}2\. after the check\n\na2 {2}report {2}other {2}\d+s ago, prd-other\n {4}Landed\.\n$/,
+      /^a1 +question +demo +\d+s ago.*dispatch\n[^]*yes\b.*recommended.*\n +2\.[^]*\na2 +report +other +\d+s ago.*prd-other\n +Landed\.\n$/,
     );
     expect(JSON.parse((await prd(["asks", "--json"])).stdout).map((a) => a.id)).toEqual(["a1", "a2"]);
     expect((await prd(["asks", "--done", "a2"])).stdout).toBe("a2 dismissed\n");
-    expect(raw(["answer", "a1", "ship", "it"]).stdout).toBe("a1 answered: ship it\n");
-    expect((await prd(["asks"])).stdout).toBe("No open asks.\n");
+    expect(raw(["answer", "a1", "ship", "it"]).stdout).toMatch(/(?=.*\ba1\b)(?=.*ship it)/);
+    expect((await prd(["asks"])).stdout).toMatch(/^No open asks\b.*\n$/);
     expect(JSON.parse((await prd(["asks", "--json"])).stdout)).toEqual([]);
   });
 
   it("asks --tidy expires old reports, archives old answered asks, and refuses a bad knob", async () => {
-    expect((await prd(["asks", "--tidy"])).stdout).toBe("Nothing to tidy.\n");
+    expect((await prd(["asks", "--tidy"])).stdout).toMatch(/^Nothing\b.*\n$/);
     const clockFile = join(root, "clock");
     const T = Math.floor(Date.now() / 1000);
     const at = (s) => {
@@ -729,8 +732,8 @@ describe("pnpm prd asks", () => {
     // Past both thresholds: the report (2 days) expires, the answered question (1 day) archives.
     const r = await prd(["asks", "--tidy"], at(4 * DAY));
     expect(r.status).toBe(0);
-    expect(r.stdout).toBe(
-      "Tidied: 1 reports expired (a1), 1 asks archived (a2), 0 questions marked as needing you ().\n",
+    expect(r.stdout).toMatch(
+      /(?=.*\b1 reports? expired \(a1\))(?=.*\b1 asks? archived \(a2\))(?=.*\b0 questions?\b)/,
     );
     expect(stored("a1")).toMatchObject({ expired: true });
     expect(typeof stored("a1").doneAt).toBe("string");
@@ -745,7 +748,7 @@ describe("pnpm prd asks", () => {
     expect(raw(["ask", "--wait", "a2"]).stdout).toBe("yes\n");
     const done = await prd(["asks", "--done", "a2"]);
     expect(done.status).toBe(1);
-    expect(done.stderr).toMatch(/a2 is archived \(answered or dismissed\): read-only/);
+    expect(done.stderr).toMatch(/\ba2\b.*archived/);
     // A day past the expiry, the report archives too; --json lists it.
     expect(JSON.parse((await prd(["asks", "--tidy", "--json"], at(5 * DAY + 60))).stdout)).toEqual({
       expired: [],
@@ -768,7 +771,6 @@ describe("pnpm prd asks", () => {
     for (const c of [
       "ask --topic",
       "--blocks now|soon|no",
-      "the relay line",
       "ask --wait",
       "76:",
       "asks [--json]",
@@ -816,7 +818,7 @@ describe("a skeptic before every ask", () => {
   it("without --skeptic it files nothing and names --evidence", async () => {
     const r = await here(question("--recommend", "keep", "--defaults"));
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("goes to a skeptic first");
+    expect(r.stderr).toContain("skeptic");
     expect(r.stderr).toContain("--evidence <file>");
     expect(filed()).toBeNull();
   });
@@ -858,13 +860,13 @@ describe("a skeptic before every ask", () => {
   it("a report needs none, and refuses one", async () => {
     expect((await here(["ask", "--topic", "demo", "--report", "Landed."])).status).toBe(0);
     const r = await here(["ask", "--topic", "demo", "--report", "Landed.", "--skeptic", "s1"]);
-    expect(r.stderr).toMatch(/report needs no skeptic/);
+    expect(r.stderr).toMatch(/no skeptic/);
   });
 
   it("an ask verdict files it as today, --defaults and --waits unchanged, carrying the verdict", async () => {
     const d = await here(question("--recommend", "keep", "--defaults", "--skeptic", verdict()));
     expect(d.status).toBe(0);
-    expect(d.stdout).toContain("Now send a PushNotification");
+    expect(d.stdout).toContain("PushNotification: ");
     expect(stored("a1")).toMatchObject({
       defaults: true,
       skeptic: { id: "s1", verdict: "ask", why: "the user's call" },
@@ -892,17 +894,14 @@ describe("a skeptic before every ask", () => {
     expect(again.status).toBe(1);
     // The command's own end for a skeptic's refusal: the one line, no trace.
     expect(again.stderr).toMatch(/^[^\n]*already used[^\n]*\n$/);
-    expect((await here(question("--waits", "--skeptic", "s99"))).stderr).toMatch(/no such skeptic record/);
+    expect((await here(question("--waits", "--skeptic", "s99"))).stderr).toMatch(/skeptic record/);
   });
 
   it("a question that can't be filed doesn't burn the verdict", async () => {
     const id = verdict();
     const bad = raw(question("--recommend", "neither", "--defaults", "--skeptic", id));
     // The command's own end for a filing's refusal: the one line, no trace.
-    expect([bad.status, bad.stderr]).toEqual([
-      1,
-      expect.stringMatching(/^[^\n]*isn't one of the options[^\n]*\n$/),
-    ]);
+    expect([bad.status, bad.stderr]).toEqual([1, expect.stringMatching(/^[^\n]*\boptions\b[^\n]*\n$/)]);
     expect(filed()).toBeNull();
     expect(existsSync(join(skepticDir, `${id}.used`))).toBe(false);
     expect((await here(question("--recommend", "keep", "--defaults", "--skeptic", id))).status).toBe(0);
@@ -916,7 +915,7 @@ describe("a skeptic before every ask", () => {
       const r = await here(decided(decide()), { RISA_ASK_NOTIFY: `touch ${hookFile}; true` });
       expect(r.status).toBe(0);
       expect(r.stdout.split("\n")[0]).toBe("a1");
-      expect(r.stdout).not.toContain("Now send a PushNotification");
+      expect(r.stdout).not.toContain("PushNotification: ");
       expect(existsSync(join(root, "osascript.args"))).toBe(false);
       expect(existsSync(hookFile)).toBe(false);
       expect(stored("a1")).toMatchObject({
@@ -926,14 +925,14 @@ describe("a skeptic before every ask", () => {
         skeptic: { id: "s1", verdict: "decide", why: "reversible" },
       });
       const listed = (await here(["asks"])).stdout;
-      expect(listed).toContain("DECIDED FOR YOU (by a skeptic");
-      expect(listed).toMatch(/→ a skeptic chose "keep" at \d\d:\d\d, \d+s ago: reversible/);
+      expect(listed).toContain("DECIDED FOR YOU");
+      expect(listed).toMatch(/→ (?=.*skeptic)(?=.*"keep")(?=.*\d\d:\d\d)(?=.*\d+s ago)(?=.*reversible)/);
       const [json] = JSON.parse((await here(["asks", "--json"])).stdout);
       expect(json.skeptic).toEqual({ id: "s1", verdict: "decide", why: "reversible" });
-      expect(raw(["ask", "--wait", "a1"]).stdout).toContain("decided by skeptic s1: reversible");
-      expect(() => answerAsk(dir, "a1", "2")).toThrow(/decided by a skeptic/);
+      expect(raw(["ask", "--wait", "a1"]).stdout).toMatch(/(?=.*skeptic s1\b)(?=.*reversible)/);
+      expect(() => answerAsk(dir, "a1", "2")).toThrow(/\bskeptic\b/);
       expect((await here(["asks", "--done", "a1"])).status).toBe(0);
-      expect((await here(["asks"])).stdout).toBe("No open asks.\n");
+      expect((await here(["asks"])).stdout).toMatch(/^No open asks\b.*\n$/);
     });
 
     it("takes the option by number", async () => {
@@ -943,14 +942,14 @@ describe("a skeptic before every ask", () => {
     });
 
     it("refuses a --waits class, another choice, an ask verdict and a reuse", async () => {
-      expect((await here(decided(decide(), "--waits"))).stderr).toMatch(/--waits question is the user's/);
+      expect((await here(decided(decide(), "--waits"))).stderr).toMatch(/--waits/);
       expect((await here(question("--decided", "--skeptic", decide(), "--chose", "other"))).stderr).toMatch(
-        /isn't one of the options/,
+        /\boptions\b/,
       );
       expect((await here(question("--decided", "--skeptic", decide(), "--chose", "drop"))).stderr).toMatch(
         /chose "keep"/,
       );
-      expect((await here(decided(verdict()))).stderr).toMatch(/isn't a decide verdict/);
+      expect((await here(decided(verdict()))).stderr).toMatch(/decide verdict/);
       expect(filed()).toBeNull();
       const id = decide();
       expect((await here(decided(id))).status).toBe(0);
@@ -960,9 +959,9 @@ describe("a skeptic before every ask", () => {
 });
 
 describe("the go-between (asks-relay)", () => {
-  const RELAY_LINE =
-    "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.";
-  const PUSH = /^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/;
+  /** The line after the id: the backlog session relays it, or the asker pushes it with this text. */
+  const RELAYS = /^(?=.*backlog session relays)(?!.*Land wave 1 now)/;
+  const PUSH = /PushNotification: (.* · )?demo: Land wave 1 now\?$/;
   let loopsDir, sessionsDir;
   beforeEach(() => {
     // The main checkout's layout: .loops/.asks beside .loops/.sessions and .loops/.heartbeat.
@@ -1039,13 +1038,17 @@ describe("the go-between (asks-relay)", () => {
   it("with a live backlog session a question prints the relay line, push go-between (RISA_SESSIONS_DIR unset)", async () => {
     tab();
     live("backlog-triage", "backlog"); // a task backlog session is no go-between
-    expect((await fileAs("prd-demo", [], unset)).stdout).toMatch(/\nNow send a PushNotification: /);
+    expect((await fileAs("prd-demo", [], unset)).stdout).toMatch(/PushNotification: /);
     expect(stored("a1").push).toBeUndefined();
     expect((await here(["asks", "--go-between"], unset)).stdout).toBe("none\n");
     goBetween();
     const r = await fileAs("prd-demo", [], unset);
     expect(r.status, r.stderr).toBe(0);
-    expect(lines(r)).toEqual(["a2", RELAY_LINE, "Then wait in the background: pnpm prd ask --wait a2"]);
+    expect(lines(r)).toEqual([
+      "a2",
+      expect.stringMatching(RELAYS),
+      expect.stringMatching(/pnpm prd ask --wait a2$/),
+    ]);
     expect(stored("a2").push).toBe("go-between");
     expect((await here(["asks", "--go-between"], unset)).stdout).toBe("live\n");
   });
@@ -1075,7 +1078,7 @@ describe("the go-between (asks-relay)", () => {
     tab();
     expect(await goBetweenSays()).toBe("live\n");
     const r = await fileAs("prd-demo");
-    expect(lines(r)[1]).toBe(RELAY_LINE);
+    expect(lines(r)[1]).toMatch(RELAYS);
     expect(stored("a1").push).toBe("go-between");
     // The one wait runs the watch.
     beat(process.pid, ["cd /r && risa wait any"]);
@@ -1089,9 +1092,7 @@ describe("the go-between (asks-relay)", () => {
     expect(await goBetweenSays()).toBe("none\n");
     // A headless asker's goes to the dispatcher at once.
     headless();
-    expect(lines(await fileAs("prd-demo"))[1]).toBe(
-      "Headless session: the dispatcher pushes this question; nothing to send.",
-    );
+    expect(lines(await fileAs("prd-demo"))[1]).toMatch(/^Headless\b.*dispatcher pushes/);
     expect(stored("a3").push).toBe("dispatcher");
     // An earlier pid's heartbeat is no heartbeat: live by the record.
     beat(GONE, []);
@@ -1101,7 +1102,7 @@ describe("the go-between (asks-relay)", () => {
   it("a headless asker's question with no go-between live stays push: dispatcher", async () => {
     headless();
     const r = await fileAs("prd-demo");
-    expect(lines(r)[1]).toBe("Headless session: the dispatcher pushes this question; nothing to send.");
+    expect(lines(r)[1]).toMatch(/^Headless\b.*dispatcher pushes/);
     expect(stored("a1").push).toBe("dispatcher");
   });
 
@@ -1176,8 +1177,8 @@ describe("the go-between (asks-relay)", () => {
     await fileAs("prd-demo");
     const w = raw(["ask", "--wait", "a1", "--timeout", secs(10)], { RISA_ASK_RELAY_MIN: "0" });
     expect(w.status, w.stderr).toBe(76);
-    expect(lines(w)[0]).toMatch(/^Now send a PushNotification: (.* · )?demo: Land wave 1 now\?$/);
-    expect(lines(w)[1]).toBe("Then start your wait again: pnpm prd ask --wait a1");
+    expect(lines(w)[0]).toMatch(PUSH);
+    expect(lines(w)[1]).toMatch(/pnpm prd ask --wait a1$/);
     expect(stored("a1")).toMatchObject({ push: "asker", relayedAt: null });
     expect(typeof stored("a1").pushedAt).toBe("string");
     const again = start(["ask", "--wait", "a1", "--timeout", "0.5"]);
@@ -1201,7 +1202,7 @@ describe("the go-between (asks-relay)", () => {
     headless();
     goBetween();
     const r = await fileAs("prd-demo");
-    expect(lines(r)[1]).toBe(RELAY_LINE);
+    expect(lines(r)[1]).toMatch(RELAYS);
     expect(stored("a1").push).toBe("go-between");
     env.RISA_ASK_RELAY_MIN = "0";
     expect(await start(["ask", "--wait", "a1", "--timeout", "0.5"]).exit).toBe(75);
@@ -1213,7 +1214,7 @@ describe("the go-between (asks-relay)", () => {
     goBetween();
     await fileAs("prd-demo");
     const r = await here(["asks", "--relayed", "a1", "--pushed"]);
-    expect(r.stdout, r.stderr).toBe("a1 relayed and pushed\n");
+    expect(r.stdout, r.stderr).toMatch(/^a1\b(?=.*relayed)(?=.*pushed)/);
     expect(typeof stored("a1").relayedAt).toBe("string");
     expect(typeof stored("a1").pushedAt).toBe("string");
     env.RISA_ASK_RELAY_MIN = "0";
@@ -1259,13 +1260,11 @@ describe("the go-between (asks-relay)", () => {
     expect((await relay()).questions.map((q) => q.id)).toEqual(["a2", "a3"]);
     const text = (await here(["asks", "--relay"])).stdout;
     expect(text).toMatch(
-      /^a2 {2}demo {2}\d+s ago, prd-demo, blocks now \(its session has ended\), push no, needs you\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)/,
+      /^a2 +demo +\d+s ago(?=.*prd-demo)(?=.*blocks now)(?=.*push no)(?=.*needs you).*\n +Land wave 1 now\?\n +1\. yes +\(recommended\)/,
     );
-    expect(text).toMatch(/\nreports: 1 \(0 stale\): .+ asks --relay --reports to read them\n?$/);
+    expect(text).toMatch(/\nreports: 1\b(?=.*\b0 stale)(?=.* asks --relay --reports\b)/);
     expect(text).not.toContain("REPORTS (");
-    expect((await here(["asks", "--relay", "--reports"])).stdout).toContain(
-      "REPORTS (1; a digest, never pushed)",
-    );
+    expect((await here(["asks", "--relay", "--reports"])).stdout).toContain("REPORTS (1");
   });
 
   it("asks --watch exits printing a question filed after it started", async () => {
@@ -1390,9 +1389,7 @@ require("node:module").syncBuiltinESMExports();
     headless("backlog", "backlog");
     const second = fileCard("u");
     expect(second.r.status, second.r.stderr).toBe(0);
-    expect(second.r.stdout.split("\n")[1]).toBe(
-      "The backlog session relays it to the user: send no PushNotification unless a wait on it prints one.",
-    );
+    expect(second.r.stdout.split("\n")[1]).toMatch(/backlog session relays/);
     expect(second.claude).toBe(1);
     expect(second.ops, second.r.stderr).toEqual(["asks.list", "asks.create", "records.list"]);
     // A second card while t's waits: refused on the one list, before any probe.

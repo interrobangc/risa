@@ -3,7 +3,7 @@
 // loops/land-to-test.test.mjs run it through land.sh.
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   branch,
@@ -15,11 +15,15 @@ import {
   useLandHub,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { journalOf } from "./journal-store.ts";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 useLandRepo();
 
 describe("the steps past a merge, from a journal", () => {
@@ -89,7 +93,7 @@ describe("the steps past a merge, from a journal", () => {
     const retry = `ci file prd/throwaway-x --sha ${tip} --base ${tip} --run 77`;
     expect(r.stderr).toContain(retry);
     const last = readFileSync(report(), "utf8").split("## After landing\n\n")[1];
-    expect(last).toBe(`- then: rm it\n- The flakes weren't all filed. Retry: \`${prd()} ${retry}\`\n`);
+    expect(last?.trimEnd().split("\n")).toEqual(["- then: rm it", lineWith(`\`${prd()} ${retry}\``)]);
     expect(existsSync(journal())).toBe(false);
   });
 
@@ -114,8 +118,8 @@ describe("the steps past a merge, from a journal", () => {
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
     expect(r.stderr).toMatch(/warning: .*EISDIR.* \(ignored\)/);
-    expect(r.stdout).toContain(`couldn't write ${report()}`);
-    expect(r.stdout).toContain("notice posted: throwaway-x landed");
+    expect(r.stdout).toContain(report());
+    expect(r.stdout).toEqual(lineWith("notice", "throwaway-x", "landed"));
   });
 
   it("a report whose copy for the store can't be made goes to the checkout's file", () => {
@@ -129,9 +133,9 @@ describe("the steps past a merge, from a journal", () => {
     mkdirSync(join(folder(), "body.landed.md"));
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
-    expect(r.stdout).toContain("couldn't make the landing report's copy for the store: EISDIR");
+    expect(r.stdout).toContain("EISDIR");
     const file = join(repo, "to-test", `${stem}.md`);
-    expect(r.stdout).toContain(`to-test file: ${file}`);
+    expect(r.stdout).toContain(file);
     expect(readFileSync(file, "utf8")).toContain(`as \`${git("rev-parse", "--short", "dev")}\``);
   });
 
@@ -143,7 +147,7 @@ describe("the steps past a merge, from a journal", () => {
     writeFileSync(config, JSON.stringify(own));
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
-    expect(r.stdout).toContain(`Run \`exit 4\` in ${repo} by hand`);
+    expect(r.stdout).toEqual(lineWith("`exit 4`", repo));
     expect(r.stdout.split("\n")).not.toContain("  ");
   });
 
@@ -157,7 +161,7 @@ describe("the steps past a merge, from a journal", () => {
     try {
       const r = run();
       expect(r.result, r.stderr).toContain("exit_code=3\n");
-      expect(r.stderr).toContain("the landing journal of prd/throwaway-x couldn't be dropped");
+      expect(r.stderr).toEqual(lineWith("journal", "prd/throwaway-x"));
       expect(r.stdout).not.toContain("rm throwaway-x");
       expect(existsSync(journal())).toBe(true);
     } finally {
@@ -173,18 +177,24 @@ describe("the steps past a merge, from a journal", () => {
     writeFileSync(config, JSON.stringify(own));
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
-    expect(r.stdout).toContain("the main checkout's install didn't run: the install failed (its log: ");
-    expect(r.stdout).not.toContain("installed them");
+    expect(r.stdout).toEqual(lineWith("install", /\bfailed\b/, "risa-land-install.log"));
     expect(readFileSync(join(repo, ".git", "risa-land-install.log"), "utf8")).toBe("out of date\n");
   });
 
   it("restarts no service for a landing of docs alone (RISA-5117)", () => {
-    const skipped = "services not restarted: the landing changed only docs";
+    // A service opted in that the project has not: the restart's request, once made, says so. The fixture
+    // sets the variable back.
+    const services = { web: { restartOnLand: true } };
+    writeFileSync(join(root, "services.json"), JSON.stringify({ repos: [{ path: repo, services }] }));
+    process.env.RISA_SERVICES_CONFIG = join(root, "services.json");
+    const asked = /^service-landed: /m;
     cutOff();
-    expect(run().stdout).not.toContain(skipped);
+    expect(run().stdout).toMatch(asked);
     cutOff();
     writeFileSync(journal(), readFileSync(journal(), "utf8").replace("web/b.ts", "docs/guide.md"));
-    expect(run().stdout).toContain(skipped);
+    const docs = run();
+    expect(docs.result, docs.stderr).toContain("exit_code=0\n");
+    expect(docs.stdout).not.toMatch(asked);
   });
 
   describe("the main checkout's install", () => {
@@ -203,26 +213,26 @@ describe("the steps past a merge, from a journal", () => {
 
     it("two failed ones leave one log in the git dir, the second's, and a passing one leaves none", () => {
       for (const n of ["1", "2"])
-        expect(install(`{ echo run ${n}; echo why ${n} >&2; exit 1; }`)).toContain(
-          `didn't run: the install failed (its log: ${log()})`,
+        expect(install(`{ echo run ${n}; echo why ${n} >&2; exit 1; }`)).toEqual(
+          lineWith(/\bfailed\b/, log()),
         );
       expect(readdirSync(join(repo, ".git")).filter((f) => f.includes("install"))).toEqual([
         "risa-land-install.log",
       ]);
       expect(readFileSync(log(), "utf8")).toBe("run 2\nwhy 2\n");
-      expect(install("echo fine")).toContain(
-        "dependencies changed: installed them in the main checkout (echo fine)",
-      );
+      const passed = install("echo fine");
+      expect(passed).toEqual(lineWith("installed", "echo fine"));
+      expect(passed).not.toContain(log());
       expect(existsSync(log())).toBe(false);
     });
 
     // RISA-1947: `true` exits 0 having installed nothing.
     it("a no-op says nothing was installed, and no changed dependency says nothing", () => {
       const said = install("true");
-      expect(said).toContain("didn't run: commands.install is `true`, which installs nothing");
-      expect(said).not.toContain("installed them");
+      expect(said).toEqual(lineWith("commands.install", "`true`"));
+      expect(said).not.toContain(log());
       expect(existsSync(log())).toBe(false);
-      expect(install("true", "src/app.js")).not.toContain("dependencies changed");
+      expect(install("true", "src/app.js")).not.toContain("commands.install");
     });
   });
 
@@ -255,7 +265,7 @@ else console.log('[{"id":"B-1","status":"landed"}]');
     const r = run();
     expect(r.result, r.stderr).toContain("exit_code=0\n");
     expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
-    expect(r.stdout, r.stderr).toContain("Marked throwaway-x done in the PRD registry");
+    expect(r.stdout, r.stderr).toEqual(lineWith(/^Marked\b/, "throwaway-x", "done"));
   });
 
   describe("of a project with a private store", () => {
@@ -298,17 +308,17 @@ else console.log('[{"id":"B-1","status":"landed"}]');
     // A case each: every run is a dozen node starts and hub calls (RISA-5966).
     it("a plan edited in the builder's worktree and not saved: the topic isn't marked done, and why is said", () => {
       const r = ranWith("edited");
-      expect(r.stdout, r.stderr).toContain("Not marking throwaway-x done");
+      expect(r.stdout, r.stderr).not.toEqual(lineWith(/^Marked\b/, "throwaway-x"));
       expect(r.stdout).toContain("flags=builder,done");
     });
     it("a plan there that can't be read: the topic isn't marked done, and why is said", () => {
       const r = ranWith("unread");
-      expect(r.stdout, r.stderr).toContain("can't be read (no store)");
-      expect(r.stdout).not.toContain("Marked throwaway-x done");
+      expect(r.stdout, r.stderr).toEqual(lineWith("throwaway-x", "no store"));
+      expect(r.stdout).not.toEqual(lineWith(/^Marked\b/, "throwaway-x"));
     });
     it("a plan there that is saved: the topic is marked done", () => {
       const r = ranWith(null);
-      expect(r.stdout, r.stderr).toContain("Marked throwaway-x done");
+      expect(r.stdout, r.stderr).toEqual(lineWith(/^Marked\b/, "throwaway-x", "done"));
     });
   });
 

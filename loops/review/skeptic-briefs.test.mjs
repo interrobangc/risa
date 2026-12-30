@@ -10,6 +10,7 @@ import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { readRules } from "./review-rules.ts";
 import { briefParts } from "./skeptic-briefs.ts";
 import { SkepticError } from "./verdict-values.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = import.meta.dirname;
 const FIXTURE = join(HERE, "../fixture-project");
@@ -146,6 +147,26 @@ describe("the brief", () => {
     expect(names("code", { ...again, refused: "x" }).slice(-2)).toEqual(["answer", "refused"]);
     // Every line of it stays quoted: none reads as the brief's own.
     expect(partOf("code", { ...again, refused: "x\ny\n" }, "refused")?.text).toContain("\n> x\n> y\n\n");
+  });
+
+  it("the code brief lists the new cases of slow files after the diff, or why it can't, and has no part for none", () => {
+    const input = (newCases) => ({
+      plan: { topic: "t", text: "## Slice 1: x\n", prd: null },
+      code: { ...CODE, newCases },
+    });
+    for (const none of [undefined, []]) expect(names("code", input(none))).not.toContain("new-cases");
+    const cases = [
+      { file: "a.test.mjs", suite: "oven", title: "bakes" },
+      { file: "a.test.mjs", suite: "", title: "", row: '["rye", 1],', maybe: true },
+    ];
+    const order = names("code", input(cases));
+    expect(order[order.indexOf("diff") + 1]).toBe("new-cases");
+    const listed = partOf("code", input(cases), "new-cases");
+    expect(listed).toMatchObject({ cases, why: null });
+    for (const said of ["a.test.mjs", "oven", "bakes", '["rye", 1],']) expect(listed?.text).toContain(said);
+    const unread = partOf("code", input({ why: "no table here" }), "new-cases");
+    expect(unread).toMatchObject({ cases: null, why: "no table here" });
+    expect(unread?.text).toContain("no table here");
   });
 
   it("the plan and code briefs carry the commandments, saying whether any were passed; the others don't (RISA-2323)", () => {
@@ -359,9 +380,9 @@ describe("the rules", () => {
     // With both gone the preferences are named, and the fix rules are never asked for.
     rmSync(join(docs, "docs/agents/preferences.md"));
     const asked = vi.fn(() => ({ file: "plans/fixes-rules.md", text: null }));
-    expect(() => readRules(docs, asked, config)).toThrow("docs/agents/preferences.md, and it's missing");
+    expect(() => readRules(docs, asked, config)).toThrow(lineWith("docs/agents/preferences.md", "missing"));
     expect(asked).not.toHaveBeenCalled();
     writeFileSync(join(docs, "docs/agents/preferences.md"), "# Preferences\n");
-    expect(() => readRules(docs, asked, config)).toThrow("plans/fixes-rules.md, and it's missing");
+    expect(() => readRules(docs, asked, config)).toThrow(lineWith("plans/fixes-rules.md", "missing"));
   });
 });

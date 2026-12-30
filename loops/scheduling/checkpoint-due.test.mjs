@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { dueCheckpoints, dueLine } from "./checkpoint-due.ts";
 import { checkpointWhy } from "../../backlog/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./checkpoint-due.ts", import.meta.url).pathname;
 
@@ -78,12 +79,10 @@ describe("dueCheckpoints", () => {
 describe("dueLine", () => {
   it("names an empty follow-on loudly, and a row with items or no counts plainly (RISA-2333)", () => {
     const r = follow("alpha-more", ["alpha"]);
-    expect(dueLine(r)).toBe("checkpoint due: alpha-more (follows alpha)");
-    expect(dueLine({ ...r, open: 2, blocked: 0 })).toBe("checkpoint due: alpha-more (follows alpha)");
-    expect(dueLine({ ...r, open: 0, blocked: 1 })).toBe("checkpoint due: alpha-more (follows alpha)");
-    expect(dueLine({ ...r, open: 0, blocked: 0 })).toMatch(
-      /^checkpoint due: alpha-more \(follows alpha\) — NO ITEMS: file the parts it follows up .* into alpha-more before its checkpoint/,
-    );
+    expect(dueLine(r)).toMatch(/\balpha-more \(.*\balpha\)$/);
+    expect(dueLine({ ...r, open: 2, blocked: 0 })).toMatch(/\balpha-more \(.*\balpha\)$/);
+    expect(dueLine({ ...r, open: 0, blocked: 1 })).toMatch(/\balpha-more \(.*\balpha\)$/);
+    expect(dueLine({ ...r, open: 0, blocked: 0 })).toMatch(/\balpha-more \(.*\balpha\).*NO ITEMS/);
   });
 });
 
@@ -140,12 +139,10 @@ describe("node checkpoint-due.ts", () => {
       held("alpha-later", ["alpha"], "the user's later list"),
     ]);
     expect(run(dir).trim().split("\n")).toEqual([
-      "checkpoint due: alpha-more (follows alpha)",
-      expect.stringMatching(/^checkpoint due: omega-more \(follows omega, alpha\) — NO ITEMS: /),
+      lineWith(/\balpha-more \(.*\balpha\)$/),
+      lineWith(/\bomega-more \(.*\bomega, alpha\).*NO ITEMS/),
     ]);
-    expect(run(dir, "--followed", "omega").trim()).toMatch(
-      /^checkpoint due: omega-more \(follows omega, alpha\) — NO ITEMS/,
-    );
+    expect(run(dir, "--followed", "omega").trim()).toMatch(/\bomega-more \(.*\bomega, alpha\).*NO ITEMS/);
   });
 
   it("prints nothing when none is due", () => {

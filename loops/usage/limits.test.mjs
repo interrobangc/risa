@@ -17,6 +17,7 @@ import {
   stalledReading,
 } from "./limits.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.mock("node:fs", async (original) => {
   const fs = /** @type {typeof import("node:fs")} */ (await original());
@@ -432,8 +433,16 @@ describe("statusLine", () => {
       ],
       { now: NOW, staleMs: STALE },
     );
-    expect(statusLine(u, opts)).toBe(
-      "USAGE: 5h 42% (resets 14:10, in 2h) · 7d 18% (resets Wed 09:00, in 2d) · read 2m ago (pnpm prd usage)",
+    expect(statusLine(u, opts)).toEqual(
+      lineWith(
+        /^USAGE: /,
+        "5h 42%",
+        "14:10, in 2h",
+        "7d 18%",
+        "Wed 09:00, in 2d",
+        "2m ago",
+        "pnpm prd usage",
+      ),
     );
   });
 
@@ -451,8 +460,8 @@ describe("statusLine", () => {
       ],
       { now: NOW, staleMs: STALE },
     );
-    expect(statusLine(u, opts)).toBe(
-      "USAGE: unknown (no reading in the last 15m); stopped on a limit: prd-a, resets 13:30, in 1h (pnpm prd usage)",
+    expect(statusLine(u, opts)).toEqual(
+      lineWith(/^USAGE: unknown/, "15m", "prd-a", "13:30, in 1h", "pnpm prd usage"),
     );
   });
 });

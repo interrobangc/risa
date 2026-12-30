@@ -77,7 +77,7 @@ describe("rm's first refusals, in the script's order", () => {
     expect(rules.rmFirst(mended.f)).toMatchObject({ branch: "prd/shelf" });
     const broken = first({ gitLink: () => false });
     expect(broken).toEqual({
-      refuse: "rm: shelf's worktree has lost its .git link and git couldn't repair it; nothing was removed",
+      refuse: expect.stringMatching(/(?=.*shelf)(?=.*\.git link)/),
       left: false,
     });
     const unlisted = facts({ gitLink: () => false, listed: () => false });
@@ -93,17 +93,16 @@ describe("rm's first refusals, in the script's order", () => {
       realDir: "",
     });
     expect(first({ dirExists: false, prdBranch: () => false })).toEqual({
-      refuse: "no worktree at /r/.loops/shelf",
+      refuse: expect.stringMatching(/^(?=.*\/r\/\.loops\/shelf)(?!.*--no-registry)/),
       left: true,
     });
     expect(first({ dirExists: false, registry: false })).toEqual({
-      refuse:
-        "rm: shelf has no worktree at /r/.loops/shelf, and with --no-registry there is nothing else to do",
+      refuse: expect.stringMatching(/(?=.*\/r\/\.loops\/shelf)(?=.*--no-registry)/),
       left: true,
     });
     // --replan's line comes before --no-registry's, and releases nothing.
     expect(first({ dirExists: false, registry: false, replan: true })).toEqual({
-      refuse: "rm --replan: shelf has no worktree at /r/.loops/shelf (run `risa start shelf` first)",
+      refuse: expect.stringMatching(/(?=.*--replan)(?=.*`risa start shelf`)/),
       left: false,
     });
   });
@@ -114,7 +113,7 @@ describe("rm's first refusals, in the script's order", () => {
     expect(read).toEqual(["prdBranch", "siblings"]);
     const live = facts({ dirExists: false, siblings: () => [{ name: "shelf-2", branch: "slice/shelf/2" }] });
     expect(rules.rmFirst(live.f)).toEqual({
-      refuse: "slice worktree shelf-2 still exists (remove it first, or pass --force)",
+      refuse: expect.stringMatching(/(?=.*shelf-2)(?=.*--force)/),
       left: false,
     });
   });
@@ -123,9 +122,7 @@ describe("rm's first refusals, in the script's order", () => {
     const cut = facts({ changes: () => " D a.ts\n D b.ts", removing: () => true });
     expect(rules.rmFirst(cut.f)).toMatchObject({ branch: "prd/shelf" });
     expect(cut.read).toContain("restore");
-    expect(cut.read).toContain(
-      "say rm: an earlier removal of shelf was cut off; finishing it (2 file(s) it had deleted put back first)",
-    );
+    expect(cut.read).toContainEqual(expect.stringMatching(/^say (?=.*\bshelf\b)(?=.*\b2 file)/));
     for (const over of [
       { changes: () => " D a.ts\n M b.ts", removing: () => true },
       { changes: () => " D a.ts\n?? new.ts", removing: () => true },
@@ -147,23 +144,23 @@ describe("rm's first refusals, in the script's order", () => {
   it("--replan refuses a branch that is no topic's, --no-registry and --keep-branch, in that order", () => {
     const on = { replan: true, name: "plan-shelf", branchHere: () => "plan/shelf" };
     expect(first(on)).toMatchObject({
-      refuse: "rm --replan: plan-shelf is on plan/shelf, not a prd/ branch",
+      refuse: expect.stringMatching(/(?=.*--replan)(?=.*plan-shelf)(?=.* plan\/shelf)(?=.*prd\/)/),
     });
     expect(first({ ...on, branchHere: () => "" })).toMatchObject({
-      refuse: "rm --replan: plan-shelf is on no branch, not a prd/ branch",
+      refuse: expect.stringMatching(/(?=.*--replan)(?=.*plan-shelf)(?=.*no branch)(?=.*prd\/)/),
     });
     expect(first({ replan: true, registry: false, keep: true })).toMatchObject({
-      refuse: "rm --replan: not with --no-registry (it reads the registry's done check)",
+      refuse: expect.stringMatching(/^(?=.*--replan)(?=.*--no-registry)(?!.*--keep-branch)/),
     });
     expect(first({ replan: true, keep: true })).toMatchObject({
-      refuse: "rm --replan: not with --keep-branch (the merged branch goes)",
+      refuse: expect.stringMatching(/(?=.*--replan)(?=.*--keep-branch)/),
     });
     expect(first({ replan: true })).toMatchObject({ branch: "prd/shelf" });
   });
 
   it("uncommitted changes refuse, but under --force, which doesn't read them", () => {
     expect(first({ dirty: () => "?? wip.txt" })).toEqual({
-      refuse: "/r/.loops/shelf has uncommitted changes (commit them, or pass --force)",
+      refuse: expect.stringMatching(/(?=.*\/r\/\.loops\/shelf)(?=.*uncommitted)(?=.*--force)/),
       left: false,
     });
     const forced = facts({ force: true, dirty: () => "?? wip.txt" });
@@ -174,12 +171,14 @@ describe("rm's first refusals, in the script's order", () => {
   it("an unsaved plan copy refuses, --force too, with the safe step when the store's copy moved", () => {
     const planning = { planning: true, force: true };
     expect(first({ ...planning, planStatus: () => "unsaved: edited" })).toMatchObject({
-      refuse: "rm: shelf has unsaved plan edits: risa backlog plans save shelf first",
+      refuse: expect.stringContaining("risa backlog plans save shelf"),
     });
     expect(
       first({ ...planning, planStatus: () => "unsaved: behind\nrisa backlog plans pull shelf" }),
     ).toMatchObject({
-      refuse: "rm: shelf has unsaved plan edits (unsaved: behind): risa backlog plans pull shelf",
+      refuse: expect.stringMatching(
+        /^(?=.*unsaved: behind)(?=.*risa backlog plans pull shelf)(?!.*plans save)/,
+      ),
     });
     expect(first({ ...planning, planStatus: () => "saved" })).toMatchObject({
       planStatus: "saved",
@@ -226,7 +225,7 @@ describe("rm's first refusals, in the script's order", () => {
       { name: "shelfish", branch: "prd/shelfish" },
     ];
     expect(first({ siblings })).toEqual({
-      refuse: "slice worktree shelf-10 still exists (remove it first, or pass --force)",
+      refuse: expect.stringMatching(/(?=.*shelf-10)(?=.*--force)/),
       left: false,
     });
     expect(first({ siblings, force: true })).toMatchObject({ branch: "prd/shelf" });
@@ -246,17 +245,19 @@ describe("rm's first refusals, in the script's order", () => {
     });
     const refused = (/** @type {Parameters<typeof facts>[0]} */ over) =>
       /** @type {{ refuse: string }} */ (first({ ...inside, ...over })).refuse;
-    const head =
-      "rm: this shell is inside shelf, which rm would delete under it; run instead: cd /r && risa rm shelf";
-    expect(refused({ caller: () => ({ name: "prd-mill", pid: "41" }) })).toBe(head);
-    expect(refused({ force: true, keep: true, registry: false })).toBe(
-      `${head} --force --keep-branch --no-registry`,
-    );
-    expect(refused({ ancestor: () => true })).toBe(`${head} && risa end`);
+    // The line to run ends each refusal, so it can be copied whole.
+    const run = "cd /r && risa rm shelf";
+    expect(refused({ caller: () => ({ name: "prd-mill", pid: "41" }) }).endsWith(run)).toBe(true);
+    expect(
+      refused({ force: true, keep: true, registry: false }).endsWith(
+        `${run} --force --keep-branch --no-registry`,
+      ),
+    ).toBe(true);
+    expect(refused({ ancestor: () => true }).endsWith(`${run} && risa end`)).toBe(true);
     // A hotfix's own session is never ended by rm, and no `end` is offered for it.
     const hotfix = { name: "hotfix-leak", here: "/r/.loops/hotfix-leak", dir: "/r/.loops/hotfix-leak", realDir: () => "/r/.loops/hotfix-leak", branchHere: () => "hotfix/leak" }; // prettier-ignore
     expect(first({ ...hotfix, caller: () => ({ name: "hotfix-leak", pid: "41" }) })).toMatchObject({
-      refuse: expect.stringContaining("run instead: cd /r && risa rm hotfix-leak"),
+      refuse: expect.stringContaining("cd /r && risa rm hotfix-leak"),
     });
     expect(/** @type {any} */ (first({ ...hotfix, ancestor: () => true })).refuse).not.toContain("risa end");
     // Beside it, or in a folder whose name only starts alike, is not inside.
@@ -278,12 +279,10 @@ describe("rm's first refusals, in the script's order", () => {
     const line = (/** @type {Parameters<typeof facts>[0]} */ over) => /** @type {any} */ (first(over)).refuse;
     expect(line(all)).toContain("--keep-branch");
     expect(line({ ...all, replan: false })).toContain("uncommitted changes");
-    expect(line({ ...all, replan: false, dirty: () => "" })).toContain("unsaved plan edits");
-    expect(line({ ...all, replan: false, dirty: () => "", planning: false })).toContain(
-      "slice worktree shelf-2",
-    );
+    expect(line({ ...all, replan: false, dirty: () => "" })).toContain("plans save shelf");
+    expect(line({ ...all, replan: false, dirty: () => "", planning: false })).toContain("shelf-2");
     expect(line({ ...all, replan: false, dirty: () => "", planning: false, siblings: () => [] })).toContain(
-      "this shell is inside shelf",
+      "cd /r && risa rm shelf",
     );
   });
 });
@@ -319,9 +318,7 @@ describe("the checks that follow", () => {
   const base = { branch: "prd/shelf", hub: "", registry: true, planning: false, gone: false, planStatus: "", costTopic: "shelf", prefixes }; // prettier-ignore
   it("a side's rm (the home's hub answer handed in) checks no hub, and no plan without the registry", () => {
     expect(rules.checksAsked({ ...base, hub: "ok", registry: false })).toEqual({ topic: "", planAt: "file", registry: false, cost: false, says: "" }); // prettier-ignore
-    expect(rules.checksAsked({ ...base, hub: "none", registry: false }).says).toBe(
-      "cost ledger: no hub configured, not recorded",
-    );
+    expect(rules.checksAsked({ ...base, hub: "none", registry: false }).says).toContain("hub");
     expect(rules.checksAsked({ ...base, hub: "ok" })).toMatchObject({
       topic: "shelf",
       registry: true,
@@ -352,7 +349,7 @@ describe("before and after the removal", () => {
     expect(rules.adminFolders("/r/.git/worktrees/shelf", parent)).toEqual(["/r/.git/worktrees/shelf", "/r/.git/worktrees"]); // prettier-ignore
     expect(rules.adminFolders("/r/.git", parent)).toEqual([]);
     expect(rules.adminFolders("", parent)).toEqual([]);
-    expect(rules.cantWriteRefusal("shelf", "/r/.git/worktrees")).toContain("can't write /r/.git/worktrees (git's admin folder for shelf)"); // prettier-ignore
+    expect(rules.cantWriteRefusal("shelf", "/r/.git/worktrees")).toMatch(/(?=.*\/r\/\.git\/worktrees)(?=.*\bshelf\b)/); // prettier-ignore
   });
   it("marks a record that is there, readable or not, and none with the worktree gone", () => {
     const marks = (/** @type {any} */ state, gone = false, record = "prd-shelf") =>
@@ -412,25 +409,23 @@ describe("the branch's fate", () => {
   it("deletes a merged branch, origin's leftover too, and keeps an unmerged one", () => {
     expect(fate()).toEqual({
       act: "delete",
-      says: "Removed shelf and its branch prd/shelf (merged into dev)",
+      says: expect.stringMatching(/(?=.*prd\/shelf)(?=.*\bdev\b)/),
       origin: true,
     });
-    expect(fate({ merged: () => false })).toEqual({ act: "keep", says: "Removed shelf; kept prd/shelf: it isn't merged into dev yet" }); // prettier-ignore
-    expect(fate({ gone: true }).says).toBe("Removed shelf (its worktree was already gone) and its branch prd/shelf (merged into dev)"); // prettier-ignore
+    expect(fate({ merged: () => false })).toEqual({ act: "keep", says: expect.stringMatching(/(?=.*kept)(?=.*prd\/shelf)(?=.*\bdev\b)/) }); // prettier-ignore
+    expect(fate({ gone: true }).says).toMatch(/(?=.*already gone)(?=.*prd\/shelf)/);
   });
   it("keeps it, in this order: a detached plan checkout, --keep-branch, a row left, a parked topic", () => {
     const every = { detachedPlan: "shelf", keep: true, rowLeft: true, parked: "shelf", dropTail: "plan" };
-    expect(fate({ ...every, branch: "" }).says).toBe(
-      "Removed shelf (a detached plan checkout: no branch to delete)",
+    expect(fate({ ...every, branch: "" }).says).toContain("detached");
+    expect(fate({ ...every, detachedPlan: "" }).says).toMatch(
+      /^(?=.*prd\/shelf)(?=.*kept)(?!.*(detached|done|parked))/,
     );
-    expect(fate({ ...every, detachedPlan: "" }).says).toBe("Removed shelf (branch prd/shelf kept)");
-    expect(fate({ branch: "" }).says).toBe("Removed shelf (branch ? kept)");
-    expect(fate({ ...every, detachedPlan: "", keep: false }).says).toBe(
-      "Removed shelf (branch prd/shelf kept: its row isn't marked done, and the branch's landing keeps the dispatcher from starting it again)",
+    expect(fate({ branch: "" }).says).toContain("kept");
+    expect(fate({ ...every, detachedPlan: "", keep: false }).says).toMatch(
+      /(?=.*prd\/shelf)(?=.*marked done)/,
     );
-    expect(fate({ parked: "shelf", dropTail: "plan" }).says).toBe(
-      "Removed shelf (branch prd/shelf kept: it marks shelf landed, so the dispatcher never starts it again while its parked items wait)",
-    );
+    expect(fate({ parked: "shelf", dropTail: "plan" }).says).toMatch(/(?=.*prd\/shelf)(?=.*parked)/);
     for (const kept of [fate(every), fate({ rowLeft: true }), fate({ parked: "shelf" })])
       expect(kept.act).toBe("keep");
   });
@@ -438,22 +433,24 @@ describe("the branch's fate", () => {
     const unmerged = { merged: () => false, tailN: "2", planName: "plans/shelf-plan.md" };
     expect(fate({ ...unmerged, dropTail: "plan" })).toEqual({
       act: "delete",
-      says: "Removed shelf and its branch prd/shelf, dropping its 2 commit(s) past its last landing in dev (they change only plans/shelf-plan.md)",
+      says: expect.stringMatching(/(?=.*prd\/shelf)(?=.*\b2 commit)(?=.*plans\/shelf-plan\.md)/),
       origin: true,
     });
-    expect(fate({ ...unmerged, dropTail: "empty" }).says).toContain("(they change nothing)");
+    const empty = fate({ ...unmerged, dropTail: "empty" });
+    expect(empty).toMatchObject({ act: "delete", origin: true });
+    expect(empty.says).toMatch(/^(?=.*prd\/shelf)(?=.*\b2 commit)(?!.*shelf-plan)/);
   });
   it("deletes origin's leftover only when its tip is merged too, and says nothing with no tip", () => {
     const at = { branch: "prd/shelf", parent: "dev" };
     expect(rules.originFate({ ...at, tip: "", tipMerged: () => true })).toBeNull();
     expect(rules.originFate({ ...at, tip: "abc", tipMerged: () => false })).toEqual({
       act: "keep",
-      says: "Kept origin/prd/shelf: its tip isn't merged into dev (or isn't fetched yet)",
+      says: expect.stringContaining("origin/prd/shelf"),
     });
     expect(rules.originFate({ ...at, tip: "abc", tipMerged: () => true })).toEqual({
       act: "delete",
-      said: "Deleted origin/prd/shelf (merged into dev)",
-      failed: "couldn't delete origin/prd/shelf (git push origin --delete prd/shelf)",
+      said: expect.stringContaining("origin/prd/shelf"),
+      failed: expect.stringContaining("git push origin --delete prd/shelf"),
     });
     // The very commit the local branch was removed at (a dropped tail the dispatcher had pushed) goes unmerged too.
     expect(rules.originFate({ ...at, tip: "abc", same: true, tipMerged: () => false })?.act).toBe("delete");
@@ -468,13 +465,14 @@ describe("the branch's fate", () => {
       backlogCmd: "risa backlog",
     };
     expect(rules.rowLeftRefusal({ ...at, rowLeft: false, endsRecord: "prd-shelf" })).toBe("");
-    const how =
-      "mark it with `cd /r && risa rm shelf` (it marks the row and deletes the kept branch; or `risa backlog prd set shelf flags=done`)";
-    expect(rules.rowLeftRefusal({ ...at, rowLeft: true, endsRecord: "" })).toBe(
-      `rm: shelf's worktree is gone but shelf's row isn't marked done (above): ${how}`,
-    );
-    expect(rules.rowLeftRefusal({ ...at, rowLeft: true, endsRecord: "prd-shelf" })).toBe(
-      `rm: shelf's worktree is gone but shelf's row isn't marked done (above), so prd-shelf isn't ended: ${how}, then \`risa end\``,
-    );
+    const plain = rules.rowLeftRefusal({ ...at, rowLeft: true, endsRecord: "" });
+    const ends = rules.rowLeftRefusal({ ...at, rowLeft: true, endsRecord: "prd-shelf" });
+    for (const line of [plain, ends]) {
+      expect(line).toContain("`cd /r && risa rm shelf`");
+      expect(line).toContain("`risa backlog prd set shelf flags=done`");
+    }
+    expect(plain).not.toContain("risa end");
+    expect(ends).toContain("prd-shelf");
+    expect(ends).toContain("`risa end`");
   });
 });

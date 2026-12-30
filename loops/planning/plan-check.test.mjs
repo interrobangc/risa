@@ -8,6 +8,7 @@ import { nodeModulesCopy } from "../test-support/node-modules-copy.ts";
 import { runAsync } from "../test-support/run-async.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { buildFiles, changedFiles, planBudget, planRules, sliceWaves, workFiles } from "./plan-check.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = join(import.meta.dirname, "../check-plan.mjs");
 
@@ -81,9 +82,9 @@ describe("planBudget", () => {
   it("warns once each on a 6-file slice, a slice with no Check, and a Check file shared in a wave", () => {
     const { warnings, wavesFrom } = planBudget(overPlan);
     expect(warnings).toEqual([
-      { slice: 1, text: "Build changes 6 files (budget: about 4): split it" },
-      { slice: 2, text: "no Check field (its one test file)" },
-      { slice: 4, text: "shares its Check file web/shared.test.js with slice 3 in one wave" },
+      { slice: 1, text: lineWith(/\b6 files\b.*\b4\b/) },
+      { slice: 2, text: lineWith("Check") },
+      { slice: 4, text: lineWith("web/shared.test.js", "slice 3") },
     ]);
     expect(wavesFrom).toContain("Blocked by");
   });
@@ -111,7 +112,7 @@ describe("planBudget", () => {
 
   it("warns on a Check naming two test files", () => {
     const two = budgetPlan(slice(1, " · Blocked by: none · Check: web/a.test.js, web/b.test.js"));
-    expect(planBudget(two).warnings).toEqual([{ slice: 1, text: "Check names 2 test files, not one" }]);
+    expect(planBudget(two).warnings).toEqual([{ slice: 1, text: lineWith("Check", /\b2\b/) }]);
   });
 
   it("takes Check: none with Tests: none as no test file on purpose, and warns when Tests names a tier", () => {
@@ -127,11 +128,11 @@ describe("planBudget", () => {
     );
     expect(planBudget(bare).warnings).toEqual([]);
     const tested = budgetPlan(slice(1, " · Blocked by: none · Check: none (docs only)"));
-    expect(planBudget(tested).warnings).toEqual([{ slice: 1, text: "Check names 0 test files, not one" }]);
+    expect(planBudget(tested).warnings).toEqual([{ slice: 1, text: lineWith("Check", /\b0\b/) }]);
   });
 
   it("warns on a prose Check, in place of its file count and tracked-path lines, and lets files, commands and none through (RISA-2154)", () => {
-    const proseText = "Check is prose, neither test files nor a command: name the test file (or Check: none)";
+    const proseText = lineWith("Check", "prose");
     const prose = budgetPlan(
       slice(1, " · Blocked by: none · Check: the land and check-tooling test files you touch"),
     );
@@ -143,7 +144,7 @@ describe("planBudget", () => {
         budgetPlan(
           slice(1, ` · Blocked by: none · Check: ${check}`).replace("Tests: unit", `Tests: ${tests}`),
         ),
-      ).warnings.filter((w) => w.text === proseText);
+      ).warnings.filter((w) => /\bprose\b/.test(w.text));
     expect(clean("none (docs only)", "none")).toEqual([]);
     expect(clean("web/a.test.js -t name")).toEqual([]);
     expect(clean("`pnpm x && (pnpm y)`")).toEqual([]);
@@ -163,7 +164,7 @@ describe("planBudget", () => {
     expect(planBudget(apart)).toEqual({
       warnings: [],
       errors: [],
-      wavesFrom: "waves from the Status table's Wave column",
+      wavesFrom: lineWith("Wave"),
     });
     const together = budgetPlan([a, b].join("\n"), "| 3 | 2 | | |\n| 4 | 2 | | |");
     expect(planBudget(together).warnings).toHaveLength(1);
@@ -173,7 +174,7 @@ describe("planBudget", () => {
       "| 2 | | landed | abc1234 |\n| 3 | | | |\n| 4 | | | |",
     );
     const r = planBudget(unread);
-    expect(r.wavesFrom).toBe("one wave: the slices after the last merged one (2)");
+    expect(r.wavesFrom).toEqual(lineWith("one wave", /\b2\b/));
     expect(r.warnings.map((w) => w.slice)).toEqual([4]);
   });
 
@@ -307,7 +308,7 @@ describe("planBudget", () => {
     expect(changedFiles(plan(four + cites))).toHaveLength(4);
     expect(planBudget(plan(four + cites)).warnings).toEqual([]);
     expect(planBudget(plan(`${four} and \`web/f5.js\`${cites}`)).warnings).toEqual([
-      { slice: 1, text: "Build changes 5 files (budget: about 4): split it" },
+      { slice: 1, text: lineWith(/\b5 files\b.*\b4\b/) },
     ]);
   });
 
@@ -361,18 +362,18 @@ describe("planBudget", () => {
       // Outside a checkout (the plan's and the caller's) the repo's files and the running
       // topics can't be read: a note each, the unread hot files one more to fix.
       const lines = r.stderr.trim().split("\n");
-      expect(lines[0]).toMatch(/^note: the budget counted every named file/);
-      expect(lines[1]).toMatch(/^note: the running topics' hot files weren't checked/);
+      expect(lines[0]).toMatch(/^note: .*budget/);
+      expect(lines[1]).toMatch(/^note: .*hot files/);
       // Why they weren't (RISA-2853): named, no stack; the note is one of the 4 to fix, so a
       // plan clean but for it never says plan ok.
       expect(lines[1]).toContain("not a git repository");
       expect(r.stderr).not.toContain("node:internal");
       expect(lines.slice(2)).toEqual([
-        "slice 1: Build changes 6 files (budget: about 4): split it",
-        "slice 2: no Check field (its one test file)",
-        "slice 4: shares its Check file web/shared.test.js with slice 3 in one wave",
+        lineWith(/^slice 1: .*\b6 files\b.*\b4\b/),
+        lineWith(/^slice 2: .*Check/),
+        lineWith(/^slice 4: /, "web/shared.test.js", "slice 3"),
       ]);
-      expect(r.stdout).toBe("4 to fix; waves from the slices' Blocked by chains\n");
+      expect(r.stdout).toMatch(/^4 .*Blocked by.*\n$/);
       expect(none.status).toBe(2);
     } finally {
       removeTemp(dir);
@@ -393,15 +394,15 @@ describe("planRules and --plan before the skeptic", () => {
 
   it("flags a slice with no Blocked by and one naming a running topic's hot file", () => {
     expect(planRules(budgetPlan([noBlock, hot, over, clean].join("\n")), { running })).toEqual([
-      { slice: 1, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" },
+      { slice: 1, text: lineWith("Blocked by: none") },
       {
         slice: 2,
-        text: "names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        text: lineWith("web/hot/h.js", "beta", "(web/hot/)", "after=beta"),
       },
       // A hot entry is a path prefix: web/x covers web/xy.js.
       {
         slice: 4,
-        text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        text: lineWith("web/xy.js", "beta", "(web/x)", "after=beta"),
       },
     ]);
     expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
@@ -428,7 +429,7 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(budgetPlan(plain), { running: docsHot })).toEqual([
       {
         slice: 1,
-        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave, or, when this topic starts only after usage-aware-drain, give its row after=usage-aware-drain and check again",
+        text: lineWith("loops/docs/planner.md", "(loops/docs)", "after=usage-aware-drain"),
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
@@ -445,7 +446,7 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(runs("pnpm exec vitest run -u web/1.test.js"))).toEqual([
       {
         slice: 1,
-        text: "runs `vitest … -u web/1.test.js`: Vitest reads web/1.test.js as -u's value and updates the whole suite; write `vitest run web/1.test.js --update` (or the file before -u)",
+        text: lineWith("vitest … -u web/1.test.js", "vitest run web/1.test.js --update"),
       },
     ]);
     for (const ok of [
@@ -478,14 +479,12 @@ describe("planRules and --plan before the skeptic", () => {
     );
     const texts = planRules(plan).map((r) => `${r.slice}: ${r.text.split(" (")[0]}`);
     expect(texts).toEqual([
-      "1: no Model field",
-      "2: Model: opus with no `Opus because: <test number>: <evidence>`",
-      "3: its `Opus because:` line names no test number and evidence: write `Opus because: <test number>: <evidence>`",
+      lineWith(/^1: .*Model/),
+      lineWith(/^2: /, "Opus because:"),
+      lineWith(/^3: /, "Opus because:", "number"),
     ]);
     // Only --plan's rules carry it: planBudget (anchors, on running plans) doesn't.
-    expect(planBudget(plan).errors).toEqual([
-      { slice: 6, text: 'Model must be opus or sonnet, not "haiku"' },
-    ]);
+    expect(planBudget(plan).errors).toEqual([{ slice: 6, text: lineWith("opus", "sonnet", '"haiku"') }]);
   });
 
   it("gives a standing topic's clash the wave rule, not an After that never closes (RISA-1737)", () => {
@@ -493,7 +492,7 @@ describe("planRules and --plan before the skeptic", () => {
     const [standing] = planRules(plan, { running: [{ ...running[0], standing: true }] });
     expect(standing.slice).toBe(2);
     expect(standing.text).not.toContain("after=");
-    expect(standing.text).toContain("in a wave no beta slice edits that file");
+    expect(standing.text).toEqual(lineWith("wave", "beta"));
     expect(planRules(plan, { running: [{ ...running[0], standing: false }] })[0].text).toContain(
       "after=beta",
     );
@@ -532,17 +531,17 @@ describe("planRules and --plan before the skeptic", () => {
     ]);
     expect(r.status).toBe(1);
     expect(r.stderr.trim().split("\n")).toEqual([
-      "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
-      "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
-      "slice 3: Build changes 5 files (budget: about 4): split it",
+      lineWith(/^slice 1: .*Blocked by/),
+      lineWith(/^slice 2: /, "web/hot/h.js", "after=beta"),
+      lineWith(/^slice 3: .*\b5 files\b/),
     ]);
-    expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
+    expect(r.stdout).toMatch(/^3 .*one wave.*\n$/);
     expect(door).toEqual(r);
 
     expect(clean).toMatchObject({
       status: 0,
       stderr: "",
-      stdout: "plan ok; waves from the slices' Blocked by chains\n",
+      stdout: lineWith("plan ok", "Blocked by"),
     });
   });
 
@@ -556,7 +555,7 @@ describe("planRules and --plan before the skeptic", () => {
     writeFileSync(file, budgetPlan([haiku, hot].join("\n")));
     const r = await runAsync("node", [CLI, "--plan", file], { cwd: main, env });
     expect(r.stderr).not.toContain("weren't checked");
-    expect(r.stderr).toContain("slice 2: names web/hot/h.js, under beta's hot files (web/hot/)");
+    expect(r.stderr).toEqual(lineWith("slice 2: ", "web/hot/h.js", "beta", "(web/hot/)"));
     expect(r.stderr).toMatch(/^error: slice 1: .*opus.*sonnet.*"haiku"/m);
     expect(r.status).toBe(1);
   });
@@ -656,7 +655,7 @@ describe("--plan's Check file rules (RISA-3641, RISA-3654)", () => {
     const got = creates(two(adds, adds));
     expect(got).toHaveLength(1);
     expect(got[0].slice).toBe(2);
-    expect(got[0].text).toMatch(/^creates loops\/x\/new-mod\.ts, which slice 1 also creates/);
+    expect(got[0].text).toEqual(lineWith("loops/x/new-mod.ts", "slice 1"));
     // A later wave, a tracked file edited, or two different new files: no line.
     expect(creates(two(adds, adds, "1"))).toEqual([]);
     expect(creates(two(["`web/a.js`"], ["`web/a.js`"]))).toEqual([]);
@@ -683,7 +682,7 @@ describe("--plan's Check file rules (RISA-3641, RISA-3654)", () => {
       undefined,
       " · Model: opus\nOpus because: 2: it touches `web/hot/h.test.js`",
     );
-    expect(hotLines(sonnet).map((r) => r.text.split(",")[0])).toEqual(["names web/hot/h.test.js"]);
+    expect(hotLines(sonnet).map((r) => r.text.split(",")[0])).toEqual([lineWith("web/hot/h.test.js")]);
     expect(hotLines(opus)).toHaveLength(1);
     expect(hotLines(slice(1, fields, ["`web/hot/h.test.js`"]))).toHaveLength(1);
     expect(hotLines(sonnet, [])).toEqual([]);

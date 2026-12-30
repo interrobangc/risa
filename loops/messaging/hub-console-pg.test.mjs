@@ -96,38 +96,58 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
     }
   });
 
-  /** WORK done in a transaction of b's that has read the switch and is still open as a's switch to off comes: its answer. */
-  async function offDuring(/** @type {string} */ project, /** @type {(t: any) => Promise<unknown>} */ work) {
+  /** WORK done in a transaction of b's that has read the switch and is still open as a's switch, ON or to off, comes: its answer. */
+  async function switchDuring(
+    /** @type {string} */ project,
+    /** @type {(t: any) => Promise<unknown>} */ work,
+    { on = false } = {},
+  ) {
     const [{ pid }] = await a.query("select pg_backend_pid() as pid");
     /** @type {Promise<any>} */
-    let off = Promise.resolve();
+    let switching = Promise.resolve();
     await b.tx(async (/** @type {any} */ t) => {
       // As every release reads it, with no lock of its own.
       await t.query("select 1 from console_projects where project = $1", [project]);
-      off = OPS["console.switch"](a, { project, on: false });
-      off.catch(() => {});
+      switching = OPS["console.switch"](a, { project, on });
+      switching.catch(() => {});
       const waits = "select pg_backend_pid() = any(pg_blocking_pids($1::int)) as yes";
       const waiting = expect
         .poll(async () => (await t.query(waits, [pid]))[0].yes, { timeout: 8_000 })
         .toBe(true);
       // One that failed, or didn't wait, says so itself.
-      await Promise.race([waiting, off.then((r) => expect(r).toBe("still waiting"))]);
+      await Promise.race([waiting, switching.then((r) => expect(r).toBe("still waiting"))]);
       await work({ ...b, query: t.query.bind(t), tx: (/** @type {any} */ f) => f(t) });
     });
-    return off;
+    return switching;
   }
+
+  it("a switch to on that waited counts from when it has the table, not from before (RISA-6080)", async () => {
+    const project = await switchedProject(a);
+    await OPS["console.switch"](a, { project, on: false });
+    let said = 0;
+    const work = async (/** @type {any} */ t) => {
+      const [{ now }] = await t.query("select clock_timestamp() as now");
+      said = new Date(now).getTime();
+    };
+    expect(await switchDuring(project, work, { on: true })).toEqual({ changed: true, ended: 0 });
+    const { since } = await OPS["console.switched"](a, { project });
+    expect(Date.parse(since)).toBeGreaterThanOrEqual(said);
+  });
 
   it("a switch to off waits for a send that found the project on, and ends its message", async () => {
     const project = await switchedProject(a);
     const e = envelope({ project });
-    expect(await offDuring(project, (t) => OPS["console.send"](t, e))).toEqual({ changed: true, ended: 1 });
+    expect(await switchDuring(project, (t) => OPS["console.send"](t, e))).toEqual({
+      changed: true,
+      ended: 1,
+    });
     expect((await OPS["console.lookup"](a, e)).state).toBe("refused");
   });
 
   it("a switch to off waits for an append that found the project on, and its conversation isn't caught up after", async () => {
     const project = await switchedProject(a);
     const ask = appendAsk(project, { to: 10, end: true });
-    await offDuring(project, (t) => OPS["run_turns.append"](t, ask));
+    await switchDuring(project, (t) => OPS["run_turns.append"](t, ask));
     const { [ask.conversation]: log } = await OPS["run_turns.positions"](a, {
       conversations: [ask.conversation],
     });
