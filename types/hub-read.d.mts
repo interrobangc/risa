@@ -363,6 +363,8 @@ export interface ConsoleMailRow {
   claimed_at: string | null;
   seen_at: string | null;
   unanswered_at: string | null;
+  /** How many pictures it was sent with. */
+  pictures: number;
 }
 
 /** A project whose console messages go by phone chat's mailbox (`fleet_read.console_projects`). */

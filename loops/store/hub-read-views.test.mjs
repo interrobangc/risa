@@ -136,6 +136,7 @@ const GOLDEN = {
     ["claimed_at", TIME],
     ["seen_at", TIME],
     ["unanswered_at", TIME],
+    ["pictures", "integer"],
   ],
   console_projects: [
     ["project", TEXT],

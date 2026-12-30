@@ -1,7 +1,8 @@
-// The version 2 envelope: what the signature covers, and the shapes refused.
+// The envelope, version 2 and 3: what the signature covers, and the shapes refused.
+import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { parseEnvelope, verifyConsoleEnvelope } from "./console-envelope.ts";
-import { KEY, envelope } from "./console-fixture.ts";
+import { KEY, envelope, pictured, png } from "./console-fixture.ts";
 
 describe("the console's version 2 envelope", () => {
   it("is the user's word as signed, a claim with no key here, and bad once any signed part changes", () => {
@@ -17,6 +18,7 @@ describe("the console's version 2 envelope", () => {
       { id: "other" },
       { path: "mailbox" },
       { version: 3 },
+      { pictures: [{ type: /** @type {const} */ ("image/png"), sha256: "0".repeat(64) }] },
       { sig: "0".repeat(64) },
       { sig: "" },
     ])
@@ -41,5 +43,42 @@ describe("the console's version 2 envelope", () => {
     ])
       expect(() => parseEnvelope({ ...e, ...over }), JSON.stringify(over)).toThrow(/^not sent/);
     expect(() => parseEnvelope(null)).toThrow(/^not sent/);
+  });
+});
+
+describe("the envelope of a message with pictures, version 3", () => {
+  const files = [png("a loaf"), png("a bun")];
+
+  it("is signed over each picture's type and hash, in their order", () => {
+    const { e } = pictured(files);
+    expect(verifyConsoleEnvelope(e, KEY)).toBe("user");
+    const [loaf, bun] = e.pictures ?? [];
+    const jpeg = /** @type {const} */ ("image/jpeg");
+    for (const pictures of [[{ ...loaf, type: jpeg }, bun], [bun, loaf], [loaf], []])
+      expect(verifyConsoleEnvelope({ ...e, pictures }, KEY), JSON.stringify(pictures)).toBe("bad");
+    // The bytes risa-console signs.
+    const parts = [3, "courier", e.project, e.id, e.to, e.text, e.sentAt];
+    const listed = [loaf, bun].map((p) => ["image/png", p.sha256]);
+    const sig = createHmac("sha256", KEY)
+      .update(JSON.stringify([...parts, listed]))
+      .digest("hex");
+    expect(e.sig).toBe(sig);
+  });
+
+  it("takes 1 to 4 pictures of a known type, and no text beside them; version 2 takes none", () => {
+    const { e } = pictured(files, { text: "" });
+    expect(parseEnvelope({ ...e, extra: 1 })).toEqual(e);
+    const [loaf] = e.pictures ?? [];
+    for (const over of [
+      { pictures: undefined },
+      { pictures: [] },
+      { pictures: Array(5).fill(loaf) },
+      { pictures: [{ ...loaf, type: "image/tiff" }] },
+      { pictures: [{ ...loaf, type: "toString" }] },
+      { pictures: [{ ...loaf, sha256: "ab" }] },
+      { pictures: [null] },
+      { version: 2, text: "look" },
+    ])
+      expect(() => parseEnvelope({ ...e, ...over }), JSON.stringify(over)).toThrow(/^not sent/);
   });
 });
