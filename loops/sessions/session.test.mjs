@@ -459,6 +459,25 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(log).toMatch(/start: stopped \(exit 1\) before claude$/m);
   });
 
+  it("starts nothing in a folder whose worktree is being removed, whatever its name, and keeps no claim (RISA-5882)", () => {
+    const records = join(project, ".loops/.sessions");
+    mkdirSync(records, { recursive: true });
+    const hold = join(records, "quay.removing");
+    const started = new Date(processOf(process.pid)?.startedMs ?? 0).toISOString();
+    const held = { pid: process.pid, started, dir: realpathSync(project) };
+    writeFileSync(hold, JSON.stringify(held));
+    const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), "side-tides", "--", "a prompt"], {
+      ...{ cwd: project, encoding: "utf8", env },
+    });
+    rmSync(hold);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`the worktree quay is being removed (pid ${process.pid})`);
+    expect([existsSync(join(state, "args")), existsSync(join(records, "side-tides.pending"))]).toEqual([
+      false,
+      false,
+    ]);
+  });
+
   it("a node on PATH older than 24 stops the start at once, naming it, and never switches it (RISA-2311)", () => {
     // A Node 20 ahead of the PATH (as mmm's tab default was): lib.sh's .mjs steps run, but it
     // can't load the start's TypeScript answers (session-start.ts), as a real Node 20 can't.

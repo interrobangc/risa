@@ -653,6 +653,7 @@ export const adapter: Adapter = {
     {
       pass,
       held,
+      fresh,
       probe = processProbe,
       read = (r: RunnerRecord, opts?: { since?: number }) => rowState(r, opts?.since, pass),
     } = {},
@@ -660,16 +661,16 @@ export const adapter: Adapter = {
     if (held) {
       const kept = { state: "live" as const, pid: record.pid as number };
       if (!record.bgId) return kept;
-      let first = read(record);
+      let first = read(record, fresh ? { since: Date.now() } : undefined);
       // A kept row of another process, ended since: the row is no word of this one (RISA-5647).
       if (inRound() && first.state === "live" && first.pid !== record.pid) {
         const listed = probe(first.pid);
         if (listed.state === "unknown") return listed;
         if (listed.state === "gone") first = read(record, { since: Date.now() });
       }
-      if (first.state !== "gone") return first.state === "live" ? kept : first;
+      if (first.state !== "gone") return first.state === "live" ? { ...kept, listed: first.pid } : first;
       const again = read(record, { since: saysFrom(record, pass ?? Date.now()) });
-      if (again.state === "live") return kept;
+      if (again.state === "live") return { ...kept, listed: again.pid };
       return again.state === "gone" ? goneOf(record, pass ?? Date.now()) : again;
     }
     // A read this call makes itself is fresh, so the second one reads again only past a kept read.

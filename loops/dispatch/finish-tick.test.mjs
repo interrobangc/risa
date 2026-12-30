@@ -21,7 +21,10 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
-const act = (topic) => ({ kind: "act", topic, why: "idle", end: [`prd-${topic}`], rm: true });
+const act = (topic, pid = 1) => ({
+  ...{ kind: "act", topic, why: "idle", rm: true },
+  ...{ end: [`prd-${topic}`], judged: [`prd-${topic}:${pid}.${pid}:${pid}`] },
+});
 const report = (topic, key = `${topic}\tcode\ttip`) => ({
   kind: "report",
   topic,
@@ -126,7 +129,7 @@ describe("stillFinishes", () => {
       /is standing/,
     ],
     ["a worktree moved", { name: "a-2" }, /left as it is/],
-    ["another session to end", { decision: { ...act("a"), end: ["prd-a", "extra"] } }, /left as it is/],
+    ["another process to end, under the same name", { decision: act("a", 2) }, /left as it is/],
     ["a store not fetched", null, /couldn't be fetched/],
   ])("drops it, said in one line: %s", (_what, change, line) => {
     const { left, lines } = still(change && { ...picked, ...change });

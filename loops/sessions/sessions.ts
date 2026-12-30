@@ -47,7 +47,10 @@
 //                                             session a newer one replaced);
 //                                             --release <pid> (after it) then drops
 //                                             the start claim PID holds (session.sh's
-//                                             record and release in one step)
+//                                             record and release in one step);
+//                                             after the fields, --in <dir>: exit 4, the
+//                                             fields written, where DIR's worktree is being
+//                                             removed, in words on stderr
 //   node sessions.ts get <name> [<key>]      the record as JSON, or with KEY that
 //                                             field's value (an empty line when
 //                                             unset; a hotfix's `by`) (exit 1: none;
@@ -123,6 +126,7 @@ import {
   writeRecord,
 } from "./record.ts";
 import { callerRecord, endTarget, namedTarget } from "./record-target.ts";
+import { removalOf } from "./removal-hold.ts";
 import { claimPending, pendingPid, releasePending } from "./start-claim.ts";
 
 if (isMain(import.meta.url)) {
@@ -150,10 +154,17 @@ if (isMain(import.meta.url)) {
           if (!Number.isInteger(claimPid) || claimPid <= 0) fail("set: --release <pid>", 2);
           rest.splice(0, 2);
         }
-        if (!writeRecord(dir, name, parseFields(rest), { ifPid })) {
+        let within;
+        if (rest.at(-2) === "--in") [, within] = rest.splice(-2);
+        // The write that ends a start is when its session came up (removal-hold.ts).
+        const opened = claimPid === undefined ? {} : { opened: true };
+        if (!writeRecord(dir, name, { ...parseFields(rest), ...opened }, { ifPid })) {
           const pid = readRecord(dir, name)?.pid;
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);
         }
+        // Asked once it is written: the removal looks for a rotation's mark (removal-hold.ts, RISA-5882).
+        const going = within ? removalOf(dir, within) : null;
+        if (going) fail(going, 4);
         // The start claim goes once the record is written, never before (session.sh, RISA-3588);
         // a claim that won't go is one line and the wrapper's EXIT trap's to retry, never the
         // record's failure.

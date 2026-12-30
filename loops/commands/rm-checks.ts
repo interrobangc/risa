@@ -2,13 +2,18 @@
 // a plain rm started one for each question, about a dozen, and more per side of a cross-repo
 // topic). In order, each refusal ending it with nothing removed:
 //
+// 0. The worktree held for rm (sessions/removal-hold.ts, RISA-5882), so that all below is read, and done, with no
+//    session opening there.
 // 1. The first refusals (build's rmFirst, build/rm-rules.ts, on what rm-first.ts reads): where the
 //    name's work is, a removal cut off earlier, --replan's combinations, uncommitted changes, an
 //    unsaved plan copy, live slice worktrees, a caller standing inside the worktree.
+//    Then the sessions that stand in the worktree (sessions' lookIn): one on its way up, being rotated or up since rm
+//    began refuses, and with --judged (the finish of a landed topic, dispatch/finish-act.ts) any it didn't judge.
 //    Then what a landing of the branch still has (landingRefusal, RISA-4996): one that runs, or
 //    commits on its own branch that no other holds.
 // 2. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
-//    this machine, with its marker; an unmerged one refuses without --force.
+//    this machine, with its marker; an unmerged one refuses without --force. Each side's worktrees are held and
+//    looked at the same way, in their own project.
 // 3. The cost hub (usage/ledger.ts checkHub), which takes the ledger before the worktree
 //    goes: down or too old refuses. No hub configured: a line, and rm records nothing.
 // 4. The registry step (--registry on a prd/ worktree): whether the topic is marked done, its
@@ -17,13 +22,15 @@
 // 5. Whether git's admin folder for the worktree can be written (RISA-4378).
 //
 // The lines for the user go to stdout and stderr as they come; the facts rm.sh goes on with are
-// `key=value` lines on fd 3, written only when every check passed. Exit 1: refused (said on
-// stderr), or anything that went wrong here; a git read that ended the script under `set -e` ends
+// `key=value` lines on fd 3, written only when every check passed, but for each `held=`, written as the hold is taken. Exit 1: refused (said on
+// stderr), or anything that went wrong here; 3: kept for a session (build's RM_KEPT); a git read that ended the script under `set -e` ends
 // this with git's words and exit. rm.sh removes nothing unless this exits 0. One refusal is the
 // script's to say: `left=<line>` on fd 3 with exit 1, before which it releases what a cut-off
 // removal left.
 //
 // The facts: gone=1, branch=, record=, detached_plan=, slice_merged=true|false, end_self=<pid>,
+// held=<file> (a worktree's hold, which rm.sh drops), end=<session>:<process>:<pid> (one judged idle, for rm.sh to end),
+// up=<the same> (one that is up, no bar), look=1 (a record is of the worktree: rm.sh looks again), kept_code=<RM_KEPT>,
 // real_dir=, cost_topic=, topic=, home_topic=, slice_record=<a slice's session record>, tail_act=drop|land, mark=1 (the record is marked as
 // being removed), config=<path> or config_unset=1 (the config the later steps take, when the one
 // set goes with the worktree; config_said=<line> what looking for it said), cost=ok|none,
@@ -38,15 +45,19 @@
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-checks.ts --main <main> --loops <its .loops> --dir <worktree> --name <name>
 //     --project <name> --trunk <trunk> --sessions <dir> --prefixes "<prd> <slice> <plan> <hotfix>"
-//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
+//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1] [--hold <rm's pid>] [--held-by <pid>] [--from <pid>]
+//     [--judged "<session>[:<process>:<pid>:<opened, ms>] …"]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
+//   node rm-checks.ts look <records> <worktree> <rm's pid> <--held-by's> <end_self> "<session names>" "<the up= ones>" <1: judged> "<those ended>"
+//     exit 3 where another session stands in the worktree by now; else the ends of those it ended are recorded
 //   node rm-checks.ts landing-tree <main> <worktree> <branch> <rm's pid>
 //     the worktree a killed landing left, removed (landing's dropLeftover)
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { recordOf, rmRules } from "../build/door.ts";
+import type { Judged, Look } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogConfig } from "./backlog-config.ts";
 import { firstFacts, siblingsOf } from "./rm-first.ts";
@@ -243,6 +254,56 @@ async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise
   return lands || existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
 }
 
+/** Nothing is removed for a session's sake: no failure (build's RM_KEPT). */
+class Kept extends Refused {}
+
+/** What the checks hold for rm: TELL rm.sh of each hold's file as it is taken, which alone drops it, and the sessions its caller judged. */
+type Held = { tell: (line: string) => void; judged: Map<string, Judged | null> | null };
+
+/** --judged's sessions, each as its caller found it: null for one not live. */
+export const judgedOf = (words: string): Map<string, Judged | null> =>
+  new Map(
+    words.split(" ").flatMap((word) => {
+      const [name = "", process, pid, opened] = word.split(":");
+      const as = process ? { process, pid: Number(pid), opened: Number(opened) || 0 } : null;
+      return name ? [[name, as] as const] : [];
+    }),
+  );
+
+/** Holds the worktree FOLDER for the rm that asked (sessions' holdFolder); one that can't be held is kept. FROM: the rm that hands its hold over. */
+async function hold(a: Asked, held: Held, sessions: string, folder: string, from?: number): Promise<void> {
+  if (!a.hold) return;
+  const { holdFolder } = await import("../sessions/door.ts");
+  const got = holdFolder(sessions, folder, Number(a.hold), from);
+  if ("why" in got) throw new Kept(`rm: ${got.why}; nothing was removed`);
+  held.tell(`held=${got.file}`);
+}
+
+/** What stands in a held FOLDER as sessions' lookIn finds it; a session it is kept for refuses, SO saying what that leaves. */
+async function look(a: Asked, sessions: string, at: Omit<Look, "began">, so = "nothing was removed") {
+  if (!a.hold) return { up: [], recorded: false };
+  const { lookIn } = await import("../sessions/door.ts");
+  const got = lookIn(sessions, { ...at, began: Number(a.hold) });
+  if ("why" in got) throw new Kept(`rm: ${got.why}; ${so}`);
+  return got;
+}
+
+/** The worktrees of the cross-repo SIDES (sidesOf's), each held in its own project before anything ends: a session on its way up in one keeps them all, and so does a live one where only judged ones may be ended: the finish judges none of theirs. */
+async function holdSides(a: Asked, held: Held, homeTopic: string, sides: string[]): Promise<void> {
+  if (!a.hold) return;
+  const { sessionsDirOf } = await import("../sessions/door.ts");
+  for (const side of sides) {
+    const [, main = "", topic = "", worktree = ""] = side.split("\t");
+    const dirs = await sideDirsOf([a.project ?? "", homeTopic, topic, main]);
+    for (const folder of [...dirs.map((d) => join(main, ".loops", d)), worktree]) {
+      if (!existsSync(folder)) continue;
+      const sessions = sessionsDirOf(main);
+      await hold(a, held, sessions, folder);
+      await look(a, sessions, { folder, judged: held.judged && new Map(), sure: !!held.judged });
+    }
+  }
+}
+
 /** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
 class Left extends Error {}
 
@@ -260,14 +321,29 @@ function chooseConfig(main: string): { facts: string[]; fault: unknown } {
   }
 }
 
-/** Every check, in order; the facts' lines. Throws Refused, Left or Ended. HERE: the folder rm was called from. */
-export async function runChecks(a: Asked, here: string): Promise<string[]> {
+/** Every check, in order; the facts' lines, but the holds', which TELL has as they are taken. Throws Refused, Left or Ended. HERE: the folder rm was called from. */
+export async function runChecks(
+  a: Asked,
+  here: string,
+  tell: (line: string) => void = () => {},
+): Promise<string[]> {
+  const judged = a.judged === undefined ? null : judgedOf(a.judged);
+  return allChecks(a, here, { tell, judged });
+}
+
+async function allChecks(a: Asked, here: string, held: Held): Promise<string[]> {
   const { main = "", dir = "", project = "", sessions = "" } = a;
   const [prd = "", slice = "", plan = "", hotfix = ""] = (a.prefixes ?? "").split(" ");
   const env = { ...process.env };
   const { facts, fault } = chooseConfig(main);
   process.chdir(main);
   const rules = rmRules();
+  await hold(a, held, sessions, dir, Number(a.from) || undefined);
+  const closer = Number(a["held-by"]) || undefined;
+  const judged = { judged: held.judged, sure: !!held.judged };
+  const theirs = [...(held.judged?.keys() ?? [])];
+  // At once: a rotation that finds the hold gives up its mark, and a takeover's edits would be refused below as anyone's.
+  await look(a, sessions, { folder: dir, names: theirs, first: true, ...judged });
   const first = rules.rmFirst(
     firstFacts({
       asked: a,
@@ -279,6 +355,18 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
   );
   if ("refuse" in first) throw first.left ? new Left(first.refuse) : new Refused(first.refuse);
   const { checks, branch, gone, record } = first;
+  const sliceRecord = branch.startsWith(slice) ? recordOf(a.name ?? "") : "";
+  const { up, recorded } = await look(a, sessions, {
+    folder: dir,
+    names: [...new Set([record, sliceRecord, ...theirs])].filter(Boolean),
+    own: Number(first.endSelf) || undefined,
+    closer,
+    ...judged,
+  });
+  facts.push(
+    ...up.map((s) => `${held.judged ? "end" : "up"}=${s}`),
+    ...(recorded || closer ? ["look=1"] : []),
+  );
   facts.push(...(await landingOfBranch(a, branch, gone)));
   if (checks.says) console.log(checks.says);
   // What the checks below read of the worktree, as rm.sh handed it before.
@@ -286,7 +374,11 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
   if (first.endSelf) b["own-session"] = "1";
   const { topic } = checks;
   const text = topic ? await planOf(b, main, topic) : null;
-  if (topic && text !== null) for (const s of await sidesOf(b, topic, text)) facts.push(`side=${s}`);
+  if (topic && text !== null) {
+    const sides = await sidesOf(b, topic, text);
+    await holdSides(a, held, first.homeTopic, sides);
+    facts.push(...sides.map((s) => `side=${s}`));
+  }
   let hub = env.RISA_RM_HUB ?? "";
   if (checks.cost) {
     hub = await costHub(project);
@@ -310,7 +402,8 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
     `cost_topic=${hub === "none" ? "" : first.costTopic}`,
     `topic=${topic}`,
     `home_topic=${first.homeTopic}`,
-    ...(branch.startsWith(slice) ? [`slice_record=${recordOf(a.name ?? "")}`] : []),
+    ...(sliceRecord ? [`slice_record=${sliceRecord}`] : []),
+    `kept_code=${rules.RM_KEPT}`,
     `tail_act=${rules.tailAct(tail)}`,
     ...(rules.marksRemoving({ gone, record, state: () => state }) ? ["mark=1"] : []),
     ...(await repointOf(env, main, first.realDir)),
@@ -338,8 +431,29 @@ if (isMain(import.meta.url)) {
     // fallback: called from a folder that is gone, as the shell's `pwd -P` gave nothing
   }
   const [word, ...rest] = process.argv.slice(2);
+  const tell = (line: string) => void writeSync(3, `${line}\n`);
   try {
-    if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
+    if (word === "look") {
+      const [
+        sessions = "",
+        folder = "",
+        hold = "",
+        closer = "",
+        own = "",
+        names = "",
+        known = "",
+        sure = "",
+        ended = "",
+      ] = rest;
+      const words = (s: string) => s.split(" ").filter(Boolean);
+      const at = {
+        ...{ folder, names: words(names), known: words(known), sure: !!sure },
+        ...{ closer: Number(closer) || undefined, own: Number(own) || undefined },
+      };
+      await look({ hold }, sessions, at, `${folder} stays`);
+      const back = ended && (await import("../sessions/door.ts")).recordEnds(sessions, words(ended));
+      if (back) throw new Kept(`rm: ${back} has another session since; ${folder} stays`);
+    } else if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
     else if (word === "landing-tree") {
       const [main = "", home = "", branch = "", rm = ""] = rest;
       const { holdTree } = await import("../landing/door.ts");
@@ -348,7 +462,10 @@ if (isMain(import.meta.url)) {
         say: (line: string) => console.error(`rm: ${line}`),
       });
     } else
-      writeSync(3, (await runChecks(parseAsked([word ?? "", ...rest]), here)).map((l) => `${l}\n`).join(""));
+      writeSync(
+        3,
+        (await runChecks(parseAsked([word ?? "", ...rest]), here, tell)).map((l) => `${l}\n`).join(""),
+      );
   } catch (e) {
     if (e instanceof Left) writeSync(3, `left=${e.message}\n`);
     else if (word === "landing-tree")
@@ -366,6 +483,6 @@ if (isMain(import.meta.url)) {
           ? e.message
           : `rm: the checks before the removal failed (${message(e)}); nothing was removed`,
       );
-    process.exitCode = e instanceof Ended ? e.status : 1;
+    process.exitCode = e instanceof Ended ? e.status : e instanceof Kept ? rmRules().RM_KEPT : 1;
   }
 }

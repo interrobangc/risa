@@ -17,7 +17,7 @@
 //       settings file are kept. Refused for a record that isn't headless. A live one takes the prompt as input
 //       where its program can (`can.liveInput`), and is refused elsewhere: that prints the record's own
 //       reopened and command too, which session.sh would otherwise overwrite, as an input is no reopen.
-//   node headless.ts stop <name> [--if-live] [<process> [<pid>]]
+//   node headless.ts stop <name> [--if-live] [<process> [<pid> [--judged]]]
 //       (exit 3, with nothing stopped, when NAME's record is another process's than PROCESS, chat-run.ts processIdOf, or it
 //       runs under another pid than PID, its program's service having started it again; exit 5, with nothing stopped,
 //       when it fails before the program's own stop was asked, whatever the cause) the program's own stop (failing, under each of the machine's account folders and the default:
@@ -25,6 +25,8 @@
 //       runs (one its service dropped, RISA-3458), SIGTERM to it and its descendants first (exit 1 when that fails)
 //       With --if-live (`end`'s): exit 4 when it is dead, its end recorded, and 5 when that can't be told; else it says first that it ends it, as stopping the
 //       caller's own session may take this output with it. In one start with the stop (RISA-5225).
+//       With --judged (a removal's, of a session judged idle): the process is looked for again before each stop asked, as
+//       the program takes a job's id alone, and no end is recorded: the removal does once it isn't back (removal-hold.ts).
 //   node headless.ts stop <name> --as <record>
 //       the same for a session whose record is gone, by RECORD, its JSON as `sessions.ts get` printed it (RISA-5723)
 //   node headless.ts attach-line <name>
@@ -50,12 +52,12 @@ import { isLive, liveState } from "./liveness.ts";
 import type { LiveState } from "./liveness.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { Refusal, accountsProgram, adapterFor } from "../providers/door.ts";
-import type { RunnerRecord, Stopped } from "../providers/door.ts";
+import type { RunnerRecord, RunnerState, Stopped } from "../providers/door.ts";
 import { companionOf, launchOf } from "./launch-facts.ts";
 import { keepInboxJob } from "./ended-jobs.ts";
 import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
-import { processProbe, sleep, terminateTree } from "../shared/processes.ts";
+import { START_ROUNDING_MS, processProbe, sleep, terminateTree } from "../shared/processes.ts";
 
 /** The kinds that run headless: every kind Risa opens. */
 export const HEADLESS_KINDS: readonly string[] = headlessKinds();
@@ -162,6 +164,9 @@ function resume(name: string, words: string[]) {
   const now = liveState(record);
   if (now.state === "live") {
     if (!program.can.liveInput) throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
+    // Said before it has the prompt: whoever found it idle judged it before this, though this start dies here (RISA-5882).
+    if (!writeRecord(defaultDir(), name, { opened: true }, { ifPid: record.pid }))
+      throw new Refusal(`${name}'s record is another session's by now`);
     program.send(launched, prompt);
     // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).
     // Its marks too: session.sh clears rotating, lander, removing and bye before these, and the
@@ -302,6 +307,23 @@ function steadyLook(name: string, only?: string): { seen: SessionRecord | null; 
   return { seen, now };
 }
 
+type Judged = { pid: number; startedMs: number };
+/**
+ * Whether an account's service lists NAME's job, LISTED its answer just now, as JUDGED, the process it was found idle
+ * as. Refuses where the job runs as another or that one is gone: what runs by now was judged by nobody.
+ */
+function stillJudged(name: string, listed: RunnerState, judged: Judged): boolean {
+  if (listed.state === "unknown") throw new Refusal(`whether ${name} runs can't be told (${listed.cause})`);
+  const p = processProbe(judged.pid);
+  if (p.state === "unknown") throw new Refusal(`whether ${name} runs can't be told (${p.cause})`);
+  if (p.state === "gone" || p.proc.startedMs - judged.startedMs > START_ROUNDING_MS)
+    throw new Taken(`${name}'s process ${judged.pid} went before its stop`);
+  if (listed.state === "gone") return false;
+  if (listed.listed !== undefined && listed.listed !== judged.pid)
+    throw new Taken(`${name}'s job runs as pid ${listed.listed} by now, not ${judged.pid}`);
+  return true;
+}
+
 /** How long a signalled process has to go, before a kill and after it. */
 const GONE_MS = 5_000;
 
@@ -310,14 +332,22 @@ const GONE_MS = 5_000;
  * it may run under, before any signal, as the service resumes a signalled one (RISA-4382). Returns only once it is
  * stopped or known dead; else it refuses.
  */
-function stopHosted(name: string, record: SessionRecord & RunnerRecord) {
+function stopHosted(name: string, record: SessionRecord & RunnerRecord, judged?: Judged) {
   const program = adapterFor(record);
   const r = stopAnywhere(
     record,
-    (rec) => ask(program, rec),
+    (rec) => {
+      if (!judged) return ask(program, rec);
+      // Not this account's job, so not its to stop.
+      if (!stillJudged(name, program.state(rec, { held: true, fresh: true }), judged))
+        return { ok: false, said: "its account lists no such job" };
+      return ask(program, rec);
+    },
     stopDirs(record.configDir, accountDirs(), defaultHome()),
   );
   if (r.ok) return;
+  // No signal to one only judged idle: its service may run the session on elsewhere by now.
+  if (judged) throw new Refusal(`couldn't stop ${name}: ${r.said}; it was left as it is`);
   // A husk (RISA-3458): the daemon has dropped the session, its pid kept by a child it left.
   const husk = runsStill(name, record, `${r.said}; `);
   let runs = husk;
@@ -358,7 +388,7 @@ function recordEnd(name: string, record: SessionRecord | null) {
 if (isMain(import.meta.url)) {
   const [cmd, name, ...rest] = process.argv.slice(2);
   const usage =
-    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid>]] | stop <name> --as <record> | attach-line <name>";
+    "usage: headless.ts launch <name> <kind> --display <d> [--role <r>] [--interactive true|false] [--cli <program>] -- <its words…> | launch <name> --resume -- <prompt> | stop <name> [--if-live] [<process> [<pid> [--judged]]] | stop <name> --as <record> | attach-line <name>";
   try {
     if (!name) throw new Refusal(usage);
     if (cmd === "launch") {
@@ -387,14 +417,17 @@ if (isMain(import.meta.url)) {
     } else if (cmd === "stop") {
       const ifLive = rest[0] === "--if-live";
       const given = rest[0] === "--as" ? givenRecord(name, rest.slice(1)) : null;
-      const [only, pid, ...more] = given ? [] : ifLive ? rest.slice(1) : rest;
-      if (more.length || only?.startsWith("--")) throw new Refusal(usage);
+      const judged = !given && rest.at(-1) === "--judged";
+      const [only, pid, ...more] = given ? [] : rest.slice(ifLive ? 1 : 0, judged ? -1 : undefined);
+      if (more.length || only?.startsWith("--") || (judged && !pid)) throw new Refusal(usage);
       const { seen, now } =
         ifLive || pid ? steadyLook(name, only) : { seen: given ?? readRecord(defaultDir(), name), now: null };
       if (ifLive && now?.state === "dead") {
-        recordEnd(name, seen);
+        if (!judged) recordEnd(name, seen);
         process.exit(4);
       }
+      if (judged && now?.state === "live" && now.moved)
+        throw new Taken(`${name}'s job runs as pid ${now.moved} by now, not ${pid}; nothing was stopped`);
       const record = headlessRecord(name, seen);
       if ((only && processIdOf(record) !== only) || (pid && now?.state === "live" && now.pid !== Number(pid)))
         throw new Taken(`${name} is another process's now, not ${only}'s; nothing was stopped`);
@@ -408,11 +441,11 @@ if (isMain(import.meta.url)) {
           // Stopped, but by the signal: why its own stop didn't do it.
           if (r.said) console.error(`headless: ${name}: ${r.said}`);
         }
-        if (!given) recordEnd(name, record);
+        if (!given && !judged) recordEnd(name, record);
         console.log(`stopped ${name} (${program.id} ${record.sessionId ?? record.pid})`);
       } else {
-        stopHosted(name, record);
-        if (!given) recordEnd(name, record);
+        stopHosted(name, record, judged && now?.state === "live" ? now : undefined);
+        if (!given && !judged) recordEnd(name, record);
         console.log(`stopped ${name} (${record.bgId})`);
       }
     } else if (cmd === "attach-line") {
