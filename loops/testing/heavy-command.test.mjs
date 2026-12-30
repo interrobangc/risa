@@ -230,18 +230,18 @@ describe("a session's shell (RISA-6020)", () => {
     // Queued by itself, with its folder and settings: a job refuses the two together.
     ["CI=1 pnpm lint && risa check-and-land lamp", "risa job start -- bash -c 'CI=1 pnpm lint'"],
     [
-      "cd apps && risa check-and-land lamp > out.txt; pnpm lint",
+      "risa check-and-land lamp > out.txt; cd apps && pnpm lint",
       "risa job start -- bash -c 'cd apps && pnpm lint'",
+    ],
+    [
+      "cd nope; cd apps; pnpm lint && risa check-and-land lamp",
+      "risa job start -- bash -c 'cd nope; cd apps; pnpm lint'",
     ],
     ["risa check-and-land lamp && pnpm lint", "risa job start -- pnpm lint"],
     // It runs whatever the other came to, and its exit is its own.
     ["risa check --quick hand-off || pnpm lint", "risa job start -- pnpm lint"],
     ["pnpm lint; risa check --quick hand-off;", "risa job start -- pnpm lint"],
     ["pnpm lint 2>&1 | tail; risa check --quick a", "risa job start -- bash -c 'pnpm lint 2>&1 | tail'"],
-    [
-      "export CI=1; risa check --quick a; cd apps && pnpm lint",
-      "risa job start -- bash -c 'export CI=1 && cd apps && pnpm lint'",
-    ],
     // What stands between is as typed: its input, its conditions, what it needs done first.
     [
       "risa check --quick a && git show :src/a.mjs | pnpm exec eslint --stdin",
@@ -308,6 +308,9 @@ it.each([
   "if ! risa check --quick a; then pnpm lint; fi",
   "pnpm lint && risa check --quick a && pnpm typecheck",
   "cd web || risa check --quick a; pnpm lint",
+  "cd apps && risa check --quick a > out.txt; pnpm lint",
+  "cd nope; risa check --quick a; cd bin; pnpm lint",
+  "export CI=1; risa check --quick a; pnpm lint",
   "risa check --quick a || cd apps; pnpm lint",
   "risa check --quick a && export CI=1 || pnpm lint",
   "risa check --quick a | tail; pnpm lint",

@@ -393,20 +393,16 @@ export const checkWeight = (cmd: string[], project: Project): Weight =>
 
 /** What runs a part of a line on a condition, over and over, or later. */
 const SHAPES = /^(?:if|then|else|elif|while|until|do|for|select|case|function)$/;
-/** What the rest of a line runs by: its folder, its settings. */
-const SETS = /^(?:cd|export|set|unset|\w+=.*)$/;
 /** What keeps a line whole: a group, a substitution, a file or a heredoc as input, a comment. */
 const WHOLE = /[()<`#]|(?:^|\s)[{}](?:\s|;|$)/;
 /** What stands between two commands where a line may be cut. */
 const CUT = /^(?:\s|\\\n)*(?:&&|\|\||;|\n)(?:\s|\\\n)*;?\s*$/;
-/** And between the settings a line opens with, which hold for all of it. */
-const NEXT = /^(?:\s|\\\n)*(?:&&|;|\n)(?:\s|\\\n)*$/;
 
 /**
  * Of TEXT, which has heavy checks and commands that wait their own turn, the part with the heavy ones, as typed:
- * the others are only ever cut off at its start (after the folder and settings it opens with, which stay) and at its
- * end, so what is left runs as it would have, and its exit is its own. In a `sh -c`, within its words. A script of
- * the project's that has both counts as one that waits. "": no heavy one is left; null: the line can't be cut so.
+ * the others are only ever cut off at its start and its end, so what is left is one unbroken piece of it, and runs
+ * and ends as it would have. In a `sh -c`, within its words. A script of the project's that has both counts as one
+ * that waits. "": no heavy one is left; null: the line can't be cut so.
  */
 function heavyPart(text: string, ground: Ground, depth: number): string | null {
   const pieces = weighed(text, ground, depth).map(({ piece: { words, spans }, here, weight }) => {
@@ -419,31 +415,24 @@ function heavyPart(text: string, ground: Ground, depth: number): string | null {
   if (WHOLE.test(text) || pieces.some(({ words }) => SHAPES.test(words[0]!))) return null;
   const from = (i: number) => pieces[i]!.spans[0]![0];
   const to = (i: number) => pieces[i]!.spans.at(-1)![1];
-  const cut = (i: number, by: RegExp) => by.test(text.slice(to(i - 1), from(i)));
-  const from0 = pieces.findIndex(
-    ({ words }) => !SETS.test(words[0]!) || (/=/.test(words[0]!) && words.length > 1),
-  );
-  let [first, last] = [from0, pieces.length - 1];
+  const cut = (i: number) => CUT.test(text.slice(to(i - 1), from(i)));
+  let [first, last] = [0, pieces.length - 1];
   while (pieces[first]!.waits) first++;
   while (pieces[last]!.waits) last--;
   const kept = pieces.slice(first, last + 1);
   if (kept.some(({ waits }) => waits)) return null;
-  for (let i = from0 + 1; i <= first; i++) if (!cut(i, CUT)) return null;
-  for (let i = last + 1; i < pieces.length; i++) if (!cut(i, CUT)) return null;
+  for (let i = 1; i <= first; i++) if (!cut(i)) return null;
+  for (let i = last + 1; i < pieces.length; i++) if (!cut(i)) return null;
   // With the start cut, an `||` after it would answer for what is gone: only before one command, and no more.
-  if (first > from0 && kept.length > 1 && text.slice(to(first - 1), to(last)).includes("||")) return null;
-  // Nothing cut before it: the line's own opening stands.
-  if (first > from0) for (let i = 1; i <= from0; i++) if (!cut(i, NEXT)) return null;
-  const opening =
-    first === from0 ? text.slice(0, from(first)) : from0 ? `${text.slice(from(0), to(from0 - 1))} && ` : "";
+  if (first > 0 && kept.length > 1 && text.slice(to(first - 1), to(last)).includes("||")) return null;
   const inner = kept.find(({ shell }) => shell !== null);
-  if (!inner) return opening + text.slice(from(first), to(last));
+  if (!inner) return text.slice(from(first), to(last));
   // A `sh -c` with both in its words: only by itself.
   const part = kept.length > 1 ? null : heavyPart(inner.words[inner.shell!]!, inner.here, depth + 1);
   if (!part) return part;
   const [start, end] = inner.spans[inner.shell!]!;
   const quoted = /^"[^\\]*"$/.test(text.slice(start, end)) ? `"${part}"` : shellWord(part);
-  return opening + text.slice(from(first), start) + quoted + text.slice(end, to(last));
+  return text.slice(from(first), start) + quoted + text.slice(end, to(last));
 }
 
 /**
