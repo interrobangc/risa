@@ -6,6 +6,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)
+
+## v0.62.0
+
+### Other changes
+
 - **A send says when it can't tell who leads:** its line reads `lead: not known: <why>` where the store or the hub couldn't be read, no longer `none yet`; and a console's message for the backlog or the coordinator then goes over the hub, where it was filed on a machine whose session might never see it. A project does nothing (RISA-5465, RISA-5447)
 - **`risa session mark` run again tells a session that wasn't told of its mark,** once; and a session past its hand-over's grace is marked only where its process is seen to run. The main backlog session is told that a hand-over left a session unmarked only where one did, and once (RISA-5755, RISA-5756, RISA-5764)
 - **A message to a topic named like a researcher's old name reaches the topic's orchestrator,** and the refusal of such an old name no longer takes it for the researcher's (RISA-5761, RISA-5762)
@@ -23,7 +29,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The coordinator no longer narrates in its own chat:** unless the user writes to it there, it gives no commentary and no summary, and sends the backlog session what the user would want to know (RISA-6018)
 - **What a hung git fetch had started is killed with it,** also where git itself had gone at its stop (RISA-6026, RISA-6031, RISA-6032)
 - **A store whose remote was emptied says when its old copy is read still** (RISA-6033)
-- **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)
 
 ### Changes a project may need to act on
 
