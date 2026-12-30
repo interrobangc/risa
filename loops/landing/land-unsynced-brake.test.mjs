@@ -1,6 +1,6 @@
 // ./land.sh on an unsynced tip, on CI's verdicts and dev's brakes (test-support/land-unsynced-fixture.mjs).
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-2812).
-import { cpSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
 
@@ -55,6 +55,27 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       const r = await c.go();
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain("landed on an unsynced tip");
+    });
+
+    it("a file both changed, in different places, lands on the merge's type check alone with landing.skipRetest (RISA-5785)", async (context) => {
+      const { expect } = context;
+      const both = (first, last) => `${[first, ...Array(9).fill("kept"), last].join("\n")}\n`;
+      const c = unsynced(context);
+      c.toDev({ "web/a.ts": both("a", "z") });
+      c.started({ "web/a.ts": both("b", "z") });
+      c.toDev({ "web/a.ts": both("a", "y") });
+      const tip = c.git("rev-parse", "prd/throwaway-x");
+      fixture(c, { byCommit: { [tip]: [{ id: 11, tier: "components", verdict: verdict(tip, "green") }] } });
+      const config = join(c.root, "config", "risa.json");
+      const set = (landing) =>
+        writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), landing }));
+      set({ skipRetest: true });
+      const r = await c.go();
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toContain("no second test run though origin/dev changed web/a.ts");
+      expect(c.steps()).toContain("typecheck");
+      // The merge's body says it too: what a count of such landings reads in the trunk's log.
+      expect(r.stdout).toMatch(/gh pr merge .*--body .*no\\ second\\ test\\ run/);
     });
   });
 

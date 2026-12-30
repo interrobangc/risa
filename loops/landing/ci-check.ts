@@ -5,12 +5,16 @@
 //
 //   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
 //
+//   node ci-check.ts <branch> --cancel <answer file>.pushed --tip <sha>
+//       cancels the run that check asked for itself, when it did: one it joined goes on
+//
 // Run in a worktree at the tip: the branch's, or a landing's, told which branch by name (LANDING_BRANCH). The log is stdout, the answer (check-answer.ts) goes in --answer.
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
+import { joinOrRequest, standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testing/door.ts";
@@ -18,7 +22,7 @@ import { type CheckAnswer, notRun, passed, writeAnswer } from "./check-answer.ts
 import { type Blamed, type Judged, blamedAnswer, verdictAnswer } from "./ci-answer.ts";
 import { ciPorts } from "./ci-ports.ts";
 
-const { EXIT, joinRun, kindOf, realIo, requestRun, rerunInfra, verdictLines } = await ciClient();
+const { EXIT, cancelRuns, kindOf, realIo, rerunInfra, verdictLines } = await ciClient();
 const { backlogCalls, fileTrunkFailures } = await ciFiling();
 const { blame, messageLine, readInfra } = await ciEvidence();
 
@@ -47,7 +51,17 @@ export async function ciCheck(
     tier: asked,
     noWorkflow,
     waitMin,
-  }: { branch: string; tip: string; base: string; tier: string; noWorkflow: boolean; waitMin: number },
+    onPushed,
+  }: {
+    branch: string;
+    tip: string;
+    base: string;
+    tier: string;
+    noWorkflow: boolean;
+    waitMin: number;
+    /** told the ci/ ref of a run asked for here, never of one joined */
+    onPushed?: (ref: string) => void;
+  },
   io: CiIo,
 ): Promise<CheckAnswer> {
   if (noWorkflow) return passed("none needed: the project has no CI workflow");
@@ -74,13 +88,9 @@ export async function ciCheck(
   let reran = false;
   if (verdict && run) verdict = readInfra(io, verdict, run.databaseId);
   else {
-    // As the gate does: a run of the tip going on another tier's ref is waited for, and stands for nothing
-    // when it leaves no verdict this tier takes.
-    let code = await joinRun({ tier, branch, sha: tip, waitMin, onVerdict }, io);
-    if (code !== EXIT.timeout && !(verdict && verdictMeets(verdict, tier))) {
-      verdict = null;
-      code = await requestRun({ tier, branch, sha: tip, waitMin: left(), onVerdict }, io);
-    }
+    const got = await joinOrRequest({ tier, branch, sha: tip, waitMin, onPushed }, io);
+    const { code } = got;
+    ({ verdict, run } = got);
     if (!verdict)
       return notRun(
         code === EXIT.timeout ? `no verdict within ${waitMin} min` : "the run gave no verdict: see its log",
@@ -140,6 +150,9 @@ function proposedTier(): string {
   return tier;
 }
 
+/** Where the check whose answer goes in ANSWER names the ci/ ref it pushed. */
+const pushedFile = (answer: string) => `${answer}.pushed`;
+
 /** What the check reaches the machine through: the client's real Io, the ports and the backlog's calls. */
 export const checkIo = () => ({ ...realIo(ciPorts()), ...backlogCalls() });
 
@@ -147,6 +160,13 @@ if (isMain(import.meta.url)) {
   const [branch, ...argv] = process.argv.slice(2);
   const opts = new Map<string, string>();
   for (let i = 0; i < argv.length; i += 2) opts.set(argv[i]!, argv[i + 1] ?? "");
+  const cancel = opts.get("--cancel");
+  if (cancel !== undefined) {
+    // A try that ended before its tests did: only the run it asked for itself goes (RISA-5770).
+    const pushed = pushedFile(cancel);
+    if (!existsSync(pushed)) process.exit(0);
+    process.exit(cancelRuns({ sha: opts.get("--tip")!, ref: readFileSync(pushed, "utf8") }, checkIo()));
+  }
   const [base, tip, main, answer, minutes] = ["--base", "--tip", "--main", "--answer", "--minutes"].map((o) =>
     opts.get(o),
   );
@@ -156,7 +176,10 @@ if (isMain(import.meta.url)) {
     );
   const noWorkflow = noCiWorkflow(main, tip);
   const result = await ciCheck(
-    { branch, tip, base, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
+    {
+      ...{ branch, tip, base, tier: noWorkflow ? "none" : proposedTier(), noWorkflow },
+      ...{ waitMin: Number(minutes), onPushed: (ref: string) => writeFileSync(pushedFile(answer), ref) },
+    },
     checkIo(),
   );
   writeAnswer(answer, result);

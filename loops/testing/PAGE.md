@@ -11,7 +11,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **The check log:** where it is (`checkLogPath`), its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
 - **A worktree's passing check:** the commit its record names (`checkedCommit`).
 - **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
-- **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, wait for one going, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).
+- **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).
 - **Blame as evidence** (`ciEvidence()`): whose a failed run's failures are, a failure's message on one line, and a verdict read again for a job that died in setup.
 - **The quarantine list** (`ciQuarantine()`): read, its lines, entries dropped.
 - **The durations** (`ciDurations()`): the table and the tier map read, a tier's seconds.

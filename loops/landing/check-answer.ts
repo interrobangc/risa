@@ -14,7 +14,7 @@ export type CheckFinding = {
   thread?: string;
   /** Codex's priority (`P0` to `P3`), null where its finding has no badge */
   priority?: string | null;
-  /** the backlog item a late Codex finding below P1 was filed as (codex-late.ts) */
+  /** the backlog item a Codex finding below P1 was filed as (codex-late.ts) */
   item?: string;
 };
 

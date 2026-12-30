@@ -301,7 +301,8 @@ export async function runGate(
   async function picksUp(): Promise<PhaseResult> {
     const says = (pickup: "yes" | "no"): PhaseResult => ({ outcome: "go", values: { pickup } });
     if (l.onlySynced || l.fixes || state.gate === "brake" || (l.force && !l.byUser)) return says("no");
-    const brought = broughtBy(o.sha);
+    // Never by landing.skipRetest: the merge's message is written by now, and would not say so.
+    const brought = broughtBy(o.sha, false);
     if (brought.goes === false || read.conflictsWith(o.sha)) return says("no");
     if (!l.force && facts.brake(o.sha, "all").why) return says("no");
     if (docsOnly(git, o.sha, o.ref, o.docs)) return says("yes");
