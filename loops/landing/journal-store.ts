@@ -2,17 +2,16 @@
 // landing's "how far did I get" record goes through journalOf, never the hub ops or the
 // .landing folder itself.
 //
-//   journalOf({ config, store, env, root, hub, call, retry, wait }) → { hub, step, note, get, drop, list }
-//     The project's store serving claims from the hub (queueLive's test, without its file
+//   journalOf({ config, env, root, hub, call, retry, wait }) → { hub, step, note, get, drop, list }
+//     A project with a private store (queueLive's test, without its file
 //     seam: store/served.ts servedFromHub; CONFIG default the one RISA_CONFIG names): the
 //     hub ops journal.step, journal.drop and journal.list (store/hub-ops.ts), the project the
 //     config's store name, the machine thisMachine (the one the landing queue's entries
 //     carry). Otherwise today's files: RISA_LANDING_DIR, else ROOT/.landing (ROOT the main
 //     checkout's .loops), one <branch with / as ->.json each (journal-files.ts loadRecord,
 //     recordStep, noteRecord, listRecords). HUB false (the tests') takes the folder whatever
-//     the store. No marker in the store (a project not on the hub) is the folder; a config,
-//     store or marker that can't be read, or marker text that can't be parsed, throws
-//     JournalDown: no guess at which (servedFromHub strict).
+//     the store. A project with no private store is the folder; a config that can't be read
+//     throws JournalDown: no guess at which (servedFromHub strict).
 //   step(branch, step, fields?)  records STEP and FIELDS; returns the record
 //   note(branch, fields)         merges FIELDS, the step left as it is; returns the record
 //   get(branch)                  the record, or null; one there that can't be read throws
@@ -107,7 +106,6 @@ function refuseForeign(env: NodeJS.ProcessEnv, main: string | undefined) {
 /** The journal of the project CONFIG names, on this machine. */
 export function journalOf({
   config,
-  store,
   env = process.env,
   root,
   hub = true,
@@ -116,11 +114,10 @@ export function journalOf({
   wait = false,
 }: {
   config?: Record<string, any>;
-  store?: any;
   env?: NodeJS.ProcessEnv;
   /** the main checkout's .loops, the folder's parent when RISA_LANDING_DIR is unset */
   root?: string;
-  /** false: the folder whatever the store (the tests'); default the hub when the store serves claims from it */
+  /** false: the folder whatever the config (the tests'); default the hub for a project with a private store */
   hub?: boolean;
   /** the hub call (the tests'); default the machine's hub */
   call?: HubCall;
@@ -133,11 +130,11 @@ export function journalOf({
     let onHub: boolean;
     try {
       cfg = config ?? loadConfig({ env }).config;
-      onHub = servedFromHub({ config: cfg, store, env, strict: true });
+      onHub = servedFromHub({ config: cfg, env });
     } catch (e) {
       // Which journal is the project's can't be told: never the folder's "no landing".
       throw new JournalDown(
-        `the landing journal's place can't be told: the config, its store or its store marker can't be read (${
+        `the landing journal's place can't be told: the config can't be read (${
           e instanceof Error ? e.message : String(e)
         })`,
         { cause: e },

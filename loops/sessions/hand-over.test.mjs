@@ -5,12 +5,11 @@
 // holding the lock, and the tool's command a stub that records the dispatcher it would start.
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { listAsks } from "../attention/door.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { MAX_TEXT } from "../messaging/messages.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { liveProcess } from "../test-support/mailbox-fixture.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -106,8 +105,7 @@ beforeAll(() => {
   ])
     expect(runGroup("git", args, { cwd: main, env }).status).toBe(0);
   const store = storeFor(remote, { env });
-  const quiet = { log: () => {} };
-  store.write(MARKER_FILE, () => markerText(["messages"]), "marker", quiet);
+  store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
 });
 
 const outbox = () => outboxDir(/** @type {NodeJS.ProcessEnv} */ (env));
@@ -403,6 +401,16 @@ describe("a session's mark (RISA-5749)", () => {
 });
 
 describe("a session request (RISA-5728)", () => {
+  // With no private store, so its requests are files here; on the hub: session-requests-hub.test.mjs.
+  const config = () => join(main, "risa.json");
+  let withStore = "";
+  beforeAll(() => {
+    withStore = readFileSync(config(), "utf8");
+    const { inbox: _inbox, ...rest } = JSON.parse(withStore);
+    writeFileSync(config(), JSON.stringify(rest));
+  });
+  afterAll(() => writeFileSync(config(), withStore));
+
   const request = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
     run([join(main, "loops/commands/session-front.ts"), ...args], {
       ...{ RISA_SESSIONS_DIR: join(loops, ".sessions"), RISA_REQUESTS_DIR: join(loops, ".requests") },

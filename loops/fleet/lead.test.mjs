@@ -1,11 +1,9 @@
-// The lead (lead.ts) without a hub: leadTick's answers when there is no lease to ask for, and the
+// The lead (lead.ts) without a hub: leadTick's answers when no lease can be read, and the
 // homes file kept in step for older releases (mirrorHomes). The store is a map of file texts; the
 // machines (galley, pantry) and the projects (bakery, cellar) are fictional.
 import { describe, expect, it } from "vitest";
-import { whereOf } from "../commands/pickup-facts.ts";
 import { leadTick, leadsNow, mirrorHomes, take } from "./lead.ts";
-import { REMOVE, StoreError } from "../store/private-store-read.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { REMOVE } from "../store/private-store-read.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const HOMES = "homes.json";
@@ -29,27 +27,30 @@ function storeOf(/** @type {Record<string, string>} */ files) {
   };
 }
 
-const onHub = { [MARKER_FILE]: markerText(["claims"]) };
-const tick = (/** @type {any} */ store, /** @type {any} */ hub) =>
+const tick = (/** @type {any} */ hub, env = {}, store = storeOf({})) =>
   leadTick({
     project: "bakery",
     machine: "galley",
     work: true,
     store,
     hub,
+    env,
     log: () => {},
     dir: testTempDir("lead-"),
   });
 
-describe("leadTick with no lease to ask for", () => {
-  it("answers null when the claims aren't on the hub, and asks the hub nothing", () => {
-    let calls = 0;
-    expect(tick(storeOf({}), () => calls++)).toBeNull();
-    expect(calls).toBe(0);
+describe("leadTick with no lease it can read", () => {
+  it("answers unknown on a machine with no hub set, its mend naming hub.url; a read and a take say so too", () => {
+    const none = { HOME: testTempDir("lead-home-"), RISA_HUB_URL: "", RISA_MACHINE_CONFIG: "" };
+    const mend = expect.stringContaining("hub.url");
+    expect(tick(undefined, none)).toMatchObject({ unknown: expect.any(String), mend });
+    const o = /** @type {any} */ ({ store: storeOf({}), env: none, log: () => {} });
+    expect(() => leadsNow(o)).toThrow(/hub\.url/);
+    expect(() => take("bakery", { machine: "galley", ...o })).toThrow(/hub\.url/);
   });
 
   it("answers unknown, holding nothing, when the hub has no leads table yet", () => {
-    const answer = tick(storeOf({ ...onHub }), () => ({ ready: false }));
+    const answer = tick(() => ({ ready: false }));
     expect(answer).toHaveProperty("unknown");
     expect(answer).not.toHaveProperty("holds");
   });
@@ -58,70 +59,10 @@ describe("leadTick with no lease to ask for", () => {
     const down = () => {
       throw Object.assign(new Error("connect ECONNREFUSED"), { name: "HubDown" });
     };
-    const answer = tick(storeOf({ ...onHub }), down);
+    const answer = tick(down);
     expect(answer).toHaveProperty("unknown");
     // Its own notice says so: nothing here for the user to mend.
     expect(answer).not.toHaveProperty("mend");
-  });
-});
-
-describe("a marker that can't be read (RISA-5486)", () => {
-  const asked = () => expect.fail("the hub was asked");
-  const unread = () => {
-    throw new StoreError("couldn't read the store's clone");
-  };
-  const stores = {
-    "text that doesn't parse": storeOf({ [MARKER_FILE]: "{ v: 1, <<<<<<<" }),
-    "a clone git can't read": { ...storeOf({}), read: unread },
-    // No copy here yet, and the first fetch fails.
-    "a store never fetched": {
-      ...storeOf({}),
-      names: () => [],
-      read: (/** @type {string} */ _file, /** @type {any} */ { fetch }) => (fetch ? unread() : null),
-    },
-  };
-
-  it("fetches no store that has a copy here, one with no inbox file and no marker too", () => {
-    const read = (/** @type {string} */ _file, /** @type {any} */ { fetch }) =>
-      fetch ? expect.fail("the store was fetched") : null;
-    expect(tick({ ...storeOf({}), names: () => ["fleet-ranks.json"], read }, asked)).toBeNull();
-  });
-
-  it("is the marker another process fetched meanwhile, not the miss before it", () => {
-    let copied = false;
-    const store = {
-      ...storeOf({}),
-      names: () => {
-        const had = copied;
-        copied = true;
-        return had ? ["bakery.md"] : [];
-      },
-      read: (/** @type {string} */ _file, /** @type {any} */ { fetch }) => {
-        // This read misses; the other process's fetch lands right after it.
-        const seen = copied && fetch ? markerText(["claims"]) : null;
-        copied = true;
-        return seen;
-      },
-    };
-    const lead = { project: "bakery", machine: "pantry", since: "", renewedAt: "" };
-    expect(tick(store, () => ({ ready: true, lead, changed: false }))).toEqual({
-      holds: false,
-      machine: "pantry",
-    });
-  });
-
-  it.each([
-    ["text that doesn't parse", expect.stringContaining(MARKER_FILE)],
-    ["a clone git can't read", expect.stringContaining("clone's folder")],
-    ["a store never fetched", expect.stringContaining("can fetch")],
-  ])("is an unknown lead, never 'no lease in use': %s", (what, mend) => {
-    const store = stores[/** @type {keyof typeof stores} */ (what)];
-    // With what mends it, as it lasts until someone does (RISA-5512).
-    expect(tick(store, asked)).toMatchObject({ unknown: /** @type {any} */ (expect.any(String)), mend });
-    const o = /** @type {any} */ ({ store, hub: asked, log: () => {} });
-    expect(() => leadsNow(o)).toThrow(StoreError);
-    expect(() => take("bakery", { machine: "galley", ...o })).toThrow(StoreError);
-    expect(() => whereOf(/** @type {any} */ (store), "bakery", {}, asked)).toThrow(/read/);
   });
 });
 
@@ -163,13 +104,13 @@ describe("the homes file kept in step for older releases", () => {
   });
 
   it("brings the file in step when a tick takes the lease", () => {
-    const store = storeOf({ ...onHub, [HOMES]: homes({ bakery: "pantry", cellar: "pantry" }) });
+    const store = storeOf({ [HOMES]: homes({ bakery: "pantry", cellar: "pantry" }) });
     const lead = { project: "bakery", machine: "galley", since: took.since, renewedAt: took.since };
     const hub = (/** @type {string} */ op) =>
       op === "leads.edit"
         ? { ready: true, lead, changed: true, lapsed: false }
         : { ready: true, leads: [{ ...lead, lapsed: false }] };
-    expect(tick(store, hub)).toMatchObject({ holds: true, took: true });
+    expect(tick(hub, {}, store)).toMatchObject({ holds: true, took: true });
     expect(JSON.parse(store.texts[HOMES]).bakery.machine).toBe("galley");
   });
 });

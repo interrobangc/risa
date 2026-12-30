@@ -32,7 +32,6 @@ import { realpathSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StoreError } from "../store/private-store-read.ts";
-import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { AskError } from "./ask-record.ts";
 import {
   MOVE_WAIT_MS,
@@ -52,7 +51,7 @@ import {
 import { factsPaths, liveState, passProbe, readRecords } from "../sessions/door.ts";
 import { leadOf, otherRelease } from "../fleet/door.ts";
 import { inboxStore, storeNameOf, toolCmd } from "../config/config.ts";
-import { MARKER_FILE, defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
+import { defaultHub, hubEnv, thisMachine } from "../store/live-backend.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { processTable } from "../shared/processes.ts";
 
@@ -86,8 +85,8 @@ function hubRefusal(e: unknown) {
 }
 
 /**
- * Whether this machine leads PROJECT (fleet's lease): true when the config has no store, no lease is in
- * use or nobody holds it (the operation then lets only the first move keep clashing ids). The first move
+ * Whether this machine leads PROJECT (fleet's lease): true when the config has no store or
+ * nobody holds the lease (the operation then lets only the first move keep clashing ids). The first move
  * of a project's asks is its lead's.
  */
 function homeHere(
@@ -96,13 +95,8 @@ function homeHere(
   env: NodeJS.ProcessEnv,
   hub?: Hub,
 ): { home: boolean; machine: string | null } {
-  const store = inboxStore(config);
-  if (!store) return { home: true, machine: null };
-  const st = inboxStoreFor(store.repo, { env });
-  // A fetch first (strict: a store that can't be reached refuses the move): whether a lease is in use is the
-  // store's marker, and a user's one command reads it fresh.
-  st.readMany([MARKER_FILE], { fetch: true, strict: true });
-  const holder = leadOf(project, { store: st, env, hub });
+  if (!inboxStore(config)) return { home: true, machine: null };
+  const holder = leadOf(project, { env, hub });
   return { home: !holder || holder === thisMachine(env), machine: holder };
 }
 

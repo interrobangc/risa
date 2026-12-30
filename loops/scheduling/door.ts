@@ -29,7 +29,7 @@ export {
   worktreeKind,
 } from "./caps.ts";
 export type { Budgets } from "./budgets.ts";
-export { CLAIMS_FILE, ClaimsError, claimName, parseClaims, renderClaims, stale } from "./claim-rules.ts";
+export { CLAIMS_FILE, claimName, stale } from "./claim-rules.ts";
 export type { Claims } from "./claim-rules.ts";
 export type { LimitAction, SwapState, SwapStep } from "./drain-rules.ts";
 export {

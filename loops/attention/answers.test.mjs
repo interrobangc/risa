@@ -1,6 +1,6 @@
-// Asks through the store (answers.ts, RISA-1159): the answers file's codec and its
+// Asks through the hub (answers.ts, RISA-1159): the answers' codec and its
 // refusals as unit cases; `risa fleet answer` run as its CLI on one fictional machine
-// (mac-b) and the home's step on another (mac-a), against a temp bare repo standing in
+// (mac-b) and the home's step on another (mac-a), against a hub (freshHub), a temp bare repo standing in
 // for the inbox store and a temp asks folder; and the tick's call with a stand-in lead and
 // a stand-in fleet module, in this process (as fleet-digest.test.mjs runs one). Temp
 // machine configs and clone folders per machine; never ~/.risa. All projects, machines and
@@ -9,21 +9,14 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { StoreError } from "../store/private-store-read.ts";
-import { storeFor } from "../store/private-store-write.ts";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { setAway } from "../sessions/away.ts";
+import { hubCall } from "../store/hub.ts";
+import { HubDown } from "../store/hub-db.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { createAsk, getAsk, listAsks, settleAsk } from "./door.ts";
-import {
-  AnswerError,
-  KEEP_MS,
-  addAnswer,
-  answersFileFor,
-  answersStep,
-  applyAnswers,
-  parseAnswers,
-  renderAnswers,
-} from "./answers.ts";
-import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { AnswerError, KEEP_MS, addAnswer, answersStep, applyAnswers, parseAnswers } from "./answers.ts";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import {
   env as fixtureEnv,
   main as fixtureMain,
@@ -77,10 +70,10 @@ const add = (/** @type {any} */ answers, /** @type {Record<string, any>} */ e) =
   addAnswer(answers, d, { kind: "answer", reply: "1", by: BY, now: NOW, project: "bakery", ...e });
 
 describe("the answers codec", () => {
-  it("reads an absent file as the empty value and round-trips a file", () => {
+  it("reads no text as the empty value and round-trips one", () => {
     expect(empty).toEqual({ v: 1, seq: 0, answers: [] });
     const one = add(empty, { id: "a1" });
-    expect(parseAnswers(renderAnswers(one))).toEqual(one);
+    expect(parseAnswers(JSON.stringify(one))).toEqual(one);
     expect(one).toEqual({
       v: 1,
       seq: 1,
@@ -97,7 +90,6 @@ describe("the answers codec", () => {
         },
       ],
     });
-    expect(answersFileFor("bakery")).toBe("bakery.answers.json");
   });
 
   it("refuses another version and a file that isn't JSON, naming the file", () => {
@@ -276,35 +268,40 @@ const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
 
-// mac-a holds bakery's home: its asks folder and its clone of the store.
-const asksDir = join(root, "bakery-asks");
-const storeA = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "mac-a-clones") } });
-const storeB = storeFor(remote, {
-  env: { ...process.env, RISA_INBOX_STORE: join(root, "mac-b-clones-reader") },
+let hubUrl = "";
+let dropHub = async () => {};
+beforeAll(async () => {
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub")));
 });
+afterAll(() => dropHub());
+const hub = (/** @type {string} */ op, /** @type {any} */ args) =>
+  hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: hubUrl } });
+
+// mac-a holds bakery's home: its asks folder.
+const asksDir = join(root, "bakery-asks");
 /** mac-a's home dispatcher writes bakery's digest from its asks. */
-const publish = () =>
-  storeA.write(
-    "bakery.status.json",
-    () =>
-      digestText(
-        digestOf({
-          project: "bakery",
-          machine: "mac-a",
-          now: Date.now(),
-          facts: { rows: [], asks: listAsks(asksDir, { owed: isLateCard }) },
-        }),
-      ),
-    "digest",
-    { log: () => {} },
-  );
-/** mac-a's tick step, on a freshly fetched copy (the message watcher's part). */
-const step = (/** @type {Record<string, any>} */ over = {}) => {
-  storeA.names();
-  return answersStep({ store: storeA, project: "bakery", asksDir, now: Date.now(), ...over });
+const publish = () => {
+  const record = digestOf({
+    project: "bakery",
+    machine: "mac-a",
+    now: Date.now(),
+    facts: { rows: [], asks: listAsks(asksDir, { owed: isLateCard }) },
+  });
+  hub("records.put", { kind: "digest", key: "bakery", record, at: record.at });
 };
-const entries = () => parseAnswers(storeB.read("bakery.answers.json")).answers;
-const entryFor = (/** @type {string} */ id) => entries().find((e) => e.id === id);
+/** mac-a's tick step. */
+const step = (/** @type {Record<string, any>} */ over = {}) =>
+  answersStep({
+    project: "bakery",
+    asksDir,
+    now: Date.now(),
+    hub,
+    dir: join(root, "state-a"),
+    log: () => {},
+    ...over,
+  });
+const entries = () => hub("answers.list", { project: "bakery" }).bakery.answers;
+const entryFor = (/** @type {string} */ id) => entries().find((/** @type {any} */ e) => e.id === id);
 
 // mac-b: orchard's checkout, from which the user answers.
 const orchard = join(root, "orchard");
@@ -330,7 +327,10 @@ const envB = {
   RISA_SESSION: "backlog",
 };
 const fleet = (/** @type {string[]} */ args, env = {}) =>
-  spawnSync("node", [FLEET, "--main", orchard, ...args], { encoding: "utf8", env: { ...envB, ...env } });
+  spawnSync("node", [FLEET, "--main", orchard, ...args], {
+    encoding: "utf8",
+    env: { ...envB, RISA_HUB_URL: hubUrl, ...env },
+  });
 const answer = (/** @type {string[]} */ args) => fleet(["answer", "bakery", ...args]);
 
 const ask = (/** @type {Record<string, any>} */ over = {}) =>
@@ -345,7 +345,7 @@ const ask = (/** @type {Record<string, any>} */ over = {}) =>
     ...over,
   });
 
-describe("an answer through the store, from mac-b to mac-a", () => {
+describe("an answer over the hub, from mac-b to mac-a", () => {
   it("answers the local ask by option number, ask --wait prints it, and the entry is marked ok", () => {
     const a = ask();
     publish();
@@ -389,23 +389,24 @@ describe("an answer through the store, from mac-b to mac-a", () => {
   });
 
   it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", () => {
-    // The row is this machine's copy: the hub is down.
-    const { RISA_HUB_URL } = awayEnv(envB.HOME, null, null);
+    awayEnv(envB.HOME, null, null);
     const copy = join(envB.HOME, ".risa", "away.json");
     const cards = { project: "orchard", session: "taster" };
-    writeFileSync(copy, JSON.stringify({ ...JSON.parse(readFileSync(copy, "utf8")), cards }));
+    const row = { ...JSON.parse(readFileSync(copy, "utf8")), cards };
+    const env = { ...envB, RISA_HUB_URL: hubUrl };
+    expect(setAway(row, null, { env })).toBe(true);
     try {
       const a = ask({ card: true, defaults: false, options: [AS_CARDED, "Steer"], recommended: AS_CARDED });
       publish();
       const as = (/** @type {string} */ RISA_SESSION_NAME) =>
-        fleet(["answer", "bakery", a.id, "1"], { RISA_HUB_URL, RISA_SESSION_NAME });
+        fleet(["answer", "bakery", a.id, "1"], { RISA_SESSION_NAME });
       expect(as("plan-row").status).toBe(1);
       expect(entryFor(a.id)).toBeUndefined();
       expect(as("taster").stderr).toBe("");
       step();
       expect(getAsk(asksDir, a.id)).toMatchObject({ answer: AS_CARDED, acceptedBy: cards });
     } finally {
-      rmSync(copy);
+      setAway({ ...row, on: false, cards: null, at: new Date().toISOString() }, row, { env });
     }
   });
 
@@ -458,21 +459,16 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(view.stdout).toContain(`: ${a.id} was decided for you`);
   });
 
-  it("a step whose mark write fails applies nothing twice on the next run", () => {
+  it("a step whose marks fail applies nothing twice on the next run", () => {
     const a = ask();
     publish();
     expect(answer([a.id, "rye"]).status).toBe(0);
-    storeA.names();
-    const failing = {
-      read: storeA.read,
-      write: () => {
-        throw new StoreError("the store is offline");
-      },
+    const failing = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "answers.applied") throw new HubDown("no answer");
+      return hub(op, args);
     };
-    const first = answersStep({ store: failing, project: "bakery", asksDir, now: Date.now() });
-    expect(first.lines.at(-1)).toMatch(
-      /^fleet: couldn't mark bakery\.answers\.json \(the store is offline\)/,
-    );
+    const first = step({ hub: failing, dir: join(root, "state-failing") });
+    expect(first.lines.at(-1)).toMatch(/^fleet: couldn't mark bakery's answers on the hub/);
     const at = getAsk(asksDir, a.id)?.answeredAt;
     expect(at).toBeTruthy();
     expect(entryFor(a.id)?.applied).toBeNull();
@@ -497,15 +493,6 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(s.lines).toEqual([`fleet: would apply "spelt" to ${a.id} from mac-b (orchard, backlog)`]);
     expect(getAsk(asksDir, a.id)?.answeredAt).toBeNull();
     expect(entryFor(a.id)?.applied).toBeNull();
-  });
-
-  it("an unreadable answers file is one line and applies nothing", () => {
-    const store = { read: () => '{"v":9}', write: () => null };
-    expect(answersStep({ store, project: "bakery", asksDir, now: NOW })).toEqual({
-      lines: ["fleet: bakery.answers.json: version 9, and this release reads v: 1; no answer applied"],
-      applied: 0,
-      marks: [],
-    });
   });
 });
 

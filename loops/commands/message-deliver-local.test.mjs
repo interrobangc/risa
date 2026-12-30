@@ -25,12 +25,10 @@ import {
   verifyConsole,
 } from "../messaging/messages.ts";
 import { EXPIRY, KEEP_MS, drain, entries, outboxDir, put } from "../messaging/outbox.ts";
-import { storeFor } from "../store/private-store-write.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { hereCall, listHere } from "../test-support/hub-mailbox-fixture.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { leadScene } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -260,7 +258,6 @@ describe("a console message for the backlog or coordinator, by the project's lea
       join(main, "risa.json"),
       JSON.stringify({ ...config, inbox: { repo, file: `${project}.md` } }),
     );
-    storeFor(repo, { env }).write(MARKER_FILE, () => markerText(["claims"]), "the marker", { log: () => {} });
   };
   const ledBy = (/** @type {string} */ machine) => leadScene(hub.url, { project, machine });
   const started = () => new Date(Date.now() - process.uptime() * 1000).toISOString();

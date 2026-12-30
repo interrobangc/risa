@@ -1,5 +1,5 @@
-// The store-moved wake-up and the end of the 30 s fetch (fleet-state-2-2 slice 5): the
-// watcher's pure step (hubWatchStep's `moved` and `quiet`), the store's identity
+// The store-moved wake-up, which stands in for a timed fetch (fleet-state-2-2 slice 5): the
+// watcher's pure step (hubWatchStep's `moved`), the store's identity
 // (storeIdOf), the store write's `store.moved` call (loops/store/private-store-write.ts, its hub call
 // injected) and the hub-mode watcher fetching on a notification naming its store, on the
 // file's one hub (test-support/hub-mailbox-fixture.ts), its ops called in this process; the
@@ -16,9 +16,9 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { HUB_STATE, MARKER_FILE, cacheDir, markerText } from "../store/live-backend.ts";
+import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { PICKUP_SEC } from "./pickup.ts";
-import { HEAD_SEC, QUIET_KINDS, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
+import { WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
 import { hubMailbox, mailboxHub } from "../test-support/hub-mailbox-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -31,7 +31,6 @@ const IDENTITY = {
 };
 const PROJECT = "sample";
 const quiet = () => {};
-const ALL = ["messages", ...QUIET_KINDS];
 
 /** A bare store and an env for one machine (its own clones folder and HOME). */
 function setup() {
@@ -51,40 +50,23 @@ function setup() {
   return { dir, remote, envFor };
 }
 
-describe("hubWatchStep: the store's head check", () => {
+describe("hubWatchStep: the store's fetch", () => {
   const T = 1_000_000;
   const base = { project: PROJECT, every: WATCH_SEC };
-  const started = (/** @type {boolean} */ q) =>
-    hubWatchStep({}, { ...base, listening: "new", now: T, quiet: q }).state;
+  const up = (/** @type {any} */ state, /** @type {number} */ ms, over = {}) =>
+    hubWatchStep(state, { ...base, listening: "up", now: T + ms, ...over });
+  const { head, state: s } = hubWatchStep({}, { ...base, listening: "new", now: T });
 
-  it("not quiet: due every 30 s, as today", () => {
-    const s = started(false);
-    expect(hubWatchStep(s, { ...base, listening: "up", now: T + HEAD_SEC * 1000 - 1 }).head).toBe(false);
-    expect(hubWatchStep(s, { ...base, listening: "up", now: T + HEAD_SEC * 1000 }).head).toBe(true);
-    expect(HEAD_SEC).toBe(30);
+  it("is due at the start, and never by time alone", () => {
+    expect(head).toBe(true);
+    expect(up({}, 0).head).toBe(true);
+    for (const ms of [30_000, 300_000, 30_000_000]) expect(up(s, ms).head).toBe(false);
+    expect(up(s, 1000).wait).toBe(PICKUP_SEC * 1000 - 1000);
   });
 
-  it("quiet: never by time alone, but at the start", () => {
-    expect(hubWatchStep({}, { ...base, listening: "up", now: T, quiet: true }).head).toBe(true);
-    const s = started(true);
-    for (const later of [HEAD_SEC * 1000, 10 * HEAD_SEC * 1000, 1000 * HEAD_SEC * 1000])
-      expect(hubWatchStep(s, { ...base, listening: "up", now: T + later, quiet: true }).head).toBe(false);
-  });
-
-  it("quiet: at once on a notification naming the store or a new listen", () => {
-    const s = started(true);
-    const moved = hubWatchStep(s, { ...base, listening: "up", now: T + 1000, quiet: true, moved: true });
-    expect(moved.head).toBe(true);
-    expect(moved.state.lastHead).toBe(T + 1000);
-    expect(hubWatchStep(s, { ...base, listening: "new", now: T + 1000, quiet: true }).head).toBe(true);
-  });
-
-  it("quiet: the wait no longer counts the head interval", () => {
-    const s = started(true);
-    const step = hubWatchStep(s, { ...base, listening: "up", now: T + 1000, quiet: true });
-    expect(step.wait).toBe(PICKUP_SEC * 1000 - 1000);
-    const loud = hubWatchStep(started(false), { ...base, listening: "up", now: T + 1000 });
-    expect(loud.wait).toBe(HEAD_SEC * 1000 - 1000);
+  it("is due at once on a notification naming the store or a new listen", () => {
+    expect(up(s, 1000, { moved: true }).head).toBe(true);
+    expect(up(s, 1000, { listening: "new" }).head).toBe(true);
   });
 });
 
@@ -100,41 +82,34 @@ describe("storeIdOf", () => {
 });
 
 describe("the store write's wake-up", () => {
-  /** A store for mac-a with HUB injected, its marker (KINDS, or none) written first. */
-  const storeWith = (/** @type {string[] | null} */ kinds, /** @type {any} */ hub) => {
+  /** A store for mac-a with HUB injected, on a machine whose hub is set to URL. */
+  const storeWith = (/** @type {any} */ hub, url = "postgres://fleet@127.0.0.1:1/fleet") => {
     const s = setup();
-    const env = s.envFor("mac-a");
+    const env = { ...s.envFor("mac-a"), RISA_HUB_URL: url };
     const store = storeFor(s.remote, { env, hub });
-    if (kinds) store.write(MARKER_FILE, () => markerText(kinds), "fixture marker", { log: quiet });
     const stateFile = join(cacheDir(env), HUB_STATE);
     return { ...s, env, store, stateFile };
   };
   const note = (/** @type {any} */ store, /** @type {string} */ text) =>
     store.write("note.md", () => text, "a note", { log: quiet });
 
-  it("calls the hub once with store.moved and the store's id when the marker lists messages", () => {
+  it("calls the hub once with store.moved and the store's id", () => {
     /** @type {any[]} */
     const calls = [];
-    const s = storeWith(["claims", "messages"], (/** @type {string} */ op, /** @type {any} */ args) =>
-      calls.push([op, args]),
-    );
-    calls.length = 0;
+    const s = storeWith((/** @type {string} */ op, /** @type {any} */ args) => calls.push([op, args]));
     expect(typeof note(s.store, "one\n")).toBe("string");
     expect(calls).toEqual([["store.moved", { store: storeIdOf(s.remote) }]]);
   });
 
-  it("never calls the hub with no marker, or one without messages", () => {
-    let calls = 0;
-    const hub = () => calls++;
-    const none = storeWith(null, hub);
-    note(none.store, "one\n");
-    const claims = storeWith(["claims"], hub);
-    note(claims.store, "one\n");
-    expect(calls).toBe(0);
+  it("never calls the hub on a machine with none set", () => {
+    // Its own call: one made would find no hub, and say so in the hub's state.
+    const s = storeWith(undefined, "");
+    expect(typeof note(s.store, "one\n")).toBe("string");
+    expect(existsSync(s.stateFile)).toBe(false);
   });
 
   it("a hub call that throws leaves the write done and writes no hub state", () => {
-    const s = storeWith(["messages"], () => {
+    const s = storeWith(() => {
       throw new HubDown("the hub at pglite:nowhere doesn't answer");
     });
     const commit = note(s.store, "kept\n");
@@ -145,7 +120,7 @@ describe("the store write's wake-up", () => {
 
   it("does not call the hub while the hub state says down", () => {
     let calls = 0;
-    const s = storeWith(["messages"], () => calls++);
+    const s = storeWith(() => calls++);
     mkdirSync(join(s.stateFile, ".."), { recursive: true });
     writeFileSync(s.stateFile, JSON.stringify({ down: true, why: "HubDown", at: 0, message: "gone" }));
     calls = 0;
@@ -183,10 +158,9 @@ describe("the watcher on the hub, woken by the store", () => {
         join(main, "risa.json"),
         JSON.stringify({ ...fixture, name: PROJECT, inbox: { repo: s.remote, file: `${PROJECT}.md` } }),
       );
-      // Every quiet kind: the watcher has no timed fetch.
       const theirs = storeFor(s.remote, { env: s.envFor("mac-b"), hub: () => null });
-      theirs.write(MARKER_FILE, () => markerText(ALL), "fixture marker", { log: quiet });
       const ours = storeFor(s.remote, { env: envA });
+      theirs.write("first.md", () => "there before\n", "a note from mac-b", { log: quiet });
       const hub = (/** @type {string} */ op, /** @type {any} */ args) =>
         /** @type {any} */ (OPS)[op](db, args);
       const lock = join(main, ".loops", ".dispatch.lock");
@@ -197,9 +171,9 @@ describe("the watcher on the hub, woken by the store", () => {
       const running = watch({ main, facts: pickupFacts, env: envA, connect: opened, hub });
       const fetched = () => ours.read("note.md", { fetch: false });
       try {
-        // Started: its first fetch has the marker; listening on both channels.
+        // Started: its first fetch has the note there before; listening on both channels.
         const by = Date.now() + scaledWait(5000);
-        while (ours.read(MARKER_FILE, { fetch: false }) === null && Date.now() < by)
+        while (ours.read("first.md", { fetch: false }) === null && Date.now() < by)
           await new Promise((r) => setTimeout(r, 50));
         await new Promise((r) => setTimeout(r, scaledWait(500)));
         theirs.write("note.md", () => "moved\n", "a note from mac-b", { log: quiet });

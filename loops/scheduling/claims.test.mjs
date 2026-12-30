@@ -1,24 +1,24 @@
-// The claims through the store and the hub (claims.ts, claims-view.ts, claim-release.ts): two fictional
-// machines racing claimIn on a temp bare repo standing in for the inbox store, and `risa fleet claims` after the claims cutover (RISA-1350): with the marker naming "claims"
-// (live-backend.ts) the view lists the hub's claims, not the store's frozen
-// fleet-claims.json; with the hub down, the dispatcher's cached list and its age; before
-// the cutover, the store's file. The hub is faked as the dispatcher's tests fake it (an
-// injected call), and the CLI runs once against a hub that doesn't answer.
+// The claims on the hub (claims.ts, claims-view.ts, claim-release.ts): two fictional machines racing claimIn,
+// whatever the inbox store's old marker says, and `risa fleet claims` (RISA-1350): the view lists the hub's
+// claims, never the store's leftover fleet-claims.json; with the hub down, the dispatcher's cached list and its
+// age. The hub is faked as the dispatcher's tests fake it (an injected call) or a test's own (freshHub), and
+// the CLI runs once against a hub that doesn't answer.
 import { mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, ClaimsError, renderClaims } from "./claim-rules.ts";
-import { claimsNow } from "./claims.ts";
+import { CLAIMS_FILE } from "./claim-rules.ts";
+import { claimIn, claimsNow } from "./claims.ts";
 import { cacheNote, claimsListed } from "./claims-view.ts";
 import { releaseClaim } from "./claim-release.ts";
 import { HubDown, connect } from "../store/hub-db.ts";
+import { MARKER_FILE } from "../store/db-clear.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { CLAIMS_CACHE, MARKER_FILE, cacheDir, defaultHub, markerText } from "../store/live-backend.ts";
+import { CLAIMS_CACHE, cacheDir, defaultHub } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
-import { freshHub } from "../test-support/test-hub.ts";
+import { freshHub, setClaims as claimsOn } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -35,21 +35,14 @@ const claim = (/** @type {string} */ topic, /** @type {string} */ machine, extra
   state: "running",
   ...extra,
 });
-/** The store's frozen file: what the claims were at the cutover. */
+/** The store's leftover file: what the claims were when they moved to the hub. */
 const FROZEN = { v: 1, claims: [claim("oven-timer", "galley")] };
-/** The hub's list: the frozen claim gone, two others since. */
+/** The hub's list: the leftover claim gone, two others since. */
 const LIVE = {
   v: 1,
   claims: [claim("bread-log", "pantry", { fence: 18 }), claim("planner-slots", "galley", { fence: 19 })],
 };
 
-/** A fake store: FILES by name, read from its last fetched copy. */
-const fakeStore = (/** @type {Record<string, string>} */ files) => ({
-  names: () => Object.keys(files),
-  read: (/** @type {string} */ f) => files[f] ?? null,
-});
-const before = fakeStore({ [CLAIMS_FILE]: renderClaims(FROZEN) });
-const after = fakeStore({ [CLAIMS_FILE]: renderClaims(FROZEN), [MARKER_FILE]: markerText(["claims"]) });
 const noHub = () => {
   throw new Error("the hub was called");
 };
@@ -58,22 +51,10 @@ const down = () => {
 };
 
 describe("claimsListed", () => {
-  it("before the cutover lists the store's file and never calls the hub", () => {
-    const got = claimsListed(before, { hub: noHub, dir: testTempDir("claims-live-") });
-    expect(got).toEqual({ from: "git", claims: FROZEN });
-  });
-
-  it("lets a file that doesn't read through as a ClaimsError naming it, for the command to word", () => {
-    const bad = fakeStore({ [CLAIMS_FILE]: '{"v":2}' });
-    expect(() => claimsListed(bad, { hub: noHub })).toThrow(ClaimsError);
-    expect(() => claimsListed(bad, { hub: noHub })).toThrow(/^fleet-claims\.json: version 2/);
-  });
-
-  it("after the cutover lists the hub's claims, not the frozen file, and saves them to the cache", () => {
+  it("lists the hub's claims and saves them to the cache", () => {
     const dir = testTempDir("claims-live-");
-    const got = claimsListed(after, { hub: (op) => (op === "claims.list" ? LIVE : noHub()), dir });
+    const got = claimsListed({ hub: (op) => (op === "claims.list" ? LIVE : noHub()), dir });
     expect(got).toEqual({ from: "hub", claims: LIVE });
-    expect(got.claims.claims.map((c) => c.topic)).not.toContain("oven-timer");
     expect(JSON.parse(readFileSync(join(dir, CLAIMS_CACHE), "utf8"))).toEqual(LIVE);
   });
 
@@ -82,7 +63,7 @@ describe("claimsListed", () => {
     writeFileSync(join(dir, CLAIMS_CACHE), JSON.stringify(LIVE));
     const savedAt = Date.parse("2026-11-30T09:00:00.000Z");
     utimesSync(join(dir, CLAIMS_CACHE), savedAt / 1000, savedAt / 1000);
-    const got = claimsListed(after, { hub: down, dir });
+    const got = claimsListed({ hub: down, dir });
     expect(got).toMatchObject({ from: "cache", claims: LIVE, cachedAt: savedAt });
     expect(cacheNote(got, { now: savedAt + 7 * 60_000 })).toBe(
       "the hub can't serve the claims (connect ECONNREFUSED 127.0.0.1:1): the dispatcher's last list, saved 7m ago",
@@ -90,7 +71,7 @@ describe("claimsListed", () => {
   });
 
   it("with the hub down and no cache says none was saved, and lists none", () => {
-    const got = claimsListed(after, { hub: down, dir: testTempDir("claims-live-") });
+    const got = claimsListed({ hub: down, dir: testTempDir("claims-live-") });
     expect(got.claims).toEqual({ v: 1, claims: [] });
     expect(cacheNote(got, { now: Date.now() })).toMatch(/last list, none saved on this machine$/);
     expect(cacheNote({ from: "hub", claims: LIVE }, { now: 0 })).toBeNull();
@@ -110,56 +91,86 @@ const IDENTITY = {
 };
 
 const CLAIMS = fileURLToPath(new URL("./claims.ts", import.meta.url));
-const STORE = fileURLToPath(new URL("../store/private-store-write.ts", import.meta.url));
-const raceRemote = join(root, "race.git");
-runGroup("git", ["init", "-q", "--bare", "-b", "main", raceRemote]);
 
-/** One machine's claimIn in its own process and clone. */
-const racer = (/** @type {string} */ name) =>
-  new Promise((resolve, reject) => {
-    const code = `
-      import { storeFor } from ${JSON.stringify(STORE)};
-      import { claimIn } from ${JSON.stringify(CLAIMS)};
-      const r = claimIn(storeFor(${JSON.stringify(raceRemote)}), { project: "orchard", topic: "cider-press", machine: ${JSON.stringify(name)} });
-      console.log(JSON.stringify(r.holder));`;
-    const child = spawnGroup("node", ["--input-type=module", "-e", code], {
-      env: toolChildEnv({
-        RISA_CONFIG: SAMPLE_CONFIG,
-        PATH: process.env.PATH ?? "",
-        HOME: join(root, name, "home"),
-        ...IDENTITY,
-        RISA_INBOX_STORE: join(root, name, "race"),
-      }),
-    });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d) => (out += d));
-    child.stderr.on("data", (d) => (err += d));
-    child.on("error", reject);
-    child.on("close", (status) => (status === 0 ? resolve(JSON.parse(out)) : reject(new Error(err))));
+describe("claimIn", () => {
+  let url = "";
+  let dropHub = async () => {};
+  afterAll(() => dropHub());
+  beforeAll(async () => {
+    ({ url, drop: dropHub } = await freshHub(join(root, "claim-hub")));
+  }, scaledWait(60_000));
+  const envOf = (/** @type {string} */ name) => ({
+    PATH: process.env.PATH ?? "",
+    HOME: join(root, name, "home"),
+    RISA_CONFIG: SAMPLE_CONFIG,
+    RISA_HUB_URL: url,
   });
 
-describe("claimIn through the store", () => {
-  it("two writers racing: one holds, the other is refused naming it", async () => {
-    const [a, b] = /** @type {any[]} */ (await Promise.all([racer("mac-a"), racer("mac-b")]));
-    expect(a.machine).toBe(b.machine);
-    const reader = storeFor(raceRemote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "reader") } });
-    reader.names();
-    const got = claimsNow({ store: reader });
-    expect(got.claims).toHaveLength(1);
-    expect(got.claims[0]).toMatchObject({ project: "orchard", topic: "cider-press", machine: a.machine });
+  /** One machine's claimIn in its own process. */
+  const racer = (/** @type {string} */ name) =>
+    new Promise((resolve, reject) => {
+      const code = `
+      import { claimIn } from ${JSON.stringify(CLAIMS)};
+      const r = claimIn(null, { project: "orchard", topic: "cider-press", machine: ${JSON.stringify(name)} });
+      console.log(JSON.stringify(r.holder));`;
+      const child = spawnGroup("node", ["--input-type=module", "-e", code], {
+        env: toolChildEnv(envOf(name)),
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.stderr.on("data", (d) => (err += d));
+      child.on("error", reject);
+      child.on("close", (status) => (status === 0 ? resolve(JSON.parse(out)) : reject(new Error(err))));
+    });
+
+  // A PGlite folder is one process's: two racing on it exclude nothing.
+  it.skipIf(!process.env.RISA_TEST_PG_URL)(
+    "two machines racing: one holds, the other is refused naming it",
+    async () => {
+      const [a, b] = /** @type {any[]} */ (await Promise.all([racer("mac-a"), racer("mac-b")]));
+      expect(a.machine).toBe(b.machine);
+      const got = claimsNow({ env: envOf("reader") });
+      expect(got.claims).toHaveLength(1);
+      expect(got.claims[0]).toMatchObject({ project: "orchard", topic: "cider-press", machine: a.machine });
+    },
+  );
+
+  it.each([
+    ["absent", null],
+    ["not JSON", "{ v: 1, <<<<<<<"],
+    ["a newer version's", '{"v":2,"kinds":["claims"]}'],
+    ["empty of kinds", '{"v":1,"kinds":[]}'],
+  ])("goes to the hub, a topic held there not taken, with the store's old marker %s", async (_, marker) => {
+    await claimsOn(url, [claim("oven-timer", "pantry")]);
+    // Whatever a store says, by any read of it, is no part of the answer.
+    const store = { names: () => [MARKER_FILE], read: () => marker };
+    const at = { project: "bakery", machine: "galley" };
+    const opts = { env: envOf("galley"), log: () => {} };
+    expect(claimIn(store, { ...at, topic: "oven-timer" }, opts).holder?.machine).toBe("pantry");
+    expect(claimIn(store, { ...at, topic: "bread-log" }, opts).holder?.machine).toBe("galley");
+    const listed = claimsNow({ store, ...opts }).claims.map((c) => `${c.topic}:${c.machine}`);
+    expect(listed.sort()).toEqual(["bread-log:galley", "oven-timer:pantry"]);
+  });
+
+  it("with the hub down claims nothing, and the machine's own cached claims are still read", () => {
+    const dir = testTempDir("claims-live-");
+    writeFileSync(join(dir, CLAIMS_CACHE), JSON.stringify(LIVE));
+    const opts = { hub: down, dir, machine: "galley", log: () => {} };
+    const r = claimIn(null, { project: "bakery", topic: "oven-timer", machine: "galley" }, opts);
+    expect(r).toMatchObject({ holder: null, written: false });
+    expect(claimsNow(opts).claims.map((c) => c.topic)).toEqual(["planner-slots"]);
   });
 });
 
-describe("risa fleet claims after the cutover", () => {
+describe("risa fleet claims", () => {
   it("--json prints the cache with its age on stderr when the hub is down; drop refuses naming the hub", () => {
     const remote = join(root, "store.git");
     runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
     const writer = storeFor(remote, {
       env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, "writer") },
     });
-    writer.write(CLAIMS_FILE, () => renderClaims(FROZEN), "fixture", { log: () => {} });
-    writer.write(MARKER_FILE, () => markerText(["claims"]), "fixture marker", { log: () => {} });
+    writer.write(CLAIMS_FILE, () => JSON.stringify(FROZEN), "fixture", { log: () => {} });
 
     const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
     const dir = join(root, "checkout", "bakery");
@@ -230,12 +241,6 @@ describe("releaseClaim on a hub", () => {
     const remote = join(base, "store.git");
     runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
     const clones = join(base, "clones");
-    storeFor(remote, { env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: clones } }).write(
-      MARKER_FILE,
-      () => markerText(["claims"]),
-      "fixture marker",
-      { log: () => {} },
-    );
     config = { ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")), name: "bakery", inbox: { repo: remote } };
     env = toolChildEnv({
       RISA_CONFIG: SAMPLE_CONFIG,
@@ -260,8 +265,7 @@ describe("releaseClaim on a hub", () => {
     (await onHub((db) => OPS["claims.list"](db, { project: "bakery" }))).claims.map(
       (/** @type {any} */ c) => `${c.topic}:${c.machine}:${c.state}`,
     );
-  const setClaims = (/** @type {any[]} */ claims) =>
-    onHub((db) => OPS["claims.import"](db, { v: 1, claims }));
+  const setClaims = (/** @type {any[]} */ claims) => claimsOn(url, claims);
 
   it("drops this machine's running claim on the topic, and only that one", async () => {
     await setClaims([claim("bread-log", "galley"), claim("oven-timer", "galley")]);
@@ -313,41 +317,5 @@ describe("releaseClaim on a hub", () => {
       err: [],
     });
     expect(await topicsOnHub()).toEqual(["bread-log:galley:running"]);
-  });
-});
-
-describe("releaseClaim on a git store", () => {
-  it("leaves another machine's claim pushed between the read and the write, printing nothing", () => {
-    const base = join(root, "release-git");
-    const remote = join(base, "store.git");
-    runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
-    const writer = storeFor(remote, {
-      env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(base, "writer") },
-    });
-    const put = (/** @type {any[]} */ claims) =>
-      writer.write(CLAIMS_FILE, () => renderClaims({ v: 1, claims }), "fixture", { log: () => {} });
-    put([claim("bread-log", "galley")]);
-    const config = {
-      ...JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8")),
-      name: "bakery",
-      inbox: { repo: remote },
-    };
-    const env = toolChildEnv({
-      RISA_CONFIG: SAMPLE_CONFIG,
-      PATH: process.env.PATH ?? "",
-      HOME: join(base, "home"),
-      ...IDENTITY,
-      RISA_MACHINE_NAME: "galley",
-      RISA_INBOX_STORE: join(base, "clones"),
-      RISA_HUB_URL: DEAD,
-    });
-    // This machine's last fetched copy has its own claim; pantry's lands on the remote after.
-    storeFor(remote, { env }).names({ fetch: true });
-    put([claim("bread-log", "pantry")]);
-    expect(releaseClaim(base, "bread-log", { env, config, hub: noHub })).toEqual({ out: [], err: [] });
-    const left = JSON.parse(/** @type {string} */ (writer.read(CLAIMS_FILE, { fetch: true })));
-    expect(left.claims.map((/** @type {any} */ c) => `${c.topic}:${c.machine}`)).toEqual([
-      "bread-log:pantry",
-    ]);
   });
 });

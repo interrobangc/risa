@@ -6,7 +6,7 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 
 **Its door** (the only thing other code may use):
 
-- **Projects:** a project's lead (the lease on the hub: the tick's step, who leads, the leases now, why the store's marker can't be read here and what mends it, the take by hand, its hub operations), the inbox keeper, the peers of a checkout (the machine config's, the store's).
+- **Projects:** a project's lead (the lease on the hub: the tick's step, who leads, the leases now, the take by hand, its hub operations), the inbox keeper, the peers of a checkout (the machine config's, the store's).
 - **Machines:** the machine record (built from facts handed in, published, parsed, the machines now), the readiness check, and the checkout gate asked before a machine claims (`checkoutFit`: the trunk fetched and fast-forwarded to origin's; a checkout off the trunk, mid-merge, dirty, ahead or diverged, or one whose fetch failed, takes no new work, and nothing in it is repaired). A configured project with no checkout is cloned (`cloneConfigured`, into a holding folder under `~/.risa/incoming`, then one rename): the user's two entries are the yes, the repo listed `work: true` in the machine config and its path given a git URL in `~/.risa/clone-urls.json` (`cloneUrls`; a file of its own, since an older release's parser refuses an unknown repo key). The failed tries are kept on the machine (`readCloneTries`, `writeCloneTries`), a clone due again an hour after it failed (`cloneDue`); dispatch's machine sweep is the caller.
 - **The digest:** a project's digest built from facts handed in, its cut, its publishing when due, its parser, the digests now, the store it goes to. `shared: true` in one is how the main project learns which projects share its backlog chat (`loops/config/shared-backlog.ts` says whether one does: fleet's door is loaded by the hub's child, which needs none of it).
 - **The state tender:** make sure one runs, wake it, its facts and its loop given scanners, the facts' hub operations, the state view. One scanner (`ranked`) gives each project's open questions in order as facts fleet only carries: worked out afresh each connected round and never kept, so a project it can't vouch for loses its row at that round's publish. What it says of one is logged when the round before didn't say it, line by line.
@@ -54,7 +54,7 @@ Every start of a command and every hub call loads the door, so what is heavy loa
 Each stays where it is and waits:
 
 - The reboot timer (the watchdog's) and the pin step (`loops/dispatch/step-pin.ts`): dispatch's round.
-- `loops/store/db-cutover.ts`, `db-drill.ts` and `loops/commands/backlog-moves.ts` name claims and budgets files.
+- `loops/store/db-clear.ts`, `db-drill.ts` and `loops/commands/backlog-moves.ts` name claims and budgets files.
 - A split of `loops/config/machine.ts`: the base's.
 
 ## The fleet command

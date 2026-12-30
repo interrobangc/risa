@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 
 import { storeFor } from "../loops/store/private-store-write.ts";
 import { entries, outboxDir } from "../loops/messaging/outbox.ts";
-import { MARKER_FILE, markerText } from "../loops/store/live-backend.ts";
 import { installDir } from "./ship.ts";
 import {
   SHIP_LIMIT,
@@ -52,7 +51,6 @@ describe("notify", () => {
       const s = storeFor(remote, { env: { ...process.env, ...ident, RISA_INBOX_STORE: clones } });
       const log = { log: () => {} };
       s.write("faraway.md", () => "# faraway\n", "seed", log);
-      s.write(MARKER_FILE, () => markerText(["messages"]), "marker", log);
 
       const r = hook("notify", VERSION, {
         ...ident,

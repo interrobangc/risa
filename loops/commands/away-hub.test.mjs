@@ -8,8 +8,6 @@ import { asksDirOf, createAsk, getAsk } from "../attention/door.ts";
 import { AS_CARDED } from "../planning/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { hubCall } from "../store/hub.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { storeFor } from "../store/private-store-write.ts";
 import { GIT_IDENTITY } from "../test-support/git-init.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -83,12 +81,6 @@ beforeAll(async () => {
     RISA_SESSION_PID: "4242",
     RISA_HUB_URL: at.url,
   });
-  storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(root, "writer") } }).write(
-    MARKER_FILE,
-    () => markerText(["digests", "answers"]),
-    "fixture marker",
-    { log: () => {} },
-  );
 });
 afterAll(async () => {
   await drop?.();

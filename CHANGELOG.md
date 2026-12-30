@@ -4,6 +4,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A private store needs the hub:** claims, messages, digests, machine records and the answers given from another machine are now read and written only on the hub (Postgres); the copies in the store's git repo are read by nothing, and neither is its marker `fleet-live.json`. A fleet whose five kinds are on the hub already does nothing. One with a private store (`inbox.repo`) and no hub starts nothing, and its dispatcher says so, naming `hub.url`: set one up with `risa db setup` first (`risa doc hub`). One whose claims, digests, machine records or answers are still in git moves them with `risa db cutover` of v0.60.0 before it upgrades. A project with no private store does nothing (RISA-1827, RISA-5496)
+- **`risa db cutover` is gone, and `risa db clear marker` is new:** once every project and machine runs this release, `risa db clear <kind>` removes the files an older release left in the store, and `marker` its marker; it refuses while one runs an older release. In `hub.md` (`risa doc hub`) the heading "The cutover" is now "The claims and the lead" and "Clearing the old files": a project whose own docs name it changes them (RISA-1827, RISA-5511)
+
 ## v0.60.0
 
 ### Changes a project may need to act on

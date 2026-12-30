@@ -1,13 +1,12 @@
 // The machine record (fleet-machine.ts): machine.json's `lanes` and `tags`, the builder,
-// the due rule, the step against a temp bare repo standing in for the inbox store, the
+// the due rule, the step against a stand-in for the hub's records, the
 // reader, and the tick's call with a stand-in home and fleet module. All machines, projects and accounts are fictional.
-import { execFileSync } from "node:child_process";
-import { realpathSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { leadDoor } from "../test-support/test-lead.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { storeFor } from "../store/private-store-write.ts";
+import { recordsHub } from "../test-support/test-hub.ts";
 import { withTickMemo } from "../shared/tick-memo.ts";
 import {
   CHANGED_MS,
@@ -36,7 +35,7 @@ import {
   setRows,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { tempDir, removeTemp, testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const repos = [{ path: "/fictional/git/pantry" }];
@@ -161,10 +160,13 @@ describe("machineRecordOf", () => {
       limitedAt: new Date(NOW - 3_600_000).toISOString(),
       changedAt: new Date(NOW - 7_200_000).toISOString(),
     });
-    const file = "mac-a.machine.json";
-    const store = { names: () => [file], read: (/** @type {string} */ f) => (f === file ? JSON.stringify(machineRecordOf(facts())) : null) }; // prettier-ignore
-    const at = (/** @type {number} */ hours, lastFigures = true) =>
-      machinesNow({ store, now: NOW + hours * 3_600_000, lastFigures })["mac-a"];
+    const { hub, set } = recordsHub();
+    set("machine", "mac-a", machineRecordOf(facts()));
+    const env = { HOME: testTempDir("fleet-machine-last-") };
+    const at = (/** @type {number} */ hours, lastFigures = true) => {
+      const store = { dir: `/fictional/last-${hours}-${lastFigures}` };
+      return machinesNow({ store, hub, env, now: NOW + hours * 3_600_000, lastFigures })["mac-a"];
+    };
     expect(at(2)?.accounts.slice(0, 2)).toMatchObject([
       { name: "main", fiveHour: null, sevenDay: null, last: { windows: [{ percent: 40 }] }, stalled: false },
       { name: "work", fiveHour: null, sevenDay: null, last: { windows: [{ percent: 100 }] }, stalled: true },
@@ -214,23 +216,14 @@ describe("machineDue", () => {
   });
 });
 
-describe("machineStep and machinesNow against a temp bare store", () => {
-  /** @type {string} */ let root;
-  /** @type {string} */ let remote;
-  /** @type {ReturnType<typeof storeFor>} */ let store;
-  /** @type {ReturnType<typeof storeFor>} */ let reader;
-
-  beforeAll(() => {
-    root = realpathSync(tempDir("fleet-machine-"));
-    remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", remote]);
-    store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
-    reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
-  });
-  afterAll(() => removeTemp(root));
-
-  const commits = () =>
-    Number(execFileSync("git", ["-C", remote, "rev-list", "--count", "--all"], { encoding: "utf8" }));
+describe("machineStep and machinesNow on the hub", () => {
+  const env = { HOME: tempDir("fleet-machine-") };
+  afterAll(() => removeTemp(env.HOME));
+  let stores = 0;
+  /** A stand-in hub's rows, and a store of its own, so what a list remembers is its own. */
+  const fresh = () => ({ rows: recordsHub(), store: { dir: `/fictional/machines-${stores++}` } });
+  const { rows, store } = fresh();
+  const stored = () => rows.list("machine").find((r) => r.key === "mac-a")?.record;
 
   /** One step at NOW+MS; how often build ran. */
   const step = (/** @type {any} */ state, /** @type {number} */ ms, over = {}, opts = {}) => {
@@ -241,6 +234,8 @@ describe("machineStep and machinesNow against a temp bare store", () => {
       state,
       build: () => (built++, machineRecordOf(facts({ now: NOW + ms, ...over }))),
       now: NOW + ms,
+      hub: rows.hub,
+      env,
       ...opts,
     });
     return { ...r, built };
@@ -248,146 +243,94 @@ describe("machineStep and machinesNow against a temp bare store", () => {
 
   it("writes the record, and a second step with nothing changed writes nothing", () => {
     const first = step(undefined, 0);
-    expect(first.lines).toEqual(["fleet: wrote mac-a.machine.json (changed)"]);
+    expect(first.lines).toEqual(["fleet: wrote mac-a.machine.json (changed) on the hub"]);
     expect(first.state.at).toBe(NOW);
-    const text = /** @type {string} */ (reader.read("mac-a.machine.json"));
-    expect(parseMachineRecord(text, "mac-a.machine.json").lanes).toEqual({ cap: 3, running: 1 });
-    const count = commits();
+    const was = stored();
+    expect(was.lanes).toEqual({ cap: 3, running: 1 });
 
     // Before 5 minutes: nothing built. At 5 with nothing changed: built, nothing written.
     expect(step(first.state, CHANGED_MS - 1)).toEqual({ lines: [], state: first.state, built: 0 });
     const quiet = step(first.state, CHANGED_MS);
     expect(quiet).toEqual({ lines: [], state: first.state, built: 1 });
-    expect(commits()).toBe(count);
+    expect(stored()).toBe(was);
 
     // A change after 5 minutes is written; nothing changed is written again at 30.
     const moved = step(first.state, CHANGED_MS, { lanes: { cap: 3, running: 2 } });
-    expect(moved.lines).toEqual(["fleet: wrote mac-a.machine.json (changed)"]);
+    expect(moved.lines).toEqual(["fleet: wrote mac-a.machine.json (changed) on the hub"]);
+    expect(stored().lanes.running).toBe(2);
     const beat = step(moved.state, CHANGED_MS + HEARTBEAT_MS, { lanes: { cap: 3, running: 2 } });
-    expect(beat.lines).toEqual(["fleet: wrote mac-a.machine.json (heartbeat)"]);
-    expect(commits()).toBe(count + 2);
+    expect(beat.lines).toEqual(["fleet: wrote mac-a.machine.json (heartbeat) on the hub"]);
+    expect(stored().at).toBe(new Date(NOW + CHANGED_MS + HEARTBEAT_MS).toISOString());
   });
 
   it("a dry run writes nothing and keeps the state", () => {
-    const count = commits();
+    const was = stored();
     const r = step(undefined, 0, {}, { dryRun: true });
     expect(r.lines).toEqual(["fleet: would write mac-a.machine.json (changed)"]);
     expect(r.state).toEqual({});
-    expect(commits()).toBe(count);
+    expect(stored()).toBe(was);
   });
 
-  it("a store that can't be reached is one line and the state as it was", () => {
-    const gone = storeFor(join(root, "nowhere.git"), {
-      env: { RISA_INBOX_STORE: join(root, "clones-gone") },
-    });
+  it("a hub that can't serve is one line and the state as it was", () => {
     const old = { at: NOW - HEARTBEAT_MS, hash: "h" };
-    const r = machineStep({
-      store: gone,
-      machine: "mac-a",
-      state: old,
-      build: () => machineRecordOf(facts()),
-      now: NOW,
-    });
+    const hub = () => {
+      throw new HubDown("no answer");
+    };
+    const r = step(old, 0, {}, { hub, env: { HOME: testTempDir("fleet-machine-down-") }, log: () => {} });
     expect(r.lines).toEqual([
       expect.stringMatching(/^fleet: couldn't write mac-a\.machine\.json \(.*\); tried again next due tick$/),
     ]);
     expect(r.state).toBe(old);
   });
 
-  it("machinesNow reads the last fetched copy and drops a 61-minute-old record", () => {
-    const write = (/** @type {string} */ name, /** @type {number} */ at) =>
-      store.write(
-        machineFileFor(name),
-        () => `${JSON.stringify(machineRecordOf(facts({ machine: name, now: at })))}\n`,
-        `fleet: ${name}`,
-        { log: () => {} },
-      );
+  it("machinesNow drops a 61-minute-old record, and names each it can't read that may be fresh", () => {
     expect(STALE_MS).toBe(60 * 60_000);
     const now = NOW + 2 * HEARTBEAT_MS;
-    write("mac-b", now - 61 * 60_000);
-    write("mac-c", now - 59 * 60_000);
-    store.write("mac-d.machine.json", () => "{ not json", "fleet: mac-d", { log: () => {} });
-    reader.read("mac-c.machine.json"); // the fetch: machinesNow itself never fetches
-    const all = machinesNow({ store: reader, now });
-    expect(all["mac-b"]).toBeUndefined();
-    expect(all["mac-c"]?.machine).toBe("mac-c");
-    expect(all["mac-d"]).toBeUndefined();
-    // Told apart from one that isn't there, for who asks (RISA-5484): not an old one, of another version too; one that
-    // doesn't say when it was written may be fresh.
-    const newer = (/** @type {number} */ at) => () =>
-      `${JSON.stringify({ v: 2, at: new Date(at).toISOString() })}\n`;
-    store.write("mac-e.machine.json", newer(now), "fleet: mac-e", { log: () => {} });
-    store.write("mac-f.machine.json", newer(now - 61 * 60_000), "fleet: mac-f", { log: () => {} });
-    store.write("mac-g.machine.json", () => `{"v":1,"machine":"mac-g","at":"soon"}\n`, "fleet: mac-g", {
-      log: () => {},
-    });
-    reader.read("mac-c.machine.json");
-    /** @type {string[]} */
-    const unread = [];
-    expect(Object.keys(machinesNow({ store: reader, now, unread: (why) => unread.push(why) }))).toContain(
-      "mac-c",
-    );
-    expect(unread.map((why) => why.split(":")[0])).toEqual([
-      "mac-d.machine.json",
-      "mac-e.machine.json",
-      "mac-g.machine.json",
-    ]);
-    // An hour back, mac-b's record was fresh.
-    expect(machinesNow({ store: reader, now: now - 2 * 60_000 })["mac-b"]?.machine).toBe("mac-b");
-
-    // One record lost, or without the lists a start is placed by: that one is named, the rest stand.
-    const torn = (/** @type {Record<string, () => string | null>} */ files) => ({
-      names: reader.names,
-      read: (/** @type {string} */ f, /** @type {any} */ o) => (f in files ? files[f]() : reader.read(f, o)),
-    });
-    const why = (/** @type {any} */ from) => {
+    const at = (/** @type {number} */ ms) => new Date(ms).toISOString();
+    const record = (/** @type {string} */ machine, /** @type {number} */ t) =>
+      machineRecordOf(facts({ machine, now: t }));
+    const held = {
+      "mac-b": record("mac-b", now - 61 * 60_000),
+      "mac-c": record("mac-c", now - 59 * 60_000),
+      // Told apart from one that isn't there, for who asks (RISA-5484): not an old one, of another version too; one that
+      // doesn't say when it was written may be fresh.
+      "mac-e": { v: 2, at: at(now) },
+      "mac-f": { v: 2, at: at(now - 61 * 60_000) },
+      "mac-g": { v: 1, machine: "mac-g", at: "soon" },
+    };
+    /** What machinesNow finds and says of ROWS at T. */
+    const of = (/** @type {Record<string, any>} */ by, t = now) => {
+      const f = fresh();
+      for (const [key, r] of Object.entries(by)) f.rows.set("machine", key, r);
       /** @type {string[]} */
       const said = [];
-      return { said, found: Object.keys(machinesNow({ store: from, now, unread: (w) => said.push(w) })) };
+      const opts = { store: f.store, hub: f.rows.hub, env, now: t };
+      const found = machinesNow({ ...opts, unread: (why) => said.push(why) });
+      expect(Object.keys(machinesNow(opts))).toEqual(expect.arrayContaining(Object.keys(found)));
+      return { found, said: said.map((why) => why.split(":")[0]) };
     };
-    const lost = () => {
-      throw new Error("its blob is gone");
-    };
-    const bare = () => JSON.stringify({ v: 1, machine: "mac-e", at: new Date(now).toISOString() });
-    const part = why(torn({ "mac-d.machine.json": lost, "mac-e.machine.json": bare }));
-    expect(part.found).toContain("mac-c");
-    expect(part.said.filter((w) => /^mac-[de]/.test(w))).toHaveLength(2);
-    // Where the records are kept can't be told: none is known, and a caller that doesn't ask is answered as before.
-    const marker = torn({ "fleet-live.json": () => "{" });
-    expect(() => why(marker)).toThrow(/fleet-live/);
-    expect(Object.keys(machinesNow({ store: marker, now }))).toContain("mac-c");
-    // Read once: a marker lost right after it was read can't turn the hub's records into the store's.
-    let reads = 0;
-    const flaky = torn({ "fleet-live.json": () => (reads++ ? lost() : null) });
-    expect(why(flaky).found).toContain("mac-c");
-    expect(reads).toBe(1);
-    // Lists whose entries say nothing a start is placed by, as good as none.
-    const odd = (/** @type {object} */ o) => () =>
-      JSON.stringify({
-        v: 1,
-        machine: "mac-e",
-        at: new Date(now).toISOString(),
-        tags: [],
-        projects: [],
-        ...o,
-      });
-    for (const o of [
-      { projects: [{ project: "bakery" }] },
-      { projects: [null] },
-      { tags: [7] },
-      { machine: undefined },
-    ])
-      expect(why(torn({ "mac-e.machine.json": odd(o) })).said.join(), JSON.stringify(o)).toContain("mac-e");
+    const all = of(held);
+    expect(Object.keys(all.found)).toEqual(["mac-c"]);
+    expect(all.said).toEqual(["mac-e.machine.json", "mac-g.machine.json"]);
+    // An hour back, mac-b's record was fresh.
+    expect(of(held, now - 2 * 60_000).found["mac-b"]?.machine).toBe("mac-b");
 
-    /** @type {any[]} */
-    const opts = [];
-    const spy = {
-      names: (/** @type {any} */ o) => (opts.push(o), reader.names(o)),
-      read: (/** @type {string} */ f, /** @type {any} */ o) => (opts.push(o), reader.read(f, o)),
-    };
-    machinesNow({ store: spy, now });
-    expect(opts.length).toBeGreaterThan(0);
-    expect(opts.every((o) => o?.fetch === false)).toBe(true);
+    // One without the lists a start is placed by, or whose entries say nothing it is placed by: named, the rest stand.
+    const bare = { v: 1, machine: "mac-e", at: at(now) };
+    const lists = { ...bare, tags: [], projects: [] };
+    for (const odd of [
+      bare,
+      { ...lists, projects: [{ project: "bakery" }] },
+      { ...lists, projects: [null] },
+      { ...lists, tags: [7] },
+      { ...lists, machine: undefined },
+    ]) {
+      const got = of({ "mac-c": held["mac-c"], "mac-e": odd });
+      expect([Object.keys(got.found), got.said], JSON.stringify(odd)).toEqual([
+        ["mac-c"],
+        ["mac-e.machine.json"],
+      ]);
+    }
   });
 });
 
@@ -451,26 +394,19 @@ describe("the tick's machine step", () => {
   };
 
   it("asks a hub that is down once a tick, and tells every caller (RISA-5466)", () => {
-    // The marker's reads are counted too: a hub just found down isn't asked again, tick or no tick.
-    let [asked, markers] = [0, 0];
+    let asked = 0;
     const hub = () => {
       asked++;
       throw new HubDown("the hub is unreachable");
     };
-    const from = {
-      repo: "git@example.com:fictional/inbox.git",
-      names: () => [],
-      read: () => {
-        markers++;
-        return JSON.stringify({ v: 1, kinds: ["machines"] });
-      },
-    };
-    const ask = () => machinesNow({ store: from, now: NOW, hub, log: () => {}, unread: () => {} });
+    const env = { HOME: testTempDir("fleet-machine-tick-") };
+    const store = { dir: "/fictional/tick" };
+    const ask = () => machinesNow({ store, env, now: NOW, hub, log: () => {}, unread: () => {} });
     withTickMemo(() => {
       expect(ask).toThrow(/hub can't serve the machines/);
       expect(ask).toThrow(/hub can't serve the machines/);
     });
-    expect([asked, markers]).toEqual([1, 1]);
+    expect(asked).toBe(1);
   });
 
   it("the inbox keeper's dispatcher builds and steps the record", async () => {

@@ -14,7 +14,7 @@
 // (`<main>` of `<main>/.loops/.skeptic`), else the loaded one when RISA_SKEPTIC_DIR names the
 // folder; on the hub, the project is its store name and the machine thisMachine. A hub that can't
 // serve (down, or below the migration) throws a SkepticError "hub-down": never a fall back to the
-// folder. Nor is a store or marker that can't be read: a SkepticError "store". Writes (record, use,
+// folder. Nor is a config that can't be read: a SkepticError "store". Writes (record, use,
 // plan start) ride out a brief outage first (withRetry); reads try once.
 // A hub-backed project's folder is the machine's old records until `risa skeptic move`
 // (skeptic-move.ts) brings them over and renames it: a read while it still holds any throws a
@@ -55,8 +55,6 @@ export type HubCall = (op: string, args?: any) => any;
 export type SkepticPlace = {
   dir: string;
   config?: Record<string, any>;
-  /** the store the marker is read from (the tests'); default the config's inbox store */
-  store?: any;
   env?: NodeJS.ProcessEnv;
   call?: HubCall;
   retry?: RetryOpts;
@@ -110,7 +108,7 @@ const servedModule = (): typeof import("../store/served.ts") | null => {
 };
 
 /** The store name of the hub-backed project whose records PLACE holds, or null: they are its folder's. */
-export function hubProject({ dir, config, store, env = process.env }: SkepticPlace): string | null {
+export function hubProject({ dir, config, env = process.env }: SkepticPlace): string | null {
   const cfg = config ?? skepticConfig(dir, env);
   // No inbox store is no hub; with one, never a guess at the folder.
   const inbox = cfg && inboxStore(cfg);
@@ -122,10 +120,10 @@ export function hubProject({ dir, config, store, env = process.env }: SkepticPla
       "config",
     );
   try {
-    return served.servedFromHub({ config: cfg, store, env, strict: true }) ? storeNameOf(cfg) : null;
+    return served.servedFromHub({ config: cfg, env }) ? storeNameOf(cfg) : null;
   } catch (e) {
     throw new SkepticError(
-      `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: its store ${inbox.repo} or the marker there can't be read (${
+      `can't tell whether ${storeNameOf(cfg)}'s skeptic records are on the hub: its store ${inbox.repo} can't be read (${
         e instanceof Error ? e.message : String(e)
       })`,
       "store",

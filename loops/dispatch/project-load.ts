@@ -43,8 +43,7 @@ export type FleetDigest = Pick<
       | "readyAll"
       | "readinessOf"
     >
-  > &
-  Partial<Pick<typeof import("../store/live-backend.ts"), "liveBackend">>;
+  >;
 
 /** The config file's stat when loadHome last read it ("" before any read, null: none there). */
 let homeSeen: string | null = "";
@@ -93,10 +92,9 @@ export async function loadHome(env = process.env) {
   return homeModule;
 }
 
-/** DOOR's digest, machine record and readiness, with scheduling's steps and the backend switch. */
+/** DOOR's digest, machine record and readiness, with scheduling's steps. */
 async function loadFleet(door: typeof import("../fleet/door.ts")) {
   const scheduling = await import("../scheduling/door.ts");
-  const live = await import("../store/live-backend.ts");
   return {
     digestOf: door.digestOf,
     digestStep: door.digestStep,
@@ -124,7 +122,6 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     dropIn: scheduling.dropIn,
     laneStep: scheduling.laneStep,
     runningHere: scheduling.runningHere,
-    liveBackend: live.liveBackend,
   };
 }
 

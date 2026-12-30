@@ -15,7 +15,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { jobsIn, writeRecord } from "../test-support/job-record.ts";
@@ -88,12 +87,9 @@ function lighthouseStore() {
     ...IDENTITY,
     RISA_INBOX_STORE: clones,
   });
-  storeFor(remote, { env, hub: () => null }).write(
-    MARKER_FILE,
-    () => markerText(["messages"]),
-    "fixture marker",
-    { log: () => {} },
-  );
+  storeFor(remote, { env, hub: () => null }).write("README.md", () => "the fixture store\n", "fixture", {
+    log: () => {},
+  });
   return { dir, remote, clones };
 }
 

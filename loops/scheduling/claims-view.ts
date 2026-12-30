@@ -1,23 +1,11 @@
-// What `risa fleet claims` lists and how each claim reads: the store's file, or on the hub its list, else the
+// What `risa fleet claims` lists and how each claim reads: the hub's list, else the
 // dispatcher's cached one with its age. The command (fleet-verbs.ts) prints it and words the refusals.
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { span } from "../shared/span.ts";
-import {
-  CLAIMS_CACHE,
-  cacheDir,
-  defaultHub,
-  liveBackend,
-  saveClaims,
-  unserved,
-} from "../store/live-backend.ts";
-import { CLAIMS_FILE, claimName, parseClaims, stale } from "./claim-rules.ts";
+import { CLAIMS_CACHE, cacheDir, defaultHub, saveClaims, unserved } from "../store/live-backend.ts";
+import { claimName, stale } from "./claim-rules.ts";
 import type { Claims } from "./claim-rules.ts";
-
-type ViewStore = {
-  names: (o?: { fetch?: boolean }) => string[];
-  read: (f: string, o?: { fetch?: boolean }) => string | null;
-};
 
 /**
  * The claims view: one line per claim by project and topic, a stale one marked. Pure.
@@ -38,30 +26,19 @@ export function formatClaims(claims: Claims, { now }: { now: number }) {
 }
 
 /**
- * The claims the view lists: before the cutover the store's file (FETCH: fetch first); on
- * the hub its list (saved to the dispatcher's cache), or with the hub unable to serve the
- * cache's last list, `cachedAt` its write time (null with none saved) and `why` the hub's
- * error. A file that doesn't read is a ClaimsError. OPTS inject the hub call, the cache folder and the env.
+ * The claims the view lists: the hub's list (saved to the dispatcher's cache), or with the hub unable to
+ * serve the cache's last list, `cachedAt` its write time (null with none saved) and `why` the hub's
+ * error. OPTS inject the hub call, the cache folder and the env.
  */
-export function claimsListed(
-  store: ViewStore,
-  {
-    fetch = true,
-    hub,
-    dir,
-    env = process.env,
-  }: {
-    fetch?: boolean;
-    hub?: (op: string, args?: any) => any;
-    dir?: string;
-    env?: NodeJS.ProcessEnv;
-  } = {},
-): { from: "git" | "hub" | "cache"; claims: Claims; cachedAt?: number | null; why?: string } {
-  const names = store.names({ fetch });
-  if (liveBackend(store, "claims") !== "hub") {
-    const text = names.includes(CLAIMS_FILE) ? store.read(CLAIMS_FILE, { fetch: false }) : null;
-    return { from: "git", claims: parseClaims(text) };
-  }
+export function claimsListed({
+  hub,
+  dir,
+  env = process.env,
+}: {
+  hub?: (op: string, args?: any) => any;
+  dir?: string;
+  env?: NodeJS.ProcessEnv;
+} = {}): { from: "hub" | "cache"; claims: Claims; cachedAt?: number | null; why?: string } {
   const folder = dir ?? cacheDir(env);
   try {
     const got = (hub ?? defaultHub(env))("claims.list", null);

@@ -13,9 +13,8 @@
 // saves the edited files under storeRoot's `unwritten/` and its error names that folder,
 // the store and the git step it stopped at, so a note is never lost (RISA-3110).
 //
-// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, while the
-// pushed commit's marker (fleet-live.json, loops/store/live-backend.ts) lists `messages`, the
-// write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
+// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, on a machine
+// with a hub set, the write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
 // fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
 // this machine's hub state says down (hubQuiet), every error swallowed and the state never
 // written: it never fails or holds up a write by more than that, and a missed one is only a
@@ -104,16 +103,13 @@ const refusal = (e: unknown): string => {
 };
 
 /**
- * The store-moved wake-up after a push of COMMIT: only while its marker lists `messages`
- * and the hub state doesn't say down; every error swallowed, no state written. MARKERAT is
- * a commit with COMMIT's marker (its parent, when the write left the marker alone), whose
- * copy may be read already.
+ * The store-moved wake-up after a push, on a machine with a hub set whose state doesn't say down;
+ * every error swallowed, no state written.
  */
-const moved = (clone: Clone, hub: HubFn | undefined, markerAt: string | null) => {
+const moved = (clone: Clone, hub: HubFn | undefined) => {
   const w = wakeUp();
   if (!w) return;
   try {
-    if (!w.parseMarker(clone.show(markerAt, w.MARKER_FILE)).kinds.includes("messages")) return;
     const procEnv = clone.env as NodeJS.ProcessEnv;
     if (w.hubQuiet({ dir: w.cacheDir(procEnv) })) return;
     let call = hub;
@@ -268,8 +264,7 @@ const writeLocked = (
         // The push moves the tracking ref itself (the remote's fetch refspec); only a ref it
         // left alone is set here.
         if (!before || refStamp(dir) === before) tryRun(["update-ref", TRACKING, commit]);
-        const marker = wakeUp()?.MARKER_FILE;
-        moved(clone, hub, marker && changed.includes(marker) ? commit : base);
+        moved(clone, hub);
         return commit;
       } catch (e) {
         pushError = timedOut(e) ?? refusal(e);

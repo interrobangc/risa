@@ -15,12 +15,12 @@ import {
   machineFileFor,
   machineRecordOf,
   machineStep,
+  machineText,
   machinesNow,
 } from "../fleet/fleet-machine.ts";
 import { machineFiles } from "../commands/fleet-verbs.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
-import { MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -60,21 +60,17 @@ async function hubKeys() {
   }
 }
 
-let n = 0;
-/** A bare store with MARKER's kinds listed (null: no marker), a clone of it, and its probes. */
-function storeWith(/** @type {string[] | null} */ kinds) {
+/** A bare store, a clone of it, and its commit count. */
+function newStore() {
   const dir = testTempDir("hub-machines-store-");
   const remote = join(dir, "store.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
   const env = { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") };
   const store = storeFor(remote, { env });
-  if (kinds) store.write(MARKER_FILE, () => markerText(kinds), "fixture marker", { log: () => {} });
-  else store.write("README", () => "the fixture store\n", "fixture", { log: () => {} });
-  store.names(); // the fetch: the marker is read from the last fetched copy
+  store.write("README", () => "the fixture store\n", "fixture", { log: () => {} });
   const commits = () =>
     Number(execFileSync("git", ["-C", remote, "rev-list", "--count", "--all"], { encoding: "utf8" }));
-  const fresh = () => storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(dir, `probe-${n++}`) } });
-  return { dir, remote, store, commits, fresh };
+  return { dir, remote, store, commits };
 }
 
 /** The env a hub call runs with: the test's HOME (the hub state file) and URL. */
@@ -103,18 +99,21 @@ const step = (
   opts = {},
 ) => machineStep({ store, machine, build: () => facts(machine, now), now, ...opts });
 
-describe("machine records with machines on the hub", () => {
+describe("machine records on the hub", () => {
   it(
     "the step writes a row and no store commit; machinesNow returns it and drops one past 60 minutes",
     async () => {
-      const { store, commits } = storeWith(["claims", "machines"]);
+      const { store, commits } = newStore();
       const env = hubEnvFor(hubUrl);
+      // A record an older release left in the store.
+      const old = machineText(facts("scullery", NOW));
+      store.write(machineFileFor("scullery"), () => old, "old", { log: () => {} });
       const before = commits();
       const r = step(store, "galley", NOW, { env, log: () => {} });
       expect(r.lines).toEqual(["fleet: wrote galley.machine.json (changed) on the hub"]);
       expect(r.state.at).toBe(NOW);
-      const old = step(store, "pantry", NOW - STALE_MS - MIN, { env, log: () => {} });
-      expect(old.lines).toEqual(["fleet: wrote pantry.machine.json (changed) on the hub"]);
+      const stale = step(store, "pantry", NOW - STALE_MS - MIN, { env, log: () => {} });
+      expect(stale.lines).toEqual(["fleet: wrote pantry.machine.json (changed) on the hub"]);
       expect(commits()).toBe(before);
       expect(store.names()).not.toContain(machineFileFor("galley"));
 
@@ -129,7 +128,7 @@ describe("machine records with machines on the hub", () => {
   it(
     "risa fleet machines lists a hub row",
     () => {
-      const { remote } = storeWith(["claims", "machines"]);
+      const { remote } = newStore();
       const dir = testTempDir("hub-machines-cli-");
       const main = join(dir, "bakery");
       mkdirSync(main, { recursive: true });
@@ -175,31 +174,11 @@ describe("machine records with machines on the hub", () => {
   );
 });
 
-describe("machine records before the cutover", () => {
-  it("the step writes the store file and never calls the hub", () => {
-    const { store, commits, fresh } = storeWith(null);
-    const calls = [];
-    const hub = (/** @type {string} */ op) => {
-      calls.push(op);
-      throw new Error("the hub was called");
-    };
-    const before = commits();
-    const r = step(store, "galley", NOW, { hub, env: hubEnvFor(DEAD), log: () => {} });
-    expect(r.lines).toEqual(["fleet: wrote galley.machine.json (changed)"]);
-    expect(commits()).toBe(before + 1);
-    const reader = fresh();
-    expect(reader.names()).toContain(machineFileFor("galley"));
-    expect(Object.keys(machinesNow({ store: reader, now: NOW, hub }))).toEqual(["galley"]);
-    expect(machineFiles(reader, false, { hub }).map((f) => f.file)).toEqual(["galley.machine.json"]);
-    expect(calls).toEqual([]);
-  });
-});
-
 describe("machine records with the hub down", () => {
   it(
     "the step is its failed-write line and the same state; the reads throw",
     () => {
-      const { store, commits } = storeWith(["claims", "machines"]);
+      const { store, commits } = newStore();
       const env = hubEnvFor(DEAD);
       const lines = [];
       const log = (/** @type {string} */ l) => lines.push(l);
@@ -225,7 +204,7 @@ describe("machine records with the hub down", () => {
       expect(() => machinesNow({ store, now: NOW, env, log })).toThrow(HubDown);
       let err;
       try {
-        machineFiles(store, false, { env, log, fresh: 0 });
+        machineFiles(store, { env, log, fresh: 0 });
       } catch (e) {
         err = e;
       }

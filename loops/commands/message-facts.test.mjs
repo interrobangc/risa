@@ -2,12 +2,12 @@
 // sessions' records and heartbeats, a job's owner, the backlog's topics, the store's projects and claims.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub, setClaims } from "../test-support/test-hub.ts";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { addressFacts, callerOf, cliTo, consoleFacts, holderOf, sendFacts } from "./message-facts.ts";
 
 const AT = "2026-12-01T09:00:00.000Z";
@@ -26,25 +26,22 @@ const session = (/** @type {string} */ name, extra = {}) =>
   put(`.loops/.sessions/${name}.json`, { pid: process.pid, started, ...extra });
 const slice = (/** @type {string} */ name, extra = {}) =>
   session(name, { kind: "slice", topic: "rye", headless: "true", ...extra });
-const inStore = (/** @type {string} */ file, /** @type {unknown} */ value) =>
-  store.write(file, () => `${JSON.stringify(value)}\n`, `fixture ${file}`, { log: () => {} });
 const claimOn = (/** @type {string} */ machine, renewedAt = new Date().toISOString(), state = "running") =>
-  inStore(CLAIMS_FILE, {
-    v: 1,
-    claims: [
-      {
-        project: "bakery",
-        topic: "oats",
-        machine,
-        account: null,
-        at: renewedAt,
-        renewedAt,
-        state,
-      },
-    ],
-  });
+  setClaims(hub, [{ project: "bakery", topic: "oats", machine, at: renewedAt, renewedAt, state }]);
 
-beforeEach(() => {
+let hub = "";
+let dropHub = async () => {};
+const hubDir = tempDir("message-facts-hub-");
+beforeAll(async () => {
+  ({ url: hub, drop: dropHub } = await freshHub(hubDir));
+});
+afterAll(async () => {
+  await dropHub();
+  removeTemp(hubDir);
+});
+
+beforeEach(async () => {
+  await setClaims(hub, []);
   const root = testTempDir("message-facts");
   const remote = join(root, "store.git");
   expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
@@ -77,6 +74,7 @@ beforeEach(() => {
     RISA_SESSION: "",
     RISA_SESSION_NAME: "",
     RISA_JOB_ID: "",
+    RISA_HUB_URL: hub,
   };
   store = storeFor(remote, { env });
   started = new Date(processOf(process.pid)?.startedMs ?? NaN).toISOString();
@@ -143,20 +141,17 @@ describe("a send's address", () => {
     for (const n of [2, 3, 4]) expect(idle(`slice-rye-${n}`)).toBeNull();
   });
 
-  it("reads another machine's running claim on a name's topic, a stale one too, never this machine's", () => {
-    claimOn("beta");
+  it("reads another machine's running claim on a name's topic, a stale one too, never this machine's", async () => {
+    await claimOn("beta");
     expect(address().elsewhere("slice-oats-3")).toBe(true);
     for (const name of ["slice-rye-3", "hotfix-oats"]) expect(address().elsewhere(name)).toBe(false);
-    claimOn("alpha");
+    await claimOn("alpha");
     expect(address().elsewhere("prd-oats")).toBe(false);
-    claimOn("beta", AT);
+    await claimOn("beta", AT);
     expect(address().elsewhere("prd-oats")).toBe(true);
   });
 
-  it("throws where the claims or the topics can't be read", () => {
-    store.write(CLAIMS_FILE, () => "not json\n", "a broken claims file", { log: () => {} });
-    expect(() => address().elsewhere("prd-oats")).toThrow();
-    env.RISA_CONFIG = join(main, "risa.json");
+  it("throws where the topics can't be read", () => {
     writeFileSync(join(main, "risa.json"), "not json");
     expect(() => addressFacts(main, true, env).topics()).toThrow();
   });
@@ -207,22 +202,22 @@ describe("a topic's holder", () => {
   const holder = (topic = "oats") =>
     holderOf(topic, "bakery", { store: () => store, machine: "alpha" }, { env });
 
-  it("is the machine of the running claim, one renewed long ago too", () => {
-    claimOn("beta");
+  it("is the machine of the running claim, one renewed long ago too", async () => {
+    await claimOn("beta");
     expect(holder()).toBe("beta");
-    claimOn("beta", AT);
+    await claimOn("beta", AT);
     expect(holder()).toBe("beta");
-    claimOn("alpha", AT);
+    await claimOn("alpha", AT);
     expect(holder()).toBe("alpha");
   });
 
-  it("is nobody with no claim on the topic, a landed one, or no store", () => {
+  it("is nobody with no claim on the topic, a landed one, or no store", async () => {
     expect(holder()).toBeNull();
-    claimOn("beta");
+    await claimOn("beta");
     expect(holder("rye")).toBeNull();
-    claimOn("beta", undefined, "landed");
+    await claimOn("beta", undefined, "landed");
     expect(holder()).toBeNull();
-    claimOn("beta");
+    await claimOn("beta");
     expect(holderOf("oats", "bakery", { store: () => null, machine: "alpha" }, { env })).toBeNull();
   });
 });
@@ -280,18 +275,6 @@ describe("a console's facts", () => {
       "prd-spelt": { topic: "spelt", live: false, idle: false },
     });
     expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, null]);
-  });
-
-  it("say of an error whether it is the claims' own", () => {
-    store.write(CLAIMS_FILE, () => "not json\n", "a broken claims file", { log: () => {} });
-    const facts = consoleFacts(main, { env });
-    let thrown;
-    try {
-      facts.claimed("oats");
-    } catch (e) {
-      thrown = e;
-    }
-    expect([facts.claimsUnread(thrown), facts.claimsUnread(new Error("another"))]).toEqual([true, false]);
   });
 });
 

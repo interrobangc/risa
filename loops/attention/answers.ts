@@ -1,7 +1,7 @@
 // Asks through the store (RISA-1159): an answer to a project's ask, given from any
 // configured repo on any machine (`risa fleet answer`), reaches the asks queue on the
-// machine that holds the project's home. One store file a project,
-// `<project>.answers.json` (`<project>` the peers module's storeNameOf):
+// machine that holds the project's home. The entries are the hub's `answers` rows (hub-answers.ts), read
+// as one value a project (its name the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
 //     at, applied, acceptedBy?, sessionAskedAt?, awayBy? }] }
@@ -14,22 +14,17 @@
 //
 // `kind` is `answer` or `done` (dismiss); `applied` is null until the home dispatcher has
 // tried the entry, then `{ at, ok, line }`. Entries are added from anywhere (addAnswer,
-// pure, the command's edit on the tip's copy) and marked only by the home dispatcher
+// pure, the command's check before answers.add) and marked only by the home dispatcher
 // (answersStep, in its tick). Applied entries older than 7 days are dropped at the next
 // add.
 //
-// The step reads the file's last fetched copy (the message watcher keeps it fresh), finds
+// The step lists its project's entries, finds
 // each unapplied entry's local ask by id and askedAt, and answers or dismisses it through
 // the asks module's own answerAsk and dismissAsk, so nothing about the queue changes. A
 // missing ask, another ask under the same id, or the queue's refusal is `ok: false` with
 // the line; an ask already answered with the same reply (or already dismissed, for a
-// `done`) is `ok: true`, so a retry after a failed mark write is harmless. One store write
-// then marks what it tried.
-//
-// Once the store's marker lists `answers` (fleet-state-2-2), the entries are the hub's
-// `answers` rows (hub-answers.ts), the file
-// left in the store unread: the step lists its project's, applies them as above and sends
-// the marks with answers.applied. Each call goes through live-backend.ts viaHub (its log
+// `done`) is `ok: true`, so a retry after a failed mark is harmless. It then
+// sends the marks of what it tried with answers.applied. Each call goes through live-backend.ts viaHub (its log
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError } from "./ask-record.ts";
@@ -37,11 +32,11 @@ import type { Answerer } from "./ask-record.ts";
 import { answerAsk, dismissAsk, getAsk } from "./asks.ts";
 import { span } from "../shared/span.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { cacheDir, defaultHub, defaultLog, liveBackend, viaHub } from "../store/live-backend.ts";
+import { cacheDir, defaultHub, defaultLog, viaHub } from "../store/live-backend.ts";
 import { byText } from "../shared/written-by.ts";
 import type { By } from "../shared/written-by.ts";
 
-/** An answers file's name ending: `<project>.answers.json`. */
+/** The name ending of a leftover answers file in the store (`risa db clear answers`): `<project>.answers.json`. */
 export const ANSWERS_SUFFIX = ".answers.json";
 /** The answers file's format version. */
 export const ANSWERS_V = 1;
@@ -73,9 +68,6 @@ export type Entry = {
 export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
 
-/** The store file of PROJECT's answers. */
-export const answersFileFor = (project: string) => `${project}${ANSWERS_SUFFIX}`;
-
 /** When the ask that entry E answers was asked. */
 export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt">) => e.sessionAskedAt ?? e.askedAt;
 
@@ -102,9 +94,6 @@ export function parseAnswers(text: string | null | undefined, file = "the answer
   if (!Array.isArray(raw.answers)) throw new AnswerError(`${file}: its answers must be a list`);
   return { v: ANSWERS_V, seq: Number(raw.seq) || 0, answers: raw.answers };
 }
-
-/** The answers file's text. */
-export const renderAnswers = (answers: Answers) => `${JSON.stringify(answers, null, 2)}\n`;
 
 /** An option given by its 1-based number, as answerAsk reads it; else the text. */
 export const resolveReply = (options: string[] | undefined, reply: string) =>
@@ -300,16 +289,13 @@ export function onHubAnswers(op: string, args: any, opts: HubOpts = {}): any {
 }
 
 /**
- * One tick's answers step for PROJECT: reads its answers file's last fetched copy, applies
- * what waits, and marks what it tried in one store write (the edit sets `applied` by `n`
- * on the tip's copy). Nothing waiting writes nothing; a dry run prints what it would
- * apply; an unreadable file or a store failure is one line. `applied`: the entries it
- * applied (the caller re-reads its asks when any).
- * With `answers` on the hub, OPTS's hub call, env, logger and hub state folder (callers
- * pass none).
+ * One tick's answers step for PROJECT: lists its answers on the hub, applies
+ * what waits, and marks there what it tried. Nothing waiting marks nothing; a dry run prints what it would
+ * apply; a hub that can't serve is one line. `applied`: the entries it
+ * applied (the caller re-reads its asks when any). OPTS's hub call, env, logger and hub state folder:
+ * callers pass none.
  */
 export function answersStep({
-  store,
   project,
   asksDir,
   now,
@@ -319,28 +305,15 @@ export function answersStep({
   log,
   dir,
 }: {
-  store: {
-    read: (file: string, opts?: { fetch?: boolean }) => string | null;
-    write: (
-      file: string,
-      edit: (t: string | null) => string | null,
-      message: string,
-      opts?: { log?: (l: string) => void },
-    ) => string | null;
-  };
   project: string;
   asksDir: string;
   now?: number;
   dryRun?: boolean;
 } & HubOpts): { lines: string[]; applied: number; marks: Mark[] } {
-  const file = answersFileFor(project);
-  const onHub = liveBackend(store, "answers") === "hub";
   const hubOpts = { hub, env, log, dir, now };
   let answers: Answers;
   try {
-    answers = onHub
-      ? (onHubAnswers("answers.list", { project }, hubOpts)[project] ?? parseAnswers(null))
-      : parseAnswers(store.read(file, { fetch: false }), file);
+    answers = onHubAnswers("answers.list", { project }, hubOpts)[project] ?? parseAnswers(null);
   } catch (e) {
     return {
       lines: [`fleet: ${e instanceof Error ? e.message : e}; no answer applied`],
@@ -362,35 +335,11 @@ export function answersStep({
   const { marks, lines } = applyAnswers(answers, { asksDir, now });
   const applied = marks.filter((m) => m.ok).length;
   if (!marks.length) return { lines, applied, marks };
-  if (onHub) {
-    try {
-      onHubAnswers("answers.applied", { project, marks }, hubOpts);
-    } catch (e) {
-      lines.push(
-        `fleet: couldn't mark ${project}'s answers on the hub (${e instanceof Error ? e.message : e}); its entries are tried again next tick`,
-      );
-    }
-    return { lines, applied, marks };
-  }
-  const byN = new Map(marks.map(({ n, ...a }) => [n, a]));
   try {
-    store.write(
-      file,
-      (t) => {
-        const cur = parseAnswers(t, file);
-        return renderAnswers({
-          ...cur,
-          answers: cur.answers.map((e) =>
-            !e.applied && byN.has(e.n) ? { ...e, applied: byN.get(e.n) as Applied } : e,
-          ),
-        });
-      },
-      `fleet: ${project}'s answers applied (${marks.map((m) => m.n).join(", ")})`,
-      { log: () => {} },
-    );
+    onHubAnswers("answers.applied", { project, marks }, hubOpts);
   } catch (e) {
     lines.push(
-      `fleet: couldn't mark ${file} (${e instanceof Error ? e.message : e}); its entries are tried again next tick`,
+      `fleet: couldn't mark ${project}'s answers on the hub (${e instanceof Error ? e.message : e}); its entries are tried again next tick`,
     );
   }
   return { lines, applied, marks };

@@ -26,7 +26,7 @@ import { FleetError, fleetOf, hubWhy, unserved } from "./fleet-view.ts";
 
 /** The family's usage; a later step adds its lines. */
 export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
-  fleet [--json] [--no-fetch]   every project's digest from the inbox store: machine, account, release,
+  fleet [--json] [--no-fetch]   every project's digest from the hub: machine, account, release,
                                 the digest's age (stale past 45 minutes), lanes, usage and drain, open rows,
                                 the next pick, the asks waiting on the user (each with its id), item counts
                                 and whether it has a charter; the repos with no inbox store in one line
@@ -38,8 +38,8 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 account's usage is limited
   fleet answer <project> <ask id> <option number or text…>
   fleet answer <project> <ask id> --done
-                                answer (or, --done, dismiss) a project's ask from here: one entry in the
-                                store, applied by its home dispatcher within about a tick; refused when
+                                answer (or, --done, dismiss) a project's ask from here: one entry on the
+                                hub, applied by its home dispatcher within about a tick; refused when
                                 the digest lists no such ask, shows it answered or defaulted, for a reply
                                 to a report, or while another entry for it waits
   fleet push <project> <ask id> [--sent]
@@ -88,22 +88,21 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 can each repo the machine config lists (or the one named) run a start
                                 on this machine (ready.ts): every reason when not; exit 1 when any can't
   fleet machines [--json] [--no-fetch]
-                                each machine's record from the inbox store: load, lanes (running and
+                                each machine's record from the hub: load, lanes (running and
                                 cap), each account's percents, tags and the projects it can't run with
                                 every reason; one not written for 60 minutes marked stale
   fleet machines drop <machine>
-                                delete a retired machine's record from the hub (machines on the hub only);
-                                refused for one written in the last 60 minutes; its claims are left
+                                delete a retired machine's record from the hub; refused for one written
+                                in the last 60 minutes; its claims are left
   fleet claims [--json] [--no-fetch]
                                 which machine runs each topic (running or landed, its account, when
                                 claimed and renewed); a running one unrenewed for 20 minutes marked stale;
-                                once the claims live on the hub, its list (the hub down: the cached one, aged)
+                                the hub's list (the hub down: the cached one, aged)
   fleet claims drop <project>/<topic>
-                                drop a topic's claim, whoever holds it (a dead machine's, say); on the hub
-                                once they live there
+                                drop a topic's claim, whoever holds it (a dead machine's, say)
   fleet digest drop <project>
-                                delete a retired project's digest from the hub (digests on the hub only);
-                                refused for one written in the last 45 minutes; its claims are left
+                                delete a retired project's digest from the hub; refused for one written
+                                in the last 45 minutes; its claims are left
   fleet queue [--json]          the offered starts across projects, the one least running for its share
                                 first (then the oldest offer): each with its age, needs, share and running
                                 lanes, and whether this machine could run it, else why not; from the store's

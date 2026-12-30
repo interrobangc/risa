@@ -2,11 +2,9 @@
 // it holds one listening connection (loops/store/hub-db.ts listen on `messages`) and, as
 // hubWatchStep says, picks up and drains the outbox (outbox.ts) when a notification
 // names its project, each time the listen is (re)established, and every PICKUP_SEC. It
-// listens on `store` too, and fetches the store (keeping the marker fresh) at its start, on
-// each new listen, on a notification naming its store (`store.moved`, sent by any machine's
-// store write: loops/store/private-store-read.ts storeIdOf), and every HEAD_SEC unless the marker lists
-// all of QUIET_KINDS (fleet-state-2-2, RISA-1344): then nothing it reads from the store needs
-// a timed fetch. A connect that fails waits longer each time, up to BACKOFF_MAX_SEC. After each
+// listens on `store` too, and fetches the store at its start, on
+// each new listen and on a notification naming its store (`store.moved`, sent by any machine's
+// store write: loops/store/private-store-read.ts storeIdOf), never on time alone. A connect that fails waits longer each time, up to BACKOFF_MAX_SEC. After each
 // pickup, and at every turn on files, it tells each live session the mail it reads
 // (PickupFacts.sweep).
 //
@@ -31,7 +29,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig } from "../config/config.ts";
 import { HUB_VAR } from "../config/machine.ts";
 import { connect as connectHub } from "../store/hub-db.ts";
-import { MARKER_FILE, defaultHub, hubEnv, parseMarker } from "../store/live-backend.ts";
+import { defaultHub, hubEnv } from "../store/live-backend.ts";
 import { mailboxDir, movedBox } from "./messages.ts";
 import { drain } from "./outbox.ts";
 import type { Where } from "./deliver-here.ts";
@@ -51,10 +49,6 @@ export const WATCH_SEC = 2;
 export const BACKOFF_MAX_SEC = 60;
 /** While the dispatcher is gone: seconds between the watcher's reads of the live sessions. */
 export const SESSIONS_SEC = 30;
-/** On the hub: seconds between fetches of the store (its head check). */
-export const HEAD_SEC = 30;
-/** On the hub: with all of these in the marker, the store is fetched only when it moved. */
-export const QUIET_KINDS = ["claims", "digests", "machines", "answers"];
 
 /**
  * The poll interval in seconds: RISA_MESSAGES_WATCH_SEC (a number above 0, fractions
@@ -67,7 +61,7 @@ export function watchSec(env: Env = process.env): number {
 
 // ---- the watcher on the hub (pure) ----------------------------------------------
 
-export type HubWatchState = { lastPickup?: number; lastHead?: number; failures?: number; retryAt?: number };
+export type HubWatchState = { lastPickup?: number; fetched?: boolean; failures?: number; retryAt?: number };
 
 /** The wait after N failures in a row, in ms: EVERY, doubled per failure past the first, up to the cap. */
 const waitMs = (failures: number, every: number): number =>
@@ -80,8 +74,7 @@ const waitMs = (failures: number, every: number): number =>
  * EVERY the poll interval in seconds (the first wait after a failed connect).
  * Picks up (and drains) on a notification naming PROJECT, a new listen, or PICKUP_SEC since
  * the last pickup (and at the start). The head check (a fetch of the store) is due at the
- * start, on a new listen, on MOVED (a notification naming this watcher's store) and, unless
- * QUIET (the marker lists every QUIET_KINDS kind), HEAD_SEC after the last. Down, it asks for a connect when no wait is pending, each one counted a
+ * start, on a new listen and on MOVED (a notification naming this watcher's store). Down, it asks for a connect when no wait is pending, each one counted a
  * failure until a "new" resets them, the wait doubling up to BACKOFF_MAX_SEC. WAIT is the ms
  * until the next thing is due.
  */
@@ -94,7 +87,6 @@ export function hubWatchStep(
     project,
     every = WATCH_SEC,
     moved = false,
-    quiet = false,
   }: {
     notified?: string[] | string | null;
     listening: "new" | "up" | "down";
@@ -102,7 +94,6 @@ export function hubWatchStep(
     project: string;
     every?: number;
     moved?: boolean;
-    quiet?: boolean;
   },
 ): {
   pickup: boolean;
@@ -133,34 +124,14 @@ export function hubWatchStep(
   const pick =
     listening === "new" || named || s.lastPickup === undefined || now - s.lastPickup >= PICKUP_SEC * 1000;
   if (pick) s.lastPickup = now;
-  const head =
-    moved ||
-    listening === "new" ||
-    s.lastHead === undefined ||
-    (!quiet && now - s.lastHead >= HEAD_SEC * 1000);
-  if (head) s.lastHead = now;
+  const head = moved || listening === "new" || !s.fetched;
+  s.fetched = true;
   const due = [(s.lastPickup as number) + PICKUP_SEC * 1000];
-  if (!quiet) due.push((s.lastHead as number) + HEAD_SEC * 1000);
   if (listening === "down" && s.retryAt !== undefined) due.push(s.retryAt);
   return { pickup: pick, head, connect, wait: Math.max(0, Math.min(...due) - now), state: s, line };
 }
 
 // ---- the watcher ----------------------------------------------------------------
-
-/**
- * The kinds the store's last fetched marker lists (no fetch); none when it can't be read,
- * as liveBackend reads it.
- */
-const markerKinds = (store: {
-  read: (file: string, opts?: { fetch?: boolean }) => string | null;
-}): string[] => {
-  try {
-    return parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
-  } catch {
-    // fallback: an unread marker lists no kinds, so the store is fetched on time alone
-    return [];
-  }
-};
 
 /**
  * The watcher for MAIN's project: returns once neither the dispatcher's lock names a live pid
@@ -379,8 +350,6 @@ export async function watch({
   try {
     for (;;) {
       if (!stayUp()) return;
-      const kinds = markerKinds(store);
-      const quiet = QUIET_KINDS.every((k) => kinds.includes(k));
       const seen = {
         notified: notified.splice(0),
         listening,
@@ -388,7 +357,6 @@ export async function watch({
         project,
         every,
         moved,
-        quiet,
       };
       moved = false;
       if (listening === "new") listening = "up";
@@ -397,9 +365,9 @@ export async function watch({
       if (step.line) log(why ? `${step.line}: ${why}` : step.line);
       if (step.head) {
         try {
-          store.read(MARKER_FILE);
-        } catch {
-          // fallback: an unreachable store: the marker stays as last fetched
+          store.renew();
+        } catch (e) {
+          log(`the store couldn't be fetched: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       if (step.pickup) {

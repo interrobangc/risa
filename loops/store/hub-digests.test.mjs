@@ -1,6 +1,6 @@
 // Digests on the hub (fleet-state-2-2 slice 2): the digest step, digestsNow, fleetOf, the
 // queue command and the migrate's pins, each against a temp bare store standing in for the
-// inbox store (its marker listing `digests` or not) and one hub (freshHub: a test Postgres
+// inbox store and one hub (freshHub: a test Postgres
 // database, else a `pglite:` folder) reached through hubCall's child, or a hub that doesn't answer. Temp HOMEs (the hub state file),
 // clone folders and machine configs per fixture; all projects and machines are fictional.
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,6 @@ import { digestOf, digestStep, digestText, digestsNow, statusFileFor } from "../
 import { FleetError, fleetOf } from "../commands/fleet-view.ts";
 import { HubDown, connect } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
-import { MARKER_FILE, markerText } from "./live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -56,11 +55,11 @@ const digestFor = (/** @type {string} */ project, release = "0.9.1") =>
 
 let fixtures = 0;
 /**
- * A fresh bare store (its marker listing KINDS, or none), a writing clone, a project
+ * A fresh bare store, a writing clone, a project
  * checkout naming it as its inbox, and the env a reader on this machine runs with (its own
  * HOME, so its own hub state file) for the hub URL given.
  */
-function fixture(/** @type {string[] | null} */ kinds) {
+function fixture() {
   const n = ++fixtures;
   const remote = join(root, `store-${n}.git`);
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -68,7 +67,6 @@ function fixture(/** @type {string[] | null} */ kinds) {
     env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, `writer-${n}`) },
   });
   store.write("README.md", () => "fleet store\n", "fixture", { log: () => {} });
-  if (kinds) store.write(MARKER_FILE, () => markerText(kinds), "fixture marker", { log: () => {} });
   const main = join(root, `bakery-${n}`);
   mkdirSync(main, { recursive: true });
   writeFileSync(
@@ -77,12 +75,6 @@ function fixture(/** @type {string[] | null} */ kinds) {
   );
   const machine = join(root, `machine-${n}.json`);
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  // The reader's clone, fetched once: the queue and the pins read its last fetched copy.
-  const fetchReader = () =>
-    storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, `reader-${n}`) } }).read(
-      MARKER_FILE,
-    );
-  fetchReader();
   const head = () => execFileSync("git", ["rev-parse", "main"], { cwd: remote, encoding: "utf8" }).trim();
   const envFor = (/** @type {string} */ url) =>
     toolChildEnv({
@@ -94,7 +86,7 @@ function fixture(/** @type {string[] | null} */ kinds) {
       RISA_INBOX_STORE: join(root, `reader-${n}`),
       RISA_HUB_URL: url,
     });
-  return { remote, store, main, head, envFor, fetchReader };
+  return { remote, store, main, head, envFor };
 }
 
 /** The digest step for PROJECT at NOW, through STORE. */
@@ -103,9 +95,10 @@ const step = (/** @type {any} */ store, /** @type {string} */ project, /** @type
 
 describe("digests on the hub", () => {
   it("writes a row and no store commit; digestsNow and fleetOf return it and ignore a store file", () => {
-    const f = fixture(["digests"]);
-    // A digest file left in the store from before the cutover.
-    f.store.write(statusFileFor("orchard"), () => digestText(digestFor("orchard")), "old", { log: () => {} });
+    const f = fixture();
+    // Digest files an older release left in the store, one of a project the hub has another digest of.
+    for (const old of ["orchard", "bakery"])
+      f.store.write(statusFileFor(old), () => digestText(digestFor(old, "0.1.0")), "old", { log: () => {} });
     const env = f.envFor(hub);
     const before = f.head();
     const r = step(f.store, "bakery", { env });
@@ -123,27 +116,8 @@ describe("digests on the hub", () => {
     expect(fleet.projects.orchard).toBeUndefined();
   });
 
-  it("with no marker, writes the store file and never calls the hub", () => {
-    const f = fixture(null);
-    const calls = [];
-    const fake = (/** @type {string} */ op) => {
-      calls.push(op);
-      throw new Error("the hub was called");
-    };
-    const before = f.head();
-    const r = step(f.store, "bakery", { hub: fake, env: f.envFor(DEAD) });
-    expect(r.lines).toEqual([expect.stringMatching(/^fleet: wrote bakery\.status\.json \(/)]);
-    expect(r.lines[0]).not.toMatch(/hub/);
-    expect(f.head()).not.toBe(before);
-    expect(JSON.parse(String(f.store.read(statusFileFor("bakery"), { fetch: false })))).toEqual(
-      digestFor("bakery"),
-    );
-    expect(Object.keys(digestsNow({ store: f.store, hub: fake, env: f.envFor(DEAD) }))).toEqual(["bakery"]);
-    expect(calls).toEqual([]);
-  });
-
   it("hub down: the step's failed-write line and the same state; digestsNow and fleetOf throw", () => {
-    const f = fixture(["digests"]);
+    const f = fixture();
     const env = f.envFor(DEAD);
     const state = { at: NOW - 3_600_000, urgent: "u", all: "a" };
     const before = f.head();
@@ -156,12 +130,12 @@ describe("digests on the hub", () => {
     expect(() => digestsNow({ store: f.store, env, log: () => {} })).toThrow(HubDown);
     expect(() => fleetOf({ main: f.main, env })).toThrow(FleetError);
     expect(() => fleetOf({ main: f.main, env })).toThrow(
-      /^the hub is down, and the digests are read from it/,
+      /^the hub is down, and the (answers|digests) are read from it/,
     );
   });
 
   it("hub down: risa fleet queue prints one line naming the hub, no stack, and exits 1", () => {
-    const f = fixture(["digests"]);
+    const f = fixture();
     const r = runGroup("node", [FLEET, "--main", f.main, "queue"], { encoding: "utf8", env: f.envFor(DEAD) });
     expect(r.stdout).toBe("");
     const lines = String(r.stderr).trim().split("\n");
@@ -170,14 +144,14 @@ describe("digests on the hub", () => {
     expect(r.status).toBe(1);
   });
 
-  it("hub down: storePins throws rather than returning no pins, and migrate refuses; no marker: the store's pins", async () => {
-    const down = fixture(["digests"]);
+  it("hub down: storePins throws rather than returning no pins, and migrate refuses", async () => {
+    const down = fixture();
     const env = down.envFor(DEAD);
     expect(() => storePins(down.main, env, { log: () => {} })).toThrow(HubDown);
     /** @type {string[]} */
     const err = [];
     // A machine whose hub state is fresh: the hub's own why is in the one line.
-    const fresh = fixture(["digests"]);
+    const fresh = fixture();
     const code = await dbMain(["migrate", "--main", fresh.main], {
       env: fresh.envFor(DEAD),
       out: () => {},
@@ -189,13 +163,6 @@ describe("digests on the hub", () => {
         /^db migrate: the hub is down or too old, so the pins .*nothing migrated \(the hub at postgres:\/\/fleet:\*\*\*@.* doesn't answer/,
       ),
     ]);
-
-    const git = fixture(null);
-    git.store.write(statusFileFor("bakery"), () => digestText(digestFor("bakery", "0.8.4")), "d", {
-      log: () => {},
-    });
-    git.fetchReader();
-    expect(storePins(git.main, git.envFor(DEAD))).toEqual(["0.8.4"]);
   });
 
   it("a row that doesn't parse is skipped by digestsNow and a problem under its file's name in fleetOf", async () => {
@@ -210,7 +177,7 @@ describe("digests on the hub", () => {
     } finally {
       await db.end();
     }
-    const f = fixture(["digests"]);
+    const f = fixture();
     const env = f.envFor(hub);
     expect(digestsNow({ store: f.store, env }).cellar).toBeUndefined();
     const fleet = fleetOf({ main: f.main, env });

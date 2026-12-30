@@ -90,7 +90,7 @@
   "loops/store/hub-ops.ts": 1,
   "loops/store/hub-rotate.ts": 5,
   "loops/store/hub.ts": 1,
-  "loops/store/live-backend.ts": 4,
+  "loops/store/live-backend.ts": 3,
   "loops/store/private-store-read.ts": 2,
   "loops/store/private-store-write.ts": 3,
   "loops/test-support/arms-record.ts": 1,

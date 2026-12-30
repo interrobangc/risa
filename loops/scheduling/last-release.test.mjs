@@ -1,18 +1,18 @@
-// The last release's claims beside this one's, ./claims.ts, ./budgets.ts, the slots' and the wave's (RISA-5063): every machine reads the claims
-// and the budgets at its own release, so the files and the cache one writes the other reads, the same bytes for the same value. Every file
+// The last release's claims beside this one's, ./claims.ts, ./budgets.ts, the slots' and the wave's (RISA-5063): every machine reads the
+// budgets and its claims' cache at its own release, so the files and the cache one writes the other reads, the same bytes for the same value. Every file
 // here is written by a release's own code from fictional input. v0.44.1 is the release before the claims moved.
 import { describe, expect, it } from "vitest";
+import { MARKER_FILE } from "../store/db-clear.ts";
 import { besideRelease } from "../test-support/last-release.ts";
 
 const OLD = "v0.44.1";
 
-/** A store over the files' folder, with the hub's marker when HUB, and the claims' code of either release. */
+/** A store over the files' folder, and the claims' code of either release. */
 const HEAD = `
   const fs = require("node:fs"), { join } = require("node:path");
   const [code, base, ...rest] = process.argv.slice(1);
   const loops = join(code, "..");
   const first = (...paths) => import(paths.map((p) => join(loops, p)).find((p) => fs.existsSync(p)));
-  const rules = () => first("scheduling/claim-rules.ts", "fleet/fleet-claims.ts");
   const steps = () => first("scheduling/claims.ts", "fleet/fleet-claims.ts");
   const budgets = () => first("scheduling/budgets.ts", "fleet/fleet-budget.ts");
   const slots = () => first("scheduling/slice-claims.ts", "dispatch/slice-claims.ts");
@@ -30,24 +30,9 @@ const HEAD = `
     },
   };
   const fresh = () => { fs.rmSync(base, { recursive: true, force: true }); fs.mkdirSync(cache, { recursive: true }); };
-  const topic = (name, machine, more) => ({ project: "bakery", topic: name, machine, at: "2026-12-23T10:00:00.000Z", ...more });
 `;
 
-/** Three topics claimed, one of them renewed, one landed, and a fourth claimed and dropped. */
-const WRITE = `
-  const { claimIn, renewIn, landIn, dropIn } = await steps();
-  fresh();
-  claimIn(store, topic("oven-timer", "galley", { account: "personal" }));
-  claimIn(store, topic("bread-log", "pantry"));
-  claimIn(store, topic("flour-bins", "pantry", { account: "work" }));
-  claimIn(store, topic("jam-jars", "galley"));
-  renewIn(store, topic("oven-timer", "galley", { at: "2026-12-23T10:05:00.000Z" }));
-  landIn(store, topic("bread-log", "pantry", { at: "2026-12-23T11:00:00.000Z" }));
-  dropIn(store, topic("jam-jars", "galley"));
-  return text("fleet-claims.json");
-`;
-
-/** The hub's list saved to this machine's cache by a read, the hub's marker there. */
+/** The hub's list saved to this machine's cache by a read, the marker the old release needs there. */
 const LIVE = JSON.stringify({
   v: 1,
   claims: [
@@ -58,7 +43,7 @@ const LIVE = JSON.stringify({
 const CACHE = `
   const { claimsNow } = await steps();
   fresh();
-  fs.writeFileSync(at("fleet-live.json"), JSON.stringify({ v: 1, kinds: ["claims"] }));
+  fs.writeFileSync(at("${MARKER_FILE}"), JSON.stringify({ v: 1, kinds: ["claims"] }));
   claimsNow({ store, hub: () => JSON.parse(rest[0]), dir: cache, machine: "galley", log: () => {} });
   return fs.readFileSync(join(cache, "fleet-claims-cache.json"), "utf8");
 `;
@@ -71,24 +56,6 @@ function claim(topic, machine) {
 
 describe(`beside ${OLD}`, () => {
   const { run, both } = besideRelease(OLD, HEAD);
-
-  it("writes the claims file with the same bytes, and each reads the other's to the same value and text", () => {
-    const [before, now] = both(WRITE);
-    expect(now).toBe(before);
-    const states = JSON.parse(now).claims.map((/** @type {any} */ c) => `${c.topic}:${c.machine}:${c.state}`);
-    expect(states).toEqual([
-      "oven-timer:galley:running",
-      "bread-log:pantry:landed",
-      "flour-bins:pantry:running",
-    ]);
-    const read = `const { parseClaims, renderClaims } = await rules(); const { claimsNow } = await steps();
-      return { claims: claimsNow({ store }), again: renderClaims(parseClaims(text("fleet-claims.json"))) };`;
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      const wrote = run(writer, WRITE);
-      const reader = writer === 0 ? 1 : 0;
-      expect(run(reader, read)).toEqual({ claims: JSON.parse(wrote), again: wrote });
-    }
-  });
 
   it("saves the hub's list to the cache with the same bytes, and with the hub down reads the other's", () => {
     const [before, now] = both(CACHE, LIVE);

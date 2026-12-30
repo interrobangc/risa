@@ -19,7 +19,7 @@
 // at LOCAL_TIMEOUT_MS. A remote with no branch (emptied, or replaced by an empty repo)
 // clears the ref: nothing to read, and the next write starts the branch.
 //
-// A store file is a root name (`<project>.md`, `fleet-live.json`) or one folder and a name
+// A store file is a root name (`<project>.md`, `fleet-ranks.json`) or one folder and a name
 // (`<folder>/<name>.md`). `files` lists the root only; `notes` lists a folder.
 //
 // The wake-up's modules (loops/store/hub.ts, loops/store/live-backend.ts) load at their first
@@ -511,13 +511,9 @@ export function cloneOf(
       return false;
     });
     if (!todo.length) return texts;
-    // The wake-up's marker rides along, unasked, for a write's wake-up to find (moved).
-    const marker = wakeUp()?.MARKER_FILE;
-    const markerKey = marker && !files.includes(marker) ? blobKey(rev, marker) : null;
-    const batch = markerKey && !BLOBS.has(markerKey) ? [...todo, marker as string] : todo;
-    const out = runRaw(["cat-file", "--batch"], { input: batch.map((f) => `${rev}:${f}\n`).join("") });
+    const out = runRaw(["cat-file", "--batch"], { input: todo.map((f) => `${rev}:${f}\n`).join("") });
     let at = 0;
-    for (const file of batch) {
+    for (const file of todo) {
       const eol = out.indexOf(10, at);
       if (eol < 0) break;
       const line = out.toString("utf8", at, eol);
@@ -532,7 +528,7 @@ export function cloneOf(
       const end = at + Number(header[2]);
       if (header[1] === "blob") {
         const text = out.toString("utf8", at, end);
-        if (file in texts) texts[file] = text;
+        texts[file] = text;
         keepBlob(blobKey(rev, file), text);
       }
       at = end + 1;
