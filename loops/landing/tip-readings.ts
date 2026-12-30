@@ -91,9 +91,9 @@ export function readings(o: Options, state: TipState) {
   const tip = () => must(git, "rev-parse", o.ref);
   const inWorktree = gitIn(o.worktree);
   const brakes = brakeFacts({ ...where, trunk: o.trunk });
-  const broughtBy = (dev: string): Brought => {
+  const broughtBy = (dev: string, skipRetest = config.landing?.skipRetest === true): Brought => {
     try {
-      return broughtSays(devBrought(o.main, dev, o.ref));
+      return broughtSays(devBrought(o.main, dev, o.ref), skipRetest);
     } catch (e) {
       // fallback: said as a trunk git couldn't compare, so only a sync lands it
       warn(`dev-brought: ${(e as Error).message}`);

@@ -34,13 +34,14 @@ const code = (over = {}) =>
   recordVerdict(dir, { kind: "code", verdict: "go", why: "holds up", topic: "t", round: 1, ...over });
 
 describe("an order of the user's a landing past its review rounds stands on (RISA-5627)", () => {
-  const order = { id: "p9", scope: "sample", droppedAt: null };
+  const order = { id: "p9", scope: "sample", droppedAt: null, pastRounds: true };
   it.each([
     ["holds for its project", order, true],
     ["holds for every project", { ...order, scope: "all" }, true],
     ["isn't another project's", { ...order, scope: "bakery" }, false],
     ["isn't one dropped", { ...order, droppedAt: "2026-01-05T08:00:00Z" }, false],
     ["isn't one that isn't there", undefined, false],
+    ["isn't an entry nobody marked as one (RISA-5766)", { ...order, pastRounds: undefined }, false],
   ])("%s", (_what, entry, holds) => {
     expect(orderRefusal(entry, "p9", "sample") === null).toBe(holds);
   });

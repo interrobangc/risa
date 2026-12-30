@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { gitInit } from "../loops/test-support/git-init.mjs";
 import { sampleFoldersConfig } from "../loops/test-support/config-fixture.mjs";
@@ -285,16 +285,19 @@ describe("the entry", () => {
     expect(r.stdout).toMatch(/GitHub unreadable; running the suite/);
   });
 
+  afterEach(() => vi.unstubAllEnvs());
   it("does the same when the config names tier data that doesn't exist", () => {
     const dir = mkdtempSync(join(ROOT, "config-"));
     const config = sampleFoldersConfig(dir);
     const raw = JSON.parse(readFileSync(config, "utf8"));
     raw.paths.tierData = "missing/tiers.json";
     writeFileSync(config, JSON.stringify(raw));
-    const r = entry(config);
-    expect(r.status).toBe(0);
-    expect(readFileSync(r.output, "utf8")).toBe("found=false\n");
-    expect(existsSync(r.verdict)).toBe(false);
-    expect(r.stdout).toMatch(/can't read the tier data.*running the suite/);
+    // In this process, as the case above has shown the entry prints the line and exits 0 (RISA-3698).
+    vi.stubEnv("RISA_CONFIG", config);
+    const o = { verdict: join(dir, "verdict.json"), output: join(dir, "github-output") };
+    const env = { VERDICT_COMMIT: c.synced, VERDICT_OUT: o.verdict, GITHUB_OUTPUT: o.output };
+    expect(recordPrior(env).line).toMatch(/can't read the tier data.*running the suite/);
+    expect(readFileSync(o.output, "utf8")).toBe("found=false\n");
+    expect(existsSync(o.verdict)).toBe(false);
   });
 });

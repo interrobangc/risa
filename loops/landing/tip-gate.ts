@@ -137,12 +137,12 @@ function brakeNow(l: Tip, f: CheckFacts, sha: string): PhaseResult | null {
 export async function landUnsynced(l: Tip, f: CheckFacts): Promise<PhaseResult> {
   if (f.state.gate === "brake")
     return driftRefusal(l, f, "CI reads a brake, so it lands only synced", { cause: "brake" });
-  const typechecks = f.state.unsynced === "typecheck";
   const tip = f.tip();
   for (let again = false; ; again = true) {
     const brought = f.brought();
     if (brought.goes === false) return { outcome: "sync", reason: brought.why };
     const { dev, lint } = brought;
+    const typechecks = f.state.unsynced === "typecheck" || Boolean(brought.over);
     const stopped = brakeNow(l, f, dev) ?? (typechecks ? await typecheckMerge(l, f, dev, lint) : null);
     if (stopped) return stopped;
     const now = f.trunkAgain();
@@ -167,15 +167,18 @@ export async function landUnsynced(l: Tip, f: CheckFacts): Promise<PhaseResult> 
 
 function unsyncedLines(
   l: Tip,
-  { lint, markdown }: Extract<Brought, { goes: true }>,
+  { lint, markdown, over }: Extract<Brought, { goes: true }>,
   typechecked: boolean,
   n: number,
 ) {
   const commits = `${n} commit${n === 1 ? "" : "s"}`;
   // Markdown both sides changed isn't shared, but the merge took it (RISA-1482).
-  const shared = markdown.length
-    ? `sharing no code file with it (the merge also took ${markdown.length} Markdown file${markdown.length === 1 ? "" : "s"} both changed: ${markdown[0]})`
-    : "sharing no file with it";
+  // `no second test run` is what a count of such landings looks for in the trunk's log (RISA-5785).
+  const shared = over
+    ? `with no second test run though ${over}`
+    : markdown.length
+      ? `sharing no code file with it (the merge also took ${markdown.length} Markdown file${markdown.length === 1 ? "" : "s"} both changed: ${markdown[0]})`
+      : "sharing no file with it";
   const ran = !typechecked
     ? "Markdown only, so no typecheck ran"
     : lint
