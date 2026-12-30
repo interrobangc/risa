@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.59.0
+
 ### Changes a project may need to act on
 
 - **`risa prompt backlog --guide <task>` is gone:** a task's rules are a section of the new skill `risa:desk` (`risa doc desk`), and the old command says which. A project whose own docs name it changes them. A project can add its own steps to each of the six new skills (`desk`, `lanes`, `planning`, `takeover`, `waits`, `wave`) with `roles.<skill>.additions` in its config, as to the others (RISA-5736)
