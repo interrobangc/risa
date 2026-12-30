@@ -21,6 +21,7 @@ import {
 import type { Daemon, HoldersWatch, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
 import { processLive } from "../shared/live.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { unserved } from "../store/live-backend.ts";
 import { claimHolder } from "./claim-holder.ts";
 import { sharesNow } from "./shared-facts.ts";
@@ -43,19 +44,21 @@ export const liveSessions = (
 /**
  * Whether a session is live here now, for whom its mail is taken: the records read at the first name asked, by their
  * exact names, and the sessions' service asked since then, once for all of an account's. STATE learns what it says.
+ * One that can't be told live, its process gone and the service's read failed, may live on another machine: `unsure`, never `has`.
  */
 export function liveNow(main: string, state?: HoldersWatch["state"]): LiveNow {
   let read: ReturnType<typeof sessionFacts> | null = null;
   const facts = () => (read ??= sessionFacts(sessionsDirOf(main), { state, unended: true, fresh: true }));
   return {
-    has: (name) => facts().seats.some((s) => s.name === name && s.live),
+    has: (name) => facts().liveOf(name).state === "live",
+    unsure: (name) => facts().liveOf(name).state === "unknown",
     any: () => facts().seats.some((s) => s.live),
   };
 }
 
 /** The request of the lead MAIN's record of SESSION is of; null: no lead's, or none that can be read; undefined: SESSION is no lead's name. */
 export function leadHere(main: string, session: string): string | null | undefined {
-  if (areaOf(session) === null) return undefined;
+  if (areaOf(session) === null || !isSessionName(session)) return undefined;
   const record = sessionFacts(sessionsDirOf(main), { names: [session] }).recordOf(session);
   return (isLead(record) && record?.leadRequest) || null;
 }

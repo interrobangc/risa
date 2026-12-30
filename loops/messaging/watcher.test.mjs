@@ -51,6 +51,7 @@ describe("how long it stays up", () => {
     /** @type {() => boolean} */ dispatcher,
     /** @type {() => string[]} */ sessions,
     /** @type {() => void} */ swept = () => {},
+    /** @type {(() => boolean) | undefined} */ anyNow = undefined,
   ) => {
     config(false);
     await watch({
@@ -65,6 +66,7 @@ describe("how long it stays up", () => {
         shared: () => false,
         dispatcherLive: dispatcher,
         liveSessions: () => new Set(sessions()),
+        ...(anyNow && { liveNow: () => ({ has: () => false, any: anyNow }) }),
         sweep: async () => swept(),
       },
     });
@@ -90,6 +92,17 @@ describe("how long it stays up", () => {
       () => void turns++,
     );
     expect([turns, asked]).toEqual([3, 1]);
+  });
+
+  it("stays up on a session live as asked now, whatever a look from a while ago said (RISA-6127)", async () => {
+    let turns = 0;
+    await run(
+      () => false,
+      () => [],
+      () => void turns++,
+      () => turns < 3,
+    );
+    expect(turns).toBe(3);
   });
 });
 

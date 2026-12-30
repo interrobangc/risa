@@ -125,17 +125,29 @@ describe("who runs, for a watcher that looks on and on (RISA-6127)", () => {
       expect(["Coordinator", "../coordinator", ""].map((n) => now?.has(n))).toEqual([false, false, false]);
     });
 
-    it("teaches the later looks: one missing a moment, then listed again, is live for the sweep too", () => {
+    it("teaches the later looks: one they keep as gone, listed again, is live for the sweep too", () => {
       const { liveSessions, liveNow } = watcherFacts();
-      expect([...liveSessions(main)]).toHaveLength(2);
-      lists();
-      expect(liveNow?.(main).any()).toBe(false);
-      lists("prd-tarts", "coordinator");
-      expect(liveNow?.(main).any()).toBe(true);
-      expect(liveNow?.(main).has("coordinator")).toBe(true);
-      const asked = reads();
-      expect([...liveSessions(main)]).toContain("coordinator");
-      expect(reads()).toBeLessThanOrEqual(asked + 1);
+      const old = new Date(Date.now() - 3_600_000).toISOString();
+      put("prd-old", { pid: 99_998, started: old });
+      expect([...liveSessions(main)]).not.toContain("prd-old");
+      lists("prd-tarts", "coordinator", "prd-old");
+      // Kept: its row back in the list isn't looked for.
+      expect([...liveSessions(main)]).not.toContain("prd-old");
+      expect(liveNow?.(main).has("prd-old")).toBe(true);
+      expect([...liveSessions(main)]).toContain("prd-old");
+    });
+
+    it("one whose process is gone while the service can't be read is unsure, not live, and keeps the watcher up", () => {
+      put("prd-tarts", { ended: new Date().toISOString() });
+      put("coordinator", { kind: "coordinator", pid: 99_998 });
+      writeFileSync(join(main, "claude"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      const now = watcherFacts().liveNow?.(main);
+      expect([now?.has("coordinator"), now?.unsure?.("coordinator"), now?.any()]).toEqual([
+        false,
+        true,
+        true,
+      ]);
+      expect([now?.has("prd-tarts"), now?.unsure?.("prd-tarts")]).toEqual([false, false]);
     });
   });
 
@@ -186,8 +198,8 @@ it("the lead up here is told by its record's own request (RISA-5970)", () => {
     writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "backlog", ...own }));
   record("lead-tides", { role: "lead", leadRequest: "r1" });
   record("lead-piers", { leadRequest: "r2" });
-  const asked = ["lead-tides", "lead-piers", "lead-locks", "prd-tides"].map((s) => leadHere(main, s));
-  expect(asked).toEqual(["r1", null, null, undefined]);
+  const names = ["lead-tides", "lead-piers", "lead-locks", "prd-tides", "lead-a/b"];
+  expect(names.map((s) => leadHere(main, s))).toEqual(["r1", null, null, undefined, undefined]);
 });
 
 describe("leadsOpen (RISA-1427)", () => {
