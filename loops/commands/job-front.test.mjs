@@ -209,11 +209,21 @@ describe("a heavy command (RISA-5772)", () => {
     // It ends by itself, should this test be gone.
     writeFileSync(
       vitest,
-      `#!/bin/bash\necho "cores=$RISA_FREE_CORES quiet=$RISA_LEASE_QUIET_RUN/$RISA_QUIET_LOAD/$RISA_QUIET"; cat "$RISA_LEASE_ROOT"/check/*/name\ntouch "${begun}"; until [[ -e "${go}" || ! -d "${dir}" ]]; do ((n++ < 2400)) || break; sleep 0.05; done\nexit 3\n`,
+      `#!/bin/bash\necho "cores=$RISA_FREE_CORES quiet=$RISA_LEASE_QUIET_RUN/$RISA_QUIET_LOAD/$RISA_QUIET root=$RISA_LEASE_ROOT"; cat "${dir}"/leases/check/*/name\ntouch "${begun}"; until [[ -e "${go}" || ! -d "${dir}" ]]; do ((n++ < 2400)) || break; sleep 0.05; done\nexit 3\n`,
     );
     // Its wait looks once a minute, so it hasn't seen the runner go. TMPDIR: what the killed one leaves goes with the test.
-    const quiet = { RISA_LEASE_QUIET_RUN: "7", RISA_QUIET_LOAD: "12" };
-    const under = { ...env, ...more, ...held(), ...quiet, RISA_JOB_POLL_MS: "60000", TMPDIR: dir };
+    const quiet = { RISA_LEASE_QUIET_RUN: "7", RISA_QUIET_LOAD: "12", RISA_QUIET: "" };
+    // Its leases are the machine's, `leases` beside this config, not a folder it names.
+    const machine = { RISA_LEASE_ROOT: "", RISA_MACHINE_CONFIG: join(dir, "machine.json") };
+    const under = {
+      ...env,
+      ...more,
+      ...held(),
+      ...quiet,
+      ...machine,
+      RISA_JOB_POLL_MS: "60000",
+      TMPDIR: dir,
+    };
     spawnGroup(process.execPath, [FRONT, "run", "--rearm", "--", vitest, "run", "apps/web"], {
       cwd: dir,
       env: /** @type {NodeJS.ProcessEnv} */ (under),
@@ -242,14 +252,18 @@ describe("a heavy command (RISA-5772)", () => {
     await lose();
     // A tick whose leases are elsewhere, and which has a quiet run's mark of its own.
     const elsewhere = { RISA_LEASE_ROOT: join(dir, "others"), RISA_QUIET: "1" };
-    expect(await again(elsewhere)).toEqual(["cores=2 quiet=7/12/", "check=pnpm check"]);
+    expect(await again(elsewhere)).toEqual([
+      `cores=2 quiet=7/12/ root=${join(dir, "leases")}`,
+      "check=pnpm check",
+    ]);
 
     // The lease let go and taken anew by the same process: another's, though the caller still waits.
     await lose();
     patchRecord(dir, id, { rearmed: false });
     const name = join(dir, "leases", "check", "1", "name");
     writeFileSync(name, readFileSync(name, "utf8").replace("started=1", "started=2"));
-    expect(await again({ RISA_CHECK_SLOTS: "2" })).toContainEqual(expect.stringMatching(/^check=.*vitest/));
+    const [first, ...leases] = (await again({ RISA_CHECK_SLOTS: "2", RISA_LEASE_QUIET_RUN: "9" })) ?? [];
+    expect([first, leases]).toEqual([expect.stringMatching(/ quiet=\/\/ /), expect.arrayContaining([expect.stringMatching(/^check=.*vitest/)])]); // prettier-ignore
     writeFileSync(go, "");
     await until(() => readRecord(dir, id).state === "failed");
   });
