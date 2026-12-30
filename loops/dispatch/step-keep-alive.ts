@@ -32,6 +32,7 @@ import { modelLimitOn, modelLimitWhere } from "./model-limit.ts";
 import { readState } from "./state.ts";
 import { sayAsked, stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
+import { keptOf } from "./step-area-leads.ts";
 import type { KeptLead } from "./step-area-leads.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
@@ -165,7 +166,7 @@ function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<
       (kind) => !g.facts.sessions.some((s) => s.name === kind) && recordUnread(p.sessions, kind),
     ),
     sessions: g.facts.sessions,
-    keep: readState(p.state).keepAlive ?? {},
+    keep: keptOf(readState(p.state).keepAlive ?? {}, earlier.leads ?? []),
     // Draining or limited holds it: a kept session is a reopen. A pause doesn't: it stops new
     // topic work, not the standing sessions (RISA-2867).
     held: drain.state === "normal" ? null : `usage is ${drain.state}: ${drain.why}`,
@@ -262,7 +263,8 @@ function openOne(
   // Read before the open: the session's new process clears the stall its last one left.
   const limit = spent(kind);
   door.recordKept(kind, lead);
-  door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: { deaths, openedAt: now } }));
+  const entry = { deaths, openedAt: now, ...(lead ? { request: lead.request } : {}) };
+  door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: entry }));
   const { ok, said } = door.openKept(kind);
   // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
   // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.

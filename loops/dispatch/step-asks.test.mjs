@@ -1,10 +1,12 @@
 // The asks' fallback (step-asks.ts) in a project that shares the main backlog chat: the step called with its facts, over
 // a temp asks folder. As a tick runs it, with a chat of the project's own: asks-relay-tick.test.mjs. All is fictional.
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createAsk, getAsk } from "../attention/door.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { fallbackStep } from "./step-asks.ts";
+import { readState } from "./state.ts";
+import { fallbackStep, keptAnswersStep } from "./step-asks.ts";
 
 const NOW = Date.now();
 const mainChatLive = vi.fn();
@@ -33,6 +35,23 @@ const run = ({ shared = /** @type {any} */ ({ on: true, main: "oven" }), own = f
   fallbackStep.step(/** @type {any} */ (facts), { shared }, (l) => said.push(l));
   return said;
 };
+
+it("a stop answered for an area's lead stays that one lead's (RISA-5971)", () => {
+  const state = join(testTempDir("step-asks-"), "state.json");
+  const id = file(1);
+  answerAsk(asks, id, "stop", { now: NOW });
+  const entry = { deaths: 3, asked: { id } };
+  writeFileSync(
+    state,
+    JSON.stringify({ keepAlive: { "lead-tides": { ...entry, request: "r1" }, backlog: entry } }),
+  );
+  const facts = { p: { asks, state }, g: { records: [], facts: { now: NOW } }, env: {}, handed: {} };
+  keptAnswersStep.step(/** @type {any} */ (facts), {}, () => {});
+  expect(readState(state).keepAlive).toEqual({
+    "lead-tides": { stopped: true, request: "r1" },
+    backlog: { stopped: true },
+  });
+});
 
 describe("a question left with the main chat", () => {
   it("is handed back at once while that isn't live, one read of the hub for them all", () => {

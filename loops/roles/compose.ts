@@ -7,7 +7,7 @@
 //
 // Who prints which shared rule, and why it exists:
 //   mail            the mail an addressed session gets: the hotfix's, the task's, the recovery's, the
-//                   cleanup's and the topic roles' briefs. The backlog and the coordinator word their own.
+//                   cleanup's, the planner's and the topic roles' briefs. The backlog and the coordinator word their own.
 //   report          how to report a fault or inefficiency to the backlog (RISA-1289): every kind but
 //                   the backlog, which receives them. report-whole is the inbox's, which opens no skill.
 //   push-back       an order with a fault, a danger or an earlier word against it is questioned before it is

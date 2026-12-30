@@ -5,8 +5,10 @@
 /** What the order opens with. */
 export const SILENCE = "**Default on silence:**";
 
-/** The never list in TEXT, as it is written there; null: no line of that order has one that can be read. */
+/** The never list in TEXT, less the periods it ends in; null: no line of that order has one that can be read. */
 export function neverListIn(text: string): string | null {
   const line = text.split("\n").find((l) => l.includes(SILENCE)) ?? "";
-  return /Never \(`--waits`\):\s*(\S.*?)\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/.exec(line)?.[1] ?? null;
+  const list = /Never \(`--waits`\):\s*(\S.*?)\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/.exec(line)?.[1] ?? "";
+  // Periods alone are no list (RISA-5996).
+  return list.replace(/[\s.]+$/, "") || null;
 }

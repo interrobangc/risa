@@ -25,7 +25,7 @@ import { publicKeyOf, signEnvelope } from "./envelope.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { SESSION_KEEP_MS } from "./deliver-here.ts";
-import { KEY_WAIT_MS, PICKUP_SEC, pickup } from "./pickup.ts";
+import { KEY_WAIT_MS, PICKUP_SEC, pickup, pickupPass } from "./pickup.ts";
 import { BACKOFF_MAX_SEC, WATCH_SEC, hubWatchStep, watch } from "./watcher.ts";
 import { backlogMailbox, createMessage, listMessages, markDone, sessionMailbox } from "./messages.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -135,12 +135,15 @@ function project(machine = "mac-a") {
     /** @type {import("./deliver-here.ts").Where | undefined} */ where = undefined,
   ) => pickup({ main, project: PROJECT, out: quiet, env, hub: via, stateDir, liveSessions, where });
   /** A live record for the session NAME on this machine: this test's own process. */
-  const live = (/** @type {string} */ name) => {
+  const live = (/** @type {string} */ name, more = {}) => {
     const sessions = join(main, ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
     const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
     const kind = name === "backlog" || name === "coordinator" ? name : "prd";
-    writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ kind, pid: process.pid, started }));
+    writeFileSync(
+      join(sessions, `${name}.json`),
+      JSON.stringify({ kind, pid: process.pid, started, ...more }),
+    );
   };
   return { dir, main, box, env, store, stateDir, files, run, live };
 }
@@ -353,6 +356,34 @@ describe("pickup on the hub, two machines of one project", () => {
     expect(boxOf(other, "lead-tides")).toEqual([a.id]);
   });
 
+  it("files the open lead's mail where that lead is up, a console's too, never with the closed one still up (RISA-5970)", async () => {
+    const [closed, open] = [project("mac-a"), project("mac-c")];
+    const pass = async (/** @type {ReturnType<typeof project>} */ p, /** @type {boolean} */ lead) => {
+      const where = () => ({ lead, holderOf: () => null, leadOpen: () => /** @type {const} */ ("r2") });
+      const facts = { ...pickupFacts, where, shared: () => false, sweep: async () => {} };
+      return (await pickupPass({ main: p.main, facts, env: p.env, hub, stateDir: p.stateDir, err: quiet }))
+        ?.removed;
+    };
+    closed.live("lead-tides", { role: "lead", leadRequest: "r1" });
+    open.live("lead-tides", { role: "lead", leadRequest: "r2" });
+    const named = signed({
+      ...unsigned("for r2", PROJECT, { machine: "beta", session: "lead-tides" }),
+      lead: "r2",
+    });
+    // Sent by the console on the machine where the closed one is up.
+    const console = {
+      ...unsigned("kept", PROJECT, { machine: "mac-a", session: "lead-tides" }),
+      keep: true,
+    };
+    const ids = [named.id, console.id].toSorted();
+    await sync([named]);
+    await sync([console], true);
+    expect(await pass(closed, true)).toEqual([]);
+    expect(await untaken()).toEqual(ids);
+    expect((await pass(open, false))?.toSorted()).toEqual(ids);
+    expect([boxOf(closed, "lead-tides"), boxOf(open, "lead-tides").toSorted()]).toEqual([[], ids]);
+  });
+
   it("leaves a backlog row on the hub while no backlog is live, then files it on the first machine where one is", async () => {
     const [lead, other] = [project("mac-a"), project("mac-c")];
     const where = whereOn("mac-a");
@@ -453,6 +484,48 @@ describe("hubWatchStep", () => {
 });
 
 describe("the watcher on the hub", () => {
+  it(
+    "with the lead and the claims unread leaves a lead's rows on the hub, and files another live session's (RISA-5969)",
+    async () => {
+      const p = project();
+      for (const name of ["lead-tides", "prd-kiln"]) p.live(name);
+      const lock = join(p.main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      const where = () => {
+        throw new Error("the lease can't be read");
+      };
+      const row = (/** @type {string} */ session, more = {}) =>
+        signed({ ...unsigned(`for ${session}`, PROJECT, { machine: "beta", session }), ...more });
+      const [led, unnamed, other] = [row("lead-tides", { lead: "r1" }), row("lead-tides"), row("prd-kiln")];
+      await sync([led, unnamed, other]);
+      const opened = async () => ({ ...db, end: async () => {} });
+      const running = watch({
+        main: p.main,
+        facts: { ...pickupFacts, where },
+        env: p.env,
+        connect: opened,
+        hub,
+      });
+      try {
+        const by = Date.now() + scaledWait(5000);
+        while (!(await untaken()).every((id) => id !== other.id) && Date.now() < by)
+          await new Promise((r) => setTimeout(r, 50));
+        expect(await untaken()).toEqual([led.id, unnamed.id].toSorted());
+      } finally {
+        unlinkSync(lock);
+        // The watcher stays up while a session here is live.
+        for (const name of ["lead-tides", "prd-kiln"])
+          unlinkSync(join(p.main, ".loops", ".sessions", `${name}.json`));
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
+
   it(
     "delivers a message synced for its project within 3 s, in one process on one PGlite",
     async () => {

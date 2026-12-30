@@ -33,7 +33,7 @@ import { defaultHub, hubEnv } from "../store/live-backend.ts";
 import { mailboxDir, movedBox } from "./messages.ts";
 import { drain } from "./outbox.ts";
 import type { Where } from "./deliver-here.ts";
-import { PICKUP_SEC, pickup, storeName } from "./pickup.ts";
+import { PICKUP_SEC, pickup, storeName, whereIn } from "./pickup.ts";
 import type { Backoff } from "./inbox-sweep.ts";
 import type { PickupFacts } from "./pickup.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf } from "./watch-lock.ts";
@@ -233,20 +233,21 @@ export async function watch({
       return null;
     }
   };
-  /** Which rows are this machine's now; unread: only its live sessions', and nothing dropped. */
+  /** Which rows are this machine's now; unread: only its live sessions', but for a lead's, and nothing dropped. */
   const whereNow = (): Where => {
     const shared = sharedNow();
     try {
       const w = facts.where(store, project, env);
       whereFailed = false;
-      return { ...w, shared };
+      return whereIn(main, facts, { ...w, shared });
     } catch (e) {
       if (!whereFailed)
         log(
           `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
         );
       whereFailed = true;
-      return { lead: false, holderOf: () => null, shared };
+      // Which lead is open wasn't read either, so a lead's row stays on the hub (RISA-5969).
+      return whereIn(main, facts, { lead: false, holderOf: () => null, shared, leadOpen: () => null });
     }
   };
   log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);

@@ -35,6 +35,7 @@ function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} 
     records: () => new Map(),
     claimed: never("a claim"),
     lead: never("the lead"),
+    leadRequest: () => undefined,
     ...given,
   };
   return { ...s, main, to: (/** @type {string} */ to) => consoleTo(rawOf({ to }), s.opts, facts) };
@@ -95,6 +96,41 @@ describe("a console's message to the backlog or the coordinator", () => {
     });
     expect(again.id).toBe(first.id);
     expect(listMessages(mailboxDir(c.main))).toEqual([]);
+  });
+});
+
+describe("a console's message to an area's lead (RISA-5970)", () => {
+  /** A checkout with file mailboxes, a session up here under the lead's name: a closed lead's, for all the send can tell. */
+  const up = (/** @type {() => string | null} */ leadRequest) =>
+    checkout({ records: records("lead-tides", true), leadRequest });
+
+  it("goes over the hub to the open one, by name, never into the mailbox of who is up here", () => {
+    const c = up(() => "r2");
+    for (let i = 0; i < 2; i++) c.to("lead-tides");
+    const [first, again] = c.sent();
+    expect(first).toMatchObject({ session: "lead-tides", lead: "r2", via: "console", console: { id: "c1" } });
+    expect([again.id, first.keep]).toEqual([first.id, undefined]);
+    expect(listMessages(sessionMailbox(c.main, "lead-tides", {}))).toEqual([]);
+  });
+
+  it("sent again while it waits in the outbox stays the first lead's, another being open by then", () => {
+    let open = "r1";
+    const c = up(() => open);
+    c.state.how = "down";
+    c.to("lead-tides");
+    open = "r2";
+    c.to("lead-tides");
+    expect(c.waiting()).toMatchObject([{ session: "lead-tides", lead: "r1" }]);
+  });
+
+  it("is refused for a closed one, and while the leads can't be read", () => {
+    const [closed, unread] = [up(() => null), up(never("the leads"))];
+    expect(() => closed.to("lead-tides")).toThrow(/no open lead/);
+    expect(() => unread.to("lead-tides")).toThrow(/can't be read/);
+    for (const c of [closed, unread]) {
+      expect(c.sent()).toEqual([]);
+      expect(listMessages(sessionMailbox(c.main, "lead-tides", {}))).toEqual([]);
+    }
   });
 });
 

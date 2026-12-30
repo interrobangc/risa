@@ -4,6 +4,13 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A branch that changes docs alone lands without the whole static check, and a Markdown-only hotfix without Codex:** `risa check-and-land` checks only the docs' format from the first call on, where it did so only on a later one, and a hotfix whose whole diff is Markdown waits for no Codex review. A project does nothing (RISA-5787, RISA-5778)
+- **What a change is decides which reviews its landing waits for,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none; prompts, skills, role docs (the files the config's `roles` names too), and docs and tooling that propose no CI tier have the code review and no Codex; the rest has both. A pin bump no longer waits for a review, and a Markdown-only change of a prompt, a skill or a role doc now needs a code review, where it had none. A project does nothing (RISA-5872)
+
+## v0.61.0
+
 ### Changes a project may need to act on
 
 - **A coordinator's hand-off is its own call:** the context watch gives it what to weigh from 250k of context, tells it at 325k to hand off at the next safe point, and holds it to no hard limit (it was 60k/90k/110k). A project with `roles.coordinator.context` in its config takes it out, or keeps its own `soft` and `urgent`; a `hard` there does nothing now (RISA-5877, RISA-4767)
@@ -25,8 +32,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The fleet brief reads the newest of the user's words:** the ledger's entries still in force, newest first, where it was cut to its oldest (RISA-5884)
 - **In away mode `risa answer --settled` on a card is refused again,** never filed as an acceptance (RISA-5823)
 - **A hotfix in a terminal whose pid file is gone when it ends** no longer reads as never started, so its opening words stay for its review (RISA-5893)
-- **A branch that changes docs alone lands without the whole static check, and a Markdown-only hotfix without Codex:** `risa check-and-land` checks only the docs' format from the first call on, where it did so only on a later one, and a hotfix whose whole diff is Markdown waits for no Codex review. A project does nothing (RISA-5787, RISA-5778)
-- **What a change is decides which reviews its landing waits for,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none; prompts, skills, role docs (the files the config's `roles` names too), and docs and tooling that propose no CI tier have the code review and no Codex; the rest has both. A pin bump no longer waits for a review, and a Markdown-only change of a prompt, a skill or a role doc now needs a code review, where it had none. A project does nothing (RISA-5872)
+- **A branch that changes docs alone lands without the whole static check, and a Markdown-only hotfix without Codex:** `risa check-and-land` checks only the docs' format from the first call on, where it did so only on a later one, and a hotfix whose whole diff is Markdown waits for no Codex review. It then lands with no review at all, as a Markdown-only topic already did: a code review was never asked for on docs alone. A project does nothing (RISA-5787, RISA-5778)
 - **A landing's static check tells the check queue how long it takes,** by its last runs in the project, so a short one no longer waits as if it took ten minutes (RISA-5869)
 - **`risa fleet prefer drop <id>…` takes several entries in one write,** and drops none when one can't be dropped (RISA-5894)
 - **A landing of a standing topic starts its checks up to two minutes sooner:** whether an earlier code review still covers the tip is asked of all the topic's old reviews at once, where each cost some twenty git commands, and the GitHub tests and Codex start before it is asked. `risa land` and `risa ready` ask the same, so they are as much quicker (RISA-5958)
@@ -41,7 +47,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **`risa plan` with no topic starts the backlog session on the model it was last asked for,** as every other start does (RISA-5902)
 - **A prompt that fails before a live Codex session is given it** no longer makes that session count as just opened, so a landed topic's finish isn't held up by it (RISA-5993)
 - **`risa fleet answer --help` prints its own forms,** `--said` and `--order` among them (RISA-5941), and `risa backlog unblock` says several waits "stay" unknown (RISA-5956)
-- **A preferences doc behind a folder that can't be read is named as unread,** not taken for a project with no orders (RISA-5890), and `risa init` finds the never list by the same rule as a review's brief (RISA-5889)
+- **A preferences doc behind a folder that can't be read is named as unread,** not taken for a project with no orders (RISA-5890), and `risa init` finds the never list by the same rule as a review's brief (RISA-5889); a list of periods alone is none (RISA-5996)
+- **A closed lead's leftovers never reach the lead that replaced it, nor its mail the closed one:** a message for the new lead, one from the console too, waits for it while the closed one is still up on another machine (RISA-5970), and stays on the hub where the leads can't be read (RISA-5969); a stop or a crash question of the closed one no longer keeps the new one from being opened again (RISA-5971)
+- **A planner reads the mail left for it at its start,** and is told how to answer it (RISA-2970); the backlog session's prompt no longer names budget calls among the coordinator's, as they are the user's (RISA-3950)
 
 ## v0.60.0
 

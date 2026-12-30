@@ -7,7 +7,7 @@ import { createMessage, ownMailbox } from "../messaging/messages.ts";
 import { putLead } from "../sessions/area-leads.ts";
 import { recordsHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { leadsOpen, pickupFacts, sweep } from "./pickup-facts.ts";
+import { leadHere, leadsOpen, pickupFacts, sweep } from "./pickup-facts.ts";
 
 describe("the sweep", () => {
   it("leaves the coordinator a report the tender holds until its window ends", async () => {
@@ -48,6 +48,18 @@ describe("the sweep", () => {
 
 it("whether a checkout whose config is gone for a moment shares the chat isn't known", () => {
   expect(() => pickupFacts.shared(testTempDir("pickup-facts-"), {})).toThrow(/no project config/);
+});
+
+it("the lead up here is told by its record's own request (RISA-5970)", () => {
+  const main = testTempDir("pickup-facts-");
+  const dir = join(main, ".loops", ".sessions");
+  mkdirSync(dir, { recursive: true });
+  const record = (/** @type {string} */ name, /** @type {object} */ own) =>
+    writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "backlog", ...own }));
+  record("lead-tides", { role: "lead", leadRequest: "r1" });
+  record("lead-piers", { leadRequest: "r2" });
+  const asked = ["lead-tides", "lead-piers", "lead-locks", "prd-tides"].map((s) => leadHere(main, s));
+  expect(asked).toEqual(["r1", null, null, undefined]);
 });
 
 describe("leadsOpen (RISA-1427)", () => {

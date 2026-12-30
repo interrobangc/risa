@@ -322,6 +322,9 @@ describe("risa init", () => {
       `- **Default on silence:** later.\n${later}\n`,
       // A list that names nothing is none.
       "- **Default on silence:** x. Never (`--waits`): (a, 2026-01-02)\n",
+      // Nor is one of periods alone (RISA-5996).
+      "- **Default on silence:** x. Never (`--waits`): ... (a, 2026-01-02)\n",
+      "- **Default on silence:** x. Never (`--waits`): . . (a, 2026-01-02)\n",
     ]) {
       const other = fresh();
       mkdirSync(join(other, "docs"));

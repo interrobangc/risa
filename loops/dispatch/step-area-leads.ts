@@ -72,18 +72,46 @@ export function leadsKept(
     .map((lead) => ({ lead, elsewhere: elsewhere(lead.session) }));
 }
 
-/** Drops what the keep-alive remembers of each lead not in OPEN: a later lead of the area starts anew. */
+/** Whether what the keep-alive remembers in ENTRY is of the open lead REQUEST (undefined: none is open). One that names no request is. */
+const isOf = (entry: { request?: string }, request: string | undefined): boolean =>
+  request !== undefined && (entry.request ?? request) === request;
+
+/**
+ * Drops what the keep-alive remembers of each lead not in OPEN, the open leads' requests by session: a later lead of the
+ * area starts anew, one opened while this machine was away too (RISA-5971). An entry that names no request (an older
+ * release's, or one the swap made) is taken for the open lead's, and names it from now on.
+ */
 export function forgetClosed(
-  keep: Record<string, { asked?: { id: string } }>,
-  open: Set<string>,
+  keep: Record<string, { asked?: { id: string }; request?: string }>,
+  open: Map<string, string>,
   now: number,
   door: Pick<StepDoor, "settle" | "update">,
 ) {
-  for (const [session, { asked }] of Object.entries(keep)) {
-    if (areaOf(session) === null || open.has(session)) continue;
+  for (const [session, entry] of Object.entries(keep)) {
+    if (areaOf(session) === null) continue;
+    const lead = open.get(session);
+    const { asked } = entry;
+    if (isOf(entry, lead)) {
+      if (!entry.request)
+        door.update((s) => void (s.keepAlive?.[session] && (s.keepAlive[session].request = lead)));
+      continue;
+    }
     if (asked) door.settle(asked.id, now);
     door.update((s) => void delete s.keepAlive?.[session]);
   }
+}
+
+/** KEEP without what is another lead's than the one of LEADS: a dry run, which forgets nothing, decides without it too. */
+export function keptOf<E extends { request?: string }>(
+  keep: Record<string, E>,
+  leads: KeptLead[],
+): Record<string, E> {
+  const requests = new Map(leads.map(({ lead }) => [lead.session, lead.request]));
+  return Object.fromEntries(
+    Object.entries(keep).filter(
+      ([session, entry]) => !requests.has(session) || isOf(entry, requests.get(session)),
+    ),
+  );
 }
 
 /** Says each session live here under an open lead's name that is no lead: it is left alone, and the lead waits. */
@@ -113,7 +141,10 @@ export const areaLeadsStep: Step<Earlier, LeadsNow | null> = {
       return null;
     }
     const open = new Set(leads.map((l) => l.session));
-    if (!mode.dryRun) forgetClosed(readState(p.state).keepAlive ?? {}, open, now, stepDoor(facts));
+    if (!mode.dryRun) {
+      const requests = new Map(leads.map((l) => [l.session, l.request]));
+      forgetClosed(readState(p.state).keepAlive ?? {}, requests, now, stepDoor(facts));
+    }
     if (!leads.length) return { open, kept: [] };
     sayOthers(facts, leads, say);
     const requests = readAllRequests(p.requests);

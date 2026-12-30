@@ -256,10 +256,13 @@ describe("a send with no address, to the own project", () => {
 
 it("a lead is closed for a reply to a message older than the one open now (RISA-1427)", () => {
   const { leadRequest } = sendFacts(main, { env: { ...env, RISA_HUB_URL: hub } });
+  const byConsole = consoleFacts(main, { env: { ...env, RISA_HUB_URL: hub } }).leadRequest;
+  expect([byConsole("lead-ovens"), byConsole("prd-rye")]).toEqual([null, undefined]);
   const at = (/** @type {string | null} */ sent) => leadRequest("bakery", "lead-ovens", sent);
   expect([at(null), leadRequest("bakery", "prd-rye", null)]).toEqual([null, undefined]);
   putLead(leadRow("bakery", "ovens"), { env: { ...process.env, ...env, RISA_HUB_URL: hub } });
   expect([at(null), at("2027-01-15T12:30:00Z"), at("2027-01-15T11:30:00Z")]).toEqual(["r1", "r1", null]);
+  expect(byConsole("lead-ovens")).toBe("r1");
 });
 
 it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {

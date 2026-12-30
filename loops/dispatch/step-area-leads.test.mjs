@@ -167,9 +167,31 @@ describe("the open leads a tick reads", () => {
   });
 });
 
+it("a lead's stop, deaths and question don't pass to the one that replaced it, and stay its own till then (RISA-5971)", () => {
+  const keepAlive = {
+    "lead-tides": { stopped: true, request: "r-old" },
+    "lead-piers": { stopped: true, request: "r-piers" },
+    // An older release's entry, taken for the open lead's.
+    "lead-locks": { deaths: 2 },
+  };
+  const { keep } = take({ leads: ["tides", "piers", "locks"].map((a) => lead(a)), state: { keepAlive } });
+  expect(keep).toEqual({
+    "lead-piers": { stopped: true, request: "r-piers" },
+    "lead-locks": { deaths: 2, request: "r-locks" },
+  });
+  const { door, calls, state } = fakeDoor({}, /** @type {any} */ ({ keepAlive: { "lead-old": {} } }));
+  forgetClosed(
+    { "lead-old": { asked: { id: "a1" }, request: "r1" } },
+    new Map([["lead-old", "r2"]]),
+    NOW,
+    door,
+  );
+  expect([calls, state.keepAlive]).toEqual([[["settle", "a1"]], {}]);
+});
+
 it("a closed lead's open question is settled with it", () => {
   const { door, calls, state } = fakeDoor({}, /** @type {any} */ ({ keepAlive: { "lead-old": {} } }));
-  forgetClosed({ "lead-old": { asked: { id: "a1" } } }, new Set(), NOW, door);
+  forgetClosed({ "lead-old": { asked: { id: "a1" } } }, new Map(), NOW, door);
   expect([calls, state.keepAlive]).toEqual([[["settle", "a1"]], {}]);
 });
 

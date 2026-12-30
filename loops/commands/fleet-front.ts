@@ -15,6 +15,7 @@ import { MachineConfigError } from "../config/machine.ts";
 import { STATUS_SUFFIX, readyCli } from "../fleet/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { StoreError } from "../store/private-store-read.ts";
+import { ANSWER_FORM, DISMISS_FORM } from "./fleet-answer-forms.ts";
 import { UsageError } from "./fleet-args.ts";
 import type { Ctx } from "./fleet-args.ts";
 import { promptLinesVerb } from "./fleet-prompt-lines.ts";
@@ -36,8 +37,8 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 ledger): written first when none is stored or something changed since
                                 (--force: write one anyway), else the stored one; refused while this
                                 account's usage is limited
-  fleet answer <project> <ask id> <option number or text…> [--said "<the user's words>" | --order <p-id>]
-  fleet answer <project> <ask id> --done
+  ${ANSWER_FORM}
+  ${DISMISS_FORM}
                                 answer (or, --done, dismiss) a project's ask from here: one entry on the
                                 hub, applied by its home dispatcher within about a tick; refused when
                                 the digest lists no such ask, shows it answered or defaulted, for a reply

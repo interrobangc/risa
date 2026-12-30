@@ -217,7 +217,8 @@ export const keptAnswersStep: Step<object, void> = {
       door.update((s) => {
         const keep = (s.keepAlive ??= {});
         if (what === "open") delete keep[kind];
-        else if (what === "stop") keep[kind] = { stopped: true };
+        else if (what === "stop")
+          keep[kind] = { stopped: true, ...(entry.request ? { request: entry.request } : {}) };
         else if (keep[kind]) delete keep[kind].asked;
       });
       say(

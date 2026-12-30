@@ -351,6 +351,11 @@ describe("the planner", () => {
       expect(all.text).toContain(said);
   });
 
+  it("reads the mail left for it before it began, and answers it (RISA-2970)", () => {
+    for (const said of ["`bake messages`", "bake message --reply <id>", "bake messages --done <id>"])
+      expect(plan().text).toContain(said);
+  });
+
   it("asks a fix topic's planner for no PRD (RISA-4326)", () => {
     expect(plan().text).toContain("work/plans/loaf-prd.md");
     const fixes = plan({ fixes: true });
