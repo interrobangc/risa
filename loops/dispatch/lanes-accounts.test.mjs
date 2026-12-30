@@ -12,9 +12,12 @@ import { processOf } from "../shared/processes.ts";
 import { laneAccounts, startAccountOf } from "../scheduling/door.ts";
 import { pick } from "../scheduling/pick.ts";
 import { accountsNow } from "./drain-reading.ts";
+import { pathsOf } from "./state.ts";
 import { machineTick } from "./step-calls-fixture.ts";
+import { laneAccountsStep } from "./step-lanes.ts";
 import { limitsOf, modelHoldStep, programsInUse, startAccountStep } from "./step-limits.ts";
 import { inboxTrustStep } from "./step-keep-alive.ts";
+import { claimStartStep } from "./step-place.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { markStalled } from "../usage/door.ts";
 
@@ -499,6 +502,46 @@ describe("the tick's start account (startAccountStep)", () => {
     // None recorded: the one any launch here takes.
     recorded(undefined);
     expect(opens.backOn("first")).toBe("personal");
+  });
+
+  it("claims a parked topic's return on the account its lane moved to this tick, with that one's budget (RISA-6166)", () => {
+    const w = world(TWO);
+    w.put(0, "prd-first", 99.5, "/acct/personal");
+    w.put(0, "prd-x", 10, "/acct/work");
+    w.lane("first", "personal");
+    // As the tick: what a start opens on is worked out before the pick, the lane moves after it, then the claim.
+    const { backOn } = stepIn(w);
+    expect(backOn("first")).toBe("personal");
+    const facts = /** @type {any} */ ({
+      p: { ...pathsOf(w.p.main, w.env), ...w.p },
+      env: w.env,
+      mode: { dryRun: false },
+      g: { facts: { now: NOW }, state: {}, gate: { busy: false } },
+    });
+    laneAccountsStep.step(facts, /** @type {any} */ ({ fleet: null, acct: { account: null } }), () => {});
+    const choice = { action: "reopen", topic: "first", session: "prd-first", returns: true, reasons: [] };
+    /** @type {any[]} */
+    const claimed = [];
+    const fleet = {
+      ...fleetOf({ personal: 1, work: 4 }),
+      claimIn: (/** @type {unknown} */ _store, /** @type {any} */ c) => (claimed.push(c), { holder: c }),
+    };
+    const started = claimStartStep.step(
+      facts,
+      /** @type {any} */ ({
+        fleet,
+        target: { project: "fixture", store: {} },
+        machine: "galley",
+        account: () => "personal",
+        room: () => ({ ok: true, why: null }),
+        backOn,
+        next: { choice, pickReasons: [], laneCare: false },
+        pickWithout: () => expect.unreachable("the return is claimed"),
+      }),
+      () => {},
+    );
+    expect(started?.start).toBe(true);
+    expect(claimed).toMatchObject([{ topic: "first", account: "work", budget: 4 }]);
   });
 
   it("lets the topic allowed past the drain line start until the stop line, and no other (RISA-5366)", () => {
