@@ -526,7 +526,9 @@ process.exit(Number(process.env.STUB_RC));
     from(pin("2.0.0"));
     refused(await landOn(["--local"]));
     from({ "tools/skills/x.md": "a step" });
-    expect(out(await landOn(["--local"]))).not.toContain("prompt skeptic code");
+    const landed = await landOn(["--local"]);
+    expect(landed.status, out(landed)).toBe(0);
+    expect(git("show", "dev:tools/skills/x.md")).toBe("a step");
   });
 
   it("names the round the gate needs next: 2 after round-1 blockers, none at two round-2 blockers' tip and 3 on a fix, none past round 3 (RISA-2975, RISA-3137)", async (context) => {

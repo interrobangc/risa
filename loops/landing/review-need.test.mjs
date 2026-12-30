@@ -1,8 +1,9 @@
 // Which reviews a change is owed (review-need.ts, RISA-5872), on throwaway repos.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { nothingToReview, ordinaryDocs, reviewNeed } from "./review-need.ts";
 
@@ -72,7 +73,7 @@ describe("reviewNeed", () => {
     ["the project's code", { "web/a.ts": "b", "notes.md": "b" }],
     ["another package moved with the pin", { "pnpm-lock.yaml": LOCK("2.0.0", "2.0.0") }],
   ])("asks both for %s", (_what, files) => {
-    expect(owed(files)).toBe("codex");
+    expect(owed(files)).toBe("both");
   });
 });
 
@@ -88,8 +89,21 @@ it("asks both, saying why, where the project's config doesn't load", () => {
   const env = { ...process.env, RISA_CONFIG: join(repo, "broken.json") };
   const words = [join(import.meta.dirname, "review-need.ts"), repo, "dev", "work"];
   const r = runShort(process.execPath, words, { cwd: repo, encoding: "utf8", env });
-  expect(r.stdout.trim()).toBe("codex");
+  expect(r.stdout.trim()).toBe("both");
   expect(r.stderr).toContain("review-need: ");
+});
+
+it("asks the code review of a file the project's own config names as a role's words", () => {
+  const repo = branchOf({ "h/fix.md": "b" });
+  const config = {
+    ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")),
+    roles: { hotfix: { replacement: "h/fix.md" } },
+  };
+  writeFileSync(join(repo, "own.json"), json(config));
+  const env = { ...process.env, RISA_CONFIG: join(repo, "own.json") };
+  const words = [join(import.meta.dirname, "review-need.ts"), repo, "dev", "work"];
+  const r = runShort(process.execPath, words, { cwd: repo, encoding: "utf8", env });
+  expect(r.stdout, r.stderr).toMatch(/^code ./);
 });
 
 describe("ordinaryDocs", () => {

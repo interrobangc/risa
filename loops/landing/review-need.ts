@@ -3,10 +3,10 @@
 //   none    ordinary docs and moves of the Risa pin alone
 //   code    the code review alone: Markdown that agents act on (a prompt, a skill, a role doc), and docs and
 //           tooling, a change that proposes no CI tier
-//   codex   the code review and Codex's: the rest, and whatever git, the config or the check plan can't say
+//   both    the code review and Codex's: the rest, and whatever git, the config or the check plan can't say
 //
 //   node landing/review-need.ts <repo> <base> <tip>
-//       one line: `none`, `code <what turns Codex's review off>` or `codex`; exit 2 on a wrong call.
+//       one line: `none`, `code <what turns Codex's review off>` or `both`; exit 2 on a wrong call.
 //       landing-lib.sh's review_need, for pr.sh and review.sh
 //
 // Which PR types ask Codex at all is the config's to say (codex-types.ts), asked beside this.
@@ -87,7 +87,7 @@ export function codexOffBy(repo: string, base: string, tip: string): string {
 export function reviewNeed(repo: string, base: string, tip: string): string {
   if (nothingToReview(repo, base, tip)) return "none";
   const off = codexOffBy(repo, base, tip);
-  return off ? `code ${off}` : "codex";
+  return off ? `code ${off}` : "both";
 }
 
 if (isMain(import.meta.url)) {
@@ -101,6 +101,6 @@ if (isMain(import.meta.url)) {
   } catch (e) {
     // The strictest answer: a change nobody could read is owed both.
     console.error(`review-need: ${e instanceof Error ? e.message : e}`);
-    console.log("codex");
+    console.log("both");
   }
 }

@@ -173,7 +173,7 @@ done_unasked() {
 }
 if ((!again)); then
   owed_by "$(git -C "$main" rev-parse "$ref")"
-  [[ $owed == codex ]] || done_unasked "$(pr_head)"
+  [[ $owed == both ]] || done_unasked "$(pr_head)"
 fi
 # Nor for a PR type the config's `codexReview` turns off (RISA-4567; codex-type.sh): only --again, an
 # explicit ask, reads on.

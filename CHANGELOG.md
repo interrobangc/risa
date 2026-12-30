@@ -6,7 +6,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **A branch that changes docs alone lands without the whole static check, and a Markdown-only hotfix without Codex:** `risa check-and-land` checks only the docs' format from the first call on, where it did so only on a later one, and a hotfix whose whole diff is Markdown waits for no Codex review. A project does nothing (RISA-5787, RISA-5778)
 - **What a change is decides which reviews its landing waits for,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none; prompts, skills, role docs (the files the config's `roles` names too), and docs and tooling that propose no CI tier have the code review and no Codex; the rest has both. A pin bump no longer waits for a review, and a Markdown-only change of a prompt, a skill or a role doc now needs a code review, where it had none. A `--local` landing asks for what it did. A project does nothing (RISA-5872)
 
 ## v0.61.0

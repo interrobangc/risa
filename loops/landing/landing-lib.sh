@@ -33,8 +33,8 @@ docs_re='\.md$'
 # isn't docs only. The rule is landing/trunk-drift.ts's; anything but 0 is no.
 docs_only() { node "$loops_lib_dir/landing/trunk-drift.ts" docs-only "$main" "$1" "$2" "$docs_re"; }
 # review_need BASE TIP → the reviews BASE...TIP is owed by what it is (landing/review-need.ts): `none`,
-# `code <what turns Codex off>` or `codex`, which is also the answer when it can't be asked.
-review_need() { node "$loops_lib_dir/landing/review-need.ts" "$main" "$1" "$2" || echo codex; }
+# `code <what turns Codex off>` or `both`, which is also the answer when it can't be asked.
+review_need() { node "$loops_lib_dir/landing/review-need.ts" "$main" "$1" "$2" || echo both; }
 
 # The tier and the CI verdict.
 
