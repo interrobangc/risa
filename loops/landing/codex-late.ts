@@ -21,6 +21,8 @@ export type LateFacts = {
   /** `risa backlog …` and `risa review …` */
   backlog: RunCli;
   review: RunCli;
+  /** hears what the report wouldn't say: why the items name no topic */
+  say?: (line: string) => void;
   /** why nothing is filed on this call (another check didn't pass); null or absent: file */
   notNow?: string | null;
   /** what stops the filing by now, no command starting after it: the call's time limit, the trunk's move into a conflict */
@@ -33,18 +35,23 @@ export const hasLate = (answer: CheckAnswer): boolean =>
 
 const firstLine = (text: string): string => text.trim().split("\n")[0]?.trim() ?? "";
 
-/** `--prd` of the running bug topic, read through BACKLOG; none where it is held, closed or can't be read: the item waits for triage. */
-async function bugTopic(backlog: RunCli): Promise<string[]> {
+/**
+ * `--prd` of the running bug topic, the one a project's redirect names in its place, read through BACKLOG;
+ * none where it is held, retired or can't be read (said): the item then waits for triage.
+ */
+async function bugTopic({ backlog, say }: LateFacts): Promise<string[]> {
   const r = await backlog(["prd", "list", "--json"]);
-  if (r.status !== 0) return [];
   try {
-    const rows = JSON.parse(r.stdout) as { topic: string; flags?: string[] }[];
-    const flags = rows.find((row) => row.topic === BUG_TOPIC)?.flags ?? [];
-    return flags.includes("standing") && !flags.includes("hold")
-      ? ["--prd", BUG_TOPIC, "--status", "triaged"]
-      : [];
-  } catch {
-    // fallback: rows that can't be read name no topic, so the item waits for triage
+    if (r.status !== 0) throw new Error(firstLine(r.stderr) || `exit ${r.status}`);
+    const rows = JSON.parse(r.stdout) as { topic: string; flags?: string[]; redirect?: string }[];
+    const named = (topic: string) => rows.find((row) => row.topic === topic);
+    const row = named(named(BUG_TOPIC)?.redirect ?? BUG_TOPIC);
+    const runs = row?.flags?.includes("standing") && !["hold", "done"].some((f) => row.flags?.includes(f));
+    return row && runs ? ["--prd", row.topic, "--status", "triaged"] : [];
+  } catch (e) {
+    say?.(
+      `check-and-land: the backlog's topics can't be read (${(e as Error).message}): Codex's findings are filed for triage`,
+    );
     return [];
   }
 }
@@ -58,8 +65,9 @@ async function itemOf(
 ): Promise<{ item: string } | { why: string }> {
   const words = f.what.replace(/^P\d\s+/, "");
   const note = `Codex's ${f.priority} finding at ${f.where} on ${on}${branch}'s PR, filed there and not fixed (findings below P1 are filed).`;
+  const title = `${f.where}: ${words}`;
   const add = (more: string, ...rest: string[]) =>
-    backlog(["add", "bug", `${f.where}: ${words}`, ...under, ...rest, "--note", `${note}${more}`]);
+    backlog(["add", "bug", title, ...under, ...rest, "--note", `${note}${more}`]);
   let r = await add("");
   // The match is by shared words, over landed items too: it may be another fault, so this one is kept beside it.
   if (r.status === 3 && !stopped?.()) {
@@ -67,6 +75,9 @@ async function itemOf(
       .split("\n")
       .filter((l) => /^\s+\S/.test(l))
       .map((l) => l.trim());
+    // Filed on an earlier call whose reply on the thread failed: that item is this finding's.
+    const own = alike.find((l) => l.endsWith(title) && !/^\S+\s+(landed|live|dropped)\b/.test(l));
+    if (own) return { item: own.split(/\s/)[0]! };
     r = await add(
       ` It looks like ${alike.join("; ") || "an existing item"}: drop it if it is the same.`,
       "--anyway",
@@ -104,7 +115,12 @@ export async function fileLate(answer: CheckAnswer, f: LateFacts): Promise<Check
       unfiled(`${before} came first`);
       continue;
     }
-    under ??= await bugTopic(f.backlog);
+    under ??= await bugTopic(f);
+    const by = f.stopped?.();
+    if (by) {
+      unfiled(`${by} came first`);
+      continue;
+    }
     const got = await itemOf(finding, f, under, on);
     const since = f.stopped?.();
     if ("why" in got) {

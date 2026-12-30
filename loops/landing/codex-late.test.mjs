@@ -64,11 +64,38 @@ describe("Codex's findings below P1", () => {
   it.each([
     ["running", ["standing", "builder"], ["--prd", "fixes-bug", "--status", "triaged"]],
     ["held", ["standing", "hold"], []],
+    ["retired", ["standing", "done"], []],
     ["not there", null, []],
   ])("go to the project's bug topic, here %s", async (_, flags, under) => {
     const f = facts({ rows: flags ? [{ topic: "fixes-bug", flags }] : [] });
     await fileLate(failed([finding("P2", 1)], 1), f);
     expect(f.calls.backlog[0].slice(3, -2)).toEqual(under);
+  });
+
+  it("go where the project redirects its bug topic, unless that one is held", async () => {
+    const to = async (flags) => {
+      const rows = [
+        { topic: "fixes-bug", flags: ["standing"], redirect: "mends" },
+        { topic: "mends", flags },
+      ];
+      const f = facts({ rows });
+      await fileLate(failed([finding("P2", 1)], 1), f);
+      return f.calls.backlog[0].slice(3, -2);
+    };
+    expect(await to(["standing"])).toEqual(["--prd", "mends", "--status", "triaged"]);
+    expect(await to(["standing", "hold"])).toEqual([]);
+  });
+
+  it("say why where the topics can't be read, and start no filing once the limit came during that read", async () => {
+    const lines = [];
+    const f = { ...facts({ rows: null }), say: (l) => lines.push(l) };
+    expect((await fileLate(failed([finding("P2", 1)], 1), f)).result).toBe("passed");
+    expect(lines).toHaveLength(1);
+    let asked = 0;
+    const cut = { ...facts(), stopped: () => (asked++ ? "the time limit" : null) };
+    const got = await fileLate(failed([finding("P2", 1)], 1), cut);
+    expect(got.findings[0].what).toContain("NOT FILED: the time limit came first");
+    expect(cut.calls.backlog).toEqual([]);
   });
 
   it("still holds on a P0, a P1 and a finding with no priority, filing the rest", async () => {
@@ -98,7 +125,7 @@ describe("Codex's findings below P1", () => {
     // `backlog add` stops on shared words, over landed items too: another fault's item is no filing of this one, so it is filed beside it.
     const stderr = [
       "backlog: this looks like what's already filed or in the inbox; nothing was added:",
-      "  RISA-640 (landed) src/dose.ts:381: Handle awake directions in scheduleFrom",
+      "  RISA-640  landed  fixes-bug  src/dose.ts:381: Handle awake directions in scheduleFrom",
       "Note the existing item (risa backlog note RISA-<n> …), or rerun with --anyway.",
     ].join("\n");
     const alike = facts({
@@ -107,6 +134,22 @@ describe("Codex's findings below P1", () => {
     const beside = await fileLate(failed([finding("P2", 1)], 4), alike);
     expect(beside).toMatchObject({ result: "passed", others: [{ item: "RISA-901" }] });
     expect(alike.calls.backlog.at(-1).at(-1)).toContain("RISA-640");
+
+    // One an earlier call filed, its thread left open by a failed reply, is not filed twice.
+    const own = "looks like:\n  RISA-901  triaged  fixes-bug  src/dose.ts:1: finding 1\n";
+    const again = facts({ backlog: () => ({ status: 3, stderr: own }) });
+    expect(await fileLate(failed([finding("P2", 1)], 2), again)).toMatchObject({
+      ...{ result: "passed", others: [{ item: "RISA-901" }] },
+    });
+    expect(again.calls.backlog).toHaveLength(1);
+    // The same words on one that landed are the fault come back.
+    const back = facts({
+      backlog: (args) =>
+        args.includes("--anyway")
+          ? { stdout: "added RISA-902\n" }
+          : { status: 3, stderr: own.replace("triaged", "landed (archived)") },
+    });
+    expect((await fileLate(failed([finding("P2", 1)], 2), back)).others[0].item).toBe("RISA-902");
   });
 
   it("files nothing while another check of the call hasn't passed, and says which (RISA-5167)", async () => {
