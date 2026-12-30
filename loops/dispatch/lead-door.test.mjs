@@ -251,4 +251,42 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
       expect(told.slice(1)).toEqual([{ text: expect.stringContaining("lead-quays is up"), to: "backlog" }]);
     },
   );
+
+  it(
+    "left by its machine, is another's to open, to open again when it dies early, and to tell of",
+    long,
+    async () => {
+      const id = await asked("berths");
+      goes = "lost";
+      expect(tick("galley", NOW)).toHaveLength(1);
+      const left = /** @type {any} */ (readRequest(dir, id));
+      expect(left).toMatchObject({ machine: "galley", state: "opened", askedAt: expect.any(String) });
+
+      // Taken by the keep-alive once any watch of galley's would have given it up.
+      goes = "up";
+      const later = NOW + 20 * MIN;
+      expect(tick("skiff", later)).toEqual([
+        expect.stringMatching(/open-session\.sh lead-berths --main-checkout$/),
+      ]);
+      const taken = readRequest(dir, id);
+      expect(taken).toMatchObject({ machine: "skiff", state: "opened" });
+      expect(taken?.confirmedAt).toBeUndefined();
+      // Galley, back, no longer settles it.
+      vi.stubEnv("RISA_MACHINE_NAME", "galley");
+      expect(applyWatch(dir, [{ action: "fail", request: left, why: "late" }], later)).toEqual([]);
+      expect(readRequest(dir, id)?.state).toBe("opened");
+
+      // Dead within its first minute: opened once more, by its request.
+      const ended = new Date(later + MIN / 2).toISOString();
+      writeRecord(recordsOf("skiff"), "lead-berths", { ended, exit: 1 });
+      expect(tick("skiff", later + MIN)).toEqual([expect.stringMatching(/ lead-berths .*--role lead /)]);
+      expect(readRequest(dir, id)).toMatchObject({ state: "opened", retried: 1, machine: "skiff" });
+      expect(row("berths")?.request).toBe(id);
+      expect(told).toEqual([]);
+
+      expect(tick("skiff", later + 3 * MIN)).toEqual([]);
+      expect(readRequest(dir, id)?.confirmedAt).toBeTruthy();
+      expect(told).toEqual([{ text: expect.stringContaining("lead-berths is up"), to: "backlog" }]);
+    },
+  );
 });
