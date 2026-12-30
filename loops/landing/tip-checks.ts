@@ -351,7 +351,8 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     trunk: o.base,
     worktree: o.worktree,
     synced: o.synced,
-    changed: () => git("diff", "--name-only", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
+    changed: () =>
+      git("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
     tooling,
     command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
     ready: readyAt(o),

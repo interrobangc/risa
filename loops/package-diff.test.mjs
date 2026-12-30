@@ -83,16 +83,18 @@ describe("the short run of prompts' words (RISA-6000)", () => {
       { file: "loops/b.test.mjs", text: "" },
       { file: "loops/review/code-brief.test.mjs", text: "" },
     ];
+    // Never written whole: this very test would read as one that renders the briefs.
+    const helper = ["brief", "renders.ts"].join("-");
     const READER = 'wordsAt(new URL("./words.md", import.meta.url))';
     const modules = [
       { file: "release/ship.ts", text: READER },
       { file: "loops/review/brief-words.ts", text: READER },
-      { file: "loops/test-support/brief-renders.ts", text: "" },
+      { file: `loops/test-support/${helper}`, text: "" },
     ];
     const ship = { file: "release/ship-changelog.test.mjs", text: 'import { draft } from "./ship.ts";' };
     const picked = (...changed) => promptTests(changed, [...tests, ship], modules);
     // One that judges every rendered brief, whichever area's words changed.
-    const judge = { file: "loops/z.test.mjs", text: 'import { r } from "./test-support/brief-renders.ts";' };
+    const judge = { file: "loops/z.test.mjs", text: `import { r } from "./test-support/${helper}";` };
     expect(promptTests(["loops/fleet/words.md"], [judge], modules)).toEqual([judge.file]);
     expect(picked("loops/review/words.md")).toContain("loops/review/code-brief.test.mjs");
     expect(picked("loops/review/words.md")).not.toContain(ship.file);

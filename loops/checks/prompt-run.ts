@@ -60,6 +60,7 @@ function parts(dir: string, ...args: string[]): string[] | null {
     maxBuffer: 64 << 20,
     stdio: ["ignore", "pipe", "inherit"],
   });
+  if (r.error) console.error(`prompt-run: git couldn't run: ${r.error.message}`);
   return r.status === 0 ? r.stdout.split("\0").filter(Boolean) : null;
 }
 
@@ -87,6 +88,7 @@ if (isMain(import.meta.url)) {
   const tests = changed && added ? promptRun([...changed, ...added], dir) : null;
   if (tests?.length) {
     const r = spawnSync("pnpm", ["exec", "vitest", "run", ...tests], { stdio: "inherit" });
+    if (r.error) console.error(`prompt-run: pnpm couldn't run the tests: ${r.error.message}`);
     process.exit(r.status ?? 1);
   }
   console.error("prompt-run: not a change of prompts' words and docs alone: run the whole check");
