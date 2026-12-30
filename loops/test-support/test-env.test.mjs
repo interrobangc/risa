@@ -49,6 +49,7 @@ const RUNNING_CHECK = {
   RISA_CHECK_COUNTS: "/tmp/risa-check-counts.x",
   RISA_LEASE_HELD: "check 1 4242",
   RISA_LEASE_QUEUED: "1",
+  RISA_LEASE_ROOT: "/tmp/risa-leases.x",
   RISA_CHECK_STEPS: "4",
   RISA_CHECK_FILES: "1",
   RISA_CHECK_FILES_LIST: "/tmp/risa-check-files.x/list",

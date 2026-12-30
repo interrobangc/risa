@@ -347,10 +347,10 @@ describe("releasing", SLOW, () => {
 
 describe("an outer check's state (RISA-3610)", SLOW, () => {
   it("never reaches a test: a queued take beats only into the state folder its case sets", async () => {
-    // The global setup drops CHECK_VARS, so the fixture env spread from process.env holds none.
+    // The global setup drops CHECK_VARS, so the fixture env spread from process.env holds none but its own lease root.
     for (const name of CHECK_VARS) {
       expect(process.env).not.toHaveProperty(name);
-      expect(env).not.toHaveProperty(name);
+      if (name !== "RISA_LEASE_ROOT") expect(env).not.toHaveProperty(name);
     }
     const state = join(root, "beat-state");
     mkdirSync(state);
