@@ -96,6 +96,17 @@ export function forgetClosed(
   }
 }
 
+/** KEEP without what is another lead's than the open one of LEADS: a dry run, which forgets nothing, decides without it too. */
+export function keptOf<E extends { request?: string }>(
+  keep: Record<string, E>,
+  leads: KeptLead[],
+): Record<string, E> {
+  const requests = new Map(leads.map(({ lead }) => [lead.session, lead.request]));
+  const own = ([session, { request }]: [string, E]) =>
+    !request || (requests.get(session) ?? request) === request;
+  return Object.fromEntries(Object.entries(keep).filter(own));
+}
+
 /** Says each session live here under an open lead's name that is no lead: it is left alone, and the lead waits. */
 function sayOthers({ g }: StepFacts, leads: AreaLead[], say: Say) {
   for (const { session } of leads) {

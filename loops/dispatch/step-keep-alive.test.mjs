@@ -126,6 +126,13 @@ describe("the open leads of areas (RISA-1427)", () => {
     expect(up["lead-tides"].action).toBe("none");
   });
 
+  it("aren't held by what is remembered of an earlier lead of the area (RISA-5971)", () => {
+    const keepOf = (/** @type {string} */ request) => ({ "lead-tides": { stopped: true, request } });
+    const action = (/** @type {string} */ request) =>
+      decided({ leads: [lead("tides")], state: { keepAlive: keepOf(request) } })["lead-tides"].action;
+    expect([action("r-old"), action(lead("tides").lead.request)]).toEqual(["open", "none"]);
+  });
+
   it("with none, the keep-alive decides as before", () => {
     expect(decided({ leads: [] })).toEqual(decided({}));
   });
