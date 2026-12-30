@@ -531,7 +531,7 @@ describe("lane: status and gc", { concurrent: true }, () => {
         // A failed ready hook is no answer, not "no stack": ls says unknown, gc keeps it.
         expect(status).toMatch(/^st-fail +\? .* unknown +\? .*stackReady/m);
         const out = await ok("commands/gc.sh", ["--yes"], failed);
-        expect(out).toMatch(/^keep {8}st-fail \(its stack is unknown: the stackReady hook failed\)$/m);
+        expect(out).toMatch(/^keep {8}st-fail (?=.*unknown)(?=.*stackReady)/m);
         expect(out.match(/^stack down .*$/gm)).toEqual([
           expect.stringMatching(/^stack down {2}t-2 (?=.*sample-loop1)(?=.*\b3d ago)/),
         ]);

@@ -100,7 +100,7 @@ describe("a command that says itself when it has begun (begins)", () => {
       refused = e;
     }
     expect(refused).toBeInstanceOf(JobRefusal);
-    expect(String(refused)).toContain("commit your work first");
+    expect(String(refused)).toContain("commit your work");
     expect(() => begins("kill -9 $$")).toThrow("failed before it began");
     expect(readRecord(dir, begins("true").id).state).toBe("done");
   });

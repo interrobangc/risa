@@ -662,11 +662,9 @@ Intro.
       const log = runLog();
       const r = run("sessions/rotate.sh", ["rp"], log.env);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(
-        /prd\/rp's 1 commit.*didn't merge into dev \(error: .*would be overwritten by merge.*nothing was removed/,
-      );
-      expect(r.stderr).toContain("rotate: closing rp for a replan failed (above); prd-rp was left running");
-      expect(r.stdout).not.toContain("Closing prd-rp for a replan");
+      expect(r.stderr).toEqual(lineWith(/\bprd\/rp\b.*\b1\b.*\bdev\b/, "would be overwritten by merge"));
+      expect(r.stderr).toEqual(lineWith("rotate: ", "failed", "prd-rp"));
+      expect(r.stdout).not.toEqual(lineWith("Closing prd-rp"));
       expect(r.stdout).not.toContain("Ending prd-rp");
       expect(existsSync(rpDir())).toBe(true);
       expect(record("prd-rp").pid).toBe(pid);

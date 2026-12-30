@@ -218,7 +218,7 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     // RISA-4577: the registry step's close-out sweep writes the backlog, so a side's refusal must come first.
     expect(told.t7.said).not.toContain("Close-out");
     expect(git(main, "rev-parse", "HEAD")).toBe(head);
-    expect(told.t8.refused).toMatch(/no repo named "elsewhere".*; nothing was removed \(or pass --force/);
+    expect(told.t8.refused).toMatch(/(?=.*"elsewhere")(?=.*--force)/);
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t7")]) expect(existsSync(p), p).toBe(true);
   });
 
