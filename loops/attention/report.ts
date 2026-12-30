@@ -33,18 +33,11 @@ import { createAsk } from "./asks.ts";
 import { asksDirOf } from "./asks-store.ts";
 import { age } from "../shared/age.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
-import {
-  CONFIG_NAME,
-  ConfigError,
-  checkoutRoot,
-  configIn,
-  configPath,
-  loadConfig,
-  storeNameOf,
-  toolCmd,
-} from "../config/config.ts";
+import { checkoutRoot, configPath, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { configFor, loadMachineConfig, mainOf } from "../config/machine.ts";
+import { configFor, mainOf } from "../config/machine.ts";
+import { configuredRepos, toolRepo } from "../config/tool-repo.ts";
+import type { ConfiguredRepo } from "../config/tool-repo.ts";
 import { MessageError } from "../messaging/door.ts";
 import { ReportError } from "./report-error.ts";
 import { releaseOf } from "../shared/this-release.ts";
@@ -116,11 +109,11 @@ export function reportTarget({
 }: {
   config: Record<string, any>;
   risa?: boolean;
-  repos?: { path: string; config: Record<string, any> }[];
+  repos?: ConfiguredRepo[];
 }): { project: string; risa: boolean } | { refused: string } {
   const own = storeNameOf(config);
   if (!risa || config.tool?.self === true) return { project: own, risa: false };
-  const tool = repos.find((r) => r.config?.tool?.self === true);
+  const tool = toolRepo(repos);
   if (!tool)
     return {
       refused:
@@ -239,23 +232,6 @@ export function parseArgs(argv: string[]) {
   return { ...opts, what: rest[0], session, main };
 }
 
-/** The machine config's repos with their configs (a repo whose config won't load is left out). */
-export function machineRepos(
-  env: Record<string, string | undefined>,
-): { path: string; config: Record<string, any> }[] {
-  const machine = loadMachineConfig({ env });
-  if (!machine) return [];
-  return machine.repos.flatMap((r: { path: string }) => {
-    try {
-      const path = configIn(r.path) ?? join(r.path, CONFIG_NAME);
-      return [{ path: r.path, config: loadConfig({ path, env }).config }];
-    } catch (e) {
-      if (!(e instanceof ConfigError)) throw e;
-      return [];
-    }
-  });
-}
-
 const real = (p: string): string => {
   try {
     return realpathSync(p);
@@ -321,7 +297,7 @@ export function runReport(
 ): string[] {
   const args = parseArgs(argv);
   const { top, main, config, env: runEnv } = reportPlace({ main: args.main, env, cwd });
-  const target = reportTarget({ config, risa: args.risa, repos: args.risa ? machineRepos(runEnv) : [] });
+  const target = reportTarget({ config, risa: args.risa, repos: args.risa ? configuredRepos(runEnv) : [] });
   if ("refused" in target) throw new ReportError(target.refused);
   const session = reporter(args.session, { top, main, env: runEnv });
   const machine = machineName(runEnv);

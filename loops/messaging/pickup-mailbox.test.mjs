@@ -170,7 +170,7 @@ describe("the pickup of a moved checkout", () => {
       message("kept there", { ...ended, keep: true }),
       message("kept there for the project", { keep: true }),
     );
-    await take({ where: { lead: false, holderOf: () => null } });
+    await take({ where: { lead: false, holderOf: () => null, shared: false } });
     expect(await mail("slice-tarts-1")).toEqual(["m1 kept here"]);
     const left = ["not kept", "kept there", "kept there for the project"];
     await take();
@@ -178,6 +178,59 @@ describe("the pickup of a moved checkout", () => {
     const r = await take({ now: Date.now() + SESSION_KEEP_MS });
     expect(r.dropped).toHaveLength(left.length);
     expect(await untaken()).toEqual([]);
+  });
+
+  describe("of a project that shares the main backlog chat (RISA-1426)", () => {
+    const where = (/** @type {boolean} */ shared, lead = false) => ({ lead, holderOf: () => null, shared });
+    const chair = () => new Set(["coordinator"]);
+
+    it("files backlog mail for the coordinator where that is live: from a peer, sent here, or the console's", async () => {
+      await send(
+        message("a peer's", { session: "backlog" }),
+        message("sent here", { session: "backlog", machine: "alpha", keep: true }),
+        message("sent there", { session: "backlog", keep: true }),
+        message("the console's", { session: "backlog", via: "console" }),
+      );
+      await take({ where: where(true), liveSessions: () => new Set(["backlog"]) });
+      expect(await untaken()).toHaveLength(4);
+      await take({ where: where(true), liveSessions: chair });
+      expect(await mail("")).toEqual(["m1 a peer's", "m2 sent here", "m3 sent there", "m4 the console's"]);
+      expect(await mail("backlog")).toEqual([]);
+    });
+
+    it("keeps it on the hub however long no coordinator is live, a kept one too", async () => {
+      await send(
+        message("a peer's", { session: "backlog" }),
+        message("sent here", { session: "backlog", machine: "alpha", keep: true }),
+      );
+      const r = await take({ where: where(true, true), now: Date.now() + 2 * SESSION_KEEP_MS });
+      expect(r.dropped).toEqual([]);
+      expect(await untaken()).toHaveLength(2);
+    });
+
+    it("goes by the setting as it is once the hub has answered", async () => {
+      await send(message("a peer's", { session: "backlog" }));
+      let shared = false;
+      const answered = (/** @type {string} */ op, /** @type {any} */ args) => {
+        shared = true;
+        return hub(op, args);
+      };
+      await take({ hub: answered, where: () => where(shared), liveSessions: chair });
+      expect(await mail("")).toEqual(["m1 a peer's"]);
+    });
+
+    it("moves no mail filed before the key changed, either way", async () => {
+      const both = () => new Set(["backlog", "coordinator"]);
+      const one = async (/** @type {string} */ text, /** @type {boolean} */ shared) => {
+        await send(message(text, { session: "backlog" }));
+        await take({ where: where(shared), liveSessions: both });
+      };
+      await one("before", false);
+      await one("while on", true);
+      await one("off again", false);
+      expect(await mail("backlog")).toEqual(["m1 before", "m2 off again"]);
+      expect(await mail("")).toEqual(["m1 while on"]);
+    });
   });
 
   it("with the hub down keeps the note's boxes under a new time, and makes no note of its own", async () => {
@@ -335,6 +388,46 @@ describe("a moved checkout's outbox", () => {
     await pickupPass({ main, facts: pickupFacts, env, hub, stateDir, err: quiet });
     expect(await mail("slice-tarts-1")).toEqual(["m1 the oven is free"]);
   });
+
+  it(
+    "leaves a backlog row to a watcher that knows whether the project shares the chat, the lead unread or not",
+    async () => {
+      withStore();
+      await send(message("a peer's", { session: "backlog" }));
+      const lock = join(main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      const opened = async () => ({ ...db, end: async () => {} });
+      let reads = 0;
+      let live = ["backlog", "coordinator"];
+      const facts = {
+        ...pickupFacts,
+        liveSessions: () => new Set(live),
+        where: () => {
+          throw new Error("no lease");
+        },
+        shared: () => {
+          if (!reads++) throw new Error("no config");
+          return true;
+        },
+      };
+      const running = watch({ main, facts, env, connect: opened, hub });
+      try {
+        const by = Date.now() + scaledWait(5000);
+        while ((await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+        expect(await mail("")).toEqual(["m1 a peer's"]);
+        expect(await mail("backlog")).toEqual([]);
+      } finally {
+        live = [];
+        unlinkSync(lock);
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
 
   it(
     "is drained by the watcher of a machine that doesn't lead, which leaves the project's row to the lead",

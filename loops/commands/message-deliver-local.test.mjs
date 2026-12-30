@@ -305,7 +305,12 @@ describe("a console message for the backlog or coordinator, by the project's lea
       stateDir: join(home, "state"),
       out: () => {},
     };
-    await pickup({ ...opts, project, liveSessions, where: { lead: true, holderOf: () => null } });
+    await pickup({
+      ...opts,
+      project,
+      liveSessions,
+      where: { lead: true, holderOf: () => null, shared: false },
+    });
     const filed = [
       await listHere(backlogMailbox(home), {}, there),
       await listHere(ownMailbox(home, there), {}, there),

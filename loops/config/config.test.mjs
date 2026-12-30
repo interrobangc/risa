@@ -759,6 +759,22 @@ describe("backlogIds", () => {
   });
 });
 
+describe("backlog.shared", () => {
+  it("is a yes or no, and never beside tool.self", () => {
+    expect(configProblems(changed((c) => (c.backlog.shared = true)))).toEqual([]);
+    expect(configProblems(changed((c) => (c.backlog.shared = "yes")))).toHaveLength(1);
+    const both = (/** @type {boolean} */ shared) =>
+      configProblems(
+        changed((c) => {
+          c.backlog.shared = shared;
+          c.tool.self = true;
+        }),
+      );
+    for (const shared of [true, false])
+      expect(both(shared)).toEqual([expect.stringMatching(/^backlog\.shared: .*tool\.self/)]);
+  });
+});
+
 describe("branchKinds", () => {
   it("reads the fixture's branches, and another's prefixes", () => {
     const here = branchKinds();

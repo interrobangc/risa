@@ -22,6 +22,9 @@ import { thisMachine } from "../store/live-backend.ts";
 /** What this area refuses, in words for the caller. */
 export class AskError extends Error {}
 
+/** The ask ID of another PROJECT as a reader here names it. */
+export const inProject = (project: string, id: string): string => `${project}/${id}`;
+
 /** How many days a report is listed before the tidy expires it (RISA_ASK_REPORT_DAYS). */
 export const REPORT_DAYS = 2;
 /** How long a report message is left to a live tender (report-hold.ts), in minutes (RISA_REPORT_MIN). */

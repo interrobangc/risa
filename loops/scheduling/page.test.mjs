@@ -22,9 +22,14 @@ const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
 const map = loadMap(ROOT);
 const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
 
-/** The contexts the hub's child may load from. */
-const HUB_CHILD =
-  "attention config fleet landing messaging providers queueing review scheduling shared store usage";
+/** The contexts the hub's child may load any module of. */
+const HUB_CHILD = "attention config fleet messaging providers queueing shared store usage".split(" ");
+/** Those it may load these modules of alone. @type {Record<string, string[]>} */
+const HUB_CHILD_ONLY = {
+  scheduling: ["loops/scheduling/claim-rules.ts"],
+  landing: ["loops/landing/hub-journal.ts", "loops/landing/land-note.ts"],
+  review: ["loops/review/hub-skeptics.ts"],
+};
 
 /** TEXT without its comment lines. @param {string} text */
 const codeIn = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*|#).*$/gm, "");
@@ -109,17 +114,24 @@ describe("scheduling's page", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
   });
 
-  // Every hub call starts it, so nothing that runs sessions, topics or the backlog may come in by a door
-  // it reads (RISA-5809): a new context here, or more of scheduling or landing, is a choice, never a side effect.
+  // Every hub call starts it, so nothing that runs sessions, topics or the backlog may come in by a door it
+  // reads (RISA-5809): what is new here is a choice, never a side effect. Loading less is always fine (RISA-5819).
   it("keeps the hub's child to the contexts whose operations it serves, and what they rest on", () => {
     const loaded = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts")), (f) =>
       f.slice(ROOT.length + 1),
     );
-    const of = (/** @type {string} */ context) => loaded.filter((f) => contextOf(map, f) === context).sort();
-    expect(Array.from(new Set(loaded.map((f) => contextOf(map, f)))).sort()).toEqual(HUB_CHILD.split(" "));
-    expect(of("scheduling")).toEqual(["loops/scheduling/claim-rules.ts"]);
-    expect(of("landing")).toEqual(["loops/landing/hub-journal.ts", "loops/landing/land-note.ts"]);
-    expect(of("review")).toEqual(["loops/review/hub-skeptics.ts"]);
+    const beyond = loaded.filter((f) => {
+      const context = contextOf(map, f) ?? "";
+      return HUB_CHILD_ONLY[context] ? !HUB_CHILD_ONLY[context].includes(f) : !HUB_CHILD.includes(context);
+    });
+    expect(beyond).toEqual([]);
+  });
+
+  // What the store's git calls take their limit from, and a path's real place: read by nearly every module,
+  // the hub's child among them, so an import of theirs would reach all of it (RISA-5818).
+  it("keeps the time limit and the paths free of every other module", () => {
+    for (const f of ["deadline.ts", "paths.ts"].map((name) => resolve(HERE, "../shared", name)))
+      expect(Array.from(loadedModules(f))).toEqual([f]);
   });
 
   it("keeps the ledger free of the backlog", () => {

@@ -230,24 +230,27 @@ function fileEntry(filing: Filing): number | null {
 }
 
 /**
- * MAIN's own card ASK accepted by the session ACCEPTEDBY with REPLY, filed as another project's is, so that an answer
- * the user filed first and no tick has applied yet stands. The entry's n; null: no inbox store, so none can wait.
+ * Card ASK, MAIN's own or that of OTHER, a project that shares its backlog chat, accepted by the session ACCEPTEDBY
+ * with REPLY: filed as `fleet answer` files one, so that an answer the user filed first and no tick has applied yet
+ * stands. The entry's n; null: no inbox store, so none can wait.
  */
 export function fileAcceptance(
   { main, env }: Pick<Ctx, "main" | "env">,
   ask: Ask,
   reply: string,
   acceptedBy: ProjectSession,
+  other: string | null = null,
 ): number | null {
   const config = configAt(main, env);
   const repo = storeRepoFor(config, env);
   if (!repo) return null;
   const store = storeFor(repo, { env });
   // Fetched, so the marker is the tip's.
-  store.read(statusFileFor(storeNameOf(config)));
-  const project = storeNameOf(config);
+  const own = storeNameOf(config);
+  const project = other ?? own;
+  store.read(statusFileFor(project));
   const digest = { project, asks: [digestAsk(ask)] };
-  const by = { ...byHere(env, project), ...acceptedBy };
+  const by = { ...byHere(env, own), ...acceptedBy };
   return fileEntry({
     store,
     env,

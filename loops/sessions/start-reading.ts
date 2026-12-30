@@ -9,7 +9,7 @@
 //
 //   readsOf({ session, record, prefs, items })   the reads, or why there are none (pure)
 //   startReading(reads, run, spill)              their text and whether one failed
-//   sessionStart(env, cwd)                       the command, its exit code
+//   sessionStart(shared, env, cwd)               the command, its exit code
 import { spawn } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,17 +35,34 @@ export type Run = (words: string[]) => Promise<Ran>;
 
 const SERVES = "session start serves the coordinator, a backlog session, a hotfix and a planner";
 
+/** The backlog chat's note in the store's research; a project's own is ownNotes' (the skill desk). */
+const NOTES = "backlog-notes";
+/** PROJECT's own: its store name in small letters, `-` for all a note's name can't hold (research.ts TOPIC). */
+const ownNotes = (project: string) => `${NOTES}-${project.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`;
+
+/** Of the notes LISTED (`research list`: the name, a tab, the rest), the chat's own and those of SHARED. */
+export function chatNotes(listed: string, shared: string[]): string[] {
+  const wanted = new Set([NOTES, ...shared.map(ownNotes)]);
+  return listed
+    .split("\n")
+    .map((line) => line.split("\t")[0] ?? "")
+    .filter((name) => wanted.has(name));
+}
+
 /**
  * The reads of SESSION, whose record is RECORD, each the words of a command, and a closing line;
- * or why it has none. PREFS: the project keeps preferences; ITEMS: a planner's topic's items.
+ * or why it has none. PREFS: the project keeps preferences; ITEMS: a planner's topic's items;
+ * NOTES: the backlog chat's, in a project others share it with.
  */
 export function readsOf(facts: {
   session: string | null;
   record: { kind?: string | null; role?: string | null } | null;
   prefs: boolean;
   items?: string[];
+  /** The notes there are of the backlog chat (NOTES) and of the projects that share it. */
+  notes?: string[];
 }): { reads: string[][]; closing?: string } | { refused: string } {
-  const { session, record, prefs, items = [] } = facts;
+  const { session, record, prefs, items = [], notes = [] } = facts;
   if (!session) return { refused: `this shell is no session's, so it has no start reading: ${SERVES}` };
   const kind = record?.kind;
   if (kind === "prd")
@@ -71,8 +88,23 @@ export function readsOf(facts: {
   }
   if (kind === "backlog") {
     const relay = session === "backlog" ? [["asks", "--relay"]] : [];
+    const kept = notes.includes(NOTES) ? [["research", "show", NOTES]] : [];
+    const own = notes.filter((n) => n !== NOTES);
     return {
-      reads: [away, ["asks", "--short"], ...relay, jobs, ...standing, ["prompt", "backlog", "--guide"]],
+      reads: [
+        away,
+        ["asks", "--short"],
+        ...relay,
+        jobs,
+        ...standing,
+        ...kept,
+        ["prompt", "backlog", "--guide"],
+      ],
+      ...(own.length
+        ? {
+            closing: `Before you act for one project, read its notes: \`${toolCmd.prd} research show <note>\` (${own.join(", ")}).`,
+          }
+        : {}),
     };
   }
   if (kind === "hotfix") return { reads: [away, messages, jobs, ["doc", "hotfix"], ...standing] };
@@ -141,8 +173,13 @@ const runChild: Run = (words) =>
     );
   });
 
-/** The command; ENV and CWD are the calling session's. Its exit code. */
-export async function sessionStart(env = process.env, cwd = process.cwd()): Promise<number> {
+/** The command; SHARED gives the projects that share the backlog chat, ENV and CWD are the calling session's, RUN runs each read. Its exit code. */
+export async function sessionStart(
+  shared: () => Promise<string[]>,
+  env = process.env,
+  cwd = process.cwd(),
+  run: Run = runChild,
+): Promise<number> {
   const main = mainCheckout(cwd) ?? cwd;
   const session = callerSession(main, env, cwd);
   const record = isSessionName(session)
@@ -150,31 +187,46 @@ export async function sessionStart(env = process.env, cwd = process.cwd()): Prom
     : null;
   const prefs = Boolean(loadConfig().config.paths?.preferences);
   let items: string[] = [];
-  let unread: string | null = null;
+  const unread: string[] = [];
   if (record?.kind === "plan") {
-    const listed = await runChild([
+    const listed = await run([
       "backlog",
       "list",
       "--prd",
       topicOfName(String(session), "plan") ?? String(session),
       "--json",
     ]);
-    if (listed.failed) unread = `the topic's items can't be listed: ${listed.failed}`;
+    if (listed.failed) unread.push(`the topic's items can't be listed: ${listed.failed}`);
     else items = JSON.parse(listed.out).map((i: { id: string }) => i.id);
   }
-  const found = readsOf({ session, record, prefs, items });
+  let notes: string[] = [];
+  if (record?.kind === "backlog" && !record.role) {
+    let projects: string[] = [];
+    try {
+      projects = await shared();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      unread.push(`the projects that share this chat can't be read: ${why}`);
+    }
+    if (projects.length) {
+      const listed = await run(["research", "list"]);
+      if (listed.failed) unread.push(`the backlog chat's notes can't be listed: ${listed.failed}`);
+      else notes = chatNotes(listed.out, projects);
+    }
+  }
+  const found = readsOf({ session, record, prefs, items, notes });
   if ("refused" in found) {
     console.error(`${toolCmd.prd}: ${found.refused}`);
     return 2;
   }
   let dir = "";
-  const { text, failed } = await startReading(found.reads, runChild, (name, body) => {
+  const { text, failed } = await startReading(found.reads, run, (name, body) => {
     dir ||= mkdtempSync(join(tmpdir(), "session-start-"));
     writeFileSync(join(dir, name), body);
     return join(dir, name);
   });
   console.log(text);
-  if (unread) console.log(`FAILED: ${unread}`);
+  for (const why of unread) console.log(`FAILED: ${why}`);
   if (found.closing) console.log(found.closing);
-  return failed || unread ? 1 : 0;
+  return failed || unread.length ? 1 : 0;
 }

@@ -18,6 +18,7 @@ import type { Daemon, HoldersWatch, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
 import { processLive } from "../shared/live.ts";
 import { claimHolder } from "./claim-holder.ts";
+import { sharesNow } from "./shared-facts.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
@@ -95,7 +96,7 @@ export function whereOf(
   project: string,
   env: Record<string, string | undefined>,
   hub?: (op: string, args?: any) => any,
-): Where {
+): Omit<Where, "shared"> {
   const machine = machineName(env as NodeJS.ProcessEnv);
   const leads = leadsNow({ store, env, hub });
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
@@ -111,7 +112,8 @@ export function whereOf(
 }
 
 export const pickupFacts: PickupFacts = {
-  where: (store, project, env) => whereOf(store, project, env),
+  where: whereOf,
+  shared: sharesNow,
   liveSessions,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,

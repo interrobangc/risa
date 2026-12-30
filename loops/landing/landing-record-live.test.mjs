@@ -57,7 +57,12 @@ describe("a headless session moved to another pid", () => {
     const prior = process.env.RISA_SESSIONS_DIR;
     delete process.env.RISA_SESSIONS_DIR;
     try {
-      expect(await headlessPush(join(main, ".loops", ".asks"), { probe, daemon: daemon(moved) })).toBe(push);
+      const asks = join(main, ".loops", ".asks");
+      const here = { probe, daemon: daemon(moved) };
+      expect(await headlessPush(asks, here)).toBe(push);
+      // In a project that shares the main backlog chat, that chat's presence decides (RISA-1426).
+      expect(await headlessPush(asks, here, false)).toBe("dispatcher");
+      expect(await headlessPush(asks, here, true)).toBe("go-between");
     } finally {
       if (prior !== undefined) process.env.RISA_SESSIONS_DIR = prior;
     }

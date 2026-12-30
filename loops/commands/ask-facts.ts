@@ -20,6 +20,7 @@ import type { Seat, SessionFacts } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { minutesIn } from "../shared/minutes.ts";
 import { kindOfName } from "../roles/door.ts";
+import { sharedChatLive } from "./main-chat-live.ts";
 
 /** The sessions beside the asks folder DIR (factsPaths), only NAMES when given; none when they can't be read. */
 export const sessionsBeside = (dir: string, names?: string[]): SessionFacts =>
@@ -122,12 +123,22 @@ export async function relayFacts(dir: string): Promise<RelayFacts> {
  * Whether a go-between attends: live by its record and, when its session's own heartbeat (its record's
  * pid, no subagent's) is known, keeping a background command that runs `asks --watch` (RISA-2218), or the
  * one wait, which runs it (`wait any`). No heartbeat under its pid (a fresh session, an earlier pid's, a
- * fixture): live by its record alone.
+ * fixture): live by its record alone. In a project that shares the main backlog chat it is that chat, by its
+ * presence on the hub.
  */
-export function goBetweenAttending(
-  dir: string,
-  facts: SessionFacts = sessionsBeside(dir, [CAPTAIN_SESSION]),
-): boolean {
+export function goBetweenAttending(dir: string, facts?: SessionFacts): boolean {
+  return sharedChatLive(dir) ?? attendingHere(facts ?? sessionsBeside(dir, [CAPTAIN_SESSION]));
+}
+
+/** `asks --go-between`'s word: `away` is a shared chat that isn't live, where an asker files its question and pushes it. */
+export function goBetweenWord(dir: string): "live" | "none" | "away" {
+  const shared = sharedChatLive(dir);
+  if (shared !== null) return shared ? "live" : "away";
+  return attendingHere(sessionsBeside(dir, [CAPTAIN_SESSION])) ? "live" : "none";
+}
+
+/** Whether this checkout's own backlog session attends, by its record and heartbeat in FACTS. */
+function attendingHere(facts: SessionFacts): boolean {
   if (!whoIsLive(facts.seats.filter((s) => s.name === CAPTAIN_SESSION)).goBetween) return false;
   const kept = facts.backgroundOf(CAPTAIN_SESSION);
   return !kept || kept.some((command) => /\basks --watch\b|\bwait any\b/.test(command));

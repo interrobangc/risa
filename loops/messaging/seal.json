@@ -43,6 +43,7 @@
     "isShownTo",
     "listMessages",
     "listMessagesHere",
+    "mailMoved",
     "mailOps",
     "markDelivered",
     "markDone",

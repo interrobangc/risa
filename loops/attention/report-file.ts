@@ -17,12 +17,12 @@
 // process; what it says must be told is sent through the ports.
 import { BacklogError, fileReport } from "../../backlog/door.ts";
 import { storeNameOf } from "../config/config.ts";
+import { configuredRepos, toolRepo } from "../config/tool-repo.ts";
 import { listMessages, markDone, ownMailbox } from "../messaging/door.ts";
 import {
   FILE_USAGE,
   KINDS,
   SIGNAL_TAG,
-  machineRepos,
   parseReport,
   reportPlace,
   reporter,
@@ -129,7 +129,7 @@ export async function runReportFile(
   const said = `${head}: ${fault.what}. Evidence: ${fault.evidence || "none given"}. Workaround: ${fault.workaround || "none"}.`;
   /** Whether the item's fix has reached this reporter: its release has it. Not known: no for a signal, which comes by itself; yes for any other. */
   const reached = (commit: string): boolean => {
-    const risa = machineRepos(runEnv).find((r) => r.config?.tool?.self === true)?.path ?? null;
+    const risa = toolRepo(configuredRepos(runEnv))?.path ?? null;
     const repo = inRisa ? main : risa;
     const version = versionIn(fault.evidence);
     const has = commit && version && repo ? ports.released(commit, version, repo) : null;

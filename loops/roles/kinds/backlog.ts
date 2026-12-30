@@ -22,6 +22,8 @@ export type BacklogFacts = CommonFacts & {
   /** The brief of the session before; "none" when it was rotated with none; null: a plain start. */
   brief: { text: string } | "none" | null;
   peers: readonly PeerFacts[];
+  /** The projects that share this chat (agent-roles-2), by name; none in any but the main project. */
+  sharing: readonly string[];
   /** The fleet's rule and this project's ranks; "" for none. */
   fleetLine: string;
   /** What is still to move from the project's auto memory; "" for nothing. */
@@ -79,6 +81,11 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   if (facts.peers.length) {
     c.choose("peers");
     c.fill({ peer_list: facts.peers.map((p) => peerRow(c, p)).join("; ") });
+  }
+  if (facts.sharing.length) {
+    c.choose("sharing");
+    c.choose(facts.extra ? "sharing-read" : "sharing-relay");
+    c.fill({ sharing_list: facts.sharing.join(", ") });
   }
   if (facts.paths.preferences) c.switch("prefs-doc");
   if (facts.prefsInStore) c.choose("prefs-store");

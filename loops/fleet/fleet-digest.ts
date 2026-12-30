@@ -7,7 +7,11 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, rows, asks, items, charter, cut }
+//     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, sharedWith?, sharing?, cut }
+//
+// `shared` (agent-roles-2): true while the project shares the main backlog chat (config's shared-backlog.ts), else
+// absent: the one fact by which that chat knows its projects. `sharedWith`: the main project then. `sharing`: a change of it that not all who must
+// know have been told, so that a machine that takes the lead goes on with it.
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
 // (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
@@ -35,7 +39,7 @@
 // `cut` names each part the cut shortened.
 //
 // digestStep writes it when one is due (digestDue, pure): the urgent parts (asks, each
-// row's state and flags, lanes, the drain state, paused) differ from the last written
+// row's state and flags, lanes, the drain state, paused, shared) differ from the last written
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (its `fleet`). A dry run prints
@@ -56,7 +60,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
 import { inboxStore, storeNameOf } from "../config/config.ts";
-import { listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { backendOf, listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
 
 /** The digest's format version. */
 export const DIGEST_V = 1;
@@ -121,6 +125,8 @@ export function maxIdOf(items: Record<string, any>[], prefix: string | null | un
 /** Item statuses that aren't open. */
 const CLOSED = new Set(["done", "live", "dropped"]);
 
+export type Sharing = { on: boolean; main: string; at: number };
+
 /** A project's digest, as the store file and the hub's row hold it. */
 export type Digest = {
   v: 1;
@@ -143,6 +149,12 @@ export type Digest = {
     list: Record<string, any>[];
   };
   charter: { text: string; cut: boolean } | null;
+  /** The project shares the main backlog chat (config's shared-backlog.ts); no field when it doesn't. */
+  shared?: true;
+  /** The store name of the project whose chat it shares; with `shared` alone. */
+  sharedWith?: string;
+  /** A change of `shared` not yet told whole: which way, the main project it is told to and when it was first seen. */
+  sharing?: Sharing;
   cut: string[];
 };
 
@@ -191,6 +203,9 @@ export function digestOf({
   prefix = null,
   all = null,
   down = [],
+  shared = false,
+  sharedWith,
+  sharing,
 }: {
   project: string;
   machine: string;
@@ -207,6 +222,10 @@ export function digestOf({
   /** the topics whose session was ended idle: running rows that hold no lane */
   down?: string[];
   all?: Record<string, any>[] | null;
+  /** the project shares the main backlog chat */
+  shared?: boolean;
+  sharedWith?: string;
+  sharing?: Sharing;
 }): Digest {
   const rows = (facts.rows ?? [])
     .filter((r: any) => r.state !== "done")
@@ -269,6 +288,8 @@ export function digestOf({
       typeof charter === "string"
         ? { text: charter.slice(0, CHARTER_CAP), cut: charter.length > CHARTER_CAP }
         : null,
+    ...(shared ? { shared, ...(sharedWith ? { sharedWith } : {}) } : {}),
+    ...(sharing ? { sharing } : {}),
     cut: [],
   };
   return fit(d);
@@ -410,6 +431,7 @@ export function digestHashes(d: Digest) {
       lanes: d.lanes,
       drain: d.dispatcher.drain,
       paused: d.dispatcher.paused,
+      shared: d.shared,
     }),
     all: hash(rest),
   };
@@ -570,4 +592,39 @@ export function digestsNow({
     }
   }
   return out;
+}
+
+/**
+ * PROJECT's digest as it is published now, or null for none: for a machine that takes over what another published,
+ * so nothing remembered or last fetched stands in, and whatever can't be read throws. HUB, ENV and LOG as digestsNow's.
+ */
+export function publishedDigest({
+  store,
+  project,
+  ...opts
+}: {
+  store: {
+    read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
+    renew: () => boolean;
+  };
+  project: string;
+  hub?: (op: string, args?: any) => any;
+  env?: NodeJS.ProcessEnv;
+  log?: (line: string) => void;
+}): Digest | null {
+  const kinds = { markerKind: "digests", kind: "digest" };
+  const file = statusFileFor(project);
+  let backend = backendOf(store, kinds.markerKind);
+  if (backend === "git") {
+    if (!store.renew()) throw new Error(`${file} as it is now can't be read: the store can't be fetched`);
+    // The marker just fetched may say they are on the hub.
+    backend = backendOf(store, kinds.markerKind);
+  }
+  const listed = listRecords({ store, ...kinds, backend, fresh: 0, ...opts });
+  if ("backend" in listed) {
+    const text = store.read(file, { fetch: false, strict: true });
+    return text === null ? null : parseDigest(text, file);
+  }
+  const row = listed.rows.find((r) => r.key === project);
+  return row ? parseDigest(String(JSON.stringify(row.record)), file) : null;
 }

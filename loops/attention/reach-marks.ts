@@ -3,6 +3,8 @@
 import { AskError, awaitsAnswer, markNeedsUser, nowIso, toldAt } from "./ask-record.ts";
 import type { Ask } from "./ask-record.ts";
 import { changeAsk } from "./asks.ts";
+import { askNamed } from "./asks-store.ts";
+import type { AsksAt } from "./asks-store.ts";
 import { awaitsUser, coordinatorsOwn, relayOverdue } from "./reach.ts";
 import type { Windows } from "./reach.ts";
 
@@ -20,15 +22,15 @@ const told = (a: Ask, at: number): Ask => ({
 
 /** Record that an ask was pushed at AT; returns the ask. */
 export const markPushed = (
-  dir: string,
+  where: AsksAt,
   id: string,
   at: number,
   { lockWaitMs }: { lockWaitMs?: number } = {},
-): Ask => changeAsk(dir, id, (a) => ({ ...told(a, at), pushedAt: nowIso(at) }), lockWaitMs).ask;
+): Ask => changeAsk(where, id, (a) => ({ ...told(a, at), pushedAt: nowIso(at) }), lockWaitMs).ask;
 
 /** Give an open ask nobody is to push to the dispatcher's push step. */
-export function queuePush(dir: string, id: string): void {
-  changeAsk(dir, id, (a) => (awaitsUser(a) && !a.push && !a.pushedAt ? { ...a, push: "dispatcher" } : null));
+export function queuePush(at: AsksAt, id: string): void {
+  changeAsk(at, id, (a) => (awaitsUser(a) && !a.push && !a.pushedAt ? { ...a, push: "dispatcher" } : null));
 }
 
 /**
@@ -36,16 +38,16 @@ export function queuePush(dir: string, id: string): void {
  * the ask. A report that is no notice is refused: nobody relays one.
  */
 export function markRelayed(
-  dir: string,
+  at: AsksAt,
   id: string,
   { pushed = false, now = Date.now(), lockWaitMs }: MarkOpts & { pushed?: boolean } = {},
 ): Ask {
   return changeAsk(
-    dir,
+    at,
     id,
     (a) => {
       if (a.kind !== "question" && a.notice !== true)
-        throw new AskError(`${id} is a report: there's nothing to relay`);
+        throw new AskError(`${askNamed(at, id)} is a report: there's nothing to relay`);
       return {
         ...told(a, now),
         relayedAt: a.relayedAt ?? nowIso(now),
@@ -58,12 +60,12 @@ export function markRelayed(
 
 /** The asker's own push of an ask while its relay is overdue; not `pushed` when someone was first. */
 export function markAskerPush(
-  dir: string,
+  at: AsksAt,
   id: string,
   { now = Date.now(), lockWaitMs, ...windows }: MarkOpts & Windows = {},
 ): { pushed: boolean; ask: Ask } {
   const { written, ask } = changeAsk(
-    dir,
+    at,
     id,
     (a) =>
       relayOverdue(a, now, windows)
@@ -76,12 +78,12 @@ export function markAskerPush(
 
 /** Hand an ask left with the go-between back to the dispatcher, which pushes it. */
 export function handToDispatcher(
-  dir: string,
+  at: AsksAt,
   id: string,
   { lockWaitMs }: { lockWaitMs?: number } = {},
 ): Handed {
   const { written, ask } = changeAsk(
-    dir,
+    at,
     id,
     (a) =>
       awaitsUser(a) && a.push === "go-between" && !a.relayedAt && !a.pushedAt
@@ -94,12 +96,12 @@ export function handToDispatcher(
 
 /** Hand a question the tender holds to the coordinator, its window from now; never one about the coordinator itself. */
 export function handToCoordinator(
-  dir: string,
+  at: AsksAt,
   id: string,
   { now = Date.now(), lockWaitMs }: MarkOpts = {},
 ): Handed {
   const { written, ask } = changeAsk(
-    dir,
+    at,
     id,
     (a) =>
       awaitsAnswer(a) && a.for === "tender" && coordinatorsOwn(a)
@@ -111,9 +113,9 @@ export function handToCoordinator(
 }
 
 /** Hand a question held for either to the user: it is for nobody first, so the next relay or fallback takes it. */
-export function handToUser(dir: string, id: string, { now = Date.now(), lockWaitMs }: MarkOpts = {}): Handed {
+export function handToUser(at: AsksAt, id: string, { now = Date.now(), lockWaitMs }: MarkOpts = {}): Handed {
   const { written, ask } = changeAsk(
-    dir,
+    at,
     id,
     (a) => {
       if (!awaitsAnswer(a) || a.for == null) return null;

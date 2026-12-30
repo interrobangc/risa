@@ -204,6 +204,9 @@ export const speakerOf = (message: any, key: ConsoleKey | null): "user" | "claim
 /** A project's mailbox folder, from its main checkout. */
 export const mailboxDir = (main: string): string => join(main, ".loops", ".messages");
 
+/** Whether MAIN's mailboxes are on the hub (movedBox). */
+export const mailMoved = (main: string): boolean => movedBox(mailboxDir(main)) !== null;
+
 /**
  * This project's own mailbox: RISA_MESSAGES_DIR when set, else its main
  * checkout's. Never use it for a peer's mailbox (that is always mailboxDir).

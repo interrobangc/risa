@@ -6,7 +6,10 @@
 //
 //   risa research list [--no-fetch]            topic, last-changed date, first `# ` heading
 //   risa research show <topic> [--no-fetch]    the note's text
-//   risa research edit <topic> [--from <file>] replaces the note (stdin with no --from)
+//   risa research edit <topic> [--from <file>] [--over <file>]
+//                                              replaces the note (stdin with no --from); --over: only
+//                                              while it is still what the file holds, as `show` gave it
+//                                              (an empty file: while there is no note)
 //   risa research append <topic> [--from <file> | "<text>"]
 //                                              adds `## <date> · <project> on <machine>`
 //                                              and the text at the end of the tip's copy
@@ -39,7 +42,7 @@ export class ResearchRefusal extends Error {
 }
 
 const USAGE =
-  'usage: risa research list [--no-fetch] | show <topic> [--no-fetch] | edit <topic> [--from <file>] | append <topic> [--from <file> | "<text>"]';
+  'usage: risa research list [--no-fetch] | show <topic> [--no-fetch] | edit <topic> [--from <file>] [--over <file>] | append <topic> [--from <file> | "<text>"]';
 const WRITES = ["edit", "append"];
 
 /** A date's local YYYY-MM-DD. */
@@ -72,6 +75,15 @@ export const appended = (base: string | null, heading: string, text: string) => 
   if (base === null || !base.trim()) return section;
   return `${base.replace(/\n*$/, "\n")}\n${section}`;
 };
+
+/** FILE's text; a ResearchRefusal when it can't be read. */
+function textOf(file: string): string {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (e) {
+    throw new ResearchRefusal(`${file}: can't read it (${e instanceof Error ? e.message : e})`);
+  }
+}
 
 /** stdin's text, or null when it is a terminal (nothing piped in). */
 const processStdin = () => (process.stdin.isTTY ? null : readFileSync(0, "utf8"));
@@ -113,12 +125,16 @@ export function research(
   const pos: string[] = [];
   let fetch = true;
   let from: string | undefined;
+  let over: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--no-fetch" && (verb === "list" || verb === "show")) fetch = false;
     else if (a === "--from" && WRITES.includes(verb)) {
       if (rest[i + 1] === undefined) throw new ResearchRefusal(`--from needs a file`);
       from = rest[++i];
+    } else if (a === "--over" && verb === "edit") {
+      if (rest[i + 1] === undefined) throw new ResearchRefusal(`--over needs a file`);
+      over = rest[++i];
     } else if (a.startsWith("--")) throw new ResearchRefusal(`${a}: unknown option (${USAGE})`);
     else pos.push(a);
   }
@@ -156,13 +172,8 @@ export function research(
 
   /** The text to write: --from's file, the argument (append), else stdin. */
   let text;
-  if (from !== undefined) {
-    try {
-      text = readFileSync(from, "utf8");
-    } catch (e) {
-      throw new ResearchRefusal(`${from}: can't read it (${e instanceof Error ? e.message : e})`);
-    }
-  } else if (given !== undefined) text = given;
+  if (from !== undefined) text = textOf(from);
+  else if (given !== undefined) text = given;
   else {
     const piped = stdin();
     if (piped === null)
@@ -171,11 +182,21 @@ export function research(
   }
   if (!text.trim()) throw new ResearchRefusal(`${verb} ${topic}: the text is empty`);
 
+  const was = over === undefined ? null : textOf(over);
+  /** The new text, on the tip's own copy each time the store tries: so nothing written since is lost. */
+  const replaced = (base: string | null) => {
+    if (was !== null && (base ?? "") !== was)
+      throw new ResearchRefusal(
+        `${topic}: changed since ${over}; nothing written: show it again and merge again`,
+      );
+    return text;
+  };
+
   const project = projectName(cwd, env);
   const machine = machineName(env);
   const store = storeFor(findStoreRepo({ env }), { env });
   const heading = `## ${dayOf(now)} · ${project} on ${machine}`;
-  const edit = verb === "edit" ? () => text : (base: string | null) => appended(base, heading, text);
+  const edit = verb === "edit" ? replaced : (base: string | null) => appended(base, heading, text);
   const commit = store.write(file, edit, `research(${topic}): ${verb} from ${project} on ${machine}`, {
     log,
   });

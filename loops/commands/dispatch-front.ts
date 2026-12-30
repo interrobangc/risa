@@ -4,6 +4,7 @@
 import * as entry from "../dispatch/index.ts";
 import { runMain as run } from "../dispatch/main.ts";
 import { sendNotices } from "./backlog-notices.ts";
+import { mainChatLive } from "./main-chat-live.ts";
 import { send } from "./message-send.ts";
 import { orderItems } from "./order-facts.ts";
 import { signalReport } from "./report-facts.ts";
@@ -16,6 +17,7 @@ export const HANDED: Parameters<typeof run>[0] = {
   orderItems,
   signalReport,
   commandLineArgs: (line) => commandLineArgs(line),
+  mainChatLive,
 };
 
 /** The dispatcher's command line. */

@@ -2,22 +2,24 @@
 // process on one in-memory PGlite hub (its connect injected, as message-pickup-hub.test.mjs
 // does) and on fakes for the failures; the two loops on a temp files folder with an injected
 // waiter, store form and clock. The projects (sample, other) are fictional.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { SAFETY_SEC, asksWaiter, waitAsk, watchAsks } from "./listen.ts";
 import { answerAsk, createAsk } from "./door.ts";
+import { storeHooks } from "./asks-store.ts";
+import { fakeAsksHub } from "../test-support/fake-asks-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
-/** While `down` is set, a read of the asks finds no hub. */
-const hub = vi.hoisted(() => ({ down: false }));
+/** While `down` is set, a read of the asks finds no hub; `downAt`: only a read of that folder. */
+const hub = vi.hoisted(() => ({ down: false, downAt: "" }));
 vi.mock("./asks.ts", async (real) => {
   const m = /** @type {typeof import("./asks.ts")} */ (await real());
   const up =
     (/** @type {(...a: any[]) => any} */ read) =>
     (/** @type {any[]} */ ...args) => {
-      if (hub.down) throw new HubDown("the hub doesn't answer");
+      if (hub.down || (hub.downAt && args[0] === hub.downAt)) throw new HubDown("the hub doesn't answer");
       return read(...args);
     };
   return { ...m, getAsk: up(m.getAsk), awaitingAsks: up(m.awaitingAsks) };
@@ -70,6 +72,21 @@ describe("asksWaiter", () => {
       await notify("other");
       expect(await w.next(300)).toBe("timeout");
       await notify(PROJECT);
+      expect(await w.next(5000)).toBe("notified");
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("wakes for any project of a list, read anew at each notification", async () => {
+    let projects = [PROJECT];
+    const w = asksWaiter({ project: () => projects, env: ENV, connect: shared });
+    try {
+      expect(await w.next(5000)).toBe("listening");
+      await notify("other");
+      expect(await w.next(300)).toBe("timeout");
+      projects = [PROJECT, "other"];
+      await notify("other");
       expect(await w.next(5000)).toBe("notified");
     } finally {
       await w.close();
@@ -386,6 +403,102 @@ describe("watchAsks", () => {
     expect(out).toEqual([made]);
     expect(w.calls).toEqual([SAFETY_SEC * 1000, SAFETY_SEC * 1000]);
     expect(w.closed).toBe(true);
+  });
+
+  describe("over the projects that share the chat (RISA-1426)", () => {
+    /** @type {ReturnType<typeof fakeAsksHub>} */ let theirs;
+    beforeEach(() => {
+      theirs = fakeAsksHub();
+      storeHooks.hub = theirs.call;
+    });
+    afterEach(() => {
+      delete storeHooks.hub;
+    });
+    /** Run a watch with STEPS as its wakes, over the projects SHARED gives. */
+    const run = async (
+      /** @type {string} */ dir,
+      /** @type {any[]} */ steps,
+      shared = () => ["bakery", "mill"],
+    ) => {
+      /** @type {string[]} */ const out = [];
+      /** @type {string[]} */ const warned = [];
+      let at = Date.now();
+      const code = await watchAsks(dir, {
+        print: (l) => out.push(l),
+        warn: (l) => warned.push(l),
+        live: () => NOBODY,
+        // Each wake is a safety pass on, so the projects are asked again.
+        waiter: scripted([...steps, () => fail("the watch waited")], () => (at += SAFETY_SEC * 1000)),
+        store: onHubForm,
+        now: () => at,
+        shared,
+      });
+      return { code, out, warned };
+    };
+
+    it("ends on a new question of one, named with its project", async () => {
+      const { dir } = folder();
+      theirs.file("bakery");
+      const r = await run(dir, ["listening", () => (theirs.file("bakery"), "notified")]);
+      expect(r).toEqual({ code: 0, out: ["bakery/a2"], warned: [] });
+      // One filed between two watches is told by the next, and nothing told before.
+      theirs.file("mill");
+      expect((await run(dir, [])).out).toEqual(["mill/a1"]);
+    });
+
+    it("goes on with the others while one is down, and tells nothing again once it is back", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      theirs.down.add("bakery");
+      const r = await run(dir, [() => (theirs.file("mill"), "notified")]);
+      expect(r).toEqual({ code: 0, out: ["mill/a1"], warned: [expect.stringMatching(/bakery's questions/)] });
+      theirs.down.clear();
+      const back = await run(dir, ["listening", () => (theirs.file("mill"), "notified")]);
+      expect(back.out).toEqual(["mill/a2"]);
+      // Back in the midst of that watch, its question is in the record it left.
+      expect((await run(dir, [() => (theirs.file("mill"), "notified")])).out).toEqual(["mill/a3"]);
+    });
+
+    it("keeps what was told of one that comes back during a watch from the next watch too", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      theirs.down.add("bakery");
+      const again = await run(dir, [
+        () => (theirs.down.clear(), "timeout"),
+        () => (theirs.file("mill"), "notified"),
+      ]);
+      expect(again.out).toEqual(["mill/a1"]);
+      expect((await run(dir, [() => (theirs.file("mill"), "notified")])).out).toEqual(["mill/a2"]);
+    });
+
+    it("goes on with the others while its own can't be read, and tells its own once they can", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      const broken = join(dir, "a99.json");
+      writeFileSync(broken, "{");
+      const r = await run(dir, [() => (theirs.file("mill"), "notified")]);
+      expect(r).toEqual({ code: 0, out: ["mill/a1"], warned: [expect.stringMatching(/own questions/)] });
+      rmSync(broken);
+      const back = await run(dir, ["listening", () => (theirs.file("mill"), "notified")]);
+      expect(back.out).toEqual(["mill/a2"]);
+    });
+
+    it("tells the others' while the hub fails its own list alone", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      hub.downAt = dir;
+      theirs.file("mill");
+      expect((await run(dir, [])).out).toEqual(["mill/a1"]);
+      hub.downAt = "";
+    });
+
+    it("hears what waits in a project that joins during the watch", async () => {
+      const { dir } = folder();
+      theirs.file("mill");
+      let on = ["bakery"];
+      const r = await run(dir, ["listening", () => ((on = ["bakery", "mill"]), "timeout")], () => on);
+      expect(r.out).toEqual(["mill/a1"]);
+    });
   });
 
   // The gap between one watch's exit and the next watch's start (RISA-1787).

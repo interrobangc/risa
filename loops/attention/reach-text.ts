@@ -3,7 +3,7 @@ import { toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
 import { needsUser } from "./ask-record.ts";
 import type { Ask } from "./ask-record.ts";
-import { clock, countdown, shorten } from "./ask-text.ts";
+import { clock, countdown, nameOfAsk, shorten } from "./ask-text.ts";
 import type { RelayPlan } from "./reach.ts";
 
 /** The line a filing prints in place of the push line while a go-between is live. */
@@ -30,7 +30,7 @@ export const pushLine = (ask: Ask, label: string = ""): string =>
 /** A question of the go-between's list, in full. */
 function relayedQuestion(a: Ask, now: number): string {
   const head = [
-    `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}`,
+    `${nameOfAsk(a)}  ${a.topic}  ${age(a.askedAt, now)} ago${a.session ? `, ${a.session}` : ""}`,
     `${a.urgency ? `blocks ${a.urgency}` : "notice"}${a.reasons.length ? ` (${a.reasons.join("; ")})` : ""}`,
     `push ${a.push ? "yes" : "no"}`,
     ...(a.defaults ? [countdown(a, now)] : []),
@@ -60,7 +60,7 @@ export function formatRelay(
         `REPORTS (${reports.length}; a digest, never pushed)`,
         ...reports.map(
           (r) =>
-            `${r.id}  ${r.topic}  ${age(r.askedAt, now)} ago${r.stale ? ", stale: re-check before passing on" : ""}: ${shorten(r.text, 160)}`,
+            `${nameOfAsk(r)}  ${r.topic}  ${age(r.askedAt, now)} ago${r.stale ? ", stale: re-check before passing on" : ""}: ${shorten(r.text, 160)}`,
         ),
       ].join("\n"),
     );

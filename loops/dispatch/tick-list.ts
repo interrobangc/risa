@@ -5,6 +5,7 @@
 import type { Release } from "../landing/door.ts";
 import { accountNameOf } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
+import type { SharedBacklog } from "../config/shared-backlog.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { sessionsKept } from "../shared/dispatch-names.ts";
@@ -56,6 +57,7 @@ import { requestsStep } from "./step-requests.ts";
 import { actsHere, resumeActsStep, resumeStep, resumingStep } from "./step-resume.ts";
 import type { Resumed } from "./step-resume.ts";
 import { startStep } from "./step-start.ts";
+import { sharedReadStep, sharedStep } from "./step-shared.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { tidyClockStep, tidyStep } from "./step-tidy.ts";
 import { unblockStep } from "./step-unblock.ts";
@@ -103,6 +105,7 @@ export type Results = {
   trust: InboxTrust;
   kept: Kept;
   tidied: boolean;
+  shared: SharedBacklog;
 };
 
 /** What a line of the list reads: what the tick was given, its facts, the results and the lines that acted. */
@@ -127,6 +130,13 @@ export const choiceOf = (t: Pick<Taken, "results">): DispatchPick =>
   t.results.worded ?? t.results.started?.choice ?? need(t, "next").choice;
 
 const nothing = () => ({});
+/** Whether the project shares the main backlog chat, and whose; not read this tick (a config that didn't load): as last told. */
+const sharedAs = ({ results, g }: Pick<Taken, "results" | "g">): SharedBacklog | null => {
+  if (results.shared) return results.shared;
+  const { on, main, telling } = g.state.shared ?? {};
+  return (telling?.on ?? on) && main ? { on: true, main } : null;
+};
+const sharedNow = (t: Pick<Taken, "results" | "g">): boolean => sharedAs(t)?.on === true;
 const readOf = (t: Taken): PickFacts => t.results.read ?? t.g.facts;
 const drainOf = (t: Taken) => ({ drain: need(t, "limits").drain });
 const gatesOf = (t: Taken) => ({ gates: need(t, "claims").gates });
@@ -168,10 +178,11 @@ export const EARLY: Line<EarlyTaken, Results>[] = [
 const BEFORE: Line<Taken, Results>[] = [
   { name: "memory", step: memoryStep, takes: nothing },
   { name: "coordinator", step: toldStep, takes: nothing },
+  { name: "shared backlog read", step: sharedReadStep, takes: nothing, as: "shared" },
   { name: "hold", step: holdStep, takes: ({ given: { releases, hub } }) => ({ releases, hub }) },
   { name: "due defaults", step: dueDefaultsStep, takes: nothing },
   { name: "asks tidy", step: tidyAsksStep, takes: nothing },
-  { name: "ask fallback", step: fallbackStep, takes: nothing },
+  { name: "ask fallback", step: fallbackStep, takes: (t) => ({ shared: sharedAs(t) }) },
   { name: "answers", step: answeredStep, takes: nothing },
   { name: "counts", step: countsStep, takes: nothing },
   { name: "keep-alive answers", step: keptAnswersStep, takes: nothing },
@@ -324,21 +335,30 @@ const claimedNow = (t: Taken) => {
   return started?.start ? (choiceOf(t).topic ?? null) : null;
 };
 
+/** What the project's digest is built from, while this machine leads. */
+const digestTakes = (t: Taken) => {
+  const fleet = fleetLead(t);
+  if (!fleet) return null;
+  const { account } = need(t, "limits").acct;
+  const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
+  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, term: need(t, "lead").since };
+};
+
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
 const BESIDE: Line<Taken, Results>[] = [
   // Each machine's own copy, whoever leads.
   { name: "away mode", step: awayStep, takes: ({ given: { hub } }) => ({ hub }) },
   {
-    name: "digest",
-    step: digestStep,
+    // Before the digest, whose last one says what an earlier lead told. Not read this tick (its config didn't
+    // load): nothing is known to have changed, and what an earlier lead told is still taken over.
+    name: "shared backlog",
+    step: sharedStep,
     takes(t) {
-      const fleet = fleetLead(t);
-      if (!fleet) return null;
-      const { account } = need(t, "limits").acct;
-      const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
-      return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps };
+      const built = digestTakes(t);
+      return built && { ...built, shared: t.results.shared ?? null };
     },
   },
+  { name: "digest", step: digestStep, takes: digestTakes },
   {
     // The inbox keeper's dispatcher only, whoever leads.
     name: "machine record",
@@ -430,7 +450,15 @@ const ACTS: Line<Taken, Results>[] = [
       const { drain, acct } = need(t, "limits");
       const inboxHeld = need(t, "lead").inboxWhy || (t.results.trust?.untrusted ?? null);
       const { away, vacant } = need(t, "lead");
-      return { drain, logins: acct.logins, inboxHeld, tick: need(t, "accountState"), away, vacant };
+      return {
+        drain,
+        logins: acct.logins,
+        inboxHeld,
+        tick: need(t, "accountState"),
+        away,
+        vacant,
+        shared: sharedNow(t),
+      };
     },
     as: "kept",
     acts: true,
@@ -447,7 +475,12 @@ const ACTS: Line<Taken, Results>[] = [
     },
     acts: true,
   },
-  { name: "release cycle", step: cycleStep, takes: drainOf, acts: true },
+  {
+    name: "release cycle",
+    step: cycleStep,
+    takes: (t) => ({ ...drainOf(t), shared: sharedNow(t) }),
+    acts: true,
+  },
   // The start watch first: its confirm and fail run through a usage limit and a work switch that is off.
   { name: "session watch", step: watchStep, takes: nothing, acts: true },
   {
