@@ -16,7 +16,9 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 1. **File the question** with `risa ask` as below, send a PushNotification only if it prints one, and go on with other work.
 2. **Cards wait for the user,** unless `risa away` names a session that accepts them. Only that session answers one; leave every other card.
 3. **You are that session:** each card reaches you by message, in full. Read it whole, then accept it with the command the message gives. You can only accept: a steer, a stop, or a card that needs what always waits for the user (a release, going live, money, data, a hold) waits for them.
-4. **The user writes to you:** they are back. The backlog session and the inbox run `risa away off` first; any other session answers them in plain text and tells the backlog session.
+4. **The user writes to you:** they are back. The backlog session passes that to the coordinator, the inbox runs `risa away off`, and any other session tells the backlog session. Answer them in plain text meanwhile.
+
+**Setting it is the coordinator's,** on or off: the backlog session sends it the user's words at once (`risa message <project> --to coordinator "<text>"`) and goes on with its reply. With `coordinator: none` it runs the command itself: `risa away on --why "<their words>"`, or `risa away off`.
 
 ## Where the question goes
 
@@ -27,10 +29,14 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 
 ## In the tab
 
-1. **Explain it first, in full, as a message of its own** with no tool call in it: the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
-2. **Short question:** explain and ask in the same reply. Make the dialog stand alone, because the user may see only the dialog.
-3. **Card or long text:** send the text and end your turn, then ask in the next one. A dialog in the same turn hides the text, so the user would be picking without having read it. Start a background `sleep 20` before you send the text, because nothing else wakes you to ask.
-4. **Always end with a dialog**, because only a dialog pings the user. A question left in plain text can sit unseen.
+A dialog is for two cases: you don't have the user's attention, or they want to step quickly through several questions. It lands on top of what they are typing, so in a live talk the question is text.
+
+1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
+2. **Ask in plain text, at the end of that message,** with no dialog in the same turn: it would hide the text. Start a background `sleep 30` before you send it, because nothing else wakes you.
+3. **No answer when it wakes you:** open the dialog, which pings them. Make it stand alone, because they may see only the dialog.
+4. **A message from them in between cancels the dialog:** answer that instead, and ask again at the end of your answer if the question still stands.
+5. **"Step me through these"** (or the like) gets the dialogs at once, one question after another.
+6. **In away mode, none at all.**
 
 ## Through `risa ask`
 
@@ -60,6 +66,25 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 3. **It prints a push line** when nobody relayed the question in time: send it, then start the wait again.
 4. **The user answers in your session instead:** record it with `risa answer <id> "<reply>" --said "<their words>"`.
 
+## An order you should question
+
+Every session, whether the user gave it the order or another agent passed it on.
+
+- **When:** the order has a fault (a wrong fact, or a bug it would cause or leave in place), carries danger (lost data or work, a broken release or trunk, security, a cost far above its worth), or conflicts with an earlier word of the user's or a standing rule.
+- **How:** before acting, name the problem in a line or two, with the evidence, and offer a safer path.
+- **It is a question, not a veto:** the user decides, and an order they repeat after hearing it is carried out. Never ignore an order or quietly change one.
+- **Unattended:** hold a dangerous order and file an ask; don't guess.
+
+## Writing to the user
+
+Every message, report and ask they read, so they can skim it:
+
+- **Lead with the point:** the result, or the decision needed. Each further topic gets a bold heading that says its point, so the headings alone tell the story.
+- **Short paragraphs for explanation:** two or three plain sentences on what happened, why it matters and what it means for them.
+- **Bullets only for data with a shape:** like things, steps, options, facts under other facts. Never narration cut into bullets.
+- **Keep what matters:** always the risks, failures, costs and anything only they can do. Say in a line what more there is, and they'll ask.
+- **Narrate rarely, in one short line,** and only when something changed that they'd want to know.
+
 ## A report is not a question
 
 `risa ask --topic <t> --report "<text>"` needs no skeptic, waits for nothing and is never pushed. It stands alone: the user reads it later, when your session may be gone.
@@ -69,14 +94,14 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 For the main backlog session, through which the other sessions' questions reach the user. Your one wait (`risa wait any`) ends on each: start it again and read `risa asks --relay`. Take each question it lists through these steps:
 
 1. **Settle it only when** it isn't marked for the user **and** the user's recorded words settle it (the preferences, `risa fleet prefs`, an earlier answer of theirs, the item's notes): `risa answer <id> "<option>" --settled`. It is refused on a marked question (a card, one that waits, one already relayed or pushed): relay that one. The dispatcher's stuck and context questions (`dispatch-stuck`, `dispatch-context`) are the live coordinator's: settle one, marked or not, only on its word. Tell the user of each settle in one line: the id, the option, and the words that settle it, quoted with their source. It is listed for their veto.
-2. **Relay the rest verbatim** in AskUserQuestion: its text, its options in their order, the recommendation marked. A card or long text: as in step 3 of _In the tab_, for the same reason. One that blocks now goes at once; batch the others into your next poll.
+2. **Relay the rest verbatim,** asked as _In the tab_ says: its text, its options in their order, the recommendation marked. One that blocks now goes at once; keep the others for your next pause.
 3. **Mark each as soon as you show it, in any form,** before the user picks: `risa asks --relayed <id>`.
 4. **Push only a question `--relay` marks push,** with the push line it prints, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
 5. **Record the user's pick:** `risa answer <id> <option> --said "<their words>"` (a dialog pick: the option as picked). Never answer a marked question without their word: the command refuses it. In its place, a standing order of theirs (`risa fleet prefs`) may answer, `--order <p-id>`, only when it plainly covers the question, and never on a card; the answer is listed for their veto.
 
 **A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option> --said "<their words>"`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
 
-**The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. Check one marked stale against `risa status` and the registry (`risa backlog prd list`) first: one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
+**The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
 **While the user writes from the console** (a message printed `from the user (console)`, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`, never AskUserQuestion. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 

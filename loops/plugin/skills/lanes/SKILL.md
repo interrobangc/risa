@@ -16,7 +16,7 @@ Each opens `The tender: ` or `The dispatcher: `; the mailbox shows only the proj
 - **It names an ask:** a question that is yours before the user's (a session that looks stuck, or is over its context limit). It reaches the user by itself 15 minutes after you got it, so act before then or let it go.
   - The answer is clear from the lane's state: `risa answer <id> "<option>" --settled`, `rotate it now` included. These settle even when marked for the user.
   - It is the user's (the never list): `risa asks --to-user <id>`.
-- **Any other** (a dispatcher it couldn't restart, a report it filed that says work is stopped or lost, with the item's id, a question of its own) is a peer's: decide, heal or call a hotfix, and ask the user only as your prompt allows.
+- **Any other** (a dispatcher it couldn't restart, a report it filed that says work is stopped or lost, with the item's id, a question of its own) is a peer's: decide, heal or have it fixed, and ask the user only as your prompt allows.
 
 Report the act as any other.
 
@@ -26,7 +26,7 @@ A stalled lane, a landing wait, or a dead or stuck piece of tooling, whether you
 
 1. **Check that none is open on the same fault.** On one you found yourself, tell the backlog session in a line first (`risa message <project> --to backlog`; `<project>` is the main project when yours shares its backlog session, as your prompt says).
 2. **Answer a stalled lane's question yourself,** `rotate it now` included.
-3. **Code must change:** a hotfix session you open (`risa:sessions`), never your own edit.
+3. **Code must change:** a hotfix session you open where it is urgent (a lane or the fleet stalled, data at risk, the trunk or a release broken), else an item in its fix topic (`risa:sessions`); never your own edit.
 4. **Never tell a lane to wait with nothing to do:** name the blocked step and the work it does meanwhile.
 5. Report each act.
 
@@ -38,7 +38,7 @@ Idle lanes are the dispatcher's (its reports come from `lane-idle`). It nudges a
 - **Ended:** its topic is down. The worktree and branch are kept, it holds no lane, and its hot files are still its own. `risa status` lists it with what brings it back.
 - **What brings it back,** in its worktree, first in the queue when no lane is free: its question answered, its wait's end, a message from a session or the user, or a new item. `risa dispatch --wave-go <topic>` brings it back now.
 - **A session that couldn't be ended** is reported, and is yours to heal.
-- **A small follow-up to a topic that is down or closed** goes to a fresh session, never to its old one reopened: `risa hotfix <name> --open --item <id> --follows <topic>`, which runs on that topic's builder's model.
+- **A small follow-up to a topic that is down or closed** never goes to its old session reopened. An urgent one is `risa hotfix <name> --open --item <id> --follows <topic>`, which runs on that topic's builder's model; any other is an item, in that topic while it is down (which brings it back), else in its fix topic.
 
 ## The tender's items
 

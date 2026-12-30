@@ -390,7 +390,7 @@ describe("hookDecision", () => {
     });
   });
 
-  describe("the coordinator at 60k/90k/110k: soft, urgent and hard steps of its own", () => {
+  describe("the coordinator, whose hand-off is its own call: soft and urgent steps, never a hard one", () => {
     const none = { env: {}, config: null };
     const l = limitsFor("coordinator", none);
     const at = (current, size, extra = {}) =>
@@ -398,19 +398,20 @@ describe("hookDecision", () => {
         ...facts,
         limit: l.soft,
         urgent: l.urgent,
-        hard: /** @type {number} */ (l.hard),
+        // The hook hands on the orchestrator's, its kind having none.
+        hard: /** @type {number} */ (limitsFor("prd", none).hard),
         coordinator: true,
         size,
         ...extra,
       });
 
-    it("gives the coordinator 60k soft, 90k urgent and 110k hard; its role's config and env override them", () => {
-      expect(l).toEqual({ soft: 60_000, urgent: 90_000, hard: 110_000 });
-      const config = { roles: { coordinator: { context: { soft: 50_000 } } } };
+    it("has no hard limit, whatever a project sets; its role's config and env move the other two", () => {
+      expect(l.hard).toBeNull();
+      const config = { roles: { coordinator: { context: { soft: 50_000, urgent: 70_000, hard: 80_000 } } } };
       expect(limitsFor("coordinator", { env: {}, config })).toEqual({
         soft: 50_000,
-        urgent: 90_000,
-        hard: 110_000,
+        urgent: 70_000,
+        hard: null,
       });
       expect(limitsFor("tender", { env: {}, config })).toEqual(limitsFor("tender", none));
       const env = { RISA_CONTEXT_LIMIT: "40000" };
@@ -418,31 +419,20 @@ describe("hookDecision", () => {
     });
 
     it("past soft: its soft step; again one SOFT_REPEAT later", () => {
-      expect(at(null, 59_000).reason).toBeNull();
-      const soft = at(null, 61_000);
-      expect(soft.reason).toEqual(why("soft", "coordinator", 61_000, 60_000, 110_000));
-      expect(at(soft.record, 85_000).reason).toBeNull();
-      // One SOFT_REPEAT (25k) past the last reminder, still under urgent.
-      expect(at(soft.record, 86_000).reason).toEqual(why("soft", "coordinator", 86_000, 60_000, 110_000));
+      expect(at(null, l.soft - 1).reason).toBeNull();
+      const soft = at(null, l.soft + 1_000);
+      expect(soft.reason).toEqual(why("soft", "coordinator", l.soft + 1_000, l.soft, null));
+      expect(at(soft.record, l.soft + 25_000).reason).toBeNull();
+      expect(at(soft.record, l.soft + 26_000).reason?.kind).toBe("soft");
     });
 
-    it("past urgent: its urgent step, repeated after the repeat time", () => {
-      const soft = at(null, 65_000);
-      const urgent = at(soft.record, 95_000);
-      expect(urgent.reason).toEqual(why("urgent", "coordinator", 95_000, 90_000, 110_000));
-      expect(urgent.record.urgentOverAt).toBeDefined();
-      expect(at(urgent.record, 96_000, { now: NOW + MIN }).reason).toBeNull();
-      expect(at(urgent.record, 96_000, { now: NOW + 11 * MIN }).reason?.kind).toBe("urgent");
-    });
-
-    it("past hard: its hard step; and a waiting nudge names the hard limit", () => {
-      const hard = at(null, 115_000);
-      expect(hard.reason).toEqual(why("hard", "coordinator", 115_000, 110_000, 110_000));
-      expect(at(hard.record, 116_000, { now: NOW + MIN }).reason).toBeNull();
-      const nudged = at({ ...hard.record, nudgeAt: new Date(NOW).toISOString() }, 116_000, {
-        now: NOW + MIN,
-      });
-      expect(nudged.reason).toEqual(why("nudge", "coordinator", 116_000, 110_000, 110_000));
+    it("past urgent, however far: its urgent step, repeated after the repeat time, and nothing for the dispatcher", () => {
+      const size = l.urgent + 200_000;
+      const urgent = at(at(null, l.soft + 1_000).record, size);
+      expect(urgent.reason).toEqual(why("urgent", "coordinator", size, l.urgent, null));
+      expect(urgent.record.hardOverAt).toBeUndefined();
+      expect(at(urgent.record, size, { now: NOW + MIN }).reason).toBeNull();
+      expect(at(urgent.record, size, { now: NOW + 11 * MIN }).reason?.kind).toBe("urgent");
     });
   });
 

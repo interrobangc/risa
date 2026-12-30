@@ -46,7 +46,15 @@ When the user says "hand off" (from the phone too), ask nothing: whether to writ
 
 ## A coordinator's hand-off
 
-It never rotates: no `risa rotate --self`, and no brief.
+It never rotates: no `risa rotate --self`, and no brief. When to hand off is its own call; no limit forces it. The two sizes below are the defaults: your project or machine may move them, and the context watch's reminders name the ones in force.
+
+- **From 250k of context,** weigh it at each quiet point.
+- **Hand off when** a big piece has just finished, or the next one needs little of what you hold; when you re-read things you already knew, or miss or mix up details; when your context is mostly finished work.
+- **Carry on when** you are mid-release, mid-landing or mid-incident, or juggling threads a note would lose.
+- **By 325k,** hand off at the next safe point, before the session is compacted.
+- **Always** keep your notes current, so a hand-off is cheap at any time.
+
+The hand-off itself:
 
 1. Note each open thread, enough for a fresh coordinator to carry it on: `risa coordinator note "<text>"`.
 2. Run `risa bye --hand-off` and do nothing after it. It ends this session and opens a fresh coordinator, which reads the notes.

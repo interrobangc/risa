@@ -282,7 +282,8 @@ export const ROLES = {
     kind: "coordinator",
     names: { own: "coordinator" },
     models: { otherwise: { usual: OPUS } },
-    limits: { soft: 60 * K, urgent: 90 * K, hard: 110 * K },
+    // Its hand-off is its own call: no hard limit.
+    limits: { soft: 250 * K, urgent: 325 * K, hard: null },
   }),
   helper: role("helper", { kind: "helper", models: { otherwise: { usual: "haiku" } } }),
   side: role("side", {

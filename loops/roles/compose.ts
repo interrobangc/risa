@@ -10,6 +10,10 @@
 //                   cleanup's and the topic roles' briefs. The backlog and the coordinator word their own.
 //   report          how to report a fault or inefficiency to the backlog (RISA-1289): every kind but
 //                   the backlog, which receives them. report-whole is the inbox's, which opens no skill.
+//   push-back       an order with a fault, a danger or an earlier word against it is questioned before it is
+//                   carried out: every kind (the user, 2026-12-29, RISA-5877).
+//   skim            how to write what the user reads: every kind but the slice, which writes to its
+//                   orchestrator (the user, 2026-12-29, p599). risa:asking has both in full.
 //   temp-files      the one folder a session may write temp files in: a write to /tmp waits on a
 //                   permission prompt nobody sees, all night (RISA-2522).
 //   bye             a message of just "bye": the role doc's own checks (bye_checks), then the command.
@@ -83,6 +87,12 @@ export type PersonaFacts = { persona: Persona | null; flavor: string };
 export type Prompt = { text: string; sections: string[]; notes: string[] };
 
 const SHARED = new URL("./words/shared.md", import.meta.url);
+
+/** The rules every agent the user directs works by, for a prompt that is no role's (a side job's). */
+export const userRules = (): string =>
+  ["push-back", "skim"]
+    .map((name) => fragmentText(name, wordsAt(SHARED), { values: new Map(), on: new Set() }))
+    .join("\n");
 
 /** One prompt being put together: its values, the sections that are on, and those it chose. */
 export class Composer {

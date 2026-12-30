@@ -282,8 +282,8 @@ export function usage(n: Names): string {
                               lowest usage); sessions still on the old one are told how to hand off, none ended
     away [--json]             whether away mode is on, for the whole fleet: since when, who set it, and what
                               happens to cards. While it is on no session opens a question dialog
-    away on [--why "<words>"] [--cards [<project>/]<session>]   turn it on (a backlog session, the inbox or your
-                              own terminal); cards wait for you, or go to the session --cards names, which may
+    away on [--why "<words>"] [--cards [<project>/]<session>]   turn it on (the coordinator, a backlog session,
+                              the inbox or your own terminal); cards wait for you, or go to the session --cards names, which may
                               only accept them; lists the sessions already stopped on an open question dialog
     away off                  turn it off again
     rotate [<topic>] [--mid-wave] [--reason <text>] [--model <m>]   replace an orchestrator's session with a
@@ -294,7 +294,8 @@ export function usage(n: Names): string {
                               slice worktrees (--mid-wave: on the user's word)
     session start             what your session reads first, in one command (the coordinator, a backlog session, a
                               hotfix, a planner): its messages or questions, its jobs, its role's doc and the
-                              preferences, each under its command; what is too long to print, in a file it names
+                              preferences, each under its command; what is too long to print, in a file it names;
+                              a backlog session's jobs and notes it only names, for a helper
     session request backlog|researcher|task <name> [--interactive] [--for triage|items|card|prd] [--brief <file>]
                               [--model <m>] [--now]   ask for
                               another backlog-kind session, <role>-<name> (Remote Control "<role> - <name>"),

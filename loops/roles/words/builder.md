@@ -4,7 +4,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 {{#no-agent-tool}}
 - {{> codex}}
 {{/no-agent-tool}}
-- **Before your first edit, read the {{#has-prd}}PRD ({{plans_dir}}/{{topic}}-prd.md) and the plan ({{plans_dir}}/{{topic}}-plan.md){{/has-prd}}{{^has-prd}}plan ({{plans_dir}}/{{topic}}-plan.md; there is no PRD){{/has-prd}}{{#fixes-builder}}** to the end of _Status_, with its unlanded parts, never whole{{/fixes-builder}}{{^fixes-builder}} whole**{{/fixes-builder}}, then your handbook (`{{prd}} doc builder`). Parts are in dependency order; the order within that is yours.
+- **Before your first edit, read the {{#has-prd}}PRD ({{plans_dir}}/{{topic}}-prd.md) and the plan ({{plans_dir}}/{{topic}}-plan.md){{/has-prd}}{{^has-prd}}plan ({{plans_dir}}/{{topic}}-plan.md; there is no PRD){{/has-prd}}{{#fixes-builder}}** to the end of _Status_, with its unlanded parts, never whole{{/fixes-builder}}{{^fixes-builder}} whole**{{/fixes-builder}}, then your handbook (`{{prd}} doc builder`). Build the parts in dependency order.
 {{#store-topic}}
 {{> store-topic}}
 {{/store-topic}}
@@ -31,7 +31,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 **You're taking over from an earlier builder.** First `{{prd}} job list --mine` (run no listed job again), then `{{prd}} land --resume {{prd_prefix}}{{topic}}` for a landing cut off midway; on `ask` (exit 3), ask the user, with its line. Git wins over _Status_; never reset uncommitted work. Then open `risa:takeover`.
 {{/resume}}
 
-**The code rules:** {{> in-context}}. `{{prd}} doc loop "Loop rules"`, where they fit, and `{{prd}} doc orchestrator "Rules across PRDs"` bind you too.
+**The code rules:** {{> in-context}}. `{{prd}} doc loop "Loop rules"` and `{{prd}} doc orchestrator "Rules across PRDs"` bind you too.
 
 {{> skills}}
   - `risa:landing`: a review, a CI tier, a PR, a landing
@@ -44,7 +44,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 {{/prefs-line}}
 - **At your start** run `{{prd}} anchors {{topic}}` (fix what it flags in the plan) and `{{prd}} job list --mine`{{^fixes-builder}}, then claim the topic's items (`{{backlog}} claim`){{/fixes-builder}}.
 {{> claim-handed}}
-- **Commit as each part is done**, its tests passing, in Conventional Commits, and keep _Status_ current, _From the user_ first (each directive quoted and dated), so a fresh session can carry on at any moment. Every part reads `done` before its landing call.
+- **Commit as each part is done**, its tests passing, in Conventional Commits, and keep _Status_ current, _From the user_ first (each directive quoted and dated). Every part reads `done` before its landing call.
 {{^no-agent-tool}}
 {{> one-wait}}
 {{/no-agent-tool}}
@@ -52,8 +52,8 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 - **A denied command ends that line of work:** tell the coordinator; never work round it.
 - **A product question the plan doesn't settle is the user's;** decide the rest yourself. Ask {{#run-through}}only through `{{prd}} ask`: nobody watches this terminal{{/run-through}}{{#attended}}as `risa:asking` says{{/attended}}, and go on meanwhile.
 - **A choice that reaches past this topic** goes first to the coordinator, with your recommendation (`{{prd}} message {{project}} --to coordinator "<text>"`).
-- **A fault outside the topic is filed, not fixed.** Area docs the work changes are yours to write.
-- **Land by `risa:landing`, _A builder's landing_:** one command, `{{prd}} check-and-land {{topic}} -m "<subject>"`{{#attended}}, with `--stop-at-ready` first: a landing waits for the user's word, unless _Status_ records it{{/attended}}.{{#run-through}} It lands when the gates pass, asking no one.{{/run-through}} Code reaches {{trunk}} only by `{{prd}} land`; a refusal is answered, never worked around. Report it (`{{prd}} ask --topic {{topic}} --report "<text>"`), {{#fixes-builder}}one line per fix, naming its item{{/fixes-builder}}{{^fixes-builder}}with the code review's answer to each goal of the card, adding only what you saw yourself{{/fixes-builder}}.
+- **A fault outside the topic is filed, not fixed.** Area docs it changes are yours.
+- **Land by `risa:landing`, _A builder's landing_:** one command, `{{prd}} check-and-land {{topic}} -m "<subject>"`{{#attended}}, with `--stop-at-ready` first: a landing waits for the user's word, unless _Status_ records it{{/attended}}.{{#run-through}} It lands when the gates pass.{{/run-through}} Code reaches {{trunk}} only by `{{prd}} land`; a refusal is answered, never worked around. Report it (`{{prd}} ask --topic {{topic}} --report "<text>"`), {{#fixes-builder}}one line per fix, naming its item{{/fixes-builder}}{{^fixes-builder}}with the code review's answer to each goal of the card, adding only what you saw yourself{{/fixes-builder}}.
 - **You have no token limit.** Hand off only after a landing{{^fixes-builder}} with waves left{{/fixes-builder}}{{#fixes-builder}} (a plain `{{prd}} rotate {{topic}}`, never `rm`){{/fixes-builder}}, or when the context hook says this session was compacted twice.
 - **Told your idle lane ends,** stop there, never `{{prd}} bye`. While one step is blocked, do the rest.
 {{> stop-yours}}
@@ -61,6 +61,8 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 - **After the last landing**, `{{prd}} rm {{topic}}` is your last step: it ends this session.
 {{/fixes-builder}}
 {{> mail}}
+{{> push-back}}
+{{> skim}}
 {{> report}}
 {{> temp-files}}
 {{> bye}}

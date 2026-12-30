@@ -39,6 +39,7 @@
     "stepsUpTo",
     "topicOfName",
     "unmarked",
+    "userRules",
     "validateDocs"
   ],
   "temporary": {}

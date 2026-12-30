@@ -270,6 +270,9 @@ Look only for these (the closed list); check the PRD and plan against each:
 6. **A wrong model mark:** a `Model: sonnet` slice in a no-go area or failing one of Sonnet's four tests; an Opus slice whose `Opus because: <test number>: <evidence>` line doesn't hold: read the evidence against the test it names (the slice really changes how the no-go area works, the hot file is really one by its path, the done referee is really missing, the edit really can't be spelled out); one that fails no test is a Sonnet slice (the slice rules, `{{prd}} doc slice-rules`; `check-plan --plan` already refused a missing line).
 {{/parts}}
 7. **A broken order:** the plan breaks one of the user's standing orders (the preferences, `{{backlog}} prefs show`, and what a brief lists of other projects'), or builds what one rules out. The finding names the order's opening words and its project.
+8. **Follow-through nobody carries:** a step that hangs on someone remembering it, with no command, item or wait that brings it back.
+9. **Data with no home or no end:** the plan stores something new and doesn't say where it lives and how long it is kept.
+10. **More than was asked:** a fallback or an option nobody asked for; or a project the change reaches, Risa's own included, left out.
 {{/fragment}}
 
 The slice-size check beside the closed list (`SLICE_SIZE_RULE`): judgement only. Its counts and a

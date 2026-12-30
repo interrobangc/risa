@@ -6,7 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { MAX_BYTES, chatNotes, readsOf, sessionStart, startReading } from "./start-reading.ts";
+import { MAX_BYTES, readsOf, sessionStart, startReading } from "./start-reading.ts";
 
 const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
@@ -32,13 +32,7 @@ describe("readsOf", () => {
       "backlog prd list --pending",
       "backlog prefs show",
     ]);
-    const backlog = [
-      "away",
-      "asks --short",
-      "job list --mine",
-      "backlog prefs show",
-      "prompt backlog --guide",
-    ];
+    const backlog = ["away", "asks --short", "backlog prefs show", "prompt backlog --guide"];
     expect(commands("backlog-trim", "backlog")).toEqual(backlog);
     expect(commands("backlog", "backlog")).toEqual([
       ...backlog.slice(0, 2),
@@ -62,22 +56,6 @@ describe("readsOf", () => {
       "backlog show T-1",
       "backlog show T-2",
     ]);
-  });
-
-  it("a backlog chat others share reads its notes where there are any, and names the projects' own", () => {
-    const listed =
-      "backlog-notes\t2026-12-01\tThe chat\nbacklog-notes-mill\t2026-12-02\tMill\nbacklog-notes-gone\t\t\nbacklog-notes-oven-works\t\t\nrye\t\t\n";
-    const notes = chatNotes(listed, ["mill", "well", "Oven_Works"]);
-    expect(notes).toEqual(["backlog-notes", "backlog-notes-mill", "backlog-notes-oven-works"]);
-    for (const session of ["backlog", "backlog-trim"])
-      expect(commands(session, "backlog", { notes })).toContain("research show backlog-notes");
-    const closing = (/** @type {string[]} */ some) =>
-      /** @type {any} */ (
-        readsOf({ session: "backlog", record: { kind: "backlog" }, prefs: true, notes: some })
-      ).closing;
-    expect(closing(notes)).toContain("backlog-notes-mill");
-    expect(closing(["backlog-notes"])).toBeUndefined();
-    expect(commands("backlog", "backlog").join()).not.toContain("research");
   });
 
   it("a project with no preferences gets no read of them", () => {
@@ -131,7 +109,7 @@ describe("startReading", () => {
   });
 });
 
-it("a backlog chat starts on its other reads where the projects that share it can't be read", async () => {
+it("a backlog session's start runs its own reads only, and names its jobs and notes for a helper", async () => {
   const main = testTempDir("session-start-");
   runShort("git", ["init", "-q", main]);
   const sessions = join(main, "sessions");
@@ -140,12 +118,17 @@ it("a backlog chat starts on its other reads where the projects that share it ca
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   onTestFinished(() => log.mockRestore());
   const env = { ...process.env, RISA_SESSION_NAME: "backlog", RISA_SESSIONS_DIR: sessions };
-  const down = () => Promise.reject(new Error("no digests"));
-  const ran = async (/** @type {string[]} */ words) => ({ out: words.join(" "), failed: null });
-  expect(await sessionStart(down, env, main, ran)).toBe(1);
+  /** @type {string[]} */
+  const ran = [];
+  const run = async (/** @type {string[]} */ words) => {
+    ran.push(words.join(" "));
+    return { out: "", failed: null };
+  };
+  expect(await sessionStart(env, main, run)).toBe(0);
+  expect(ran).toContain("asks --short");
+  expect(ran.filter((c) => /^(research|job|fleet|status)/.test(c))).toEqual([]);
   const said = log.mock.calls.join("\n");
-  expect(said).toMatch(/^FAILED: .*no digests/m);
-  expect(said).toMatch(/^== .* asks --short$/m);
+  for (const helped of ["job list --mine", "research list", "backlog-notes"]) expect(said).toContain(helped);
 });
 
 it("the command reads for the session its shell belongs to", async () => {

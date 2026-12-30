@@ -4,7 +4,7 @@ What runs `{{prd}}` (`loops/`).
 
 ## The context watch
 
-prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox 90k/125k/–; tender 60k/–/90k; coordinator 60k/90k/110k: notes, `bye`).
+prd, backlog, inbox, plan, tender, coordinator: soft/urgent/hard (backlog, inbox 90k/125k/–; tender 60k/–/90k; coordinator 250k/325k/–: its own call).
 
 ## The dispatcher
 

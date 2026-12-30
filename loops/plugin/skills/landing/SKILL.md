@@ -55,7 +55,7 @@ A topic wave's code is reviewed before its tests, once its slices are merged. No
 
 ### Past the review rounds
 
-An order of the user's in the ledger (`risa fleet prefs`; its scope this project or all) may let finished work past round-3 blockers land without asking them. It stands on two yeses to the very tip, asked for as soon as the review's report is in: the GitHub tests and Codex run on the call of step 4. Whether the order holds now (some are for a night only) is the coordinator's to say.
+An order of the user's in the ledger (`risa fleet prefs`; its scope this project or all) may let finished work past round-3 blockers land without asking them. It stands on two yeses to the very tip, asked for as soon as the review's report is in: the GitHub tests and Codex run on the call of step 4. Whether the order holds now (some are for a night only) is the coordinator's to say. **Still the user's, whatever the order:** a release, putting anything live, money, a change to existing data, and anything they put on hold.
 
 1. **Send the coordinator** the tip, the last blockers with your answer to each, and the order's id. You run a fresh Fable skeptic: a land brief on the same facts, the full tip in it, _Running a skeptic_ with `--kind land --past-rounds <tip>`, which runs on Fable and records its answer itself.
 2. **The coordinator records its own,** from its own session, a yes as `go`: `risa skeptic record --kind land --action past-rounds --as coordinator --topic <topic> --tip <tip> --verdict go|no --why "<one line>"`. Nobody records another's.
