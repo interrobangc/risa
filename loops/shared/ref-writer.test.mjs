@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { processOf } from "./processes.ts";
+import { processProbe } from "./processes.ts";
 import { endable, runEndable } from "./ref-writer.ts";
 
 const REF = "refs/remotes/origin/main";
@@ -21,8 +21,8 @@ const made = (/** @type {string} */ body) => {
   const run = (/** @type {number} */ ms) => ({ r: runEndable(["fetch", "a b"], ms, env) });
   return { lock, env, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
 };
-/** A killed one that nobody has waited for yet runs no more. */
-const runs = (/** @type {number} */ pid) => processOf(pid) !== null;
+/** A killed one that nobody has waited for yet runs no more; one that can't be asked after may. */
+const runs = (/** @type {number} */ pid) => processProbe(pid).state !== "gone";
 
 describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
   it("is git's own run, its words, input, output and exit untouched", () => {
