@@ -9,15 +9,7 @@
 //   - a removal takes its hold (holdFolder), then looks for both, and for sessions up there (lookIn).
 // The hold is of rm's own process: a killed one holds nothing. What a program's service brings back under
 // another pid asks nobody, so rm looks again just before the folder goes.
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { findUnhosted } from "../providers/door.ts";
 import { START_ROUNDING_MS, processOf, processTable } from "../shared/processes.ts";
@@ -38,6 +30,8 @@ const HELD = ".removing";
 const STARTING = ".pending";
 /** The launch itself, in a process of its own: it goes on when the start it is of dies (RISA-5990). */
 const LAUNCHING = ".launching";
+/** Which launch a claim's file is of, after the session's name: its process and that one's start. */
+const LAUNCH = /\.\d+-\d+$/;
 
 /** DIR resolved; one that is gone by its parent. */
 function resolved(dir: string): string {
@@ -65,7 +59,17 @@ function allClaims(sessions: string, end: string) {
     const { claim, unread } = claimFile(join(sessions, f));
     // No word of what it holds is no word that it holds nothing.
     if (unread) throw new Error(`the claim ${f} can't be read (${unread})`);
-    return claim ? [{ name: f.slice(0, -end.length), claim, runs: claimRuns(claim) }] : [];
+    const name = f.slice(0, -end.length);
+    return claim
+      ? [
+          {
+            name: end === LAUNCHING ? name.replace(LAUNCH, "") : name,
+            file: join(sessions, f),
+            claim,
+            runs: claimRuns(claim),
+          },
+        ]
+      : [];
   });
 }
 /** Those whose process may run. */
@@ -143,35 +147,40 @@ export const removalBars = (sessions: string, name: string, dir: string, rotates
  * RUN, the launch of NAME in DIR by this process, claimed while it runs: its start's own claim goes with the start,
  * which may die while this goes on (RISA-5990). Refused where a removal holds DIR: that finds the claim, or this the
  * hold. The claim's file outlives this process, as the one word there is of the session's name until its record is
- * written (launchRecorded), which may fail: a removal looks for a session by it.
+ * written (launchRecorded), which may fail: a removal looks for a session by it. So each launch has a file of its
+ * own, and none ever writes over another's (RISA-6028): a refused one, which started nothing, takes back its own.
  */
 export function whileLaunching<T>(sessions: string, name: string, dir: string, run: () => T): T {
   mkdirSync(sessions, { recursive: true });
-  const startedMs = Date.now() - process.uptime() * 1000;
-  const file = launchFile(sessions, name);
-  const barred = () => removalBars(sessions, name, dir, process.env.RISA_ROTATES);
-  // Asked first too, so that most refusals touch no claim (RISA-6028).
-  const before = barred();
-  if (before) throw new Error(before);
-  // A former launch's, its process gone: it may be the one word of a session that runs with no record, in any folder.
-  const former = existsSync(file) ? readFileSync(file, "utf8") : null;
-  const got = takeClaim(file, { pid: process.pid, startedMs, dir });
-  if ("held" in got) throw new Error(`${name} is already being launched (pid ${got.held})`);
-  const going = barred();
-  if (going) {
-    // Nothing was started, so there is no session for this claim to name: what was there is put back.
-    if (former === null) launchRecorded(sessions, name);
-    else writeFileSync(file, former);
-    throw new Error(going);
+  const startedMs = Math.round(Date.now() - process.uptime() * 1000);
+  const file = join(sessions, `${name}.${process.pid}-${startedMs}${LAUNCHING}`);
+  takeClaim(file, { pid: process.pid, startedMs, dir });
+  // Each writes first and looks after, so of two launches at once neither misses the other.
+  const other = launchesOf(sessions, name).find(({ runs, claim }) => runs && claim.pid !== process.pid);
+  const why = other
+    ? `${name} is already being launched (pid ${other.claim.pid})`
+    : removalBars(sessions, name, dir, process.env.RISA_ROTATES);
+  if (why) {
+    rmSync(file, { force: true });
+    throw new Error(why);
   }
   return run();
 }
 
-const launchFile = (sessions: string, name: string) => join(sessions, `${name}${LAUNCHING}`);
+const launchesOf = (sessions: string, name: string) =>
+  allClaims(sessions, LAUNCHING).filter((c) => c.name === name);
 
-/** NAME's launch has nothing left to say of it, its record written or nothing started: its claim goes. */
-export const launchRecorded = (sessions: string, name: string) =>
-  rmSync(launchFile(sessions, name), { force: true });
+/**
+ * NAME's record is written: its launch's claim goes, and each of the name whose folder has. A former one's in another
+ * folder stays, as the record says nothing of a session there.
+ */
+export function launchRecorded(sessions: string, name: string): void {
+  const dir = readRecord(sessions, name)?.dir;
+  for (const { file, claim } of launchesOf(sessions, name)) {
+    const apart = dir && claim.dir && resolved(claim.dir) !== resolved(String(dir));
+    if (!apart || !existsSync(claim.dir ?? "")) rmSync(file, { force: true });
+  }
+}
 
 /**
  * A session as its caller judged it: its very process (record.ts processIdOf), the pid it runs under, which its
