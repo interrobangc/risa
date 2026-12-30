@@ -6,7 +6,7 @@ import { copyFixture, removeTemp, runShort, tempDir } from "../loops/test-suppor
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, refIn, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
+import { gitInit, hasRef, refIn, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED, candidateName, candidatePrs, runCandidate } from "./candidate.mjs";
 import { EXIT, exitFor } from "./ci-io.mjs";
 
@@ -211,7 +211,7 @@ describe("candidate cut", () => {
     expect(await candidate("cut")).toBe(REFUSED);
     expect(lines.join("\n")).toContain(only.slice(0, 8));
     expect(ghCalls.some((c) => c[1] === "create")).toBe(false);
-    expect(remoteTip(BRANCH)).toBe("");
+    expect(hasRef(join(repo, ".git"), `refs/remotes/origin/${BRANCH}`)).toBe(false);
   });
 
   it("refuses an older commit that lacks a fix staging took from dev", async () => {
