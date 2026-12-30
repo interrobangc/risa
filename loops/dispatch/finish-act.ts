@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { asksDirOf } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
+import { holdStart, releasePending, sessionsDirFor } from "../sessions/door.ts";
 import type { FinishDecision } from "./finish.ts";
 import { pathsOf, readStateFile, updateStateFile } from "./lock-holder.ts";
 import { run } from "./run.ts";
@@ -12,17 +13,44 @@ import { removalLimit, runLimit } from "./worktrees.ts";
 
 const HERE = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+type Finished = { ok: boolean; ended: string[]; report: string | null; filed: boolean; kept: boolean };
+
+/**
+ * applyFinish, an act with the start of the topic's session, and of each it ends, held from before the first end to
+ * the last removal (RISA-5882): none opens in a worktree that is going, and none that took the name of one judged
+ * idle is ended for it. Where one did, or is on its way up, nothing is done and no report is filed: `kept`.
+ */
+export function applyFinish(d: FinishDecision, opts: ApplyOpts): Finished {
+  if (d.kind !== "act") return applyHeld(d, opts);
+  const { main, env = process.env } = opts;
+  const dir = sessionsDirFor(main, env);
+  const held: string[] = [];
+  try {
+    for (const name of new Set([`prd-${d.topic}`, ...d.end])) {
+      const why = holdStart(dir, name, process.pid, { judged: d.pids?.[name] ?? null });
+      if (why) {
+        const report = `${toolCmd.prd} finish ${d.topic}: kept it, nothing ended: ${why}`;
+        return { ok: true, ended: [], report, filed: false, kept: true };
+      }
+      held.push(name);
+    }
+    return applyHeld(d, opts);
+  } finally {
+    for (const name of held) releasePending(dir, name, process.pid);
+  }
+}
+
+type ApplyOpts = { main: string; env?: NodeJS.ProcessEnv; name?: string };
+
 /**
  * Applies an act or report decision: ends the sessions, runs commands/rm.sh, files the
- * report; one past its limit is killed and has failed (RISA-5585). Returns what it did; `kept`: nothing removed, for a session that opened meanwhile, and no report. opts.name: the worktree's name for rm.
+ * report; one past its limit is killed and has failed (RISA-5585). Returns what it did. opts.name: the worktree's name for rm.
  */
-export function applyFinish(
-  d: FinishDecision,
-  { main, env = process.env, name = d.topic }: { main: string; env?: NodeJS.ProcessEnv; name?: string },
-) {
+function applyHeld(d: FinishDecision, { main, env = process.env, name = d.topic }: ApplyOpts): Finished {
   const bash = (script: string, args: string[], timeout = runLimit()) => {
-    const r = run("bash", [join(HERE, script), ...args], { cwd: main, env, timeout });
-    return { ok: r.ok, code: r.code, lines: `${r.out}\n${r.err}`.split("\n").filter((l) => l.trim()) };
+    const held = { ...env, RISA_RM_HELD_BY: String(process.pid) };
+    const r = run("bash", [join(HERE, script), ...args], { cwd: main, env: held, timeout });
+    return { ok: r.ok, lines: `${r.out}\n${r.err}`.split("\n").filter((l) => l.trim()) };
   };
   const ended: string[] = [];
   let text: string[];
@@ -46,13 +74,7 @@ export function applyFinish(
         ...failLines.map((l) => `  ${l}`),
       ];
     } else {
-      const rm = bash("commands/rm.sh", [name, "--no-session"], removalLimit());
-      // A session opened since the facts: it is at work there, so the topic is kept, and no failure (RISA-5882).
-      if (rm.code === 3)
-        return {
-          ...{ ok: true, ended, filed: false, kept: true },
-          report: `${toolCmd.prd} finish ${d.topic}: kept it: ${rm.lines.at(-1)?.replace(/^rm: /, "") ?? "a session is starting there"}`,
-        };
+      const rm = bash("commands/rm.sh", [name], removalLimit());
       ok = rm.ok;
       text = [
         `${toolCmd.prd} finish ${d.topic}: ${ended.length ? `ended ${ended.join(", ")}; ` : ""}${rm.ok ? `removed ${name}` : `${toolCmd.prd} rm ${name} failed`}:`,

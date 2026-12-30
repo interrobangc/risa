@@ -19,7 +19,7 @@ import {
   startSession,
 } from "../test-support/finish-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The hook limit follows the load as this file starts, not only as the run did.
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -107,10 +107,12 @@ describe("prd finish", () => {
   it("keeps a topic whose session is starting as its worktree would go, and files no report (RISA-5882)", () => {
     landedTopic("late", { "docs/late.md": "# Late\n" });
     const claim = join(loops, ".sessions", "prd-late.pending");
-    writeFileSync(claim, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+    const { pid } = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    const up = JSON.stringify({ pid, started: new Date().toISOString() });
+    writeFileSync(claim, up);
     const r = finish(["late"]);
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-    expect(r.stdout).toMatch(/finish late: kept it: .*prd-late is starting, or/);
+    expect(r.stdout).toMatch(/finish late: kept it, nothing ended: prd-late is starting, or/);
     expect(existsSync(join(loops, "late"))).toBe(true);
     expect(filedFor("late")).toEqual([]);
     rmSync(claim);

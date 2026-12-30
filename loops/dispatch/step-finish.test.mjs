@@ -102,6 +102,16 @@ describe("the finish step", () => {
     expect([lines, reported]).toEqual([["finish: kept it: prd-a is starting"], []]);
   });
 
+  it("goes on to the next topic past one kept for its session", () => {
+    const both = [candidate(act), { ...candidate({ ...act, topic: "b" }), topic: "b", name: "b-tree" }];
+    const fake = fakeDoor({}, { finish: { reported: [] } });
+    /** @type {typeof fake.door.finish} */
+    const finish = (d, name) => ({ ...fake.door.finish(d, name), kept: d.topic === "a" });
+    const next = (/** @type {any[]} */ left) => finishPick(left, { reported: [] });
+    finishFirst(next, { candidates: both, reported: [] }, { ...fake.door, finish }, () => {});
+    expect(fake.calls.map((c) => c[2])).toEqual(["a-tree", "b-tree"]);
+  });
+
   it("goes on to the next topic past a report that couldn't be filed, and keeps it for the next tick (RISA-5585)", () => {
     const both = [candidate(report), { ...candidate({ ...act, topic: "b" }), topic: "b", name: "b-tree" }];
     const fake = fakeDoor({}, { finish: { reported: [] } });

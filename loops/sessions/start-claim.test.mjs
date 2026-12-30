@@ -2,10 +2,10 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLive } from "./liveness.ts";
 import { writeRecord } from "./record.ts";
-import { claimPending, pendingPid, readPending, releasePending } from "./start-claim.ts";
+import { claimPending, holdStart, pendingPid, readPending, releasePending } from "./start-claim.ts";
 
 describe("the start claim (RISA-1961)", () => {
   const now = Date.parse("2026-12-03T19:10:00Z");
@@ -119,5 +119,34 @@ describe("the start claim (RISA-1961)", () => {
       writeFileSync(join(dir, "coordinator.pending"), JSON.stringify({ pid: 100, started }));
       expect(pendingPid(dir, "coordinator", ps, now)).toBe(100);
     }
+  });
+});
+
+describe("a start held for the removal of its worktree (RISA-5882)", () => {
+  const up = () => {
+    const { pid } = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    return { pid: Number(pid), started: new Date().toISOString() };
+  };
+
+  it("is held beside the session that was judged, and refused, let go, where another took its name", () => {
+    const dir = testTempDir("sessions-hold-");
+    const [judged, other] = [up(), up()];
+    writeRecord(dir, "prd-t", judged);
+    expect(holdStart(dir, "prd-t", process.pid, { judged: judged.pid })).toBeNull();
+    expect(pendingPid(dir, "prd-t")).toBe(process.pid);
+    expect(releasePending(dir, "prd-t", process.pid)).toBe(true);
+    writeRecord(dir, "prd-t", other);
+    for (const was of [judged.pid, null]) {
+      expect(holdStart(dir, "prd-t", process.pid, { judged: was })).toContain(String(other.pid));
+      expect(readPending(dir, "prd-t")).toBeNull();
+    }
+  });
+
+  it("is refused while the judged one is being rotated", () => {
+    const dir = testTempDir("sessions-hold-");
+    const judged = up();
+    writeRecord(dir, "prd-t", { ...judged, rotating: "true", rotatingAt: new Date().toISOString() });
+    expect(holdStart(dir, "prd-t", process.pid, { judged: judged.pid })).toContain("being rotated");
+    expect(readPending(dir, "prd-t")).toBeNull();
   });
 });

@@ -256,7 +256,7 @@ export function actOnFinish(
   return picked !== null;
 }
 
-/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
+/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed or a topic kept for its session: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
 export function finishFirst(
   next: (left: Candidate[]) => Candidate | null,
   { candidates, reported }: { candidates: Candidate[]; reported: string[] },
@@ -269,7 +269,7 @@ export function finishFirst(
     let unfiled = false;
     const finish: StepDoor["finish"] = (d, name) => {
       const did = door.finish(d, name);
-      unfiled = d.kind === "report" && !did.filed;
+      unfiled = (d.kind === "report" && !did.filed) || did.kept;
       return did;
     };
     const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);

@@ -234,22 +234,49 @@ function takeClaim(
   throw new Error(`couldn't take ${name}'s start claim: ${guard} stays held`);
 }
 
+/** How far before a process began, as ps tells it, one may have begun: its start is given to the second, rounded late, and a record's is cut to the second. */
+const START_ROUNDING_MS = 2_000;
+
 /**
- * NAME's start held by PID, a removal of its worktree, so that none opens there till PID ends or lets go
- * (releasePending): null, or why it can't be. A session on its way up refuses it, and one that came up since PID
- * began; with ANYLIVE any live one, or a rotation under way. HELDBY: who may hold it already, PID's caller.
- * ENDING: the session that asked for the removal, which never holds it.
+ * NAME's start held by PID, which removes its worktree, so that no session opens there till PID ends or lets go
+ * (releasePending): null, or why it isn't held. A session on its way up refuses it, and one that came up since PID
+ * began, or as it did. HELDBY: who may hold it already, PID's caller. ENDING: the session that asked for the
+ * removal, which never holds it. JUDGED: the pid of NAME's session as the caller found it, null for none: any
+ * other live one refuses then, however long it has been up, and so does a rotation, whose fresh one is to come.
  */
 export function holdStart(
   dir: string,
   name: string,
   pid: number,
-  { anyLive = false, heldBy, ending }: { anyLive?: boolean; heldBy?: number; ending?: number } = {},
+  { heldBy, ending, judged }: { heldBy?: number; ending?: number; judged?: number | null } = {},
 ): string | null {
-  const alone = anyLive ? "start" : undefined;
-  const got = claimPending(dir, name, pid, processOf, Date.now(), alone, undefined, ending);
-  if (!("held" in got) || (!got.why && got.held === heldBy)) return null;
-  return got.why ?? `${name} is starting, or its worktree is being removed (pid ${got.held})`;
+  // A claim is good while its holder's start is known: one written without it would be taken for a dead one's.
+  const own = processOf(pid, Date.now());
+  if (!own) return `${name}'s start can't be held: when process ${pid} began can't be read`;
+  const begun = own.startedMs - START_ROUNDING_MS;
+  const got = claimPending(
+    dir,
+    name,
+    pid,
+    processOf,
+    Date.now(),
+    undefined,
+    begun,
+    ending ?? judged ?? undefined,
+  );
+  if ("held" in got)
+    return got.held === heldBy
+      ? null
+      : `${name} is starting, or its worktree is being removed (pid ${got.held})`;
+  if (judged === undefined) return null;
+  const now = readRecord(dir, name);
+  const why = rotatingNow(dir, name, now)
+    ? `${name} is being rotated`
+    : recordLive(now) && now?.pid !== judged
+      ? `${name} has a session of its own since (pid ${now?.pid})`
+      : null;
+  if (why) releasePending(dir, name, pid);
+  return why;
 }
 
 /** Drops NAME's claim while PID holds it; true when it did. */

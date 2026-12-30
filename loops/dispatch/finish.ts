@@ -110,7 +110,7 @@ export type FinishDecision =
   | { kind: "running" | "clean"; topic: string; why: string }
   | FinishWait
   | { kind: "report"; topic: string; why: string; reasons: Reason[]; key: string }
-  | { kind: "act"; topic: string; why: string; end: string[]; rm: true };
+  | { kind: "act"; topic: string; why: string; end: string[]; pids?: Record<string, number>; rm: true };
 
 /** The key a report is filed under: once per topic, reasons and tip. */
 export const reportKey = (topic: string, reasons: string[], tip: string | null | undefined) =>
@@ -341,11 +341,13 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
     return { kind: "wait", topic, why, waits: [why] };
   }
   const end = (facts.sessions ?? []).map((s) => s.name);
+  // Which process of each was judged: the act ends no other (RISA-5882).
+  const pids = Object.fromEntries((facts.sessions ?? []).map((s) => [s.name, s.pid]));
   const tail = facts.tail && facts.tail !== "merged" ? ` (a ${facts.tail} tail)` : "";
   const idle = end.length
     ? `${end.join(", ")} ${end.length === 1 ? "is" : "are"} idle`
     : "no session is live";
-  return { kind: "act", topic, why: `landed${tail}, and ${idle}${notDone}`, end, rm: true };
+  return { kind: "act", topic, why: `landed${tail}, and ${idle}${notDone}`, end, pids, rm: true };
 }
 
 /** The decision as text lines. */
