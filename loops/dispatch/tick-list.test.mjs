@@ -28,7 +28,7 @@ const stoppedBy = (/** @type {object} */ more) =>
 /** Not on a dry run, which changes nothing: */
 const NOT_DRY = [
   // each would write the state, so the next real tick would take for done what never was;
-  ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push"],
+  ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
@@ -71,6 +71,7 @@ const EVERY_MACHINE = [
     "stuck",
     "machine move",
     "branch push",
+    "away mode",
   ],
 ];
 

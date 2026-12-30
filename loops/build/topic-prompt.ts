@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { isFixTopic } from "../review/door.ts";
 import { backlogIds, configPath, loadConfig, planningStore, toolCmd } from "../config/config.ts";
 import {
+  acceptorText,
   cardIn,
   copyStatus,
   planAnswer,
@@ -68,10 +69,11 @@ function storeTopic(g: Gathering, here: string, topic: string): boolean | null {
   }
 }
 
-/** The card in PRD, word for word. */
+/** The card in PRD, word for word, and the session that accepted it, if the user didn't. */
 function builderCard(prd: string | null, topic: string): PromptFacts["builder"]["card"] {
   const card = prd === null ? null : readCard(prd);
-  if (card?.text) return { text: card.text };
+  if (card?.text)
+    return { text: card.text, acceptedBy: card.acceptedBy ? acceptorText(card.acceptedBy) : null };
   if (prd === null || cardIn(prd) === null) return null;
   console.error(`prompt: ${topic}'s card can't be read from its PRD; the prompt sends the builder to it`);
   return "unreadable";

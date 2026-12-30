@@ -111,6 +111,7 @@ export {
   addAnswer,
   answersFileFor,
   answersStep,
+  askedOf,
   onHubAnswers,
   parseAnswers,
   renderAnswers,

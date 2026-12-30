@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadedModules } from "../test-support/loaded-modules.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { readHeartbeats } from "./heartbeat.ts";
 import { hookTurn } from "./context-hook.ts";
 
 const PID = 99_999_999;
@@ -50,7 +51,7 @@ function turn(
       .map(([k, f]) => [k, f.mock.calls.length])
       .filter(([, n]) => n),
   );
-  return { output, told, asked, facts };
+  return { output, told, asked, facts, root };
 }
 
 const call = { hook_event_name: "PostToolUse", tool_name: "Glob", tool_use_id: "t1", tool_input: {} };
@@ -108,6 +109,18 @@ describe("the context watch on the facts it is handed", () => {
     } finally {
       said.mockRestore();
     }
+  });
+
+  it("refuses a question dialog where nobody watches, and holds no call that never opened", () => {
+    const ask = { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1" };
+    const running = (/** @type {ReturnType<typeof turn>} */ t) =>
+      readHeartbeats(join(t.root, ".heartbeat"), () => true).flatMap((h) => Object.keys(h.running ?? {}));
+    const planner = turn("plan-acme", "plan", 1000, ask);
+    expect(JSON.parse(planner.output).hookSpecificOutput.permissionDecision).toBe("deny");
+    expect(running(planner)).toEqual([]);
+    const backlog = turn("backlog", "backlog", 1000, ask);
+    expect(backlog.output).toBe("");
+    expect(running(backlog)).toEqual(["q1"]);
   });
 
   it("loads no other area's jobs, plans, backlog or slices, at once or on a call", () => {

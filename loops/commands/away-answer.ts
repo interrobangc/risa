@@ -1,0 +1,67 @@
+// How an answer to an ask is taken while away mode is on (RISA-5788), for every command that gives one: `risa answer`,
+// `risa card --answered` and `risa fleet answer`. Who gives it is found first: with no session it is the user's own,
+// and the hub isn't asked. What a session may answer of a card is sessions' rule (cardAnswer).
+import { ConfigError, configIn, storeNameOf } from "../config/config.ts";
+import { CARD_BUILDS } from "../planning/door.ts";
+import { awayNow, callingSession, cardAnswer } from "../sessions/door.ts";
+import type { Calling, ProjectSession } from "../sessions/door.ts";
+import { configAt } from "./fleet-view.ts";
+
+/** An answer refused, in words for the caller: nothing was answered. */
+export class AwayRefusal extends Error {}
+
+/** What an ask keeps of who answered it while away mode was on; neither: the user, or it is off. */
+export type AwayMarks = { acceptedBy?: ProjectSession; awayBy?: ProjectSession };
+
+/** MAIN's project by its own config; null outside one. */
+export function projectOf(main: string, env: NodeJS.ProcessEnv): string | null {
+  if (!configIn(main)) return null;
+  try {
+    return storeNameOf(configAt(main, env));
+  } catch (e) {
+    if (e instanceof ConfigError) return null;
+    throw e;
+  }
+}
+
+/**
+ * The marks of ANSWER (an option's own words, not its number) to an ask, given from MAIN, whichever project's checkout
+ * it is: the caller is a session of its own project. CARD: whether the ask is one; null: it can't be told, and no
+ * session answers it. Throws an AwayRefusal when the ask isn't the caller's to answer.
+ */
+export function awayMarks({
+  main,
+  env,
+  card,
+  answer,
+}: {
+  main: string;
+  env: NodeJS.ProcessEnv;
+  card: boolean | null;
+  answer: string;
+}): AwayMarks {
+  let session: Calling | null = null;
+  let unknown: unknown = null;
+  try {
+    session = callingSession(main, env);
+    if (session === null) return {};
+  } catch (e) {
+    unknown = e;
+  }
+  const { row: away } = awayNow({ env });
+  if (!away?.on) return {};
+  if (session === null)
+    throw new AwayRefusal(
+      `away mode is on, and who answers can't be told (${unknown instanceof Error ? unknown.message : String(unknown)}): nothing was answered`,
+    );
+  if (card === null)
+    throw new AwayRefusal(
+      "away mode is on, and whether this is a card can't be told (its project's release is older): it waits for the user",
+    );
+  const project = session.main && projectOf(session.main, env);
+  const caller = { project: project || "?", session: session.name };
+  if (!card) return { awayBy: caller };
+  const taken = cardAnswer({ away, caller, answer, builds: CARD_BUILDS });
+  if (taken.as === "refused") throw new AwayRefusal(taken.why);
+  return taken.as === "accepted" ? { acceptedBy: taken.by } : {};
+}

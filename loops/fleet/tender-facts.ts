@@ -4,7 +4,7 @@
 //
 // tenderFacts(scanners, { machine, env, now, cache, hubNext, hubNow }), in this order:
 // - `tender`: this release, this pid, when it started, SCAN_SEC, and hubNext and hubNow, the staged and
-//   current hub passwords' fingerprints, each left out when null;
+//   current hub passwords' fingerprints, each left out when null (the loop adds scanAgeMs as it publishes);
 // - `session`, keyed by pid: each session fact as `sessions` gives it;
 // - `account`, keyed by name (state-accounts.ts, its login cache CACHE kept by the caller);
 // - `activity`, one per live recorded session of each configured repo, keyed `<project>/<name>`:

@@ -1,0 +1,176 @@
+// Away mode's row, on one fresh hub for the file, and this machine's copy of it (away.ts, RISA-5788): what stands in
+// for a hub that can't be read, and the guard's answer when the hub never gives one. All names are fictional.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { HubDown } from "../store/hub-db.ts";
+import { hubCall } from "../store/hub.ts";
+import { HUB_STATE, inQuietPeriod } from "../store/live-backend.ts";
+import { freshHub } from "../test-support/test-hub.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import {
+  AWAY_COPY,
+  awayNow,
+  cardAnswer,
+  denyDialog,
+  dialogRefusal,
+  mayFlip,
+  nextAway,
+  refreshAway,
+  setAway,
+} from "./away.ts";
+
+const T0 = Date.parse("2026-12-29T22:00:00.000Z");
+const by = { machine: "galley", project: "bakery", session: "backlog" };
+const root = tempDir("away-");
+let url = "";
+let dropHub = async () => {};
+beforeAll(async () => {
+  ({ url, drop: dropHub } = await freshHub(join(root, "hub")));
+}, scaledWait(BASE.hookTimeout));
+afterAll(() => dropHub());
+afterAll(() => removeTemp(root));
+
+const hub = (/** @type {string} */ op, /** @type {any} */ args) =>
+  hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: url } });
+const down = () => {
+  throw new HubDown("no answer");
+};
+const copyIn = (/** @type {string} */ dir) => JSON.parse(readFileSync(join(dir, AWAY_COPY), "utf8"));
+const on = (/** @type {number} */ at, more = {}) =>
+  nextAway(null, { on: true, by, why: "off to bed", ...more }, at);
+
+describe("the row and its copy", () => {
+  it("goes round by the hub, and one set elsewhere reaches this machine's copy at a read", () => {
+    const here = testTempDir("away-here-");
+    const there = testTempDir("away-there-");
+    expect(awayNow({ hub, dir: here })).toEqual({ row: null, unread: null });
+    const row = on(T0, { cards: { project: "bakery", session: "taster" } });
+    setAway(row, null, { hub, dir: there });
+    expect(copyIn(there)).toEqual(row);
+    expect(refreshAway({ hub, dir: here })).toEqual(row);
+    // The hub down: what was seen last stands, and it is said.
+    expect(awayNow({ hub: down, dir: here })).toEqual({ row, unread: "no answer" });
+    setAway(nextAway(row, { on: false, by }, T0 + 1000), row, { hub, dir: there });
+    expect(awayNow({ hub, dir: here }).row?.on).toBe(false);
+  });
+
+  it("with the hub down and no copy is off, and a write that fails changes nothing here", () => {
+    const dir = testTempDir("away-none-");
+    expect(awayNow({ hub: down, dir }).row).toBeNull();
+    expect(() => setAway(on(T0), null, { hub: down, dir })).toThrow(
+      expect.objectContaining({ name: "HubDown" }),
+    );
+    expect(awayNow({ hub: down, dir }).row).toBeNull();
+  });
+
+  it("never lets an older read replace a newer copy", () => {
+    const dir = testTempDir("away-older-");
+    const newer = on(T0 + 5000);
+    const rows = (/** @type {any} */ record) => () => [{ key: "fleet", record }];
+    refreshAway({ hub: rows(newer), dir });
+    refreshAway({ hub: rows(on(T0)), dir });
+    expect(copyIn(dir)).toEqual(newer);
+  });
+
+  it("goes by the copy on a row it can't make sense of, and mends a broken copy at the next read", () => {
+    const dir = testTempDir("away-bad-");
+    writeFileSync(join(dir, AWAY_COPY), "{");
+    expect(() => awayNow({ hub: down, dir })).toThrow();
+    refreshAway({ hub: () => [{ key: "fleet", record: on(T0) }], dir });
+    expect(awayNow({ hub: () => [{ key: "fleet", record: { on: "yes" } }], dir }).row).toEqual(on(T0));
+  });
+
+  it("turned on again keeps its start, and is later than the row before it on a machine whose clock is behind", () => {
+    const first = on(T0);
+    const again = nextAway(first, { on: true, by, why: "still out" }, T0 - 60_000);
+    expect(again).toMatchObject({ since: first.since, why: "still out" });
+    expect(Date.parse(again.at)).toBeGreaterThan(Date.parse(first.at));
+  });
+});
+
+describe("who may do what", () => {
+  it("lets a main backlog session, the inbox and no session turn it, and nobody else", () => {
+    const session = (/** @type {string} */ name, /** @type {string} */ kind) => ({ name, kind });
+    expect([null, session("backlog", "backlog"), session("inbox-galley", "inbox")].map(mayFlip)).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    for (const s of [session("plan-tarts", "plan"), session("backlog-extra", "backlog"), { name: "stray" }])
+      expect(mayFlip(s), s.name).toBe(false);
+  });
+
+  it("refuses a dialog to everyone while on, and by day to a subagent and a session nobody watches", () => {
+    const backlog = { name: "backlog", kind: "backlog" };
+    const planner = { name: "plan-tarts", kind: "plan" };
+    const refused = (/** @type {any} */ session, /** @type {boolean} */ subagent, /** @type {any} */ away) =>
+      dialogRefusal({ session, subagent, away }) !== null;
+    for (const session of [backlog, planner, null])
+      for (const subagent of [true, false]) expect(refused(session, subagent, on(T0))).toBe(true);
+    const off = nextAway(on(T0), { on: false, by }, T0);
+    expect([backlog, planner, null].map((s) => refused(s, false, off))).toEqual([false, true, false]);
+    expect([backlog, null].map((s) => refused(s, true, null))).toEqual([true, true]);
+  });
+
+  it("takes a card's answer from the session named for it alone, and only to build it", () => {
+    const builds = ["Build it", "Build it plain"];
+    const taster = { project: "bakery", session: "taster" };
+    const as = (/** @type {any} */ away, /** @type {any} */ caller, answer = "Build it plain") =>
+      cardAnswer({ away, caller, answer, builds }).as;
+    const named = on(T0, { cards: taster });
+    expect(as(named, taster)).toBe("accepted");
+    expect(as(named, taster, "Steer: smaller")).toBe("refused");
+    expect(as(named, { project: "orchard", session: "taster" })).toBe("refused");
+    expect(as(named, { project: "bakery", session: "backlog" })).toBe("refused");
+    expect(as(on(T0), taster)).toBe("refused");
+    expect(as(named, null, "Don't build it")).toBe("user");
+    expect(as(null, taster, "Steer: smaller")).toBe("user");
+  });
+});
+
+it("asks the hub though another call found it down a moment ago", async () => {
+  let asked = 0;
+  const there = createServer((socket) => {
+    asked++;
+    socket.destroy();
+  });
+  await new Promise((done) => there.listen(0, "127.0.0.1", () => done(null)));
+  try {
+    const home = testTempDir("away-quiet-");
+    const port = /** @type {import("node:net").AddressInfo} */ (there.address()).port;
+    const env = { ...process.env, HOME: home, RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none` };
+    mkdirSync(join(home, ".risa"));
+    writeFileSync(
+      join(home, ".risa", HUB_STATE),
+      JSON.stringify({ down: true, why: "HubDown", at: Date.now() }),
+    );
+    expect(inQuietPeriod({ dir: join(home, ".risa") })).toBe(true);
+    expect(awayNow({ env }).unread).not.toBeNull();
+    // The hub call is a child process this one waited for: its connection is taken now.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(asked).toBeGreaterThan(0);
+  } finally {
+    there.close();
+  }
+});
+
+it("the guard goes by the copy, inside a hook's 10 seconds, with a hub that never answers", async () => {
+  const silent = createServer(() => {});
+  await new Promise((done) => silent.listen(0, "127.0.0.1", () => done(null)));
+  try {
+    const home = testTempDir("away-silent-");
+    const port = /** @type {import("node:net").AddressInfo} */ (silent.address()).port;
+    const env = { ...process.env, HOME: home, RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none` };
+    const dir = join(home, ".risa");
+    refreshAway({ hub: () => [{ key: "fleet", record: on(T0) }], dir });
+    const began = Date.now();
+    const out = denyDialog({ subagent: false, env });
+    expect(Date.now() - began).toBeLessThan(8_000);
+    expect(JSON.parse(out).hookSpecificOutput.permissionDecision).toBe("deny");
+  } finally {
+    silent.close();
+  }
+});

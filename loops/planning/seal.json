@@ -12,9 +12,11 @@
   "leaving": {},
   "exports": [
     "AS_CARDED",
+    "CARD_BUILDS",
     "NO_CARD_WAIT",
     "PLAN_KINDS",
     "PlanError",
+    "acceptorText",
     "anchorsRun",
     "builderDefault",
     "builderTopic",

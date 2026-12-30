@@ -21,7 +21,7 @@ The sections are in the order of the work.
 
 - **A fix topic has no card and no PRD.** Where this skill or the handbook names either, there is none.
 - **Every other new topic gets a card,** in the handbook's shape (_The card_), sent as it says, by `risa:asking`. Write nothing of the PRD before its answer. The handbook's exceptions stand: no card for a replan of unchanged scope or where the project's additions turn it off; a row flagged `no-card-wait` files its card with `--no-wait`, attaches it and doesn't wait; a reopened planner plans to its answered card, never a second.
-- **Any other question** is one your prompt's _What to ask_ allows. In a tab, one AskUserQuestion round of at most four, your recommendation first; unattended, each goes through `risa ask`.
+- **Any other question** is one your prompt's _What to ask_ allows. At most four, in one round, your recommendation first, each through `risa ask`, in a tab too.
 - **Keep exploring and writing what doesn't depend on the answer.** You're woken when it comes. Land nothing before it does.
 - **With nothing to ask,** say so and carry on.
 

@@ -114,6 +114,13 @@ export function tenderStep(
   };
 }
 
+/**
+ * FACTS with the tender fact saying how long before its publish the scan behind them began: facts kept over a failed
+ * scan are published again too. Added as they are published, so that it makes no facts differ. Pure.
+ */
+export const withScanAge = (facts: Fact[], scanAgeMs: number): Fact[] =>
+  facts.map((f) => (f.kind === "tender" ? { ...f, fact: { ...f.fact, scanAgeMs } } : f));
+
 // ---- the loop -------------------------------------------------------------------
 
 /**
@@ -209,6 +216,8 @@ export async function run(
   log(`started, pid ${process.pid}, release ${releaseOf() ?? "unknown"}, as ${machine}`);
 
   let facts: Fact[] | null = null;
+  // When the scan that made FACTS began.
+  let scannedAt = 0;
   let state: TenderState = {};
   try {
     for (let round = 0; round < rounds; round++) {
@@ -216,6 +225,7 @@ export async function run(
       startRound();
       try {
         facts = await gather();
+        scannedAt = began;
       } catch (e) {
         log(`the scan failed, keeping the last facts: ${message(e)}`);
       }
@@ -259,7 +269,11 @@ export async function run(
       }
       if (step.action === "publish" && db && facts) {
         try {
-          await publishFacts(db, { machine, facts: onHub.shown(facts) as Fact[], ttlSec: TTL_SEC });
+          await publishFacts(db, {
+            machine,
+            facts: withScanAge(onHub.shown(facts) as Fact[], now() - scannedAt),
+            ttlSec: TTL_SEC,
+          });
         } catch (e) {
           why = message(e);
           await close();
