@@ -22,6 +22,9 @@ export const TRUNK_CHECK = "trunk";
 
 const TESTS_CHECK = "GitHub tests";
 
+/** How long the report waits for the GitHub run's cancelling: GitHub may not answer. */
+const CANCEL_LIMIT_MS = 30_000;
+
 /** The exit code for a check still out at the time limit. */
 export const TIMED_OUT = 75;
 
@@ -273,8 +276,14 @@ export async function sideBySide(
   if (checks.some((c) => c.result === "out")) await groups.end(pids.filter(groupAlive));
   if (refused && checks.some((c) => c.check === TESTS_CHECK && c.result === "out")) {
     const log = a.file("cancel.log");
-    const args = [f.ciFile, a.branch, "--cancel", a.file("github-tests.json.pushed"), "--tip", tip];
-    if ((await groups.run(process.execPath, args, { ...here, log })) !== 0)
+    const args = [f.ciFile, a.branch, "--cancel", a.file("github-tests.json"), "--tip", tip];
+    let late: NodeJS.Timeout | undefined;
+    const onStart = (pid: number) => {
+      late = setTimeout(() => void groups.end([pid]), Number(a.env.RISA_LAND_CANCEL_MS) || CANCEL_LIMIT_MS);
+    };
+    const code = await groups.run(process.execPath, args, { ...here, log, onStart });
+    clearTimeout(late);
+    if (code !== 0)
       a.out(`check-and-land: its GitHub run couldn't be cancelled, and may go on: ${lastWord(log) || log}`);
   }
   const moved = clash as Clash | null;

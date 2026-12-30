@@ -2,7 +2,7 @@
 // ref for each tier, reuse and re-push, the wait's exit codes, when the ref goes,
 // and what reads as unknown. The verdict is read only as a file; how the
 // project's CI builds one is its own test (verdict.test.mjs).
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
@@ -23,7 +23,7 @@ import {
 } from "./ci.mjs";
 import { brakeNotice, sweepFixedNotices } from "./brake-notice.mjs";
 import { parseReadArgs, resolve } from "./ci-args.mjs";
-import { GIT_SSH_DEFAULT, gitEnv } from "./ci-io.mjs";
+import { GIT_SSH_DEFAULT, gitEnv, runWaits } from "./ci-io.mjs";
 import { trunkBranch } from "./ci-blame.mjs";
 import {
   cancelRuns,
@@ -781,6 +781,7 @@ describe("a run cancelled after its verdict job finished (RISA-2025)", () => {
     ["a verdict for another commit", { ...green, commit: OTHER }],
     ["a narrowed verdict", { ...green, narrowed: true }],
     ["the infra verdict of a run cut short", { ...green, kind: "infra" }],
+    ["the red of a run cut short after one job failed (RISA-5770)", { ...green, kind: "file" }],
   ])("still reads a cancelled run with %s as cancelled", async (_name, verdict) => {
     const w = world({ view: cancelledView, verdict });
     expect(await request(w)).toBe(EXIT.unknown);
@@ -878,7 +879,7 @@ describe("a run whose only failed jobs died in setup (RISA-4199)", () => {
     expect(w.recorded).toEqual([expect.objectContaining({ verdict: "file", reran: false })]);
   });
 
-  it("leaves no verdict when its rerun is cancelled: the dead attempt's doesn't count", () => {
+  it("leaves no verdict when it or its rerun is cancelled: a red of a run cut short is no answer (RISA-5770)", () => {
     const run = (/** @type {number} */ attempt) => ({
       ...running,
       status: "completed",
@@ -888,7 +889,7 @@ describe("a run whose only failed jobs died in setup (RISA-4199)", () => {
     const at = (/** @type {number} */ attempt) =>
       findVerdict({ sha: SHA }, world({ runs: [run(attempt)], verdict: red() }).io)?.verdict;
     expect(at(2)).toBeNull();
-    expect(at(1)).toEqual(red());
+    expect(at(1)).toBeNull();
   });
 });
 
@@ -2058,6 +2059,33 @@ describe("ci cancel", () => {
     expect(cancelRuns({ sha: SHA, ref: REF }, /** @type {any} */ (w.io))).toBe(EXIT.green);
     expect(w.calls.filter((c) => c.startsWith("gh run cancel"))).toEqual(["gh run cancel 7"]);
     expect(w.calls.filter((c) => c.startsWith("git push"))).toHaveLength(1);
+  });
+
+  it("with a ref, leaves a run another process waits for going, its ref with it (RISA-5770)", () => {
+    const w = cancelWorld([running]);
+    const waits = () => ({ hold: () => () => {}, others: (/** @type {number} */ id) => id === 7 });
+    expect(cancelRuns({ sha: SHA, ref: REF }, /** @type {any} */ ({ ...w.io, waits }))).toBe(EXIT.green);
+    expect(w.calls.filter((c) => /^gh run cancel|^git push/.test(c))).toEqual([]);
+    expect(w.lines.join()).toContain("run 7 goes on");
+  });
+
+  it("knows a run another live process waits for, never its own wait nor one of a process gone", () => {
+    const main = tempDir("ci-waits-");
+    try {
+      const waits = runWaits(main);
+      const done = waits.hold(7);
+      const file = (/** @type {number} */ pid) => join(main, ".loops/.ci-waits", `7-${pid}`);
+      expect([existsSync(file(process.pid)), waits.others(7)]).toEqual([true, false]);
+      // Past any pid a system gives.
+      writeFileSync(file(2 ** 30), "");
+      expect([waits.others(7), existsSync(file(2 ** 30))]).toEqual([false, false]);
+      writeFileSync(file(process.ppid), "");
+      expect([waits.others(7), waits.others(8)]).toEqual([true, false]);
+      done();
+      expect(existsSync(file(process.pid))).toBe(false);
+    } finally {
+      removeTemp(main);
+    }
   });
 
   it("drops the commit's ci/ ref no run started for, and no other commit's (RISA-3172)", async () => {

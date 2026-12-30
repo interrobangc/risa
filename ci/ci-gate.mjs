@@ -165,9 +165,12 @@ export async function joinOrRequest({ tier, branch, sha, waitMin, onPushed }, io
   if (joined === EXIT.timeout || (joined !== null && got.verdict && verdictMeets(got.verdict, tier)))
     return { code: joined, ...got };
   if (joined === null) {
-    const accept = (/** @type {any} */ v) => kindOf(v) !== "infra" && verdictMeets(v, tier);
-    const ended = findVerdict({ sha, accept }, io);
-    if (ended?.verdict) return { code: exitFor(kindOf(ended.verdict)), ...ended };
+    const ended = findVerdict({ sha, accept: (v) => verdictMeets(v, tier) }, io);
+    if (ended?.verdict && ended.run) {
+      const verdict = readInfra(io, ended.verdict, ended.run.databaseId);
+      const kind = kindOf(verdict);
+      if (kind !== "infra") return { code: exitFor(kind), verdict, run: ended.run };
+    }
   }
   got = { verdict: null, run: null };
   io.log(`no ${tier} verdict for ${sha.slice(0, 8)}: requesting one`);

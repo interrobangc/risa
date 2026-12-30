@@ -4,7 +4,7 @@
 // event writer a caller hands in (loops/landing/ci-ports.ts has the real ones). Tests
 // pass their own Io, so nothing else here touches the machine.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
@@ -47,7 +47,7 @@ const STATUS_KEEP_MS = 7 * 24 * 3600_000;
  * @typedef {{ databaseId: number, headSha: string, headBranch?: string, status: string, conclusion?: string, createdAt: string, url?: string, workflowName?: string, attempt?: number }} Run
  * @typedef {{ list: () => { id: string, text: string }[], post: (text: string) => void, withdraw: (id: string) => void }} Board
  * @typedef {{ read: (name: string) => string | null, write: (name: string, text: string) => void }} Cache
- * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
+ * @typedef {{ git: (args: string[], input?: string, timeoutMs?: number) => Result, gh: (args: string[], timeoutMs?: number) => Result, sleep: (ms: number) => Promise<void>, now: () => number, log: (line: string) => void, pollMs: number, board?: () => Board, cache?: () => Cache, waits?: () => ReturnType<typeof runWaits>, session?: () => string, terminal?: () => boolean, ask?: (question: string) => Promise<string>, record?: (kind: string, fields: object) => void, docBudget?: (head: string, trunk: string) => { status: number, out: string, err: string } | null }} Io
  *   record: appends one event to the run log (a CI verdict); fakes may leave it out
  *   docBudget: the project's doc budget on HEAD as land checks it (docBudgetHook); null with
  *   no docBudget hook; fakes may leave it out (no budget)
@@ -144,6 +144,45 @@ function statusCache() {
   };
 }
 
+/**
+ * The runs this machine's processes wait for: a file each, named by run and pid, under the main checkout's
+ * .loops/. One whose process is gone counts for nothing, and goes.
+ */
+export function runWaits(main = mainCheckout()) {
+  const dir = join(main, ".loops", ".ci-waits");
+  return {
+    /** Names this process as waiting for RUN; the call returned ends that. */
+    hold: (/** @type {number} */ run) => {
+      const file = join(dir, `${run}-${process.pid}`);
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(file, "");
+      } catch (e) {
+        console.log(
+          `warning: could not note that run ${run} is waited for: ${/** @type {Error} */ (e).message}`,
+        );
+      }
+      return () => rmSync(file, { force: true });
+    },
+    /** Whether another live process waits for RUN. */
+    others: (/** @type {number} */ run) => {
+      if (!existsSync(dir)) return false;
+      return readdirSync(dir).some((name) => {
+        const [of, pid] = name.split("-").map(Number);
+        if (of !== run || !pid || pid === process.pid) return false;
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch (e) {
+          if (/** @type {NodeJS.ErrnoException} */ (e).code !== "ESRCH") return true;
+          rmSync(join(dir, name), { force: true });
+          return false;
+        }
+      });
+    },
+  };
+}
+
 /** The status cache's run list (ci status), dropped: this machine has just asked GitHub for a run. */
 export const forgetRuns = (/** @type {Io} */ io) => io.cache?.().write(RUNS_CACHE, "null");
 
@@ -186,6 +225,7 @@ export const realIo = ({ board, record } = {}) => ({
   gh: (args, timeoutMs) => gh(args, { timeout: timeoutMs }),
   ...(board && { board: () => board(mainCheckout()) }),
   cache: statusCache,
+  waits: () => runWaits(),
   session: () => process.env.RISA_SESSION_NAME ?? "",
   terminal: () => !!process.stdin.isTTY && !!process.stdout.isTTY,
   ask: askTerminal,

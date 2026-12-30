@@ -59,20 +59,21 @@ import { basename, join } from "node:path";
 const name = basename(process.argv[1], ".mjs"), dir = process.env.CASE;
 if (process.argv.includes("--cancel")) {
   appendFileSync(join(dir, "calls"), "cancel " + process.argv.slice(2).join(" ") + "\\n");
+  // A GitHub that doesn't answer, where the case says so.
+  if (existsSync(join(dir, "cancel-hangs"))) await new Promise(() => setInterval(() => {}, 1000));
   process.exit(0);
 }
 const note = (what) => appendFileSync(join(dir, "calls"), name + " " + what + "\\n");
 const said = join(dir, name + ".json");
 const { hang, meets, ...answer } = existsSync(said) ? JSON.parse(readFileSync(said, "utf8")) : {};
+// Its child is named before it says it started: who waits for the start may end it at once.
+if (hang) writeFileSync(join(dir, "kid"), String(spawn("sleep", ["600"], { stdio: "ignore" }).pid));
 note("start");
 appendFileSync(join(dir, "tips"), process.argv[process.argv.indexOf("--tip") + 1] + "\\n");
-if (hang) {
-  const kid = spawn("sleep", ["600"], { stdio: "ignore" });
-  writeFileSync(join(dir, "kid"), String(kid.pid));
-  await new Promise(() => setInterval(() => {}, 1000));
-}
-// Ends only once the check named in MEETS has started: the two overlap.
-while (meets && !readFileSync(join(dir, "calls"), "utf8").includes(meets)) await new Promise((r) => setTimeout(r, 20));
+if (hang) await new Promise(() => setInterval(() => {}, 1000));
+// Ends only once the check named in MEETS has started, or what MEETS says is in the run log.
+const told = () => [join(dir, "calls"), process.env.RISA_RUN_LOG].filter(existsSync).map((f) => readFileSync(f, "utf8")).join("");
+while (meets && !told().includes(meets)) await new Promise((r) => setTimeout(r, 20));
 writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
   JSON.stringify({ result: "passed", note: "fine", findings: [], others: [], ...answer }));
 note("end");
@@ -308,10 +309,18 @@ describe("side by side", () => {
     expect(cancels()).toBe(1);
     expect(calls()).not.toContain("land");
 
+    // A GitHub that doesn't answer the cancelling holds the report no longer than its limit.
+    writeFileSync(join(kase, "cancel-hangs"), "");
+    const slow = await land([], { env: { ...env, RISA_LAND_CANCEL_MS: "300" } });
+    expect([slow.code, cancels()], slow.text).toEqual([1, 2]);
+    expect(slow.text).toContain("couldn't be cancelled");
+
+    // Once the landing has the tests' answer there is nothing to cancel.
     answers("tests", {});
-    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests end" });
+    const got = '"check":"GitHub tests","result":"passed"';
+    answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: got });
     expect((await land()).code).toBe(1);
-    expect(cancels()).toBe(1);
+    expect(cancels()).toBe(2);
   });
 
   it("Codex's findings block with their thread, and no credits don't", async () => {

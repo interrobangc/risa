@@ -163,8 +163,9 @@ if (isMain(import.meta.url)) {
   const cancel = opts.get("--cancel");
   if (cancel !== undefined) {
     // A try that ended before its tests did: only the run it asked for itself goes (RISA-5770).
-    if (!existsSync(cancel)) process.exit(0);
-    process.exit(cancelRuns({ sha: opts.get("--tip")!, ref: readFileSync(cancel, "utf8") }, checkIo()));
+    const pushed = pushedFile(cancel);
+    if (!existsSync(pushed)) process.exit(0);
+    process.exit(cancelRuns({ sha: opts.get("--tip")!, ref: readFileSync(pushed, "utf8") }, checkIo()));
   }
   const [base, tip, main, answer, minutes] = ["--base", "--tip", "--main", "--answer", "--minutes"].map((o) =>
     opts.get(o),

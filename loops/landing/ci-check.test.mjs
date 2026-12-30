@@ -1,12 +1,14 @@
 // The GitHub tests as one call (ci-check.ts), against a fake git and gh (the Io the ci/ tests
 // use): which run it reads, joins or asks for, and what a verdict passes or blocks. Nothing here
 // reaches a real one.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseBrakeNotice } from "../../ci/brake-notice.mjs";
 import { findingKey } from "../../ci/finding-key.mjs";
 import { branchKinds } from "../config/config.ts";
+import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
+import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { ciCheck } from "./ci-check.ts";
 
 const TIP = "a".repeat(40);
@@ -183,6 +185,40 @@ describe("which run it reads", () => {
     expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
     expect(asked(w)).toHaveLength(1);
     expect(own).toEqual(["ci/unit/prd-t"]);
+  });
+
+  it("one another call pushed just before isn't this one's own, though git says the push went well (RISA-5770)", async () => {
+    const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
+    const git = w.io.git;
+    w.io.git = (args) => ({ ...git(args), ...(args[0] === "push" ? { err: "Everything up-to-date" } : {}) });
+    const own = [];
+    expect(await check(w, { onPushed: (ref) => own.push(ref) })).toMatchObject({ result: "passed" });
+    expect(own).toEqual([]);
+  });
+
+  it("the run to cancel is found under the project's own ref prefix (RISA-5770)", async () => {
+    const dir = tempDir("ci-check-prefix-");
+    try {
+      const config = sampleFoldersConfig(dir);
+      const tiers = join(dir, JSON.parse(readFileSync(config, "utf8")).paths.tierData);
+      const data = { ...JSON.parse(readFileSync(tiers, "utf8")), refPrefix: "runs/ci/" };
+      writeFileSync(tiers, JSON.stringify(data));
+      vi.stubEnv("RISA_CONFIG", config);
+      vi.resetModules();
+      const { cancelRuns } = await import("../../ci/ci-runs.mjs");
+      const ref = "runs/ci/unit/prd-t";
+      const w = world({ runs: [run({ status: "in_progress", headBranch: ref })] });
+      const gh = w.io.gh;
+      w.io.gh = (args) =>
+        args[1] === "cancel" ? (w.calls.push(args.join(" ")), { ok: true, out: "" }) : gh(args);
+      expect(cancelRuns({ sha: TIP, ref }, w.io)).toBe(0);
+      expect(w.calls).toContain("run cancel 1");
+      expect(w.calls.at(-1)).toBe(`ls-remote origin refs/heads/${ref}`);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+      removeTemp(dir);
+    }
   });
 
   it.each([
