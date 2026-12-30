@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { leadsNow, repoPeers } from "../fleet/door.ts";
+import { leadsNow, leadsUnready, repoPeers } from "../fleet/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
   AddressFacts,
@@ -298,7 +298,8 @@ async function readerHere(
       if (holder) return { holder };
     }
     const listed = await call("leads.list", { project });
-    if (listed?.ready !== true) throw new Error("the hub has no leads table yet (it runs an older schema)");
+    const unready = leadsUnready(listed);
+    if (unready !== null) throw new Error(unready);
     return { lead: listed.leads[0]?.machine ?? null };
   } catch (e) {
     // fallback: the send goes on, its line saying the reader isn't known
