@@ -18,6 +18,7 @@ import {
   plan,
   slice,
 } from "../test-support/prompt-facts.ts";
+import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { prompt } from "./door.ts";
 import { notesOf } from "./kinds/backlog.ts";
 import { TOPIC } from "../sessions/research.ts";
@@ -271,10 +272,12 @@ describe("the coordinator, the tender, a researcher and a task", () => {
     }
   });
 
-  it("a coordinator is told to say nothing in its own chat unless the user writes there, never to keep a log (RISA-6018)", () => {
-    const { text } = LEAST.coordinator();
-    expect(text).toMatch(/unless the user is writing to you in this chat, no commentary/);
-    expect(text).not.toMatch(/captain's log|narration of your own work|follow this tab/);
+  it("the coordinator alone is told to keep its own chat quiet, by the rule itself (RISA-6018)", () => {
+    const shared = wordsAt(new URL("./words/shared.md", import.meta.url));
+    const rule = fragmentText("quiet-chat", shared, { values: new Map(), on: new Set() }).trim();
+    expect(rule).not.toBe("");
+    expect(LEAST.coordinator().text).toContain(rule);
+    expect(LEAST.hotfix().text).not.toContain(rule);
   });
 
   it("a coordinator is told whose chat its project shares, and only then", () => {

@@ -30,6 +30,12 @@ The whole of both is in the skill `risa:asking`.
 - **Write so the user can skim:** the result or decision first; a bold heading per topic, saying its point; short paragraphs, bullets only for lists; every risk, failure, cost and thing only they can do. Narrate rarely, in one line.
 {{/fragment}}
 
+## A chat nobody reads
+
+{{fragment quiet-chat}}
+- **Say nothing here that nobody asked for:** unless the user is writing to you in this chat, no commentary between steps and no summary at a turn's end: it is read by nobody. What they would want to know (a result they wait for, a failure, a risk, a cost, a thing only they can do) goes to the backlog session. While they write to you here, answer them as you would anyone.
+{{/fragment}}
+
 ## Temp files
 
 {{fragment temp-files}}
