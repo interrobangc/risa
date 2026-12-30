@@ -62,6 +62,8 @@ function main(given: string[]): number {
     const job = readRecord({ env, cwd }, id);
     return job !== null && jobOver(job);
   };
+  // Asked before `show` prints: a job that ends after that is shown running, and its end is still to tell.
+  const shown = argv[0] === "show" && argv[1] && over(argv[1]) ? argv[1] : null;
   const code = jobCommand(argv, env, cwd, {
     usage: USAGE,
     lostWords: lostNext,
@@ -80,7 +82,7 @@ function main(given: string[]): number {
     waiting: (waits ? foregroundWait(env, cwd, over) : null) ?? undefined,
   });
   // Nor is the end of one `show` printed: the session has read it (RISA-5933).
-  if (argv[0] === "show" && argv[1] && over(argv[1])) foregroundWait(env, cwd, over)?.(argv[1])(true);
+  if (shown) foregroundWait(env, cwd, over)?.(shown)(true);
   if (argv[0] === "start" && keepsOneWait(env, cwd)) console.error("run `risa wait any` in the background");
   return code;
 }
