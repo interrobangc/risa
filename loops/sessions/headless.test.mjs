@@ -318,12 +318,18 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
   });
 
   it("a hand-over's start says when it left the session unmarked; any other start says nothing of it (RISA-5756)", () => {
-    const start = (/** @type {string[]} */ flags) => {
-      const r = session([...["backlog-x", "--kind", "backlog", "--headless"], ...flags, "--", "a prompt"]);
+    const start = (/** @type {string[]} */ flags, rotates = "", said = "") => {
+      const args = [...["backlog-x", "--kind", "backlog", "--headless"], ...flags, "--", "a prompt"];
+      const r = session(args, { RISA_ROTATES: rotates });
       expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain(said);
       return JSON.parse(readFileSync(join(sessions, "backlog-x.json"), "utf8"));
     };
-    const left = start(["--came-unmarked", "2026-12-30T09:00:00Z"]);
+    const flag = ["--came-unmarked", "2026-12-30T09:00:00Z"];
+    // With no hand-over of its own behind it, a start goes on without the word (RISA-6006).
+    for (const rotates of ["", "backlog-y"])
+      expect(start(flag, rotates, "--came-unmarked is ignored")).not.toHaveProperty("cameUnmarked");
+    const left = start(flag, "backlog-x");
     expect(left).toMatchObject({ interactive: false, cameUnmarked: "2026-12-30T09:00:00Z" });
     writeRecord(sessions, "backlog-x", { markUntold: left.cameUnmarked, ended: left.cameUnmarked });
     const next = start([]);

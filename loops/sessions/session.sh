@@ -359,6 +359,11 @@ if [[ $kind == backlog ]]; then
 fi
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if [[ -n $came_unmarked ]] && { $interactive || ! $headless || [[ $name == backlog || $kind != backlog || ( -n $role && $role != researcher ) ]]; }; then die "session.sh: --came-unmarked goes with a headless researcher or extra backlog session that has no --interactive"; fi
+# Only a hand-over leaves one unmarked, and it alone says whose (RISA_ROTATES, rotate-into.sh). Any other start goes on without it, as a refusal here would cost the session (RISA-6006).
+if [[ -n $came_unmarked && ${RISA_ROTATES:-} != "$name" ]]; then
+  echo "session.sh: --came-unmarked is ignored: no hand-over of $name started this" >&2
+  came_unmarked=""
+fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
