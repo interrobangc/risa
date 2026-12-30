@@ -9,7 +9,7 @@
 //   mail            the mail an addressed session gets: the hotfix's, the task's, the recovery's, the
 //                   cleanup's and the topic roles' briefs. The backlog and the coordinator word their own.
 //   report          how to report a fault or inefficiency to the backlog (RISA-1289): every kind but
-//                   the backlog, which receives them.
+//                   the backlog, which receives them. report-whole is the inbox's, which opens no skill.
 //   temp-files      the one folder a session may write temp files in: a write to /tmp waits on a
 //                   permission prompt nobody sees, all night (RISA-2522).
 //   bye             a message of just "bye": the role doc's own checks (bye_checks), then the command.
@@ -21,18 +21,17 @@
 //                   foreground for a session with no background tasks (no-agent-tool).
 //   start-reading   the one command that prints a role's first reads (RISA-4703).
 //   lanes-first     a night or morning report opens with what each lane built (RISA-5241).
-//   asking-cue, filing-cue, sessions-cue, release-cue, skills   when to open one of Risa's skills
-//                   (RISA-4683, RISA-4692): the steps live there, not in a prompt.
+//   asking-cue, skills   when to open one of Risa's skills (RISA-4683, RISA-4692): the steps live there,
+//                   not in a prompt, whose size has a limit (commands/prompt-size.test.mjs, RISA-5736).
+//   long-work       a long command is a job, and an outside wait is declared.
 //   message-fallback   a message to a project session can fail upstream (RISA-1457): the text goes
 //                   again by the command, whose copy waits until that session reads it.
 //   override        a session the user tells to do one of the backlog session's jobs talks it over first.
 //   worktree        a headless session's EnterWorktree call, and a bare cd, can hang (RISA-1830).
-//   skeptic         the asking steps, in the builder's prompt alone.
 import { flavorLine } from "./persona.ts";
 import type { Persona } from "./persona.ts";
 import { fragmentText, promptText, wordsAt } from "../shared/prompt-text.ts";
 import type { Source } from "../shared/prompt-text.ts";
-import { additionsSection, DocError } from "./docs.ts";
 
 /** A project's own entry for a role: a file merged into its doc, or printed in its place. */
 type RoleEntry = { additions?: string; replacement?: string };
@@ -103,14 +102,12 @@ export class Composer {
       report_cmd: commands.prd,
       backlog: commands.backlog,
       check: commands.check,
-      tooling_tests: commands.toolingTests,
       log: commands.log,
       doc_budget: commands.docBudget,
       format: commands.format,
       prefs_doc: paths.preferences,
       agents_doc: paths.agentsDoc,
       plans_dir: paths.plans,
-      docs_dir: paths.docs,
       inbox_file: paths.inbox,
       main: facts.main,
       trunk: facts.trunk,
@@ -183,21 +180,6 @@ export class Composer {
   prefsRead(): void {
     if (this.facts.prefsInStore) this.switch("prefs-store");
     else if (this.facts.paths.preferences) this.switch("prefs-doc");
-  }
-
-  /**
-   * The fix topics rule: a project whose backlog additions have a _Fix topics_ section has its own,
-   * which replace the generic list (RISA-1324).
-   */
-  fixTopics(): void {
-    try {
-      if (additionsSection("backlog", "Fix topics", this.facts.roleDocs) !== undefined)
-        this.choose("fix-topics-own");
-    } catch (e) {
-      if (!(e instanceof DocError)) throw e;
-      // A named file that is missing: the prompt keeps the generic list, and its caller hears why.
-      this.notes.push(`${e.message}: the prompt names the generic fix topics`);
-    }
   }
 
   /** The brief the session that asked for this ROLE session wrote, which its prompt opens with. */

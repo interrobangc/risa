@@ -45,7 +45,42 @@ const refs = [
   ...refsIn(docs).map((r) => ({ ...r, from: `loops/docs/${r.from}` })),
   ...refsIn(new URL("../../docs/", import.meta.url)).map((r) => ({ ...r, from: `docs/${r.from}` })),
   ...refsIn(words).map((r) => ({ ...r, from: `loops/roles/words/${r.from}` })),
+  ...SKILLS.flatMap((s) =>
+    refsIn(new URL(`../plugin/skills/${s}/`, import.meta.url)).map((r) => ({ ...r, from: `skill ${s}` })),
+  ),
 ];
+
+// A cue names its skill's section in prose (`risa:wave`, _For a slice_): a prompt that sends a session
+// to a section that isn't there leaves it without the step (RISA-5736).
+const cueFiles = [
+  ...readdirSync(words).map((f) => ({ from: f, text: readFileSync(new URL(f, words), "utf8") })),
+  ...SKILLS.map((s) => ({
+    from: `skill ${s}`,
+    text: readFileSync(new URL(`../plugin/skills/${s}/SKILL.md`, import.meta.url), "utf8"),
+  })),
+];
+/** The cues in TEXT: each skill and section named together. */
+const cuesIn = (/** @type {string} */ text) =>
+  [...text.matchAll(/`(?:risa:|\{\{prd\}\} doc )([a-z]+)`(?: \([^)]*\))?(?:, | \()_([^_]+)_/g)].map((m) => ({
+    skill: m[1] ?? "",
+    section: m[2] ?? "",
+  }));
+const cues = cueFiles.flatMap(({ from, text }) => cuesIn(text).map((c) => ({ from, ...c })));
+
+it("reads a cue in each form it is written in", () => {
+  expect(
+    cuesIn("Open `risa:oven`, _Warm it_, or `{{prd}} doc till` (_Count it_); `risa:shelf` alone."),
+  ).toEqual([
+    { skill: "oven", section: "Warm it" },
+    { skill: "till", section: "Count it" },
+  ]);
+});
+
+it.each(cues)("$from: the $skill skill's $section section exists", ({ skill, section }) => {
+  expect(SKILLS).toContain(skill);
+  const text = readFileSync(new URL(`../plugin/skills/${skill}/SKILL.md`, import.meta.url), "utf8");
+  expect(sectionOf(text, section), `the ${skill} skill has no "${section}" section`).toBeDefined();
+});
 
 it("finds section references in the generic docs and the prompts", () => {
   for (const prefix of ["loops/docs/", "loops/roles/words/"])

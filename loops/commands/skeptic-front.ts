@@ -94,6 +94,7 @@ import {
   listRecords,
   moveSkeptics,
   pastRoundsQuestion,
+  planChecklist,
   readRules,
   recordAnswer,
   recordVerdict,
@@ -149,7 +150,7 @@ type Valued =
   | "minutes"
   | "as"
   | "past-rounds";
-type Flag = "defaults" | "waits" | "json" | "parts" | "builder";
+type Flag = "checklist" | "defaults" | "waits" | "json" | "parts" | "builder";
 type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
 
 function parse(argv: string[], valued: string[], flags: string[] = []) {
@@ -364,12 +365,27 @@ function codeAsked({ topic, tip, round }: Opts) {
   return { topic, tip: tip!, round: round! };
 }
 
+/** What TOPIC's plan is judged by, for its planner to write to: nothing else, and no evidence is needed. */
+function checklist(kind: string | undefined, { topic, evidence }: Opts) {
+  if (kind !== "plan" || !topic || evidence)
+    fail(`usage: ${toolCmd.prd} prompt skeptic plan --topic <t> --checklist`);
+  const { config, root } = loadConfig();
+  // The rules are read as the brief reads them, so a store that can't be read says so here too.
+  if (config.paths.preferences) readRules(root, fixRules, config);
+  console.log(planChecklist(isBuilder(topic)));
+}
+
 async function brief(argv: string[]) {
-  const { opts, rest } = parse(argv, ["evidence", "topic", "earlier", "refused", "tip", "round"], ["parts"]);
+  const { opts, rest } = parse(
+    argv,
+    ["evidence", "topic", "earlier", "refused", "tip", "round"],
+    ["parts", "checklist"],
+  );
   if (rest.length !== 1)
     fail(
-      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file>`,
+      `usage: ${toolCmd.prd} prompt skeptic ask|land|plan|stall|hard --evidence <file> | code --topic <t> --tip <sha> --round 1|2|3 --evidence <file> | plan --topic <t> --checklist`,
     );
+  if (opts.checklist) return checklist(rest[0], opts);
   if (rest[0] === "design") fail(DESIGN_RETIRED());
   if ((opts.tip || opts.round) && rest[0] !== "code") fail("--tip and --round are a code brief's");
   if (opts.refused && rest[0] !== "code") fail("--refused is a code brief's");

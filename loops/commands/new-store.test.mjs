@@ -336,7 +336,7 @@ Which PRDs exist.
       });
       const prompt = runNewSh(main, { ...env, ...own() }, ["plan", "lamp"], "loops/prompt.sh");
       expect(prompt.status, prompt.out).toBe(0);
-      expect(prompt.stdout).toContain("A builder topic's plan");
+      expect(prompt.stdout).toContain("in parts, with no slices");
     });
 
     it("leaves a new topic with the setting off (RISA-4691)", () => {

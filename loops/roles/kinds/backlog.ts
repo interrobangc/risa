@@ -1,5 +1,5 @@
-// The backlog session's prompt, and its guide: the standing rules and the catch-up's reads, with an
-// index of each task's rules, which the guide prints one at a time (RISA-1321).
+// The backlog session's prompt, and its guide: what holds for every task, and an index of each task's
+// rules, a section each of the desk skill (RISA-1321, RISA-5736).
 //
 // The coordinator and the tender are named the same way whether or not one is live: the session
 // asks at run time.
@@ -8,10 +8,6 @@ import type { CommonFacts, Composer, PersonaFacts, Prompt, Wait } from "../compo
 
 const WORDS = new URL("../words/backlog.md", import.meta.url);
 const GUIDE = new URL("../words/backlog-guide.md", import.meta.url);
-
-/** The tasks the guide has rules for. */
-export const GUIDE_TASKS = ["prd", "run", "issue", "directive", "memory"] as const;
-export type GuideTask = (typeof GUIDE_TASKS)[number];
 
 /** Another project's backlog session: with a checkout here, its folder and backlog command. */
 export type PeerFacts = {
@@ -41,21 +37,24 @@ export type BacklogFacts = CommonFacts & {
 };
 
 export type GuideFacts = CommonFacts & {
-  /** The task whose rules to print; null: the index. */
-  task: GuideTask | null;
   /** What names the running dispatcher; null: none runs. */
   dispatcher: string | null;
 };
 
-/** A peer, and what to run in its checkout when it can't be reached; "" with no checkout here. */
-function peerRows(c: Composer, p: PeerFacts): { row: string; fall: string } {
+/** A peer's entry: who it is, and its checkout here with the command that files an item in it. */
+function peerRow(c: Composer, p: PeerFacts): string {
   const on: string[] = [p.lead ? "peer-lead" : p.store ? "peer-no-lead" : "peer-here"];
   if (p.main) on.push("peer-checkout");
-  const values = { peer_name: p.name, peer_lead: p.lead ?? "", peer_main: p.main ?? "" };
-  return {
-    row: c.rule("peer", values, on),
-    fall: p.main ? c.rule("peer-fall", { ...values, peer_backlog: p.backlog ?? "" }) : "",
-  };
+  return c.rule(
+    "peer",
+    {
+      peer_name: p.name,
+      peer_lead: p.lead ?? "",
+      peer_main: p.main ?? "",
+      peer_backlog: p.backlog ?? "",
+    },
+    on,
+  );
 }
 
 export function backlog(c: Composer, facts: BacklogFacts): Prompt {
@@ -78,11 +77,8 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   if (!facts.interactive) c.choose("unmarked");
   if (facts.hub) c.switch("hub");
   if (facts.peers.length) {
-    const rows = facts.peers.map((p) => peerRows(c, p));
-    const falls = rows.map((r) => r.fall).filter(Boolean);
     c.choose("peers");
-    c.fill({ peer_list: rows.map((r) => r.row).join("; "), peer_falls: falls.join("; ") });
-    if (falls.length) c.switch("peer-falls");
+    c.fill({ peer_list: facts.peers.map((p) => peerRow(c, p)).join("; ") });
   }
   if (facts.paths.preferences) c.switch("prefs-doc");
   if (facts.prefsInStore) c.choose("prefs-store");
@@ -101,24 +97,12 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   });
 }
 
-/** The guide's sections by task, and whether that task's rules depend on the dispatcher. */
-const TASKS: Record<GuideTask, { section: string; dispatcher: boolean }> = {
-  prd: { section: "guide-prd", dispatcher: true },
-  run: { section: "guide-run", dispatcher: true },
-  issue: { section: "guide-issue", dispatcher: false },
-  directive: { section: "guide-directive", dispatcher: false },
-  memory: { section: "guide-memory", dispatcher: false },
-};
-
-export function backlogGuide(c: Composer, { task, dispatcher }: GuideFacts): Prompt {
+/** The guide: how a session of this kind works, and which section of the desk skill holds each task's rules. */
+export function backlogGuide(c: Composer, { dispatcher }: GuideFacts): Prompt {
   c.choose("guide");
-  const { section, dispatcher: asks } = task ? TASKS[task] : { section: null, dispatcher: true };
-  if (section) c.choose(section);
-  else c.switch("guide-index");
-  if (asks && dispatcher !== null) {
+  if (dispatcher !== null) {
     c.choose("dispatcher");
     c.fill({ dispatcher_id: dispatcher });
   }
-  if (!task) c.fixTopics();
   return c.print(GUIDE);
 }

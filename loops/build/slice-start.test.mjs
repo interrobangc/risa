@@ -27,6 +27,7 @@ import { claimSlot, readClaims, slicePath } from "../scheduling/slice-claims.ts"
 import { handoffPath } from "./handoff.ts";
 import { handoffMarker, recordName } from "./slice-name.ts";
 import { headlessPrompt } from "./slice-start.ts";
+import { slice as slicePrompt } from "../test-support/prompt-facts.ts";
 import { unpackRelease } from "../test-support/last-release.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
@@ -39,17 +40,17 @@ vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const HERE = new URL("..", import.meta.url).pathname;
 
 describe("the pure parts", () => {
-  it("headlessPrompt puts the brief first, the slice prompt, then the addendum with the marker for n", () => {
-    const text = headlessPrompt({ prompt: "THE SLICE PROMPT\n", brief: "THE BRIEF\n", n: 2 });
+  it("headlessPrompt puts the brief first, the slice prompt, then what a session of its own adds", () => {
+    const text = headlessPrompt({ prompt: "THE SLICE PROMPT\n", brief: "THE BRIEF\n" });
     expect(text.startsWith("THE BRIEF\n\nTHE SLICE PROMPT\n\n")).toBe(true);
     const addendum = text.slice(text.indexOf("THE SLICE PROMPT") + "THE SLICE PROMPT".length);
-    expect(addendum).toContain("`Hand-off: slice 2`");
     expect(addendum).toContain("risa rotate --self --brief <file>");
     expect(addendum).toMatch(/headless/);
-    expect(handoffMarker(2)).toBe("Hand-off: slice 2");
-    const plain = headlessPrompt({ prompt: "P", n: 7 });
+    // The slice prompt itself asks for the line the hand-off is read by, as a session of its own too.
+    for (const ownSession of [true, false])
+      expect(headlessPrompt({ prompt: slicePrompt({ ownSession }).text })).toContain(handoffMarker(3));
+    const plain = headlessPrompt({ prompt: "P" });
     expect(plain.startsWith("P\n\n")).toBe(true);
-    expect(plain).toContain("`Hand-off: slice 7`");
   });
 
   it("recordName and handoffPath", () => {
@@ -286,7 +287,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
     const prompt = bg.args.at(-1);
     expect(prompt.startsWith("PROMPT slice t 2\n")).toBe(true);
-    expect(prompt).toContain("`Hand-off: slice 2`");
+    expect(prompt).toContain("risa rotate --self --brief <file>");
     expect(record("slice-t-2")).toMatchObject({
       kind: "slice",
       topic: "t",

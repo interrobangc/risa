@@ -1,13 +1,13 @@
 // Every command the role prompts and docs name answers `--help` (RISA-1955). The names:
 // each `risa <word> [<word>]` in every prompt case rendered for the sample config
-// (test-support/prompt-render.ts's renderPrompts, the coordinator's among them), loops/docs/*.md, docs/*.md,
+// (test-support/prompt-render.ts's renderPrompts, the coordinator's among them), the skills, loops/docs/*.md, docs/*.md,
 // AGENTS.md, README.md and the code-built briefs (test-support/brief-renders.ts's briefRenders)
 // (RISA-1935). Each
 // first word is a route word, a spelling, `install` or a named prose skip; each command and
 // pair has its help (that the front door prints it, starting nothing, is help-every.test.mjs's
 // and help-subcommands.test.mjs's), one with its own help exiting 0 with usage on stdout. The flags: each `--flag` written in the same backtick
 // span as a `risa` command in the eleven trimmed prompts (backlog, coordinator, orchestrator,
-// tender, plan, slice, hotfix, recover, tidy, task, researcher), and in AGENTS.md's, README.md's
+// tender, plan, slice, hotfix, recover, tidy, task, researcher), and in the skills', AGENTS.md's, README.md's
 // and the brief renders' backtick spans and fenced lines, is in what that command's (or pair's) `--help` prints, or a named exception. Sandboxed as
 // help-every.test.mjs: a temp project, temp HOME and machine config, no hub; own help runs its real file.
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { renderPrompts } from "../test-support/prompt-render.ts";
+import { SKILLS } from "../roles/docs.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -49,17 +50,18 @@ const SKIP = /** @type {Record<string, string>} */ ({});
 
 /** Flags a prompt writes beside an own-help command whose `--help` lacks them, each with its reason. */
 const EXCEPTIONS = /** @type {Record<string, string>} */ ({
-  "dispatch --cap":
-    "dispatch keeps its own help, which lacks --cap; the coordinator prompt keeps it (RISA-2286)",
+  "dispatch --cap": "dispatch keeps its own help, which lacks --cap; the desk skill names it (RISA-2286)",
+  "browser --help": "the flag that prints the help itself",
   ...pairsLacking(
-    "the fleet prompt lines name it; fleet's pair help prints the overview's fleet lines, which lack the pair (fleet help has it, RISA-3385)",
+    "the fleet prompt lines and the desk skill name it; fleet's pair help prints the overview's fleet lines, which lack the pair (fleet help has it, RISA-3385)",
     ["fleet prefer --scope", "fleet budget --why", "fleet budget --source"],
     ["fleet rank --lanes", "fleet rank --why", "fleet rank --source", "fleet rank --cites"],
     ["fleet account-mode --why"],
   ),
   ...pairsLacking(
-    "the lander's wake and review prompts name it; the lander's pair help prints its overview line, which lacks the pair (RISA-3385)",
+    "the lander's wake and review prompts or the wave skill name it; the lander's pair help prints its overview line, which lacks the pair (RISA-3385)",
     ["lander resolve --by", "lander resolve --reason", "lander resolve --ask"],
+    ["lander back --why", "lander start --wave", "lander start --slices"],
     ["lander review --head", "lander review --verdict", "lander review --why"],
   ),
 });
@@ -78,6 +80,8 @@ const DOCS = ["loops/docs", "docs"].flatMap((d) =>
     .filter((f) => f.endsWith(".md"))
     .map((f) => readFileSync(join(HERE, d, f), "utf8")),
 );
+/** Risa's skills, where the prompts' steps are (RISA-5736). */
+const SKILL_TEXTS = SKILLS.map((s) => readFileSync(join(HERE, "loops/plugin/skills", s, "SKILL.md"), "utf8"));
 /** AGENTS.md and README.md, read whole. */
 const ROOT_DOCS = ["AGENTS.md", "README.md"].map((f) => readFileSync(join(HERE, f), "utf8"));
 /** Each code-built brief's render, by builder (and variant). */
@@ -249,9 +253,16 @@ function runAll(/** @type {ReturnType<typeof fixture>} */ f, /** @type {string[]
 /** The eleven prompts' backtick spans, and AGENTS.md's, README.md's and the renders' spans and fenced lines. */
 const SPANS = [
   ...(ELEVEN.match(/`[^`\n]+`/g) ?? []).map((s) => s.slice(1, -1)),
-  ...[...ROOT_DOCS, ...Object.values(RENDERS)].flatMap(rootSpans),
+  ...[...SKILL_TEXTS, ...ROOT_DOCS, ...Object.values(RENDERS)].flatMap(rootSpans),
 ];
-const { words, lines } = named([RENDERED, BRIEFED, ...DOCS, ...ROOT_DOCS, ...Object.values(RENDERS)]);
+const { words, lines } = named([
+  RENDERED,
+  BRIEFED,
+  ...SKILL_TEXTS,
+  ...DOCS,
+  ...ROOT_DOCS,
+  ...Object.values(RENDERS),
+]);
 const FLAGS = flags(SPANS);
 
 /** WORDS no route, spelling, install or prose skip answers. */
@@ -315,7 +326,7 @@ describe("every command the prompts and docs name answers --help", () => {
     scaledWait(180_000),
   );
 
-  it("each flag the eleven prompts, AGENTS.md, README.md and the brief renders write beside a command is in its --help, or a named exception", () => {
+  it("each flag the eleven prompts, the skills, AGENTS.md, README.md and the brief renders write beside a command is in its --help, or a named exception", () => {
     expect(missingFlags(FLAGS)).toEqual([]);
     const seen = [...FLAGS].flatMap(([line, set]) => [...set].map((flag) => `${line} ${flag}`));
     expect(Object.keys(EXCEPTIONS).filter((e) => !seen.includes(e))).toEqual([]);

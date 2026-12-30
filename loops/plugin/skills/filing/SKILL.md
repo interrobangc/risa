@@ -1,11 +1,23 @@
 ---
 name: filing
-description: How to file a report, a fault or a new item in the backlog. Open it when a message opening "Report (" reaches you, when you have a fault of your own to file, or before adding a backlog item.
+description: How to send or file a report, a fault or a new item in the backlog. Open it when you have a fault or a slow step to report, when a message opening "Report (" reaches you, or before adding a backlog item.
 ---
 
 # Filing reports and items
 
 Commands are written `risa …`; where your prompt names the project's command otherwise, use that. Your prompt says whether a report is yours to file.
+
+## Sending a report
+
+For every session but the backlog's and the coordinator's own filing: a fault or an inefficiency goes to the project's backlog session.
+
+`risa report "<what>" --evidence "<text>" --workaround "<text>"`
+
+- **Even one you worked around,** or one a helper agent of yours found: it doesn't report, you do.
+- **An inefficiency** (a slow step, a wasted wait, redundant work, a repeated manual rescue) adds `--kind inefficiency`.
+- **A fault in Risa itself,** outside Risa's own repository, adds `--risa`.
+- **One whose fix lies upstream** adds `--upstream`: the user hears of it.
+- **Already reported or unreachable,** it says so: carry on.
 
 ## A report, or a fault of your own
 
@@ -30,7 +42,15 @@ A report its sender marked upstream is already in the user's digest: file it the
 
 ## Which fix topic
 
-The command never picks one. `risa doc backlog "Fix topics"` names the project's own, by urgency or kind; where it has none, take the `fixes-<kind>` list in `risa prompt backlog --guide`. Unsure between two urgencies, take the lower.
+The command never picks one. `risa doc backlog "Fix topics"` names the project's own, by urgency or kind; where it has none, take this list, the first that applies in this order (a tie-break for triage only; `plans/fixes-rules.md`):
+
+1. `fixes-bug`: wrong behaviour or data.
+2. `fixes-perf`: speed and load.
+3. `fixes-ui`: look, layout, wording, flow.
+4. `fixes-tooling`: scripts, checks, tests, flakes.
+5. `fixes-nit`: a small tidy users won't notice.
+
+Unsure between two urgencies, take the lower.
 
 ## An item that isn't a report
 

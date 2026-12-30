@@ -108,7 +108,7 @@ describe("a text that can't be written whole", () => {
     // With no room at all the shell stops before the prompt is composed; with some, the write is cut.
     const none = run("backlog", { before: 'trap "" XFSZ\nulimit -f 0', after: `>"${file}"` });
     expect(none.code).toBe(1);
-    const cut = run("backlog", { before: 'trap "" XFSZ\nulimit -f 8', after: `>"${file}"` });
+    const cut = run("backlog", { before: 'trap "" XFSZ\nulimit -f 2', after: `>"${file}"` });
     expect(cut.code).toBe(1);
     expect(cut.err).toMatch(/^prompt: the text can't be written \(EFBIG.*\)\n$/);
   });
