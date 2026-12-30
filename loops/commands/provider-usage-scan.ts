@@ -53,9 +53,6 @@ const LIMITED_MS = 60 * MIN_MS;
 /** How long after a known reset an account is asked. */
 const RESET_MS = MIN_MS;
 
-/** How long after its last reading an account only the readings name is still told of: as long as the hub keeps one. */
-const SEEN_MS = 90 * 24 * 60 * MIN_MS;
-
 type Scan = Parameters<Scanners["usage"]>[0];
 type Env = Scan["env"];
 type Ask = NonNullable<AccountFacts["limits"]>;
@@ -112,15 +109,17 @@ function opened(config: Machine | null, env: Env): (string | null)[] {
   return (config?.repos ?? []).flatMap(({ path, claudeConfigDir }) => {
     const own = envOf(path, env);
     // Without a pin every role opens on the same one: each choice reads the configs again.
-    return (claudeConfigDir ? pins : [undefined]).map(
-      (pin) => accountChoice({ main: path, pin, env: own, lock: false })?.dir ?? null,
+    return (claudeConfigDir ? pins : [undefined]).map((pin) =>
+      accountKey(accountChoice({ main: path, pin, env: own, lock: false })?.dir, env),
     );
   });
 }
 
 /**
  * Every account to tell of, once each: the listed ones, those a role opens on, each program's own whose home is
- * here, and those SEEN, by a reading not older than the hub keeps one.
+ * here, and those SEEN, by any reading. The hub knows an account by its name here, so none may pass to another as
+ * the config changes: `default` is the default folder's alone, and a listed account so called in another folder goes
+ * by that folder.
  */
 function placesOf({ config, facts, env }: Scan, seen: Iterable<string | null>): Place[] {
   const home = env.HOME || homedir();
@@ -132,19 +131,15 @@ function placesOf({ config, facts, env }: Scan, seen: Iterable<string | null>): 
     const base = { key, provider, label, dir: key, own: false, fingerprint: null, loggedIn: null };
     places.set(key, { ...base, ...place });
   };
-  const listed = accountsOf(config);
-  for (const { name, dir } of listed) {
+  const byFolder = (key: string | null) => (key === null ? "default" : tilde(key, home));
+  for (const { name, dir } of accountsOf(config)) {
     const { fingerprint = null, loggedIn = null } = logins.get(name) ?? {};
-    add(accountKey(dir, env), { account: name, fingerprint, loggedIn });
+    const key = accountKey(dir, env);
+    add(key, { account: name === "default" ? byFolder(key) : name, fingerprint, loggedIn });
   }
-  const standard = its.home(accountEnv(env, null));
-  /** The account KEY, not a listed one: by a name no listed one has, as the hub knows it by that. */
-  const unlisted = (key: string | null) => {
-    const [name, whole] = key === null ? ["default", standard] : [tilde(key, home), key];
-    add(key, { account: listed.some((a) => a.name === name) ? whole : name });
-  };
+  const unlisted = (key: string | null) => add(key, { account: byFolder(key) });
   for (const dir of opened(config, env)) unlisted(dir);
-  if (existsSync(standard)) unlisted(null);
+  if (existsSync(its.home(accountEnv(env, null)))) unlisted(null);
   const others = adapters().filter((a) => !a.can.accounts && a.can.ownUsage);
   const own = (key: string) => {
     const program = others.find((a) => key.startsWith(`${a.id}:`));
@@ -269,13 +264,7 @@ export function providerUsageScan({
         read,
         asked: new Map([...kept].flatMap(([key, k]) => (k.asked ? [[key, k.asked]] : []))),
       });
-    const lately = [...figuresNow()].filter(([, figures]) =>
-      Object.values(figures).some((f) => now - f.at < SEEN_MS),
-    );
-    const places = placesOf(
-      o,
-      lately.map(([key]) => key),
-    );
+    const places = placesOf(o, figuresNow().keys());
     const all = places.map((place) => ({ place, k: keptOf(place, now) }));
     // Read again: what was asked of a login that has changed is gone.
     const figures = figuresNow();

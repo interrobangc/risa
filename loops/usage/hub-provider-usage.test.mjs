@@ -242,6 +242,10 @@ describe("the burn rate", () => {
       NOW + 99_999 * 2 * DAY,
       -4,
     );
+    // The last years a reader's dates hold are still told.
+    const spans = (Date.parse("9986-01-01T00:00:00Z") - NOW) / (2 * DAY);
+    const late = (await after("mote", 100 / (spans + 1), 2 * DAY)).row.runs_out_at;
+    expect(new Date(late).getUTCFullYear()).toBeGreaterThan(9984);
   });
 
   it("counts from the reading before an early reset, and not from a fall of a point", async () => {

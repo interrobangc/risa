@@ -431,7 +431,8 @@ export interface RunLogRow {
 /**
  * One limit of one account on one machine (`fleet_read.provider_usage`), a row whether or not it was ever read. NAME:
  * `five_hour` and `weekly` of either provider, `weekly:fable` (Fable's own weekly limit) of Claude. ACCOUNT is the
- * name in the machine's config, `default`, or the account's folder. Reading this never asks a provider anything.
+ * name in the machine's config, `default` for the default folder where none is given, or the account's folder. Reading
+ * this never asks a provider anything.
  *
  * LOGIN is the login's fingerprint: rows with one `login`, on whichever machine, are one allowance. Null: not known.
  * Codex gives none, so its `login` is always null and a change of its login can't be seen.

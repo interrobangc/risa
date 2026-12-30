@@ -173,8 +173,9 @@ it("puts an account a repo pins and one only a reading names once each, and `def
   // One whose folder is gone keeps its figure, and is never asked.
   expect(m.limits("~/gone").five_hour).toMatchObject({ problem: null, figure: { percent: 5 } });
   m.says = answer();
+  await m.asks[0].end(answer());
   for (let i = 0; i < 5; i++) await m.round(20 * SEC);
-  expect(m.asks.map((a) => a.dir)).not.toContain(join(m.home, "gone"));
+  expect(m.asks.map((a) => a.dir).sort()).toEqual(["crew", "pinned", "seen"].map(m.dir));
   const bare = machine({ accounts: [] });
   await bare.round();
   expect(bare.puts[0].accounts.map((/** @type {any} */ a) => a.account)).toEqual(["default"]);
@@ -193,12 +194,34 @@ it("puts the folder each repo's own project config names, with no account listed
   expect(m.puts[0].accounts.map((/** @type {any} */ a) => a.account)).toEqual(["~/ember"]);
 });
 
-it("tells an unlisted default account from a listed one named default", async () => {
+it("keeps the name `default` for the default folder, whatever the config lists", async () => {
   const m = machine({ accounts: ["default", "spare"] });
   m.dir(".claude");
+  m.read("s1", null, { fiveHour: { percent: 5, resetsAt: NOW + HOUR } });
   await m.round();
-  const names = m.puts[0].accounts.map((/** @type {any} */ a) => a.account);
-  expect(names.sort()).toEqual([join(m.home, ".claude"), "default", "spare"]);
+  const names = m.puts[0].accounts.map((/** @type {any} */ a) => [a.account, a.login]);
+  expect(names.sort()).toEqual([["default", null], ["spare", "spare-1"], ["~/default", "default-1"]]); // prettier-ignore
+  expect(percent(m.limits("default").five_hour)).toBe(5);
+});
+
+it("puts the default folder once when a project config names it", async () => {
+  const m = machine({ accounts: [] });
+  const config = {
+    ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")),
+    claude: { configDir: m.dir(".claude") },
+  };
+  writeFileSync(join(m.home, "bakery", "risa.json"), JSON.stringify(config));
+  await m.round();
+  expect(m.puts[0].accounts.map((/** @type {any} */ a) => a.account)).toEqual(["default"]);
+});
+
+it("tells of and asks an account that met its limit before any figure of it was read", async () => {
+  const m = machine();
+  m.logins.crew = { loggedIn: false };
+  markStalled(usageFolder(join(m.home, "bakery")), "s1", { account: m.dir("ember"), now: NOW });
+  await m.round();
+  expect(m.limits("~/ember").weekly).toMatchObject({ figure: null, problem: expect.any(String) });
+  expect(m.asks.map((a) => a.dir)).toEqual([m.dir("ember")]);
 });
 
 it("puts both limits of a Codex home with no reading, each with its problem", async () => {

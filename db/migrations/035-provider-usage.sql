@@ -92,7 +92,8 @@ left join lateral (
 left join lateral (
   select case
     when u.percent >= 100 then u.read_at
-    when s.secs < 250000000000 then u.read_at + make_interval(secs => s.secs::double precision)
+    when extract(epoch from u.read_at) + s.secs < extract(epoch from timestamptz '10000-01-01 00:00:00+00')
+      then u.read_at + make_interval(secs => s.secs::double precision)
   end as runs_out_at
 ) o on true;
 
