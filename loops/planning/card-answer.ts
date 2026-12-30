@@ -13,6 +13,8 @@ type CardSeen = {
 
 /** The card's answer that keeps a finished plan standing: the one late answer that holds nothing. */
 export const AS_CARDED = "Build it as carded";
+/** The card's options that build it: all a session named for it may answer while the user is away. */
+export const CARD_BUILDS = [AS_CARDED, "Build it without the added parts"] as const;
 
 /**
  * A late card: a card stamped `planned` (its plan finished unwaited), since answered with

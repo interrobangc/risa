@@ -12,6 +12,7 @@
 //   it; archived ones only with ARCHIVED, and with SESSIONS (names) only those they filed.
 // - asks.update({ project, id, rev, ask }): writes ASK and raises rev when the row's rev is
 //   REV and it is not archived: { ok: true, rev }; { ok: false } otherwise.
+// - asks.openCards(): every project's cards awaiting an answer, each as asks.get gives it with its `project`.
 // - asks.archive({ project, ids, at? }): sets archived_at (AT, else the clock) on the
 //   unarchived rows of IDS; returns how many.
 // - asks.state({ project }): { home }: whether PROJECT's first import has happened.
@@ -47,10 +48,15 @@ export const asksSchema = () => migrationFiles().find((f) => f.name === "asks")?
 async function asksProject(db: Db, name: string, a: any): Promise<string> {
   const project = a?.project;
   if (typeof project !== "string" || !project) throw new Error(`${name}: no project`);
+  await hubHasAsks(db);
+  return project;
+}
+
+/** Throws HubOld on a hub below the asks migration. */
+async function hubHasAsks(db: Db) {
   const schema = await schemaOf(db);
   const needed = asksSchema();
   if (schema < needed) throw new HubOld(schema, needed);
-  return project;
 }
 
 const ASK_ID = /^a([1-9]\d*)$/;
@@ -155,6 +161,17 @@ async function listAskRows(db: Db, a: any) {
     [project, Boolean(a.archived), Array.isArray(a.sessions) ? JSON.stringify(a.sessions.map(String)) : null],
   );
   return rows.map(askRow);
+}
+
+/** Every project's cards that await an answer, whether or not a digest of the project is out. */
+async function openCards(db: Db) {
+  await hubHasAsks(db);
+  const rows = await db.query(
+    `select project, ${ASK_COLUMNS} from asks where archived_at is null and done_at is null
+       and kind = 'question' and ask->'card' = 'true'::jsonb and ask->>'answeredAt' is null
+       order by project, length(id), id`,
+  );
+  return rows.map((r) => ({ project: r.project, ...askRow(r) }));
 }
 
 async function updateAsk(db: Db, a: any) {
@@ -336,6 +353,7 @@ export const asksOps = {
   "asks.create": createAsk,
   "asks.get": getAskRow,
   "asks.list": listAskRows,
+  "asks.openCards": openCards,
   "asks.update": updateAsk,
   "asks.archive": archiveAsks,
   "asks.state": askState,

@@ -9,12 +9,21 @@ Commands are written `risa …`; where your prompt names the project's command o
 
 Your prompt says what you may ask and whether anyone watches your tab. Decide the rest yourself, and never put your own recommendation in place of an answer.
 
+## Away mode
+
+`risa away` says whether it is on. While it is, no session in any project opens a question dialog, for anything: a hook refuses AskUserQuestion.
+
+1. **File the question** with `risa ask` as below, send a PushNotification only if it prints one, and go on with other work.
+2. **Cards wait for the user,** unless `risa away` names a session that accepts them. Only that session answers one; leave every other card.
+3. **You are that session:** each card reaches you by message, in full. Read it whole, then accept it with the command the message gives. You can only accept: a steer, a stop, or a card that needs what always waits for the user (a release, going live, money, data, a hold) waits for them.
+4. **The user writes to you:** they are back. The backlog session and the inbox run `risa away off` first; any other session answers them in plain text and tells the backlog session.
+
 ## Where the question goes
 
 - **Nobody watches your tab** (your prompt says so): always `risa ask`, never AskUserQuestion.
 - **The user talks to you there** (the main backlog session, the inbox, a session they asked for as interactive, their own hotfix): ask in the tab, as below. On Codex, with no dialog: in plain text, at the end of your reply.
 - **A researcher or an extra backlog session they didn't ask for as interactive:** send your question to the main backlog session, as your prompt says. When the user writes in your session, answer them there; later questions still go through it.
-- **An attended planner, orchestrator or builder:** run `risa asks --go-between` first. `none`: ask in the tab, and send no PushNotification. `live`: the backlog session relays every question, so use `risa ask`.
+- **A planner, orchestrator or builder,** attended or not: always `risa ask`. A hook refuses AskUserQuestion there.
 
 ## In the tab
 

@@ -25,26 +25,35 @@ describe("readsOf", () => {
   it("each role's reads, in order", () => {
     expect(commands("coordinator", "coordinator")).toEqual([
       "coordinator --notes",
+      "away",
       "messages",
       "job list --mine",
       "status --short",
       "backlog prd list --pending",
       "backlog prefs show",
     ]);
-    const backlog = ["asks --short", "job list --mine", "backlog prefs show", "prompt backlog --guide"];
+    const backlog = [
+      "away",
+      "asks --short",
+      "job list --mine",
+      "backlog prefs show",
+      "prompt backlog --guide",
+    ];
     expect(commands("backlog-trim", "backlog")).toEqual(backlog);
     expect(commands("backlog", "backlog")).toEqual([
-      ...backlog.slice(0, 1),
+      ...backlog.slice(0, 2),
       "asks --relay",
-      ...backlog.slice(1),
+      ...backlog.slice(2),
     ]);
     expect(commands("hotfix-trim", "hotfix")).toEqual([
+      "away",
       "messages",
       "job list --mine",
       "doc hotfix",
       "backlog prefs show",
     ]);
     expect(commands("plan-rows", "plan", { items: ["T-1", "T-2"] })).toEqual([
+      "away",
       "messages",
       "job list --mine",
       "backlog prd show rows",

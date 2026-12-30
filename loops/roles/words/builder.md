@@ -10,7 +10,7 @@ You are the builder for "{{topic}}": one session builds the whole topic, from it
 {{/store-topic}}
 {{#card}}
 
-**The card, which the user answered.** Its _Won't do_ is a stop: if something needs it, ask.
+**The card, which {{#accepted}}{{card_acceptor}} accepted while the user was away (they haven't seen the answer){{/accepted}}{{^accepted}}the user answered{{/accepted}}.** Its _Won't do_ is a stop: if something needs it, ask.
 
 {{card_text}}
 

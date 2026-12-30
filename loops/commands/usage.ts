@@ -276,6 +276,12 @@ export function usage(n: Names): string {
                               prints how to verify one new session's login and folder
     account swap [<name>] [--why <text>]   make another account current (no name: the other one with the
                               lowest usage); sessions still on the old one are told how to hand off, none ended
+    away [--json]             whether away mode is on, for the whole fleet: since when, who set it, and what
+                              happens to cards. While it is on no session opens a question dialog
+    away on [--why "<words>"] [--cards [<project>/]<session>]   turn it on (a backlog session, the inbox or your
+                              own terminal); cards wait for you, or go to the session --cards names, which may
+                              only accept them; lists the sessions already stopped on an open question dialog
+    away off                  turn it off again
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one
     rotate --self [--brief <file>]    replace the calling backlog session (or orchestrator) with a fresh one
                               (resume prompt, same name) in the background; refuses an uncommitted plan or
@@ -767,6 +773,7 @@ export function summaries(n: Names): Record<string, string> {
     activity: "each live session's state, running commands, jobs and subagents",
     usage: "the plan's usage limits as the sessions last read them",
     account: "the machine's Claude accounts: status, setup, use, swap",
+    away: "away mode: no question dialogs in any project; on, off, who accepts cards",
     message: "send a line to another project's backlog session; read and mark this one's",
     fleet: "every project's state, readiness, machines, claims and queue",
     db: "the fleet hub's database: migrate, status, state, setup, dumps, roles",

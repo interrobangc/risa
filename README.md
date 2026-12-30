@@ -282,6 +282,16 @@ account, the current one, its plan and usage, its running lanes across the fleet
 other machines' claims; unread while the hub can't serve), and the repos pinned to a folder. With no
 `accounts`, nothing changes.
 
+Away mode is one switch for the whole fleet, for when nobody is there to answer: `risa away on [--why "<text>"]
+[--cards <session>]`, `risa away off`, and `risa away` to see it. While it is on, a hook refuses every question
+dialog in every project, so no session stops on one: questions are filed with `risa ask` and wait. Topics' cards
+wait too, unless `--cards` names a session, which may accept them and nothing else; an accepted card shows who
+accepted it. Turning it on lists the sessions already stopped on an open dialog, which it can't close. By day the
+hook still refuses a dialog from a subagent and from a session nobody watches. It never turns itself on or off,
+and it changes nothing about what always waits for you (releases, going live, money, data, holds). It doesn't
+cover a Claude you open outside Risa, or a dialog whose hook failed, which opens and says so; a machine that can't
+reach the hub goes by the last setting it saw.
+
 The account mode says how a start's account is chosen. `risa fleet account-mode <mode> --why "<text>"`
 sets it for the whole fleet (one row on the hub; every machine follows it from its next start), and the
 machine config's optional `accountMode` sets it for one machine, which wins over the fleet's unless the

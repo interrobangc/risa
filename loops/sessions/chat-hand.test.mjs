@@ -1,11 +1,12 @@
 // The hand, the real script and node, beside a stand-in for the courier that answers on the real socket. The
 // session, its conversation and its messages are fictional.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { listenCourier } from "../messaging/courier-socket.ts";
 import { readTakeMark } from "../messaging/door.ts";
 import { runAsync } from "../test-support/run-async.ts";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { runHand } from "./chat-hand.ts";
@@ -42,6 +43,7 @@ async function scout({ mail = /** @type {string[]} */ ([]), delay = 0, courier =
   const env = childEnv({
     HOME: root,
     TMPDIR: root,
+    RISA_CONFIG: FIXTURE_CONFIG,
     RISA_SESSIONS_DIR: sessions,
     RISA_SESSION_NAME: "scout",
     RISA_SESSION_ID: "launch-1",
@@ -252,5 +254,96 @@ describe("the hand", () => {
     expect(await s.at("prompt")).toBe("");
     expect(await s.at("stop")).toBe("");
     expect(s.file()).toMatchObject({ takes: {}, turn: null });
+  });
+});
+
+describe("the guard on question dialogs", () => {
+  const AWAY = {
+    on: true,
+    since: "2026-12-29T22:00:00.000Z",
+    why: null,
+    cards: null,
+    by: { machine: "galley" },
+  };
+  /** A port nobody listens on: the hub is down at once. */
+  const DOWN = "postgres://u:p@127.0.0.1:1/none";
+
+  /** scout, a session of KIND (null: no record), by the copy AWAY; its dialog at the real script: whether it was denied. */
+  async function dialog(
+    /** @type {string | null} */ kind,
+    { away = /** @type {any} */ (null), input = {}, name = "scout", fault = false } = {},
+  ) {
+    const root = testTempDir("dialog-guard");
+    const sessions = join(root, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    mkdirSync(join(root, ".risa"));
+    const run = { sessions, name, launch: "launch-1" };
+    chat.reserveRun(run);
+    if (kind)
+      writeFileSync(
+        join(sessions, `${name}.json`),
+        JSON.stringify({ kind, pid: 1, headless: true, launchId: "launch-1" }),
+      );
+    if (away) {
+      const text = typeof away === "string" ? away : JSON.stringify({ ...away, at: away.since });
+      writeFileSync(join(root, ".risa", "away.json"), text);
+    }
+    const r = await runAsync("sh", [HAND, "ask"], {
+      env: childEnv({
+        HOME: root,
+        TMPDIR: root,
+        RISA_CONFIG: FIXTURE_CONFIG,
+        PATH: process.env.PATH,
+        RISA_HUB_URL: DOWN,
+        RISA_SESSIONS_DIR: sessions,
+        RISA_SESSION_NAME: name,
+        RISA_SESSION_ID: "launch-1",
+        RISA_SESSION_PID: "",
+        CLAUDE_CODE_MESSAGING_SOCKET: "/s/1.sock",
+      }),
+      input: JSON.stringify({
+        session_id: "talk-1",
+        hook_event_name: "PreToolUse",
+        tool_name: "AskUserQuestion",
+        tool_use_id: "q1",
+        ...input,
+      }),
+    });
+    expect(r.status).toBe(0);
+    const { hookSpecificOutput: out, systemMessage = "" } = JSON.parse(r.stdout || "{}");
+    if (fault) expect(systemMessage).toContain("guard failed");
+    const denied = out?.permissionDecision === "deny";
+    if (denied) expect(out.permissionDecisionReason).toContain("ask");
+    // A refused one is never open.
+    expect(chat.readRun(run)?.asking?.call ?? null).toBe(denied || input.agent_id ? null : "q1");
+    return denied;
+  }
+
+  it("refuses everyone while away mode is on", async () => {
+    const at = (/** @type {string | null} */ kind, more = {}) => dialog(kind, { away: AWAY, ...more });
+    const all = [
+      at("backlog", { name: "backlog" }),
+      at("inbox"),
+      at("plan"),
+      at(null),
+      at("backlog", { name: "backlog", input: { agent_id: "ab12" } }),
+    ];
+    expect(await Promise.all(all)).toEqual([true, true, true, true, true]);
+  });
+
+  it("by day refuses a session nobody watches and any subagent, and lets the user's own chats ask", async () => {
+    const off = { ...AWAY, on: false };
+    const refused = [
+      dialog("plan"),
+      dialog("slice", { away: off }),
+      dialog("backlog", { name: "backlog", input: { agent_id: "ab12" } }),
+    ];
+    expect(await Promise.all(refused)).toEqual([true, true, true]);
+    const let_ = [dialog("backlog", { name: "backlog", away: off }), dialog(null)];
+    expect(await Promise.all(let_)).toEqual([false, false]);
+  });
+
+  it("lets the dialog open, saying so, when it fails itself", async () => {
+    expect(await dialog("plan", { away: "{", fault: true })).toBe(false);
   });
 });

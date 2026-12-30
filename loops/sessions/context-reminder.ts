@@ -82,7 +82,7 @@ function sessionHandOff(inbox: string) {
 
 /** What a session told to ask the user does when a dialog would sit unanswered (RISA-4949). */
 const AWAY =
-  "If they said to open no question dialog, or they are away (a night shift), open none, as it blocks this session until they are back: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
+  "If they said to open no question dialog, or away mode is on, open none, as it blocks this session until they are back: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
 
 /** What a backlog or inbox session does past urgent: ask on every step if talking with the user, else hand off unasked. */
 function urgentSteps(inbox: string) {

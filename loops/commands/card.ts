@@ -38,8 +38,11 @@ import {
   withCard,
 } from "../planning/door.ts";
 import type { AskPort, CardAsk } from "../planning/door.ts";
+import { factsPaths } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
+import { AwayRefusal, awayMarks } from "./away-answer.ts";
+import type { AwayMarks } from "./away-answer.ts";
 import { askPort, askWaitCommand, asksDir, prdRows } from "./card-facts.ts";
 
 const BACKLOG = join(import.meta.dirname, "backlog-front.ts");
@@ -80,9 +83,16 @@ const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
 
 /**
  * File a card the user answered in a tab (RISA-2183): TEXT as TOPIC's card question, answered
- * WORDS as the user's (answerAsk, never settled). Refuses, filing nothing, words that are no go.
+ * WORDS as the user's (answerAsk, never settled), or as the session's that accepts cards in away mode. Refuses,
+ * filing nothing, words that are no go, and in away mode any other session's.
  */
-function fileAnswered(dir: string, topic: string, text: string, words: string): CardAsk {
+function fileAnswered(
+  dir: string,
+  topic: string,
+  text: string,
+  words: string,
+  env: NodeJS.ProcessEnv,
+): CardAsk {
   const why = whyNoGo({
     id: "the card",
     kind: "question",
@@ -94,8 +104,20 @@ function fileAnswered(dir: string, topic: string, text: string, words: string): 
   });
   if (why)
     throw new Refusal(`${why}: attach only a card the user answered with a go; plan to their answer instead`);
+  let marks: AwayMarks;
+  try {
+    marks = awayMarks({
+      main: factsPaths(dir, env).main,
+      env,
+      card: true,
+      answer: words,
+    });
+  } catch (e) {
+    if (e instanceof AwayRefusal) throw new Refusal(`${e.message}; nothing was filed`);
+    throw e;
+  }
   const filed = createAsk(dir, { kind: "question", topic, text, card: true });
-  answerAsk(dir, filed.id, words);
+  answerAsk(dir, filed.id, words, marks);
   return getAsk(dir, filed.id) as CardAsk;
 }
 
@@ -233,7 +255,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       if (!existsSync(path)) throw new Refusal(`--text-file: no file at ${textFile}`);
       const text = readFileSync(path, "utf8").trim();
       if (!text) throw new Refusal(`--text-file: ${textFile} is empty: it needs the card as the user saw it`);
-      answered = fileAnswered(asksDir(env, cwd), topic, text, said);
+      answered = fileAnswered(asksDir(env, cwd), topic, text, said, env as NodeJS.ProcessEnv);
     }
     const { ask, unwaited } = answered
       ? { ask: answered, unwaited: false }

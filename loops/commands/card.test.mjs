@@ -13,6 +13,7 @@ import { findCard, verifyCard, isLateCard, cardSection, readCard } from "../plan
 import { askPort, askWaitCommand } from "./card-facts.ts";
 import { cardCommand } from "./card.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { awayEnv } from "../test-support/away-env.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const CARD = new URL("./card.ts", import.meta.url).pathname;
@@ -43,11 +44,11 @@ const card = (topic, extra = {}, at = T0) => question(topic, { card: true, ...ex
 const prdFile = (topic = "demo") => join(wt, "plans", `${topic}-prd.md`);
 
 /** Run the command in WT on DIR; { code, out, err }. */
-function run(args, { flags = [], backlog } = {}) {
+function run(args, { flags = [], backlog, env = {} } = {}) {
   const out = [];
   const err = [];
   const code = cardCommand(args, {
-    env: { RISA_ASKS_DIR: dir },
+    env: { RISA_ASKS_DIR: dir, ...env },
     cwd: wt,
     config: CONFIG,
     rows: () => [{ topic: "demo", flags }],
@@ -312,6 +313,30 @@ describe("risa card --answered (RISA-2183)", () => {
     expect(run(["demo", ...argv]).code).toBe(code);
     expect(asks()).toEqual([]);
     expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
+  it("in away mode takes the named session's alone, whose name the PRD carries to the gate", () => {
+    writeFileSync(prdFile(), PRD);
+    const env = (/** @type {string} */ session) => awayEnv(root, session, "taster");
+    dir = env("taster").RISA_ASKS_DIR;
+    const args = ["demo", "--answered", "Build it as carded", "--text-file", cardFile()];
+    expect(run(args, { env: env("plan-demo") }).code).toBe(1);
+    expect(run(["demo", "--answered", "Go", ...args.slice(3)], { env: env("taster") }).code).toBe(1);
+    expect(asks()).toEqual([]);
+    expect(run(args, { env: env("taster") }).code).toBe(0);
+    expect(asks()[0].acceptedBy).toEqual({ project: "bakery", session: "taster" });
+    const prd = readFileSync(prdFile(), "utf8");
+    expect(readCard(prd)?.acceptedBy).toEqual({ project: "bakery", session: "taster" });
+    expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
+  });
+
+  it("--ask takes a checkpoint the user answered, and refuses one a session answered in away mode", () => {
+    writeFileSync(prdFile(), PRD);
+    const [own, away] = [question("demo"), question("demo")];
+    answerAsk(dir, own.id, "Go");
+    answerAsk(dir, away.id, "Go", { awayBy: { project: "demo", session: "backlog" } });
+    expect(run(["demo", "--ask", away.id]).code).toBe(1);
+    expect(run(["demo", "--ask", own.id]).code).toBe(0);
   });
 
   it("files the card's later parts once, as --ask does", () => {

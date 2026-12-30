@@ -707,8 +707,7 @@ function hubStore(
         const doc = { ...docOf(next), id };
         if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
           return { ...doc, machine: row.machine };
-        if (Date.now() >= end)
-          throw new AskError(`${id} is busy: another answer or default holds it (try again)`);
+        if (Date.now() >= end) throw new AskError(askBusy(id));
         pause(20);
       }
     },

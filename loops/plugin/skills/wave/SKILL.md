@@ -51,7 +51,7 @@ While any works, keep one `risa watch <topic> --wait` running, beside your one w
 1. Write the evidence to a file outside the worktree: the watch's line, the ages, the agent's last output, `git -C <worktree> status --short` and `log -3`. Paste in what the skeptic would read from the hub: `risa backlog show` of the items, `risa research show`, `risa backlog prd list --fetch`.
 2. `risa prompt skeptic stall --evidence <file> > <brief file>`, then `risa skeptic run --kind stall --topic <topic> --brief <brief file> --out <answer file>` in the background (it may take 30 minutes). Read its `--out` file. Always that run, never your own agent.
 3. `risa skeptic record --kind stall --slice <n> --verdict restart|leave|ask --why "<its line>" --model <the model it names> --defaults` (`--waits` for a step on the never list: then only ask).
-4. **restart:** as above. **leave:** mark `left` (`--until +30m`). **ask:** unattended, or while `risa asks --go-between` prints `live`, file it naming "slice <n>" (`risa ask … --skeptic <id>`), then mark `asked --ask <id>`. On `none`, attended, ask the user about "slice <n>" with AskUserQuestion, then mark `asked`.
+4. **restart:** as above. **leave:** mark `left` (`--until +30m`). **ask:** file it naming "slice <n>" (`risa ask … --skeptic <id>`), attended or not, then mark `asked --ask <id>`.
 
 ## Merge
 

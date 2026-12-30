@@ -46,6 +46,7 @@
     "cloneUrls",
     "courierState",
     "digestBuilds",
+    "digestAsk",
     "digestOf",
     "digestStep",
     "digestsFromRows",
