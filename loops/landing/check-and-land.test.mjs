@@ -1276,11 +1276,11 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
-    // The mark its command makes as it starts, put back 100 s: the time is read from that alone.
+    // The mark its command makes once its turn has come, put back 100 s: the time is read from that alone.
     on(
       "lease",
       `printf '%s\\n' "$*" >> "$CASE/leased"; while [ "$1" != -- ]; do shift; done; shift
-"$@"; rc=$?; perl -e 'utime time - 100, time - 100, shift' "$4"; exit $rc`,
+[ ! -e "$4" ] || exit 9; "$@"; rc=$?; perl -e 'utime time - 100, time - 100, shift' "$4"; exit $rc`,
     );
     await land(["--stop-at-ready"]);
     const held = events().find((e) => e.kind === "land-static")?.held;

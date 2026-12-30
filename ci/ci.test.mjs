@@ -2106,9 +2106,13 @@ describe("ci cancel", () => {
       rmSync(note);
       mkdirSync(join(note, "in-the-way"), { recursive: true });
       const said = vi.spyOn(console, "error").mockImplementation(() => {});
-      expect(done).not.toThrow();
-      expect(said.mock.calls.join()).toContain(note);
-      said.mockRestore();
+      try {
+        expect(done).not.toThrow();
+        expect(said.mock.calls.join()).toContain(note);
+      } finally {
+        said.mockRestore();
+      }
+      expect(existsSync(note)).toBe(true);
     } finally {
       removeTemp(main);
     }
