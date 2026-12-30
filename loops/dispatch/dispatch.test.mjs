@@ -371,17 +371,20 @@ describe("one tick per action", () => {
 });
 
 describe("the load gate and the rules through a tick", () => {
-  it("busy: starts and plans nothing, and logs why", () => {
+  it("busy: starts nothing, and logs why, but plans (RISA-5621)", () => {
     writeFileSync(join(root, "load"), "30 30 30");
     try {
+      setRows([{ topic: "a", state: "planned" }]);
+      const res = result();
+      expect(res).toMatchObject({ pick: { action: "none" }, busy: { load: 30, threshold: 8 } });
+      expect(passed(res)).toEqual(["a"]);
+      expect(calls("new")).toEqual([]);
       setRows([
         { topic: "a", state: "planned" },
         { topic: "p", state: "to-write", waiting: 2 },
       ]);
-      const res = result();
-      expect(res).toMatchObject({ pick: { action: "none" }, busy: { load: 30, threshold: 8 } });
-      expect(passed(res)).toEqual(["a", "p"]);
-      expect(calls("new")).toEqual([]);
+      expect(result()).toMatchObject({ pick: { action: "plan", topic: "p" }, busy: { load: 30 } });
+      expect(calls("new")).toEqual([expect.stringMatching(/^plan p\b/)]);
     } finally {
       writeFileSync(join(root, "load"), "1 1 1");
     }

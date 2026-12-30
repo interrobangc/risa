@@ -45,7 +45,8 @@
 //      the lanes at work without it (the other running topics whose session isn't known gone, and
 //      the urgent hotfixes) fill the lane cap, it waits for one, uncounted; the closer and the
 //      "died again" ask don't wait.
-//   3. Busy: no start and no plan (reopens still happen). Draining or limited
+//   3. Busy (the load gate): no start, but a plan (RISA-5621: a planner mostly reads and writes, and the
+//      machine may be busy all night), and reopens. Draining or limited
 //      (scheduling's, facts.drain): no start, plan, reopen or reopen ask, except that
 //      while draining the allowance's topic (facts.drain.allow: `dispatch --allow`)
 //      still may (scheduling's drainHolds).
@@ -174,15 +175,20 @@ export function pick(facts: PickFacts): Pick {
     };
 
   const start = startRule(facts, view);
-  const { startBlock, spent, startPick } = start;
-  const { leftOut, planBlock, planPick, codexStuck, codexAsk, restartAsk } = planRule(facts, view, start);
+  const { startBlock, spent } = start;
+  // On a busy machine no topic starts, so none goes before a plan.
+  const startPick = facts.busy ? null : start.startPick;
+  const { leftOut, planBlock, planPick, codexStuck, codexAsk, restartAsk } = planRule(facts, view, {
+    ...start,
+    startPick,
+  });
   const reasons: Reason[] = [];
 
   // A lone urgent item goes to a hotfix in place of the urgent start, under the same lane test.
   const lone = startPick && urgent(startPick) ? loneUrgent(facts) : null;
   const chosen: { action: "start" | "plan" | "hotfix" | "ask"; row: PickRow } | null = reopen
     ? null
-    : workOff || facts.busy
+    : workOff
       ? null
       : startPick
         ? { action: codexAsk ? "ask" : lone ? "hotfix" : "start", row: startPick }
@@ -223,7 +229,6 @@ export function pick(facts: PickFacts): Pick {
     } else if (planning(r.state)) {
       why = planBlock(r);
       if (!why && holds(r.topic, "plan")) why = `no plan while ${whyOfHeld("plan", r.topic)}`;
-      if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why)
         why = `waits a tick: ${chosen?.action === "plan" || chosen?.action === "ask" ? `${chosen.row.topic} is planned first` : firstWhy(chosen?.row.topic)}`;
