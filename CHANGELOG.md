@@ -11,6 +11,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
+- **A landing can leave the static check to GitHub:** `risa check-and-land` ran the project's whole `commands.staticCheck` on the machine, and the CI run it then waits for made the same check again. Name the lowest CI tier whose run makes all of that check in the tier data (`"staticTier": "static"`), and the landing no longer runs it locally where that run is on the very commit that lands, after its sync. It still runs on the machine with no `staticTier`, no CI workflow, a tier `none` or a verdict carried from an earlier commit. A project does nothing to keep today's local run; set the key only after moving its pin, since an older release refuses it (RISA-5774)
 - **One queue for checks and browser runs per machine, across its projects:** leases are in `~/.risa/leases`, no longer in each main checkout's `.loops/.lease`, so the slots (`RISA_CHECK_SLOTS` and the like) are shared by every project on the machine. `risa lease holders` and `risa status` name another project's holder as `<project>/<worktree>`. A project does nothing but move its pin: one on an older release still keeps a queue of its own, and its old `.loops/.lease` can be deleted once no check of that release runs (RISA-5771)
 
 ## v0.58.2

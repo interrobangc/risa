@@ -6,7 +6,7 @@
 import { toolCmd } from "../loops/config/config.ts";
 import { writeFileSync } from "node:fs";
 
-import { guardCrossings, keepsVerdict, syncTier } from "../loops/check-plan.mjs";
+import { guardCrossings, keepsVerdict, syncTier, tierRank } from "../loops/check-plan.mjs";
 import { clearFixedNotices, tellBrakes } from "./brake-notice.mjs";
 import { splitAgainstDev, trunkBranch } from "./ci-blame.mjs";
 import { fileTrunkFailures } from "./ci-file.mjs";
@@ -263,4 +263,26 @@ export async function gate(
       ].join("\n")}\n`,
     );
   return decision.code;
+}
+
+/** The tier data's staticTier, for a caller that may not read the tiers itself (landing/static-by.ts). */
+export const staticTierOf = () => ciTiers().STATIC_TIER;
+
+/**
+ * Whether the GitHub run a landing of SHA rests on makes the project's static check on SHA itself, by
+ * its standing verdict (FOUND, standingVerdict's): its own verdict, or the run asked for, reaches
+ * STATIC, the tier data's staticTier. A verdict carried from an earlier commit doesn't: a sync's or a
+ * later commit's lines were in no static check (RISA-5774).
+ * @param {import("./gate.mjs").Walked} found
+ * @param {string} sha
+ * @param {string | null} staticTier
+ */
+export function runsStatic(found, sha, staticTier) {
+  if (!staticTier) return false;
+  const reached = found.verdict
+    ? found.verdict.commit === sha
+      ? found.verdict.ranTier
+      : "none"
+    : found.need;
+  return tierRank(reached) >= tierRank(staticTier);
 }

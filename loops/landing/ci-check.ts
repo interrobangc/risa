@@ -3,14 +3,15 @@
 // and the trunk by testing's blame (its door's ciEvidence). It decides no landing: `risa land` reads the
 // same verdict again at the queue's head.
 //
-//   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n>
+//   node ci-check.ts <branch> --base <trunk ref> --tip <40-hex sha> --main <main checkout> --answer <file> --minutes <n> [--static yes]
 //
 // Run in a worktree at the tip: the branch's, or a landing's, told which branch by name (LANDING_BRANCH). The log is stdout, the answer (check-answer.ts) goes in --answer.
+// --static yes: the landing left the project's static check to this run (static-by.ts), so no verdict of an earlier commit stands for the tip.
 // Exit 0 once it has answered, whatever the answer.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { tellBrakes } from "../../ci/brake-notice.mjs";
-import { standingVerdict, verdictMeets } from "../../ci/ci-gate.mjs";
+import { runsStatic, standingVerdict, staticTierOf, verdictMeets } from "../../ci/ci-gate.mjs";
 import { loadConfig } from "../config/config.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { type CiIo, type CiRun, ciClient, ciEvidence, ciFiling } from "../testing/door.ts";
@@ -37,7 +38,8 @@ function blamedOf(lines: string[]): Blamed | null {
  * every failure is the trunk's and none is on the brake list. A runner fault is rerun once, and one
  * that stays is no pass: the tests never ran. The verdict is the one the landing's gate will read
  * (ci-gate.mjs standingVerdict), so a commit past a green one asks for a run only where the gate would:
- * none for docs, a lower tier for a sync (RISA-5751).
+ * none for docs, a lower tier for a sync (RISA-5751). With STATICTIER, whose run is to make the static
+ * check on the tip, one is asked for all the same when a verdict turned up since that doesn't (RISA-5774).
  */
 export async function ciCheck(
   {
@@ -47,7 +49,16 @@ export async function ciCheck(
     tier: asked,
     noWorkflow,
     waitMin,
-  }: { branch: string; tip: string; base: string; tier: string; noWorkflow: boolean; waitMin: number },
+    staticTier = null,
+  }: {
+    branch: string;
+    tip: string;
+    base: string;
+    tier: string;
+    noWorkflow: boolean;
+    waitMin: number;
+    staticTier?: string | null;
+  },
   io: CiIo,
 ): Promise<CheckAnswer> {
   if (noWorkflow) return passed("none needed: the project has no CI workflow");
@@ -60,8 +71,10 @@ export async function ciCheck(
   const onVerdict = (v: any, r: CiRun) => {
     [verdict, run] = [v, r];
   };
-  const found = standingVerdict({ sha: tip, base, tier: asked }, io);
-  if (found === null) return notRun("git or GitHub can't be read");
+  const standing = standingVerdict({ sha: tip, base, tier: asked }, io);
+  if (standing === null) return notRun("git or GitHub can't be read");
+  const none = { verdict: null, run: null, carried: null, need: asked, why: undefined };
+  const found = staticTier && !runsStatic(standing, tip, staticTier) ? none : standing;
   if (found.why) io.log(found.why);
   const { carried, need: tier } = found;
   /** The commits whose verdicts stand for the tip, where they aren't its own. */
@@ -124,7 +137,7 @@ async function judge(
 }
 
 /** Whether the project has no CI workflow: land's own test (landing-lib.sh no_ci_workflow). */
-function noCiWorkflow(main: string, tip: string): boolean {
+export function noCiWorkflow(main: string, tip: string): boolean {
   const { trunk } = loadConfig().config.branches;
   const script = 'source "$1/landing/landing-lib.sh" && no_ci_workflow "$2" "$3" "$4"';
   return (
@@ -133,7 +146,7 @@ function noCiWorkflow(main: string, tip: string): boolean {
 }
 
 /** The tier `risa tier` proposes for the worktree's branch, as `pr` and `land` do; throws when it can't say. */
-function proposedTier(): string {
+export function proposedTier(): string {
   const r = spawnSync(RISA, ["--no-pin", "tier"], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
   const tier = /^(\S+) \(/.exec(r.stdout ?? "")?.[1];
   if (r.status !== 0 || !tier) throw new Error(`risa tier proposed no tier (exit ${r.status})`);
@@ -152,11 +165,13 @@ if (isMain(import.meta.url)) {
   );
   if (!branch || !base || !tip || !main || !answer || !minutes)
     throw new Error(
-      "usage: ci-check.ts <branch> --base <ref> --tip <sha> --main <main> --answer <file> --minutes <n>",
+      "usage: ci-check.ts <branch> --base <ref> --tip <sha> --main <main> --answer <file> --minutes <n> [--static yes]",
     );
   const noWorkflow = noCiWorkflow(main, tip);
+  const tier = noWorkflow ? "none" : proposedTier();
+  const staticTier = opts.has("--static") ? staticTierOf() : null;
   const result = await ciCheck(
-    { branch, tip, base, tier: noWorkflow ? "none" : proposedTier(), noWorkflow, waitMin: Number(minutes) },
+    { branch, tip, base, tier, noWorkflow, waitMin: Number(minutes), staticTier },
     checkIo(),
   );
   writeAnswer(answer, result);

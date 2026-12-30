@@ -89,10 +89,11 @@ export type Deps = {
   /** the main checkout */
   main: string;
   env: Env;
-  /** this release's own command, and the two checks that are files of it */
+  /** this release's own command, and the files of it that are two checks and whose the static check is (static-by.ts) */
   risa: string;
   reviewFile: string;
   ciFile: string;
+  staticFile: string;
   isBuilder(topic: string): boolean;
   /** whether the user started the hotfix whose session is TOPIC */
   usersHotfix(topic: string, env: Env): boolean;
@@ -336,6 +337,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
       logs,
       file,
       git: inTree,
+      staticOnGithub: false,
       record(run) {
         const { check, result, round, start, seconds } = run;
         const fields = { attempt: n, check, result, ...(round ? { round } : {}), start, seconds };
@@ -347,7 +349,7 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     const report = (checks: CheckRun[], toFile: OpenFinding[] = []): void =>
       d.out(reportText({ topic, tip: a.tip, attempt: n, checks, times, toFile, dir: logs }));
 
-    const failedStep = await prepare(a);
+    const failedStep = await prepare(a, d.staticFile);
     if (failedStep) {
       report([failedStep]);
       d.out(`Fix it in ${d.dir} and commit, then run the same command again.`);
@@ -516,6 +518,7 @@ if (isMain(import.meta.url)) {
     risa: join(LOOPS, "..", "bin", "risa"),
     reviewFile: join(LOOPS, "commands", "code-review-front.ts"),
     ciFile: join(import.meta.dirname, "ci-check.ts"),
+    staticFile: join(import.meta.dirname, "static-by.ts"),
     isBuilder: (topic) => builderTopic(topic, main, { env }),
     goals: goalsIn,
     orderRefused: orderRefusedIn,

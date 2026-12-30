@@ -56,6 +56,8 @@ export type Attempt = {
   file(name: string): string;
   /** git in the worktree, trimmed: it throws where git fails */
   git(...args: string[]): string;
+  /** the static check is left to the GitHub run (static-by.ts) */
+  staticOnGithub: boolean;
   /** RUN in the run log and in the attempt's times */
   record(run: CheckRun): CheckRun;
 };

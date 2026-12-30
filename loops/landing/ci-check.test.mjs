@@ -8,6 +8,7 @@ import { parseBrakeNotice } from "../../ci/brake-notice.mjs";
 import { findingKey } from "../../ci/finding-key.mjs";
 import { branchKinds } from "../config/config.ts";
 import { ciCheck } from "./ci-check.ts";
+import { staticBy } from "./static-by.ts";
 
 const TIP = "a".repeat(40);
 const DEV = "d".repeat(40);
@@ -151,6 +152,15 @@ describe("which run it reads", () => {
     });
   });
 
+  it("a landing that left its static check to the run asks for one, though a verdict is carried (RISA-5774)", async () => {
+    const w = world({
+      ...{ since: "docs/garden.md", runs: [run({ headSha: BEFORE })] },
+      verdicts: { 1: verdict({ commit: BEFORE }), 9: verdict({ runId: "9" }) },
+    });
+    expect(await check(w, { staticTier: "unit" })).toMatchObject({ result: "passed" });
+    expect(asked(w)).toHaveLength(1);
+  });
+
   it("a run going at a higher tier is waited for, with no second one", async () => {
     const going = run({ status: "in_progress", headBranch: "ci/components/prd-t" });
     const w = world({
@@ -256,5 +266,35 @@ describe("a runner fault", () => {
     const odd = world({ runs: [run()], verdicts: { 1: verdict({ kind: "purple" }) } });
     expect(await check(odd)).toMatchObject({ result: "not-run" });
     expect(await check(world())).toMatchObject({ result: "not-run" }); // the run it asked for left none
+  });
+});
+
+describe("whose the static check is (RISA-5774)", () => {
+  const by = (w, more = {}) =>
+    staticBy({ tip: TIP, base: "dev", tier: "unit", staticTier: "unit", ...more }, w.io);
+
+  it.each([
+    ["a run to come at the tier", world(), {}, true],
+    ["a verdict on the tip itself", world({ runs: [run()], verdicts: { 1: verdict() } }), {}, true],
+    ["a run below the tier", world(), { staticTier: "components" }, false],
+    ["no run at all", world(), { tier: "none" }, false],
+  ])("%s", (_, w, more, github) => {
+    expect(by(w, more).github).toBe(github);
+  });
+
+  it("a verdict carried past docs leaves it here, naming the commit GitHub made it on", () => {
+    const carried = (kind) =>
+      world({
+        ...{ since: "docs/garden.md", runs: [run({ headSha: BEFORE })] },
+        verdicts: { 1: verdict({ commit: BEFORE, kind }) },
+      });
+    expect(by(carried("green"))).toMatchObject({ github: false, from: BEFORE });
+    expect(by(carried("file")).github).toBe(true); // a red isn't carried: a new run is due
+  });
+
+  it("a GitHub that can't be read leaves it here", () => {
+    const w = world();
+    w.io.gh = () => ({ ok: false, out: "" });
+    expect(by(w).github).toBe(false);
   });
 });
