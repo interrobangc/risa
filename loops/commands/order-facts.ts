@@ -7,6 +7,7 @@ import { readBacklog, waitsOnHold } from "../../backlog/door.ts";
 import type { OrderItem, OrderItems } from "../../backlog/door.ts";
 import { backlogIds, configIn, loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
+import type { OtherOrders } from "../review/door.ts";
 import { aboutRisa, ordersIn, prefsText, unmarked } from "../roles/door.ts";
 import type { Known } from "../roles/door.ts";
 
@@ -116,12 +117,6 @@ export const orderItems: OrderItems = ({ config, env }) => {
     }
   }
   return found;
-};
-
-/** Other projects' orders for a review, and the projects whose orders couldn't be read, each with why. */
-export type OtherOrders = {
-  projects: { project: string; orders: string[] }[];
-  unread: { project: string; why: string }[];
 };
 
 /**

@@ -207,7 +207,7 @@ async function partItems(plan: string | null): Promise<ItemText[]> {
 
 /**
  * What hotfix TOPIC at TIP set out to fix: its items (its session record's, and those its own
- * commit subjects name) and its commits' messages since the trunk.
+ * commit subjects name), its commits' messages since the trunk and the words it was opened with.
  */
 async function hotfixAim(topic: string, tip: string, trunk: string) {
   const repo = repoHere();
@@ -215,8 +215,8 @@ async function hotfixAim(topic: string, tip: string, trunk: string) {
   const own = (format: string): string =>
     (base && gitOut(repo, "log", "--reverse", "--no-merges", `--format=${format}`, `${base}..${tip}`)) ??
     refuse(`can't read the commits ${trunk}..${tip.slice(0, 7)} in ${repo}`);
-  const { item } = hotfixRecord(topic, mainOf(repo, topic));
-  return { items: await itemsIn(item, own("%s")), messages: own("%B").trim() };
+  const { item, opening } = hotfixRecord(topic, mainOf(repo, topic));
+  return { items: await itemsIn(item, own("%s")), hotfix: { messages: own("%B").trim(), opening } };
 }
 
 /** What the code brief of TOPIC at TIP in ROUND is told; PLAN and PRD null for a HOTFIX. */
@@ -238,8 +238,7 @@ export async function codeInput(
     rerun: rerunOf(repo, topic),
   };
   if (hotfix) {
-    const { items, messages } = await hotfixAim(topic, tip, trunk);
-    return { ...own, items, hotfix: { messages } };
+    return { ...own, ...(await hotfixAim(topic, tip, trunk)) };
   }
   const items = prd === null ? await partItems(plan) : [];
   // A builder's landing with neither card nor item is judged against its plan alone: never in silence.

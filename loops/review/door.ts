@@ -43,6 +43,7 @@ export { gitOut, trunkRef } from "./code-diff.ts";
 export type { Goal } from "./card-goals.ts";
 export type { CodeReviewed } from "./code-review.ts";
 export type { ItemText } from "./skeptic-briefs.ts";
+export type { OtherOrders } from "./brief-words.ts";
 export type { ListedSlices } from "./record-answer.ts";
 export type { ReviewerLaunch } from "./skeptic-run.ts";
 
@@ -58,6 +59,8 @@ export const briefParts = onCall(briefs, "briefParts");
 export const codeParts = onCall(briefs, "codeParts");
 export const codeSlices = onCall(briefs, "codeSlices");
 export const isFixTopic = onCall(briefs, "isFixTopic");
+const briefWords = (): typeof import("./brief-words.ts") => require("./brief-words.ts");
+export const ordersText = onCall(briefWords, "ordersText");
 export const joinParts = onCall(briefs, "joinParts");
 export const planChecklist = onCall(briefs, "planChecklist");
 export const skepticBrief = onCall(briefs, "skepticBrief");

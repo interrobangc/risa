@@ -50,6 +50,8 @@ export type SessionRecord = {
   session?: string;
   release?: string;
   by?: string;
+  /** A hotfix's: the fix text it was opened with, as given, and each other one it was opened again with. */
+  opening?: string;
   lander?: string;
   landerBack?: number;
   bgId?: string;

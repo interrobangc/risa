@@ -29,8 +29,13 @@ it("a hotfix is the user's only when its record says they started it", () => {
     if (record) writeFileSync(join(sessions, "hotfix-lamp.json"), JSON.stringify(record));
     return hotfixRecord("hotfix-lamp", main, {});
   };
-  expect(of(null)).toEqual({ item: "", by: "", users: false });
-  expect(of({ by: "user", item: "B-7" })).toEqual({ item: "B-7", by: "user", users: true });
+  expect(of(null)).toEqual({ item: "", by: "", users: false, opening: "" });
+  expect(of({ by: "user", item: "B-7", opening: "Fix it" })).toEqual({
+    item: "B-7",
+    by: "user",
+    users: true,
+    opening: "Fix it",
+  });
   expect(of({ item: "B-7" }).users).toBe(false);
   expect(of({ by: "agent" }).users).toBe(false);
 });

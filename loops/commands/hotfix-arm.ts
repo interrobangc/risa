@@ -239,8 +239,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // first start records defaultStarter's pick (an agent's Bash shell is no terminal of the user's,
   // RISA-2446), and a rerun keeps it.
   by ||= defaultStarter(Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY), env);
-  if (!starter && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
+  // The fix text as it was given goes there too, for its review (RISA-4768): a new worktree's is its own,
+  // whatever an old record of the name said.
+  if (!starter && !record(["kind=hotfix", `topic=${name}`, `by=${by}`, `opening=${given.fix}`]))
     die(`hotfix: couldn't record who started ${session}`);
+  const opening = openedAgain(field("opening"), given.fix);
+  if (starter && opening !== null && !record([`opening=${opening}`]))
+    die(`hotfix: couldn't record what ${session} was opened with`);
   // Its item, in its record too. With no item given or restored, an agent-started hotfix (by
   // anyone but the user) files one (RISA-2156): an urgent item, in progress with the claim note.
   let filed = false;
@@ -363,6 +368,13 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     `\nStart its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):\n  cd ${dir} && ${wrapper} ${session} ${flags}-- ${words.map(q).join(" ")} ${promptLine}\n`,
   );
   return 0;
+}
+
+/** What a rerun with FIX leaves a hotfix opened with WORDS: FIX below them; null when it says nothing new. */
+function openedAgain(words: string, fix: string): string | null {
+  const reopened = "\n\nOpened again with:\n\n";
+  if (fix === "" || words.split(reopened).includes(fix)) return null;
+  return words ? `${words}${reopened}${fix}` : fix;
 }
 
 /** The machine config's permission mode; one that doesn't load refuses, its problems first. */

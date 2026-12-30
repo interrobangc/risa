@@ -416,9 +416,16 @@ async function brief(argv: string[]) {
         ? { topic: opts.topic, text: null }
         : undefined;
   const principles = rest[0] === "plan" || rest[0] === "code" ? commandments(config, root) : undefined;
+  const rules = readRules(root, fixRules, config);
+  // On this call: it loads the backlog, which the gate every start runs does without.
+  const others =
+    principles === undefined
+      ? undefined
+      : (await import("./order-facts.ts")).otherOrders(config, rules.preferences);
   const parts = briefParts(rest[0] as Parameters<typeof briefParts>[0], {
     evidence,
-    rules: readRules(root, fixRules, config),
+    rules,
+    orders: others,
     plan,
     earlier,
     refused,

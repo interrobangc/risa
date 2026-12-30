@@ -483,6 +483,33 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.out).toContain("## Slice 1: THE-PATH");
   });
 
+  it("a hotfix's brief has the words its record says it was opened with, and the user's orders (RISA-4768, RISA-5776)", async () => {
+    const sessions = join(dir, "sessions");
+    mkdirSync(sessions);
+    git("checkout", "-q", "-b", "hotfix/lamp", "dev");
+    const tip = commit("lamp-fix.txt");
+    const partsOf = async () =>
+      JSON.parse(
+        (
+          await runAs(
+            { RISA_SESSIONS_DIR: sessions },
+            ...["brief", "code", "--topic", "hotfix-lamp", "--tip", tip, "--round", "1", "--parts"],
+            ...["--evidence", evidence("diff: /tmp/w.diff\n")],
+          )
+        ).out,
+      );
+    const cardOf = async () => (await partsOf()).find((p) => p.part === "card");
+    try {
+      writeRecord(sessions, "hotfix-lamp", { kind: "hotfix", by: "user" });
+      expect(await cardOf()).not.toHaveProperty("opening");
+      writeRecord(sessions, "hotfix-lamp", { opening: "Only the lamp" });
+      expect(await cardOf()).toMatchObject({ opening: true });
+      expect((await partsOf()).find((p) => p.part === "orders")).toMatchObject({ projects: [], unread: [] });
+    } finally {
+      git("checkout", "-q", "prd/t");
+    }
+  });
+
   it("round 2's brief carries the earlier round", async () => {
     code({ tip: wave1, round: 1, verdict: "blockers" });
     const earlier = evidence("blocker loops/x.mjs:3 EARLIER-BLOCKER\n");

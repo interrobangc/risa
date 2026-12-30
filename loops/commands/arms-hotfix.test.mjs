@@ -44,8 +44,8 @@ import { runGroup } from "../test-support/test-temp.mjs";
  * the main checkout); the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
  * given (RISA_MAIN the repo's); the tool folder (the repo's unless named); the words a refusal's
- * stderr must name (NAMES).
- * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
+ * stderr must name (NAMES); the words the hotfix's record keeps of its openings (OPENING, null: none), checked where named.
+ * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, opening?: string | null, env?: Record<string, string>, tool?: string }} Want
  */
 /**
  * One case here: its name, the arguments after `risa`, where it runs (main, wt), the
@@ -322,6 +322,49 @@ const CASES = [
     args: ["hotfix", "x", "--by", "user", "--open"],
     setup: worktree("hotfix-x"),
   },
+  // The words it was opened with, kept for its review (RISA-4768).
+  {
+    name: "a new worktree under an old record's name: its own words alone, as given",
+    want: {
+      code: 0,
+      launch: [HEADLESS],
+      prompt: P(`${ID}: ${LONG}`),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: LONG,
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", LONG],
+    setup: records({ "hotfix-x": { ...KINDS, by: "user", opening: "Old words" } }),
+  },
+  {
+    name: "a new worktree with an item and no words clears an old record's",
+    want: {
+      code: 0,
+      launch: [HEADLESS],
+      prompt: P(BRIEF),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: null,
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
+    setup: records({ "hotfix-x": { ...KINDS, by: "user", opening: "Old words" } }),
+  },
+  ...[
+    { fix: "And the lamp", opening: "Fix it\n\nOpened again with:\n\nAnd the lamp" },
+    { fix: "Fix it", opening: "Fix it" },
+  ].map(({ fix, opening }) => ({
+    name: `opened again with ${fix}`,
+    want: { code: 0, launch: [HEADLESS], prompt: P(fix), sessions: BY_USER, opening },
+    args: ["hotfix", "x", "--open", fix],
+    setup: (/** @type {Project} */ f) => {
+      worktree("hotfix-x")(f);
+      records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } })(f);
+    },
+  })),
   // The program follows the model: another program's runs in the background, named on its line; a
   // model no program runs is refused where it is named, before anything is made.
   {
@@ -600,7 +643,10 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   }
   const state = JSON.parse(seen.after);
   expect(state.items, `${at}the reservations`).toEqual(w.items ?? null);
-  expect(state.sessions, `${at}the sessions records`).toEqual(w.sessions ?? null);
+  const { opening = null, ...own } = state.sessions?.["hotfix-x"] ?? {};
+  const kept = state.sessions?.["hotfix-x"] ? { ...state.sessions, "hotfix-x": own } : state.sessions;
+  expect(kept, `${at}the sessions records`).toEqual(w.sessions ?? null);
+  if (w.opening !== undefined) expect(opening, `${at}the words it was opened with`).toBe(w.opening);
 }
 
 describe("what risa hotfix starts and writes", () => {

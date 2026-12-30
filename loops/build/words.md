@@ -115,7 +115,8 @@ A step ended in a way the lander doesn't know (its evidence is in the state). Fi
 
 The lander's diff review (lander-review.ts's `reviewPrompt`). `id` and `title` are on when the
 item has one; `notes` when it has note lines, each given as a bullet; `criteria` when the plan
-names acceptance criteria.
+names acceptance criteria. `orders` is the user's standing orders, as the skeptics' briefs have them
+(review's `ordersText`), or nothing.
 
 {{fragment review}}
 Review the diff of slice {{n}} of {{topic}} before the lander merges it (Codex has no credits).
@@ -136,10 +137,16 @@ The plan names no acceptance criteria for it.
 
 The diff: `{{diff}}`
 
+{{orders}}
+
+## Your answer
+
 Answer three questions, reading only the diff and the files it touches:
 1. Does the diff do what the item asks, and nothing else?
 2. Is there an obvious bug?
 3. Is the regression test there?
+
+A broken order is a send-back only when it is a real fault of this slice; what an order says doesn't matter never is.
 
 Change nothing. End by running exactly one:
 `risa lander review {{topic}} {{n}} --head {{head}} --verdict pass|send-back --why "<at most {{why_max}} characters>"`
