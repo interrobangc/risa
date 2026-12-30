@@ -290,11 +290,11 @@
 // The claims and the claim before a start (scheduling's; step-claims.ts, step-place.ts; RISA-1194,
 // RISA-1333): on every machine, the store's claims apply to the pick's facts after the budget
 // (applyClaims: another machine's running claim is a running row, its landed claim a done one). The
-// pick's start, plan or hotfix is first asked of the checkout (fleet's checkoutFit: the trunk
+// pick's start or plan is first asked of the checkout (fleet's checkoutFit: the trunk
 // fetched and fast-forwarded to origin's; a checkout that is dirty, off the trunk, ahead or
 // diverged takes no new work, `checkout: <why>: no new work here`, reported once after ten
-// minutes, nothing repaired), then of this machine (mayStartHere: the load gate for a hotfix,
-// machine.json's `lanes`, a tag another working machine has, an account with room), then claimed
+// minutes, nothing repaired), then of this machine (mayStartHere: machine.json's
+// `lanes`, a tag another working machine has, an account with room), then claimed
 // on the store (claimStep): only a claim this machine holds starts, a refused one names its
 // holder, and one over its account's budget across the fleet is dropped unstarted. Nobody places
 // a start on another machine: one refused here is left for the next tick or another machine.

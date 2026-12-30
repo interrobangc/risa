@@ -30,7 +30,6 @@ export function startRule(facts: PickFacts, view: PickView) {
     standing,
     urgent,
     redirected,
-    startKind,
     startable,
     short,
   } = view;
@@ -91,7 +90,7 @@ export function startRule(facts: PickFacts, view: PickView) {
    */
   const reserving = (o: PickRow): { topic: string; file: string } | null =>
     planned.includes(o) &&
-    !holds(o.topic, startKind(o)) &&
+    !holds(o.topic) &&
     !unreadWhy(o.topic) &&
     !flags(o).includes("hold") &&
     !questionOf(o.topic) &&
@@ -175,7 +174,7 @@ export function startRule(facts: PickFacts, view: PickView) {
   );
   // The start order: the urgent topic first, then row order (startPick's).
   const planOrder = [...planned.filter(urgent), ...planned.filter((r) => !urgent(r))];
-  const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic, startKind(r)));
+  const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic));
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
   const startPick = (strong.find(urgent) ?? strong[0] ?? null) as PickRow | null;

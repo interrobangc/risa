@@ -87,10 +87,9 @@ describe("the pick's words", () => {
   });
 });
 
-it("claims for a start, a plan or a hotfix with a topic alone, and says why a start a claim refused waits", () => {
+it("claims for a start or a plan with a topic alone, and says why a start a claim refused waits", () => {
   const start = choice({ action: "start", topic: "ebb" });
-  expect(candidateOf({ choice: start })).toBe(start);
-  for (const action of ["plan", "hotfix"]) {
+  for (const action of ["start", "plan"]) {
     const c = choice({ action, topic: "ebb" });
     expect(candidateOf({ choice: c })).toBe(c);
   }

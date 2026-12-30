@@ -11,13 +11,13 @@ Commands are written `risa …`; where your prompt names the project's command o
 
 | Work                                      | Kind                             | Session             |
 | ----------------------------------------- | -------------------------------- | ------------------- |
-| An urgent code fix                        | **hotfix**                       | `hotfix-<name>`     |
+| A code fix for real breakage              | **hotfix**                       | `hotfix-<name>`     |
 | Research the user asked for, read-only    | **researcher** (Opus)            | `researcher-<name>` |
 | Triage, items, a card or a PRD on its own | **backlog**, beside the main one | `backlog-<name>`    |
 | An area owned until it is done            | **lead** (Opus)                  | `lead-<area>`       |
 | A chore with known steps, no code change  | **task** (Sonnet)                | `task-<name>`       |
 
-**A hotfix is only for an urgent fix:** a lane or the fleet stalled, data at risk, the trunk or a release broken, or the user says "hotfix". Any other fix, one the user asks for too, is an item in the fix topic its urgency names and rides a normal wave (`risa:filing`, _Which fix topic_). Never offer or open a hotfix for an ask by default.
+**A hotfix is only for real breakage:** lanes stalled, data at risk, the trunk or a release broken, or the user says "hotfix". What the user wants very soon with nothing broken is an item in `fixes-urgent`, which starts with one item and lands what arrives meanwhile together. Any other fix is an item in the fix topic its urgency names (`risa:filing`, _Which fix topic_). Never offer or open a hotfix for an ask by default.
 
 **Backlog asks, the coordinator opens.** A backlog or research session runs the command below, and it passes itself on to the coordinator; nothing opens in the asking session. The coordinator opens what it is asked for, and what it needs itself. With no coordinator set up, the command opens the session directly.
 
@@ -68,7 +68,7 @@ It owns one area for the user until the area is done, and works through the coor
 
 ## A task's question
 
-A task stops at anything its brief doesn't cover (a refusal, a failing step, a surprise) and sends it to the coordinator. Settle it from the brief and the state, and answer with `risa message <project> --to task-<name> "<text>"`. When code must change, file the fix, or open a hotfix when it is urgent, and tell the task to wait for it or to end. What the never list names is the user's (`risa:asking`, or `risa doc asking`).
+A task stops at anything its brief doesn't cover (a refusal, a failing step, a surprise) and sends it to the coordinator. Settle it from the brief and the state, and answer with `risa message <project> --to task-<name> "<text>"`. When code must change, file the fix, or open a hotfix for real breakage (_Which kind_), and tell the task to wait for it or to end. What the never list names is the user's (`risa:asking`, or `risa doc asking`).
 
 ## Message a session
 

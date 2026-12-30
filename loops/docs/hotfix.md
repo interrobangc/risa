@@ -1,6 +1,6 @@
 # Hotfix handbook
 
-One contained fix, outside the PRD rules and cap: `.loops/hotfix-<name>` on `{{hotfix}}<name>` from the trunk, stackless.
+One contained fix for real breakage (`risa:sessions`, _Which kind_), outside the PRD rules and cap: `.loops/hotfix-<name>` on `{{hotfix}}<name>` from the trunk, stackless.
 
 **The path**, in order:
 

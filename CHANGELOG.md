@@ -19,6 +19,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **Blockers recorded for a hotfix or a fix topic while its landing waits stop it,** where its code review stood in for Codex: they were read only for a topic's. And what a change is owed is judged on the very commit that merges, never on a branch that moved meanwhile (RISA-6011, RISA-6012)
 - **`risa check-and-land` runs no static check where a full `risa check` already passed on the same commit,** by the record the worktree keeps. A project does nothing (RISA-6013)
 
+### Changes a project may need to act on
+
+- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. `risa backlog prd add fixes-urgent` now makes a standing topic, as the other fix topics are; a project whose row isn't standing sets `flags+=standing`. A new fix topic in a project whose plans are in its repo starts with a plan, committed on its branch. An item a hotfix left in progress before this release, its worktree gone, is set back by hand once (`risa backlog set <id> status=triaged`): its note names no machine, so nothing takes it. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
+
 ## v0.61.0
 
 ### Changes a project may need to act on

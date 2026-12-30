@@ -15,7 +15,7 @@ export type StartHere = { ok: true } | { ok: false; why: string; whole?: true; f
 export type OtherWith = string | null | { unread: string };
 
 /**
- * Whether a start fits this machine. BUSY: the load gate. CAP and RUNNING: the machine's set lane cap (null:
+ * Whether a start fits this machine. CAP and RUNNING: the machine's set lane cap (null:
  * none) and its running lanes; both refuse every topic. ACCOUNT: whether an account signed in here has room (null
  * or unset: not judged). NEEDS against HAS: the topic's tags, asked for only now, and this machine's; an unmet tag
  * refuses only when OTHERSHAVE names another machine with work on for the project that has it, or can't tell, so a
@@ -23,7 +23,6 @@ export type OtherWith = string | null | { unread: string };
  * whatever this machine has. Pure, but for what it asks.
  */
 export function mayStartHere({
-  busy = false,
   cap = null,
   running = 0,
   needs = () => [],
@@ -31,7 +30,6 @@ export function mayStartHere({
   othersHave = () => null,
   account = null,
 }: {
-  busy?: boolean;
   cap?: number | null;
   running?: number;
   needs?: () => string[] | { unread: string; whole?: true };
@@ -39,7 +37,6 @@ export function mayStartHere({
   othersHave?: (tag: string) => OtherWith;
   account?: { ok: boolean; why: string | null } | null;
 }): StartHere {
-  if (busy) return { ok: false, why: "the machine is busy", whole: true };
   if (cap !== null && running >= cap)
     return { ok: false, why: `the machine's lane cap is full (${running} of ${cap})`, whole: true };
   if (account && !account.ok) return { ok: false, why: `no account signed in here has room: ${account.why}` };

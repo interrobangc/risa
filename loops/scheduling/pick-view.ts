@@ -12,11 +12,11 @@ import { accountDrain, drainHolds, ownProgram } from "./drain-state.ts";
 import { entryOf } from "./pick-facts.ts";
 import { downTopics, openQuestions, worktreeOf } from "./pick-holds.ts";
 import { outsideWaits } from "./pick-standing.ts";
-import { loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
+import { strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import type { Ask } from "../attention/door.ts";
 import type { PickAsk, PickFacts, PickRow, PickSession } from "./pick-facts.ts";
 
-export type DrainKind = "prd" | "plan" | "hotfix";
+export type DrainKind = "prd" | "plan";
 
 /** The view of FACTS each rule reads. */
 export function pickView(facts: PickFacts) {
@@ -55,8 +55,7 @@ export function pickView(facts: PickFacts) {
   };
   // Near or past a usage limit: nothing new opens (scheduling's drain).
   // A start or reopen (`prd`) or a plan (`plan`) is judged by the drain of the program its role runs on:
-  // its own account's (none read: unknown, never holds) where ownProgram names one, else the accounts' (the repo's pinned one's, where it pins one). A lone
-  // urgent item's hotfix (`hotfix`) is an interactive role, on the default program: always the accounts'.
+  // its own account's (none read: unknown, never holds) where ownProgram names one, else the accounts' (the repo's pinned one's, where it pins one).
   const heldOf = (kind: DrainKind, topic?: string, s?: PickSession) => {
     const own = ownProgram(facts, kind, topic, s);
     const d = own ? facts.ownDrains?.[own] : accountDrain(facts, kind);
@@ -65,7 +64,7 @@ export function pickView(facts: PickFacts) {
       return { state: "draining" as const, why: login, allow: null, plain: true };
     // A start's own model, under a drain that lets TOPIC past too (an allowance is no word on the model). A session
     // opened again (S) waits on its own stall instead.
-    const spent = !s && topic && kind !== "hotfix" ? entryOf(facts.modelHeld?.[kind], topic) : undefined;
+    const spent = !s && topic ? entryOf(facts.modelHeld?.[kind], topic) : undefined;
     if (spent && !(d && drainHolds(d, topic)))
       return { state: "draining" as const, why: spent, allow: null, plain: true };
     return d && d.state !== "normal" ? { ...d, plain: false } : null;
@@ -75,10 +74,8 @@ export function pickView(facts: PickFacts) {
     if (h?.plain) return h.why;
     return h ? `${usageWord(ownProgram(facts, kind, topic, s) ?? undefined)} is ${h.state}: ${h.why}` : "";
   };
-  // The drain named when nothing is picked: a hotfix's only while a lone urgent item waits for one.
-  const heldKind =
-    (["prd", "plan", ...(loneUrgent(facts) ? (["hotfix"] as const) : [])] as const).find((k) => heldOf(k)) ??
-    null;
+  // The drain named when nothing is picked.
+  const heldKind = (["prd", "plan"] as const).find((k) => heldOf(k)) ?? null;
   // Whether the drain, a logged-out account or its model's spent limit holds TOPIC's KIND.
   const holds = (topic: string, kind: DrainKind = "prd", s?: PickSession): boolean => {
     const h = heldOf(kind, topic, s);
@@ -128,9 +125,6 @@ export function pickView(facts: PickFacts) {
   // A standing row with no item of its own open (triaged or in-progress) and nothing in flight: nothing to reopen for.
   const idleStanding = (r: PickRow | undefined): boolean =>
     !!r && standing(r) && (r.open ?? r.waiting ?? 0) - redirected(r) <= 0 && !inFlight(r.topic);
-  // A planned row's start is judged by its CLI's drain: the urgent topic's, while a lone urgent item
-  // waits, is a hotfix (on Claude), not an orchestrator's start.
-  const startKind = (r: PickRow): DrainKind => (urgent(r) && loneUrgent(facts) ? "hotfix" : "prd");
   // The waiting items an orchestrator could start now: less those a live declared wait names (RISA-1972).
   // A planned urgent row's stranded claims are startable too (RISA-2175).
   const startable = (r: PickRow): number =>
@@ -176,7 +170,6 @@ export function pickView(facts: PickFacts) {
     urgent,
     redirected,
     idleStanding,
-    startKind,
     startable,
     cuttable,
     short,

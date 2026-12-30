@@ -52,7 +52,7 @@ const how = env.STUB_ITEM ?? "open";
 if (cmd === "show") {
   if (how === "fail") { console.error("backlog stub: no such item"); process.exit(1); }
   const status = { open: "triaged", done: "ready", claimed: "in-progress", mine: "in-progress" }[how];
-  const notes = { claimed: "- Hotfix hotfix-other opened by agent\\n", mine: "- Hotfix hotfix-x opened by agent\\n" }[how] ?? "- Seen on the export page\\n";
+  const notes = { claimed: "- Hotfix hotfix-other opened by agent\\n", mine: "- Hotfix hotfix-x opened by agent on galley\\n" }[how] ?? "- Seen on the export page\\n";
   process.stdout.write(\`\${id} · bug · Widget export drops the last row\\n  status: \${status}\\n  prd: fixes-urgent\\n\\n\${notes}\`);
 } else if (cmd === "list") {
   const row = (id, status, who) => ({ id, prd: "fixes-urgent", status, notes: \`- Hotfix \${who} opened by agent\` });

@@ -78,9 +78,8 @@
 //      first: it starts before every other start and plan, needs no minimum, and the share never
 //      holds it (it counts in it, so the other fixes topics give way). With no lane free it waits
 //      for the next fixes hand-over, which closes to give it that lane (close-rules.ts standingClose).
-//      A lone urgent item (urgent-hotfix.ts loneUrgent: one waiting, no urgent orchestrator, no
-//      go) gets a hotfix in place of that start: `hotfix`, with the item and its hotfix's name
-//      (RISA-1659). Each live hotfix-urgent-* worktree whose session opened (urgent-hotfix.ts
+//      One waiting item starts it, in its own lane: never a hotfix (RISA-6003). Each live
+//      hotfix-urgent-* worktree whose session opened (urgent-hotfix.ts
 //      hotfixLanes) counts as a running urgent session, in the lanes, in the share and against an
 //      `alone` topic (RISA-1741); an idle urgent row with a stranded claim waiting counts as planned.
 //      A parked standing topic (facts.parked, RISA-1569) doesn't start: one that closed with
@@ -137,8 +136,6 @@ import { reopenRule } from "./pick-reopen.ts";
 import { startRule } from "./pick-start.ts";
 import { pickView } from "./pick-view.ts";
 import { hotKeepersNote } from "./pick-words.ts";
-import { loneUrgent } from "./urgent-hotfix.ts";
-import { URGENT_TOPIC } from "./caps.ts";
 import { goText } from "./wave-min.ts";
 import type { Pick, PickFacts, PickRow, Reason } from "./pick-facts.ts";
 
@@ -160,7 +157,6 @@ export function pick(facts: PickFacts): Pick {
     worktrees,
     running,
     urgent,
-    startKind,
     startable,
     cuttable,
     short,
@@ -184,19 +180,15 @@ export function pick(facts: PickFacts): Pick {
   });
   const reasons: Reason[] = [];
 
-  // A lone urgent item goes to a hotfix in place of the urgent start, under the same lane test.
-  const lone = startPick && urgent(startPick) ? loneUrgent(facts) : null;
-  const chosen: { action: "start" | "plan" | "hotfix" | "ask"; row: PickRow } | null = reopen
+  const chosen: { action: "start" | "plan" | "ask"; row: PickRow } | null = reopen
     ? null
     : workOff
       ? null
       : startPick
-        ? { action: codexAsk ? "ask" : lone ? "hotfix" : "start", row: startPick }
+        ? { action: codexAsk ? "ask" : "start", row: startPick }
         : planPick
           ? { action: restartAsk ? "ask" : "plan", row: planPick }
           : null;
-  const firstWhy = (topic: string | undefined): string =>
-    lone && topic === startPick?.topic ? `${topic}'s hotfix opens first` : `${topic} starts first`;
 
   // ---- the reasons, in row order ----
   for (const r of rows) {
@@ -220,18 +212,18 @@ export function pick(facts: PickFacts): Pick {
     else if (workOff && (r.state === "planned" || planning(r.state))) why = workOff;
     else if (r.state === "planned") {
       why = startBlock(r);
-      if (!why && holds(r.topic, startKind(r))) why = `no start while ${whyOfHeld(startKind(r), r.topic)}`;
+      if (!why && holds(r.topic)) why = `no start while ${whyOfHeld("prd", r.topic)}`;
       if (!why && short(r))
         why = `${cuttable(r)} waiting${startable(r) < (r.waiting ?? 0) ? ` (${(r.waiting ?? 0) - startable(r)} more on a declared wait)` : ""}${cuttable(r) < startable(r) ? ` (${startable(r) - cuttable(r)} more a feature)` : ""}, under the wave minimum of ${caps.fixesMin} (a go: ${toolCmd.prd} dispatch --wave-go ${r.topic})${hotKeepersNote(facts, r.topic)}`;
       if (!why && facts.busy) why = "the machine is busy";
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
-      if (!why) why = `waits a tick: ${firstWhy(startPick?.topic)}`;
+      if (!why) why = `waits a tick: ${startPick?.topic} starts first`;
     } else if (planning(r.state)) {
       why = planBlock(r);
       if (!why && holds(r.topic, "plan")) why = `no plan while ${whyOfHeld("plan", r.topic)}`;
       if (!why && reopen) why = `waits a tick: ${reopen.why}`;
       if (!why)
-        why = `waits a tick: ${chosen?.action === "plan" || chosen?.action === "ask" ? `${chosen.row.topic} is planned first` : firstWhy(chosen?.row.topic)}`;
+        why = `waits a tick: ${chosen?.action === "plan" || chosen?.action === "ask" ? `${chosen.row.topic} is planned first` : `${chosen?.row.topic} starts first`}`;
     } else why = `state ${r.state}`;
     reasons.push({ topic: r.topic, why, ...(down.has(r.topic) ? { down: true as const } : {}) });
   }
@@ -244,15 +236,6 @@ export function pick(facts: PickFacts): Pick {
       });
 
   if (reopen) return { ...reopen, reasons };
-  if (chosen?.action === "hotfix" && lone)
-    return {
-      action: "hotfix",
-      topic: chosen.row.topic,
-      item: lone.item,
-      name: lone.name,
-      why: `one urgent item waiting (${lone.item}): a hotfix, hotfix-${lone.name}, not a one-item wave (a wave instead: ${toolCmd.prd} dispatch --wave-go ${URGENT_TOPIC})`,
-      reasons,
-    };
   if (chosen?.action === "ask") {
     const t = chosen.row.topic;
     const kind = chosen.row === startPick ? "prd" : "plan";
@@ -293,10 +276,6 @@ export function pick(facts: PickFacts): Pick {
           ? `${r.waiting ?? 0} waiting fixes${urgent(r) ? ", urgent: goes first" : ""}${
               urgent(r) && strandedExtra.length
                 ? `, and ${strandedExtra.length} stranded claim${strandedExtra.length === 1 ? "" : "s"} (${strandedExtra.join(", ")})`
-                : ""
-            }${
-              urgent(r) && waveGo && loneUrgent({ ...facts, waveGo: {} })
-                ? `, a wave and not a hotfix on ${goText(waveGo)}`
                 : ""
             }${
               !urgent(r) && cuttable(r) < caps.fixesMin && waveGo

@@ -104,11 +104,9 @@ export function budgetLanes(
   return fleet.budgetsNow({ store, env })?.budgets.find((b) => b.account === account)?.lanes ?? null;
 }
 
-/** The choice a claim is made for: the pick's start or plan, or a lone urgent item's hotfix (RISA-1743). Pure. */
+/** The choice a claim is made for: the pick's start or plan. Pure. */
 export const candidateOf = ({ choice }: Pick<Next, "choice">): DispatchPick | null =>
-  (choice.action === "start" || choice.action === "plan" || choice.action === "hotfix") && choice.topic
-    ? choice
-    : null;
+  (choice.action === "start" || choice.action === "plan") && choice.topic ? choice : null;
 
 /** CHOICE once TOPIC doesn't start here, by WHY. Pure. */
 export function notStarted(choice: DispatchPick, topic: string, why: string): DispatchPick {
@@ -256,17 +254,10 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
       });
     }
 
-    /** CANDIDATE, a start, plan or hotfix, asked of this machine and claimed; WHOLE: a no to every topic. */
+    /** CANDIDATE, a start or plan, asked of this machine and claimed; WHOLE: a no to every topic. */
     function tryHere(
       candidate: DispatchPick,
     ): Pick<ReturnType<typeof claimStep>, "start" | "why" | "whole" | "fault"> {
-      // A lone hotfix takes no claim (the topic's claim is its orchestrator's), so nothing on the hub keeps two
-      // machines off one urgent item: it is the lead's to start, once per project.
-      if (candidate.action === "hotfix" && mode.notLead) {
-        const why = `a hotfix that takes no claim starts on the lead (${mode.notLead})`;
-        say(`fleet: ${why}`);
-        return { start: false, why };
-      }
       let started: ReturnType<typeof claimStep>;
       let written: Claim | null = null;
       try {
@@ -291,13 +282,11 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
                 return got;
               }
             : null;
-        // A plan takes no lane and has no plan text yet: only a start is held by the cap, a tag or an account,
-        // and the load gate holds a hotfix as the pick holds a start (RISA-1743).
+        // A plan takes no lane and has no plan text yet: only a start is held by the cap, a tag or an account.
         const may = ({ action, topic }: { action: string; topic: string }) =>
           action === "plan"
             ? ({ ok: true } as const)
             : mayStartHere({
-                busy: action === "hotfix" && g.gate?.busy === true,
                 cap: laneCapOf(m),
                 running: runningLanes(m, { now }),
                 needs: () => (action === "start" ? needs(topic) : []),

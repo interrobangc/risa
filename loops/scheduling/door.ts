@@ -94,8 +94,8 @@ const onCall = <M, K extends keyof M>(load: () => M, name: K): M[K] =>
 
 const urgentHotfixModule = (): typeof import("./urgent-hotfix.ts") => require("./urgent-hotfix.ts");
 export const claimedBy = onCall(urgentHotfixModule, "claimedBy");
+export const claimsIn = onCall(urgentHotfixModule, "claimsIn");
 export const hotfixLanes = onCall(urgentHotfixModule, "hotfixLanes");
-export const loneUrgent = onCall(urgentHotfixModule, "loneUrgent");
 export const strandedClaims = onCall(urgentHotfixModule, "strandedClaims");
 export const urgentWaiting = onCall(urgentHotfixModule, "urgentWaiting");
 
