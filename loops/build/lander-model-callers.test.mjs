@@ -1,6 +1,7 @@
 // The orchestrator's model at its two callers (fix-lander slice 12, RISA-1884): the
 // dispatcher's start line (sessionLine, on dispatch-fixture.mjs's repo with a machine config
 // naming `sessions.landerModel`) and the opener's facts (commands/start-facts.ts). All fictional: a bakery project, topic `crust`.
+// Tests ./lander-model.ts through both.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
