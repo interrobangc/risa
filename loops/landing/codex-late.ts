@@ -64,7 +64,8 @@ async function itemOf(
   on: string,
 ): Promise<{ item: string } | { why: string }> {
   const words = f.what.replace(/^P\d\s+/, "");
-  const note = `Codex's ${f.priority} finding at ${f.where} on ${on}${branch}'s PR, filed there and not fixed (findings below P1 are filed).`;
+  const marker = `Codex thread ${f.thread}.`;
+  const note = `Codex's ${f.priority} finding at ${f.where} on ${on}${branch}'s PR, filed there and not fixed (findings below P1 are filed). ${marker}`;
   const title = `${f.where}: ${words}`;
   const add = (more: string, ...rest: string[]) =>
     backlog(["add", "bug", title, ...under, ...rest, "--note", `${note}${more}`]);
@@ -75,9 +76,14 @@ async function itemOf(
       .split("\n")
       .filter((l) => /^\s+\S/.test(l))
       .map((l) => l.trim());
-    // Filed on an earlier call whose reply on the thread failed: that item is this finding's.
-    const own = alike.find((l) => l.endsWith(title) && !/^\S+\s+(landed|live|dropped)\b/.test(l));
-    if (own) return { item: own.split(/\s/)[0]! };
+    // Filed on an earlier call whose reply on the thread failed: the item whose note names this thread.
+    for (const line of alike) {
+      const id = line.split(/\s/)[0]!;
+      const shown = await backlog(["show", id]);
+      if (shown.status === 0 && shown.stdout.includes(marker)) return { item: id };
+      const by = stopped?.();
+      if (by) return { why: `${by} came first` };
+    }
     r = await add(
       ` It looks like ${alike.join("; ") || "an existing item"}: drop it if it is the same.`,
       "--anyway",

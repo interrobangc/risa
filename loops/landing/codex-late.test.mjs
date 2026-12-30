@@ -129,27 +129,32 @@ describe("Codex's findings below P1", () => {
       "Note the existing item (risa backlog note RISA-<n> …), or rerun with --anyway.",
     ].join("\n");
     const alike = facts({
-      backlog: (args) => (args.includes("--anyway") ? { stdout: "added RISA-901\n" } : { status: 3, stderr }),
+      backlog: (args) =>
+        args[0] === "show"
+          ? {}
+          : args.includes("--anyway")
+            ? { stdout: "added RISA-901\n" }
+            : { status: 3, stderr },
     });
     const beside = await fileLate(failed([finding("P2", 1)], 4), alike);
     expect(beside).toMatchObject({ result: "passed", others: [{ item: "RISA-901" }] });
     expect(alike.calls.backlog.at(-1).at(-1)).toContain("RISA-640");
 
-    // One an earlier call filed, its thread left open by a failed reply, is not filed twice.
-    const own = "looks like:\n  RISA-901  triaged  fixes-bug  src/dose.ts:1: finding 1\n";
-    const again = facts({ backlog: () => ({ status: 3, stderr: own }) });
-    expect(await fileLate(failed([finding("P2", 1)], 2), again)).toMatchObject({
-      ...{ result: "passed", others: [{ item: "RISA-901" }] },
-    });
-    expect(again.calls.backlog).toHaveLength(1);
-    // The same words on one that landed are the fault come back.
-    const back = facts({
-      backlog: (args) =>
-        args.includes("--anyway")
-          ? { stdout: "added RISA-902\n" }
-          : { status: 3, stderr: own.replace("triaged", "landed (archived)") },
-    });
-    expect((await fileLate(failed([finding("P2", 1)], 2), back)).others[0].item).toBe("RISA-902");
+    // One an earlier call filed, its thread left open by a failed reply, is not filed twice: its note names
+    // the thread. The same words under another thread are another fault.
+    const like = "looks like:\n  RISA-901  triaged  fixes-bug  src/dose.ts:1: finding 1\n";
+    const beside901 = (note) =>
+      facts({
+        backlog: ([word, ...args]) =>
+          word === "show"
+            ? { stdout: note }
+            : args.includes("--anyway")
+              ? { stdout: "added RISA-902\n" }
+              : { status: 3, stderr: like },
+      });
+    const item = async (f) => (await fileLate(failed([finding("P2", 1)], 2), f)).others[0].item;
+    expect(await item(beside901(alike.calls.backlog.at(-1).at(-1)))).toBe("RISA-901");
+    expect(await item(beside901("Codex thread T_11."))).toBe("RISA-902");
   });
 
   it("files nothing while another check of the call hasn't passed, and says which (RISA-5167)", async () => {
