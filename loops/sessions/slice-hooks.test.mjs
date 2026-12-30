@@ -120,6 +120,21 @@ describe("slice-context.ts hook", () => {
   const heartbeat = (agent = "session") => join(root, ".loops", ".heartbeat", NAME, `${agent}.json`);
   const sizeFile = () => JSON.parse(readFileSync(join(root, ".loops", ".context", `${NAME}.json`), "utf8"));
 
+  it("refuses a heavy check typed into the slice's shell, with the line that queues it (RISA-6117)", () => {
+    const shell = (/** @type {string} */ command) =>
+      call({ hook_event_name: "PreToolUse", tool_input: { command } });
+    const refused = JSON.parse(shell("xcrun xcodebuild test -scheme Lamp").stdout).hookSpecificOutput;
+    expect(refused).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
+    expect(refused.permissionDecisionReason).toContain("job start -- xcrun xcodebuild test -scheme Lamp");
+    // Refused before the heartbeat, which would hold a call that never ran.
+    expect(existsSync(heartbeat())).toBe(false);
+    // The first calls may come before the session's record.
+    rmSync(join(sessions, `${NAME}.json`));
+    expect(shell("xcodebuild test").stdout).toContain("job start");
+    const light = shell("xcrun --find xcodebuild");
+    expect([light.stdout, light.stderr, light.status]).toEqual(["", "", 0]);
+  });
+
   it("reminds once past soft, again 25k on, hard past 300k, none under soft", () => {
     writeFileSync(transcript, assistant(170_000));
     const under = call();

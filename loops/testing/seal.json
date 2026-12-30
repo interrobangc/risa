@@ -81,11 +81,11 @@
     "failureCounts",
     "failureKind",
     "checkWeight",
-    "heavyRefusal",
     "parseLog",
     "prdOf",
     "projectAt",
     "readTableFiles",
+    "shellRefusal",
     "signalRun",
     "usualCheck",
     "usualOfLast"

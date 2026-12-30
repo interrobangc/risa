@@ -6,7 +6,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A slice start and a check, a small one too, wait while the 5-minute load is over six times the cores,** whatever slots are free: a slice start for up to `RISA_SLICE_WAIT` (30 minutes), a check for up to `RISA_LOAD_WAIT` (10), then they go ahead, said in a report to the project's backlog session. Those held start one in each half minute, oldest first. Under it nothing changes. A heavy check typed straight in a headless slice's shell is refused with the line that queues it, as in any other session, and one that `xcrun` runs counts as heavy. A project does nothing (RISA-6117)
+- **A session's Bash calls start sooner:** the context hook runs its guards itself, not each in a Node process of its own, over a second less a call on a busy machine (RISA-6103)
+- **A launch that came to nothing no longer holds other starts for ten minutes** where the dispatcher could tell so only a tick later (RISA-6145)
 - **A phone message may carry up to four pictures** (PNG, JPEG, WebP or GIF, 2 MB each), or be pictures alone, for Claude and Codex sessions on any machine: the agent is given each one's path there. The hub's copy goes as the message is handed over, a machine's 7 days later, and `risa tidy` lists and removes what is left behind. Nothing sends one yet: a console does once its chat uses the courier. A project does nothing (RISA-6059)
+
+## v0.64.1
+
+### Other changes
+
+- **Parked worktrees give up their place:** a worktree nobody is in holds no lane and waits its turn when it comes back, and a parked worktree counts in no budget, claim or digest (RISA-6014, RISA-6066)
+- **Safer return of parked topics:** a parked topic comes back through a start's gate, taking the machine's lane and its account in one step, and parks whatever holds its reopen. If the return's launch fails, it asks for the lane again with its place marked meanwhile, and a topic that parks after a failed return gives the lane back (RISA-6014, RISA-6066)
+- **Review case detection:** a list in a function declared in a suite's body no longer makes a case (RISA-6004)
 
 ## v0.64.0
 

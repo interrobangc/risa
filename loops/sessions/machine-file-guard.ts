@@ -9,16 +9,10 @@
 // A command that only passes the path along (`risa … --machine <file>`, `node … <file>`
 // reading one key, `jq .lanes <file>`) passes. The refusal names `risa machine show`, the
 // settings with every URL's password masked (fleet/machine-show.ts). The context hook
-// (context-hook.ts) runs it as its own process on each PreToolUse Read call (`read`:
-// stdin is the file path) and Bash call (`bash`: stdin is the command) and denies what it
-// refuses: no module a project runs from node_modules may reach a .ts file.
-//
-//   node machine-file-guard.ts read|bash   the refusal for the path or command on stdin, or nothing
+// (context-hook.ts) asks it on each PreToolUse Read and Bash call and denies what it refuses.
 
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { isMain } from "../shared/is-main.mjs";
 import { base, commandWords, parse, shellText } from "./kill-guard.ts";
 import { splitJoined } from "./stdin-guard.ts";
 
@@ -134,10 +128,4 @@ function refusal(command: string, env: Env, depth: number): string | null {
 /** Why the Bash COMMAND is refused (it prints the machine config whole), or null when it may run. */
 export function bashRefusal(command: string, env: Env = process.env): string | null {
   return refusal(command, env, 0);
-}
-
-if (isMain(import.meta.url)) {
-  const text = readFileSync(0, "utf8");
-  const why = process.argv[2] === "read" ? readRefusal(text) : bashRefusal(text);
-  if (why) process.stdout.write(why);
 }

@@ -4,13 +4,8 @@
 // `killall` as a command word, and `kill` fed by `pgrep`, `pidof` or `ps` (through `$(…)`,
 // backticks or `| xargs kill`), or by a variable or loop one of them fills in the same
 // command line (`pids=$(pgrep x); kill $pids`, `for`/`while read` loops; RISA-2927). A heredoc body is data and is skipped. Plain `pgrep` and `kill <pid>` pass. The context hook
-// (context-hook.ts) runs it as its own process on each PreToolUse Bash call and denies
-// what it refuses: no module a project runs from node_modules may reach a .ts file.
-//
-//   node kill-guard.ts        the refusal for the command on stdin, or nothing
+// (context-hook.ts) asks it on each PreToolUse Bash call and denies what it refuses.
 
-import { readFileSync } from "node:fs";
-import { isMain } from "../shared/is-main.mjs";
 import { closeParen, closeTick, heredocEnd, heredocWord } from "../shared/shell-text.ts";
 
 /** One command of a pipeline: its words (a substitution leaves a placeholder) and the inner text of each substitution or group in it. */
@@ -253,9 +248,4 @@ function refusal(command: string, depth: number): string | null {
 /** Why the Bash COMMAND is refused (it kills by pattern), or null when it may run. */
 export function killRefusal(command: string): string | null {
   return refusal(command, 0);
-}
-
-if (isMain(import.meta.url)) {
-  const why = killRefusal(readFileSync(0, "utf8"));
-  if (why) process.stdout.write(why);
 }

@@ -23,7 +23,7 @@
     "build -> sessions": 14,
     "build -> store": 7,
     "build -> test-support": 2,
-    "build -> testing": 2,
+    "build -> testing": 3,
     "build -> usage": 2,
     "checks -> backlog": 2,
     "checks -> commands": 1,

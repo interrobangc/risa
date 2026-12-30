@@ -90,6 +90,8 @@ export function removeStart(
 export interface LeftDoor {
   hasFolder(name: string): boolean;
   adopt(session: string, name: string, say: Say): LaunchFound["state"];
+  /** Takes the mark of a launch still out off SESSION's record: nothing came of it. */
+  unlaunch(session: string): void;
   /** Tries a cut-off removal again; how it went. */
   remove(left: Left): string;
   /** Clears what a removal cut off past the folder left, its record with it; or how that was cut off again. */
@@ -97,13 +99,14 @@ export interface LeftDoor {
   update(change: (state: DispatchState) => void): void;
 }
 
-/** A start left with a record that names no pid: its session, its worktree's name, and when a removal began. */
+/** A start left with a record that names no pid: its session, its worktree's name, when a removal began and whether its launch reads as still out. */
 export type Left = {
   session: string;
   kind: "prd" | "plan";
   topic: string;
   name: string;
   removing?: string;
+  launching?: boolean;
 };
 
 function leftDoor(p: Paths, env: NodeJS.ProcessEnv): LeftDoor {
@@ -111,6 +114,7 @@ function leftDoor(p: Paths, env: NodeJS.ProcessEnv): LeftDoor {
   return {
     hasFolder: (name) => existsSync(join(p.loops, name)),
     adopt: (session, name, say) => adoptLaunched(p, session, name, say),
+    unlaunch: (session) => writeRecord(p.sessions, session, { launchingAt: undefined }),
     remove: (left) => removeStart(p, { ...left, resumed: true }, { bin: bin(), now: nowOf(env) }),
     clear({ session, name }) {
       // rm releases what is left of it (services, slot, dev server), then says there is no worktree.
@@ -141,18 +145,19 @@ export const removalDue = (removing: string | undefined, now: number) =>
 /** The starts left in SESSIONS: the dispatcher's own, with no pid, no end and no launch still pending. */
 function* readLeft(sessions: string): Generator<Left> {
   for (const { name: session, record } of readRecords(sessions)) {
-    const { kind, topic, removing } = record;
+    const { kind, topic, removing, launchingAt } = record;
     if ((kind !== "prd" && kind !== "plan") || !topic || !record.managed || record.pid || record.ended)
       continue;
     // Asked as its turn comes: settling another may take minutes.
     if (pendingPid(sessions, session) !== null) continue;
-    yield { session, kind, topic, name: kind === "plan" ? session : topic, removing };
+    const name = kind === "plan" ? session : topic;
+    yield { session, kind, topic, name, removing, launching: Boolean(launchingAt) };
   }
 }
 
 /** Settles one start through DOOR. Returns whether its session may be live, unrecorded. */
 export function settleOne(left: Left, now: number, door: LeftDoor, say: Say): boolean {
-  const { session, kind, topic, name, removing } = left;
+  const { session, kind, topic, name, removing, launching } = left;
   if (door.hasFolder(name)) {
     const state = door.adopt(session, name, say);
     // It came up after all: its failed launch no longer counts toward the ask.
@@ -163,6 +168,8 @@ export function settleOne(left: Left, now: number, door: LeftDoor, say: Say): bo
         if (kind === "plan") delete st.planRestarts?.[topic];
         else delete st.reopens?.[session];
       });
+    // Known now to have started nothing: no other start waits on it (machine-load.ts; RISA-6145).
+    if (state === "none" && launching) door.unlaunch(session);
     if (state === "none" && removalDue(removing, now))
       say(`  ${session}: its removal was cut off: ${door.remove(left)}`);
     return state === "unknown";

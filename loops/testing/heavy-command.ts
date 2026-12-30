@@ -307,6 +307,16 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   );
 }
 
+/** What xcrun, given ARGS, runs: the tool's words; null when it only finds one or says something. Its long options take one dash or two. */
+function xcrunRuns(args: string[]): string[] | null {
+  let i = 0;
+  for (; args[i]?.startsWith("-"); i++) {
+    if (/^(?:-f|--?find|--?show-.*|-h|--?help|--?version)$/.test(args[i]!)) return null;
+    if (/^--?(?:sdk|toolchain)$/.test(args[i]!)) i++;
+  }
+  return i < args.length ? args.slice(i) : null;
+}
+
 /** Whether the command TEXT is one of the project's own light checks, whatever follows it. */
 const isLight = (text: string, project: Project) =>
   Boolean(project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `)));
@@ -342,6 +352,10 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
   }
   if (program === "risa")
     return OWN_TURN.test(args.find((a) => !a.startsWith("-")) ?? "") ? "own turn" : null;
+  if (program === "xcrun") {
+    const run = xcrunRuns(args);
+    return run ? again(run) : "light";
+  }
   if (RUNNER.test(program)) return again(pastOptions(args).rest);
   if (PACKAGER.test(program)) return packaged(program === "npm", args, ground, depth);
   if (args.some((a) => /^(?:--version|-v|--help|-h)$/.test(a))) return "light";
