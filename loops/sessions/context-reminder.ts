@@ -6,15 +6,13 @@
 // flight are merged; past hard, rotate at the next safe point, mid-wave if need be. A
 // backlog or inbox session has no hard limit: past soft it tells the user its size and asks
 // whether to hand off (no answer: keep going); past urgent, one talking with the user asks
-// with AskUserQuestion on every step until the user allows the reset (the hand-off), and one
+// again at each pause, in plain text, until the user allows the reset (the hand-off), and one
 // not talking with the user hands off unasked at the next pause (RISA-1270), unless only a wait is left (RISA-5137). The tender
 // (kind `tender`): past soft it hands off unasked once the items in hand are taken, past
 // hard at once, by `bye` (the dispatcher opens a fresh one); it has no urgent step.
-// The coordinator (kind `coordinator`, 60k/90k/110k) never rotates and writes no brief:
-// past soft it finishes the message in hand, notes each open thread (`coordinator note`)
-// and runs `bye`; past urgent it takes no new message and does so now; past hard it runs
-// `bye` at once, noting only what is unsaved; the dispatcher opens a fresh one, which reads
-// the notes. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
+// The coordinator (kind `coordinator`, 250k/325k, no hard limit) never rotates and writes no brief:
+// its hand-off is its own call (the user, 2026-12-29, RISA-4767). Past soft it is given what to weigh;
+// past urgent it hands off at the next safe point, by its notes and `bye --hand-off`. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
 // headless; RISA-1928) never rotates and has no urgent step: past soft it heads for its result,
 // starting no new exploring; past hard it stops and writes its result at once, its second
 // line `Job failed: …` naming the limit, so its runner fails the job (agent-job-result.ts
@@ -82,12 +80,12 @@ function sessionHandOff(inbox: string) {
 
 /** What a session told to ask the user does when a dialog would sit unanswered (RISA-4949). */
 const AWAY =
-  "If they said to open no question dialog, or away mode is on, open none, as it blocks this session until they are back: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
+  "Ask as the skill risa:asking says: in plain text while they talk with you. If they said to open no question dialog, or away mode is on, open none, as it blocks this session until they are back: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
 
-/** What a backlog or inbox session does past urgent: ask on every step if talking with the user, else hand off unasked. */
+/** What a backlog or inbox session does past urgent: ask at each pause if talking with the user, else hand off unasked. */
 function urgentSteps(inbox: string) {
   const steps = sessionHandOff(inbox);
-  return `If you are talking with the user: from now on ask them with AskUserQuestion on every step, before you take it, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. ${AWAY} If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
+  return `If you are talking with the user: from now on ask them at each pause in the talk, at the end of your message, whether to hand off now or keep going, until they allow the reset; on their word, hand off: ${steps}. ${AWAY} If no one is talking with you: hand off without asking at the next pause, never in the middle of a question: ${steps}. But with only a wait left (no work in hand, just an answer or mail to come), keep waiting and hand off when it brings work: a fresh session would pay its whole start just to go on waiting.`;
 }
 
 /** A backlog or inbox session (`inbox`: its rotate command) past soft: tell the user and let them choose. */
@@ -130,23 +128,21 @@ export function sideReminder(size: number, hard: number, { id, failedLine }: Sid
   return `Context watch: this side agent is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. A side job never rotates: stop now, starting no new step, and write your final message: its first line \`Job result: ${id}\`, its second line \`${failedLine(`past the context hard limit of ${kilo(hard)}`)}\`, then what is done, what is left and anything changed but not committed. That line fails the job; its starter decides what follows.`;
 }
 
-/** The coordinator's way out: a fresh one reads the notes. It never writes a brief. */
-const coordinatorFresh = () =>
-  `the dispatcher opens a fresh coordinator, which reads your notes (\`${toolCmd.prd} coordinator\`); write no brief`;
+/** What a coordinator weighs: when to hand off, when to carry on. */
+const WEIGH =
+  "Hand off when a big piece has just finished, or the next one needs little of what you hold; when you re-read things you already knew, or miss or mix up details; when your context is mostly finished work. Carry on when you are mid-release, mid-landing or mid-incident, or juggling threads a note would lose.";
+/** How it hands off: a fresh one reads its notes; no brief. */
+const coordinatorHandOff = () =>
+  `To hand off: note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye --hand-off\` and do nothing after it; a fresh coordinator opens and reads the notes, so write no brief.`;
 
-/** The coordinator past soft: finish the message in hand, note each open thread, then bye. */
-export function coordinatorSoftReminder(size: number, soft: number, hard: number) {
-  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the soft limit of ${kilo(soft)} (the hard limit is ${kilo(hard)}). Hand off without asking: finish the message in hand, note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}. You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
+/** The coordinator past soft: the hand-off is its own call, weighed at each quiet point. */
+export function coordinatorSoftReminder(size: number, soft: number) {
+  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past ${kilo(soft)}. This is no order: from here on, weigh a hand-off at each quiet point. ${WEIGH} Keep your notes current, so it is cheap at any time. ${coordinatorHandOff()} You are reminded again every further ${kilo(SOFT_REPEAT)}.`;
 }
 
-/** The coordinator past urgent: take no new message; note and bye now. */
-export function coordinatorUrgentReminder(size: number, urgent: number, hard: number) {
-  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the urgent limit of ${kilo(urgent)} (the hard limit is ${kilo(hard)}). Take no new message. Hand off now, without asking: note each open thread with \`${toolCmd.prd} coordinator note "<text>"\`, then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}.`;
-}
-
-/** The coordinator past hard: bye at once, noting only what is unsaved. */
-export function coordinatorReminder(size: number, hard: number) {
-  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past the hard limit of ${kilo(hard)}. Hand off at once, without asking: note only what is not yet saved (\`${toolCmd.prd} coordinator note "<text>"\`), then run \`${toolCmd.prd} bye\` and do nothing after it; ${coordinatorFresh()}.`;
+/** The coordinator past urgent: hand off at the next safe point, before its context is compacted. There is no hard step. */
+export function coordinatorUrgentReminder(size: number, urgent: number) {
+  return `Context watch: the coordinator is at ${kilo(size)} tokens of context, past ${kilo(urgent)}. Hand off at the next safe point, before this session is compacted: finish the release, landing or incident in hand first, and start nothing else. ${coordinatorHandOff()}`;
 }
 
 /** A planner's rotate: a brief at the path `rotate --self --brief-path` names, then `rotate --self --brief`. */
@@ -213,7 +209,7 @@ export function loopHardReminder(size: number) {
  * Why the hook speaks: `kind` the step (`soft`, `urgent`, `hard`, or `nudge`, the
  * dispatcher's second notice), `to` whose words, `size` the size, `limit` the limit passed
  * (a backlog or inbox nudge's: the urgent one when past it, else the soft one) and `hard` the
- * hard limit its words name (none for a backlog or inbox session). A builder's is
+ * hard limit its words name (none for a backlog, inbox or coordinator session). A builder's is
  * `compacted`, with no limit and its `compactions`.
  */
 export type Reason = {
@@ -252,7 +248,7 @@ type SizeFacts = {
  * CURRENT: the record, or null. FACTS:
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
- *   `coordinator`: the coordinator, which notes its open threads and hands off by `bye`.
+ *   `coordinator`: the coordinator, which has no hard step: past soft it weighs a hand-off, past urgent it makes one.
  *   `side`: a side agent's job (null: not one); it has no urgent step and never rotates.
  *   `plan`: a planner's topic and whether it is a store topic (called only for a message); its reminders are a planner's
  *   `builder`: a builder's session, and its Claude conversation's id (null: none known); it has no
@@ -296,10 +292,8 @@ function reasonMessage(
     return kind === "soft" ? tenderSoftReminder(size, limit, hard) : tenderReminder(size, hard);
   if (to === "side" && side)
     return kind === "soft" ? sideSoftReminder(size, limit, hard, side.id) : sideReminder(size, hard, side);
-  if (to === "coordinator") {
-    if (kind === "soft") return coordinatorSoftReminder(size, limit, hard);
-    return kind === "urgent" ? coordinatorUrgentReminder(size, limit, hard) : coordinatorReminder(size, hard);
-  }
+  if (to === "coordinator")
+    return kind === "soft" ? coordinatorSoftReminder(size, limit) : coordinatorUrgentReminder(size, limit);
   if (to === "planner" && plan) {
     const store = plan.store?.() ?? false;
     if (kind === "soft") return plannerSoftReminder(size, limit, hard, plan.topic, store);
@@ -431,13 +425,16 @@ function sizeDecision(
           : plan
             ? "planner"
             : "orchestrator";
+  // Nor has a coordinator: its hand-off is its own call.
+  const noHard = asks || coordinator;
   const say = (kind: Reason["kind"], passed: number) => ({
     record,
-    reason: { kind, to, size, limit: passed, hard: asks ? null : hard } satisfies Reason as Reason | null,
+    reason: { kind, to, size, limit: passed, hard: noHard ? null : hard } satisfies Reason as Reason | null,
   });
   record.firstOverAt ??= at;
   // The dispatcher's follow-up watches the hard limit, for a backlog or inbox session too.
-  const overHard = size > Math.max(hard, limit);
+  // It leaves a coordinator alone.
+  const overHard = !coordinator && size > Math.max(hard, limit);
   if (overHard) record.hardOverAt ??= at;
   else for (const k of ["hardOverAt", "nudgeAt", "nudgeDeliveredAt"]) delete record[k];
   // The tender and a side agent have no urgent step: soft, then hard.
@@ -450,8 +447,7 @@ function sizeDecision(
     record.remindedAt = at;
     return say("nudge", asks ? (overUrgent ? (urgent as number) : limit) : hard);
   }
-  // Past urgent and not past hard (a backlog or inbox session has no hard limit of its
-  // own): at the crossing, then every remindMs.
+  // Past urgent and not past hard (which some kinds have none of): at the crossing, then every remindMs.
   if (overUrgent && (asks || !overHard)) {
     const crossed = record.urgentOverAt === at;
     if (!crossed && record.remindedAt && now - Date.parse(record.remindedAt) < remindMs) return quiet;

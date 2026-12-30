@@ -92,13 +92,14 @@ describe("the row and its copy", () => {
 });
 
 describe("who may do what", () => {
-  it("lets a main backlog session, the inbox and no session turn it, and nobody else", () => {
+  it("lets a coordinator, a main backlog session, the inbox and no session turn it, and nobody else", () => {
     const session = (/** @type {string} */ name, /** @type {string} */ kind) => ({ name, kind });
-    expect([null, session("backlog", "backlog"), session("inbox-galley", "inbox")].map(mayFlip)).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    const may = [
+      session("coordinator", "coordinator"),
+      session("backlog", "backlog"),
+      session("inbox-galley", "inbox"),
+    ];
+    for (const s of [null, ...may]) expect(mayFlip(s), s?.name).toBe(true);
     for (const s of [session("plan-tarts", "plan"), session("backlog-extra", "backlog"), { name: "stray" }])
       expect(mayFlip(s), s.name).toBe(false);
   });
@@ -172,5 +173,41 @@ it("the guard goes by the copy, inside a hook's 10 seconds, with a hub that neve
     expect(JSON.parse(out).hookSpecificOutput.permissionDecision).toBe("deny");
   } finally {
     silent.close();
+  }
+});
+
+it("the guard refuses a dialog when neither the hub nor the copy can say whether it is on", () => {
+  const dir = testTempDir("away-broken-");
+  const down = () => {
+    throw new Error("the oven is out");
+  };
+  const asked = () => denyDialog({ subagent: false, env: {} }, { hub: down, dir });
+  // No copy: this machine may have missed the switch.
+  expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
+  writeFileSync(join(dir, AWAY_COPY), "{");
+  expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
+  expect(denyDialog({ subagent: false, env: {} }, { hub: () => [], dir: testTempDir("away-never-") })).toBe(
+    "",
+  );
+});
+
+it("the guard refuses where a config can't be read: the machine's, or the project's, which names the commands", () => {
+  const home = testTempDir("away-config-");
+  mkdirSync(join(home, ".risa"));
+  const { RISA_HUB_URL: _hub, RISA_MACHINE_CONFIG: _machine, ...bare } = process.env;
+  const denied = (/** @type {boolean} */ subagent, /** @type {any} */ opts = {}) =>
+    JSON.parse(denyDialog({ subagent, env: { ...bare, HOME: home } }, opts) || "null")?.hookSpecificOutput
+      .permissionDecision === "deny";
+  expect(denied(false)).toBe(false); // no machine config: no hub, so no away mode
+  writeFileSync(join(home, ".risa", "machine.json"), "{");
+  expect(denied(false)).toBe(true);
+  const project = process.env.RISA_CONFIG;
+  process.env.RISA_CONFIG = join(home, "gone.json");
+  try {
+    const hub = () => [{ key: "fleet", record: on(T0) }];
+    expect([true, false].map((subagent) => denied(subagent, { hub, dir: home }))).toEqual([true, true]);
+  } finally {
+    if (project === undefined) delete process.env.RISA_CONFIG;
+    else process.env.RISA_CONFIG = project;
   }
 });

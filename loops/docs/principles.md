@@ -35,3 +35,5 @@ These rules apply to every card, plan and slice list. When a case isn't covered,
    Why: slices land at different times and some are dropped. A slice that needs another to make sense leaves main broken or half-built whenever that other slice is late.
 3. **Flag what breaks others.** When a change breaks an interface, a command, a config or stored data, the plan names who it breaks, and the user decides in the card or an ask. Prefer a compatible change.
    Why: other projects and older pins rely on these. A break nobody named surfaces in another project as a fault with no obvious cause.
+4. **Stay out of the harness's way.** Don't build what Claude Code or Codex already does. How-to goes in skills, not prompts. A rule that must never slip is enforced by a command. One builder is the default for a frontier model; slices stay supported and tested, for trying others.
+   Why: the harness improves by itself, and a copy of it here is one more thing to keep up. A prompt is paid for in every session and still forgotten.
