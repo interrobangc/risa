@@ -9,7 +9,7 @@
 //   - a removal takes its hold (holdFolder), then looks for both, and for sessions up there (lookIn).
 // The hold is of rm's own process: a killed one holds nothing. What a program's service brings back under
 // another pid asks nobody, so rm looks again just before the folder goes.
-import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { findUnhosted } from "../providers/door.ts";
 import { START_ROUNDING_MS, processOf, processTable } from "../shared/processes.ts";
@@ -140,16 +140,22 @@ export const removalBars = (sessions: string, name: string, dir: string, rotates
 export function whileLaunching<T>(sessions: string, name: string, dir: string, run: () => T): T {
   mkdirSync(sessions, { recursive: true });
   const startedMs = Date.now() - process.uptime() * 1000;
+  // A former launch's, its process gone: it may name a session that runs with no record, whatever comes of this one.
+  const former = existsSync(launchFile(sessions, name));
   const got = takeClaim(launchFile(sessions, name), { pid: process.pid, startedMs, dir });
   if ("held" in got) throw new Error(`${name} is already being launched (pid ${got.held})`);
   const going = removalBars(sessions, name, dir, process.env.RISA_ROTATES);
-  if (going) throw new Error(going);
+  if (going) {
+    // Nothing was started, so there is no session for the claim to name (RISA-6028).
+    if (!former) launchRecorded(sessions, name);
+    throw new Error(going);
+  }
   return run();
 }
 
 const launchFile = (sessions: string, name: string) => join(sessions, `${name}${LAUNCHING}`);
 
-/** NAME's record is written: its launch's claim goes. */
+/** NAME's launch has nothing left to say of it, its record written or nothing started: its claim goes. */
 export const launchRecorded = (sessions: string, name: string) =>
   rmSync(launchFile(sessions, name), { force: true });
 

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
-import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { processIdOf, readRecord, writeRecord } from "./record.ts";
 import {
   holdFolder,
@@ -22,6 +22,12 @@ afterEach(() => void vi.unstubAllEnvs());
 const up = (old = false) => {
   const pid = Number(spawnGroup("sleep", ["600"], { stdio: "ignore" }).pid);
   return { pid, started: new Date(Date.now() - (old ? 50_000 : 0)).toISOString() };
+};
+/** Waits until the killed PID is gone. */
+const gone = (/** @type {number} */ pid) => {
+  const until = Date.now() + 10_000;
+  while (processOf(pid) && Date.now() < until)
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
 };
 const made = () => {
   const root = testTempDir("removal-hold-");
@@ -55,9 +61,7 @@ describe("the hold on a worktree that is removed (RISA-5882)", () => {
     expect(removalOf(sessions, folder)).toContain(`(pid ${rm})`);
     expect(removalOf(sessions, `${folder}-2`)).toBeNull();
     process.kill(rm, "SIGKILL");
-    const until = Date.now() + 10_000;
-    while (processOf(rm) && Date.now() < until)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    gone(rm);
     expect(removalOf(sessions, folder)).toBeNull();
     expect(holdFolder(sessions, folder, up().pid)).toHaveProperty("file");
   });
@@ -110,9 +114,13 @@ describe("what stands in a worktree held for its removal", () => {
       const held = ["-e", "setInterval(() => {}, 1000)", spec];
       return Number(spawnGroup(process.execPath, held, { stdio: "ignore" }).pid);
     };
-    // Its launch's claim, that process gone and no record written, is all that names this one.
-    const claim = { pid: 999_999, started: new Date(0).toISOString(), dir: folder };
-    writeFileSync(join(sessions, "side-job.launching"), JSON.stringify(claim));
+    // Its launch's claim, that process gone and no record written, is all that names this one (RISA-6030).
+    const door = new URL("./removal-hold.ts", import.meta.url).href;
+    const launch = `import { whileLaunching } from ${JSON.stringify(door)};
+      const [sessions, folder] = process.argv.slice(1);
+      whileLaunching(sessions, "side-job", folder, () => {});`;
+    const launched = [`--input-type=module`, "-e", launch, sessions, folder];
+    expect(runGroup(process.execPath, launched, { encoding: "utf8" })).toMatchObject({ status: 0 });
     expect(lookIn(sessions, { folder, began: rm })).toEqual({ up: [], recorded: false });
     const pid = driver("side-job");
     // No thread named yet, it may be one all the same.
@@ -132,6 +140,16 @@ describe("what stands in a worktree held for its removal", () => {
     const started = new Date(processOf(pid)?.startedMs ?? 0).toISOString();
     writeRecord(sessions, "side-job", { started });
     expect(lookIn(sessions, { folder, began: rm })).not.toEqual({ why });
+    // A start whose wrapper was killed before its launch claimed anything names one too.
+    const wrapper = starting(sessions, "side-cut", folder);
+    process.kill(wrapper, "SIGKILL");
+    gone(wrapper);
+    const cut = driver("side-cut");
+    writeFileSync(join(files, "side-cut.codex.state.json"), JSON.stringify({ pid: cut, threadId: "th-3" }));
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({
+      why: `side-cut runs with no record of it, its start cut off (pid ${cut})`,
+    });
+    rmSync(join(sessions, "side-cut.pending"));
     // The worktree's own session is known by its name alone, its claim let go.
     const own = driver("prd-t");
     writeFileSync(join(files, "prd-t.codex.state.json"), JSON.stringify({ pid: own, threadId: "th-2" }));
@@ -150,6 +168,12 @@ describe("what stands in a worktree held for its removal", () => {
     const run = vi.fn();
     expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
     expect(run).not.toHaveBeenCalled();
+    // It started nothing, so it leaves no claim; a former launch's may name a session, and stays (RISA-6028).
+    const claim = join(sessions, "prd-t.launching");
+    expect(existsSync(claim)).toBe(false);
+    writeFileSync(claim, JSON.stringify({ pid: 999_999, started: new Date(0).toISOString(), dir: folder }));
+    expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
+    expect(existsSync(claim)).toBe(true);
     // A hand-over's, its old session ended, goes on past the hold, as the removal gives way to its mark.
     writeRecord(sessions, "prd-t", { ...up(true), dir: folder, rotating: "true" });
     vi.stubEnv("RISA_ROTATES", "prd-t");
