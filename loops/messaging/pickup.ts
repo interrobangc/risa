@@ -98,7 +98,7 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
-import { ALONE, SESSION_KEEP_MS, deliverSteps, forSession } from "./deliver-here.ts";
+import { ALONE, SESSION_KEEP_MS, deliverSteps, forReader, forSession } from "./deliver-here.ts";
 import type { Where } from "./deliver-here.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
@@ -117,9 +117,10 @@ export type LiveSessions = (main: string, now?: number) => Set<string>;
 export type PickupFacts = {
   /**
    * Where PROJECT's mail goes, by STORE (deliver-here.ts Where): whether this machine leads it, and the
-   * machine whose running claim holds a session's topic. Throws when the claims can't be read.
+   * machine whose running claim holds a session's topic, and whether the project, its main checkout MAIN, shares
+   * the main backlog chat. Throws when the claims can't be read.
    */
-  where: (store: ReturnType<typeof storeFor>, project: string, env: Env) => Where;
+  where: (store: ReturnType<typeof storeFor>, project: string, env: Env, main: string) => Where;
   liveSessions: LiveSessions;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
@@ -212,7 +213,7 @@ export type PickupResult = {
  * box, for mailbox.file.
  */
 function sortEntries(
-  entries: any[],
+  rows: any[],
   {
     main,
     env,
@@ -237,6 +238,8 @@ function sortEntries(
     verified: Map<string, boolean>;
   },
 ) {
+  // A shared project's backlog rows are its coordinator's, from here to their mailbox.
+  const entries = rows.map((m) => forReader(m, where));
   // The backlog's rows too: they are taken where a backlog session is live.
   const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
   const steps = entryStep(entries, { live: here, now, where, machine });
@@ -996,7 +999,7 @@ export async function pickupPass({
   };
   try {
     const store = storeFor(where.repo, { env: penv });
-    const mine = facts.where(store, project, penv);
+    const mine = facts.where(store, project, penv, main);
     const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,

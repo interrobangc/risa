@@ -569,14 +569,9 @@ describe("entryStep", () => {
   });
 
   it("on another machine: copies only a live session's entries and drops none", () => {
-    expect(entryStep(entries, { live, now, where: { lead: false, holderOf: () => null } })).toEqual([
-      "leave",
-      "leave",
-      "copy",
-      "copy",
-      "leave",
-      "leave",
-    ]);
+    expect(
+      entryStep(entries, { live, now, where: { lead: false, holderOf: () => null, shared: false } }),
+    ).toEqual(["leave", "leave", "copy", "copy", "leave", "leave"]);
   });
 
   it("leaves a session's entry with no readable time", () => {
@@ -625,7 +620,7 @@ describe("a pass by the facts it is handed", () => {
         return { taken: args.ids?.length ?? 0 };
       },
       facts: {
-        where: () => ({ lead, holderOf: () => null }),
+        where: () => ({ lead, holderOf: () => null, shared: false }),
         dispatcherLive: () => false,
         liveSessions: () => new Set(["prd-tarts"]),
         sweep: async (a) => void told.push(a.main),

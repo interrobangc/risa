@@ -1,7 +1,7 @@
 // Which machine takes a row from the hub (deliver-here.ts), with values: the claim's holder, the machine where
 // a session is live, the lead. All machines, sessions and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { SESSION_KEEP_MS, deliverHere, deliverSteps, dropDue } from "./deliver-here.ts";
+import { SESSION_KEEP_MS, deliverHere, deliverSteps, dropDue, forReader } from "./deliver-here.ts";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const ago = (/** @type {number} */ ms) => new Date(NOW - ms).toISOString();
@@ -52,6 +52,23 @@ describe("deliverHere", () => {
   });
 });
 
+describe("forReader (RISA-1426)", () => {
+  const kept = { session: "backlog", keep: true, from: { machine: "pantry" } };
+
+  it("gives a shared project's backlog row to its coordinator, wherever it was sent", () => {
+    const row = forReader(kept, { shared: true });
+    expect(takes(row, "galley", { live: new Set(["coordinator"]) })).toBe(true);
+    expect(takes(row, "pantry", { live: new Set(["backlog"]) })).toBe(false);
+    expect(dropDue({ row: { ...row, sentAt: ago(9 * SESSION_KEEP_MS) }, lead: true, now: NOW })).toBe(false);
+  });
+
+  it("leaves every other row, and every row of a project that isn't shared, as it is", () => {
+    expect(forReader(kept, { shared: false })).toBe(kept);
+    for (const row of [{ ...kept, session: "prd-kiln" }, { session: "coordinator" }, {}])
+      expect(forReader(row, { shared: true })).toBe(row);
+  });
+});
+
 describe("dropDue", () => {
   const old = ago(SESSION_KEEP_MS + HOUR);
 
@@ -81,6 +98,7 @@ describe("deliverSteps", () => {
         asked.push(session),
         session === "prd-kiln" ? "galley" : null
       ),
+      shared: false,
     };
     const rows = [
       { session: "prd-kiln", sentAt: ago(HOUR) },

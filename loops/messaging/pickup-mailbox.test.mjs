@@ -170,7 +170,7 @@ describe("the pickup of a moved checkout", () => {
       message("kept there", { ...ended, keep: true }),
       message("kept there for the project", { keep: true }),
     );
-    await take({ where: { lead: false, holderOf: () => null } });
+    await take({ where: { lead: false, holderOf: () => null, shared: false } });
     expect(await mail("slice-tarts-1")).toEqual(["m1 kept here"]);
     const left = ["not kept", "kept there", "kept there for the project"];
     await take();
@@ -178,6 +178,48 @@ describe("the pickup of a moved checkout", () => {
     const r = await take({ now: Date.now() + SESSION_KEEP_MS });
     expect(r.dropped).toHaveLength(left.length);
     expect(await untaken()).toEqual([]);
+  });
+
+  describe("of a project that shares the main backlog chat (RISA-1426)", () => {
+    const where = (/** @type {boolean} */ shared, lead = false) => ({ lead, holderOf: () => null, shared });
+    const chair = () => new Set(["coordinator"]);
+
+    it("files backlog mail for the coordinator where that is live: from a peer, sent here, or the console's", async () => {
+      await send(
+        message("a peer's", { session: "backlog" }),
+        message("sent here", { session: "backlog", machine: "alpha", keep: true }),
+        message("sent there", { session: "backlog", keep: true }),
+        message("the console's", { session: "backlog", via: "console" }),
+      );
+      await take({ where: where(true), liveSessions: () => new Set(["backlog"]) });
+      expect(await untaken()).toHaveLength(4);
+      await take({ where: where(true), liveSessions: chair });
+      expect(await mail("")).toEqual(["m1 a peer's", "m2 sent here", "m3 sent there", "m4 the console's"]);
+      expect(await mail("backlog")).toEqual([]);
+    });
+
+    it("keeps it on the hub however long no coordinator is live, a kept one too", async () => {
+      await send(
+        message("a peer's", { session: "backlog" }),
+        message("sent here", { session: "backlog", machine: "alpha", keep: true }),
+      );
+      const r = await take({ where: where(true, true), now: Date.now() + 2 * SESSION_KEEP_MS });
+      expect(r.dropped).toEqual([]);
+      expect(await untaken()).toHaveLength(2);
+    });
+
+    it("moves no mail filed before the key changed, either way", async () => {
+      const both = () => new Set(["backlog", "coordinator"]);
+      const one = async (/** @type {string} */ text, /** @type {boolean} */ shared) => {
+        await send(message(text, { session: "backlog" }));
+        await take({ where: where(shared), liveSessions: both });
+      };
+      await one("before", false);
+      await one("while on", true);
+      await one("off again", false);
+      expect(await mail("backlog")).toEqual(["m1 before", "m2 off again"]);
+      expect(await mail("")).toEqual(["m1 while on"]);
+    });
   });
 
   it("with the hub down keeps the note's boxes under a new time, and makes no note of its own", async () => {
@@ -347,7 +389,7 @@ describe("a moved checkout's outbox", () => {
       const exits = process.listeners("exit");
       // The watcher's connection is the file's own; closing it must not close that.
       const opened = async () => ({ ...db, end: async () => {} });
-      const facts = { ...pickupFacts, where: () => ({ lead: false, holderOf: () => null }) };
+      const facts = { ...pickupFacts, where: () => ({ lead: false, holderOf: () => null, shared: false }) };
       const running = watch({ main, facts, env, connect: opened, hub });
       try {
         const by = Date.now() + scaledWait(5000);
