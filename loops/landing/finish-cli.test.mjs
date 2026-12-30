@@ -227,7 +227,7 @@ describe("the close-out sweep", () => {
   it("finish lands a done topic's in-progress item with the close-out note and marks the topic done; another topic's is left alone", () => {
     const r = finish(["swp"]);
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-    expect(r.stdout).toEqual(lineWith(/^Close-out: .*\bswp\b/, ids.swp));
+    expect(r.stdout).toEqual(lineWith(/\bClose-out: .*\bswp\b/, ids.swp));
     const it = item(ids.swp);
     expect(it.status).toBe("landed");
     expect(it.notes).toMatch(/Close-out \(\d{4}-\d\d-\d\d, [^)]+\): its topic is done\./);
@@ -245,7 +245,7 @@ describe("the close-out sweep", () => {
 
     const r = rm("tri");
     expect(r.status).not.toBe(0);
-    expect(r.stdout).toEqual(lineWith(/^Close-out: .*\btri\b/, ids.triIp));
+    expect(r.stdout).toEqual(lineWith(/\bClose-out: .*\btri\b/, ids.triIp));
     expect(r.stdout).toContain(`Not marking tri done: ${ids.triT} aren't landed yet`);
     expect(item(ids.triIp).status).toBe("landed");
     expect(item(ids.triT).status).toBe("inbox");

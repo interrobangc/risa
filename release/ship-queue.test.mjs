@@ -404,7 +404,7 @@ describe("the ship's migrate before the queue", () => {
     const before = bare("rev-parse", "main");
     const rec = recorder(lineInFile(file));
     const err = await ship(VERSION, depsOf({ env: envOf({ hub: DEAD }), call: rec.call })).catch((e) => e);
-    expect(err.message).toEqual(lineWith("could not be migrated", QUEUE_MIGRATION));
+    expect(err.message).toEqual(lineWith("could not be migrated", String(QUEUE_MIGRATION)));
     expect(err.message).toContain(`run risa ship ${VERSION} again`);
     expect(err.message).not.toContain("git push");
     expect(err.message).not.toContain("hunter2");

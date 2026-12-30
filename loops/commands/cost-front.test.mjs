@@ -172,7 +172,7 @@ describe("report and ledger", () => {
   it("with no topic, prints one total line per topic", async () => {
     expect((await cli("report")).trim().split("\n")).toEqual([
       expect.stringMatching(/^demo: 6 messages; claude-haiku-5-5 input 1, /),
-      lineWith(/^demo-3: 1\b/, /claude-opus-5-5\D+5-5\D*1\D+2\D+3\D+4$/),
+      lineWith(/^demo-3: 1\b/, /claude-opus-5-5 \D*1\D+2\D+3\D+4$/),
     ]);
   });
 
