@@ -79,6 +79,8 @@ function main(given: string[]): number {
     // A wait in a session's foreground: the job's end it prints isn't told again by the one wait.
     waiting: (waits ? foregroundWait(env, cwd, over) : null) ?? undefined,
   });
+  // Nor is the end of one `show` printed: the session has read it (RISA-5933).
+  if (argv[0] === "show" && argv[1] && over(argv[1])) foregroundWait(env, cwd, over)?.(argv[1])(true);
   if (argv[0] === "start" && keepsOneWait(env, cwd)) console.error("run `risa wait any` in the background");
   return code;
 }

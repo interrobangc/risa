@@ -421,8 +421,8 @@ describe("how it ends", () => {
 // A job the session watched end in its foreground (`job run`, `job wait`) isn't told again (RISA-5186).
 describe("a job waited on in the foreground", () => {
   /** `risa job wait ID` in the session's foreground: its exit and what it printed. */
-  const foreground = (/** @type {string} */ id, /** @type {string[]} */ more = []) => {
-    const r = runGroup(process.execPath, [JOB, "wait", id, ...more], { cwd: main, env, encoding: "utf8" });
+  const foreground = (/** @type {string} */ id, /** @type {string[]} */ more = [], verb = "wait") => {
+    const r = runGroup(process.execPath, [JOB, verb, id, ...more], { cwd: main, env, encoding: "utf8" });
     return { code: r.status, out: `${r.stdout}${r.stderr}` };
   };
   /** A foreground wait's mark on job ID, of the process PID. */
@@ -453,6 +453,14 @@ describe("a job waited on in the foreground", () => {
     expect(said, out).toHaveLength(1);
     expect(said[0]).toMatch(new RegExp(`\\(pid ${pid}\\).*couldn't be read: .*can't be read \\(ELOOP\\)`));
     expect(readdirSync(dir)).toEqual([`demo-3.${pid}`]);
+  });
+
+  it("`job show` of an ended job is its end heard, of a running one nothing (RISA-5933)", () => {
+    job("demo-1", ended());
+    job("demo-2");
+    for (const id of ["demo-1", "demo-2"]) expect(foreground(id, [], "show").code).toBe(0);
+    expect(Object.keys(readHeard(heardFile(main, "prd-demo"))?.heard ?? {})).toEqual(["demo-1"]);
+    expect(readdirSync(join(main, ".loops/.waits/prd-demo.watching"))).toEqual([]);
   });
 
   it("a first heard file is made under the lock: what a foreground wait recorded meanwhile is kept (RISA-5211)", async () => {
