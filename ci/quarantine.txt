@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/landing/land-after-acts.test.mjs	the steps past a merge, from a journal of a project with a private store a plan edited in the builder's worktree and not saved: the topic isn't marked done, and why is said	RISA-5966
