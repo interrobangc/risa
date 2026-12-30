@@ -245,11 +245,14 @@ describe("a charter", () => {
       expect([sent, charteredAt(project), charteredAt(other)]).toEqual([[], null, null]);
     });
 
-    it("each saves its own", async () => {
-      await saved(COVE, COVE);
-      expect(charteredAt(COVE)).toBeTruthy();
-      expect(charteredAt(HARBOUR)).toBeNull();
-      expect(reached()).toEqual([`${COVE}: coordinator`, `${COVE}: backlog`]);
+    it.each([
+      [HARBOUR, COVE],
+      [COVE, HARBOUR],
+    ])("the one of %s saves its own, %s's left as it was", async (project, other) => {
+      await saved(project, project);
+      expect(charteredAt(project)).toBeTruthy();
+      expect(charteredAt(other)).toBeNull();
+      expect(reached()).toEqual([`${project}: coordinator`, `${project}: backlog`]);
     });
   });
 
