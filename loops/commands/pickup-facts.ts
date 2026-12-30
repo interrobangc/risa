@@ -9,6 +9,7 @@ import { claimsNow } from "../scheduling/door.ts";
 import {
   areaOf,
   coordinatorLiveIn,
+  holdersWatch,
   inboxTargets,
   isLead,
   openLeads,
@@ -167,3 +168,6 @@ export const pickupFactsFor = (holders: HoldersWatch): PickupFacts => ({
   liveSessions: (main, now) => liveSessions(main, now, holders.state),
   sweep: (args) => sweep({ ...args, holders }),
 });
+
+/** pickupFacts for one watcher's life. */
+export const watcherFacts = (): PickupFacts => pickupFactsFor(holdersWatch());
