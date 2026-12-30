@@ -146,23 +146,14 @@ describe("landing/land.sh on a store topic", () => {
     expect(r.stdout).toContain(`to-test file: ${join(repo, "to-test", file)}`);
   });
 
-  it("refuses a PRD branch whose pulled copy has an unsaved Status", () => {
-    storeTopic(PLAN("| 1 | 1 | not started | |"));
-    const wt = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
-    backlog(wt, "plans", "pull", "throwaway-x");
-    writeFileSync(join(wt, "plans", "throwaway-x-plan.md"), PLAN(DONE));
-    const r = run("throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("unsaved edits (plan)");
-    expect(r.stderr).toContain("plans save throwaway-x");
-    // The exit trap's queue_leave is defined before this early refusal (RISA-1722).
-    expect(r.stderr).not.toContain("command not found");
-    expect(git("log", "-1", "--format=%s", "dev")).toBe("the stub backlog");
-  });
-
-  it("has nothing to land on a plan branch whose plan is saved, and refuses one unsaved", () => {
-    storeTopic(PLAN("| 1 | 1 | not started | |"));
+  // One repo, no landing: each run refuses or has nothing to do.
+  it("a plan branch with no commits refuses with the setting off, has nothing to land once its plan is saved, and refuses unsaved edits, as a PRD branch does", () => {
     const wt = worktree("plan/throwaway-x", "plan-throwaway-x");
+    const off = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
+    expect(off.status).not.toBe(0);
+    expect(off.stderr).toContain("nothing to land: plan/throwaway-x has no commits that dev lacks");
+
+    storeTopic(PLAN("| 1 | 1 | not started | |"));
     expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
     let r = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
     expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -175,12 +166,16 @@ describe("landing/land.sh on a store topic", () => {
     r = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("plans save throwaway-x");
-  });
 
-  it("with the setting off, still refuses a plan branch with no commits", () => {
-    worktree("plan/throwaway-x", "plan-throwaway-x");
-    const r = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
+    const prd = worktree("prd/throwaway-x", "throwaway-x", { "b.ts": "2" });
+    backlog(prd, "plans", "pull", "throwaway-x");
+    writeFileSync(join(prd, "plans", "throwaway-x-plan.md"), PLAN(DONE));
+    r = run(...LAND);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("nothing to land: plan/throwaway-x has no commits that dev lacks");
+    expect(r.stderr).toContain("unsaved edits (plan)");
+    expect(r.stderr).toContain("plans save throwaway-x");
+    // The exit trap's queue_leave is defined before this early refusal (RISA-1722).
+    expect(r.stderr).not.toContain("command not found");
+    expect(git("log", "-1", "--format=%s", "dev")).toBe("the stub backlog");
   });
 });

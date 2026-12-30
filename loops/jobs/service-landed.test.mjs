@@ -10,6 +10,7 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -111,6 +112,10 @@ describe("request", () => {
   it("with no service opted in, writes nothing, spawns nothing and says nothing", () => {
     optIn({ web: { port: 5175 } });
     const t = recorder();
+    expect(request({ main, sha: head(), env, ...t })).toBeNull();
+    expect(existsSync(landedDir(main))).toBe(false);
+    // Nor with no services file at all.
+    rmSync(servicesFile);
     expect(request({ main, sha: head(), env, ...t })).toBeNull();
     expect(existsSync(landedDir(main))).toBe(false);
     expect(t.r).toEqual({ notices: [], sleeps: [], spawns: [], lines: [] });

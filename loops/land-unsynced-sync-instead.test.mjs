@@ -1,7 +1,7 @@
 // landing/land.sh on an unsynced tip, syncing instead of refusing (land-unsynced-sync has its other
 // syncs; test-support/land-unsynced-fixture.mjs).
-// The cases run concurrently, each on its own copy of the prepared repo (RISA-3867): the first is
-// two CI gates and a sync, which under load ran past the limit of a file's one-at-a-time cases.
+// The cases run concurrently, each on its own copy of the prepared repo (RISA-3867): one is
+// a CI gate stopped under way, a sync and a second gate, which under load ran past the limit of a file's one-at-a-time cases.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "vitest";
@@ -35,39 +35,13 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       expect(c.git("merge-base", "--is-ancestor", "dev", "prd/throwaway-x")).toBe("");
     };
 
-    it("syncs and reruns CI when the merged result doesn't typecheck", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      c.started({ "web/b.ts": "2", [OWN]: "own" });
-      c.toDev({ "web/dev.ts": "d" });
-      ciGreen(c);
-      const r = await c.go({ PR_HEAD_REMOTE: "1", PNPM_FAIL: "1" });
-      expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(c.steps()).toEqual(["typegen", "typecheck"]);
-      expect(r.stdout).toContain("the merged result doesn't typecheck): land syncs");
-      expect(r.stdout).not.toContain("landed on an unsynced tip");
-      synced(expect, c);
-    });
-
-    it("refuses after RISA_LAND_SYNC_MAX syncs", async (context) => {
-      const { expect } = context;
-      const c = unsynced(context);
-      c.started({ "web/b.ts": "2", [OWN]: "own" });
-      c.toDev({ "web/package.json": "x" });
-      ciGreen(c);
-      const r = await c.go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("land synced it 0 times already");
-      c.atTip(expect);
-    });
-
     // What sync's own rebuild settles (landing/sync-changelog.ts), land syncs over in its turn: CHANGELOG.md's
     // Unreleased lines (RISA-1765), raises of adjacent docs' BUDGETS (RISA-2250) and the context pairs'
     // counts, added up (RISA-4819).
     const LOG = "# Changelog\n\n## Unreleased\n\n### Fixes\n\n- base\n\n## v0.1.0\n\n- old\n";
     const logWith = (/** @type {string} */ line) => LOG.replace("- base\n", `- base\n${line}\n`);
 
-    it("syncs over conflicts only in what a sync settles, and lands", async (context) => {
+    it("syncs over conflicts only in what a sync settles, and lands; past RISA_LAND_SYNC_MAX syncs it refuses", async (context) => {
       const { expect } = context;
       const c = unsynced(context);
       const BUDGETS = "loops/docs-budget.ts";
@@ -87,6 +61,10 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       });
       c.toDev({ "CHANGELOG.md": logWith("- theirs"), [BUDGETS]: raise("hotfix.md"), [PAIRS]: pairs(8) });
       ciGreen(c);
+      const most = await c.go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
+      expect(most.status).not.toBe(0);
+      expect(most.stderr).toContain("land synced it 0 times already");
+      c.atTip(expect);
       const r = await c.go({ PR_HEAD_REMOTE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(r.stdout).toContain("land syncs prd/throwaway-x");

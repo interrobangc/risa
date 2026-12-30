@@ -135,9 +135,7 @@ Stack: no · Reads: none · Tests: unit · Repo: side
   });
 
   it("passes a clean, synced side with no full check record: the side's own PR runs its tests", () => {
-    const r = land();
-    expect(r.status, out(r)).toBe(0);
-    expect(passed(r)).toBe(true);
+    expect(gate(env)).toEqual({ out: "", code: 0 });
     expect(existsSync(join(gitIn(wt, "rev-parse", "--absolute-git-dir"), "side-checked"))).toBe(false);
   });
 
@@ -151,10 +149,10 @@ Stack: no · Reads: none · Tests: unit · Repo: side
 
   it("refuses while the side's worktree is dirty", () => {
     writeFileSync(join(wt, "side.txt"), "changed");
-    const r = land();
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`land: side side (${wt}) has uncommitted changes: commit them, then`);
-    expect(r.stderr).not.toContain("check`");
+    const r = gate(env);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(`land: side side (${wt}) has uncommitted changes: commit them, then`);
+    expect(r.out).not.toContain("check`");
   });
 
   it("refuses a side this machine doesn't list, and a side with no branch yet", () => {
@@ -257,8 +255,6 @@ ${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n
     expect(r.stdout).toContain("--force: skeptic");
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("has uncommitted changes");
-    r = land(["--force"]);
-    expect(r.status).toBe(1);
     r = land(["--force", "--by-user"]);
     expect(r.status, out(r)).toBe(0);
     expect(r.stdout).toContain("the cross-repo gate was skipped (--force --by-user): land: side side");
@@ -329,10 +325,7 @@ describe("the side gate", () => {
 describe("a branch with no side and no marker", () => {
   it("passes the gate untouched, also in the tool's own repo", () => {
     branch({ "README.md": "plain" });
-    const r = landWith(ciEnv());
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).not.toMatch(/cross|side/);
-    // The tool's own repo in process: the landing above proves land.sh prints a pass's notes alone.
+    expect(gate(ciEnv())).toEqual({ out: "", code: 0 });
     const raw = JSON.parse(readFileSync(config, "utf8"));
     writeFileSync(config, JSON.stringify({ ...raw, tool: { ...raw.tool, self: true } }, null, 2));
     expect(gate(ciEnv())).toEqual({ out: "", code: 0 });

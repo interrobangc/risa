@@ -104,42 +104,31 @@ exec ${JSON.stringify(realGit)} "$@"
   // RISA-1287: the fixture config's quarantine list is quarantine.txt.
   const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
 
-  it("sync still skips the merge when dev drops a quarantine line for a file it didn't change", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
-    c.started();
-    c.toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
-    const dropped = await c.syncIt();
-    expect(dropped.status, dropped.stdout + dropped.stderr).toBe(0);
-    expect(dropped.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toBe("");
-  });
-
   // RISA-1299: an earlier skip-merge sync took dev's list as its own commit; dev
   // then edits it again (here the very line the branch took), which git would stop on.
-  const TAKEN = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
   const EDITED = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\nweb/third.test.ts\tthird\tB-8\n`;
 
   // RISA-1448: a list the branch only took is dev's, so dev editing it again is no
   // reason to merge: the next sync takes it again.
-  it("sync takes dev's added quarantine line with no merge, and takes the list again when dev edits it", async (context) => {
+  it("sync calls a backlog archive commit no drift, takes dev's dropped quarantine line with no merge, and takes the list again when dev edits it", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
     c.started();
-    c.toDev({ "quarantine.txt": TAKEN, "web/dev.ts": "d" });
-    const took = await c.syncIt();
-    expect(took.status, took.stdout + took.stderr).toBe(0);
-    expect(took.stdout).toContain("Took dev's CI lists (quarantine.txt)");
-    expect(took.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toContain("web/other.test.ts");
+    const synced = async (...said) => {
+      const r = await c.syncIt();
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      for (const text of said) expect(r.stdout).toContain(text);
+      return c.inWt("show", "HEAD:quarantine.txt");
+    };
+    c.toDev({ "plans/backlog-archive.md": "archived" });
+    await synced("up to date");
+    c.toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
+    expect(await synced("Took dev's CI lists (quarantine.txt)", "needs no merge")).toBe("");
     c.toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
-    const r = await c.syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("Took dev's CI lists (quarantine.txt)");
-    expect(r.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toBe(c.git("show", "dev:quarantine.txt"));
+    expect(await synced("Took dev's CI lists (quarantine.txt)", "needs no merge")).toBe(
+      c.git("show", "dev:quarantine.txt"),
+    );
   });
 
   // --force over a list an earlier skip-merge sync took is commands/arms-sync.test.mjs's case.
@@ -188,16 +177,6 @@ exec ${JSON.stringify(realGit)} "$@"
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("needs no merge");
     expect((await prIt(c)).stderr).not.toContain("has moved since");
-  });
-
-  it("sync treats a backlog archive commit as no drift", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started();
-    c.toDev({ "plans/backlog-archive.md": "archived" });
-    const r = await c.syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("up to date");
   });
 });
 
