@@ -756,6 +756,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         expect(existsSync(told) ? readFileSync(told, "utf8") : "").toBe(
           interactive === undefined ? `unmarked ${name}\n` : "",
         );
+        expect(record(name)?.cameUnmarked).toBe(interactive === undefined ? true : undefined);
       });
 
       it("keeps a mark given while the old session was still ending (RISA-5749)", async () => {

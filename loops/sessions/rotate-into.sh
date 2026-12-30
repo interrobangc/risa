@@ -423,7 +423,8 @@ if [[ $kind == backlog ]]; then
   if [[ $name != backlog ]]; then
     mark=$(node "$bin/sessions/sessions.ts" get "$name" interactive) || mark=$rec_interactive
     [[ $mark != true ]] || interactive=1
-    [[ -n $mark ]] || came_unmarked=1
+    # Said in the record, which its start keeps, for the command that tells of it (session-mark.ts tellUnmarked).
+    [[ -n $mark ]] || { came_unmarked=1; sessions set "$name" cameUnmarked=true > /dev/null || true; }
   fi
   # The prompt names the captain (sessions/prompt-facts.ts personaFor); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote
