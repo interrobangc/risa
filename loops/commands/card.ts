@@ -23,7 +23,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { unfiledEntries } from "../../backlog/door.ts";
-import { answerAsk, asksProjectOf, createAsk, getAsk } from "../attention/door.ts";
+import { answerAsk, createAsk, getAsk } from "../attention/door.ts";
 import { backlogIds, checkoutRoot, loadConfig, toolCmd } from "../config/config.ts";
 import "../config/config-or-exit.ts";
 import {
@@ -109,7 +109,6 @@ function fileAnswered(
     marks = awayMarks({
       main: factsPaths(dir, env).main,
       env,
-      project: () => asksProjectOf(dir, env),
       card: true,
       answer: words,
     });

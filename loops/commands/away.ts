@@ -8,23 +8,26 @@
 // `on` while on replaces the row and keeps its start. Cards wait for the user unless --cards names the session that
 // accepts them: that one is sent every open card, and warned of when no machine has it live. Once it is on, the
 // sessions already stopped on an open question dialog are listed, as the guard can't close one, and so is each
-// machine that couldn't be asked. Only a main backlog session, the inbox and the user's own terminal turn it on or off.
+// machine that couldn't be asked: every machine is waited for, up to WAIT_SEC, until it has looked since the switch. Only a main backlog session, the inbox and the user's own terminal turn it on or off.
+import { realpathSync } from "node:fs";
 import { awaitsAnswer } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
-import { ConfigError, configIn, storeNameOf, toolCmd } from "../config/config.ts";
-import { machinesNow } from "../fleet/door.ts";
+import { toolCmd } from "../config/config.ts";
+import { loadMachineConfig } from "../config/machine.ts";
+import { machinesNow, tenderScanSec } from "../fleet/door.ts";
 import { awayNow, byHere, callingSession, mayFlip, nextAway, setAway } from "../sessions/door.ts";
 import type { AwayMode, AwayRead, ProjectSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { mainOrHere } from "../shared/checkout.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { span } from "../shared/span.ts";
 import { byText } from "../shared/written-by.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { defaultHub, unserved } from "../store/live-backend.ts";
+import { projectOf } from "./away-answer.ts";
 import { mailCard, senderFrom } from "./card-mail.ts";
 import type { SendTo } from "./card-mail.ts";
 import { viewStore } from "./fleet-args.ts";
-import { configAt } from "./fleet-view.ts";
 
 type HubCall = (op: string, args?: any) => any;
 const USAGE = `usage: ${toolCmd.prd} away [--json] | away on [--why "<words>"] [--cards [<project>/]<session>] | away off`;
@@ -95,72 +98,116 @@ export type AwayGiven = {
   machines: () => string[];
   /** A send as the calling session. */
   sender: () => Promise<SendTo>;
+  sleep: (ms: number) => Promise<unknown>;
 };
+/** The longest the machines are waited for: each publishes at least every 20 seconds. */
+const WAIT_SEC = 40;
+/** A row changed between this command's read and its write is read again, at most this often. */
+const TRIES = 3;
 
 type Said = (line: string) => void;
 /** One machine's fact of a session, as the hub has it. */
 type SessionFact = { machine: string; fact: Record<string, any> };
 
-/** Lists the sessions of FACTS with a question dialog open, and which of MACHINES couldn't be asked. */
-export function openDialogs(facts: SessionFact[], machines: string[]): string[] {
-  const seen = new Set(facts.map((f) => f.machine));
-  // An older release's facts don't say.
-  const silent = facts
-    .filter(({ fact }) => fact.risa && typeof fact.asking !== "boolean")
-    .map((f) => f.machine);
-  const unknown = [...new Set([...machines.filter((m) => !seen.has(m)), ...silent])].sort();
-  const open = facts
-    .filter(({ fact }) => fact.asking === true)
-    .map(
-      ({ machine, fact }) =>
-        `  ${fact.project}/${fact.name} on ${machine}${fact.askingSince ? `, since ${fact.askingSince}` : ""}`,
-    );
+/** Lists the sessions of FACTS with a question dialog open, those that can't be told, and the UNSEEN machines. */
+export function openDialogs(facts: SessionFact[], unseen: string[]): string[] {
+  const named = ({ machine, fact }: SessionFact) => `${fact.project}/${fact.name} on ${machine}`;
+  const open = facts.filter(({ fact }) => fact.asking === true);
+  // An older release's facts don't say, and a question open for over an hour may have been dismissed.
+  const unclear = facts.filter(({ fact }) => fact.risa && typeof fact.asking !== "boolean");
   return [
     ...(open.length
       ? [
           `Already stopped on an open question dialog, which away mode can't close; answer ${open.length === 1 ? "it" : "them"} before you go:`,
-          ...open,
+          ...open.map((f) => `  ${named(f)}${f.fact.askingSince ? `, since ${f.fact.askingSince}` : ""}`),
         ]
-      : [`No session${unknown.length ? " seen" : ""} is stopped on an open question dialog.`]),
-    ...(unknown.length ? [`Not checked: ${unknown.join(", ")} (nothing on the hub says).`] : []),
+      : [
+          `No session${unseen.length || unclear.length ? " seen" : ""} is stopped on an open question dialog.`,
+        ]),
+    ...(unclear.length
+      ? [
+          "May be stopped on one, look at them:",
+          ...unclear.map(
+            (f) =>
+              `  ${named(f)}${f.fact.askingSince ? `, asked ${f.fact.askingSince}` : " (it can't be told)"}`,
+          ),
+        ]
+      : []),
+    ...(unseen.length
+      ? [`Not checked: ${unseen.join(", ")} (nothing on the hub from there since the switch).`]
+      : []),
   ];
 }
 
-/** Every project's open cards, from the hub. */
-function openCards(hub: HubCall): { project: string; ask: Ask }[] {
-  const projects: { key: string }[] = hub("records.list", { kind: "digest" });
-  return projects.flatMap(({ key: project }) =>
-    (hub("asks.list", { project }) as { ask: Ask }[])
-      .map(({ ask }) => ({ project, ask }))
-      .filter(({ ask }) => ask.card === true && awaitsAnswer(ask)),
-  );
+/**
+ * The MACHINES that published nothing new after one more scan, waiting for all of them at most WAIT_SEC. One scan is
+ * let pass first: what a machine published just after the switch it may have looked at before it.
+ */
+async function unseenOf(hub: HubCall, machines: string[], sleep: AwayGiven["sleep"]): Promise<string[]> {
+  const step = tenderScanSec() * 1000;
+  const published = (): Map<string, string> => {
+    const { rows } = hub("facts.list", { kind: "tender" });
+    return new Map(rows.map((r: { machine: string; seenAt: string }) => [r.machine, r.seenAt]));
+  };
+  await sleep(step);
+  const before = published();
+  // A machine with no facts at all isn't waited for: its tender isn't running.
+  const gone = machines.filter((m) => !before.has(m));
+  let waiting = [...before.keys()];
+  for (let waited = step; waiting.length && waited < WAIT_SEC * 1000; waited += step) {
+    await sleep(step);
+    const now = published();
+    waiting = waiting.filter((m) => (now.get(m) ?? "") <= before.get(m)!);
+  }
+  return [...new Set([...gone, ...waiting])].sort();
 }
 
+/** Every project's open cards, from the hub. */
+const openCards = (hub: HubCall): { project: string; ask: Ask }[] =>
+  hub("asks.openCards").filter(({ ask }: { ask: Ask }) => ask.card === true && awaitsAnswer(ask));
+
+/** This machine's projects whose asks aren't on the hub yet: they are still files, which no other machine reads. */
+const notOnHub = (hub: HubCall, env: NodeJS.ProcessEnv): string[] =>
+  (loadMachineConfig({ env })?.repos ?? [])
+    .map((r) => projectOf(r.path, env))
+    .filter((project) => project !== null && !hub("asks.state", { project }).home) as string[];
+
 /** What follows once it is on: the cards sent, and the open dialogs listed. Each failure is said; the switch stays on. */
-async function afterOn(row: AwayMode, { hub, machines, sender }: AwayGiven, out: Said, err: Said) {
+async function afterOn(
+  row: AwayMode,
+  { hub, machines, sender, sleep }: AwayGiven,
+  { env, out, err }: { env: NodeJS.ProcessEnv; out: Said; err: Said },
+) {
   if (row.cards) {
     try {
       const cards = openCards(hub);
       const send = cards.length ? await sender() : null;
       let sent = 0;
       for (const { project, ask } of cards) {
-        const failed = send && mailCard(ask, project, row.cards, send);
-        if (failed) err(failed);
+        const said = send && mailCard(ask, project, row.cards, send);
+        if (said) err(said);
         else sent++;
       }
       out(`Open cards sent to ${row.cards.project}/${row.cards.session}: ${sent}.`);
+      const files = notOnHub(hub, env);
+      if (files.length)
+        err(
+          `Not looked at, their asks not being on the hub yet: ${files.join(", ")}. Open cards there wait for the user.`,
+        );
     } catch (e) {
       err(`The open cards weren't sent (${wordsOf(e)}): they wait for the user.`);
     }
   }
   try {
+    out("Asking every machine which sessions are stopped on an open question dialog: under a minute.");
+    const unseen = await unseenOf(hub, machines(), sleep);
     const { rows }: { rows: SessionFact[] } = hub("facts.list", { kind: "session" });
     if (row.cards) {
       const { project, session } = row.cards;
       if (!rows.some(({ fact }) => fact.project === project && fact.name === session))
         err(`No machine says that ${project}/${session} is running: cards wait until it is.`);
     }
-    for (const line of openDialogs(rows, machines())) out(line);
+    for (const line of openDialogs(rows, unseen)) out(line);
   } catch (e) {
     err(`Which sessions are stopped on an open question dialog couldn't be checked (${wordsOf(e)}).`);
   }
@@ -175,6 +222,7 @@ export async function awayCommand(
     out = console.log,
     err = console.error,
     now = Date.now(),
+    cwd = process.cwd(),
     given = {},
   }: {
     main: string;
@@ -182,6 +230,8 @@ export async function awayCommand(
     out?: Said;
     err?: Said;
     now?: number;
+    /** Where the command runs: outside MAIN there is no project to take a session's name in. */
+    cwd?: string;
     given?: Partial<AwayGiven>;
   },
 ): Promise<number> {
@@ -201,24 +251,33 @@ export async function awayCommand(
       throw new Refusal(
         `away mode is turned on and off by a project's backlog session, the inbox or the user's own terminal, not by ${caller?.name}: tell your project's backlog session by message`,
       );
-    const project = projectOf(main, env);
+    const own = caller ? caller.main : realpathSync(mainOrHere(cwd)) === realpathSync(main) ? main : null;
+    const project = own && projectOf(own, env);
     const by = byHere(env, project);
     const on = asked.verb === "on";
     const cards = on && asked.cards ? namedIn(asked.cards, project) : null;
-    const { row: prev } = awayNow({ env, hub });
-    if (!on && !prev?.on) {
-      // Written all the same: a machine that saw another state last hears of this one.
-      setAway(nextAway(prev, { on, by }, now), { env, hub });
-      out("Away mode was off already.");
-      return 0;
+    let row: AwayMode | null = null;
+    let was: AwayMode | null = null;
+    for (let i = 0; i < TRIES && !row; i++) {
+      was = awayNow({ env, hub }).row;
+      const next = nextAway(was, { on, by, why: on ? asked.why : null, cards }, now);
+      if (setAway(next, was, { env, hub })) row = next;
     }
-    const row = nextAway(prev, { on, by, why: on ? asked.why : null, cards }, now);
-    setAway(row, { env, hub });
+    if (!row) throw new Refusal("another session is changing away mode: look at it and run this again");
     if (!on) {
-      out("Away mode is off: question dialogs open again.");
+      // Written even when it was off: a machine that saw another state last hears of this one.
+      if (!was?.on) out("Away mode was off already.");
+      else
+        out(
+          `Away mode is off: question dialogs open again. Now show the user what waited (\`${toolCmd.prd} asks\`).`,
+        );
       return 0;
     }
     out(awayText({ row, unread: null }, now));
+    if (!cards)
+      out(
+        "If the user didn't say what happens to cards, ask them in plain text; to have a session accept them, run it again with --cards <project>/<session>.",
+      );
     await afterOn(
       row,
       {
@@ -226,10 +285,10 @@ export async function awayCommand(
         machines:
           given.machines ??
           (() => Object.keys(machinesNow({ store: viewStore(main, env), now: Date.now(), env }))),
-        sender: given.sender ?? (() => senderFrom(main, caller?.name ?? null, env)),
+        sender: given.sender ?? (() => senderFrom(own ?? main, caller?.name ?? null, env)),
+        sleep: given.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
       },
-      out,
-      err,
+      { env, out, err },
     );
     return 0;
   } catch (e) {
@@ -242,17 +301,6 @@ export async function awayCommand(
       err(`${toolCmd.prd}: the hub can't be reached (${wordsOf(e)}): away mode is unchanged`);
     else err(`${toolCmd.prd}: away: ${wordsOf(e)}`);
     return 1;
-  }
-}
-
-/** MAIN's project by its config; null outside one. */
-function projectOf(main: string, env: NodeJS.ProcessEnv): string | null {
-  if (!configIn(main)) return null;
-  try {
-    return storeNameOf(configAt(main, env));
-  } catch (e) {
-    if (e instanceof ConfigError) return null;
-    throw e;
   }
 }
 

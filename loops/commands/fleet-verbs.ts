@@ -30,6 +30,7 @@ import {
   MACHINE_STALE_MS,
   MACHINE_SUFFIX,
   MachineRecordError,
+  digestAsk,
   machineFileFor,
   parseDigest,
   parseMachineRecord,
@@ -50,7 +51,8 @@ import { span } from "../shared/span.ts";
 import type { By } from "../shared/written-by.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
-import { liveBackend } from "../store/live-backend.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
+import { defaultHub, liveBackend } from "../store/live-backend.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
 import type { AwayMarks } from "./away-answer.ts";
@@ -135,26 +137,38 @@ export function answer({ main, args, env }: Ctx) {
       throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
     }
   }
-  const by = byHere(env, config ? storeNameOf(config) : null);
+  let by = byHere(env, config ? storeNameOf(config) : null);
   const file = answersFileFor(project);
   const kind = done ? "done" : ("answer" as "answer" | "done");
   const reply = words.join(" ");
-  const ask = digest?.asks?.find((a: any) => a.id === id);
+  let ask = digest?.asks?.find((a: any) => a.id === id);
+  // A digest is up to a tick old: an ask filed since is on the hub alone.
+  if (!ask && digest) {
+    ask = askOnHub(project, id, env);
+    if (ask) digest = { ...digest, asks: [...(digest.asks ?? []), ask] };
+  }
   let marks: AwayMarks = {};
   if (!done && ask)
     try {
       marks = awayMarks({
         main,
         env: env as NodeJS.ProcessEnv,
-        project: () => by.project,
         // An older release's digest doesn't say.
         card: typeof ask.card === "boolean" ? ask.card : null,
         answer: resolveReply(ask.options, reply.trim()),
       });
+      // An older dispatcher drops the mark, and the card would read as the user's own go.
+      if (marks.acceptedBy && digest?.judgesCards !== true)
+        throw new AwayRefusal(
+          `${project}'s dispatcher runs a release that doesn't know away mode: the card waits for the user`,
+        );
     } catch (e) {
       if (e instanceof AwayRefusal) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
+  // The session's own project, whichever checkout it ran this in.
+  const session = marks.acceptedBy ?? marks.awayBy;
+  if (session) by = { ...by, ...session };
   let n: number | null = null;
   if (liveBackend(store, "answers") === "hub")
     n = answerOnHub({ store, env, project, digest, id, kind, reply, by, marks });
@@ -186,6 +200,19 @@ export function answer({ main, args, env }: Ctx) {
   console.log(
     `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
   );
+}
+
+/** PROJECT's open ask ID as a digest holds it, from the hub; undefined: none there, or no hub that serves. */
+function askOnHub(project: string, id: string, env: Env): Record<string, any> | undefined {
+  if (!hubConfigured(env as NodeJS.ProcessEnv)) return undefined;
+  try {
+    const row = defaultHub(env as NodeJS.ProcessEnv)("asks.get", { project, id });
+    return row && !row.archived && !row.ask.doneAt ? digestAsk(row.ask) : undefined;
+  } catch (e) {
+    if (!unserved(e)) throw e;
+    console.error(`${project}'s asks can't be read on the hub (${hubWhy(e)}): only its digest is looked at`);
+    return undefined;
+  }
 }
 
 /**

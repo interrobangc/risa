@@ -126,6 +126,9 @@ describe("scanSessions", () => {
     expect(scan(v)[0].asking).toBe(false);
     asks(run, "t3", NOW - 60_000);
     expect(scan(v)[0]).toMatchObject({ state: "unknown", asking: true, askingSince: at(1) });
+    // One open too long for that file to vouch for may be there yet: it can't be told.
+    asks(run, "t4", NOW - 3 * 3_600_000);
+    expect(scan(v)[0].asking).toBeNull();
   });
 
   it("names the account by the process's config folder", () => {

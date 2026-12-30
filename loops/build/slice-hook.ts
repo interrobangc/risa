@@ -43,12 +43,13 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   if (session?.kind !== "slice" || !session.headless) return "";
   const c = hookInput(input);
   const { name, sessions, pid, record } = session;
-  if (!c || !pid) return "";
-  // Before the heartbeat, which would hold a call that never opened.
+  if (!c) return "";
+  // Before the heartbeat, which would hold a call that never opened, and whether or not its pid is known.
   if (c.event === "PreToolUse" && c.tool === "AskUserQuestion") {
     const denied = denyDialog({ subagent: Boolean(c.agent), env });
     if (denied) return denied;
   }
+  if (!pid) return "";
   try {
     recordHeartbeat(input, env, now, { ...record, pid });
   } catch (e) {

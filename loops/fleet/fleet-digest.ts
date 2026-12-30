@@ -135,6 +135,8 @@ export type Digest = {
   lanes: { running: string[]; cap: number | null };
   next: { action: string; topic: string | null; why: string | null } | null;
   rows: Record<string, any>[];
+  /** Its dispatcher keeps who accepted a card, and refuses a session's answer to one in away mode (RISA-5788). */
+  judgesCards: true;
   asks: Record<string, any>[];
   items: {
     prefix: string | null;
@@ -145,6 +147,29 @@ export type Digest = {
   charter: { text: string; cut: boolean } | null;
   cut: string[];
 };
+
+/** An ask as a digest holds it. */
+export const digestAsk = (a: any): Record<string, any> => ({
+  id: a.id,
+  kind: a.kind,
+  // Whether it is a card, which `fleet answer` judges by in away mode.
+  card: a.card === true,
+  topic: a.topic ?? null,
+  session: a.session ?? null,
+  text: cap(a.text, ASK_TEXT_CAP),
+  options: a.options ?? [],
+  recommended: a.recommended ?? null,
+  askedAt: a.askedAt ?? null,
+  defaultAt: a.defaultAt ?? null,
+  answer: a.answeredAt
+    ? {
+        text: a.answer ?? null,
+        at: a.answeredAt,
+        defaulted: a.defaulted === true,
+        settled: a.settled === true,
+      }
+    : null,
+});
 
 /**
  * The digest from the tick's facts. Pure.
@@ -195,27 +220,7 @@ export function digestOf({
       waiting: r.waiting ?? 0,
       ...(r.held ? { held: { date: r.held.date ?? null, why: r.held.why ?? null } } : {}),
     }));
-  const asks = (facts.asks ?? []).map((a: any) => ({
-    id: a.id,
-    kind: a.kind,
-    // Whether it is a card, which `fleet answer` judges by in away mode.
-    card: a.card === true,
-    topic: a.topic ?? null,
-    session: a.session ?? null,
-    text: cap(a.text, ASK_TEXT_CAP),
-    options: a.options ?? [],
-    recommended: a.recommended ?? null,
-    askedAt: a.askedAt ?? null,
-    defaultAt: a.defaultAt ?? null,
-    answer: a.answeredAt
-      ? {
-          text: a.answer ?? null,
-          at: a.answeredAt,
-          defaulted: a.defaulted === true,
-          settled: a.settled === true,
-        }
-      : null,
-  }));
+  const asks = (facts.asks ?? []).map(digestAsk);
   const open = (items ?? []).filter((i) => !CLOSED.has(i.status));
   const counts: Record<string, number> = {};
   for (const i of open) counts[i.status] = (counts[i.status] ?? 0) + 1;
@@ -248,6 +253,7 @@ export function digestOf({
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,
     rows,
+    judgesCards: true,
     asks,
     items: {
       prefix: prefix || null,

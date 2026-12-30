@@ -1,11 +1,12 @@
 // Away mode's row, on one fresh hub for the file, and this machine's copy of it (away.ts, RISA-5788): what stands in
 // for a hub that can't be read, and the guard's answer when the hub never gives one. All names are fictional.
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
+import { HUB_STATE, inQuietPeriod } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -47,19 +48,21 @@ describe("the row and its copy", () => {
     const there = testTempDir("away-there-");
     expect(awayNow({ hub, dir: here })).toEqual({ row: null, unread: null });
     const row = on(T0, { cards: { project: "bakery", session: "taster" } });
-    setAway(row, { hub, dir: there });
+    setAway(row, null, { hub, dir: there });
     expect(copyIn(there)).toEqual(row);
     expect(refreshAway({ hub, dir: here })).toEqual(row);
     // The hub down: what was seen last stands, and it is said.
     expect(awayNow({ hub: down, dir: here })).toEqual({ row, unread: "no answer" });
-    setAway(nextAway(row, { on: false, by }, T0 + 1000), { hub, dir: there });
+    setAway(nextAway(row, { on: false, by }, T0 + 1000), row, { hub, dir: there });
     expect(awayNow({ hub, dir: here }).row?.on).toBe(false);
   });
 
   it("with the hub down and no copy is off, and a write that fails changes nothing here", () => {
     const dir = testTempDir("away-none-");
     expect(awayNow({ hub: down, dir }).row).toBeNull();
-    expect(() => setAway(on(T0), { hub: down, dir })).toThrow(expect.objectContaining({ name: "HubDown" }));
+    expect(() => setAway(on(T0), null, { hub: down, dir })).toThrow(
+      expect.objectContaining({ name: "HubDown" }),
+    );
     expect(awayNow({ hub: down, dir }).row).toBeNull();
   });
 
@@ -126,6 +129,32 @@ describe("who may do what", () => {
     expect(as(named, null, "Don't build it")).toBe("user");
     expect(as(null, taster, "Steer: smaller")).toBe("user");
   });
+});
+
+it("asks the hub though another call found it down a moment ago", async () => {
+  let asked = 0;
+  const there = createServer((socket) => {
+    asked++;
+    socket.destroy();
+  });
+  await new Promise((done) => there.listen(0, "127.0.0.1", () => done(null)));
+  try {
+    const home = testTempDir("away-quiet-");
+    const port = /** @type {import("node:net").AddressInfo} */ (there.address()).port;
+    const env = { ...process.env, HOME: home, RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none` };
+    mkdirSync(join(home, ".risa"));
+    writeFileSync(
+      join(home, ".risa", HUB_STATE),
+      JSON.stringify({ down: true, why: "HubDown", at: Date.now() }),
+    );
+    expect(inQuietPeriod({ dir: join(home, ".risa") })).toBe(true);
+    expect(awayNow({ env }).unread).not.toBeNull();
+    // The hub call is a child process this one waited for: its connection is taken now.
+    await new Promise((done) => setTimeout(done, 50));
+    expect(asked).toBeGreaterThan(0);
+  } finally {
+    there.close();
+  }
 });
 
 it("the guard goes by the copy, inside a hook's 10 seconds, with a hub that never answers", async () => {

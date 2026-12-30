@@ -3,10 +3,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { MAX_TEXT } from "../messaging/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { askHere } from "../test-support/ask-here.ts";
+import { childEnv } from "../test-support/test-env.mjs";
 import { awayEnv } from "../test-support/away-env.ts";
 import { asks as asksCommand } from "./asks-front.ts";
 import { awayCommand } from "./away.ts";
@@ -35,6 +37,8 @@ const fact = (/** @type {string} */ machine, /** @type {string} */ name, more = 
 function bakery({
   asks = /** @type {Record<string, any[]>} */ ({}),
   facts = /** @type {any[]} */ ([]),
+  /** The machines that publish nothing new. */
+  stuck = /** @type {string[]} */ ([]),
 } = {}) {
   const root = testTempDir("away-command-");
   const main = join(root, "bakery");
@@ -51,16 +55,28 @@ function bakery({
     row: null,
     down: false,
     factsFail: false,
+    slept: 0,
     /** @type {{ to: any, text: string }[]} */
     sent: [],
   };
   const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
     if (w.down) throw new HubDown("no answer");
-    if (op === "records.put") return void (w.row = a.record);
-    if (op === "records.list" && a.kind === "digest") return Object.keys(asks).map((key) => ({ key }));
+    if (op === "records.put") {
+      if ((w.row?.at ?? null) !== a.ifAt) return { written: false };
+      w.row = a.record;
+      return { written: true };
+    }
     if (op === "records.list") return w.row ? [{ key: "fleet", record: w.row }] : [];
-    if (op === "asks.list") return asks[a.project].map((ask) => ({ ask }));
-    if (op === "facts.list" && !w.factsFail) return { ready: true, rows: facts };
+    if (op === "asks.openCards")
+      return Object.entries(asks).flatMap(([project, list]) => list.map((ask) => ({ project, ask })));
+    if (op === "facts.list" && !w.factsFail && a.kind === "tender")
+      return {
+        rows: [...new Set(facts.map((f) => f.machine))].map((machine) => ({
+          machine,
+          seenAt: new Date(T0 + (stuck.includes(machine) ? 0 : w.slept)).toISOString(),
+        })),
+      };
+    if (op === "facts.list" && !w.factsFail) return { rows: facts };
     throw new Error(`no ${op}`);
   };
   const run = async (
@@ -71,8 +87,7 @@ function bakery({
     const [out, err] = [[], []];
     const code = await awayCommand(args, {
       main,
-      env: {
-        PATH: process.env.PATH,
+      env: childEnv({
         HOME: root,
         RISA_CONFIG: SAMPLE_CONFIG,
         RISA_MACHINE_CONFIG: "",
@@ -80,14 +95,19 @@ function bakery({
         RISA_MACHINE_NAME: "galley",
         RISA_SESSIONS_DIR: sessions,
         ...(session ? { RISA_SESSION_NAME: session } : {}),
-      },
+      }),
+      cwd: main,
       out: (l) => void out.push(l),
       err: (l) => void err.push(l),
       now,
       given: {
         hub,
         machines: () => ["galley", "larder"],
-        sender: async () => (to, text) => void w.sent.push({ to, text }),
+        sender: async () => (to, text) => {
+          w.sent.push({ to, text });
+          return null;
+        },
+        sleep: async (ms) => void (w.slept += ms),
         ...given,
       },
     });
@@ -153,7 +173,7 @@ describe("the cards as it goes on", () => {
     expect(other.length).toBeGreaterThan(1);
     const got = other.join("\n");
     for (const line of long.split("\n")) expect(got).toContain(line);
-    for (const text of other) expect(text.length).toBeLessThanOrEqual(2000);
+    for (const text of other) expect(text.length).toBeLessThanOrEqual(MAX_TEXT);
     // None named: they wait, and nobody is sent any.
     w.sent = [];
     await run(["on"]);
@@ -172,8 +192,9 @@ describe("the cards as it goes on", () => {
 });
 
 describe("the dialogs already open", () => {
-  it("are listed from every machine, and a machine that can't be asked is named", async () => {
+  it("are listed from every machine, and a machine not heard from since the switch is named", async () => {
     const { run } = bakery({
+      stuck: ["larder"],
       facts: [
         fact("larder", "hotfix-oven", { asking: true, askingSince: "2026-12-29T20:00:00.000Z" }),
         fact("galley", "backlog"),
@@ -185,7 +206,8 @@ describe("the dialogs already open", () => {
       given: { machines: () => ["cellar", "galley", "larder", "pantry"] },
     });
     expect(out).toMatch(/bakery\/hotfix-oven on larder, since 2026-12-29T20/);
-    expect(out).toMatch(/Not checked: cellar, pantry/);
+    expect(out).toMatch(/bakery\/coordinator on pantry/);
+    expect(out).toMatch(/Not checked: cellar, larder/);
     expect(out).not.toContain("bakery/backlog on");
   });
 
@@ -196,6 +218,24 @@ describe("the dialogs already open", () => {
     expect([r.code, w.row.on]).toEqual([0, true]);
     expect(r.err).not.toBe("");
   });
+});
+
+it("a switch another session changed in between is read again, never written over", async () => {
+  const { w, run } = bakery();
+  await run(["on", "--cards", "taster"]);
+  const other = { ...w.row, why: "theirs", at: new Date(T0 + 5_000).toISOString() };
+  let raced = false;
+  const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
+    if (op !== "records.put") return [{ key: "fleet", record: w.row }];
+    if (!raced) w.row = other;
+    raced = true;
+    if (w.row.at !== a.ifAt) return { written: false };
+    w.row = a.record;
+    return { written: true };
+  };
+  expect((await run(["off"], { given: { hub } })).code).toBe(0);
+  expect(w.row.on).toBe(false);
+  expect(w.row.at > other.at).toBe(true);
 });
 
 it("the relay opens with what to do about dialogs only while it is on", async () => {

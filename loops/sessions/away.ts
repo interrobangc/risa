@@ -5,7 +5,8 @@
 //
 //   refreshAway(opts)    the hub's row, kept in the copy; null: no row, or no hub configured. Throws when it can't be read
 //   awayNow(opts)        the same, the copy's row when the hub can't be read, saying so. Off is a row too
-//   setAway(row, opts)   writes the hub, then the copy; HubDown goes to the caller, nothing changed
+//   setAway(row, over, opts)  writes the hub over the row it was made from, then the copy; false: another came between.
+//                        HubDown goes to the caller, nothing changed
 //   mayFlip(session)     whether that session may turn it on or off
 //   dialogRefusal(…)     why a question dialog may not open, or null
 //   denyDialog(…)        the same for a hook: its deny decision, or ""; a fault lets the dialog open, said on stderr
@@ -13,10 +14,11 @@
 //
 // Every hook loads this, so the store's modules load on a call. The guard is the one hook that asks the hub,
 // only as a dialog is about to open, and for LIMIT_MS at most.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
+import { underLock } from "../shared/update-record.ts";
 import type { By } from "../shared/written-by.ts";
 import { isMainBacklog, userFacing } from "./captain.ts";
 import type { Talker } from "./captain.ts";
@@ -31,6 +33,8 @@ export const FLEET_KEY = "fleet";
 export const AWAY_COPY = "away.json";
 /** The longest a read waits for the hub: well inside a hook's 10 seconds. */
 export const LIMIT_MS = 3_000;
+/** The longest a write of the copy waits for another's. */
+const COPY_WAIT_MS = 1_000;
 
 /** A session by its project and name. */
 export type ProjectSession = { project: string; session: string };
@@ -92,29 +96,43 @@ function readCopy(opts: AwayOpts): AwayMode | null {
   return checked(JSON.parse(text), file);
 }
 
-/** ROW kept as the copy, whole, unless the copy is that one or a newer. */
-function keepCopy(row: AwayMode, opts: AwayOpts): void {
-  let had: AwayMode | null = null;
+/** The copy's row for a write over it: one that is there and says nothing sensible counts as none, and is said. */
+function copyToReplace(opts: AwayOpts): AwayMode | null {
   try {
-    had = readCopy(opts);
-  } catch {
-    // fallback: a broken copy is replaced
+    return readCopy(opts);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code) throw e;
+    say("this machine's copy of away mode is broken and is replaced", e);
+    return null;
   }
-  if (had && Date.parse(had.at) >= Date.parse(row.at)) return;
+}
+
+/** Whether the copy HAD is newer than ROW, or ROW itself. Another of the same time gives way: the hub's stands. */
+const upToDate = (had: AwayMode | null, row: AwayMode) =>
+  had !== null && (Date.parse(had.at) > Date.parse(row.at) || JSON.stringify(had) === JSON.stringify(row));
+
+/** ROW kept as the copy, whole, unless the copy is that one or a newer: compared and replaced under one lock. */
+function keepCopy(row: AwayMode, opts: AwayOpts): void {
+  if (upToDate(copyToReplace(opts), row)) return;
   const file = copyFile(opts);
-  mkdirSync(join(file, ".."), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(row)}\n`);
-  renameSync(tmp, file);
+  underLock(
+    file,
+    () => {
+      if (upToDate(copyToReplace(opts), row)) return;
+      const tmp = `${file}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(row)}\n`);
+      renameSync(tmp, file);
+    },
+    COPY_WAIT_MS,
+  );
 }
 
 /** The hub's row, kept in the copy (the header). */
 export function refreshAway(opts: AwayOpts = {}): AwayMode | null {
   const { env = process.env } = opts;
   if (!opts.hub && !backend().hubConfigured(env)) return null;
-  // Not through viaHub: a read this short that ran out must not call the hub down for everyone else.
-  if (!opts.hub && backend().inQuietPeriod({ dir: backend().cacheDir(env) }))
-    throw new Error("the hub didn't answer a moment ago");
+  // Not through viaHub: a read this short that ran out must not call the hub down for everyone else, and another
+  // call's failure a moment ago must not hide a switch set since (its quiet period): the hub is asked each time.
   const hub = opts.hub ?? backend().defaultHub(env, { timeoutMs: LIMIT_MS });
   const rows: { key: string; record: unknown }[] = hub("records.list", { kind: KIND });
   const found = rows.find((r) => r.key === FLEET_KEY);
@@ -137,13 +155,23 @@ export function awayNow(opts: AwayOpts = {}): AwayRead {
   }
 }
 
-/** Write the row, on the hub and then here. Throws on one that isn't an away row, and HubDown when the hub can't serve. */
-export function setAway(row: AwayMode, opts: AwayOpts = {}): void {
+/**
+ * Write the row, on the hub over OVER alone (the hub's row it was made from; null: none), and then here. False when
+ * the hub has another by now: read it and try again. A copy that can't be written is said, the switch being set.
+ * Throws on one that isn't an away row, and HubDown when the hub can't serve.
+ */
+export function setAway(row: AwayMode, over: AwayMode | null, opts: AwayOpts = {}): boolean {
   checked(row, "this");
   const { env = process.env, hub } = opts;
   const to = { env, ...(hub ? { hub } : {}), ...(opts.dir ? { dir: opts.dir } : {}) };
-  kinds().putHubRecord({ kind: KIND, key: FLEET_KEY, record: row, at: row.at, ...to });
-  keepCopy(row, opts);
+  const put = { kind: KIND, key: FLEET_KEY, record: row, at: row.at, ifAt: over?.at ?? null };
+  if (!kinds().putHubRecord({ ...put, ...to }).written) return false;
+  try {
+    keepCopy(row, opts);
+  } catch (e) {
+    say("away mode is set, but this machine's copy of it wasn't written", e);
+  }
+  return true;
 }
 
 /**

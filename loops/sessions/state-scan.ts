@@ -21,7 +21,9 @@
 //                `unknown`, since null
 //       asking   whether a question dialog is open in it (askingSince: since when), its own, a
 //                subagent's, or one its run file tells of (chat-run.ts), which a session
-//                with no heartbeat has too. A reader takes a missing one (an older release's) as unknown
+//                with no heartbeat has too. null: it can't be told (that file is unreadable, or its
+//                question is older than it vouches for). A reader takes a missing one (an older
+//                release's) as unknown too
 //       dir      the record's dir, else the process's working folder (cwds, one read for all)
 //     repos: project name to main checkout (an object or a Map); the readers
 //     (table, env, cwds, proc, records, heartbeats) and the clock default to the real ones.
@@ -79,21 +81,29 @@ export type ScannedSession = {
   dir: string | null;
   state: "busy" | "idle" | "unknown";
   since: string | null;
-  asking: boolean;
+  asking: boolean | null;
   askingSince: string | null;
   risa: boolean;
 };
 
-/** Since when the run file of NAME, whose record is RECORD, says a question is open in it, or null. */
-function runAsking(sessions: string, name: string, record: SessionRecord, now: number): string | null {
+type Asking = { asking: boolean | null; askingSince: string | null };
+
+/**
+ * Whether NAME, whose record is RECORD, has a question open by its run file. One older than that file vouches for
+ * (chat-run.ts) may have been dismissed with no event: unknown, as is a file that can't be read.
+ */
+function runAsking(sessions: string, name: string, record: SessionRecord, now: number): Asking {
   const launch = launchOf(record);
-  if (!launch) return null;
+  if (!launch) return { asking: false, askingSince: null };
   try {
     const file = readRun({ sessions, name, launch });
-    return file?.asking && isAsking(file, now) ? new Date(file.asking.at).toISOString() : null;
-  } catch {
-    // fallback: a run file that can't be read is the courier's to report; the heartbeat still tells
-    return null;
+    if (!file?.asking) return { asking: false, askingSince: null };
+    return { asking: isAsking(file, now) || null, askingSince: new Date(file.asking.at).toISOString() };
+  } catch (e) {
+    console.error(
+      `state scan: ${name}'s run file can't be read: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return { asking: null, askingSince: null };
   }
 }
 
@@ -209,10 +219,13 @@ export function scanSessions({
       : [];
     const beat = beats.find((h) => !h.agent);
     const act = beat ? activityOf(beat, { now }) : null;
-    const askingSince =
-      act?.asking ??
-      beats.flatMap((h) => activityOf(h, { now }).asking ?? []).sort()[0] ??
-      (match ? runAsking(match.sessions, match.name, match.record, now) : null);
+    const inBeat = act?.asking ?? beats.flatMap((h) => activityOf(h, { now }).asking ?? []).sort()[0];
+    const byRun =
+      match && !inBeat
+        ? runAsking(match.sessions, match.name, match.record, now)
+        : { asking: !!inBeat, askingSince: inBeat ?? null };
+    // A heartbeat that shows no question settles what the run file can't tell.
+    const asked = byRun.asking === null && beat ? { asking: false, askingSince: null } : byRun;
     const state = act ? (STATES[act.state as keyof typeof STATES] ?? "unknown") : "unknown";
     return {
       pid,
@@ -225,8 +238,7 @@ export function scanSessions({
       dir: match?.record.dir ?? folders.get(pid) ?? null,
       state,
       since: state === "unknown" ? null : (act?.since ?? null),
-      asking: askingSince !== null,
-      askingSince,
+      ...asked,
       risa: !!match,
     };
   });

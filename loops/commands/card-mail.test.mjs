@@ -10,8 +10,8 @@ import { testTempDir } from "../test-support/test-temp.mjs";
 import { fileAsk } from "./ask-filing.ts";
 
 const send = vi.hoisted(() => vi.fn());
-vi.mock("./message-send.ts", () => ({ send }));
-beforeEach(() => void send.mockReset());
+vi.mock("./message-send.ts", () => ({ sendResult: send }));
+beforeEach(() => void send.mockReset().mockReturnValue({ queued: false, warning: null }));
 
 /** Files a question of the topic tarts, a card or not, with cards given to ACCEPTS: how it ended, and the asks. */
 async function file({ card = true, accepts = /** @type {string | null} */ ("taster"), on = true } = {}) {

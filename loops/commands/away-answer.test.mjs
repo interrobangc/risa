@@ -1,12 +1,14 @@
 // Whose answer counts while away mode is on (away-answer.ts, RISA-5788): `risa answer` run as a child in bakery, a
 // fictional project, by a session of it or by none, and the same rule as `risa fleet answer` asks it.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
 import { AS_CARDED } from "../planning/door.ts";
 import { awayEnv } from "../test-support/away-env.ts";
 import { runAsync } from "../test-support/run-async.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { awayMarks } from "./away-answer.ts";
+import { AwayRefusal, awayMarks } from "./away-answer.ts";
 
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const OPTIONS = [AS_CARDED, "Build it without the added parts", "Steer: what to change", "Don't build it"];
@@ -66,17 +68,33 @@ it("marks any other question a session answers in away mode, which is no go of t
   expect(ask).toMatchObject({ awayBy: { project: "bakery", session: "backlog" } });
 });
 
-it("files a session's answer with its name where the digest doesn't say whether it is a card", () => {
+it("takes no session's answer where nothing says whether the ask is a card", () => {
   const root = testTempDir("away-unknown-");
-  const marks = (/** @type {string} */ session, /** @type {string} */ answer) =>
+  const env = { ...process.env, ...awayEnv(root, "taster", "taster") };
+  expect(() => awayMarks({ main: `${root}/bakery`, env, card: null, answer: AS_CARDED })).toThrow(
+    AwayRefusal,
+  );
+});
+
+it("takes a session of another project for itself, not for this project's of the same name", () => {
+  const root = testTempDir("away-foreign-");
+  const given = awayEnv(root, "taster", "taster");
+  const orchard = join(root, "orchard");
+  const sessions = join(orchard, ".loops", ".sessions");
+  mkdirSync(sessions, { recursive: true });
+  const config = JSON.parse(readFileSync(given.RISA_CONFIG, "utf8"));
+  writeFileSync(join(orchard, "risa.json"), JSON.stringify({ ...config, name: "orchard" }));
+  writeFileSync(join(sessions, "taster.json"), JSON.stringify({ kind: "side", pid: 4242 }));
+  const machine = join(root, "machine.json");
+  const repos = ["bakery", "orchard"].map((name) => ({ path: join(root, name) }));
+  writeFileSync(machine, JSON.stringify({ repos }));
+  const marks = (/** @type {boolean} */ card) =>
     awayMarks({
-      main: `${root}/bakery`,
-      env: { ...process.env, ...awayEnv(root, session, "taster") },
-      project: () => "bakery",
-      card: null,
-      answer,
+      main: join(root, "bakery"),
+      env: { ...process.env, ...given, RISA_SESSION_PID: "4242", RISA_MACHINE_CONFIG: machine },
+      card,
+      answer: AS_CARDED,
     });
-  expect(marks("taster", AS_CARDED)).toEqual({ acceptedBy: taster });
-  expect(marks("taster", "Steer: smaller")).toEqual({ awayBy: taster });
-  expect(marks("backlog", AS_CARDED)).toEqual({ awayBy: { project: "bakery", session: "backlog" } });
+  expect(marks(false)).toEqual({ awayBy: { project: "orchard", session: "taster" } });
+  expect(() => marks(true)).toThrow(AwayRefusal);
 });

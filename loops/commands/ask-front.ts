@@ -185,7 +185,6 @@
 import {
   AskError,
   answerAsk,
-  asksProjectOf,
   getAsk,
   hubOut,
   queueEntries,
@@ -240,7 +239,6 @@ function answer(argv: string[]) {
     ? awayMarks({
         main: factsPaths(dir).main,
         env: process.env,
-        project: () => asksProjectOf(dir, process.env),
         card: ask.card === true,
         answer: resolveReply(ask.options, reply.trim()),
       })

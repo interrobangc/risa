@@ -18,12 +18,6 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 - **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): `{{report_cmd}} report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream adds `--upstream` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.
 {{/fragment}}
 
-## The user is away
-
-{{fragment cards-away}}
-If they didn't say what happens to cards, ask in plain text; unsaid, cards wait for them.
-{{/fragment}}
-
 ## Temp files
 
 {{fragment temp-files}}

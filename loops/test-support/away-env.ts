@@ -34,5 +34,6 @@ export function awayEnv(root: string, session: string | null, accepts: string | 
     RISA_SESSION_NAME: session ?? "",
     RISA_SESSION: "",
     RISA_SESSION_PID: "",
+    RISA_SESSION_ID: "",
   };
 }

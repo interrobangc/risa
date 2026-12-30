@@ -42,6 +42,7 @@ export type { HoldersWatch } from "./coordinator-live.ts";
 export { processCwds } from "./session-processes.ts";
 export { callerSession } from "./caller-session.ts";
 export { callingSession } from "./caller-identity.ts";
+export type { Calling } from "./caller-identity.ts";
 export { awayNow, cardAnswer, denyDialog, mayFlip, nextAway, refreshAway, setAway } from "./away.ts";
 export type { AwayMode, AwayRead, ProjectSession } from "./away.ts";
 export { SESSION_STATE, factsPaths, sessionsDirFor } from "./facts-paths.ts";

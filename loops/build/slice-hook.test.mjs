@@ -27,6 +27,7 @@ it("refuses a question dialog and holds no call for it, where any other call is 
     RISA_RUN_LOG: join(root, "run.jsonl"),
     RISA_SESSIONS_DIR: sessions,
     RISA_SESSION_NAME: "slice-tarts-1",
+    RISA_SESSION_PID: String(PID),
   });
   const start = (/** @type {string} */ tool_name, /** @type {string} */ tool_use_id) =>
     runSliceHook(

@@ -211,7 +211,10 @@ describe("what a session answered in away mode", () => {
   }
 
   it("keeps a card's acceptor, and refuses a card any other session answered", () => {
-    expect(applied(true, { acceptedBy: taster })).toMatchObject({ ok: true, ask: { acceptedBy: taster } });
+    const own = { by: { ...BY, ...taster }, acceptedBy: taster };
+    expect(applied(true, own)).toMatchObject({ ok: true, ask: { acceptedBy: taster } });
+    // One written in another session's name.
+    expect(applied(true, { by: { ...BY, ...planner }, acceptedBy: taster }).ok).toBe(false);
     const no = applied(true, { awayBy: planner });
     expect([no.ok, no.ask?.answeredAt]).toEqual([false, null]);
     const broken = applied(true, { awayBy: planner, acceptedBy: { project: "orchard" } });

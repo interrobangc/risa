@@ -230,8 +230,14 @@ export function applyAnswers(
         mark(true, `${e.id} answered: ${ask.answer}`);
         continue;
       }
-      const accepted = isAnswerer(e.acceptedBy) ? e.acceptedBy : undefined;
-      if (ask.card === true && e.awayBy && !accepted) {
+      // Only the session that wrote the entry can have accepted by it.
+      const accepted =
+        isAnswerer(e.acceptedBy) &&
+        e.acceptedBy.project === e.by?.project &&
+        e.acceptedBy.session === e.by?.session
+          ? e.acceptedBy
+          : undefined;
+      if (ask.card === true && (e.awayBy || e.acceptedBy) && !accepted) {
         mark(
           false,
           `${e.id} is a card, and away mode was on: only the session named to accept cards answers one, so it waits for the user`,

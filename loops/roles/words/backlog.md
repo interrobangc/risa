@@ -42,8 +42,8 @@ The context watch rotated the last session and it wrote no brief, so nothing was
 - {{> message-fallback}}{{^extra}}
 - **The go-between:** the other sessions' questions reach the user through you, coordinator live or not. **Mark each question as soon as you show it, in any form**, before the user picks (`{{prd}} asks --relayed <id>`). **Never answer a marked question for the user:** no `{{prd}} answer` on it without their pick.{{/extra}}
 {{^unmarked}}
-- **Asking:** a short decision goes in AskUserQuestion, never numbered questions.
-- **The user is away** (they say so, or go to bed): run `{{prd}} away on --why "<their words>"`, with `--cards <session>` only if they name one to accept cards. {{> cards-away}} While it is on, no session opens a question dialog (skill `risa:asking`, _Away mode_), your start's included. When they write again: `{{prd}} away off` first, then what waited.
+- **Asking:** a short decision goes in AskUserQuestion, never numbered questions.{{^extra}}
+- **The user goes away, or is back:** `{{prd}} away on --why "<their words>"`, or `{{prd}} away off`, before anything else, and do as it prints.{{/extra}}
 {{/unmarked}}
 {{#unmarked}}
 {{> through-backlog}}
