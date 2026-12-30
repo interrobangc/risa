@@ -9,11 +9,14 @@
 // Also which changed Markdown is code (isPromptText, isMarkdownDoc): one rule for the check
 // plan, the tooling tests and the landing. This module imports none of Risa's, so a copy
 // without ci/ loads it.
+//
+//   node package-diff.ts pins <base> [<head>]   of the files on stdin, one a line, those that move
+//     the Risa pin and change nothing else, against the working tree without <head> (browser.sh)
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config/config.ts";
-import { gitMissingPath } from "./shared/is-main.mjs";
+import { gitMissingPath, isMain } from "./shared/is-main.mjs";
 
 /** Where a project's config may be, from the repo's root. */
 export const PROJECT_CONFIGS = [CONFIG_NAME, `${CONFIG_DIR}/${CONFIG_FILE}`];
@@ -263,4 +266,15 @@ export function pinOnlyFiles(packages: Map<string, Versions>): Set<string> {
       return PNPM_LOCK.test(file) || withoutPin(file, base) === withoutPin(file, head);
     }),
   );
+}
+
+if (isMain(import.meta.url)) {
+  const [verb, base, head] = process.argv.slice(2);
+  if (verb !== "pins" || !base) {
+    console.error("usage: package-diff.ts pins <base> [<head>], the changed files on stdin");
+    process.exit(2);
+  }
+  const files = readFileSync(0, "utf8").split("\n").filter(Boolean);
+  const packages = readPackages(files, { repo: process.cwd(), base, head, configs: PROJECT_CONFIGS });
+  for (const file of pinOnlyFiles(packages)) console.log(file);
 }

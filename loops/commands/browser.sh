@@ -46,7 +46,8 @@
 # --changed diffs REF (default: $BASE_BRANCH from .env.loop, else origin/<trunk>,
 # else the trunk) against the working tree: committed, staged, unstaged and untracked
 # files. --base HEAD^ after a merge gives what that merge brought in; --head REF
-# compares with a commit instead of the working tree. --list
+# compares with a commit instead of the working tree. A file that only moves the Risa
+# pin needs no check, whatever its rule says. --list
 # prints each file's checks and runs nothing. No checks needed → exit 0.
 #
 # A failed check is retried once (--no-retry, or RISA_BROWSER_RETRY=0, turns
@@ -719,11 +720,22 @@ if [[ $mode == changed ]]; then
   fi
   selected=() full="" unmapped=() unmapped_default=""
   echo "Changed since $base_ref ($(git rev-parse --short "$mb")): $(grep -c . <<< "$files" || true) file(s)"
+  # A move of the Risa pin alone changes nothing a browser sees, whatever the project's rules say of
+  # the files it is in (RISA-6072). Unread, they are the rules' to answer for.
+  pins=""
+  if grep -Eq '(^|/)(package\.json|pnpm-lock\.yaml)$' <<< "$files"; then
+    pins=$(cd "$top" && node "$loops_lib_dir/package-diff.ts" pins "$mb" ${head_ref:+"$head_ref"} <<< "$files") || {
+      echo "browser: whether only the Risa pin moved can't be told: the project's rules answer for each file" >&2
+      pins=""
+    }
+    [[ -z $pins ]] || files=$(grep -vxF -- "$pins" <<< "$files" || true)
+  fi
   # One line per file: "<file><TAB><checks>". A tie (two equally specific
   # rules) exits 2 after naming them on stderr: the first still answers.
   rc=0
   resolved=$(printf '%s\n' "$files" | run_hook checkAreas resolve --root "$top" --areas "$areas" --base "$mb" ${head_ref:+--head "$head_ref"}) || rc=$?
   ((rc == 0 || rc == 2)) || die "the checkAreas hook failed (exit $rc)"
+  [[ -z $pins || -z $list_only ]] || while IFS= read -r f; do printf '  %-60s %s\n' "$f" "- (the Risa pin alone)"; done <<< "$pins"
   while IFS=$'\t' read -r f c; do
     [[ -z $f ]] && continue
     [[ -n $list_only ]] && printf '  %-60s %s\n' "$f" "$c"
