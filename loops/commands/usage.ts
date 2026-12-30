@@ -402,6 +402,7 @@ export function usage(n: Names): string {
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
     asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
+    asks --move               this checkout's questions to the hub, once (again: the strays); refused with the reasons
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
     answer <id> <n|text> [--settled]   answer a question by its option's number or in words (wakes its
                               --wait; refused once defaulted); --settled: a triager settles it, refused
