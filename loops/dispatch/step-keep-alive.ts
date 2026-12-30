@@ -262,7 +262,8 @@ function openOne(
   // Read before the open: the session's new process clears the stall its last one left.
   const limit = spent(kind);
   door.recordKept(kind, lead);
-  door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: { deaths, openedAt: now } }));
+  const entry = { deaths, openedAt: now, ...(lead ? { request: lead.request } : {}) };
+  door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: entry }));
   const { ok, said } = door.openKept(kind);
   // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
   // next decision counts it as a quick death, so MAX_QUICK_DEATHS of them file the ask.
