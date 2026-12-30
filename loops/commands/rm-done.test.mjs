@@ -543,8 +543,8 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const b = box(context);
       b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: plan(MERGED) });
       b.prdWorktree(topic);
-      // The hub's client, for the copy's own hub calls.
-      symlinkSync(join(ROOT, "node_modules"), join(b.main, "node_modules"));
+      // The hub's client and migrations, for the copy's own hub calls.
+      for (const dir of ["node_modules", "db"]) symlinkSync(join(ROOT, dir), join(b.main, dir));
       const remote = join(b.root, "claims-store.git");
       git(b.root, "init", "-q", "--bare", "-b", "main", remote);
       const raw = JSON.parse(readFileSync(b.env.RISA_CONFIG, "utf8"));
