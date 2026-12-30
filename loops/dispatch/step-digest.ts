@@ -22,8 +22,8 @@ type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: Pick<Mode, 
  */
 export type DigestEarlier = {
   fleet: FleetDigest;
-  /** Whether the project shares the main backlog chat. */
-  shared?: boolean;
+  /** The lease's term (step-lead.ts `since`); null: no lease is in use. */
+  term: string | null;
   machine: string;
   choice: DispatchPick;
   account: string | null;
@@ -58,7 +58,9 @@ const idPrefixOf = (config: Record<string, any>) => {
 
 /** The digest as it is now: the account, the release, the usage reading, the open items and the charter. */
 function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project: string) {
-  const { fleet, machine, choice, account, toolRoot, caps, shared } = earlier;
+  const { fleet, machine, choice, account, toolRoot, caps } = earlier;
+  // As told, not as set: step-shared.ts publishes a change itself.
+  const { on = false, main, telling } = readState(p.state).shared ?? {};
   const now = g.facts.now;
   const config = loadConfig({ env }).config;
   // The gather's one backlog read has the digest's items when it knew the step would build
@@ -83,7 +85,8 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
     charter: fleet.charterOf(p.main, config),
     prefix: idPrefixOf(config),
     down: [...downTopics(g.facts)],
-    shared: shared === true,
+    shared: telling?.on ?? on,
+    ...(telling && main ? { sharing: { ...telling, main } } : {}),
   });
 }
 
@@ -114,8 +117,14 @@ export const digestStep: Step<DigestEarlier, void, Facts> = {
   name: "fleet",
   runs: ({ hubDown }) => !hubDown,
   fails: "said",
-  // The last write as the state has it now: a change of the shared chat may have written one this tick.
-  step: (facts, earlier, say) => void write(facts, earlier, readState(facts.p.state).fleet, say),
+  step(facts, earlier, say) {
+    // The last write as the state has it now: a change of the shared chat may have written one this tick.
+    const { fleet, shared } = readState(facts.p.state);
+    // What the last lead published of the shared chat wasn't read (step-shared.ts said why): writing over it would
+    // lose a change that is still to tell.
+    if (!facts.mode.dryRun && earlier.term && shared?.term !== earlier.term) return;
+    write(facts, earlier, fleet, say);
+  },
 };
 
 /** The digest written now, whenever the last one was: with no last write one is always due. Returns whether it was. */

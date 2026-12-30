@@ -7,10 +7,11 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, cut }
+//     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, sharing?, cut }
 //
 // `shared` (agent-roles-2): true while the project shares the main backlog chat (config's shared-backlog.ts), else
-// absent: the one fact by which that chat knows its projects.
+// absent: the one fact by which that chat knows its projects. `sharing`: a change of it that not all who must
+// know have been told, so that a machine that takes the lead goes on with it.
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
 // (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
@@ -124,6 +125,8 @@ export function maxIdOf(items: Record<string, any>[], prefix: string | null | un
 /** Item statuses that aren't open. */
 const CLOSED = new Set(["done", "live", "dropped"]);
 
+export type Sharing = { on: boolean; main: string; at: number };
+
 /** A project's digest, as the store file and the hub's row hold it. */
 export type Digest = {
   v: 1;
@@ -148,6 +151,8 @@ export type Digest = {
   charter: { text: string; cut: boolean } | null;
   /** The project shares the main backlog chat (config's shared-backlog.ts); no field when it doesn't. */
   shared?: true;
+  /** A change of `shared` not yet told whole: which way, the main project it is told to and when it was first seen. */
+  sharing?: Sharing;
   cut: string[];
 };
 
@@ -174,6 +179,7 @@ export function digestOf({
   all = null,
   down = [],
   shared = false,
+  sharing,
 }: {
   project: string;
   machine: string;
@@ -192,6 +198,7 @@ export function digestOf({
   all?: Record<string, any>[] | null;
   /** the project shares the main backlog chat */
   shared?: boolean;
+  sharing?: Sharing;
 }): Digest {
   const rows = (facts.rows ?? [])
     .filter((r: any) => r.state !== "done")
@@ -273,6 +280,7 @@ export function digestOf({
         ? { text: charter.slice(0, CHARTER_CAP), cut: charter.length > CHARTER_CAP }
         : null,
     ...(shared ? { shared } : {}),
+    ...(sharing ? { sharing } : {}),
     cut: [],
   };
   return fit(d);

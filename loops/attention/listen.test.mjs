@@ -12,14 +12,14 @@ import { storeHooks } from "./asks-store.ts";
 import { fakeAsksHub } from "../test-support/fake-asks-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
-/** While `down` is set, a read of the asks finds no hub. */
-const hub = vi.hoisted(() => ({ down: false }));
+/** While `down` is set, a read of the asks finds no hub; `downAt`: only a read of that folder. */
+const hub = vi.hoisted(() => ({ down: false, downAt: "" }));
 vi.mock("./asks.ts", async (real) => {
   const m = /** @type {typeof import("./asks.ts")} */ (await real());
   const up =
     (/** @type {(...a: any[]) => any} */ read) =>
     (/** @type {any[]} */ ...args) => {
-      if (hub.down) throw new HubDown("the hub doesn't answer");
+      if (hub.down || (hub.downAt && args[0] === hub.downAt)) throw new HubDown("the hub doesn't answer");
       return read(...args);
     };
   return { ...m, getAsk: up(m.getAsk), awaitingAsks: up(m.awaitingAsks) };
@@ -481,6 +481,15 @@ describe("watchAsks", () => {
       rmSync(broken);
       const back = await run(dir, ["listening", () => (theirs.file("mill"), "notified")]);
       expect(back.out).toEqual(["mill/a2"]);
+    });
+
+    it("tells the others' while the hub fails its own list alone", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      hub.downAt = dir;
+      theirs.file("mill");
+      expect((await run(dir, [])).out).toEqual(["mill/a1"]);
+      hub.downAt = "";
     });
 
     it("hears what waits in a project that joins during the watch", async () => {

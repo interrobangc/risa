@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, getAsk } from "../attention/door.ts";
 import { storeHooks } from "../attention/asks-store.ts";
+import { waitAsk } from "../attention/listen.ts";
 import { digestsNow } from "../fleet/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { fakeAsksHub } from "../test-support/fake-asks-hub.ts";
@@ -50,6 +51,24 @@ const said = async (/** @type {string[]} */ ...args) => {
   const out = log.mock.calls.map((c) => c.join(" ")).join("\n");
   log.mockRestore();
   return out;
+};
+/** `answer ARGS`, the command's own file run in this process; an exit is thrown with what it said. */
+let runs = 0;
+const answer = async (/** @type {string[]} */ ...args) => {
+  /** @type {string[]} */ const told = [];
+  const error = vi.spyOn(console, "error").mockImplementation((l) => void told.push(String(l)));
+  const exit = vi.spyOn(process, "exit").mockImplementation((code) => {
+    throw new Error(`exit ${code}: ${told.join(" ")}`);
+  });
+  const { argv } = process;
+  process.argv = [...argv.slice(0, 2), "answer", ...args];
+  try {
+    await import(/* @vite-ignore */ `./ask-front.ts?run=${runs++}`);
+  } finally {
+    process.argv = argv;
+    error.mockRestore();
+    exit.mockRestore();
+  }
 };
 const own = (fields = {}) =>
   createAsk(dir, {
@@ -112,6 +131,27 @@ describe("the main chat, with two projects that share it", () => {
     ]);
     expect(hub.ask("bakery", "a1").doneAt).toBeNull();
     expect(hub.ask("well", "a1").doneAt).toBeNull();
+  });
+
+  it("answers one by its project's name, which ends its asker's wait, and refuses a second answer", async () => {
+    three();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await answer("bakery/a1", "yes");
+    expect(hub.ask("bakery", "a1").answer).toBe("yes");
+    expect([hub.ask("mill", "a1").answer, getAsk(dir, "a1")?.answer ?? null]).toEqual([null, null]);
+    /** @type {string[]} */ const heard = [];
+    const code = await waitAsk(/** @type {any} */ ({ project: "bakery" }), "a1", {
+      print: (l) => heard.push(l),
+      fail: (m) => expect.fail(m),
+      headless: () => true,
+      label: () => "",
+      waitLine: () => "",
+      store: () => ({ form: "hub" }),
+    });
+    expect([code, heard]).toEqual([0, ["yes"]]);
+    await expect(answer("bakery/a1", "wait")).rejects.toThrow(/exit 1: .*answered/);
+    expect(hub.ask("bakery", "a1").answer).toBe("yes");
+    log.mockRestore();
   });
 
   it("--short names an open one marked relayed, and leaves its mark as it was", async () => {
@@ -187,6 +227,15 @@ describe("who may name another project's ask", () => {
 
   it("is no session another launch's name is on, as another project's backlog session run here", () => {
     vi.stubEnv("RISA_SESSION_ID", "launch-elsewhere");
+    expect(() => askAt("bakery/a1", { dir })).toThrow(/only by a backlog session/);
+  });
+
+  it("is one opened in a terminal too, known by its pid", () => {
+    as("backlog", { launchId: undefined, pid: 4242 });
+    vi.stubEnv("RISA_SESSION_ID", "");
+    vi.stubEnv("RISA_SESSION_PID", "4242");
+    expect(askAt("bakery/a1", { dir })).toEqual(at);
+    vi.stubEnv("RISA_SESSION_PID", "77");
     expect(() => askAt("bakery/a1", { dir })).toThrow(/only by a backlog session/);
   });
 

@@ -232,11 +232,10 @@ describe("the tick's list", () => {
       given: { home: {}, fleet: { digestStep: () => {} } },
       state: { shared: { on: true, main: "oven" } },
     };
-    expect(takes("digest", results, more)).toMatchObject({ shared: true });
     expect(takes("ask fallback", results, more)).toEqual({ shared: { on: true, main: "oven" } });
-    expect(takes("shared backlog", results, more)).toBeNull();
+    expect(takes("shared backlog", results, more)).toMatchObject({ shared: null });
     const read = { ...results, shared: { on: false } };
-    expect(takes("digest", read, more)).toMatchObject({ shared: false });
+    expect(takes("ask fallback", read, more)).toEqual({ shared: { on: false } });
     expect(takes("shared backlog", read, more)).toMatchObject({ shared: { on: false } });
   });
 

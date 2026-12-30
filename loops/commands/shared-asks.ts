@@ -8,7 +8,7 @@ import type { Ask, AsksAt } from "../attention/door.ts";
 import { inboxStore, loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { digestsNow } from "../fleet/door.ts";
 import { isLateCard } from "../planning/door.ts";
-import { CAPTAIN_SESSION, factsPaths, readRecord } from "../sessions/door.ts";
+import { CAPTAIN_SESSION, factsPaths, readRecord, sessionPidFor } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
@@ -18,8 +18,9 @@ type HubCall = (op: string, args?: any) => any;
 type Reading = { dir: string; env?: Env; hub?: HubCall };
 
 /**
- * What the calling session is to the shared projects: the main chat, an extra one, or null: neither. Its launch must be
- * the record's: another project's backlog session run in this checkout has the same name.
+ * What the calling session is to the shared projects: the main chat, an extra one, or null: neither. It must be the
+ * record's own, by its launch or, one in a terminal tab, by its pid: another project's backlog session run in this
+ * checkout has the same name.
  */
 export function chatOf({ dir, env = process.env }: Reading): "main" | "extra" | null {
   const name = env.RISA_SESSION_NAME;
@@ -28,7 +29,8 @@ export function chatOf({ dir, env = process.env }: Reading): "main" | "extra" | 
   const record = readRecord(factsPaths(dir, env).sessionsDir, name);
   if (record?.kind !== "backlog" || record.role) return null;
   const launch = record.launchId || record.sessionId;
-  if (!launch || env.RISA_SESSION_ID !== launch) return null;
+  const launched = launch && env.RISA_SESSION_ID === launch;
+  if (!launched && sessionPidFor(env as NodeJS.ProcessEnv, record, null) === null) return null;
   return name === CAPTAIN_SESSION ? "main" : "extra";
 }
 

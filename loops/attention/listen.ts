@@ -377,6 +377,8 @@ function sharedReader({
   /** The projects read at least once; "" is the watch's own. */
   const wasRead = new Set<string>();
   const told = new Set<string>();
+  /** Whether another project's was read in the last read. */
+  let answered = false;
   /** RUN's result, or MISS when it fails: said once a watch. */
   const tried = <T>(what: string, run: () => T, miss: T): T => {
     try {
@@ -389,7 +391,7 @@ function sharedReader({
   };
   return {
     projects: () => projects,
-    /** The watch's own asks by RUN. With others to bring, a read that fails stops none of theirs, but for a hub that is down: theirs are there too. */
+    /** The watch's own asks by RUN. With others to bring, a read that fails stops none of theirs, but for a hub that is down for theirs too. */
     own(run: () => Ask[]): Ask[] {
       const ran = () => {
         const asks = run();
@@ -400,7 +402,7 @@ function sharedReader({
       try {
         return ran();
       } catch (e) {
-        if (e instanceof HubDown) throw e;
+        if (e instanceof HubDown && !answered) throw e;
         return tried(
           "this project's own questions",
           () => {
@@ -416,12 +418,14 @@ function sharedReader({
         projects = tried("the projects that share this chat", shared, projects);
         listedAt = at;
       }
+      answered = false;
       return projects.flatMap((project) =>
         tried(
           `${project}'s questions`,
           () => {
             const asks = awaitingAsks({ project }).filter((a) => !a.relayedAt);
             wasRead.add(project);
+            answered = true;
             return asks.map((a) => ({ ...a, id: askNamed({ project }, a.id) }));
           },
           [],

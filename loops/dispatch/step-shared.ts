@@ -4,7 +4,8 @@
 // the digest at once, past its one minute, then the project's coordinator and the main project's backlog chat, so
 // sessions that already run follow with no restart. The state keeps the new answer only once all three are out, and
 // each message has an id made from the change, so a retry sends nothing twice. That state is one machine's: on its
-// first tick of a lease term, a machine goes by the project's published digest, which says what an earlier lead told.
+// first tick of a lease term, a machine goes by the project's published digest, which says what an earlier lead told
+// and, as `sharing`, what it hadn't told whole. One that can't read that writes no digest (step-digest.ts).
 import { onHub } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { sharedBacklog, wantsShared } from "../config/shared-backlog.ts";
@@ -112,22 +113,20 @@ export function sharedWords({ on, project, main }: { on: boolean; project: strin
   };
 }
 
-const mainOf = (shared: SharedBacklog, last?: SharedState): { main?: string } => {
-  const main = shared.on ? shared.main : last?.main;
-  return main ? { main } : {};
-};
-
 /** What a tell needs of others: each throws when it fails. */
 export type SharedDoor = {
   update: (fn: (s: { shared?: SharedState }) => void) => void;
-  /** The digest written now; false: it wasn't. */
+  /** The digest written now, by the state as it is; false: it wasn't. */
   digest: () => boolean;
-  /** What the project's published digest says, and the main project now; asked on a term's first tick alone. */
-  published: () => { on: boolean; main?: string };
+  /** What the project's published digest says, and the main project; asked on a term's first tick alone. */
+  published: () => SharedState;
   send: (message: { project: string; to: string; text: string; storeId: string }) => void;
 };
 
-/** Tells the change from LAST to SHARED through DOOR, in PROJECT, in the lease TERM. Returns whether all of it went out. */
+/**
+ * Tells the change from LAST to SHARED through DOOR, in PROJECT, in the lease TERM; SHARED null: not read, so only what
+ * an earlier lead published is taken over. Returns whether all of it went out.
+ */
 export function tellShared(
   {
     last: kept,
@@ -135,18 +134,16 @@ export function tellShared(
     project,
     now,
     term,
-  }: { last?: SharedState; shared: SharedBacklog; project: string; now: number; term?: string | null },
+  }: { last?: SharedState; shared: SharedBacklog | null; project: string; now: number; term?: string | null },
   door: SharedDoor,
   say: Say,
 ): boolean {
   const newTerm = Boolean(term) && kept?.term !== term;
-  const last = newTerm && !kept?.telling ? door.published() : kept;
+  const last = newTerm ? door.published() : kept;
   const of = term ? { term } : {};
-  const change = sharedChange(last, shared, now);
-  if (!change) {
-    if (newTerm) door.update((s) => void (s.shared = { on: shared.on, ...mainOf(shared, last), ...of }));
-    return false;
-  }
+  if (newTerm && last) door.update((s) => void (s.shared = { ...last, ...of }));
+  const change = shared && sharedChange(last, shared, now);
+  if (!change) return false;
   const { on, main, at } = change;
   // Noted first: a retry sends under the same ids.
   door.update((s) => void (s.shared = { on: last?.on ?? false, main, telling: { on, at }, ...of }));
@@ -156,6 +153,8 @@ export function tellShared(
   door.send({ project, to: COORDINATOR_KIND, text: words.coordinator, storeId: `${id}-coordinator` });
   door.send({ project: main, to: "backlog", text: words.backlog, storeId: `${id}-backlog` });
   door.update((s) => void (s.shared = { on, main, ...of }));
+  // The digest without the change to tell: where it isn't written now, the next one says it.
+  door.digest();
   say(
     on ? `${project} now shares ${main}'s backlog chat: told` : `${project} has its own backlog again: told`,
   );
@@ -163,10 +162,7 @@ export function tellShared(
 }
 
 /** While this machine leads the project, as its digest is the lead's to write. */
-export const sharedStep: Step<
-  Omit<DigestEarlier, "shared"> & { shared: SharedBacklog; term: string | null },
-  void
-> = {
+export const sharedStep: Step<DigestEarlier & { shared: SharedBacklog | null }, void> = {
   name: "shared backlog",
   runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
   fails: "said",
@@ -177,10 +173,15 @@ export const sharedStep: Step<
     const send = dispatcherSend(p, env, handed.send);
     const door: SharedDoor = {
       update: (fn) => updateState(p.state, fn),
-      digest: () => writeDigestNow(facts, { ...earlier, shared: earlier.shared.on }, say),
+      digest: () => writeDigestNow(facts, earlier, say),
       published() {
         const store = earlier.fleet.targetOf(config, env)?.store;
-        const on = store ? earlier.fleet.digestsNow?.({ store, env })[project]?.shared === true : false;
+        const digest = store ? earlier.fleet.digestsNow?.({ store, env })[project] : undefined;
+        if (digest?.sharing) {
+          const { on, main, at } = digest.sharing;
+          return { on: !on, main, telling: { on, at } };
+        }
+        const on = digest?.shared === true;
         // Asked only where it is told: a machine with no such repo is in nobody's way.
         const main = on ? toolRepo(reposWithTool(env)) : null;
         return { on, ...(main ? { main: storeNameOf(main.config) } : {}) };

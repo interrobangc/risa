@@ -245,21 +245,21 @@ export async function watch({
   if (auto) recordWatchedInbox({ loops }, inboxKey(where));
   /** Whether the last read of where the mail goes failed, so its line is said once an outage. */
   let whereFailed = false;
-  /** Whether the project shared the main backlog chat at the last read: it still does while none gets through. null: not read yet. */
-  let lastShared: boolean | null = null;
   let sharedFailed = false;
+  /** Whether the project shares the main backlog chat; null: not known now, whatever the last read said (it may have changed). */
   const sharedNow = (): boolean | null => {
     try {
-      lastShared = facts.shared(main, env);
+      const shared = facts.shared(main, env);
       sharedFailed = false;
+      return shared;
     } catch (e) {
       if (!sharedFailed)
         log(
-          `whether ${project} shares the main backlog chat can't be read (${e instanceof Error ? e.message : String(e)}): ${lastShared === null ? "leaving its backlog's mail on the hub" : "going by the last read"}`,
+          `whether ${project} shares the main backlog chat can't be read (${e instanceof Error ? e.message : String(e)}): leaving its backlog's mail on the hub`,
         );
       sharedFailed = true;
+      return null;
     }
-    return lastShared;
   };
   /** Which rows are this machine's now; unread: only its live sessions', and nothing dropped. */
   const whereNow = (): Where => {

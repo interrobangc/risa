@@ -391,6 +391,10 @@ describe("digestDue", () => {
   it("says a project shares the main backlog chat only when it does, and a change of it is urgent", () => {
     const shared = digestOf(input({ shared: true }));
     expect([shared.shared, "shared" in d]).toEqual([true, false]);
+    const sharing = { on: true, main: "oven", at: NOW };
+    expect(parseDigest(digestText(digestOf(input({ shared: true, sharing }))), "f")).toMatchObject({
+      sharing,
+    });
     expect(digestDue(written, shared, later(URGENT_MS))).toBe("urgent");
     expect(digestDue({ at: NOW, ...digestHashes(shared) }, d, later(URGENT_MS))).toBe("urgent");
   });

@@ -6,6 +6,8 @@ import { sharedChange, tellShared } from "./step-shared.ts";
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 const ON = /** @type {const} */ ({ on: true, main: "oven" });
 const OFF = /** @type {const} */ ({ on: false });
+/** All a change does: published as still to tell, told, then published as told. */
+const TOLD = ["digest", "bakery/coordinator", "oven/backlog", "digest"];
 
 /** The bakery's dispatcher over ticks: what each wrote and sent, by a hub that keeps one row an id. */
 const dispatcher = () => {
@@ -35,9 +37,9 @@ describe("a change of the shared backlog chat", () => {
   it("writes the digest and tells the coordinator and the main chat once, on and off", () => {
     const d = dispatcher();
     expect([d.tick(ON), d.tick(ON, { now: NOW + 60_000 })]).toEqual([true, false]);
-    expect(d.did.splice(0)).toEqual(["digest", "bakery/coordinator", "oven/backlog"]);
+    expect(d.did.splice(0)).toEqual(TOLD);
     expect([d.tick(OFF, { now: NOW + 120_000 }), d.tick(OFF, { now: NOW + 180_000 })]).toEqual([true, false]);
-    expect(d.did).toEqual(["digest", "bakery/coordinator", "oven/backlog"]);
+    expect(d.did).toEqual(TOLD);
     expect(d.rows.size).toBe(4);
   });
 
@@ -72,10 +74,7 @@ describe("a change of the shared backlog chat", () => {
       d.did.length = 0;
       expect(() => d.tick(next, { now: NOW + 60_000, fails: "oven" })).toThrow("refused");
       expect(d.tick(was, { now: NOW + 120_000 })).toBe(true);
-      expect(d.did).toEqual([
-        ...["digest", "bakery/coordinator"],
-        ...["digest", "bakery/coordinator", "oven/backlog"],
-      ]);
+      expect(d.did).toEqual([...["digest", "bakery/coordinator"], ...TOLD]);
       expect(d.state.shared.on).toBe(was.on);
       expect(d.tick(was, { now: NOW + 180_000 })).toBe(false);
     }
@@ -87,7 +86,7 @@ describe("a change of the shared backlog chat", () => {
     it("tells what changed since the last lead's digest, once, whatever its own state holds", () => {
       const d = dispatcher();
       expect(d.tick(OFF, { term: "t1", published: told })).toBe(true);
-      expect(d.did.splice(0)).toEqual(["digest", "bakery/coordinator", "oven/backlog"]);
+      expect(d.did.splice(0)).toEqual(TOLD);
       expect(d.tick(OFF, { term: "t1", published: told })).toBe(false);
       // Another machine led meanwhile and told it on.
       expect(d.tick(OFF, { term: "t2", now: NOW + 60_000, published: told })).toBe(true);
@@ -98,6 +97,35 @@ describe("a change of the shared backlog chat", () => {
       expect(d.tick(ON, { term: "t1", published: told })).toBe(false);
       expect(d.did).toEqual([]);
       expect(d.tick(OFF, { term: "t1" })).toBe(true);
+    });
+
+    it("goes on with a change the last lead published and didn't tell whole, back too", () => {
+      const half = { on: false, main: "oven", telling: { on: true, at: NOW - 60_000 } };
+      const d = dispatcher();
+      expect(d.tick(ON, { term: "t1", published: half })).toBe(true);
+      expect(d.did).toEqual(TOLD);
+      expect([...d.rows.keys()][0]).toContain(String(NOW - 60_000));
+      const back = dispatcher();
+      expect(back.tick(OFF, { term: "t1", published: half })).toBe(true);
+      expect(back.did).toEqual(TOLD);
+    });
+
+    it("takes over what was published where its own setting can't be read, and tells it once it can", () => {
+      const d = dispatcher();
+      expect(d.tick(null, { term: "t1", published: told })).toBe(false);
+      expect([d.did, d.state.shared]).toEqual([[], { ...told, term: "t1" }]);
+      expect(d.tick(OFF, { term: "t1" })).toBe(true);
+    });
+
+    it("keeps nothing of its own where what was published can't be read", () => {
+      const d = dispatcher();
+      const unread = /** @type {any} */ ({
+        get published() {
+          throw new Error("no digests");
+        },
+      });
+      expect(() => d.tick(ON, { term: "t1", ...unread })).toThrow("no digests");
+      expect(d.state).toEqual({});
     });
   });
 

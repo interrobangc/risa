@@ -132,8 +132,8 @@ const nothing = () => ({});
 /** Whether the project shares the main backlog chat, and whose; not read this tick (a config that didn't load): as last told. */
 const sharedAs = ({ results, g }: Pick<Taken, "results" | "g">): SharedBacklog | null => {
   if (results.shared) return results.shared;
-  const { on, main } = g.state.shared ?? {};
-  return on && main ? { on, main } : null;
+  const { on, main, telling } = g.state.shared ?? {};
+  return (telling?.on ?? on) && main ? { on: true, main } : null;
 };
 const sharedNow = (t: Pick<Taken, "results" | "g">): boolean => sharedAs(t)?.on === true;
 const readOf = (t: Taken): PickFacts => t.results.read ?? t.g.facts;
@@ -340,20 +340,19 @@ const digestTakes = (t: Taken) => {
   if (!fleet) return null;
   const { account } = need(t, "limits").acct;
   const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
-  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, shared: sharedNow(t) };
+  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, term: need(t, "lead").since };
 };
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
 const BESIDE: Line<Taken, Results>[] = [
   {
     // Before the digest, whose last one says what an earlier lead told. Not read this tick (its config didn't
-    // load): nothing is known to have changed.
+    // load): nothing is known to have changed, and what an earlier lead told is still taken over.
     name: "shared backlog",
     step: sharedStep,
     takes(t) {
-      const { shared } = t.results;
-      const built = shared ? digestTakes(t) : null;
-      return shared && built ? { ...built, shared, term: need(t, "lead").since } : null;
+      const built = digestTakes(t);
+      return built && { ...built, shared: t.results.shared ?? null };
     },
   },
   { name: "digest", step: digestStep, takes: digestTakes },
