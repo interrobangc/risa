@@ -223,7 +223,7 @@ describe("a restart beside a rotation (RISA-3511)", () => {
     expect(unsaid.status, unsaid.stdout + unsaid.stderr).toBe(3);
     expect(alive(pid)).toBe(true);
     // Nor by a record that doesn't say when it started, or that can't be read.
-    for (const started of [undefined, "a while ago"]) {
+    for (const started of [undefined, "0"]) {
       writeRec({ started });
       expect(launcher(["restart", "w", "2"]).status, String(started)).toBe(3);
     }

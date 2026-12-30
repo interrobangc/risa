@@ -403,7 +403,7 @@ describe("startedSince", () => {
     expect(at("2026-12-01T09:00:09.999Z")).toBe(false);
     expect(at("2026-12-01T09:00:11Z", { ended: "2026-12-01T09:00:12Z" })).toBe(false);
     // One whose start isn't known may have; a record that names no session has none.
-    expect(at("a while ago")).toBe(true);
+    for (const started of ["a while ago", "0", "2026", "2026-12-01"]) expect(at(started), started).toBe(true);
     expect(startedSince({ bgId: "0ld" }, began)).toBe(true);
     expect(startedSince({ kind: "slice" }, began)).toBe(false);
     expect(startedSince(null, began)).toBe(false);

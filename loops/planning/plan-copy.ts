@@ -44,6 +44,7 @@ import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../config/config.ts";
 import { PLAN_KINDS, planFile, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
+import { PAST_STALE_MS, underLock } from "../shared/update-record.ts";
 import type { PlanKind } from "./plan-home.ts";
 
 type Config = Record<string, any>;
@@ -157,6 +158,13 @@ function writeBase(dir: string, topic: string, base: Base): void {
     ).join(""),
   );
 }
+
+/**
+ * FN, a look at DIR's copies of TOPIC and the write that rests on it, with no other pull or format of them between.
+ * Only such short work: the lock goes to the next once it is five seconds old.
+ */
+const alone = <T>(dir: string, topic: string, fn: () => T): T =>
+  underLock(basePath(dir, topic), fn, PAST_STALE_MS);
 
 /** Adds the topic's paths to the repo's info/exclude, each once (no store read). CONFIG is a valid config, DIR the worktree. */
 export function exclude(config: Config, dir: string, topic: string): void {
@@ -343,16 +351,18 @@ export function reformat(
   { before, text }: { before: string; text: string },
 ): boolean {
   const path = localPath(config, dir, topic, kind);
-  if (readLocal(path) !== before) return false;
-  writeFileSync(path, text);
-  const base = readBase(dir, topic);
-  if (!base) return true;
-  const was = blob(before);
-  if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return true;
-  if (blob(text) === base[kind]) delete base[`${kind}+`];
-  else base[`${kind}+`] = blob(text);
-  writeBase(dir, topic, base);
-  return true;
+  return alone(dir, topic, () => {
+    if (readLocal(path) !== before) return false;
+    writeFileSync(path, text);
+    const base = readBase(dir, topic);
+    if (!base) return true;
+    const was = blob(before);
+    if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return true;
+    if (blob(text) === base[kind]) delete base[`${kind}+`];
+    else base[`${kind}+`] = blob(text);
+    writeBase(dir, topic, base);
+    return true;
+  });
 }
 
 /** Whether REF in DIR holds the topic's PRD or plan under paths.plans. */
@@ -490,8 +500,26 @@ export function pull(
     };
   }
   const texts = storeTexts(config, topic, env);
-  if (!keep) refuseUnsaved(config, dir, topic, texts, env);
-  return writeTexts(config, dir, topic, texts, keep);
+  return keep
+    ? alone(dir, topic, () => writeTexts(config, dir, topic, texts, true))
+    : bringUp(config, dir, topic, texts, env);
+}
+
+/** How often a pull looks again at copies that changed as it looked. */
+const PULL_TRIES = 3;
+
+/** DIR's copies made TEXTS, the store's; refuses over an unsaved one. One written since that look (the check's format) is looked at again. */
+function bringUp(config: Config, dir: string, topic: string, texts: Texts, env: Env | undefined): Result {
+  const copies = () => PLAN_KINDS.map((kind) => readLocal(localPath(config, dir, topic, kind)));
+  for (let left = PULL_TRIES; left; left--) {
+    const seen = copies();
+    refuseUnsaved(config, dir, topic, texts, env);
+    const went = alone(dir, topic, () =>
+      copies().every((text, i) => text === seen[i]) ? writeTexts(config, dir, topic, texts) : null,
+    );
+    if (went) return went;
+  }
+  throw new PlanError(`${topic}'s copies in ${dir} kept changing as they were pulled: pull them again`);
 }
 
 /** TEXTS, the store's, as DIR's copies with their bases; with KEEP, a local copy that differs stays. */
@@ -558,8 +586,7 @@ export function storedPlan(
   return {
     plan: texts.plan ?? null,
     take() {
-      refuseUnsaved(config, dir, topic, texts, env);
-      writeTexts(config, dir, topic, texts);
+      bringUp(config, dir, topic, texts, env);
     },
   };
 }

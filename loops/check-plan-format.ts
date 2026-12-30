@@ -51,6 +51,9 @@ export function excludedCopies(dir: string, plans: string): string[] {
   return out.split("\0").filter((f: string) => f.endsWith(".md"));
 }
 
+/** How often a copy that changes as it is formatted is formatted again. */
+const TRIES = 5;
+
 /**
  * Formats DIR's excluded plan copies under PLANS that Prettier would check and fail.
  * @param dir the worktree's top
@@ -85,7 +88,8 @@ export async function formatPlanCopies(
     const inPlans = rel.slice(0, rel.lastIndexOf("/")) === plans.replace(/\/+$/, "");
     if (!kind || !topic || !inPlans) continue;
     // Again where the copy changed meanwhile: what a pull brought is formatted as it is, never written over.
-    for (let wrote = false; !wrote;) {
+    for (let wrote = false, left = TRIES; !wrote; left--) {
+      if (!left) throw new Error(`${rel} kept changing as it was formatted`);
       const before = readFileSync(file, "utf8");
       const text = await p.format(before, { ...options, filepath: file });
       if (text === before) break;

@@ -131,6 +131,18 @@ describe("the store's plan copies in a project's own format check", () => {
     expect(await formatPlanCopies(wt, PLANS, { prettier: slow })).toEqual(["work/plans/t-plan.md"]);
     expect(readFileSync(file, "utf8")).toContain("saved since");
     expect(readFileSync(file, "utf8")).not.toBe(newer);
+    // One that never stops changing is given up, and named.
+    let n = 0;
+    const restless = {
+      ...prettier,
+      format: async () => {
+        writeFileSync(file, `${UNFORMATTED}${++n}`);
+        return "# T\n";
+      },
+    };
+    await expect(formatPlanCopies(wt, PLANS, { prettier: restless })).rejects.toThrow(
+      /t-plan\.md kept changing/,
+    );
   });
 
   it("skips a copy the project's own ignore files skip", async () => {

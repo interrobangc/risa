@@ -208,7 +208,9 @@ async function launch(
         ? slicePromptText(w, topic, n, { continuing, rerun: brief.rerun, program: agent.cli })
         : words("plan-unread", {
             ...{ topic, n, worktree: w.worktree, why: plan.unread },
-            ...{ prd: toolCmd.prd, backlog: toolCmd.backlog },
+            backlog: toolCmd.backlog,
+            // Its own words for a session that waits in the background, as the prompt's start gives them.
+            again: `${adapterFor(agent.cli).can.background ? "RISA_SLICE_HEADLESS=1 " : ""}${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
           }),
     brief: [plan.stale, brief.text].filter(Boolean).join("\n\n"),
   });
@@ -249,17 +251,21 @@ class Unusable extends Error {}
 
 type Where = ReturnType<typeof where>;
 
-/** The config slice N goes by: this project's, its plans where the slice's own checkout keeps them, as its prompt reads them there. */
-function configOf(w: Where) {
-  const { paths } = loadConfig({ path: configPath(process.env, w.worktree) }).config;
-  return { ...loadConfig().config, paths };
+/**
+ * The config slice N's prompt reads in its own checkout, and what the store's plan is read and kept by: the project's
+ * store, as its main checkout names it, and the plans folder of the slice's.
+ */
+function configsOf(w: Where) {
+  const at = (dir: string) => loadConfig({ path: configPath(process.env, dir) }).config;
+  const own = at(w.worktree);
+  return { own, plans: { ...at(w.main), paths: own.paths } };
 }
 
 /** Throws where slice N's prompt could make nothing of PLAN, as the prompt itself comes only once the old session is stopped. */
 async function checkSection(plan: string | null, w: Where, topic: string, n: string, given: StartGiven) {
   let found = false;
   try {
-    const at = { config: configOf(w), env: process.env };
+    const at = { config: configsOf(w).own, env: process.env };
     if (plan !== null) found = (await sectionOf(plan, topic, Number(n), at, given)).fields.found;
   } catch (e) {
     throw new Unusable(saidOf(e));
@@ -280,7 +286,7 @@ async function bringPlan(
   given: StartGiven,
 ): Promise<{ stored: boolean; why: string | null; mend: string | null }> {
   try {
-    const saved = storedPlan(configOf(w), topic, w.worktree);
+    const saved = storedPlan(configsOf(w).plans, topic, w.worktree);
     if (!saved) return { stored: false, why: null, mend: null };
     await checkSection(saved.plan, w, topic, n, given);
     saved.take();
@@ -330,21 +336,21 @@ async function planGoingOn(
 ): Promise<{ stale: string | null; unread: string | null }> {
   const { stored, why, mend } = await bringPlan(w, topic, n, given);
   if (stored && why === null) return { stale: null, unread: null };
-  const copy = copyOf(w, topic);
+  let kept = true;
   let unread: string | null = null;
-  // With no copy the prompt goes by the saved plan, which it could make nothing of either.
-  if (copy === null) unread = mend === null ? why : null;
-  else
-    try {
-      await sectionOf(copy, topic, Number(n), { config: configOf(w), env: process.env }, given);
-    } catch (e) {
-      unread = saidOf(e);
-    }
-  if (why === null || copy === null)
-    return { stale: mend ? `${why}. Before going by it: ${mend}` : null, unread };
+  try {
+    const copy = copyOf(w, topic);
+    kept = copy !== null;
+    if (copy !== null)
+      await sectionOf(copy, topic, Number(n), { config: configsOf(w).own, env: process.env }, given);
+    else if (stored) unread = `there is no copy of the plan in ${w.worktree}`;
+  } catch (e) {
+    unread = saidOf(e);
+  }
+  if (why === null) return { stale: null, unread };
   const next = mend
     ? `Before going by it: ${mend}`
-    : `The older plan in ${w.worktree} is left as it was: ask your orchestrator whether slice ${n} still stands before you go on by it`;
+    : `${kept ? `The older plan in ${w.worktree} is left as it was: ask` : "Ask"} your orchestrator whether slice ${n} still stands before you go on by it`;
   return { stale: `${why}. ${next}`, unread };
 }
 

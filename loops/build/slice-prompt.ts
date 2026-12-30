@@ -10,7 +10,7 @@ import { isFixTopic } from "../review/door.ts";
 import { backlogIds, branchKinds, planningStore } from "../config/config.ts";
 import { prompt, stepsUpTo } from "../roles/door.ts";
 import type { Prompt, PromptFacts } from "../roles/door.ts";
-import { commonFacts, gathering, PromptRefusal, runScript, whyOf } from "../sessions/door.ts";
+import { byHere, commonFacts, gathering, PromptRefusal, runScript, whyOf } from "../sessions/door.ts";
 import type { Env, Gathering } from "../sessions/door.ts";
 import { briefAndTail } from "./slice-brief.ts";
 import type { ListedItems } from "./slice-brief.ts";
@@ -196,8 +196,9 @@ export async function slicePrompt(
   const slice = `${topic}-${n}`;
   const ownSession = Boolean(env.RISA_SLICE_HEADLESS);
   // A slice that is a session of its own: a second agent on its worktree would fight it (RISA-912).
-  // That session's own start isn't asked: it refuses a held slice itself (RISA-4573).
-  if (!ownSession && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
+  // That session's own start isn't asked: it refuses a held slice itself (RISA-4573); nor is that session.
+  const itself = byHere(env as NodeJS.ProcessEnv, null).session === recordName(topic, String(n));
+  if (!ownSession && !itself && sliceRunsAlone(topic, String(n), env as NodeJS.ProcessEnv))
     throw new PromptRefusal(
       `slice ${n} runs headless as ${recordName(topic, n)}: spawn no agent; its hand-off comes through risa watch`,
     );

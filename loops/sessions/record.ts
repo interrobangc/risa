@@ -134,11 +134,13 @@ export const sessionIdOf = (record: Record<string, any> | null | undefined): str
 /**
  * Whether RECORD is of a session started in MS's second or later and not ended, seen running or not: one just started
  * is in no list yet (RISA-4352). By whole seconds, as a program's record keeps ps's start, cut to the second. One
- * whose record doesn't say when it started may be such a one.
+ * whose record doesn't say when it started, whole, may be such a one.
  */
 export function startedSince(record: Record<string, any> | null | undefined, ms: number): boolean {
   if (!record || record.ended) return false;
-  const at = Date.parse(String(record.started ?? ""));
+  const started = String(record.started ?? "");
+  // Date.parse makes a date of nearly anything: "0" is the year 2000.
+  const at = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(started) ? Date.parse(started) : NaN;
   return Number.isNaN(at) ? sessionIdOf(record) !== "" : at >= Math.floor(ms / 1000) * 1000;
 }
 

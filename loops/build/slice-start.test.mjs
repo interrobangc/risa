@@ -717,15 +717,13 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         expect(r.status, r.out).toBe(0);
         return /** @type {string} */ (bgCalls().at(-1).args.at(-1));
       };
-      // A note of its own in the copy: a rotation's successor, and a rerun's start, whose old session is stopped by then.
+      // A note of its own in the copy, and its old session ended by the rotation.
       writeFileSync(plan, `${later}\nA note of the slice's own.\n`);
       save(later.replace("the rerun", "the second rerun"));
-      for (const words of [["--rotation"], []]) {
-        stopped();
-        const prompt = goesOn(words);
-        expect(prompt.split("\n")[0]).toContain("plans pull s");
-        expect(prompt).toContain("Jam, the rerun");
-      }
+      stopped();
+      const next = goesOn(["--rotation"]);
+      expect(next.split("\n")[0]).toContain("plans pull s");
+      expect(next).toContain("Jam, the rerun");
       // The copy's own edit makes no prompt: it still starts, told to put the plan right and how it then goes on.
       writeFileSync(
         plan,
@@ -735,7 +733,29 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const unread = goesOn(["--rotation"]);
       expect(unread.split("\n")[0]).toContain("plans pull s");
       expect(unread).toContain("typo");
-      expect(unread).toContain("prompt slice s 1 --continue");
+      // What it is told to run prints its prompt once the plan is right, live as it is by then; another's agent is refused.
+      const again = /run `(RISA_SLICE_HEADLESS=1) .+? (prompt slice s 1 --continue)`/.exec(unread) ?? [];
+      expect(again[2]).toBe("prompt slice s 1 --continue");
+      writeFileSync(plan, later);
+      const asked = (/** @type {Record<string, string>} */ more) =>
+        // In its own worktree, as that session runs it.
+        run(
+          "bash",
+          [
+            "-c",
+            'cd "$1" && exec bash "$2" slice s 1 --continue',
+            "_",
+            join(loops, "s-1"),
+            join(main, "loops/prompt.sh"),
+          ],
+          { ...extra, ...more },
+        );
+      for (const own of [{ RISA_SLICE_HEADLESS: "1" }, { RISA_SESSION_NAME: "slice-s-1" }]) {
+        const mine = asked(own);
+        expect(mine.status, mine.out).toBe(0);
+        expect(mine.out).toContain("Jam, the rerun");
+      }
+      expect(asked({ RISA_SESSION_NAME: "prd-s" }).out).toContain("runs headless as slice-s-1");
       // The same where the saved plan has no such slice now, or one its prompt would refuse: told so first, it goes on
       // by the copy its worktree has (RISA-5768).
       const older = later.replace("the rerun", "the older rerun");
@@ -776,14 +796,39 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const kept = goesOn(["--rotation"], "fixes-s");
       expect(kept.split("\n")[0]).toContain("slice 1");
       expect(kept).toContain("Jam, the rerun");
+      // With no copy at all it still starts, the refusal ahead of the brief it was handed.
+      rmSync(join(fixes, "plans/fixes-s-plan.md"));
+      const brief = join(root, "brief.md");
+      writeFileSync(brief, "Fictional brief: the lid is left.\n");
+      expect(
+        run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-fixes-s-1"], {
+          RISA_SESSIONS_DIR: join(loops, ".sessions"),
+        }).status,
+      ).toBe(0);
+      const bare = goesOn(["--rotation", "--brief", brief], "fixes-s");
+      expect(bare.split("\n")[0]).toContain("slice 1");
+      expect(bare).toContain("the lid is left");
+      expect(bare).toContain("prompt slice fixes-s 1 --continue");
       save(later);
+      // A rerun has stopped the session it follows, so it starts on Opus over the copy's own note, told first.
+      const second = newSh(["slice", "s", "2"], extra);
+      expect(second.status, second.out).toBe(0);
+      expect(record("slice-s-2").model).toBe("sonnet");
+      const its = join(loops, "s-2/plans/s-plan.md");
+      writeFileSync(its, `${later}\nA note of the slice's own.\n`);
+      save(later.replace("the rerun", "the second rerun"));
+      const rerun = newSh(["slice", "s", "2", "--redo", "check-failed-twice"], extra);
+      expect(rerun.status, rerun.out).toBe(0);
+      expect(record("slice-s-2").model).toBe("opus");
+      expect(bgCalls().at(-1).args.at(-1).split("\n")[0]).toContain("plans pull s");
+      expect(readFileSync(its, "utf8")).toContain("A note of the slice's own.");
       // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
       const redo = run(
         "node",
-        [join(main, "loops/commands/slice-front.ts"), "redo", "s", "2", "check-failed-twice"],
+        [join(main, "loops/commands/slice-front.ts"), "redo", "fixes-s", "2", "check-failed-twice"],
         extra,
       );
-      expect(redo.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
+      expect(redo.out).toContain("slice 2 of fixes-s reruns on opus (check-failed-twice)");
       // And the registry's rows: a topic to plan again gets no slice.
       const refused = newSh(["slice", "r", "1"], extra);
       expect(refused.status, refused.out).toBe(1);

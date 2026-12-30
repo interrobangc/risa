@@ -52,7 +52,7 @@ What a slice that goes on is told in its prompt's place, where the plan in its w
 {{fragment plan-unread}}
 You go on with slice {{n}} of {{topic}}, in {{worktree}}. Its prompt couldn't be made from the plan there: {{why}}
 
-Change no code yet. Put that section of the plan right first (the saved one: `{{backlog}} plans show {{topic}} plan`), or ask your orchestrator to. Then run `{{prd}} prompt slice {{topic}} {{n}} --continue` and go on by what it prints.
+Change no code yet. Put that section of the plan right first (the saved one: `{{backlog}} plans show {{topic}} plan`), or ask your orchestrator to. Then run `{{again}}` and go on by what it prints.
 {{/fragment}}
 
 The lander's wake (lander-wake.ts's `wakePrompt`). `brief` is the case's brief (the
