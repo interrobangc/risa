@@ -454,6 +454,48 @@ describe("hubWatchStep", () => {
 
 describe("the watcher on the hub", () => {
   it(
+    "with the lead and the claims unread leaves a named lead's row on the hub, and files another live session's (RISA-5969)",
+    async () => {
+      const p = project();
+      for (const name of ["lead-tides", "prd-kiln"]) p.live(name);
+      const lock = join(p.main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      const where = () => {
+        throw new Error("the lease can't be read");
+      };
+      const row = (/** @type {string} */ session, more = {}) =>
+        signed({ ...unsigned(`for ${session}`, PROJECT, { machine: "beta", session }), ...more });
+      const [led, other] = [row("lead-tides", { lead: "r1" }), row("prd-kiln")];
+      await sync([led, other]);
+      const opened = async () => ({ ...db, end: async () => {} });
+      const running = watch({
+        main: p.main,
+        facts: { ...pickupFacts, where },
+        env: p.env,
+        connect: opened,
+        hub,
+      });
+      try {
+        const by = Date.now() + scaledWait(5000);
+        while (!(await untaken()).every((id) => id !== other.id) && Date.now() < by)
+          await new Promise((r) => setTimeout(r, 50));
+        expect(await untaken()).toEqual([led.id]);
+      } finally {
+        unlinkSync(lock);
+        // The watcher stays up while a session here is live.
+        for (const name of ["lead-tides", "prd-kiln"])
+          unlinkSync(join(p.main, ".loops", ".sessions", `${name}.json`));
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
+
+  it(
     "delivers a message synced for its project within 3 s, in one process on one PGlite",
     async () => {
       const p = project();

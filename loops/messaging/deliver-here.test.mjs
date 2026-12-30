@@ -106,6 +106,34 @@ describe("dropDue", () => {
     expect(step("r2", { live: none, lead: false })).toBe("leave");
   });
 
+  it("gives a closed lead still up here none of its replacement's mail (RISA-5970)", () => {
+    const live = new Set(["lead-tides", "prd-kiln"]);
+    /** ROW's step where the lead OPEN is the area's, and the one up here is HERE's. */
+    const step = (
+      /** @type {object} */ row,
+      /** @type {string | false | null} */ open,
+      /** @type {string | null} */ here,
+    ) => {
+      const where = {
+        ...{ lead: true, holderOf: () => null, shared: false, leadOpen: () => open },
+        leadHere: (/** @type {string} */ s) => (s === "lead-tides" ? here : undefined),
+      };
+      const sent = { session: "lead-tides", sentAt: ago(48 * HOUR), ...row };
+      return deliverSteps([sent], { live, now: NOW, machine: "galley", where })[0];
+    };
+    expect([step({ lead: "r2" }, "r2", "r1"), step({ lead: "r2" }, "r2", "r2")]).toEqual(["leave", "copy"]);
+    // One that names no lead is the open one's; with none open, or that unread, it goes by the name.
+    expect([step({}, "r2", "r1"), step({}, "r2", "r2")]).toEqual(["leave", "copy"]);
+    expect([step({}, false, "r1"), step({}, null, "r1")]).toEqual(["copy", "copy"]);
+    // What is up under the name is no lead at all.
+    expect(step({ lead: "r2" }, "r2", null)).toBe("leave");
+    // Its own, closed as it is, still reaches it; and no other session is asked about.
+    expect([step({ lead: "r1" }, false, "r1"), step({ session: "prd-kiln" }, false, "r1")]).toEqual([
+      "copy",
+      "copy",
+    ]);
+  });
+
   it("never drops a backlog's, a coordinator's or an unaddressed row: it waits for its reader", () => {
     for (const row of [{ session: "backlog" }, { session: "coordinator" }, {}])
       expect(dropDue({ row: { ...row, sentAt: old }, lead: true, now: NOW })).toBe(false);

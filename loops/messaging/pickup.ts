@@ -119,10 +119,16 @@ export type PickupFacts = {
    * Where PROJECT's mail goes, by STORE (deliver-here.ts Where): whether this machine leads it, and the
    * machine whose running claim holds a session's topic. Throws when the claims can't be read.
    */
-  where: (store: ReturnType<typeof storeFor>, project: string, env: Env) => Omit<Where, "shared">;
+  where: (
+    store: ReturnType<typeof storeFor>,
+    project: string,
+    env: Env,
+  ) => Omit<Where, "shared" | "leadHere">;
   /** Whether the project whose main checkout is MAIN shares the main backlog chat. Throws when it can't be told. */
   shared: (main: string, env: Env) => boolean;
   liveSessions: LiveSessions;
+  /** The request of the lead whose record MAIN holds as SESSION (deliver-here.ts Where); unset: no session is a lead. */
+  leadHere?: (main: string, session: string) => string | null | undefined;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
   /** Tells each live session of MAIN the mail it reads; how is not messaging's to know. Never throws. */
@@ -1006,7 +1012,11 @@ export async function pickupPass({
   };
   try {
     const store = storeFor(where.repo, { env: penv });
-    const mine = () => ({ ...facts.where(store, project, penv), shared: facts.shared(main, penv) });
+    const mine = () => ({
+      ...facts.where(store, project, penv),
+      shared: facts.shared(main, penv),
+      leadHere: (session: string) => facts.leadHere?.(main, session),
+    });
     const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,

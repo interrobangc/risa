@@ -233,20 +233,21 @@ export async function watch({
       return null;
     }
   };
-  /** Which rows are this machine's now; unread: only its live sessions', and nothing dropped. */
+  /** Which rows are this machine's now; unread: only its live sessions', but for a lead's, and nothing dropped. */
   const whereNow = (): Where => {
     const shared = sharedNow();
     try {
       const w = facts.where(store, project, env);
       whereFailed = false;
-      return { ...w, shared };
+      return { ...w, shared, leadHere: (session) => facts.leadHere?.(main, session) };
     } catch (e) {
       if (!whereFailed)
         log(
           `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
         );
       whereFailed = true;
-      return { lead: false, holderOf: () => null, shared };
+      // Which lead is open wasn't read either, so a row that names one stays on the hub (RISA-5969).
+      return { lead: false, holderOf: () => null, shared, leadOpen: () => null };
     }
   };
   log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
