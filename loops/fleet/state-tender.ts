@@ -283,6 +283,7 @@ export async function run(
         }
       }
       await onHub.send(db, rows);
+      if (db && schema !== null && schema >= FACTS_SCHEMA) await onHub.usage(db, facts);
       endRound();
       if (round + 1 < rounds) await sleep(SCAN_SEC * 1000, began);
     }

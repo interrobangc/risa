@@ -8,9 +8,8 @@
 //   setAway(row, over, opts)  writes the hub over the row it was made from, then the copy; false: another came between.
 //                        HubDown goes to the caller, nothing changed
 //   mayFlip(session)     whether that session may turn it on or off
-//   dialogRefusal(…)     why a question dialog may not open, or null
-//   denyDialog(…)        the same for a hook: its deny decision, or "". Away mode that can't be read refuses the dialog,
-//                        as one left open stops its session until the user is back
+//   dialogRefusal(…)     why a question dialog doesn't open: none ever does, away or not (RISA-6062)
+//   denyDialog(…)        the same for a hook: its deny decision
 //   cardAnswer(…)        whose answer a card's is, while it is on
 //
 // Every hook loads this, so the store's modules load on a call. The guard is the one hook that asks the hub,
@@ -211,18 +210,23 @@ const INSTEAD = () =>
 const SUBAGENT = () =>
   `Put the question in what you hand back to the session that started you, which files it (\`${toolCmd.prd} ask\`), and go on with what doesn't depend on it.`;
 
+/** The same by day, where the user may be reading along. */
+const IN_TEXT = () =>
+  `Ask in plain text instead, at the end of your reply, and with no answer in 30 seconds file it (the skill risa:asking, \`${toolCmd.prd} ask\`).`;
+
 /** What SESSION does when the user has written to it: they are back. */
 function whenBack(session: Talker | null): string {
   if (session && isMainBacklog(session))
     return `If the user has just written to you, they are back: answer them in plain text and have the coordinator turn it off (with none live, run \`${toolCmd.prd} away off\`).`;
   if (mayFlip(session))
-    return `If the user has just written to you, they are back: run \`${toolCmd.prd} away off\`, then ask again.`;
+    return `If the user has just written to you, they are back: run \`${toolCmd.prd} away off\`, then ask in plain text.`;
   return "If the user has just written to you, answer them in plain text, and tell your project's backlog session by message that they are back.";
 }
 
 /**
- * Why a question dialog may not open, or null. SESSION: the recorded one it would open in; null: none.
- * SUBAGENT: a subagent's call. AWAY: the row. On, it refuses everyone; by day, whoever nobody watches.
+ * Why a question dialog doesn't open, in any session, and what to do instead (RISA-6062): the console doesn't show
+ * one, nothing outside the session can close it, and the session takes no message until it is answered in its own tab.
+ * SESSION: the recorded one it would open in; null: none. SUBAGENT: a subagent's call. AWAY: the row.
  */
 export function dialogRefusal({
   session,
@@ -232,7 +236,7 @@ export function dialogRefusal({
   session: Talker | null;
   subagent: boolean;
   away: AwayMode | null;
-}): string | null {
+}): string {
   const instead = () => (subagent ? SUBAGENT() : INSTEAD());
   if (away?.on) {
     const back = subagent ? "" : ` ${whenBack(session)}`;
@@ -241,18 +245,18 @@ export function dialogRefusal({
   if (subagent) return `Nobody watches a subagent, so it opens no question dialog. ${instead()}`;
   if (session && !userFacing(session))
     return `Nobody watches this session, so it opens no question dialog. ${instead()}`;
-  return null;
+  return `No session opens a question dialog: the console doesn't show it, and this session would take no message until it was answered here. ${IN_TEXT()}`;
 }
 
 /**
- * A hook's answer to a question dialog about to open in ENV's session: the deny decision, or "" to let it. SUBAGENT as
- * dialogRefusal's. Away mode that neither the hub nor the copy can say refuses, since a refused dialog costs a filed question and one left open costs the session its night.
+ * A hook's answer to a question dialog about to open in ENV's session: the deny decision, always. SUBAGENT as
+ * dialogRefusal's. Away mode, and a failure to read it, only change the reason given.
  */
 export function denyDialog(
   { subagent, env }: { subagent: boolean; env: NodeJS.ProcessEnv },
   opts: Omit<AwayOpts, "env"> = {},
 ): string {
-  let why: string | null;
+  let why: string;
   try {
     const { RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: name } = env;
     const record: SessionRecord | null = dir && name ? readRecord(dir, name) : null;
@@ -268,7 +272,6 @@ export function denyDialog(
       : "File the question instead, as the skill risa:asking says; if the user is writing to you now, ask them in plain text.";
     why = `Whether away mode is on couldn't be checked (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${instead}`;
   }
-  if (!why) return "";
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PreToolUse",

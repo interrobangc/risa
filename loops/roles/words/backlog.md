@@ -45,7 +45,7 @@ The context watch rotated the last session and it wrote no brief, so nothing was
 - **The go-between:** other sessions' questions reach the user through you. **Mark each question as soon as you show it, in any form**, before the user picks (`{{prd}} asks --relayed <id>`). **Never answer a marked one without their pick.**{{/extra}}{{#sharing}}
 - **Projects that share this chat:** {{sharing_list}}. Facts come from the project's coordinator; orders, holds too, go to it in the user's quoted words (`{{prd}} message <project> --to coordinator`). Do nothing in its checkout.{{#sharing-relay}} Its questions are `<project>/<id>`: mark and answer each by that name, never settle one.{{/sharing-relay}}{{#sharing-read}} Only the main backlog session relays their questions.{{/sharing-read}}{{/sharing}}
 {{^unmarked}}
-- **Asking,** by `risa:asking`: in a live talk in plain text; a dialog only after 30 seconds' silence, or to step through several questions.{{^extra}}
+- **Asking,** by `risa:asking`: in plain text, never a question dialog; after 30 seconds' silence, file it.{{^extra}}
 - **The user goes away, or is back:** pass their words to the coordinator at once, which sets away mode, and reply (`coordinator: none`: `risa:asking`, _Away mode_).{{/extra}}
 {{/unmarked}}
 {{#unmarked}}

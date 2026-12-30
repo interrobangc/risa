@@ -178,7 +178,7 @@ const ONE = {
 describe("the preface", () => {
   it("has an interactive session ask in its reply, and any other through risa ask (RISA-5728)", () => {
     const [marked, plain] = [codexPreface("", true), codexPreface("")];
-    expect(marked).toMatch(/at the end of your reply/);
+    expect(marked).toMatch(/in plain text, by `risa:asking`/);
     expect(marked).not.toContain("risa ask");
     expect(plain).toContain("risa ask");
     expect(plain).not.toMatch(/end of your reply/);
