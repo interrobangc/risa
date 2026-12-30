@@ -119,13 +119,30 @@ export function driftRefusal(
 
 /** What the trunk brought, as a landing reads it: it may go ahead unsynced, or only a sync lands it. */
 export type Brought =
-  { goes: true; dev: string; base: string; lint: boolean; markdown: string[] } | { goes: false; why: string };
-export function broughtSays(v: Answered | Unanswered | null): Brought {
+  | {
+      goes: true;
+      dev: string;
+      base: string;
+      lint: boolean;
+      markdown: string[];
+      /** what asks for a sync and a second test run, where the project skips them (`landing.skipRetest`) */
+      over?: string;
+    }
+  | { goes: false; why: string };
+/** SKIPRETEST: the project lands on the merge's type check alone, whatever the trunk brought (RISA-5785). */
+export function broughtSays(v: Answered | Unanswered | null, skipRetest = false): Brought {
   if (!v) return { goes: false, why: "git could not say what dev brought" };
-  if (v.refusal || !v.answered)
+  if (!v.answered || (v.refusal && !skipRetest))
     return { goes: false, why: v.refusal ?? "git could not say what dev brought" };
   if (!v.drift) return { goes: false, why: "dev brought nothing to land over" };
-  return { goes: true, dev: v.dev, base: v.base, lint: v.lint, markdown: v.sharedMarkdown };
+  return {
+    goes: true,
+    dev: v.dev,
+    base: v.base,
+    lint: v.lint,
+    markdown: v.sharedMarkdown,
+    ...(v.refusal ? { over: v.refusal } : {}),
+  };
 }
 
 export type JudgeFacts = DriftFacts & {

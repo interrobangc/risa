@@ -95,6 +95,14 @@ describe("landUnsynced", () => {
     expect(values.unsynced_report).toContain("the merge also took 2 Markdown files both changed: a.md)");
     expect(values.unsynced_line).toContain("typecheck and lint ran");
   });
+  it("says on the trunk's log and in the report when no second test run was made (RISA-5785)", async () => {
+    const brought = () => ({ ...facts().brought(), over: "dev changed a.ts, which the branch touches" });
+    const f = facts({ brought });
+    const { values } = await landUnsynced(tip(), f);
+    expect(f.log).toContain("typecheck");
+    for (const said of [values.unsynced_line, values.unsynced_report])
+      expect(said).toContain("no second test run though dev changed a.ts");
+  });
   it("typechecks nothing for a Markdown-only diff", async () => {
     const f = facts({ state: { ...structuredClone(FRESH), unsynced: "docs" } });
     expect((await landUnsynced(tip(), f)).values.unsynced_report).toContain("no typecheck ran");

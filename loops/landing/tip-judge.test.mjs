@@ -243,6 +243,17 @@ describe("broughtSays", () => {
     expect(broughtSays({ ...answered, refusal: "risky" })).toEqual({ goes: false, why: "risky" });
     expect(broughtSays({ answered: false, refusal: "two bases" })).toEqual({ goes: false, why: "two bases" });
   });
+  it("goes over what the trunk brought where the project skips the retest, never over what git can't say (RISA-5785)", () => {
+    expect(broughtSays({ ...answered, lint: false, refusal: "risky" }, true)).toMatchObject({
+      ...{ goes: true, lint: false, over: "risky" },
+    });
+    expect(broughtSays({ answered: false, refusal: "two bases" }, true).goes).toBe(false);
+    const over = () => ({ ...goes, over: "dev changed a.ts" });
+    const conflict = { merge: () => ({ conflicts: true, taken: [] }) };
+    expect(judgeDrift(tip(), facts({ brought: over })).outcome).toBe("go");
+    expect(judgeDrift(tip(), facts({ brought: over, ...conflict })).outcome).toBe("refuse");
+    expect(judgeDrift(tip({ fixes: "B-1" }), facts({ brought: over })).outcome).toBe("sync");
+  });
   it("names the lists and the changelog a sync settles apart", () => {
     expect(takenWhy(tip(), ["q.txt", "CHANGELOG.md"])).toMatch(/\(q\.txt\); .*CHANGELOG\.md/);
   });
