@@ -4,7 +4,16 @@
 // project and its store are made once and copied to the same paths for each case. The command runs
 // in this process, its hub calls too, but for the first move, a process of its own.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
