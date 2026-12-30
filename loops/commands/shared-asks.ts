@@ -10,6 +10,7 @@ import { digestsNow } from "../fleet/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { awayNow, CAPTAIN_SESSION, factsPaths, readRecord, sessionPidFor } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { keepsWord } from "./answer-word.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
 type Env = Record<string, string | undefined>;
@@ -34,11 +35,20 @@ export function chatOf({ dir, env = process.env }: Reading): "main" | "extra" | 
   return name === CAPTAIN_SESSION ? "main" : "extra";
 }
 
-/** The projects that share the main backlog chat, by name, as their digests say it now; none without an inbox store. */
-export function sharingNow({ env = process.env, hub }: Omit<Reading, "dir"> = {}): string[] {
+/** Every project's digest as it is now; none without an inbox store. */
+function digestsOf({ env = process.env, hub }: Omit<Reading, "dir">) {
   const inbox = inboxStore(loadConfig({ env }).config);
-  if (!inbox) return [];
-  const digests = digestsNow({ store: storeFor(inbox.repo, { env }), env: env as NodeJS.ProcessEnv, hub });
+  if (!inbox) return {};
+  return digestsNow({ store: storeFor(inbox.repo, { env }), env: env as NodeJS.ProcessEnv, hub });
+}
+
+/** Whether PROJECT's release is known to keep the word an answer is given on. */
+export const keepsWordIn = (project: string, reading: Omit<Reading, "dir"> = {}): boolean =>
+  keepsWord(digestsOf(reading)[project]);
+
+/** The projects that share the main backlog chat, by name, as their digests say it now; none without an inbox store. */
+export function sharingNow(reading: Omit<Reading, "dir"> = {}): string[] {
+  const digests = digestsOf(reading);
   return Object.keys(digests)
     .filter((project) => digests[project]?.shared === true)
     .sort();

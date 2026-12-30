@@ -2,8 +2,8 @@
 // is on origin; anything else waits for further fixes.
 //
 //   answerStep(p, g, opts)   the answer, beside tagStep under the same conditions: the open
-//                         proposal's ask (attention's getAsk). "Not yet" (or a dismissal, or any
-//                         other text) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
+//                         proposal's ask (attention's getAsk). "Not yet" (or a dismissal, any
+//                         other text, or one decided for the user) keeps its ids as `notYet` and clears it; "Tag v<x>" writes
 //                         shipBrief to a per-version file beside the dispatcher's state and routes
 //                         the ship task (session-roles, US 9): with a coordinator live
 //                         (coordinator-live.ts coordinatorLiveIn) one message to the project's own
@@ -39,7 +39,11 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname } from "node:path";
-import { dismissAsk as dismissAskDefault, getAsk as getAskDefault } from "../attention/door.ts";
+import {
+  decidedForYou,
+  dismissAsk as dismissAskDefault,
+  getAsk as getAskDefault,
+} from "../attention/door.ts";
 import { loadConfig, storeNameOf } from "../config/config.ts";
 import { deliverLocal, ownMailbox } from "../messaging/door.ts";
 import {
@@ -266,7 +270,8 @@ export function answerStep(
     }
     const ask = getAsk(p.asks, id);
     if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
-    if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
+    // One decided for the user, on a standing order, is no yes of theirs.
+    if (ask?.answeredAt && ask.answer === `Tag v${version}` && !decidedForYou(ask)) {
       const answered = ask.answeredAt ?? null;
       // A ship already under way for this yes (the backlog session's or the coordinator's task,
       // or a run holding the lock) gets no second task: the kept ship clears on the tag and
@@ -300,7 +305,9 @@ export function answerStep(
     }
     // "Not yet", a dismissal, any other answer or a vanished ask: no yes, so no tag.
     update((s) => void (s.tagProposal = { notYet: ids }));
-    out(`tag proposal ${id}: ${ask?.answer ?? (ask ? "dismissed" : "gone")}; waiting for further fixes`);
+    out(
+      `tag proposal ${id}: ${ask?.answer ?? (ask ? "dismissed" : "gone")}${decidedForYou(ask) ? " (not the user's own yes)" : ""}; waiting for further fixes`,
+    );
   } catch (e) {
     out(`tag answer skipped: ${e instanceof Error ? e.message : String(e)}`);
   }

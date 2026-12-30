@@ -136,7 +136,10 @@ describe("the main chat, with two projects that share it", () => {
   it("answers one by its project's name, which ends its asker's wait, and refuses a second answer", async () => {
     three();
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    await answer("bakery/a1", "yes");
+    // Its digest shows no release that keeps an order: it would read there as the user's own answer.
+    await expect(answer("bakery/a1", "yes", "--order", "p1")).rejects.toThrow(/exit 1: .*order isn't enough/);
+    expect(hub.ask("bakery", "a1").answeredAt).toBeNull();
+    await answer("bakery/a1", "yes", "--said", "yes, do");
     expect(hub.ask("bakery", "a1").answer).toBe("yes");
     expect([hub.ask("mill", "a1").answer, getAsk(dir, "a1")?.answer ?? null]).toEqual([null, null]);
     /** @type {string[]} */ const heard = [];
@@ -149,7 +152,7 @@ describe("the main chat, with two projects that share it", () => {
       store: () => ({ form: "hub" }),
     });
     expect([code, heard]).toEqual([0, ["yes"]]);
-    await expect(answer("bakery/a1", "wait")).rejects.toThrow(/exit 1: .*answered/);
+    await expect(answer("bakery/a1", "wait", "--said", "wait")).rejects.toThrow(/exit 1: .*answered/);
     expect(hub.ask("bakery", "a1").answer).toBe("yes");
     log.mockRestore();
   });

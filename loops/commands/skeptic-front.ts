@@ -42,9 +42,10 @@
 //                                                          card's goals, one answer line asked for each,
 //                                                          and the last review's answers past one
 //   goals --topic <t> --tip <sha>                          those goals, as a JSON list
-//   order <p-id>                                           whether that entry of the ledger of the user's words
+//   order <p-id> [--standing] [--project <name>]           whether that entry of the ledger of the user's words
 //                                                          is an order for landings past the review rounds
-//                                                          that holds for this project now: exit 0, else 1 and why
+//                                                          (--standing: any order of theirs) that holds for
+//                                                          this project (or that one) now: exit 0, else 1 and why
 //   brief plan … --earlier <file>                          pass 2: pass 1's redesign and its answer
 //   brief … --parts                                        the brief's parts as JSON (briefParts: each
 //                                                          part's name and what it chose, no text)
@@ -110,12 +111,14 @@ import {
   isBuilder,
   isHotfix,
   listedSlices,
+  orderRefusal,
   orderRefused,
   planOf,
   prdOf,
   recordsDir,
   repoHere,
   speaker,
+  standingRefusal,
 } from "./review-facts.ts";
 import { reviewFlags, reviewerLaunch } from "./reviewer-launch.ts";
 
@@ -149,8 +152,9 @@ type Valued =
   | "model"
   | "minutes"
   | "as"
-  | "past-rounds";
-type Flag = "checklist" | "defaults" | "waits" | "json" | "parts" | "builder";
+  | "past-rounds"
+  | "project";
+type Flag = "standing" | "checklist" | "defaults" | "waits" | "json" | "parts" | "builder";
 type Opts = { offer: string[] } & Partial<Record<Valued, string>> & Partial<Record<Flag, boolean>>;
 
 function parse(argv: string[], valued: string[], flags: string[] = []) {
@@ -332,9 +336,13 @@ function gate(argv: string[]) {
   if (rest.length !== 1) fail(`usage: ${toolCmd.prd} skeptic gate <topic>`);
 }
 
-async function order([id, ...more]: string[]) {
-  if (!id || more.length) return fail(`usage: ${toolCmd.prd} skeptic order <p-id>`);
-  const why = await orderRefused(id);
+async function order(argv: string[]) {
+  const { opts, rest } = parse(argv, ["project"], ["standing"]);
+  const [id, ...more] = rest;
+  if (!id || more.length)
+    return fail(`usage: ${toolCmd.prd} skeptic order <p-id> [--standing] [--project <name>]`);
+  const rule = opts.standing ? standingRefusal : orderRefusal;
+  const why = await orderRefused(id, { rule, project: opts.project });
   if (why) fail(why);
 }
 

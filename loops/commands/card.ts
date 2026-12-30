@@ -118,7 +118,8 @@ function fileAnswered(
     throw e;
   }
   const filed = createAsk(dir, { kind: "question", topic, text, card: true });
-  answerAsk(dir, filed.id, words, marks);
+  // The session that accepts cards in away mode gives its own words, not the user's.
+  answerAsk(dir, filed.id, words, { ...marks, ...(marks.acceptedBy ? {} : { word: { said: words } }) });
   return getAsk(dir, filed.id) as CardAsk;
 }
 

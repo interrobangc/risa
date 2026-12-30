@@ -12,6 +12,8 @@ const NOTHING_ASKED = {
   until: null as string | null,
   resume: false,
   project: null as string | null,
+  /** The user's standing order a pause is given on. */
+  order: null as string | null,
   stop: false,
   restart: false,
   everySet: false,
@@ -76,6 +78,13 @@ const FLAGS = new Map<string, (o: Asked, w: Words) => void>([
       if (!o.project) throw new Error("--project takes a project's name");
     },
   ],
+  [
+    "--order",
+    (o, w) => {
+      o.order = w.word();
+      if (!/^p\d+$/.test(o.order)) throw new Error("--order takes an entry of the ledger (p<n>)");
+    },
+  ],
   ["--stop", (o) => void (o.stop = true)],
   ["--restart", (o) => void (o.restart = true)],
   ["--restarted", (o, w) => void (o.restarted = w.next() ?? "")],
@@ -135,6 +144,7 @@ function refusePairs(o: Asked) {
   if (o.project !== null && o.pause === null && !o.resume)
     throw new Error("--project goes with --pause or --resume");
   if (o.until !== null && o.pause === null) throw new Error("--until goes with --pause");
+  if (o.order !== null && (o.pause === null || o.resume)) throw new Error("--order goes with --pause");
   if (o.json && !o.once && !o.dryRun) throw new Error("--json goes with --once or --dry-run");
   if ((o.by !== null || o.why !== null) && o.waveGo === null)
     throw new Error("--by and --why go with --wave-go");
@@ -156,7 +166,7 @@ export function parse(argv: string[], ids: ReturnType<typeof backlogIds> | null 
     const take = FLAGS.get(a);
     if (!take)
       throw new Error(
-        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --json, --pause [<why>] [--until <id>] [--project <name>], --resume [--project <name>], --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
+        `dispatch: unknown argument ${a} (--every <s>, --once, --dry-run, --json, --pause [<why>] [--until <id>] [--order <p-id>] [--project <name>], --resume [--project <name>], --stop, --restart, --cap <n>|default, --allow <topic>|none, --wave-min <n>|default, --wave-go <topic> --by user|coordinator --why <text>)`,
       );
     take(o, words);
   }

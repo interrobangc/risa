@@ -99,7 +99,7 @@ export function sharedWords({ on, project, main }: { on: boolean; project: strin
       ].join(" "),
       backlog: [
         `${project} now shares this backlog chat (backlog.shared): you bring the user its questions too, each as <project>/<id>.`,
-        `\`${prd} asks --relay\` lists them and \`asks --short\` those shown before; mark one with \`asks --relayed ${project}/<id>\`, answer it with \`${prd} answer ${project}/<id> "<option>"\`, and never settle one yourself.`,
+        `\`${prd} asks --relay\` lists them and \`asks --short\` those shown before; mark one with \`asks --relayed ${project}/<id>\`, answer it as your \`risa:asking\` skill says, by that name, and never settle one yourself.`,
         `Facts and orders go to its coordinator: \`${prd} message ${project} --to coordinator "<text>"\`, an order in the user's quoted words.`,
         `Do nothing in its checkout. Start your wait again, so that it watches ${project} too.`,
       ].join(" "),
