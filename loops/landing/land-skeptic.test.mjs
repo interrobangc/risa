@@ -11,8 +11,9 @@ import { carryReport } from "./carry.ts";
 import { carried, testsRefusal } from "./carry-refusals.ts";
 import { CODEX_LOGIN } from "./codex-query.ts";
 import { verdictLine } from "./codex-review.ts";
-import { getRecord, recordVerdict } from "../review/door.ts";
+import { FIX_FIRST, getRecord, recordVerdict } from "../review/door.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const TOPIC = "throwaway-x";
 
@@ -206,7 +207,7 @@ describe("creditsGo: --no-review with Codex out of credits", () => {
     const blockers = code(tip, "blockers");
     const r = creditsGo(store, TOPIC, tip, "dev", repo, [go]);
     expect(r.ok, r.line).toBe(false);
-    expect(r.line).toContain(`${blockers}, newer than ${go}, found blockers`);
+    expect(r.line).toEqual(lineWith(blockers, `newer than ${go}`, "found blockers"));
   });
 });
 
@@ -265,6 +266,38 @@ describe("codeGo: a wave of Markdown and the durations table, with no code revie
 });
 
 // Markdown agents act on is reviewed as code is (RISA-5872).
+describe("codeGo: the round the gate needs next", () => {
+  it("is 2 after round-1 blockers, none at two round-2 blockers' tip and 3 on a fix, none past round 3 (RISA-2975, RISA-3137)", () => {
+    const { repo, store, commit } = setup();
+    const asked = (tip) => codeGo(store, TOPIC, tip, "dev", repo);
+    const blockers = (tip, round) =>
+      recordVerdict(store, {
+        kind: "code",
+        verdict: "blockers",
+        why: "read the diff",
+        topic: TOPIC,
+        tip,
+        round,
+      });
+    let tip = commit("b.ts", "work");
+    expect(asked(tip).round).toBe(1);
+    blockers(tip, 1);
+    expect(asked(tip).round).toBe(2);
+    tip = commit("b.ts", "fix 1");
+    blockers(tip, 2);
+    expect(asked(tip).round).toBe(2);
+    tip = commit("b.ts", "fix 2");
+    blockers(tip, 2);
+    // At the blockers' own tip no round runs: the refusal asks for a fix first.
+    expect(asked(tip).round).toBe(0);
+    expect(asked(tip).line).toContain(FIX_FIRST);
+    tip = commit("b.ts", "fix 3");
+    expect(asked(tip).round).toBe(3);
+    blockers(tip, 3);
+    expect(asked(commit("b.ts", "fix 4")).round).toBe(4);
+  });
+});
+
 describe("codeGo: a change of a skill", () => {
   it("needs a review of its own, and one after the review too", () => {
     const { repo, store, commit, code } = setup();
@@ -500,6 +533,6 @@ describe("a trunk merge that renumbered the branch's migration", () => {
   it("refuses when a file of the PR names the old number", () => {
     const { go, codex } = renumber({ branch: { "b.ts": `run("${OLD}")` } })();
     expect(go.ok, go.line).toBe(false);
-    expect(codex().notCarried).toContain("b.ts names a renumbered migration's old number");
+    expect(codex().notCarried).toEqual(lineWith("b.ts", "renumbered"));
   });
 });

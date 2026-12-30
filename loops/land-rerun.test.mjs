@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
 
@@ -109,24 +110,22 @@ describe("landing/land.sh's one rerun for a flake", () => {
     tip = git("rev-parse", "prd/throwaway-x");
   });
 
-  it("a flake in the branch's own files requests one fresh run and lands on its green", () => {
-    const r = land(verdict("flake", own), verdict("green", { runId: "902" }));
-    expect(r.status, out(r)).toBe(0);
-    expect(requests()).toEqual(["902"]);
-    expect(merged()).toBe(true);
-    expect(landEnd().reruns).toBe(1);
-    expect(r.stdout).toContain("on a flake in its own files (run 11): requesting one fresh run");
-    expect(r.stdout).toMatch(/Landed after one rerun for a flake: CI reran \w{7} once at components/);
-  });
-
-  it("a second flake refuses with today's text, after exactly one requested run", () => {
-    const r = land(verdict("flake", own), verdict("flake", { ...own, runId: "902" }));
+  it("a flake in the branch's own files requests one fresh run: a second flake refuses, its green lands", () => {
+    let r = land(verdict("flake", own), verdict("flake", { ...own, runId: "902" }));
     expect(r.status).toBe(2);
     expect(requests()).toEqual(["902"]);
     expect(out(r)).toContain("web/b.ts: wobbles");
     expect(existsSync(join(root, "ci-file.log"))).toBe(false);
-    expect(r.stderr).toContain("the components gate refused prd/throwaway-x: nothing landed");
+    expect(r.stderr).toEqual(lineWith("components gate", "refused", "prd/throwaway-x", "nothing landed"));
     expect(merged()).toBe(false);
+
+    r = land(verdict("flake", own), verdict("green", { runId: "902" }));
+    expect(r.status, out(r)).toBe(0);
+    expect(requests()).toEqual(["902", "902"]);
+    expect(merged()).toBe(true);
+    expect(landEnd().reruns).toBe(1);
+    expect(r.stdout).toEqual(lineWith("own files", "run 11", "fresh run"));
+    expect(r.stdout).toEqual(lineWith("one rerun", /\b[0-9a-f]{7}\b/, "components"));
   });
 
   describe("a shard that died in setup, its verdict already on the tip (RISA-4199)", () => {
@@ -135,19 +134,17 @@ describe("landing/land.sh's one rerun for a flake", () => {
     const failed = { tests: [], files: [], jobs: ["unit"], unnamedJobs: ["unit"] };
     const dead = () => verdict("file", { failed });
 
-    it("has its failed jobs rerun once, and lands on their green", () => {
-      const r = land(dead(), undefined, { jobs, rerun: verdict("green") });
-      expect(r.status, out(r)).toBe(0);
-      expect(requests()).toEqual(["rerun 11"]);
-      expect(merged()).toBe(true);
-    });
-
-    it("refuses as infra, nothing landed, when the rerun dies too", () => {
-      const r = land(dead(), verdict("green"), { jobs, rerun: dead() });
+    it("has its failed jobs rerun once: refuses as infra when they die again, lands on their green", () => {
+      let r = land(dead(), verdict("green"), { jobs, rerun: dead() });
       expect(r.status, out(r)).toBe(4);
       expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
       expect(requests()).toEqual(["rerun 11"]);
       expect(merged()).toBe(false);
+
+      r = land(dead(), undefined, { jobs, rerun: verdict("green") });
+      expect(r.status, out(r)).toBe(0);
+      expect(requests()).toEqual(["rerun 11", "rerun 11"]);
+      expect(merged()).toBe(true);
     });
 
     it("gets one fresh run when GitHub won't rerun it, an infra verdict alike", () => {

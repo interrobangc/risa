@@ -5,7 +5,7 @@
 // runningTopics) are the throwaway repo's own plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
   ANSWER_REFUSED_EXIT,
   codeNextRound,
@@ -235,9 +235,7 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.err).toBe("");
     const answer = r.out.split("## Your answer")[1].split("\n## ")[0];
     expect(answer).toContain("your final message");
-    expect(answer).toMatch(
-      /the session saves that message to a file and records it with `.* --findings <that file>`/,
-    );
+    expect(answer).toMatch(/`.*skeptic record .*--findings <that file>`/);
     expect(answer).not.toContain("your answer's file");
   });
 
@@ -344,7 +342,34 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.out).toContain("loops/f10.mjs:10");
     expect(r.out).not.toContain("loops/f11.mjs");
     expect(r.out).toMatch(/1 more path hint dropped/);
-    expect(r.out).toContain("money, data loss, a live deploy, a new dependency; and when unsure.");
+    expect(r.out).toContain("a live deploy");
+  });
+
+  it("the brief lists the cases a tip adds to test files the durations table has as slow; a table it can't read is said (RISA-6004)", async () => {
+    git("checkout", "-q", "-b", "slow-cases", wave1);
+    onTestFinished(() => void git("checkout", "-q", "-f", "prd/t"));
+    mkdirSync(join(repo, "ci"));
+    const table = join(repo, "ci/test-times.json");
+    writeFileSync(table, JSON.stringify({ files: { "slow.test.mjs": 10, "fast.test.mjs": 9.9 } }));
+    for (const name of ["slow", "fast"])
+      writeFileSync(join(repo, `${name}.test.mjs`), `it("the ${name} lamp glows", () => {});\n`);
+    git("add", ".");
+    git("commit", "-q", "-m", "lamps");
+    const tip = git("rev-parse", "HEAD");
+    const listed = await brief(tip, 1);
+    expect(listed.out).toContain("the slow lamp glows");
+    expect(listed.out).not.toContain("the fast lamp glows");
+    writeFileSync(table, "{}");
+    const unread = await brief(tip, 1);
+    expect(unread.code).toBe(0);
+    expect(unread.out).not.toContain("the slow lamp glows");
+    // The brief says why in the list's own part: the diff's stat names the table too.
+    const parts = JSON.parse((await brief(tip, 1, "--parts")).out);
+    expect(parts.find((p) => p.part === "new-cases")).toMatchObject({
+      cases: null,
+      why: expect.stringContaining("ci/test-times.json"),
+    });
+    expect(unread.err).toContain("ci/test-times.json");
   });
 
   it("a round-1 brief past a go diffs only from the go's tip, naming it; with no go, from the trunk (RISA-3089)", async () => {

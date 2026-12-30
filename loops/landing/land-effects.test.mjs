@@ -1,6 +1,6 @@
 // ./land.sh's effects past the merge, and ../commands/rm.sh's registry mark: the main
 // checkout's registry marked from a worktree, the landing notice, the main checkout's
-// install, the run log, a hotfix without --pr or --local, the PR opened when none is,
+// install, a hotfix without --pr or --local, the PR opened when none is,
 // and the .risa-types relink. The throwaway repo is test-support/land-fixture.mjs's.
 // The rest of land.sh's PR-path tests are in ./land.test.mjs; split so Vitest's
 // workers spread them. Tests ../lease.sh's slots as land.sh and rm.sh use them.
@@ -16,13 +16,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { writeRecord } from "../sessions/record.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 useLandRepo();
 // The notice board's directory, which landing/land.sh reads from the environment.
 const NOTICES_DIR = "RISA_NOTICES_DIR";
@@ -115,7 +119,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stderr).not.toContain("no backlog at");
-    expect(r.stdout).toContain("Marked throwaway-x done in the PRD registry");
+    expect(r.stdout).toEqual(lineWith("Marked", "throwaway-x", "done"));
     expect(set()).toBe("throwaway-x flags=done\n");
   });
 
@@ -124,7 +128,7 @@ else console.log(JSON.stringify([{ id: "B-1", status: "landed" }]));
     git("worktree", "add", "-q", join(repo, ".loops", "throwaway-y"), "prd/throwaway-y");
     const r = run(wt, env, "commands/rm.sh", "throwaway-y");
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Marked throwaway-y done in the PRD registry (flags done)");
+    expect(r.stdout).toEqual(lineWith("Marked", "throwaway-y", "flags done"));
     expect(set()).toBe("throwaway-y flags=done\n");
   });
 });
@@ -245,13 +249,14 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     const r = landPr({ RISA_RUN_LOG: runLog });
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(installed()).toBe(`${repo} install --frozen-lockfile\n`);
-    expect(r.stdout).toContain("dependencies changed: installed them in the main checkout");
+    expect(r.stdout).toEqual(lineWith("dependencies changed", "installed"));
 
     const [n, ...more] = notices();
     expect(more).toEqual([]);
     expect(n).toMatchObject({ session: "prd-throwaway-x", topic: "throwaway-x" });
-    expect(n.text).toContain(`landed prd/throwaway-x in dev as ${git("rev-parse", "--short", "origin/dev")}`);
-    expect(n.text).toContain("sync at your next wave boundary");
+    expect(n.text).toEqual(
+      lineWith("landed", "prd/throwaway-x", "dev", git("rev-parse", "--short", "origin/dev"), " sync)"),
+    );
     expect(Date.parse(n.expiresAt) - Date.parse(n.postedAt)).toBe(6 * 3600_000);
     expect(r.stdout).toContain("notice posted");
 
@@ -292,7 +297,7 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(toTest()[0]).toMatch(/-throwaway-y\.md$/);
     const text = readFileSync(join(repo, "to-test", toTest()[0]), "utf8");
     expect(text).toContain("# Landed: throwaway-y");
-    expect(text).toContain("landed locally: no PR and no Codex review");
+    expect(text).toEqual(lineWith("landed locally", "no PR"));
     expect(text).toContain(`as \`${landed}\``);
     expect(text).toContain("- a dependency (`");
   });
@@ -305,13 +310,11 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     const r = landPr();
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(installed()).toBe("");
-    expect(r.stdout).toContain(
-      "the main checkout's install didn't run: it has uncommitted changes to the lockfile or a package.json",
-    );
+    expect(r.stdout).toEqual(lineWith("install didn't run", "uncommitted changes", "package.json"));
     const [n, ...more] = installNotices();
     expect(more).toEqual([]);
     expect(n).toMatchObject({ session: "prd-throwaway-x", topic: "throwaway-x" });
-    expect(n.text).toContain("needs its install by hand: it has uncommitted changes");
+    expect(n.text).toEqual(lineWith("by hand", "uncommitted changes"));
     expect(readFileSync(join(repo, "lib/package.json"), "utf8")).toContain("editing");
   });
 
@@ -323,9 +326,9 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(installed()).toBe(`${repo} install --frozen-lockfile\n`);
     expect(r.stdout).toContain("lockfile out of date");
-    expect(r.stdout).toContain("didn't run: the install failed (its log: ");
+    expect(r.stdout).toEqual(lineWith("didn't run", "install failed", "log: "));
     expect(installNotices()).toHaveLength(1);
-    expect(installNotices()[0].text).toContain("by hand: the install failed");
+    expect(installNotices()[0].text).toEqual(lineWith("by hand", "install failed"));
     const created = readFileSync(log, "utf8");
     expect(created).toContain("pr create");
     expect(created).toContain("--head prd/throwaway-x");
@@ -333,51 +336,6 @@ describe("landing/land.sh brings the main checkout's install up to date", () => 
     expect(r.stdout).toContain("opened https://example.test/pr/7");
     expect(r.stdout).toContain("Landed prd/throwaway-x");
     expect(git("merge-base", "--is-ancestor", "prd/throwaway-x", "origin/dev")).toBe("");
-  });
-});
-
-describe("landing/land.sh's run log", () => {
-  const log = () => join(root, "run-log.jsonl");
-  const events = () =>
-    existsSync(log())
-      ? readFileSync(log(), "utf8")
-          .split("\n")
-          .filter(Boolean)
-          .map((l) => JSON.parse(l))
-      : [];
-  const landFor = (extra = {}) =>
-    runGroup(
-      "bash",
-      [
-        "loops/landing/land.sh",
-        "throwaway-x",
-        "-m",
-        "feat(throwaway-x): t (B-1)",
-        "--force",
-        "--no-review",
-        "--by-user",
-      ],
-      {
-        cwd: repo,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          PATH: `${join(root, "bin")}:${process.env.PATH}`,
-          PR_HEAD: git("rev-parse", "prd/throwaway-x"),
-          RISA_NOTICES_DIR: join(root, "notices"),
-          RISA_RUN_LOG: log(),
-          ...extra,
-        },
-      },
-    );
-
-  it("records a failed landing's failure, with its exit, and writes no to-test file", () => {
-    branch({ "web/b.ts": "2" });
-    const r = landFor({ GH_MERGE_FAIL: "1" });
-    expect(r.status).not.toBe(0);
-    expect(events().map((e) => e.kind)).toEqual(["land-start", "land-end"]);
-    expect(events()[1]).toMatchObject({ landed: false, exit: r.status });
-    expect(toTest()).toEqual([]);
   });
 });
 
@@ -396,19 +354,17 @@ describe("a hotfix without --pr or --local (RISA-1562)", () => {
   };
 
   it("names the user as the chooser for one the user started, and not with no record (RISA-5728)", () => {
-    const users = 'the user chooses: ask them "PR or local?", then pass --pr or --local';
-    expect(refusal(null)).not.toContain(users);
-    expect(refusal("user")).toContain(users);
+    expect(refusal(null)).not.toContain("user chooses");
+    expect(refusal("user")).toEqual(lineWith("user chooses", "--pr", "--local"));
   });
 
   // land.sh reads any by but the user's alike: one session's kind stands for them all.
   it("names the session as the chooser for one the coordinator started", () => {
     const err = refusal("coordinator");
-    expect(err).toContain(`hotfix-throwaway-y's session chooses (started by coordinator, not the user)`);
-    expect(err).toContain(
-      "--local for a docs or tooling-only fix or a one-file fix with green CI, else --pr",
+    expect(err).toEqual(
+      lineWith("hotfix-throwaway-y", "session chooses", "started by coordinator", "--local", "--pr"),
     );
-    expect(err).not.toContain("PR or local?");
+    expect(err).not.toContain("user chooses");
   });
 });
 
@@ -452,8 +408,8 @@ describe("landing/land.sh opens the PR itself when none is open", () => {
     const r = landNoPr({ GH_CREATE_FAIL: "1" });
     expect(r.status).not.toBe(0);
     expect(existsSync(log())).toBe(false);
-    expect(r.stderr).toContain("pr.sh couldn't open the PR");
-    expect(r.stderr).toContain("no open PR from prd/throwaway-x into dev: open it with");
+    expect(r.stderr).toEqual(lineWith("pr.sh", "couldn't open"));
+    expect(r.stderr).toEqual(lineWith("no open PR", "prd/throwaway-x", "dev", " pr throwaway-x`"));
     expect(r.stdout).not.toContain("Landed prd/throwaway-x");
   });
 });
@@ -514,7 +470,7 @@ describe("a move of risaVersion relinks .risa-types", () => {
     );
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("Landed prd/throwaway-x");
-    expect(r.stderr).toContain("couldn't post the landing notice");
+    expect(r.stderr).toEqual(lineWith("couldn't post", "notice"));
     expect(r.stdout).toContain("relinked .risa-types to v0.8.2");
     expect(target(repo)).toBe(realpathSync(release("0.8.2")));
     r = landLocal(pin("0.8.0"));

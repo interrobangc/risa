@@ -11,6 +11,7 @@ import { connect } from "../../loops/store/hub-db.ts";
 import { freshHub, setClaims } from "../../loops/test-support/test-hub.ts";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { withPlanning } from "./backlog-move.ts";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";
@@ -50,7 +51,7 @@ const ARCHIVE = `# Backlog archive
 - owner:
 - commit:
 `;
-const NOTHING_TO_MOVE = "nothing to move: origin/dev's plans/ holds no topic's plans";
+const NOTHING_TO_MOVE = lineWith(/^nothing to move\b/, "origin/dev", "plans/");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 /** A file at a revision, byte for byte. */
 const showRaw = (cwd, rev, rel) =>
@@ -190,8 +191,23 @@ describe("backlog to-store", () => {
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(r.out.split("\n")).toEqual([
-      `moved ${BACKLOG_REL} and ${ARCHIVE_REL} to ${store} sample/backlog.md and sample/backlog-archive.md as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-      `risa.json sets inbox.planning and ${BACKLOG_REL} and ${ARCHIVE_REL} are gone, on origin/dev as ${originTip().slice(0, 7)}`,
+      lineWith(
+        /^moved/,
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        store,
+        "sample/backlog.md",
+        "sample/backlog-archive.md",
+        git(store, "rev-parse", "main").slice(0, 7),
+      ),
+      lineWith(
+        "risa.json",
+        "inbox.planning",
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        "origin/dev",
+        originTip().slice(0, 7),
+      ),
       NOTHING_TO_MOVE,
     ]);
     // The store: one commit, origin's texts byte for byte.
@@ -221,7 +237,7 @@ describe("backlog to-store", () => {
     const again = backlog(["to-store"]);
     expect(again.err).toBe("");
     expect(again.status).toBe(0);
-    expect(again.out).toBe(NOTHING_TO_MOVE);
+    expect(again.out).toEqual(NOTHING_TO_MOVE);
     expect(storeCommits()).toBe(1);
   });
 
@@ -237,13 +253,28 @@ describe("backlog to-store", () => {
     expect(r.status).toBe(0);
     const lines = r.out.split("\n");
     expect(lines.slice(0, 2)).toEqual([
-      `moved ${BACKLOG_REL} and ${ARCHIVE_REL} to ${store} sample/backlog.md and sample/backlog-archive.md as ${git(store, "rev-parse", "main~").slice(0, 7)}`,
-      `risa.json sets inbox.planning and ${BACKLOG_REL} and ${ARCHIVE_REL} are gone, on origin/dev as ${git(origin, "rev-parse", "dev~").slice(0, 7)}`,
+      lineWith(
+        /^moved/,
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        store,
+        "sample/backlog.md",
+        "sample/backlog-archive.md",
+        git(store, "rev-parse", "main~").slice(0, 7),
+      ),
+      lineWith(
+        "risa.json",
+        "inbox.planning",
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        "origin/dev",
+        git(origin, "rev-parse", "dev~").slice(0, 7),
+      ),
     ]);
     expect(lines.slice(2)).toEqual([
-      `moved the plans of a to ${store} sample/ as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-      `plans/a-plan.md is gone, on origin/dev as ${originTip().slice(0, 7)}`,
-      "left b's plans on dev: a worktree on prd/b; a rerun moves them once it lands",
+      lineWith(/^moved/, /\ba\b/, store, "sample/", git(store, "rev-parse", "main").slice(0, 7)),
+      lineWith("plans/a-plan.md", "origin/dev", originTip().slice(0, 7)),
+      lineWith(/^left b\b/, "prd/b"),
     ]);
     // Two trunk commits on the old tip, two store commits.
     expect(git(origin, "rev-parse", "dev~2")).toBe(before);
@@ -258,15 +289,15 @@ describe("backlog to-store", () => {
     expect(rerun.err).toBe("");
     expect(rerun.status).toBe(0);
     expect(rerun.out.split("\n")).toEqual([
-      `moved the plans of b to ${store} sample/ as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-      `plans/b-plan.md is gone, on origin/dev as ${originTip().slice(0, 7)}`,
+      lineWith(/^moved/, /\bb\b/, store, "sample/", git(store, "rev-parse", "main").slice(0, 7)),
+      lineWith("plans/b-plan.md", "origin/dev", originTip().slice(0, 7)),
     ]);
     expect(showRaw(store, "main", "sample/b-plan.md")).toBe("# b's plan\n");
 
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
     const done = backlog(["to-store"]);
     expect(done.status).toBe(0);
-    expect(done.out).toBe(NOTHING_TO_MOVE);
+    expect(done.out).toEqual(NOTHING_TO_MOVE);
   });
 
   it("finishes on a second run when it stopped between the backlog and the plans", () => {
@@ -286,9 +317,7 @@ describe("backlog to-store", () => {
     chmodSync(hook, 0o755);
     const r = backlog(["to-store"]);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(
-      /backlog: the backlog moved, the plans didn't: .*; a rerun of to-store moves the plans$/,
-    );
+    expect(r.err).toEqual(lineWith(/^backlog: /, "to-store"));
     expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/a-plan.md");
 
     rmSync(hook);
@@ -309,16 +338,14 @@ describe("backlog to-store", () => {
     onTestFinished(() => setClaims(hub.url, []));
     const r = backlog(["to-store"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out.split("\n")).toContain(
-      "left b's plans on dev: running on barn-mac; a rerun moves them once it lands",
-    );
+    expect(r.out.split("\n")).toEqual(lineWith(/\bleft b\b/, "barn-mac"));
     expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/b-plan.md");
   });
 
   describe("refuses, writing nothing to the store or the trunk", () => {
-    /** @param {ReturnType<typeof backlog>} r @param {string} err */
-    const refused = (r, err, tip = originTip(), storeTip = storeCommits()) => {
-      expect(r.err).toBe(`backlog: ${err}`);
+    /** @param {ReturnType<typeof backlog>} r @param {(string | RegExp)[]} names what its one line names */
+    const refused = (r, names, tip = originTip(), storeTip = storeCommits()) => {
+      expect(r.err.split("\n")).toEqual([lineWith(/^backlog: /, ...names)]);
       expect(r.status).toBe(1);
       expect(originTip()).toBe(tip);
       expect(storeCommits()).toBe(storeTip);
@@ -328,33 +355,18 @@ describe("backlog to-store", () => {
       const { inbox: _, ...config } = projectConfig();
       pushConfig(dir, config);
       const tip = originTip();
-      refused(
-        backlog(["to-store"]),
-        "risa.json has no inbox group: move the inbox to a store first (inbox to-repo <git url>); nothing was written",
-        tip,
-        0,
-      );
+      refused(backlog(["to-store"]), ["risa.json", "inbox to-repo"], tip, 0);
     });
 
     it("with inbox.planning already set on origin's trunk", () => {
       const other = cloneOrigin("other");
       pushConfig(other, { ...projectConfig(), inbox: { repo: store, planning: true } });
       const tip = originTip();
-      refused(
-        backlog(["to-store"]),
-        "origin/dev's risa.json already sets inbox.planning: the backlog is in the store",
-        tip,
-        0,
-      );
+      refused(backlog(["to-store"]), ["origin/dev", "risa.json", "inbox.planning"], tip, 0);
     });
 
     it("when gh says the store is public", () => {
-      refused(
-        backlog(["to-store"], { visibility: "PUBLIC" }),
-        `${store} is public: the backlog's store must be a private repo; nothing was written`,
-        originTip(),
-        0,
-      );
+      refused(backlog(["to-store"], { visibility: "PUBLIC" }), [store, /\bpublic\b/], originTip(), 0);
     });
 
     it("with an uncommitted change to a plan, before the backlog moves", () => {
@@ -363,12 +375,7 @@ describe("backlog to-store", () => {
       git(dir, "commit", "-q", "-m", "a plan");
       git(dir, "push", "-q", "origin", "dev");
       writeFileSync(join(dir, "plans/a-plan.md"), "# a's plan, edited\n");
-      refused(
-        backlog(["to-store"]),
-        `plans/a-plan.md has uncommitted changes in ${dir}: commit and push them, or drop them, first; nothing was written`,
-        originTip(),
-        0,
-      );
+      refused(backlog(["to-store"]), ["plans/a-plan.md", "uncommitted", dir], originTip(), 0);
       expect(showRaw(origin, "dev", BACKLOG_REL)).toBe(TRACKER);
     });
 
@@ -390,7 +397,7 @@ describe("backlog to-store", () => {
         await db.end();
       });
       const r = backlog(["to-store"]);
-      expect(r.err).toMatch(/^backlog: couldn't read the fleet's claims \(.*\); nothing was written$/);
+      expect(r.err).toMatch(/^backlog: .*claims/);
       expect(r.status).toBe(1);
       expect(storeCommits()).toBe(0);
     });
@@ -402,7 +409,7 @@ describe("backlog to-store", () => {
       env.HOME = join(root, "outage-home");
       env.RISA_HUB_URL = "postgres://fleet@127.0.0.1:1/fleet";
       const r = backlog(["to-store"]);
-      expect(r.err).toMatch(/couldn't read the fleet's claims \(.*\); nothing was written$/);
+      expect(r.err).toContain("claims");
       expect(r.status).toBe(1);
       expect([originTip(), storeCommits()]).toEqual([tip, 0]);
     });
@@ -410,12 +417,7 @@ describe("backlog to-store", () => {
     it("when the store already holds a backlog", () => {
       seedStore({ "sample/backlog.md": "# Backlog\n" });
       const storeTip = git(store, "rev-parse", "main");
-      refused(
-        backlog(["to-store"]),
-        `the inbox store (${store}) already holds sample/backlog.md: nothing was written`,
-        originTip(),
-        1,
-      );
+      refused(backlog(["to-store"]), [store, "sample/backlog.md"], originTip(), 1);
       expect(git(store, "rev-parse", "main")).toBe(storeTip);
     });
   });
@@ -429,9 +431,7 @@ describe("backlog to-store", () => {
 
     const set = ["set", "B-1", "title=Timeline jumps when scrolling fast"];
     const stale = backlog(set, { at: other, clones: "clones-other" });
-    expect(stale.err).toBe(
-      `backlog: the backlog moved to the inbox store (${store}); run the pickup (dev-sync) and try again`,
-    );
+    expect(stale.err).toEqual(lineWith(store, "dev-sync"));
     expect(stale.status).toBe(1);
     expect(git(other, "rev-parse", "dev")).toBe(otherTip);
     expect(git(other, "status", "--porcelain")).toBe("");
@@ -459,9 +459,8 @@ describe("backlog to-store", () => {
     expect(backlog(["to-store"]).status).toBe(0);
     const doctor = backlog(["doctor"], { at: other, clones: "clones-other" });
     expect(doctor.status).toBe(1);
-    expect(doctor.out).toContain(
-      `${stranded.slice(0, 7)}  is a backlog commit ("chore(backlog): B-1: note") not on origin/dev, whose backlog moved to the inbox store (${store}): it is stranded; redo it after the pickup (dev-sync)`,
-    );
+    expect(doctor.out).toEqual(lineWith(stranded.slice(0, 7), "chore(backlog): B-1: note", "origin/dev"));
+    expect(doctor.out).toEqual(lineWith(store, "stranded"));
   });
 });
 

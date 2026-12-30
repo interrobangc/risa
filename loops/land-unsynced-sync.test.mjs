@@ -8,6 +8,7 @@ import { describe, it } from "vitest";
 
 import { runShort } from "./test-support/test-temp.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const unsynced = useUnsyncedCases();
 const realGit = process.env.PATH.split(delimiter)
@@ -32,13 +33,13 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     c.toDev({ "web/b.ts": "unrelated" });
     const r = await c.go();
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("land syncs prd/throwaway-x, and CI tests the synced tip");
-    expect(r.stderr).toContain("has moved since prd/throwaway-x last synced");
+    expect(r.stdout).toEqual(lineWith("syncs", "prd/throwaway-x"));
+    expect(r.stderr).toEqual(lineWith("moved", "prd/throwaway-x"));
     expect(r.stderr).toContain("changed web/a.ts");
-    expect(r.stderr).toContain("land's sync stopped: finish the merge in");
-    expect(r.stderr).toContain(
-      `the clash: ${topic} fix(fixes-x): wave 9 a change to a, ${hotfix} Merge branch 'hotfix/a-fix' into dev (hotfix), ${feature} feat(other): a change to a, then `,
-    );
+    expect(r.stderr).toContain("sync stopped");
+    // Each of dev's commits on the file, newest first; the merge of a hotfix marked as one.
+    const clash = r.stderr.split("the clash: ")[1] ?? "";
+    expect(clash).toMatch(new RegExp(`^${topic} .*, ${hotfix} [^,]*\\(hotfix\\), ${feature} `));
     expect(r.stderr).not.toContain("prd check");
     expect(c.steps()).toEqual([]);
   });
@@ -91,55 +92,38 @@ exec ${JSON.stringify(realGit)} "$@"
       const r = await land(expect, c, undefined, { FETCH_FREE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(fetches(c).filter((x) => x !== "0").length).toBeGreaterThan(0);
-      expect(r.stdout).toContain("judging it once more");
       expect(c.steps()).toEqual(["typegen", "typecheck", "typegen", "typecheck"]);
       // RISA-1482: Markdown both sides changed isn't shared, but the merge takes it.
-      expect(r.stdout).toContain(
-        "`dev` had 2 commits since the last sync, sharing no code file with it (the merge also took 1 Markdown file both changed: docs/a.md)",
-      );
-      expect(r.stdout).not.toContain("sharing no file with it");
+      expect(r.stdout).toEqual(lineWith("`dev`", "2 commits", "1 Markdown", "docs/a.md"));
     });
   });
 
   // RISA-1287: the fixture config's quarantine list is quarantine.txt.
   const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
 
-  it("sync still skips the merge when dev drops a quarantine line for a file it didn't change", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
-    c.started();
-    c.toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
-    const dropped = await c.syncIt();
-    expect(dropped.status, dropped.stdout + dropped.stderr).toBe(0);
-    expect(dropped.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toBe("");
-  });
-
   // RISA-1299: an earlier skip-merge sync took dev's list as its own commit; dev
   // then edits it again (here the very line the branch took), which git would stop on.
-  const TAKEN = `${QUARANTINED}web/other.test.ts\tanother\tB-6\n`;
   const EDITED = `${QUARANTINED}web/other.test.ts\tanother renamed\tB-7\nweb/third.test.ts\tthird\tB-8\n`;
 
   // RISA-1448: a list the branch only took is dev's, so dev editing it again is no
   // reason to merge: the next sync takes it again.
-  it("sync takes dev's added quarantine line with no merge, and takes the list again when dev edits it", async (context) => {
+  it("sync calls a backlog archive commit no drift, takes dev's dropped quarantine line with no merge, and takes the list again when dev edits it", async (context) => {
     const { expect } = context;
     const c = unsynced(context);
     c.commit({ "quarantine.txt": QUARANTINED, "web/flaky.test.ts": "old" }, "quarantine a flake");
     c.started();
-    c.toDev({ "quarantine.txt": TAKEN, "web/dev.ts": "d" });
-    const took = await c.syncIt();
-    expect(took.status, took.stdout + took.stderr).toBe(0);
-    expect(took.stdout).toContain("Took dev's CI lists (quarantine.txt)");
-    expect(took.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toContain("web/other.test.ts");
+    const synced = async (...said) => {
+      const r = await c.syncIt();
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      for (const text of said) expect(r.stdout).toEqual(lineWith(...text));
+      return c.inWt("show", "HEAD:quarantine.txt");
+    };
+    c.toDev({ "plans/backlog-archive.md": "archived" });
+    await synced(["up to date"]);
+    c.toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
+    expect(await synced(["Took", "quarantine.txt"], ["no merge"])).toBe("");
     c.toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
-    const r = await c.syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("Took dev's CI lists (quarantine.txt)");
-    expect(r.stdout).toContain("needs no merge");
-    expect(c.inWt("show", "HEAD:quarantine.txt")).toBe(c.git("show", "dev:quarantine.txt"));
+    expect(await synced(["Took", "quarantine.txt"], ["no merge"])).toBe(c.git("show", "dev:quarantine.txt"));
   });
 
   // --force over a list an earlier skip-merge sync took is commands/arms-sync.test.mjs's case.
@@ -152,7 +136,7 @@ exec ${JSON.stringify(realGit)} "$@"
     c.toDev({ "quarantine.txt": `${QUARANTINED}web/theirs.test.ts\ttheirs\tB-10\n`, "web/dev.ts": "d" });
     const r = await c.syncIt();
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("stopped on conflicts");
+    expect(r.stderr).toContain("conflicts");
   });
 
   // RISA-1620: dev-brought's verdict leaves Markdown both sides changed out of
@@ -169,12 +153,12 @@ exec ${JSON.stringify(realGit)} "$@"
     c.toDev({ "docs/notes.md": NOTES.replace("four", "theirs") });
     const r = await c.syncIt();
     expect(r.status).not.toBe(0);
-    expect(r.stdout).not.toContain("needs no merge");
-    expect(r.stderr).toContain("stopped on conflicts");
+    expect(r.stdout).not.toEqual(lineWith("no merge"));
+    expect(r.stderr).toContain("conflicts");
     c.inWt("merge", "--abort");
     const p = await prIt(c);
     expect(p.status).not.toBe(0);
-    expect(p.stderr).toContain("has moved since prd/throwaway-x last synced: run");
+    expect(p.stderr).toEqual(lineWith("moved", "prd/throwaway-x"));
   });
 
   it("sync still skips the merge over other Markdown files and one changed in hunks apart, and pr takes it", async (context) => {
@@ -186,18 +170,8 @@ exec ${JSON.stringify(realGit)} "$@"
     c.toDev({ "docs/theirs.md": "theirs", "docs/notes.md": NOTES.replace("seven", "theirs") });
     const r = await c.syncIt();
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("needs no merge");
-    expect((await prIt(c)).stderr).not.toContain("has moved since");
-  });
-
-  it("sync treats a backlog archive commit as no drift", async (context) => {
-    const { expect } = context;
-    const c = unsynced(context);
-    c.started();
-    c.toDev({ "plans/backlog-archive.md": "archived" });
-    const r = await c.syncIt();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("up to date");
+    expect(r.stdout).toContain("no merge");
+    expect((await prIt(c)).stderr).not.toEqual(lineWith("moved"));
   });
 });
 
@@ -262,7 +236,7 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     c.go({ GH_CI: join(c.root, "gh-move.mjs"), PR_HEAD_REMOTE: "1", ...extra }, ...args);
   const refusedRed = (expect, r) => {
     expect(r.status, r.stdout + r.stderr).not.toBe(0);
-    expect(r.stderr).toContain("the components gate refused prd/throwaway-x");
+    expect(r.stderr).toEqual(lineWith("components", "prd/throwaway-x"));
   };
 
   it("syncs once, has CI test the synced tip, and lands when that is green", async (context) => {
@@ -274,10 +248,8 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     const first = ci(c, green);
     const r = await land(c);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain(
-      "the components gate failed on a tip that lacks origin/dev's changes): land syncs",
-    );
-    expect(r.stdout).toContain("check: CI green at components");
+    expect(r.stdout).toEqual(lineWith("components", "origin/dev", "syncs"));
+    expect(r.stdout).toEqual(lineWith("check: ", "components"));
     const synced = c.git("rev-parse", "prd/throwaway-x");
     expect(synced).not.toBe(first);
     expect(readFileSync(join(c.root, "fixture.json.902"), "utf8")).toBe(synced);

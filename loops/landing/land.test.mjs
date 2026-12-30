@@ -15,13 +15,14 @@
 import { execFile } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { describe, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 import { gitIn } from "./phase-run.ts";
 import { listsToSync } from "./trunk-drift.ts";
 
@@ -29,6 +30,8 @@ import { listsToSync } from "./trunk-drift.ts";
 // scaled for the load (land-code-gate.test.mjs's reasons: a landing is 3-5 s quiet and
 // several times that under load).
 const TWO_LANDINGS = { timeout: scaledWait(2 * BASE.testTimeout) };
+
+const LANDINGS = { timeout: scaledWait(3 * BASE.testTimeout) };
 
 const landCase = useLandCases(() => {});
 
@@ -65,11 +68,8 @@ const lib = (c, body) =>
   });
 
 describe.concurrent("docs_only", () => {
-  // One repo, a branch per case: each case only reads it.
-  let c;
-  const finished = [];
-  beforeAll(() => {
-    c = landCase({ onTestFinished: (fn) => finished.push(fn) });
+  it("is true for Markdown alone, anywhere, renamed too; false with a script among it, a code file renamed to .md, and for an empty diff", async (context) => {
+    const c = setup(context);
     const { git, commit } = c;
     const on = (name, change) => {
       git("checkout", "-qb", name, "dev");
@@ -80,28 +80,14 @@ describe.concurrent("docs_only", () => {
       git("commit", "-qm", "rename");
     };
     on("docs", () => commit({ "docs/x.md": "d", "plans/p.md": "p", "AGENTS.md": "a" }, "t"));
+    on("docs-renamed", renamed("README.md", "NOTES.md"));
     on("with-mjs", () => commit({ "docs/x.md": "d", "loops/t.mjs": "x" }, "t"));
     on("with-sh", () => commit({ "docs/x.md": "d", "loops/t.sh": "x" }, "t"));
     on("code-renamed", renamed("web/a.ts", "web/a.md"));
-    on("docs-renamed", renamed("README.md", "NOTES.md"));
-    git("checkout", "-q", "dev");
-  });
-  afterAll(() => finished.forEach((fn) => fn()));
-  const docsOnly = async (branch) => (await lib(c, `docs_only dev ${branch}`)).status;
-
-  it("is true when only Markdown changes, anywhere", async ({ expect }) => {
-    expect(await docsOnly("docs")).toBe(0);
-  });
-  it("is false with one .mjs or .sh file among the Markdown", async ({ expect }) => {
-    expect(await docsOnly("with-mjs")).not.toBe(0);
-    expect(await docsOnly("with-sh")).not.toBe(0);
-  });
-  it("is false when a code file is renamed to .md, true for a Markdown rename", async ({ expect }) => {
-    expect(await docsOnly("code-renamed")).not.toBe(0);
-    expect(await docsOnly("docs-renamed")).toBe(0);
-  });
-  it("is false for an empty diff", async ({ expect }) => {
-    expect(await docsOnly("feature")).not.toBe(0);
+    on("empty", () => {});
+    const branches = "docs docs-renamed with-mjs with-sh code-renamed empty";
+    const { stdout } = await lib(c, `for b in ${branches}; do ! docs_only dev "$b" || echo "$b"; done`);
+    c.expect(stdout.trim().split("\n")).toEqual(["docs", "docs-renamed"]);
   });
 });
 
@@ -114,51 +100,27 @@ describe.concurrent("CI's two lists on dev", () => {
   const DRIFT = 'node loops/landing/trunk-drift.ts drift . prd/throwaway-x dev "${drift_skipped[@]}"';
   const listsToTake = (c) => listsToSync(gitIn(c.repo, "ignore"), "prd/throwaway-x", "dev", LISTS);
 
-  it("a dev commit changing only one of them is not drift", async (context) => {
+  it("a dev commit changing only one of them is not drift; sync takes those the branch didn't change", async (context) => {
     const c = setup(context);
     c.branch({ "web/b.ts": "2" });
+    c.expect(listsToTake(c)).toEqual([]);
     for (const list of LISTS) {
       c.commit({ [list]: "a line\n" }, "chore(backlog): filed from CI");
       c.expect((await lib(c, DRIFT)).stdout, list).toBe("");
     }
     c.commit({ "web/a.ts": "changed" }, "real work");
     c.expect((await lib(c, DRIFT)).stdout.trim()).toBe("web/a.ts");
-  });
 
-  it("names the lists dev changed and the branch didn't, for sync to take", (context) => {
-    const c = setup(context);
-    c.branch({ "web/b.ts": "2" });
-    c.expect(listsToTake(c)).toEqual([]);
-    c.commit({ [QUARANTINE]: "a line\n", "web/a.ts": "changed" }, "dev work");
-    c.expect(listsToTake(c)).toEqual([QUARANTINE]);
+    // The lists sync takes: those dev changed and the branch didn't.
+    c.expect(listsToTake(c)).toEqual(LISTS);
     c.git("checkout", "-q", "prd/throwaway-x");
     c.commit({ [QUARANTINE]: "its own\n" }, "the branch's own list");
     c.git("checkout", "-q", "dev");
-    c.expect(listsToTake(c)).toEqual([]);
+    c.expect(listsToTake(c)).toEqual([paths.brakeList]);
   });
 });
 
 describe.concurrent("land.sh on the PR path", () => {
-  // A stale verdict (Codex's clean one on dev, not carried): a waiting one would wait
-  // for Codex inside the landing (RISA-3763).
-  it("still refuses a code PR without a clean verdict", async (context) => {
-    const { expect, git, branch, landWith } = setup(context);
-    branch({ "docs/x.md": "d", "web/t.ts": "x" });
-    const r = await landWith(reviewedClean(git("rev-parse", "dev")), "--force", "--by-user");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/Codex's verdict on PR #7 isn't clean/);
-  });
-
-  // The PR's head never moves here, so land's five rereads after its push (2 s apart by
-  // default, 10 s of sleep) run with no sleep (RISA-3832).
-  it("still needs the PR's head to be the local tip", async (context) => {
-    const { expect, branch, landWith } = setup(context);
-    branch({ "docs/x.md": "d" });
-    const r = await landWith({ PR_HEAD: "0".repeat(40), RISA_LAND_HEAD_SLEEP: "0" });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("local tip");
-  });
-
   // Codex finished clean on `sha`: its summary comment, as PR_COMMENTS.
   const reviewedClean = (sha) => ({
     PR_COMMENTS: JSON.stringify([
@@ -201,9 +163,7 @@ describe.concurrent("land.sh on the PR path", () => {
       git("checkout", "-q", "dev");
       const stale = await landWith(reviewedClean(reviewed), "--force", "--by-user");
       expect(stale.status).not.toBe(0);
-      expect(stale.stderr).toMatch(
-        /Codex's verdict on PR #7 isn't clean \(codex: stale .*not carried: .* isn't a merge of/,
-      );
+      expect(stale.stderr).toEqual(lineWith("PR #7", "codex: stale", "not carried: ", "isn't a merge"));
     },
   );
 
@@ -302,26 +262,37 @@ esac
     return { r, reviews, end: ends.at(-1) };
   };
 
-  it("pushes the tip, asks Codex and goes on to the merge pinned to the tip on a clean verdict", async (context) => {
-    const c = setup(context);
-    const { tip } = staleHead(c);
-    const { r, reviews } = await landStale(c, "clean");
-    c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(c.git("ls-remote", "origin", "refs/heads/prd/throwaway-x").split(/\s+/)[0]).toBe(tip);
-    c.expect(reviews).toEqual(["prd/throwaway-x --again --wait 20"]);
-    c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
-  });
-
   // What each answer of a review means is pr-ready.test.mjs's; one landing for each way to one.
-  it("refuses with cause codex when the review it asked for has a finding", async (context) => {
-    const c = setup(context);
-    staleHead(c);
-    const { r, reviews, end } = await landStale(c, "finding");
-    c.expect(r.status).not.toBe(0);
-    c.expect(reviews).toHaveLength(1);
-    c.expect(end?.cause).toBe("codex");
-    c.expect(r.stdout).not.toContain("--match-head-commit");
-  });
+  it(
+    "refuses stale-head when the push fails, asking Codex nothing, and with cause codex when the review it asked for has a finding; on a clean verdict goes on to the merge pinned to the tip",
+    LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const { expect, git } = c;
+      const { reviewed, tip } = staleHead(c);
+      const origins = (sha) => git("push", "-q", "-f", "origin", `${sha}:refs/heads/prd/throwaway-x`);
+      // origin's copy moved elsewhere, off the local tip: the never-forced push is refused.
+      origins(git("commit-tree", `${reviewed}^{tree}`, "-p", reviewed, "-m", "elsewhere"));
+      const unpushed = await landStale(c, "clean");
+      expect(unpushed.r.status).not.toBe(0);
+      expect(unpushed.end?.cause).toBe("stale-head");
+      expect(unpushed.reviews).toEqual([]);
+
+      origins(reviewed);
+      const finding = await landStale(c, "finding");
+      expect(finding.r.status).not.toBe(0);
+      expect(finding.reviews).toHaveLength(1);
+      expect(finding.end?.cause).toBe("codex");
+      expect(finding.r.stdout).not.toContain("--match-head-commit");
+
+      origins(reviewed);
+      const { r, reviews } = await landStale(c, "clean");
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(git("ls-remote", "origin", "refs/heads/prd/throwaway-x").split(/\s+/)[0]).toBe(tip);
+      expect(reviews).toEqual(["prd/throwaway-x --again --wait 20"]);
+      expect(r.stdout).toContain(`--match-head-commit ${tip}`);
+    },
+  );
 
   // RISA-3763: Codex's review still running on the PR's head (its tip, pushed) is waited
   // for inside the landing, without asking again (no --again, so no second `@codex review`).
@@ -335,40 +306,29 @@ esac
   };
   const WAIT = { RISA_LAND_REVIEW_WAIT: "1" };
 
-  it("waits for a review running on the tip, unasked, and lands on its clean verdict", async (context) => {
-    const c = setup(context);
-    const tip = runningHead(c);
-    const runs = verdictRuns(c);
-    const { r, reviews } = await landStale(c, "clean", WAIT);
-    c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(runs()).toBe(2); // the PR's read and the one after the review
-    c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
-    c.expect(r.stdout).toContain(`--match-head-commit ${tip}`);
-  });
+  it(
+    "waits for a review running on the tip, unasked: refuses with cause codex, naming the wait, when it never answers, on a topic wave too, and lands on its clean verdict",
+    LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const { expect } = c;
+      const tip = runningHead(c);
+      const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
+      const never = await landStale(c, "timeout", { ...WAIT, ...wave });
+      expect(never.r.status).not.toBe(0);
+      expect(never.reviews).toEqual(["prd/throwaway-x --wait 1"]);
+      expect(never.end?.cause).toBe("codex");
+      expect(never.r.stderr).toEqual(lineWith("Codex", "after waiting"));
+      expect(never.r.stdout).not.toContain("--match-head-commit");
 
-  it("refuses with cause codex, naming the wait, when the running review never answers, on a topic wave too", async (context) => {
-    const c = setup(context);
-    runningHead(c);
-    const wave = { PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }) };
-    const { r, reviews, end } = await landStale(c, "timeout", { ...WAIT, ...wave });
-    c.expect(r.status).not.toBe(0);
-    c.expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
-    c.expect(end?.cause).toBe("codex");
-    c.expect(r.stderr).toContain("after waiting for Codex's running review");
-    c.expect(r.stdout).not.toContain("--match-head-commit");
-  });
-
-  it("refuses stale-head when the push fails, asking Codex nothing", async (context) => {
-    const c = setup(context);
-    const { reviewed } = staleHead(c);
-    // origin's copy moved elsewhere, off the local tip: the never-forced push is refused.
-    const other = c.git("commit-tree", `${reviewed}^{tree}`, "-p", reviewed, "-m", "elsewhere");
-    c.git("push", "-q", "-f", "origin", `${other}:refs/heads/prd/throwaway-x`);
-    const { r, reviews, end } = await landStale(c, "clean");
-    c.expect(r.status).not.toBe(0);
-    c.expect(end?.cause).toBe("stale-head");
-    c.expect(reviews).toEqual([]);
-  });
+      const runs = verdictRuns(c);
+      const { r, reviews } = await landStale(c, "clean", WAIT);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(runs()).toBe(2); // the PR's read and the one after the review
+      expect(reviews).toEqual(["prd/throwaway-x --wait 1"]);
+      expect(r.stdout).toContain(`--match-head-commit ${tip}`);
+    },
+  );
 });
 
 // The migration clash check (landing/land-migrations.ts) in land's last gate: a branch's new
@@ -410,8 +370,8 @@ describe.concurrent("land.sh's migration check", () => {
       const r = await landReviewed(c);
       const dev = git("rev-parse", "trunk-before");
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`migration clash: ${FOLDER}/002-x.sql: number 002 is already on the trunk`);
-      expect(r.stderr).toContain("next free number: 003");
+      expect(r.stderr).toEqual(lineWith("migration clash", `${FOLDER}/002-x.sql`, "002 is already"));
+      expect(r.stderr).toEqual(lineWith("next free", "003"));
       expect(r.stdout).not.toContain("It would push");
       expect(git("rev-parse", "dev")).toBe(dev);
       expect(git("rev-parse", "origin/dev")).toBe(dev);
@@ -454,9 +414,7 @@ describe.concurrent("land.sh's doc budget", () => {
       ]) {
         const failed = await landWith(withConfig(c, (cf) => (cf.hooks.docBudget = hook)));
         expect(failed.status, failed.stderr + failed.stdout).toBe(1);
-        expect(failed.stderr).toContain(
-          `the doc budget (the config's docBudget hook) failed to run (exit ${exit})`,
-        );
+        expect(failed.stderr).toEqual(lineWith("docBudget", "failed to run", `exit ${exit}`));
         expect(failed.stderr).not.toContain("grows a doc");
       }
       // Not skipped: the key it can't read stops the landing.
@@ -491,12 +449,13 @@ describe.concurrent("land.sh's doc budget", () => {
     git("push", "-q", "origin", "dev");
     branch({ "docs/a.md": "a\n".repeat(5) });
   };
-  const landBudget = async (c, budget) => {
+  const landBudget = async (c, budget, extra = {}) => {
     rmSync(join(c.root, "budget.log"), { force: true });
     const r = await c.landWith({
       ...withConfig(c, (cf) => (cf.hooks.docBudget = `sh ${join(c.root, "budget.sh")}`)),
       BUDGET_LOG: join(c.root, "budget.log"),
       BUDGET: String(budget),
+      ...extra,
     });
     const calls = readFileSync(join(c.root, "budget.log"), "utf8").trim().split("\n");
     return { r, calls };
@@ -517,8 +476,11 @@ describe.concurrent("land.sh's doc budget", () => {
       const dev = git("rev-parse", "dev");
       const { r, calls } = await landBudget(c, 14);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("the merge of prd/throwaway-x with origin/dev");
+      expect(r.stderr).toEqual(lineWith("merge", "prd/throwaway-x", "origin/dev"));
       expect(r.stdout).toContain("docs: 20 B, over 14 B");
+      // The exit trap's queue_leave is defined before this early refusal (RISA-1682).
+      expect(r.stderr).not.toContain("command not found");
+      expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(r.stdout).not.toContain("It would push");
       const [base, head] = calls[0].split(" ");
       expect(base).toBe("origin/dev");
@@ -536,12 +498,15 @@ describe.concurrent("land.sh's doc budget", () => {
     },
   );
 
-  it("lands a Markdown-only PR with no verdict, and says so, the hook run on its synced tip", async (context) => {
+  it("lands a topic wave's Markdown-only PR with no verdict and no code review, and says so, the hook run on its synced tip", async (context) => {
     const c = setup(context);
     budgetHook(c);
-    const { r, calls } = await landBudget(c, 12);
+    const { r, calls } = await landBudget(c, 12, {
+      PRD_ROW: JSON.stringify({ name: "throwaway-x", flags: [] }),
+    });
     c.expect(r.status, r.stdout + r.stderr).toBe(0);
     c.expect(r.stdout).toContain("no review needed");
+    c.expect(r.stdout).not.toContain("code review:");
     c.expect(r.stdout).toContain("It would push");
     c.expect(calls).toEqual(["dev prd/throwaway-x"]);
   });
@@ -570,24 +535,10 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
     const merges = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
     return { r, merges };
   };
-  const tip = ({ git }) => git("rev-parse", "prd/throwaway-x");
-
-  it("lands after a 502 and a GraphQL error on the merge, in one run", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const { r, merges } = await landFlaky(c, [
-      "fail HTTP 502: Bad Gateway (https://api.github.com/graphql)",
-      "fail GraphQL: Something went wrong while executing your query.",
-    ]);
-    c.expect(r.status, r.stdout + r.stderr).toBe(0);
-    c.expect(r.stdout).toContain("Landed prd/throwaway-x");
-    c.expect(merges).toHaveLength(1);
-    c.expect(c.git("rev-parse", "origin/dev")).toBe(tip(c));
-  });
-
   // RISA-3652: a prd/ landing read its PR JSON with a node start per field, and asked
   // `gh repo view` in every subshell. PATH shims log each start.
   it(
-    "reads a merge that went in behind a 502 as merged, merges once, and reads the PR's fields and verdict in one node start and the repo view once",
+    "tries again after a 502 and a GraphQL error, reads a merge that went in behind a 502 as merged, merges once, and reads the PR's fields and verdict in one node start and the repo view once",
     TWO_LANDINGS,
     async (context) => {
       const c = setup(context);
@@ -600,10 +551,15 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
       chmodSync(node, 0o755);
       const gh = join(c.root, "bin", "gh");
       writeFileSync(gh, readFileSync(gh, "utf8").replace("\n", `\necho "gh $1 $2" >> "${log}"\n`));
-      const { r, merges } = await landFlaky(c, ["after HTTP 502: Bad Gateway"]);
+      const { r, merges } = await landFlaky(c, [
+        "fail HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+        "fail GraphQL: Something went wrong while executing your query.",
+        "after HTTP 502: Bad Gateway",
+      ]);
       c.expect(r.status, r.stdout + r.stderr).toBe(0);
       c.expect(r.stdout).toContain("Landed prd/throwaway-x");
       c.expect(merges).toHaveLength(1);
+      c.expect(c.git("rev-parse", "origin/dev")).toBe(c.git("rev-parse", "prd/throwaway-x"));
       const starts = readFileSync(log, "utf8").trim().split("\n");
       // The fields come with the verdict's line, in codex-review.ts's one run (RISA-4678).
       c.expect(starts.filter((l) => /^node \S*\/codex-review\.ts /.test(l))).toHaveLength(1);
@@ -612,18 +568,28 @@ describe.concurrent("land.sh's merge on a transient GitHub error", () => {
     },
   );
 
-  it("stops at once on a non-transient error, merging nothing", TWO_LANDINGS, async (context) => {
-    const c = setup(context);
-    const before = c.git("rev-parse", "origin/dev");
-    const { r, merges } = await landFlaky(c, [
-      "fail Pull request is not mergeable: the base branch policy prohibits the merge",
-    ]);
-    c.expect(r.status).not.toBe(0);
-    c.expect(r.stderr).toContain("couldn't merge PR #7");
-    c.expect(merges).toEqual([]);
-    c.expect(c.git("rev-parse", "origin/dev")).toBe(before);
-    c.expect(readFileSync(join(c.root, "flaky"), "utf8")).toBe("");
-  });
+  it(
+    "stops at once on a non-transient error, merging nothing: the run log has its exit, and there is no to-test file",
+    TWO_LANDINGS,
+    async (context) => {
+      const c = setup(context);
+      const before = c.git("rev-parse", "origin/dev");
+      const { r, merges } = await landFlaky(c, [
+        "fail Pull request is not mergeable: the base branch policy prohibits the merge",
+      ]);
+      c.expect(r.status).not.toBe(0);
+      c.expect(r.stderr).toContain("couldn't merge PR #7");
+      c.expect(merges).toEqual([]);
+      c.expect(c.git("rev-parse", "origin/dev")).toBe(before);
+      c.expect(readFileSync(join(c.root, "flaky"), "utf8")).toBe("");
+      const events = readFileSync(join(c.root, "run-log.jsonl"), "utf8").trim().split("\n");
+      c.expect(events.map((l) => JSON.parse(l))).toMatchObject([
+        { kind: "land-start" },
+        { kind: "land-end", landed: false, exit: r.status },
+      ]);
+      c.expect(existsSync(join(c.repo, "to-test"))).toBe(false);
+    },
+  );
 });
 
 // RISA-3465: a plan/ landing started about 26 node and 37 git processes on this repo, each

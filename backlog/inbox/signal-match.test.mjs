@@ -89,9 +89,8 @@ describe("backlog similar with a signal tag", () => {
       env: { ...process.env, BACKLOG_BY: "" },
     });
     expect(r.stderr).toBe("");
-    expect(r.stdout).toBe(
-      "B-1  landed  summary  Weekly summary skips Sundays\n" +
-        "B-2  live (archived)  no topic  Reminder email arrives late\n",
+    expect(r.stdout).toMatch(
+      /^B-1 +landed +summary +Weekly summary skips Sundays\nB-2 +live \(archived\) +no topic +Reminder email arrives late\n$/,
     );
   });
 });

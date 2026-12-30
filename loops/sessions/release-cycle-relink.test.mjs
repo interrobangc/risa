@@ -11,6 +11,7 @@ import { cycleLandings, cycleTarget } from "../dispatch/cycle-facts.ts";
 import * as chat from "./chat-run.ts";
 import { cycleAfterRelink, cycledEntry, cycleSessions } from "./release-cycle.ts";
 import { readRecord, writeRecord } from "./record.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** The environment with none of the running test's RISA_* variables. */
 const clean = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_")));
@@ -99,9 +100,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     });
     expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "cycle"]]);
     expect(f.calls()).toEqual(["v1.1.0 end tender", "v1.1.0 open tender"]);
-    expect(lines).toEqual([
-      "release-cycle tender: cycled (v1.0.0 → v1.1.0, its prompt changed): Opened tender.",
-    ]);
+    expect(lines).toEqual([lineWith("tender: cycled", "v1.0.0 → v1.1.0", "Opened tender.")]);
 
     const g = fixture();
     g.release("1.0.0", { tender: "tend the lanes" });
@@ -127,9 +126,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const out = (/** @type {string} */ l) => void lines.push(l);
     const left = cycleSessions({ main, root: next, env: f.env, live, ...landings(main, true), out });
     expect(left.map((a) => [a.kind, a.action])).toEqual([["coordinator", "left"]]);
-    expect(lines).toEqual([
-      "release-cycle coordinator: left on v1.0.0 (its prompt changed in v1.1.0, but a landing is under way; cycled once it ends)",
-    ]);
+    expect(lines).toEqual([lineWith("coordinator: left on v1.0.0", "v1.1.0", "landing")]);
     expect(f.calls()).toEqual([]);
     expect(readRecord(join(main, ".loops", ".sessions"), "coordinator")?.release).toBe("1.0.0");
 
@@ -229,9 +226,7 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     );
     expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "left"]]);
     expect(f.calls()).toEqual([]);
-    expect(lines).toEqual([
-      `release-cycle tender (${alpha}): on v1.0.0; its dispatcher cycles it onto v1.1.0 on its next tick if its prompt changed (not while paused, draining or limited)`,
-    ]);
+    expect(lines).toEqual([lineWith("tender", alpha, "v1.0.0", "v1.1.0")]);
     expect(readRecord(join(alpha, ".loops", ".sessions"), "tender")?.release).toBe("1.0.0");
   });
 

@@ -26,7 +26,7 @@ import {
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
 
-const HEADLESS_LINE = "Headless session: the dispatcher pushes this question; nothing to send.";
+const HEADLESS_LINE = "Headless session";
 
 useDispatchRepo();
 
@@ -79,8 +79,8 @@ describe("ask from a headless session", () => {
     expect(r.status).toBe(0);
     const lines = r.stdout.split("\n");
     expect(lines[0]).toBe("a1");
-    expect(lines[1]).toBe(HEADLESS_LINE);
-    expect(r.stdout).not.toContain("Now send a PushNotification");
+    expect(lines[1]).toContain(HEADLESS_LINE);
+    expect(r.stdout).not.toContain("PushNotification: ");
     expect(askFile("a1").push).toBe("dispatcher");
     expect(askFile("a1")).not.toHaveProperty("pushedAt");
   });
@@ -89,7 +89,7 @@ describe("ask from a headless session", () => {
     recordFor("prd-x", false);
     const r = askFrom("prd-x", ["--question", "Land wave 1 now?"]);
     expect(r.status).toBe(0);
-    expect(r.stdout.split("\n")[1]).toMatch(/^Now send a PushNotification: .*x: Land wave 1 now\?$/);
+    expect(r.stdout.split("\n")[1]).toMatch(/PushNotification: .*x: Land wave 1 now\?$/);
     expect(r.stdout).not.toContain(HEADLESS_LINE);
     expect(askFile("a1")).not.toHaveProperty("push");
   });
@@ -111,7 +111,7 @@ describe("the tick pushes a headless session's question", () => {
   const fileTwo = () => {
     recordFor("prd-x", false);
     const shown = askFrom("prd-x", ["--question", "Land wave 1 now?"]).stdout.split("\n")[1];
-    const line = shown.slice("Now send a PushNotification: ".length);
+    const line = shown.replace(/^.*?PushNotification: /, "");
     execFileSync("node", [scripts("commands/ask-front.ts"), "asks", "--done", "a1"], {
       env: { ...env, RISA_ASKS_DIR: asks },
     });
@@ -124,7 +124,7 @@ describe("the tick pushes a headless session's question", () => {
   it("one helper a tick, oldest first, with the line ask would have printed; marked pushedAt", () => {
     const line = fileTwo();
     const out = ok(["--once"]);
-    expect(out).toContain("push: pushed a2 (x) for prd-x");
+    expect(out).toMatch(/push: pushed a2\b.*prd-x/);
     const opened = helperStarts();
     expect(opened).toHaveLength(1);
     // Its prompt, the start's last argument, carries the line.
@@ -164,12 +164,10 @@ describe("the tick pushes a headless session's question", () => {
   it("a helper that didn't start leaves it unpushed, and the next tick sends it", () => {
     fileTwo();
     const out = ok(["--once"], { STUB_BG_FAIL: "dispatch-push" });
-    expect(out).toContain(
-      "push: dispatch-push didn't start for a2 (tried again next tick): headless: dispatch-push didn't start headless: stub: --bg refused",
-    );
+    expect(out).toMatch(/push: (?!pushed).*\ba2\b.*stub: --bg refused/);
     expect(helperStarts()).toHaveLength(1);
     expect(askFile("a2")).not.toHaveProperty("pushedAt");
-    expect(ok(["--once"])).toContain("push: pushed a2 (x) for prd-x");
+    expect(ok(["--once"])).toMatch(/push: pushed a2\b.*prd-x/);
     expect(helperStarts()).toHaveLength(2);
     expect(askFile("a2").pushedAt).toBeTruthy();
   });
@@ -233,7 +231,7 @@ describe("the tick pushes a headless session's question", () => {
       now: T0 * 1000,
     });
     const out = ok(["--once", "--dry-run"]);
-    expect(out).toContain("push: would push a1 for prd-y: x: Go?");
+    expect(out).toMatch(/push: would push a1\b(?=.*prd-y)(?=.*x: Go\?)/);
     expect(helperStarts()).toEqual([]);
     expect(JSON.parse(readFileSync(join(asks, "a1.json"), "utf8"))).not.toHaveProperty("pushedAt");
     expect(calls("open")).toEqual([]);

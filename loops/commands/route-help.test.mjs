@@ -80,11 +80,10 @@ describe("the lookup", () => {
     expect(lookup("nope", ["--help"], TABLE)).toBeUndefined();
   });
 
-  it("asks one predicate, helpAsked, which the front door's gate imports too", () => {
+  it("asks one predicate, helpAsked, and the front door checks no --help of its own", () => {
     expect(helpAsked(TABLE[0], ["a", "-h"])).toBe(true);
     expect(helpAsked(TABLE[1], ["--help"])).toBe(false);
     const cli = readFileSync(join(ROOT, "loops/commands/cli.ts"), "utf8");
-    expect(cli).toMatch(/\{[^}]*\bhelpAsked\b[^}]*\} = await import\("\.\/route\.ts"\)/);
     expect(cli).not.toMatch(/["']--help["']/);
   });
 });

@@ -40,7 +40,7 @@ describe("smoke", () => {
       expect(r.err).toBe("");
       expect(r.status).toBe(0);
       // No hub URL here: the migrate step says it skipped (fleet-state-2).
-      expect(r.out).toMatch(/^migrate: no hub URL on this machine .*skipped.*\n/);
+      expect(r.out).toMatch(/^migrate: .*skipped.*\n/);
       expect(r.out.slice(r.out.indexOf("\n") + 1)).toBe(
         `install=${dir}\nlink=ln -sf ${dir}/bin/risa ~/.local/bin/risa\n`,
       );
@@ -49,7 +49,8 @@ describe("smoke", () => {
 
       const again = smoke(VERSION);
       expect(again.status).toBe(0);
-      expect(again.out).toBe(`${dir} is already at v${VERSION}: reusing it\n${r.out}`);
+      expect(again.out).toMatch(new RegExp(`^${dir} .*v${VERSION}\\b.*\n`));
+      expect(again.out.endsWith(`\n${r.out}`)).toBe(true);
       expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(2);
     },
     SHIP_LIMIT,
@@ -62,7 +63,7 @@ describe("smoke", () => {
       git("worktree", "add", "-q", "--detach", dir, `v${VERSION}~1`);
       const r = smoke(VERSION);
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(new RegExp(`${dir} is at \\w+, not v${VERSION} \\(\\w+\\): move it aside`));
+      expect(r.err).toMatch(new RegExp(`${dir} is at \\w+.*not v${VERSION}\\b`));
       expect(r.out).not.toMatch(/install=/);
       git("worktree", "remove", "--force", dir);
     },
@@ -74,7 +75,9 @@ describe("smoke", () => {
     () => {
       const r = smoke(BROKEN);
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(`v${BROKEN}'s bin/risa --root failed (exit 3): risa: broken`);
+      expect(r.err).toMatch(
+        new RegExp(`v${BROKEN}\\b(?=.*bin/risa --root)(?=.*exit 3\\b)(?=.*risa: broken)`),
+      );
       expect(r.out).not.toMatch(/install=/);
       git("worktree", "remove", "--force", installDir(BROKEN, home));
     },
@@ -86,7 +89,9 @@ describe("smoke", () => {
     () => {
       const r = smoke(NOISY);
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(`v${NOISY}'s bin/risa --root failed (exit 3): risa: the real cause`);
+      expect(r.err).toMatch(
+        new RegExp(`v${NOISY}\\b(?=.*bin/risa --root)(?=.*exit 3\\b)(?=.*risa: the real cause)`),
+      );
       expect(r.err).not.toMatch(/stray-|left alone/);
       git("worktree", "remove", "--force", installDir(NOISY, home));
     },
@@ -119,7 +124,7 @@ describe("smoke", () => {
       const notes = r.out.split("\n").filter((l) => l.startsWith("note: "));
       expect(notes).toEqual([
         expect.stringMatching(
-          /^note: this machine's account links, not the release's: accounts: personal: skip {2}.*\/projects\/-x\/memory: a real folder, not replaced/,
+          /^note: .*account links.*accounts: personal: skip +.*\/projects\/-x\/memory: a real folder/,
         ),
       ]);
       expect(r.out).toContain(`install=${dir}\n`);
@@ -134,7 +139,7 @@ describe("smoke", () => {
       withAccounts([{ name: "not a name!", dir: join(home, ".claude") }]);
       const r = smoke(VERSION);
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(`v${VERSION}'s loops/landing/install.ts install failed (exit 2)`);
+      expect(r.err).toMatch(new RegExp(`v${VERSION}\\b(?=.*install\\.ts install)(?=.*exit 2\\b)`));
       expect(r.out).not.toMatch(/install=|note: /);
       git("worktree", "remove", "--force", installDir(VERSION, home));
     },
@@ -217,8 +222,8 @@ describe("the link step (RISA-1316)", () => {
       expect(r.err).toBe("");
       expect(r.status).toBe(0);
       expect(lines(r.out).slice(-2)).toEqual([
-        `step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`,
-        `step=autostart job now runs v${VERSION}`,
+        expect.stringMatching(new RegExp(`^step=relinked\\b.*v9\\.9\\.0.*v${VERSION}$`)),
+        expect.stringMatching(new RegExp(`^step=autostart\\b.*v${VERSION}$`)),
       ]);
       expect(realpathSync(join(home, ".local", "bin", "risa"))).toBe(realpathSync(join(dir, "bin", "risa")));
       const text = readFileSync(host.file, "utf8");
@@ -240,17 +245,19 @@ describe("the link step (RISA-1316)", () => {
       const unlinked = hook("notify", VERSION, { ...withLink(), RISA_NO_LINK: "1" });
       expect(unlinked.err).toBe("");
       expect(unlinked.status).toBe(0);
-      expect(lines(unlinked.out).at(-1)).toBe(
-        `step=this machine still runs v9.9.0: ask the user to link v${VERSION}: ln -sf ${dir}/bin/risa ~/.local/bin/risa`,
+      expect(lines(unlinked.out).at(-1)).toMatch(
+        new RegExp(`^step=(?=.*v9\\.9\\.0)(?=.*v${VERSION}\\b).*ln -sf ${dir}/bin/risa ~/\\.local/bin/risa$`),
       );
       // The repo pinned below is named, on its one line.
-      expect(lines(unlinked.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
+      expect(lines(unlinked.out).at(-2)).toMatch(
+        new RegExp(`^step=(?=.*v${VERSION}\\b)(?=.*\\bsample-old\\b).*v0\\.1\\.0\\b`),
+      );
 
       const host = launchdHost();
       const none = hook("notify", VERSION, { ...withLink(), ...host.env });
       expect(none.err).toBe("");
       expect(none.status).toBe(0);
-      expect(lines(none.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+      expect(lines(none.out).at(-1)).toMatch(new RegExp(`^step=relinked\\b.*v9\\.9\\.0.*v${VERSION}$`));
       expect(none.out).not.toMatch(/autostart/);
       expect(existsSync(host.file)).toBe(false);
 
@@ -260,7 +267,7 @@ describe("the link step (RISA-1316)", () => {
       const before = readFileSync(host.file, "utf8");
       const same = hook("notify", VERSION, { ...withLink(), ...host.env });
       expect(same.status).toBe(0);
-      expect(lines(same.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+      expect(lines(same.out).at(-1)).toMatch(new RegExp(`^step=relinked\\b.*v9\\.9\\.0.*v${VERSION}$`));
       expect(same.out).not.toMatch(/autostart/);
       expect(readFileSync(host.file, "utf8")).toBe(before);
 

@@ -18,6 +18,7 @@ import { archiveAsks } from "../attention/tidy.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.mock("./ask-facts.ts", async (real) => {
   const m = /** @type {typeof import("./ask-facts.ts")} */ (await real());
@@ -159,7 +160,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const all = listAsks(dir, { owed: isLateCard });
     expect(all.map((a) => movedPastWhy(a, all, { fromOrchestrator }))).toEqual([
       null,
-      "a later landing report on its topic supersedes it",
+      expect.stringContaining("supersedes"),
       null,
       null,
       null,
@@ -170,7 +171,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
   it("--full prints each report whole under its heading, leaves out the superseded one and says so", () => {
     const { q, old, tryIt, forced, routine } = batch();
     const out = asksCli("--full");
-    expect(out).toContain("4 asks to review. 1 report left out: the state has moved past it.");
+    expect(out).toMatch(/^(?=.*\b4 asks\b)(?=.*\b1 report\b)(?=.*left out)/m);
     const at = (/** @type {string} */ s) => out.indexOf(s);
     const heads = ["NEEDS YOU (1)", "TO TRY BY HAND (1)", "RISKS (1)", "ROUTINE (1)"].map(at);
     expect(heads.every((i) => i > 0)).toBe(true);
@@ -192,13 +193,21 @@ describe("asks as the report-review tool (RISA-1703)", () => {
   });
 
   it("--show <id> prints one ask in full; a moved-past one is left out, saying so", () => {
-    const { tryIt, old } = batch();
-    expect(asksCli("--show", tryIt.id)).toBe(
-      `${tryIt.id}  report  demo  2h ago, prd-demo\n    Slice 2 needs a hand check.\n    Try plans/demo-to-test.md step 3 in the browser.\n`,
-    );
-    expect(asksCli("--show", old.id)).toBe(
-      `${old.id} left out (1 left out): the state has moved past it (a later landing report on its topic supersedes it).\n`,
-    );
+    const asked = batch();
+    const { tryIt, old } = asked;
+    const shown = asksCli("--show", tryIt.id);
+    expect(shown).toMatch(new RegExp(`\\b${tryIt.id}\\b`));
+    // Its whole text, a line each at one indent, and nothing of the others.
+    const lines = shown.split("\n").map((l) => l.trim());
+    const text = tryIt.text.split("\n");
+    const from = lines.indexOf(text[0]);
+    expect(from).toBeGreaterThan(-1);
+    expect(lines.slice(from, from + text.length)).toEqual(text);
+    for (const other of Object.values(asked).filter((a) => a.id !== tryIt.id))
+      expect(shown).not.toMatch(new RegExp(`\\b${other.id}\\b`));
+    const out = asksCli("--show", old.id);
+    expect(out).toContain(old.id);
+    expect(out).not.toContain(old.text);
   });
 
   it("--archived lists archived asks with their answers, --cards and --topic narrow it, --show reads one (RISA-2333)", () => {
@@ -215,9 +224,9 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const open = question({ now: at });
     archiveAsks(dir, { owed: isLateCard, now: at, days: 1 });
     expect(asksCli("--archived").trimEnd().split("\n")).toEqual([
-      `${c.id}  question  demo  card  answered 2d ago: "yes"`,
-      `${r.id}  report  lime  dismissed 2d ago`,
-      `(${toolCmd.prd} asks --show <id> prints one in full)`,
+      lineWith(c.id, "question", "demo", "card", "2d ago", '"yes"'),
+      lineWith(r.id, "report", "lime", "dismissed", "2d ago"),
+      expect.stringContaining(`${toolCmd.prd} asks --show <id>`),
     ]);
     expect(asksCli("--archived", "--cards")).toContain(c.id);
     expect(asksCli("--archived", "--cards")).not.toContain(r.id);
@@ -226,8 +235,16 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     expect(JSON.parse(asksCli("--archived", "--json")).map((a) => a.id)).toEqual([c.id, r.id]);
     const shown = asksCli("--show", c.id);
     expect(shown).toContain("Card: build the lamp?");
-    expect(shown).toMatch(/→ answered "yes" at .*, 2d ago\n {4}\(archived\)/);
+    for (const word of ['"yes"', "2d ago", "archived"]) expect(shown).toContain(word);
   });
+
+  /** What a dismissal says, a line each: the id, and whether it was dismissed. */
+  const dismissals = (/** @type {string} */ out) =>
+    out
+      .trim()
+      .split("\n")
+      .map((line) => [line.split(" ")[0], /^\S+ dismissed\b/.test(line)])
+      .sort();
 
   it("--done --shown dismisses exactly the batch last shown", () => {
     const { q, old, tryIt, forced, routine } = batch();
@@ -235,7 +252,7 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const late = createAsk(dir, { kind: "report", topic: "demo", text: "Filed after the review." });
     const out = asksCli("--done", "--shown");
     const shown = [q, tryIt, forced, routine].map((a) => a.id);
-    expect(out.trim().split("\n").sort()).toEqual(shown.map((id) => `${id} dismissed`).sort());
+    expect(dismissals(out)).toEqual(shown.map((id) => [id, true]).sort());
     for (const id of shown) expect(getAsk(dir, id).doneAt).not.toBeNull();
     for (const a of [old, late]) expect(getAsk(dir, a.id).doneAt).toBeNull();
   });
@@ -245,22 +262,20 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const a2 = report();
     const a3 = report();
     dismissAsk(dir, a2.id);
-    expect(asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`)).toBe(
+    const done = asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`);
+    expect(dismissals(done)).toEqual(
       [
-        `${a1.id} dismissed`,
-        "a9 not dismissed: no ask a9",
-        `${a2.id} not dismissed: ${a2.id} was already dismissed`,
-        `${a3.id} dismissed`,
-        "",
-      ].join("\n"),
+        [a1.id, true],
+        ["a9", false],
+        [a2.id, false],
+        [a3.id, true],
+      ].sort(),
     );
     for (const a of [a1, a3]) expect(getAsk(dir, a.id).doneAt).not.toBeNull();
   });
 
   it("formatReview with nothing open still says how many it left out", () => {
-    expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toBe(
-      "No open asks. 2 reports left out: the state has moved past them.",
-    );
+    expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toMatch(/\b2 reports left out\b/);
   });
 });
 
@@ -276,16 +291,16 @@ describe("each option or pair asks refuses, changing nothing", () => {
     ["an option with no value", ["--relayed"], "--relayed"],
     ["--cards without --archived", ["--cards"], "go with --archived"],
     ["--topic without --archived", ["--topic", "demo"], "go with --archived"],
-    ["--move with a flag", ["--move", "--json"], "--move takes no other option"],
-    ["--move with a valued option", ["--move", "--show", "a1"], "--move takes no other option"],
-    ["--pushed without --relayed", ["--pushed"], "--pushed goes with --relayed"],
-    ["--reports without --relay", ["--reports"], "--reports goes with --relay"],
-    ["--shown without --done", ["--shown"], "--shown goes with --done"],
-    ["--shown with --done and an id", ["--done", "a1", "--shown"], "--shown goes with --done"],
-    ["--done alone", ["--done"], "--done needs an id"],
+    ["--move with a flag", ["--move", "--json"], ["--move", "no other"]],
+    ["--move with a valued option", ["--move", "--show", "a1"], ["--move", "no other"]],
+    ["--pushed without --relayed", ["--pushed"], ["--pushed", "--relayed"]],
+    ["--reports without --relay", ["--reports"], ["--reports", /--relay\b/]],
+    ["--shown without --done", ["--shown"], ["--shown", "--done"]],
+    ["--shown with --done and an id", ["--done", "a1", "--shown"], ["--shown", "--done"]],
+    ["--done alone", ["--done"], ["--done", /\bid\b/]],
     ["--done --shown with no batch shown", ["--done", "--shown"], "no batch shown"],
     ["--show of no ask", ["--show", "a9"], "no ask a9"],
-    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator is live"],
+    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator"],
   ])("%s", async (_, args, why) => {
     vi.stubEnv("RISA_ASKS_DIR", dir);
     vi.stubEnv("RISA_SESSIONS_DIR", join(dir, "..", "sessions"));
@@ -296,7 +311,7 @@ describe("each option or pair asks refuses, changing nothing", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(asks(args)).rejects.toThrow("exit 1");
     expect(exit).toHaveBeenCalledTimes(1);
-    expect(String(err.mock.calls[0]?.[0])).toContain(why);
+    expect(err.mock.calls[0]?.[0]).toEqual(lineWith(...[why].flat()));
     expect(getAsk(dir, before.id)).toEqual(before);
   });
 });

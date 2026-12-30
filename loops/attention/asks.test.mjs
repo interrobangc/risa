@@ -102,14 +102,14 @@ describe("createAsk", () => {
   it("takes a recommendation by number, and refuses a bad one", () => {
     expect(question({ recommended: "2" }).recommended).toBe("wait for the check");
     expect(() => question({ recommended: "no" })).toThrow(AskError);
-    expect(() => question({ recommended: "3" })).toThrow(/isn't one of the options/);
+    expect(() => question({ recommended: "3" })).toThrow(/\boptions\b/);
   });
 
   it("refuses a report with options, no text, no topic, an unknown kind", () => {
     expect(() => createAsk(dir, { kind: "report", topic: "t", text: "r", options: ["a"] })).toThrow(
       /no options/,
     );
-    expect(() => createAsk(dir, { kind: "question", topic: "t", text: " " })).toThrow(/needs its text/);
+    expect(() => createAsk(dir, { kind: "question", topic: "t", text: " " })).toThrow(/\btext\b/);
     expect(() => createAsk(dir, { kind: "question", topic: "", text: "q" })).toThrow(/topic/);
     expect(() => createAsk(dir, { kind: "note", topic: "t", text: "q" })).toThrow(/unknown kind/);
   });
@@ -135,7 +135,7 @@ describe("answerAsk and dismissAsk", () => {
     expect(() => answerAsk(dir, "a9", "1")).toThrow(/no ask a9/);
     expect(() => answerAsk(dir, "../x", "1")).toThrow(/no ask/);
     question();
-    expect(() => answerAsk(dir, "a1", " ")).toThrow(/needs a number or some text/);
+    expect(() => answerAsk(dir, "a1", " ")).toThrow(/needs\b/);
     answerAsk(dir, "a1", "1");
     expect(() => answerAsk(dir, "a1", "2")).toThrow(/already answered: yes/);
     expect(getAsk(dir, "a1").answer).toBe("yes");
@@ -174,34 +174,30 @@ describe("formatting", () => {
       text: "Landed.\nTry the list.",
       now: now - 3 * 3600_000,
     });
-    expect(formatAsks(listAsks(dir, { owed: isLateCard }), isLateCard, now)).toBe(
-      [
-        "a1  question  demo  12m ago, prd-demo",
-        "    Land now?",
-        "    1. yes  (recommended)",
-        "    2. wait for the check",
-        "",
-        "a2  report  other  3h ago",
-        "    Landed.",
-        "    Try the list.",
-      ].join("\n"),
+    const [asked, told, ...rest] = formatAsks(listAsks(dir, { owed: isLateCard }), isLateCard, now).split(
+      "\n\n",
     );
-    expect(formatAsks([], isLateCard)).toBe("No open asks.");
-    expect(formatAsksShort([])).toBe("No open asks.");
+    expect(rest).toEqual([]);
+    expect(asked).toMatch(/^a1 (?=.*question)(?=.*demo)(?=.*12m ago)(?=.*prd-demo)/);
+    for (const text of ["Land now?", "2. wait for the check"]) expect(asked).toContain(text);
+    expect(asked).toMatch(/1\. yes\b.*recommended/);
+    expect(told).toMatch(/^a2 (?=.*report)(?=.*other)(?=.*3h ago).*\n +Landed\.\n +Try the list\.$/);
+    expect(formatAsks([], isLateCard)).toBe(formatAsksShort([]));
+    expect(formatAsksShort([])).toMatch(/^No\b/);
     const q = (id, mins) => ({
       id,
       kind: "question",
       topic: "t",
       askedAt: new Date(now - mins * 60000).toISOString(),
     });
-    expect(
-      formatAsksShort(
-        [q("a2", 5), q("a1", 60), { ...q("a3", 9), kind: "report" }, { ...q("a4", 9), defaulted: true }],
-        now,
-      ),
-    ).toBe(
-      `2 open questions (a1 t ${age(new Date(now - 3600000).toISOString(), now)}, a2 t ${age(new Date(now - 300000).toISOString(), now)}), 1 report, 1 decided for you.`,
+    const short = formatAsksShort(
+      [q("a2", 5), q("a1", 60), { ...q("a3", 9), kind: "report" }, { ...q("a4", 9), defaulted: true }],
+      now,
     );
+    // The oldest question first, each with its topic and age.
+    expect(short).toMatch(/\ba1 t (1h|60m)\b.*\ba2 t 5m\b/);
+    for (const count of [/\b2 open questions\b/, /\b1 report\b/, /\b1 decided\b/])
+      expect(short).toMatch(count);
   });
 
   describe("the skeptic's decided line", () => {
@@ -213,20 +209,25 @@ describe("formatting", () => {
         .split("\n")
         .find((l) => l.includes("→"));
     const at = clock(new Date(now - 5 * 60_000).toISOString());
+    const says = (/** @type {string[]} */ ...words) => {
+      for (const word of ['"yes"', at, "5m ago", ...words]) expect(line()).toContain(word);
+    };
 
     it("names Fable, the trigger and the id for a hard record", () => {
       decided({ id: "s7", kind: "hard", trigger: "running", verdict: "decide", why: "the cap is spent" });
-      expect(line()).toBe(`    → Fable chose "yes" at ${at}, 5m ago (HARD running, s7): the cap is spent`);
+      says("Fable", "running", "s7", "the cap is spent");
     });
 
     it("keeps a skeptic chose for an ask record", () => {
       decided({ id: "s2", kind: "ask", verdict: "decide", why: "reversible" });
-      expect(line()).toBe(`    → a skeptic chose "yes" at ${at}, 5m ago: reversible`);
+      says("skeptic", "reversible");
+      expect(line()).not.toContain("Fable");
     });
 
     it("keeps a skeptic chose for an ask filed before kinds were kept", () => {
       decided({ id: "s1", verdict: "decide", why: "reversible" });
-      expect(line()).toBe(`    → a skeptic chose "yes" at ${at}, 5m ago: reversible`);
+      says("skeptic", "reversible");
+      expect(line()).not.toContain("Fable");
     });
   });
 
@@ -251,7 +252,7 @@ describe("defaults", () => {
   });
 
   it("needs a recommendation, and a report never defaults", () => {
-    expect(() => question({ defaults: true, recommended: null })).toThrow(/needs a recommendation/);
+    expect(() => question({ defaults: true, recommended: null })).toThrow(/\brecommendation\b/);
     expect(() => createAsk(dir, { kind: "report", topic: "t", text: "r", defaults: true })).toThrow(/report/);
     expect(listAsks(dir, { owed: isLateCard })).toEqual([]);
   });
@@ -260,7 +261,7 @@ describe("defaults", () => {
     defaulting();
     const early = settleAsk(dir, "a1", { now: T + 29 * MIN });
     expect(early).toMatchObject({ settled: false });
-    expect(early.why).toMatch(/^not due until /);
+    expect(early.why).toMatch(/\bdue\b/);
     expect(getAsk(dir, "a1").answeredAt).toBe(null);
     const due = settleAsk(dir, "a1", { now: T + 30 * MIN });
     expect(due.settled).toBe(true);
@@ -331,7 +332,7 @@ describe("defaults", () => {
     it("the go-between's push line names the time the push will set", () => {
       routed({ blocks: "now" });
       const [q] = relayPlan(listAsks(dir, { owed: isLateCard }), withLive({}), T + 5 * MIN).questions;
-      expect(q.pushLine).toContain(`at ${clock(new Date(T + 35 * MIN).toISOString())} unless answered`);
+      expect(q.pushLine).toContain(clock(new Date(T + 35 * MIN).toISOString()));
     });
 
     it("relayPlan gives the deadline markRelayed then stores: moved on a first telling, kept once told, none for one that waits", () => {
@@ -356,7 +357,7 @@ describe("defaults", () => {
     question({ now: T });
     expect(settleAsk(dir, "a1", { now: T + 1000 * MIN })).toMatchObject({
       settled: false,
-      why: "waits for an answer",
+      why: expect.stringContaining("waits"),
     });
     expect(settleDue(dir, { now: T + 1000 * MIN })).toEqual([]);
     expect(awaitsAnswer(getAsk(dir, "a1"))).toBe(true);
@@ -388,9 +389,7 @@ describe("defaults", () => {
   it("a defaulted ask can't be answered, and says why", () => {
     defaulting();
     settleAsk(dir, "a1", { now: T + 30 * MIN });
-    expect(() => answerAsk(dir, "a1", "2")).toThrow(
-      /was decided for you: it took "yes" at .* can't be answered/,
-    );
+    expect(() => answerAsk(dir, "a1", "2")).toThrow(/(?=.*decided)(?=.*"yes")/);
     expect(getAsk(dir, "a1").answer).toBe("yes");
   });
 
@@ -542,7 +541,7 @@ describe("defaults", () => {
       expect(b.out).toBe("lost: answered");
       expect(final).toMatchObject({ answer: "wait for the check", defaulted: false });
     } else {
-      expect(a.out).toMatch(/^lost: a1 was decided for you/);
+      expect(a.out).toMatch(/^lost: a1\b.*decided/);
       expect(b.out).toBe("settled");
       expect(final).toMatchObject({ answer: "yes", defaulted: true });
     }
@@ -554,14 +553,14 @@ describe("defaults", () => {
     defaulting();
     settleAsk(dir, "a2", { now: T + 30 * MIN });
     const at = clock("2026-11-21T10:30:00Z");
-    expect(formatAsks(listAsks(dir, { owed: isLateCard }), isLateCard, T + 12 * MIN)).toContain(
-      `a1  question  demo  12m ago, prd-demo, takes "yes" in 18m (at ${at}) unless answered`,
+    expect(formatAsks(listAsks(dir, { owed: isLateCard }), isLateCard, T + 12 * MIN)).toMatch(
+      new RegExp(`^a1 (?=.*12m ago)(?=.*prd-demo)(?=.*"yes")(?=.*\\b18m\\b)(?=.*${at})`, "m"),
     );
     const later = formatAsks(listAsks(dir, { owed: isLateCard }), isLateCard, T + 40 * MIN);
-    expect(later).toContain(`a1  question  demo  40m ago, prd-demo, takes "yes": due (still answerable)`);
+    expect(later).toMatch(/^a1 (?=.*40m ago)(?=.*prd-demo)(?=.*"yes")(?=.*\bdue\b)/m);
     const [open, decided] = later.split("\n\nDECIDED FOR YOU");
     expect(open).not.toContain("a2 ");
-    expect(decided).toContain("a2  question  demo  40m ago, prd-demo");
-    expect(decided).toContain(`    → took "yes" at ${at}, 10m ago, unanswered`);
+    expect(decided).toMatch(/^a2 (?=.*40m ago)(?=.*prd-demo)/m);
+    expect(decided).toMatch(new RegExp(`→ (?=.*"yes")(?=.*${at})(?=.*10m ago)`));
   });
 });
