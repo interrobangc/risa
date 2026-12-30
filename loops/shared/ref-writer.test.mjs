@@ -72,7 +72,7 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     process.kill(Number(outer.pid), "SIGTERM");
     await new Promise((done) => setTimeout(done, 500));
     process.kill(Number(outer.pid), "SIGKILL");
-    expect(runs(g.pid())).toBe(true);
+    expect(processProbe(g.pid()).state).toBe("running");
     await vi.waitFor(() => expect(runs(g.pid())).toBe(false), { timeout: 15_000, interval: 100 });
   });
 });
