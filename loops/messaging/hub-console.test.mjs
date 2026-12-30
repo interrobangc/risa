@@ -40,34 +40,6 @@ const beat = (/** @type {string} */ machine, /** @type {string} */ project, /** 
     runs: runs.map((r) => ({ project, name: "scout", program: "Codex", chat: false, mayTake: true, ...r })),
   });
 
-it("console.lastSent tells the user's newest console message by either path, and no other session's", async () => {
-  await db.query("delete from console_mail");
-  const last = () => call("console.lastSent", { minutes: 120 });
-  const mail = (/** @type {string} */ id, /** @type {string} */ sentAt, more = {}) =>
-    db.query(
-      "insert into messages (id, to_project, record, sent_at) values ($1, 'bakery', $2::text::jsonb, $3)",
-      [id, JSON.stringify({ id, text: "is the oven hot?", ...more }), sentAt],
-    );
-  await mail("peer", at(-60_000));
-  await mail("long-ago", at(-3 * HOUR), { via: "console" });
-  await mail("forged", at(-60_000), { via: "console" });
-  await db.query("update messages set dropped_at = now(), drop_reason = 'bad signature' where id = 'forged'");
-  expect(await last()).toBeNull();
-  const sentAt = at(-HOUR);
-  await mail("typed", sentAt, { via: "console" });
-  expect(await last()).toBe(sentAt);
-  const project = await switchedProject(db);
-  await call("console.cancel", envelope({ project }));
-  const forged = envelope({ project });
-  await call("console.send", forged);
-  const ask = takeAsk(project);
-  await call("console.take", ask);
-  await call("console.reject", { id: forged.id, token: ask.token });
-  expect(await last()).toBe(sentAt);
-  await call("console.send", envelope({ project }));
-  expect(Date.parse(await last())).toBeGreaterThan(Date.parse(sentAt));
-});
-
 describe("console.send, cancel and lookup", () => {
   it("answers a repeat with the row it made, and another message under the id with a conflict", async () => {
     const project = await switchedProject(db);

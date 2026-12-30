@@ -12,7 +12,6 @@ import {
   ownMailbox,
   sessionMailbox,
 } from "./messages.ts";
-import { noteConsole } from "./console-wrote.ts";
 import { deliverLocal, readerWords, sendViaHub, settled } from "./send.ts";
 import type { Env, HubOpts, Leader } from "./send.ts";
 
@@ -102,8 +101,6 @@ export function fileConsole(
     },
     hubOpts,
   );
-  // Filed as a file: no row on the hub says that the user wrote.
-  if (m && m.queued === undefined) noteConsole(m, { ...hubOpts, now });
   if (m?.queued)
     return `queued console message ${signed.id} in this machine's outbox (the hub isn't answering)`;
   if (m?.queued === false) return `sent console message ${signed.id} to the hub`;

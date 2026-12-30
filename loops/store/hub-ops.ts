@@ -278,7 +278,6 @@ export const RECORD_KINDS = [
   "fleet-brief",
   "account-mode",
   "away-mode",
-  "console-wrote",
   "area-lead",
 ];
 

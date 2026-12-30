@@ -250,7 +250,6 @@ export function applyHeartbeat(
     running: { ...(base?.running ?? {}) },
     transcript: base?.transcript ?? null,
     promptAt: base?.promptAt ?? null,
-    typedAt: base?.typedAt ?? null,
     busyAt: base?.busyAt ?? null,
     waitingAt: base?.waitingAt ?? null,
     background: { ...(base?.background ?? {}) },
@@ -264,8 +263,6 @@ export function applyHeartbeat(
     r.transcript = event.transcript ?? r.transcript;
   }
   if (event.prompted && !event.agent) r.promptAt = at;
-  // The first prompt of a run is what it was started with, a hand-off's brief.
-  if (event.type === "prompt" && !event.agent && base) r.typedAt = at;
   // Waiting on the user until the next event of any other kind; the session's own open
   // AskUserQuestion fires a Notification too, and is a question, not a stuck prompt (RISA-2621).
   r.waitingAt = event.type === "notify" && !asking(r.running) ? at : null;

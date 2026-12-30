@@ -9,7 +9,6 @@ import { createRequire } from "node:module";
 
 export { consoleTo, parseConsole } from "./console-send.ts";
 export type { ConsoleFacts } from "./console-send.ts";
-export { consoleWroteHere } from "./console-wrote.ts";
 export { readTakeMark, takeMark } from "./console-envelope.ts";
 export { topicInName } from "./address.ts";
 export type { AddressFacts, Naming } from "./address.ts";

@@ -378,16 +378,6 @@ describe("the user's prompts", () => {
     expect(typed).toMatchObject({ busyAt: at(1), promptAt: at(1) });
   });
 
-  it("typedAt is the user at the tab: neither the prompt a run starts with nor a poll's answer (RISA-6062)", () => {
-    let r = applyHeartbeat(null, prompt("## Brief from the session before"), facts());
-    expect([r.promptAt, r.typedAt]).toEqual([at(0), null]);
-    r = applyHeartbeat(r, prompt("land the fix"), facts(1));
-    expect(r.typedAt).toBe(at(1));
-    const ask = { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_use_id: "t3" };
-    r = applyHeartbeat(r, heartbeatEvent(ask, LOOPS), facts(2));
-    expect([r.promptAt, r.typedAt]).toEqual([at(2), at(1)]);
-  });
-
   it("a start after a stop sets busyAt and clears stoppedAt; a start mid-turn keeps busyAt", () => {
     const start = (id) =>
       heartbeatEvent({ hook_event_name: "PreToolUse", tool_name: "Read", tool_use_id: id }, LOOPS);
