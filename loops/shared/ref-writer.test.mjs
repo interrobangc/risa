@@ -40,7 +40,10 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
   });
 
   it("has the time to take its lock down on the TERM", () => {
-    const g = made('trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
+    // bash's word of its killed sleep would go to a pipe closed by then, and end it before its trap (RISA-6039).
+    const g = made(
+      'exec 2> /dev/null; trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done',
+    );
     const { r } = g.run(1_500);
     expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
     expect(r.status).toBe(1);
