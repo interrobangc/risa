@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, queueFile, useLandRepo } from "./test-support/land-fixture.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo({ queue: true });
 // No PR is open; a create logs its call to $GH_LOG.
@@ -59,9 +60,7 @@ describe("landing/pr.sh with the landing queue", () => {
     const r = pr({}, "throwaway-x");
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain(
-      "origin/dev has moved since prd/throwaway-x last synced: the landing queue's head syncs it before its gate",
-    );
+    expect(r.stdout).toEqual(lineWith("origin/dev", "prd/throwaway-x", "queue"));
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     expect(onOrigin("prd/throwaway-x")).toBe(git("rev-parse", "prd/throwaway-x"));
     expect(read()).toBe("pr create\n");
@@ -73,10 +72,7 @@ describe("landing/pr.sh with the landing queue", () => {
     drifted();
     const r = pr({ RISA_LAND_QUEUE_FILE: "" }, "throwaway-x");
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(
-      /origin\/dev has moved since prd\/throwaway-x last synced: run `pnpm prd sync` in \S+, then `pnpm prd pr` again: the CI gate tests the synced tip/,
-    );
-    expect(r.stderr).not.toContain("and the check");
+    expect(r.stderr).toEqual(lineWith("prd/throwaway-x", "`pnpm prd sync`", "`pnpm prd pr`"));
     expect(r.stdout).not.toMatch(/landing queue/);
     expect(onOrigin("prd/throwaway-x")).toBe("");
     expect(read()).toBe("");

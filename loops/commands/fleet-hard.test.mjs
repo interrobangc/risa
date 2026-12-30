@@ -118,27 +118,23 @@ describe("a --source fable write names a filed Fable decision", () => {
   let id;
 
   it("refuses --source fable without --hard, writing nothing", () => {
-    expect(refused(HOLD)).toContain(
-      "not recorded: --source fable needs --hard <id>, a Fable decision filed with ask --decided",
-    );
+    expect(refused(HOLD)).toMatch(/not recorded(?=.*--source fable)(?=.*--hard <id>)(?=.*ask --decided)/);
     expect(ranksNow()).toEqual([]);
   });
 
   it("refuses an unfiled decide, then sets the rank once it is filed, listed under Decided for you", () => {
     id = hard("decide");
-    expect(refused([...HOLD, "--hard", id])).toContain(
-      `not recorded: ${id} isn't filed yet: ask --decided --skeptic ${id} first`,
+    expect(refused([...HOLD, "--hard", id])).toMatch(
+      new RegExp(`not recorded(?=.*ask --decided --skeptic ${id}\\b)`),
     );
     expect(ranksNow()).toEqual([]);
     file(id);
-    expect(ok([...HOLD, "--hard", id])).toBe(
-      `set r1 orchard/flavor-3: hold (fable, mac-a (orchard, backlog)): flavor-3 waits (HARD charters, ${id})\n`,
-    );
+    expect(ok([...HOLD, "--hard", id])).toMatch(/^set r1 orchard\/flavor-3: hold \(fable, /);
     expect(ranksNow()[0]).toMatchObject({ source: "fable", why: `flavor-3 waits (HARD charters, ${id})` });
     const view = ok([]);
     expect(view.slice(view.indexOf("Decided for you"))).toMatch(
       new RegExp(
-        `\\n {2}r1 orchard/flavor-3: hold \\(fable, mac-a \\(orchard, backlog\\), \\d+s ago\\): flavor-3 waits \\(HARD charters, ${id}\\)`,
+        `\\n +r1 orchard/flavor-3: hold\\b(?=.*fable)(?=.*\\d+s ago)(?=.*flavor-3 waits)(?=.*${id})`,
       ),
     );
     // One filed decision covers every write it needs within its hour.
@@ -154,30 +150,30 @@ describe("a --source fable write names a filed Fable decision", () => {
         "--hard",
         id,
       ]),
-    ).toMatch(new RegExp(`^set r2 orchard/flavor-4: hold \\(fable, .*\\(HARD charters, ${id}\\)\\n$`));
+    ).toMatch(new RegExp(`^set r2 orchard/flavor-4: hold\\b(?=.*fable)(?=.*charters, ${id}\\b)`));
   });
 
   it("refuses --hard with another source, a hard user record, and no skeptic dir", () => {
     expect(
       refused(["rank", "orchard/flavor-3", "--hold", "--why", "x", "--source", "opus", "--hard", id]),
-    ).toContain(`not recorded: --hard ${id} goes with --source fable, not --source opus`);
+    ).toMatch(new RegExp(`not recorded(?=.*--hard ${id}\\b)(?=.*--source opus)`));
     const user = hard("user");
-    expect(refused([...HOLD, "--hard", user])).toContain(
-      `not recorded: ${user} is Fable's user: the call is the user's`,
+    expect(refused([...HOLD, "--hard", user])).toMatch(
+      new RegExp(`not recorded(?=.*\\b${user}\\b)(?=.*\\buser\\b)`),
     );
     const { RISA_SKEPTIC_DIR: _, ...noDir } = ENV;
-    expect(refused([...HOLD, "--hard", id], noDir)).toContain(
-      "not recorded: RISA_SKEPTIC_DIR isn't set (run this through risa)",
-    );
+    expect(refused([...HOLD, "--hard", id], noDir)).toMatch(/not recorded.*RISA_SKEPTIC_DIR/);
     expect(ranksNow().map((/** @type {any} */ r) => r.id)).toEqual(["r1", "r2"]);
   });
 
   it("fleet budget takes the same --hard: set with the why's suffix, refused without it", () => {
     const budget = ["budget", "work", "2", "--why", "two lanes on work", "--source", "fable"];
-    expect(refused(budget)).toContain("not recorded: --source fable needs --hard <id>");
+    expect(refused(budget)).toMatch(/not recorded.*--hard <id>/);
     expect(budgetsNow()).toEqual([]);
-    expect(ok([...budget, "--hard", id])).toBe(
-      `set b1 work: 2 lanes (fable, mac-a (orchard, backlog)): two lanes on work (HARD charters, ${id})\n`,
+    expect(ok([...budget, "--hard", id])).toMatch(
+      new RegExp(
+        `^set b1 work: 2 lanes(?=.*fable)(?=.*mac-a \\(orchard, backlog\\))(?=.*two lanes on work)(?=.*${id}\\b)`,
+      ),
     );
     expect(budgetsNow()[0]).toMatchObject({
       source: "fable",

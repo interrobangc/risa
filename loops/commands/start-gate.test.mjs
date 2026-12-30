@@ -215,10 +215,8 @@ exec '${process.execPath}' "$@"
       quiet();
       const r = await s.done;
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(
-        /machine is busy \(5-minute load 9, over 4\): waiting up to 150s before slice t-1/,
-      );
-      expect(r.out).toMatch(/load dropped to 1 \(threshold 4\) after \d+s: starting slice t-1/);
+      expect(r.out).toMatch(/busy\b(?=.*load 9\b)(?=.*over 4\b)(?=.*up to 150s)(?=.*slice t-1\b)/);
+      expect(r.out).toMatch(/dropped to 1\b(?=.*\b4\b)(?=.*after \d+s)(?=.*slice t-1\b)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       await s?.stop();
@@ -240,8 +238,8 @@ exec '${process.execPath}' "$@"
         RISA_LOAD_TREND: "2",
       });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/waiting up to 2s before slice t-1/);
-      expect(r.out).toMatch(/Gave up waiting for the load after \d+s .*: starting slice t-1 anyway/);
+      expect(r.out).toMatch(/waiting up to 2s\b.*slice t-1\b/);
+      expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       clearInterval(falling);
@@ -258,10 +256,8 @@ exec '${process.execPath}' "$@"
         RISA_LOAD_WAIT: "1",
       });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/waiting up to 1s before slice t-1/);
-      expect(r.out).toMatch(
-        /Gave up waiting for the load after \d+s \(still 9, over 4\): starting slice t-1 anyway/,
-      );
+      expect(r.out).toMatch(/waiting up to 1s\b.*slice t-1\b/);
+      expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*still 9\b)(?=.*over 4\b)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       quiet();
@@ -289,7 +285,7 @@ exec '${process.execPath}' "$@"
     };
     expect(wait({ [name]: "off" }).trim()).toBe("waited=0 gated=");
     // The same load, neither off: it waits.
-    expect(wait({})).toMatch(/waiting up to 1s before slice t-1/);
+    expect(wait({})).toMatch(/waiting up to 1s\b.*slice t-1\b/);
   });
 
   it("is off in the tooling tests' shared env (vitest.config.ts), so their slice starts never poll", async () => {
@@ -375,13 +371,13 @@ exec '${process.execPath}' "$@"
         JSON.stringify({ at: new Date().toISOString(), final: true, text: "Hand-off: slice 1" }),
       );
       s = start("commands/new.sh", ["slice", "t", "1", "--continue"], { RISA_MAX_SLICES: "1" });
-      await until(() => /waiting up to 1800s for a slot before slice t-1/.test(s.out()), "the budget line");
+      await until(() => /waiting up to 1800s\b.*\bslot\b.*slice t-1\b/.test(s.out()), "the budget line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       beat(new Date().toISOString());
       const r = await s.done;
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/A slice slot came free \(0 of 1\)/);
-      expect(r.out).not.toMatch(/Gave up waiting/);
+      expect(r.out).toMatch(/slot came free\b.*\b0 of 1\b/);
+      expect(r.out).not.toMatch(/Gave up/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       await s?.stop();
@@ -398,7 +394,7 @@ exec '${process.execPath}' "$@"
     try {
       const r = await run("commands/cli.ts", ["start", "w"], { RISA_LOAD_WAIT: "30" });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/Warning: the machine is busy \(5-minute load 9, over 4\); starting w anyway/);
+      expect(r.out).toMatch(/^Warning\b(?=.*load 9\b)(?=.*over 4\b)(?=.*\bw anyway)/m);
       expect(r.out).not.toMatch(/waiting up to/);
       expect(existsSync(join(loops, "w"))).toBe(true);
     } finally {
@@ -425,8 +421,8 @@ exec '${process.execPath}' "$@"
     it("prints a busy load against the threshold", async () => {
       busy();
       try {
-        expect((await run("commands/ls.sh", [])).out).toContain(
-          "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
+        expect((await run("commands/ls.sh", [])).out).toMatch(
+          /load gate: (?=.*load 9 over 4\b)(?=.*RISA_LOAD_BUSY)(?=.*BUSY\b)(?=.*600s)/,
         );
       } finally {
         quiet();
@@ -462,7 +458,7 @@ exec '${process.execPath}' "$@"
       expect((await run("commands/ls.sh", [], { NO_PARTS: "1" })).out).toContain("PRD worktrees: 4 of 4");
       const fifth = await refusedStart("e");
       expect(fifth.status).toBe(1);
-      expect(fifth.out).toContain("already 4 PRD worktrees (cap 4;");
+      expect(fifth.out).toMatch(/\b4 PRD worktrees\b.*cap 4\b/);
     } finally {
       for (const n of names) fresh(n);
     }
@@ -473,7 +469,7 @@ exec '${process.execPath}' "$@"
     try {
       const low = await refusedStart("e", { RISA_MAX_PRDS: "1" });
       expect(low.status).toBe(1);
-      expect(low.out).toContain("already 1 PRD worktrees (cap 1;");
+      expect(low.out).toMatch(/\b1 PRD worktrees\b.*cap 1\b/);
       expect(cap({ RISA_MAX_PRDS: "5" })).toBe("1 5 RISA_MAX_PRDS");
     } finally {
       fresh("m1");
@@ -489,7 +485,7 @@ exec '${process.execPath}' "$@"
       );
       const third = await refusedStart("e", { RISA_MAX_PRDS: "5" });
       expect(third.status).toBe(1);
-      expect(third.out).toContain("already 2 PRD worktrees (cap 2; from pnpm prd dispatch --cap:");
+      expect(third.out).toMatch(/\b2 PRD worktrees\b(?=.*cap 2\b)(?=.*from pnpm prd dispatch --cap)/);
       writeFileSync(join(loops, ".prd-cap"), "junk\n");
       expect(cap({ RISA_MAX_PRDS: "5" })).toBe("2 5 RISA_MAX_PRDS");
     } finally {

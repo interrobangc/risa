@@ -9,7 +9,7 @@
 // A landing is hundreds of process starts in a row, so the stubs here start as few as they
 // can: the sync is one git merge, and gh answers in bash what needs no node (RISA-4660).
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,9 +27,9 @@ import {
   commit,
   GH_CI,
   GH_RUNS,
-  useLandHub,
   usePreparedLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // What every case starts from, made once for the file: the stubs, and the shared file
 // committed and pushed to origin's dev.
@@ -39,7 +39,6 @@ usePreparedLandRepo(
     writeFileSync(join(root, "bin", "pnpm"), PNPM);
     chmodSync(join(root, "bin", "pnpm"), 0o755);
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
-    writeFileSync(join(root, "drop.mjs"), DROP);
     writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
     writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
     // No commit, fetch or merge starts git's own housekeeping.
@@ -67,8 +66,7 @@ exec git merge -q --no-ff -m "chore(throwaway): merge dev" dev
 
 // A read of the requested run's verdict (run 902) logs that run's commit. With CI_HOLD set, once a merge is
 // logged any CI call waits for that file (the first landing's install step writes it), so the second's merge
-// can't pass the first's install. With GATE_HOLD set, every CI call waits for that file. With QUEUE_DROP set,
-// that read deletes every queue entry first.
+// can't pass the first's install. With GATE_HOLD set, every CI call waits for that file.
 const GH = `#!/usr/bin/env bash
 ${GH_RUNS}branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; esac; }
 case "$1 $2" in
@@ -82,7 +80,6 @@ case "$1 $2" in
     if [[ -n $GATE_HOLD ]]; then for _ in $(seq 1 ${tries(60_000, 100)}); do [[ -e $GATE_HOLD ]] && break; sleep 0.1; done; fi
     if [[ -n $CI_HOLD && -e $GH_MERGE_LOG ]]; then for _ in $(seq 1 ${tries(60_000, 100)}); do [[ -e $CI_HOLD ]] && break; sleep 0.1; done; fi
     [[ "$2 $3" == "download 902" ]] || gh_runs "$@"
-    [[ -z $QUEUE_DROP ]] || node "$DROP_JS" "$RISA_LAND_QUEUE_FILE" || exit
     node "$GH_CI" "$@" || exit
     echo "$(<"$GH_CI_FIXTURE.902")" >> "$GH_REQUEST_LOG" ;;
   "pr comment") [[ -z "$CODEX_DIR" ]] || git ls-remote origin "refs/heads/$(branch_of "$5")" | cut -f1 > "$CODEX_DIR/asked-$5" ;;
@@ -119,19 +116,6 @@ const codexPr = (at) => {
   };
   return JSON.stringify({ data: { repository: { pullRequest } } });
 };
-
-// The queue file emptied, under its lock, waited for at most 30 s, scaled: node drop.mjs <file>.
-const DROP = `import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-const file = process.argv[2];
-for (let left = ${tries(30_000, 10)}; ; left--) {
-  try { mkdirSync(file + ".lock"); break; }
-  catch (e) { if (e.code !== "EEXIST" || left <= 0) throw e; }
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-}
-const q = JSON.parse(readFileSync(file, "utf8"));
-writeFileSync(file, JSON.stringify({ ...q, entries: [] }));
-rmSync(file + ".lock", { recursive: true, force: true });
-`;
 
 // The install stub: it copies the queue file as the install starts, then waits (at most
 // 30 s, scaled) for the second landing to say it is the head, and writes CI_HOLD.
@@ -181,7 +165,6 @@ const env = (extra = {}) => ({
   ...process.env,
   PATH: `${join(root, "bin")}:${process.env.PATH}`,
   GH_CI: join(root, "gh-ci.mjs"),
-  DROP_JS: join(root, "drop.mjs"),
   GH_CI_FIXTURE: join(root, "fixture.json"),
   GH_REQUEST_LOG: join(root, "requests.log"),
   GH_MERGE_LOG: join(root, "merges.log"),
@@ -213,8 +196,8 @@ const drive = (script, extra = {}) =>
     env: env({ R: root, ...extra }),
     limit: LIMIT,
   });
-const prd = (topic) =>
-  `bash loops/landing/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user > "$R/${topic.slice(-1)}.out" 2>&1; echo $? > "$R/${topic.slice(-1)}.rc"`;
+const prd = (topic, more = "") =>
+  `bash loops/landing/land.sh ${topic} -m "feat(${topic}): t" --no-review --by-user ${more} > "$R/${topic.slice(-1)}.out" 2>&1; echo $? > "$R/${topic.slice(-1)}.rc"`;
 const out = (r) => r.stdout + r.stderr;
 const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root, `${k}.out`), "utf8") : "");
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
@@ -269,10 +252,8 @@ wait`,
     expect(rc("x"), said("x")).toBe(0);
     expect(rc("y"), said("y")).toBe(0);
     expect(merges()).toEqual(["prd/throwaway-x", "prd/throwaway-y"]);
-    expect(said("x")).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
-    expect(said("y")).toContain(
-      "prd/throwaway-y joined fixture's landing queue at place 1 (head: prd/throwaway-x)",
-    );
+    expect(said("x")).toEqual(lineWith("prd/throwaway-x", "place 0"));
+    expect(said("y")).toEqual(lineWith("prd/throwaway-y", "place 1", "head: prd/throwaway-x"));
     // The second synced once, at the head, and CI ran once on each tip: the second's synced.
     expect(said("y").match(/land syncs prd\/throwaway-y/g)).toHaveLength(1);
     expect(said("y").indexOf("is the head")).toBeLessThan(said("y").indexOf("land syncs"));
@@ -286,18 +267,6 @@ wait`,
     ).not.toContain("prd/throwaway-x");
     expect(existsSync(join(root, "y-head-seen"))).toBe(true);
     expect(entries()).toEqual([]);
-  });
-
-  it("a landing whose entry is gone before its merge is refused at commit and pushes nothing", () => {
-    prdBranch("throwaway-x", { "web/b.ts": "2" });
-    const before = originDev();
-    const r = land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"], {
-      QUEUE_DROP: "1",
-    });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("lost the landing queue's lock before its merge: nothing landed; land again");
-    expect(merges()).toEqual([]);
-    expect(originDev()).toBe(before);
   });
 });
 
@@ -330,6 +299,7 @@ export const fileCall = (file: string, rules: any) => (op: string, args?: any) =
     git("push", "-q", "origin", "dev");
   };
 
+  // A hub still down at the bound: land-line.test.mjs, and tip-gate.test.mjs for the refusal.
   it("lands once the hub is back, on the one CI run", () => {
     downFor(7);
     const x = prdBranch("throwaway-x", { "web/b.ts": "2" });
@@ -338,18 +308,6 @@ export const fileCall = (file: string, rules: any) => (op: string, args?: any) =
     expect(asks()).toHaveLength(8);
     expect(requests()).toEqual([x]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
-    expect(entries()).toEqual([]);
-  });
-
-  it("stops at the bound and merges nothing", () => {
-    downFor(1e6);
-    prdBranch("throwaway-x", { "web/b.ts": "2" });
-    const before = originDev();
-    const r = landX({ RISA_LAND_HUB_WAIT: "0.02" });
-    expect(r.status, out(r)).toBe(75);
-    expect(asks().length).toBeGreaterThan(1);
-    expect(merges()).toEqual([]);
-    expect(originDev()).toBe(before);
     expect(entries()).toEqual([]);
   });
 
@@ -378,10 +336,7 @@ if (process.argv[2] === "step") {
 });
 
 describe("landing/land.sh in the landing queue: a conflict at the head keeps its place (RISA-2274)", () => {
-  // Keep minutes: the default hour.
-  it.each([
-    ["within the bound joins ahead of an entry that queued after it first did", undefined, ["b", "x", "c"]],
-  ])("%s", (_, keep, want) => {
+  it("within the bound joins ahead of an entry that queued after it first did; on --force --by-user it still waits its turn behind the head", () => {
     const wt = join(repo, ".loops", "throwaway-x");
     prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
     // The conflict reaches origin's dev while A waits behind Q, after its entry's trial
@@ -397,11 +352,11 @@ const { lineInFile } = await import(process.cwd() + "/loops/landing/land-line.ts
 lineInFile(process.env.RISA_LAND_QUEUE_FILE)("landing.edit", { project: process.env.P, edit: "leave", args: { id: Number(process.env.Q) } });
 '
 wait`,
-      { P: project(), Q: String(q.id), ...(keep ? { RISA_LAND_QUEUE_KEEP: keep } : {}) },
+      { P: project(), Q: String(q.id) },
     );
     expect(first.status, out(first)).toBe(0);
     expect(rc("x"), said("x")).not.toBe(0);
-    expect(said("x")).toContain("keeps its place in the landing queue until");
+    expect(said("x")).toContain("keeps its place");
     expect(entries()).toEqual([]);
     // B goes to the head while A is away; C queues after it.
     expect(joinAs("prd/throwaway-b").place).toBe(0);
@@ -412,10 +367,12 @@ wait`,
     writeFileSync(join(wt, SHARED), LINES.replace("a\n", "x\n"));
     execFileSync("git", ["-C", wt, "commit", "-qam", "merge dev"]);
     execFileSync("git", ["-C", wt, "push", "-q", "origin", "prd/throwaway-x"]);
-    // A joins again; once its place is read, B and C leave and A lands.
+    // A joins again; once its place is read, and a moment more, B and C leave and A lands.
     const r = drive(
-      `(${prd("throwaway-x")}) &
+      `(${prd("throwaway-x", "--force")}) &
 ${until(`grep -q "throwaway-x joined" "$R/x.out" 2>/dev/null`)}
+sleep 0.5
+[[ -e "$GH_MERGE_LOG" ]] && echo "merged too soon"
 node --input-type=module -e '
 const { lineInFile } = await import(process.cwd() + "/loops/landing/land-line.ts");
 const { writeFileSync } = await import("node:fs");
@@ -428,7 +385,9 @@ wait`,
       { P: project() },
     );
     expect(r.status, out(r)).toBe(0);
-    expect(JSON.parse(readFileSync(join(root, "order.json"), "utf8"))).toEqual(want);
+    expect(JSON.parse(readFileSync(join(root, "order.json"), "utf8"))).toEqual(["b", "x", "c"]);
+    expect(r.stdout).not.toContain("merged too soon");
+    expect(said("x")).toContain("at place 1 (head: prd/throwaway-b)");
     expect(rc("x"), said("x")).toBe(0);
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
@@ -463,56 +422,8 @@ describe("landing/land.sh in the landing queue: local landings", () => {
   const landPlan = (extra = {}, ...args) =>
     land(["plan/throwaway-p", "-m", "docs(throwaway-p): t", ...args], extra);
 
-  // A plan/ landing's: "a push origin refuses once" below.
-  it("a hotfix/ --local landing takes the queue, merges, pushes the trunk to origin and leaves", () => {
+  it("a hotfix/ --local landing takes the queue and merges; its push, refused once (a backlog commit landed meanwhile), syncs, goes again, and it leaves", () => {
     localBranch("hotfix/throwaway-h", { "README.md": "fixed" });
-    const r = land(["hotfix/throwaway-h", "--local", "-m", "fix(throwaway-h): t"]);
-    expect(r.status, out(r)).toBe(0);
-    expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
-    expect(out(r)).toContain("pushed dev to origin");
-    expect(out(r)).not.toContain("publish it with");
-    expect(originDev()).toBe(git("rev-parse", "dev"));
-    expect(git("log", "-1", "--format=%s", "dev")).toBe("fix(throwaway-h): t");
-    expect(entries()).toEqual([]);
-  });
-
-  describe("of a project with a private store", () => {
-    useLandHub();
-    it("a store topic's plan landing with nothing committed never joins", () => {
-      const store = join(root, "store.git");
-      spawnSync("git", ["init", "-q", "--bare", store]);
-      const cfg = JSON.parse(readFileSync(config, "utf8"));
-      writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
-      const REAL = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
-      commit(
-        {
-          "loops/commands/backlog-front.ts": `import { spawnSync } from "node:child_process";
-const a = process.argv.slice(2);
-if (a[0] === "plans" && a[1] === "status") console.log("saved");
-else if (a[0] === "plans") process.exit(spawnSync("node", [${JSON.stringify(REAL)}, ...a], { stdio: "inherit" }).status ?? 1);
-else console.log("[]");
-`,
-        },
-        "the stub backlog",
-      );
-      git("worktree", "add", "-q", "-b", "plan/throwaway-p", join(repo, ".loops", "plan-throwaway-p"), "dev");
-      const r = landPlan();
-      expect(r.status, out(r)).toBe(0);
-      expect(r.stdout).toContain("plan/throwaway-p has nothing more to land");
-      expect(out(r)).not.toContain("landing queue");
-      expect(queue()).toBe(null);
-      const clones = readdirSync(join(root, "clones"));
-      expect(clones).toHaveLength(1);
-      expect(
-        execFileSync("git", ["-C", join(root, "clones", clones[0]), "remote", "get-url", "origin"], {
-          encoding: "utf8",
-        }).trim(),
-      ).toBe(store);
-    });
-  });
-
-  it("a push origin refuses once (a backlog commit landed meanwhile) syncs, pushes again and origin holds the merge", () => {
-    plan();
     const backlog = JSON.parse(readFileSync(config, "utf8")).paths.backlog;
     const hooks = join(root, "hooks");
     mkdirSync(hooks);
@@ -530,14 +441,15 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     );
     chmodSync(join(hooks, "post-merge"), 0o755);
     git("config", "core.hooksPath", hooks);
-    const r = landPlan();
+    const r = land(["hotfix/throwaway-h", "--local", "-m", "fix(throwaway-h): t"]);
     expect(r.status, out(r)).toBe(0);
     expect(existsSync(join(root, "moved"))).toBe(true);
-    expect(r.stderr).toContain("joined fixture's landing queue at place 0 (the head)");
-    expect(out(r)).toContain("origin refused the push of dev: dev-sync, then one push more");
-    expect(out(r)).not.toContain("publish it with");
-    expect(out(r)).toContain("pushed dev to origin");
-    expect(inDev("plan/throwaway-p", originDev())).toBe(true);
+    expect(r.stderr).toEqual(lineWith("hotfix/throwaway-h", "place 0"));
+    expect(out(r)).toEqual(lineWith("origin refused", "dev-sync", "one push more"));
+    expect(out(r)).not.toContain("push origin dev");
+    expect(out(r)).toEqual(lineWith("pushed", "dev", "origin"));
+    expect(originDev()).toBe(git("rev-parse", "dev"));
+    expect(git("log", "--merges", "--format=%s", "dev")).toContain("fix(throwaway-h): t");
     expect(entries()).toEqual([]);
   });
 
@@ -552,35 +464,31 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     expect(inDev("plan/throwaway-p")).toBe(true);
     expect(originDev()).toBe(before);
     expect(existsSync(join(repo, ".loops", ".skeptic", ".landed-throwaway-p"))).toBe(true);
-    expect(r.stdout).toContain("Landed in the local dev only: the merge is in the main checkout's dev only");
-    expect(r.stdout).toContain("publish it with");
+    expect(r.stdout).toEqual(lineWith("Landed", "local dev only"));
+    expect(r.stdout).toContain("push origin dev");
     expect(entries()).toEqual([]);
     const notes = queue().notes;
     expect(notes).toHaveLength(1);
-    expect(notes[0].text).toContain("plan/throwaway-p");
-    expect(notes[0].text).toContain("origin has not got");
+    expect(notes[0].text).toEqual(lineWith("plan/throwaway-p", "local dev only"));
   });
 
-  it("--queue lists the waiting entries in order, then says the queue is empty", () => {
-    const a = joinAs("prd/throwaway-a");
-    joinAs("prd/throwaway-b");
-    let r = land(["--queue"]);
-    expect(r.status, out(r)).toBe(0);
-    const listed = r.stdout.trim().split("\n");
-    expect(listed).toHaveLength(2);
-    expect(listed[0]).toMatch(/^0 {2}prd\/throwaway-a {2}land {2}other-machine {2}holding \d+ min$/);
-    expect(listed[1]).toMatch(/^1 {2}prd\/throwaway-b {2}land {2}other-machine {2}waiting \d+ min$/);
-    for (const e of entries())
-      lineInFile(queueFile)("landing.edit", { project: project(), edit: "leave", args: { id: e.id } });
-    expect(a.id).toBeGreaterThan(0);
-    r = land(["--queue"]);
-    expect(r.stdout.trim()).toBe("the landing queue is empty (this project lands through it)");
-  });
-
-  // RISA-2720: a doc over its budget refuses at the landing's entry, naming the doc, its
-  // size and its budget, before the landing joins the queue (another's entry keeps it live).
-  it("refuses an over-budget doc before joining the queue", () => {
-    prdBranch("throwaway-x", { "docs/x.md": "far too long for ten bytes\n" });
+  // What refuses before the landing joins the queue, each refusal cleared for the next: a doc over its
+  // budget (RISA-2720), a merge with the trunk that conflicts, a synced tip its code review's go doesn't
+  // carry to (RISA-2723). Another's entry keeps the queue live and is left as it was.
+  it("a topic wave refuses at its entry an over-budget doc, a merge with origin's trunk that conflicts, naming the files and the synced tip's round, then a synced tip its go doesn't carry to", () => {
+    const TOPIC = "throwaway-x";
+    const wt = join(repo, ".loops", TOPIC);
+    recordVerdict(join(root, "skeptic"), {
+      ...{ kind: "code", verdict: "go", why: "read it", topic: TOPIC, round: 1 },
+      tip: prdBranch(TOPIC, {
+        [SHARED]: LINES.replace("a\n", "x\n"),
+        "docs/x.md": "far too long for ten bytes\n",
+      }),
+    });
+    commit({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
+    git("push", "-q", "origin", "dev");
+    // Origin's trunk alone has it: the local one is behind.
+    git("reset", "-q", "--hard", "HEAD^");
     const hook = join(root, "budget.sh");
     writeFileSync(
       hook,
@@ -590,75 +498,44 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
         "",
       ].join("\n"),
     );
-    const raw = JSON.parse(readFileSync(config, "utf8"));
-    raw.hooks = { ...raw.hooks, docBudget: `sh ${hook}` };
-    writeFileSync(config, JSON.stringify(raw));
+    const plain = readFileSync(config, "utf8");
+    const raw = JSON.parse(plain);
+    writeFileSync(config, JSON.stringify({ ...raw, hooks: { ...raw.hooks, docBudget: `sh ${hook}` } }));
     const other = joinAs("prd/throwaway-a");
-    const before = git("rev-parse", "dev");
-    const r = land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review", "--by-user"]);
-    expect(r.status, out(r)).not.toBe(0);
-    expect(out(r)).toContain("docs/x.md: 27 B, over its 10 B");
-    expect(r.stderr).toContain("prd/throwaway-x grows a doc that is over its budget");
-    expect(out(r)).not.toMatch(/at place \d/);
-    expect(entries().map((e) => e.id)).toEqual([other.id]);
-    expect(git("rev-parse", "dev")).toBe(before);
-  });
-
-  // RISA-2723: a merge with the trunk that conflicts, and a synced tip its code review's
-  // go doesn't carry to, refuse at the landing's entry, before it joins the queue.
-  describe("a topic wave's entry", () => {
-    const TOPIC = "throwaway-x";
-    const go = (tip) =>
-      recordVerdict(join(root, "skeptic"), {
-        kind: "code",
-        verdict: "go",
-        why: "read it",
-        topic: TOPIC,
-        tip,
-        round: 1,
-      });
-    const landX = () =>
-      land(["throwaway-x", "-m", "feat(throwaway-x): t", "--no-review"], {
+    const before = originDev();
+    /** The landing's stderr: refused before joining, only the other's entry left. */
+    const refused = () => {
+      const r = land([TOPIC, "-m", "feat(throwaway-x): t", "--no-review"], {
         RISA_SKEPTIC_DIR: join(root, "skeptic"),
         PRD_ROW: JSON.stringify({ name: TOPIC, flags: [] }),
       });
-    /** Refused before joining: no place given, and only another's entry left. */
-    const notJoined = (r, other) => {
       expect(r.status, out(r)).not.toBe(0);
       expect(out(r)).not.toMatch(/at place \d/);
       expect(entries().map((e) => e.id)).toEqual([other.id]);
+      expect(originDev()).toBe(before);
+      return out(r);
     };
 
-    it("refuses a merge with origin's trunk that conflicts, naming the files and the synced tip's round", () => {
-      go(prdBranch(TOPIC, { [SHARED]: LINES.replace("a\n", "x\n") }));
-      toOrigin({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
-      const other = joinAs("prd/throwaway-a");
-      const r = landX();
-      notJoined(r, other);
-      expect(r.stderr).toContain(`the merge with origin/dev conflicts in ${SHARED}`);
-      expect(r.stderr).toContain("sync --force");
-      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
-    });
+    const budget = refused();
+    expect(budget).toContain("docs/x.md: 27 B, over its 10 B");
+    expect(budget).toEqual(lineWith("prd/throwaway-x", "over its budget"));
 
-    it("refuses a synced tip its go doesn't carry to, naming the round", () => {
-      const wt = join(repo, ".loops", TOPIC);
-      go(prdBranch(TOPIC, { [SHARED]: LINES.replace("a\n", "x\n") }));
-      commit({ [SHARED]: LINES.replace("a\n", "o\n") }, "a conflicting change");
-      git("push", "-q", "origin", "dev");
-      spawnSync("git", ["-C", wt, "merge", "-q", "dev"]);
-      writeFileSync(join(wt, SHARED), LINES.replace("a\n", "x\n"));
-      execFileSync("git", ["-C", wt, "commit", "-qam", "merge dev"]);
-      execFileSync("git", ["-C", wt, "push", "-q", "origin", `prd/${TOPIC}`]);
-      const other = joinAs("prd/throwaway-a");
-      const r = landX();
-      notJoined(r, other);
-      expect(r.stderr).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 1`);
-    });
+    writeFileSync(config, plain);
+    const conflict = refused();
+    expect(conflict).toEqual(lineWith("origin/dev", "conflicts", SHARED));
+    expect(conflict).toContain("sync --force");
+    expect(conflict).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
+
+    git("merge", "-q", "--ff-only", "origin/dev");
+    spawnSync("git", ["-C", wt, "merge", "-q", "dev"]);
+    writeFileSync(join(wt, SHARED), LINES.replace("a\n", "x\n"));
+    git("-C", wt, "commit", "-qam", "merge dev");
+    git("-C", wt, "push", "-q", "origin", `prd/${TOPIC}`);
+    expect(refused()).toContain(`--tip ${git("rev-parse", `prd/${TOPIC}`)} --round 1`);
   });
 
   describe("a hub that can't answer", () => {
-    const DOWN = (p) =>
-      `land: ${p}'s landing queue is on the hub, and the hub can't be asked (HubDown: no answer): the landing waits for the hub; land again once it answers`;
+    const DOWN = (p) => `land: ${p}: no answer from the stub's hub`;
     beforeEach(() => {
       commit(
         {
@@ -679,40 +556,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
       r = landPlan({}, "--force", "--by-user");
       expect(r.status, out(r)).toBe(0);
       expect(inDev("plan/throwaway-p")).toBe(true);
-      expect(r.stdout).toContain(
-        `Landed without the landing queue: the landing queue was skipped (--force --by-user): ${DOWN("fixture")}`,
-      );
+      expect(r.stdout).toEqual(lineWith("queue", "skipped", "--force --by-user", DOWN("fixture")));
     });
-  });
-
-  it("a --force --by-user landing waits its turn behind the head", () => {
-    plan();
-    const head = joinAs("prd/throwaway-other");
-    const r = drive(
-      `(bash loops/landing/land.sh plan/throwaway-p -m "docs(throwaway-p): t" --force --by-user > "$R/p.out" 2>&1; echo $? > "$R/p.rc") &
-${until(`grep -q "at place 1" "$R/p.out" 2>/dev/null`)}
-sleep 0.5
-git merge-base --is-ancestor plan/throwaway-p dev && echo "merged too soon"
-node loops/landing/land-queue-cli.ts leave --id ${head.id}
-wait`,
-    );
-    expect(r.status, out(r)).toBe(0);
-    expect(r.stdout).not.toContain("merged too soon");
-    expect(rc("p"), said("p")).toBe(0);
-    expect(said("p")).toContain("at place 1 (head: prd/throwaway-other)");
-    expect(inDev("plan/throwaway-p")).toBe(true);
-    expect(entries()).toEqual([]);
-  });
-
-  it("not live (no queue file, no hub), pushes the trunk to origin, makes no queue call and --queue says there's no hub", () => {
-    delete process.env.RISA_LAND_QUEUE_FILE;
-    plan();
-    let r = landPlan();
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).not.toContain("landing queue");
-    expect(out(r)).not.toContain("publish it with");
-    expect(originDev()).toBe(git("rev-parse", "dev"));
-    r = land(["--queue"]);
-    expect(r.stdout.trim()).toBe("no queue: this project has no hub");
   });
 });

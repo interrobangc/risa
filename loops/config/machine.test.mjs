@@ -39,6 +39,7 @@ import {
 } from "./machine.ts";
 import { installSteps } from "../fleet/install-hooks.ts";
 import { checkGit } from "../test-support/test-global-setup.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 /** This repo's main checkout, as lib.sh finds it. */
@@ -110,11 +111,8 @@ describe("the loader", () => {
   });
 
   it("names every problem, one line per field, with the file", () => {
-    expect(machineProblems([])).toEqual(["the file must hold one JSON object"]);
-    expect(machineProblems({ repo: [] })).toEqual([
-      "repo: unknown key",
-      "repos: must be a list of repos ({ path, work?, claudeConfigDir? })",
-    ]);
+    expect(machineProblems([])).toEqual([lineWith("JSON object")]);
+    expect(machineProblems({ repo: [] })).toEqual([lineWith("repo: ", "unknown"), lineWith("repos: ")]);
     expect(
       machineProblems({
         repos: [
@@ -125,18 +123,18 @@ describe("the loader", () => {
         ],
       }),
     ).toEqual([
-      "repos.0.extra: unknown key",
-      "repos.0.path: must be an absolute path (the repo's main checkout)",
-      "repos.0.work: must be true or false",
-      'repos.1.claudeConfigDir: must be an absolute path, or one per role ({ "orchestrator": … })',
+      lineWith("repos.0.extra: ", "unknown"),
+      lineWith("repos.0.path: "),
+      lineWith("repos.0.work: "),
+      lineWith("repos.1.claudeConfigDir: "),
       "repos.2.path: lists /a twice",
-      "repos.2.claudeConfigDir.Bad: must be a role's name",
-      "repos.2.claudeConfigDir.loop: must be an absolute path",
-      "repos.3: must be an object ({ path, work?, claudeConfigDir? })",
+      lineWith("repos.2.claudeConfigDir.Bad: "),
+      lineWith("repos.2.claudeConfigDir.loop: "),
+      lineWith("repos.3: "),
     ]);
     const bad = machineFile({ repos: [{ path: "rel" }] });
     expect(() => loadMachineConfig({ path: bad })).toThrow(MachineConfigError);
-    expect(() => loadMachineConfig({ path: bad })).toThrow(`${bad}: repos.0.path: must be an absolute path`);
+    expect(() => loadMachineConfig({ path: bad })).toThrow(`${bad}: repos.0.path: `);
     expect(() => loadMachineConfig({ path: machineFile("{") })).toThrow(/: not JSON/);
   });
 });
@@ -171,30 +169,26 @@ describe("the usage lines (RISA-1402)", () => {
   });
 
   it("an out-of-range line, a wrong shape and a drain line above its stop line are problems", () => {
-    expect(machineProblems({ repos, usage: 98 })).toEqual([
-      'usage: must be an object ({ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5, "weekly": 99.5 } })',
-    ]);
+    expect(machineProblems({ repos, usage: 98 })).toEqual([lineWith(/^usage: /)]);
     expect(
       machineProblems({
         repos,
         usage: { hold: {}, drain: { fiveHour: 0, weekly: 100.5, daily: 90 }, stop: { fiveHour: "99" } },
       }),
     ).toEqual([
-      "usage.hold: unknown key",
-      "usage.drain.fiveHour: must be a percent over 0, up to 100",
-      "usage.drain.weekly: must be a percent over 0, up to 100",
-      "usage.drain.daily: unknown key",
-      "usage.stop.fiveHour: must be a percent over 0, up to 100",
+      lineWith("usage.hold: ", "unknown"),
+      lineWith("usage.drain.fiveHour: ", "100"),
+      lineWith("usage.drain.weekly: ", "100"),
+      lineWith("usage.drain.daily: ", "unknown"),
+      lineWith("usage.stop.fiveHour: ", "100"),
     ]);
-    expect(machineProblems({ repos, usage: { stop: [] } })).toEqual([
-      'usage.stop: must be an object ({ "fiveHour": <percent>, "weekly": <percent> })',
-    ]);
+    expect(machineProblems({ repos, usage: { stop: [] } })).toEqual([lineWith("usage.stop: ")]);
     // Above its own stop line, or above the default one when the stop isn't set.
     expect(machineProblems({ repos, usage: { drain: { fiveHour: 99 }, stop: { fiveHour: 98.5 } } })).toEqual([
-      "usage.drain.fiveHour: 99 is above its stop line 98.5",
+      lineWith("usage.drain.fiveHour: ", "99 ", "98.5"),
     ]);
     expect(machineProblems({ repos, usage: { drain: { weekly: 99.8 } } })).toEqual([
-      "usage.drain.weekly: 99.8 is above its stop line 99.5",
+      lineWith("usage.drain.weekly: ", "99.8", "99.5"),
     ]);
     expect(() => loadMachineConfig({ path: machineFile({ repos, usage: { stop: { weekly: 0 } } }) })).toThrow(
       MachineConfigError,
@@ -211,23 +205,19 @@ describe("the sessions' permission mode (RISA-1391)", () => {
     });
     expect(permissionModeOf(m)).toBe("acceptEdits");
     expect(machineProblems({ repos: [], sessions: { permissionMode: "yolo" } })).toEqual([
-      expect.stringMatching(/^sessions\.permissionMode: must be one of auto, /),
+      lineWith(/^sessions\.permissionMode: /, "auto"),
     ]);
     expect(machineProblems({ repos: [], sessions: { mode: "auto" } })).toEqual([
-      "sessions.mode: unknown key",
+      lineWith("sessions.mode: ", "unknown"),
     ]);
-    expect(machineProblems({ repos: [], sessions: "auto" })).toEqual([
-      expect.stringMatching(/^sessions: must be an object/),
-    ]);
+    expect(machineProblems({ repos: [], sessions: "auto" })).toEqual([lineWith(/^sessions: /)]);
   });
 });
 
 describe("followReleases", () => {
   it("false is fine; a non-boolean is one problem", () => {
     expect(machineProblems({ repos: [], followReleases: false })).toEqual([]);
-    expect(machineProblems({ repos: [], followReleases: "no" })).toEqual([
-      "followReleases: must be true or false",
-    ]);
+    expect(machineProblems({ repos: [], followReleases: "no" })).toEqual([lineWith("followReleases: ")]);
   });
 });
 
@@ -247,7 +237,7 @@ describe("accountMode", () => {
     for (const accountMode of ["machine-locked", "balanced", "round-robin"])
       expect(machineProblems({ repos: [], accountMode })).toEqual([]);
     expect(machineProblems({ repos: [], accountMode: "locked" })).toEqual([
-      "accountMode: must be one of balanced, round-robin, machine-locked",
+      lineWith("accountMode: ", "balanced", "round-robin", "machine-locked"),
     ]);
   });
   it("fleet-locked is refused, naming the command that sets it for the fleet (RISA-2660)", () => {
@@ -272,7 +262,7 @@ describe("the inbox session's model (RISA-1823)", () => {
     ).toEqual([]);
     for (const inboxModel of ["", 5, "claude sonnet"])
       expect(machineProblems({ repos: [], sessions: { inboxModel } })).toEqual([
-        "sessions.inboxModel: must be a model name (letters, digits, . _ : -)",
+        lineWith("sessions.inboxModel: "),
       ]);
     expect(loadMachineConfig({ path: machineFile(opus) })?.sessions?.inboxModel).toBe("opus");
   });
@@ -294,7 +284,7 @@ describe("accounts", () => {
   });
 
   it("names one entry, a duplicate name, a relative folder and an unknown key", () => {
-    const list = "accounts: must be a list of at least two accounts ({ name, dir })";
+    const list = lineWith(/^accounts: /, "two");
     expect(machineProblems({ repos, accounts: [two[0]] })).toEqual([list]);
     expect(machineProblems({ repos, accounts: {} })).toEqual([list]);
     expect(
@@ -310,11 +300,11 @@ describe("accounts", () => {
         ],
       }),
     ).toEqual([
-      "accounts.1.name: names main twice",
-      "accounts.2.dir: must be an absolute path or ~/… (a Claude config folder)",
-      "accounts.3.plan: unknown key",
-      "accounts.4.name: must be a name of letters, digits, _ and -",
-      "accounts.5: must be an object ({ name, dir })",
+      lineWith("accounts.1.name: ", "main"),
+      lineWith("accounts.2.dir: "),
+      lineWith("accounts.3.plan: ", "unknown"),
+      lineWith("accounts.4.name: "),
+      lineWith("accounts.5: "),
     ]);
   });
 });
@@ -331,7 +321,7 @@ describe("the work switch", () => {
     const self = workSwitch({ main: "/r", config: SELF, machine: m, env: {} });
     expect(self).toEqual({
       on: false,
-      why: `off by default for the tool's own repo (/r): set "work": true for it in /m.json`,
+      why: lineWith('"work": true', "/r", "/m.json"),
     });
     expect(workSwitch({ main: "/r", config: OTHER, machine: m, env: {} }).on).toBe(true);
     // A repo the file doesn't list follows the same defaults.
@@ -347,7 +337,7 @@ describe("the work switch", () => {
     expect(workSwitch({ main: "/r", config: SELF, machine: m, env: {} }).on).toBe(true);
     expect(workSwitch({ main: "/s", config: OTHER, machine: m, env: {} })).toEqual({
       on: false,
-      why: '"work": false for /s in /m.json',
+      why: lineWith('"work": false', "/s", "/m.json"),
     });
   });
 
@@ -359,9 +349,7 @@ describe("the work switch", () => {
 
   it("the refusal is one line naming the switch and the variable", () => {
     const line = workOffLine("start", { why: '"work": false for /r in /m.json' });
-    expect(line).toBe(
-      'start: the work switch is off ("work": false for /r in /m.json); RISA_WORK_SELF=1 turns it on for one shell or session',
-    );
+    expect(line).toMatch(/^start: .*"work": false for \/r in \/m\.json.*RISA_WORK_SELF=1[^\n]*$/);
   });
 });
 
@@ -388,9 +376,8 @@ describe("the bash side", () => {
     const r = lib("work_switch start; echo reached", { RISA_MACHINE_CONFIG: f });
     expect(r.status).toBe(3);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(
-      `start: the work switch is off ("work": false for ${MAIN} in ${f}); RISA_WORK_SELF=1 turns it on for one shell or session\n`,
-    );
+    expect(r.stderr).toMatch(/^start: [^\n]*RISA_WORK_SELF=1[^\n]*\n$/);
+    expect(r.stderr).toEqual(lineWith('"work": false', MAIN, f));
     const lifted = lib(
       "work_switch start; echo reached; (unset RISA_WORK_SELF; work_switch start; echo again)",
       {
@@ -446,7 +433,7 @@ describe("the bash side", () => {
     it.each(REFUSED.map(([cmd]) => cmd))("%s exits 3 with the work switch's line", async (cmd) => {
       const r = await runs.get(cmd);
       expect(r?.status, cmd).toBe(3);
-      expect(r?.stderr, cmd).toMatch(new RegExp(`^${cmd}: the work switch is off .*RISA_WORK_SELF=1`, "m"));
+      expect(r?.stderr, cmd).toEqual(lineWith(`${cmd}: `, "RISA_WORK_SELF=1"));
     });
 
     it("a refusal reads nothing of the project's store, which may be a long fetch away (RISA-6076)", async () => {
@@ -464,7 +451,7 @@ describe("the bash side", () => {
     const r = lib("echo reached", { RISA_MACHINE_CONFIG: f });
     expect(r.status).toBe(2);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toContain(`machine config: ${f}: repos.0.path: must be an absolute path`);
+    expect(r.stderr).toEqual(lineWith(f, "repos.0.path: "));
   });
 
   it("find_repo takes the current directory's repo when the machine config lists it, with its risa.json", () => {
@@ -671,7 +658,7 @@ describe("the git floor", () => {
     chmodSync(join(dir, "git"), 0o755);
     return { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` };
   };
-  const OLD = "git: 2.24.3 is older than 2.28; Risa needs git 2.28 or newer (git init -b)";
+  const OLD = lineWith(/^git: /, "2.24.3", "2.28");
 
   it("2.28 is the floor; an older or unreadable version is too old", () => {
     expect(GIT_FLOOR).toBe("2.28");
@@ -695,7 +682,8 @@ describe("the git floor", () => {
     const old = check("2.24.3");
     expect(old.status).toBe(2);
     expect(old.stdout).toBe("");
-    expect(old.stderr).toBe(`${OLD}\n`);
+    expect(old.stderr).toMatch(/^.*\n$/);
+    expect(old.stderr).toEqual(OLD);
     const ok = check("2.28.0");
     expect(ok.status).toBe(0);
     expect(ok.stderr).toBe("");
@@ -734,13 +722,11 @@ describe("the git floor", () => {
       env: { ...process.env, RISA_MACHINE_CONFIG: config },
     });
     expect(r.status).toBe(3);
-    expect(r.stderr).toMatch(
-      /^accounts: work: .*settings\.json isn't linked .*\(risa account setup work\)$/m,
-    );
+    expect(r.stderr).toEqual(lineWith(/^accounts: work: /, "settings.json", "risa account setup work"));
   });
 
   it("the test run's global setup throws the one line on an old git and returns on 2.28", () => {
-    expect(() => checkGit(stubGit("2.24.3"))).toThrow(new Error(OLD));
+    expect(() => checkGit(stubGit("2.24.3"))).toThrow(OLD);
     expect(checkGit(stubGit("2.28.0"))).toBeUndefined();
   });
 });

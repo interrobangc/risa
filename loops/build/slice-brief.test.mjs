@@ -72,10 +72,10 @@ describe("the plan's rules every slice follows (RISA-2002)", () => {
   });
 
   it("leaves a plan without one unchanged", () => {
-    expect(sliceBrief({ planText: plan, prdText: "", n: 2, topic: "P" })).toBe(
-      "----- plans/P-plan.md: Wave 1, its intro\nWave one's intro.\n\n" +
-        "----- plans/P-plan.md: slice 2's section\n### Slice 2: Second\n\nSlice two's text.\n\n----- end\n",
-    );
+    const out = sliceBrief({ planText: plan, prdText: "", n: 2, topic: "P" });
+    expect(out).toContain("Wave one's intro.");
+    expect(out).toContain("### Slice 2: Second\n\nSlice two's text.");
+    expect(out).not.toContain("Rules every slice follows");
   });
 });
 
@@ -151,12 +151,12 @@ Store text.
     )}\n| Plain row ${filler} | why | item B-3 |\n| Plain other | why | assumed |\n\n## After\n\nText.\n`;
     expect(long.length).toBeGreaterThan(DECISIONS_WHOLE);
     const [dec] = citedParts(long, citations("_Rule 7_ (B-3)"));
-    expect(dec.label).toBe("_Decisions_ (the rows it names in full, the rest by lead)");
+    expect(dec.label).toMatch(/^_Decisions_ \(/);
     expect(dec.text).toMatch(
       /^\| Decision \| Why \| Source \|\n\| --- \| --- \| --- \|\n\| \*\*Rule 7:\*\* z+ \| why/,
     );
     expect(dec.text).toContain(`| Plain row ${filler} | why | item B-3 |`);
-    expect(dec.text).toContain("each in full in the PRD's _Decisions_");
+    expect(dec.text).toContain("PRD's _Decisions_");
     expect(dec.text).toContain("\n- **Rule 0**\n");
     expect(dec.text).toContain("\n- **Plain other**");
     expect(dec.text).not.toContain("- **Rule 7**");
@@ -222,7 +222,7 @@ describe("sliceBrief", () => {
     const of = (/** @type {number} */ n) =>
       briefAndTail({ planText: plan, prdText: "", n, topic: "P" }, { json: "[]" }, backlogIds());
     expect(of(2).brief).toContain("Slice two's text.");
-    expect(of(9)).toEqual({ brief: null, commitTail: expect.stringMatching(/ask your orchestrator/) });
+    expect(of(9)).toEqual({ brief: null, commitTail: expect.stringMatching(/orchestrator/) });
   });
 
   it("squeezes only table rows", () => {

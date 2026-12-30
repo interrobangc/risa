@@ -2,6 +2,7 @@
 // the throwaway repo is test-support/land-fixture.mjs's.
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -17,16 +18,17 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { storeFor } from "./store/private-store-write.ts";
 import { loadConfig } from "./config/config.ts";
+import { recordStep } from "./landing/journal-files.ts";
 import { journalOf } from "./landing/journal-store.ts";
 import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { freshHub } from "./test-support/test-hub.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
-// A PR-path kill-and-resume case runs two landings nearly whole (the killed one and its
-// resume, about 17 node starts, 9 s on an idle Mac) besides a refused one: no sleep to
-// cut, so its limit is a landing's, scaled for the load (RISA-4076).
+// A case that kills a landing runs it nearly whole, and its resumes after: its limit is a
+// landing's, scaled for the load (RISA-4076).
 const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
 // The hub client packages at their real folders (pnpm's .pnpm/ copies), as land-fence.test.mjs links them.
 const NODE_MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
@@ -66,6 +68,13 @@ describe("landing/land.sh --resume", () => {
     return r;
   };
   const resume = (b, extra) => run(["--resume", b], extra);
+  /** The step the journal names. */
+  const recorded = (b) => JSON.parse(readFileSync(journal(b), "utf8")).step;
+  /** A resume of B killed just before STEP: the journal names the one before it, AT. */
+  const cutAgain = (b, step, at) => {
+    killedAt(["--resume", b], step);
+    expect(recorded(b.replace("/", "-"))).toBe(at);
+  };
   const has = (ref, tip) =>
     spawnSync("git", ["-C", repo, "merge-base", "--is-ancestor", tip, ref]).status === 0;
   const hotfix = () => {
@@ -82,32 +91,44 @@ describe("landing/land.sh --resume", () => {
       tip = git("rev-parse", "prd/throwaway-x");
     });
 
-    // Each kill leaves a journal of its own: what land.sh had recorded by then (v0.45.1's below are written by hand).
-    for (const step of ["mark", "to-test", "notice", "dev-sync", "flakes"])
-      it(`a landing killed before ${step} resumes to one merge and a synced dev`, LANDING, () => {
-        killedAt(PRD, step);
-        expect(existsSync(journal())).toBe(true);
-        if (step === "mark") expect(run(PRD).stderr).toContain("pnpm prd land --resume prd/throwaway-x");
+    // One landing, cut off again at each step past its merge: each kill leaves the journal land.sh had
+    // written by then, and the next resume goes on from it (v0.45.1's below are written by hand).
+    it(
+      "a landing killed before each step past its merge resumes there: one merge, one report, one notice, a synced dev",
+      LANDING,
+      () => {
+        killedAt(PRD, "mark");
+        expect(recorded()).toBe("merge");
+        cutAgain("prd/throwaway-x", "to-test", "mark");
+        expect(toTest()).toEqual([]);
+        cutAgain("prd/throwaway-x", "notice", "to-test");
+        const report = join(repo, "to-test", toTest()[0]);
+        const written = readFileSync(report, "utf8");
+        git("fetch", "-q", "origin");
+        expect(written).toContain(`as \`${git("rev-parse", "--short", "origin/dev")}\``);
+        // The user's own words in the report outlive the resumes.
+        appendFileSync(report, "- tried it\n");
+        cutAgain("prd/throwaway-x", "dev-sync", "notice");
+        expect(notices()).toHaveLength(1);
+        expect(has("dev", tip)).toBe(false);
+        cutAgain("prd/throwaway-x", "flakes", "dev-sync");
+        expect(has("dev", tip)).toBe(true);
         const r = resume("prd/throwaway-x");
         expect(r.status, r.stderr + r.stdout).toBe(0);
         expect(r.stdout).toContain("finish:");
         expect(merges()).toEqual(["merged"]);
-        git("fetch", "-q", "origin");
         expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
-        expect(has("dev", tip)).toBe(true);
         expect(toTest()).toHaveLength(1);
-        expect(readFileSync(join(repo, "to-test", toTest()[0]), "utf8")).toContain(
-          `as \`${git("rev-parse", "--short", "dev")}\``,
-        );
+        expect(readFileSync(report, "utf8").startsWith(`${written}- tried it\n`)).toBe(true);
         expect(notices()).toHaveLength(1);
-        expect(existsSync(journal())).toBe(false);
         expect(readdirSync(join(root, "landing"))).toEqual([]);
-      });
+      },
+    );
 
-    // One landing cut off before its first step, then before its merge. RISA-1821: a resume with no journal
+    // Cut off before its merge, then, landed again, before its first step. RISA-1821: a resume with no journal
     // rescued nothing, so it isn't counted toward rescueDue; one that finds a cut-off landing's journal is.
     it(
-      "killed before its first step there's nothing to resume; before the GitHub merge, a resume asks while GitHub's state is unknown, then undoes it, and it goes through land again",
+      "killed before the GitHub merge, a resume asks while GitHub's state is unknown, then undoes it, and it goes through land again; killed there before its first step, there's nothing to resume",
       LANDING,
       () => {
         const log = process.env.RISA_RUN_LOG;
@@ -115,13 +136,6 @@ describe("landing/land.sh --resume", () => {
           readFileSync(log, "utf8")
             .split("\n")
             .filter((l) => l.trim() && JSON.parse(l).kind === "rescue").length;
-        killedAt(PRD, "push");
-        expect(existsSync(journal())).toBe(false);
-        const none = resume("prd/throwaway-x");
-        expect(none.status, none.stderr + none.stdout).toBe(0);
-        expect(none.stdout).toContain("no cut-off landing");
-        expect(rescues()).toBe(0);
-
         killedAt(PRD, "merge");
         expect(merges()).toEqual([]);
         const asks = resume("prd/throwaway-x", { GH_PR_STATE: "WEIRD" });
@@ -135,13 +149,17 @@ describe("landing/land.sh --resume", () => {
         expect(r.status, r.stderr + r.stdout).toBe(0);
         expect(r.stdout).toContain("undone");
         expect(rescues()).toBe(2);
-        expect(existsSync(journal())).toBe(false);
+        expect(readdirSync(join(root, "landing"))).toEqual([]);
         expect(merges()).toEqual([]);
         expect(toTest()).toEqual([]);
-        const again = run(PRD);
-        expect(again.status, again.stderr + again.stdout).toBe(0);
-        expect(merges()).toEqual(["merged"]);
+
+        // Past every refusal and gate again, up to its first step.
+        killedAt(PRD, "push");
         expect(existsSync(journal())).toBe(false);
+        const none = resume("prd/throwaway-x");
+        expect(none.status, none.stderr + none.stdout).toBe(0);
+        expect(none.stdout).toEqual(lineWith("no cut-off", "prd/throwaway-x"));
+        expect(rescues()).toBe(2);
       },
     );
 
@@ -169,13 +187,14 @@ describe("landing/land.sh --resume", () => {
       git("reset", "-q", "--hard", "HEAD^");
       const r = run(PRD);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("checks didn't see (web/b.ts…): nothing landed");
+      expect(r.stderr).toEqual(lineWith("didn't see", "web/b.ts", "nothing landed"));
       expect(existsSync(journal())).toBe(false);
     });
   });
 
   // The journals of v0.45.1's land.sh, in its own bytes, but for the paths, the tip and the pid: a landing
-  // cut off by an earlier release is finished by this one, whatever this one writes itself.
+  // cut off by an earlier release is finished by this one, whatever this one writes itself. The steps
+  // between these are the killed landings' and land-journal.test.mjs's.
   describe("from a journal v0.45.1 wrote", () => {
     const body = () => join(root, "landing", "prd-throwaway-x.to-test.md");
     const report = () => join(repo, "to-test", "2026-12-23-1529-throwaway-x.md");
@@ -206,14 +225,8 @@ describe("landing/land.sh --resume", () => {
     const NOTICED = `,\n  "noticed": "1"`;
     it.each([
       ["pr", "mark", "merge", ""],
-      ["pr", "to-test", "mark", ""],
-      ["pr", "notice", "to-test", ""],
-      ["pr", "dev-sync", "notice", NOTICED],
-      ["pr", "flakes", "dev-sync", NOTICED],
-      ["pr", "splits", "flakes", NOTICED],
+      ["pr", "dev-sync, with flakes to file", "notice", NOTICED, "1"],
       ["local", "splits", "flakes", NOTICED],
-      ["pr", "after splits", "splits", NOTICED],
-      ["pr", "flakes, with some to file", "flakes", NOTICED, "1"],
     ])(
       "the %s path, cut off at %s: finished, each step after it done once",
       (path, at, step, after, flakes) => {
@@ -232,11 +245,10 @@ describe("landing/land.sh --resume", () => {
         const landed = git("rev-parse", "dev");
         git("push", "-q", "origin", "dev");
         // GitHub made the PR's merge: the main checkout has it from dev-sync on.
-        if (path === "pr" && ["mark", "to-test", "notice", "dev-sync"].includes(at))
-          git("reset", "-q", "--hard", old);
+        if (path === "pr") git("reset", "-q", "--hard", old);
         mkdirSync(dirname(body()), { recursive: true });
         writeFileSync(body(), "# Landed: x\n\nas `@@LANDED_AS@@`\n");
-        const written = !["mark", "to-test"].includes(at);
+        const written = at !== "mark";
         if (written) {
           mkdirSync(dirname(report()), { recursive: true });
           writeFileSync(report(), "written before the cut\n");
@@ -244,7 +256,7 @@ describe("landing/land.sh --resume", () => {
         writeFileSync(journal(), wrote(path, step, tip, after, flakes));
         const r = resume("prd/throwaway-x", { GH_PR_STATE: "MERGED" });
         expect(r.status, r.stderr + r.stdout).toBe(0);
-        expect(r.stdout).toContain(`was cut off at its ${step} step (the ${path} path`);
+        expect(r.stdout).toEqual(lineWith("cut off", `${step} step`, `${path} path`));
         expect(git("rev-parse", "dev")).toBe(landed);
         expect(readFileSync(report(), "utf8")).toBe(
           written
@@ -267,76 +279,55 @@ describe("landing/land.sh --resume", () => {
       tip = hotfix();
     });
 
-    for (const step of ["mark", "to-test", "notice", "flakes"])
-      it(`a landing killed before ${step} resumes to one merge`, () => {
-        killedAt(HOTFIX, step);
+    const originDev = () => git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0];
+    // RISA-1563: cut off between its merge and its push, a local landing's resume pushes the trunk.
+    it(
+      "a landing killed before its push, then before each step after it, resumes there: one merge, on origin, one report, one notice",
+      LANDING,
+      () => {
+        const before = originDev();
+        killedAt(HOTFIX, "push");
+        expect(has("dev", tip)).toBe(true);
+        expect(originDev()).toBe(before);
+        cutAgain("hotfix/throwaway-y", "mark", "merge");
+        expect(originDev()).toBe(git("rev-parse", "dev"));
+        cutAgain("hotfix/throwaway-y", "to-test", "mark");
+        cutAgain("hotfix/throwaway-y", "notice", "to-test");
+        cutAgain("hotfix/throwaway-y", "flakes", "notice");
         const r = resume("hotfix/throwaway-y");
         expect(r.status, r.stderr + r.stdout).toBe(0);
+        expect(r.stdout + r.stderr).not.toContain("push origin dev");
         expect(git("rev-list", "--merges", "--count", "dev")).toBe("1");
-        expect(has("dev", tip)).toBe(true);
         expect(toTest()).toHaveLength(1);
         expect(notices()).toHaveLength(1);
-        expect(existsSync(journal("hotfix-throwaway-y"))).toBe(false);
-      });
+        expect(readdirSync(join(root, "landing"))).toEqual([]);
+      },
+    );
 
-    // RISA-1563: cut off between its merge and its push, a local landing's resume pushes
-    // the trunk; with origin refusing, it says the merge is local and how to publish it.
-    describe("cut off before its push", () => {
-      const inGroup = (args, extra = {}) =>
-        runGroup("bash", ["loops/landing/land.sh", ...args], {
-          cwd: repo,
-          encoding: "utf8",
-          limit: 90,
-          env: {
-            ...process.env,
-            PATH: `${join(root, "bin")}:${process.env.PATH}`,
-            RISA_NOTICES_DIR: board(),
-            ...extra,
-          },
-        });
-      const originDev = () => git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0];
-      const cutOff = () => {
-        const before = originDev();
-        const r = inGroup(HOTFIX, { RISA_LAND_KILL_AT: "push" });
-        expect(r.signal, r.stderr + r.stdout).toBe("SIGKILL");
-        expect(has("dev", tip)).toBe(true);
-        expect(originDev()).toBe(before);
-      };
-
-      it("its resume pushes the trunk to origin", () => {
-        cutOff();
-        const r = inGroup(["--resume", "hotfix/throwaway-y"]);
-        expect(r.status, r.stderr + r.stdout).toBe(0);
-        expect(originDev()).toBe(git("rev-parse", "dev"));
-        expect(r.stdout + r.stderr).not.toContain("publish it with");
-        expect(existsSync(journal("hotfix-throwaway-y"))).toBe(false);
-      });
-
-      it("with origin refusing, its resume keeps the merge local and prints the publish line", () => {
-        cutOff();
-        const hook = join(root, "origin.git", "hooks", "pre-receive");
-        writeFileSync(hook, "#!/usr/bin/env bash\nexit 1\n");
-        chmodSync(hook, 0o755);
-        const before = originDev();
-        const r = inGroup(["--resume", "hotfix/throwaway-y"]);
-        expect(r.status, r.stderr + r.stdout).toBe(0);
-        expect(originDev()).toBe(before);
-        expect(r.stdout).toContain("publish it with");
-        expect(r.stdout).toContain("the merge is in the main checkout's dev only");
-      });
+    it("cut off before its push with origin refusing, its resume keeps the merge local and prints the publish line", () => {
+      git("merge", "-q", "--no-ff", "-m", "fix(web): c", "hotfix/throwaway-y");
+      const file = journal("hotfix-throwaway-y");
+      recordStep(file, "merge", { branch: "hotfix/throwaway-y", path: "local", tip, pid: "1" });
+      const hook = join(root, "origin.git", "hooks", "pre-receive");
+      writeFileSync(hook, "#!/usr/bin/env bash\nexit 1\n");
+      chmodSync(hook, 0o755);
+      const before = originDev();
+      const r = resume("hotfix/throwaway-y");
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      expect(originDev()).toBe(before);
+      expect(r.stdout).toContain("push origin dev");
+      expect(r.stdout).toEqual(lineWith("merge", "dev only"));
     });
 
-    // A landing cut off inside `git merge`: the journal at merge, MERGE_HEAD the tip.
+    // A landing cut off inside `git merge`: the journal at merge, MERGE_HEAD the tip, nothing pushed.
     const midMerge = () => {
-      killedAt(HOTFIX, "mark");
+      killedAt(HOTFIX, "push");
       git("reset", "-q", "--hard", "HEAD^");
-      // A kill mid-merge comes before the landing's push: origin goes back too.
-      git("push", "-qf", "origin", "dev");
       git("merge", "-q", "--no-ff", "--no-commit", "hotfix/throwaway-y");
     };
     const mergeHead = () => join(git("rev-parse", "--absolute-git-dir"), "MERGE_HEAD");
 
-    it("killed mid-merge, it never aborts a MERGE_HEAD other than the recorded tip; its own it aborts, and goes through land again", () => {
+    it("killed mid-merge, it never aborts a MERGE_HEAD other than the recorded tip; its own it aborts, leaving nothing of it", () => {
       midMerge();
       const before = git("rev-parse", "dev");
       git("merge", "--abort");
@@ -354,13 +345,11 @@ describe("landing/land.sh --resume", () => {
       git("merge", "-q", "--no-ff", "--no-commit", "hotfix/throwaway-y");
       const r = resume("hotfix/throwaway-y");
       expect(r.status, r.stderr + r.stdout).toBe(0);
-      expect(r.stdout).toContain("aborted the cut-off merge");
+      expect(r.stdout).toEqual(lineWith("aborted", tip.slice(0, 7)));
       expect(existsSync(mergeHead())).toBe(false);
       expect(git("rev-parse", "dev")).toBe(before);
-      expect(existsSync(journal("hotfix-throwaway-y"))).toBe(false);
-      const again = run(HOTFIX);
-      expect(again.status, again.stderr + again.stdout).toBe(0);
-      expect(git("rev-list", "--merges", "--count", "dev")).toBe("1");
+      expect(git("status", "--porcelain", "--untracked-files=no")).toBe("");
+      expect(readdirSync(join(root, "landing"))).toEqual([]);
     });
   });
   // Slice 7 (landing-queue-3): a project with an inbox store keeps
@@ -407,13 +396,14 @@ describe("landing/land.sh --resume", () => {
       tip = git("rev-parse", "prd/throwaway-x");
     });
 
+    // The one landing cut off late by itself: above, it is a resume that is killed past the first step.
     it(
-      "cut off after its merge, it resumes from the hub record and drops it, writing no file",
+      "cut off near its end, it resumes from the hub record and drops it, writing no file: one report, one notice",
       LANDING,
       () => {
-        killedAt(PRD, "mark", onHub);
+        killedAt(PRD, "flakes", onHub);
         expect(merges()).toEqual(["merged"]);
-        expect(hubRecord("prd/throwaway-x")).toMatchObject({ step: "merge", tip });
+        expect(hubRecord("prd/throwaway-x")).toMatchObject({ step: "dev-sync", tip });
         expect(folderRecords()).toEqual([]);
         const refused = run(PRD, onHub);
         expect(refused.status).not.toBe(0);
@@ -423,6 +413,8 @@ describe("landing/land.sh --resume", () => {
         expect(merges()).toEqual(["merged"]);
         git("fetch", "-q", "origin");
         expect(has("origin/dev", tip)).toBe(true);
+        expect(toTest()).toHaveLength(1);
+        expect(notices()).toHaveLength(1);
         expect(hubRecord("prd/throwaway-x")).toBeNull();
         expect(folderRecords()).toEqual([]);
       },

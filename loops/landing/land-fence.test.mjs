@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -36,8 +36,12 @@ import {
 } from "../test-support/land-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const AT = "2026-11-30T09:00:00.000Z";
 const claim = (topic, machine, extra = {}) => ({
@@ -52,15 +56,15 @@ const claim = (topic, machine, extra = {}) => ({
 });
 const listOf = (...claims) => ({ v: 1, claims });
 
-const BASE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
-const withStore = { ...BASE, inbox: { repo: "/nowhere/store.git" } };
+const FIXTURE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
+const withStore = { ...FIXTURE, inbox: { repo: "/nowhere/store.git" } };
 
 describe("who holds the topic", () => {
   const at = { project: "fixture", topic: "x", me: "galley" };
   const refusal = (...claims) => fenceRefusal(claims, at);
 
   it("another machine's running claim refuses, naming it and its fence, or that it has none", () => {
-    expect(refusal(claim("x", "pantry", { fence: 7 }))).toMatch(/pantry holds fixture\/x.*fence 7/);
+    expect(refusal(claim("x", "pantry", { fence: 7 }))).toEqual(lineWith("pantry", "fixture/x", "fence 7"));
     expect(refusal(claim("x", "pantry"))).toContain("fence ?");
   });
 
@@ -102,7 +106,7 @@ describe("check", () => {
   });
 
   it("passes a config with no inbox store without asking the hub", () => {
-    expect(check({ branch: "prd/x", env, hub: noHub, config: BASE }).ok).toBe(true);
+    expect(check({ branch: "prd/x", env, hub: noHub, config: FIXTURE }).ok).toBe(true);
   });
 
   it("refuses at once on a machine with no hub set, naming hub.url", () => {
@@ -127,10 +131,9 @@ describe("check", () => {
       config: withStore,
     });
     expect(r.ok).toBe(false);
-    expect(r.line).toBe(
-      `land: pantry holds fixture/x's claim on the hub (fence 7, since ${AT}), not this machine (galley): ` +
-        "land it from pantry, or, once pantry has stopped running it, `risa fleet claims drop fixture/x` and land again",
-    );
+    expect(r.line).toEqual(lineWith("pantry", "fixture/x", "fence 7", AT));
+    expect(r.line).toContain("(galley)");
+    expect(r.line).toContain("`risa fleet claims drop fixture/x`");
   });
 
   it.each([
@@ -153,8 +156,8 @@ describe("check", () => {
         config: withStore,
       });
       expect(r.ok).toBe(false);
-      expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
-      expect(r.line).toContain("the landing waits for the hub");
+      expect(r.line).toEqual(lineWith("land: ", "fixture/x", "hub"));
+      expect(r.line).toContain("waits");
       expect(calls).toHaveLength(1);
       expect(existsSync(join(env.HOME, HUB_STATE))).toBe(false);
     },
@@ -190,7 +193,7 @@ describe("check", () => {
         throw timeout();
       });
       expect(r.ok).toBe(false);
-      expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
+      expect(r.line).toEqual(lineWith("land: ", "fixture/x", "hub"));
       expect(calls.length).toBeGreaterThan(2);
       expect(lines).toHaveLength(calls.length - 1);
       expect(slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(120_000);
@@ -199,7 +202,7 @@ describe("check", () => {
     it("refuses another machine's held claim at once, with no retry", () => {
       const r = go(listOf(claim("x", "pantry", { fence: 7 })));
       expect(r.ok).toBe(false);
-      expect(r.line).toContain("land: pantry holds fixture/x's claim");
+      expect(r.line).toEqual(lineWith("land: pantry", "fixture/x"));
       expect(calls).toHaveLength(1);
       expect(lines).toEqual([]);
     });
@@ -301,37 +304,7 @@ describe("land.sh's landing check", () => {
   });
 
   it(
-    "refuses another machine's running claim, passes this machine's, and --force --by-user skips it into the report",
-    async () => {
-      await hubClaims(claim("throwaway-x", "galley"));
-      let r = land();
-      expect(r.status, out(r)).toBe(0);
-      expect(passed(r)).toBe(true);
-
-      await hubClaims(claim("throwaway-x", "pantry", { fence: 1 }));
-      r = land();
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub (fence ");
-      expect(r.stderr).toContain("`risa fleet claims drop fixture/throwaway-x`");
-      expect(passed(r)).toBe(false);
-
-      // A code file, so the landing writes its report (a Markdown-only one has none).
-      git("checkout", "-q", "prd/throwaway-x");
-      commit({ "web/b.ts": "2" }, "code");
-      git("checkout", "-q", "dev");
-      r = land(["--force", "--no-review", "--by-user"], { RISA_PR_THROWAWAY: "" });
-      expect(r.status, out(r)).toBe(0);
-      const skipped =
-        "the landing check was skipped (--force --by-user): land: pantry holds fixture/throwaway-x's claim";
-      expect(r.stdout).toContain(skipped);
-      expect(r.stdout.split(skipped)).toHaveLength(2);
-      expect(report()).toContain(skipped);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "refuses at the second call when the claim moves after the first, leaving no journal to resume",
+    "passes this machine's claim, refuses at the second call when it moves after the first, leaving no journal to resume, then at the first; --force --by-user skips it into the report",
     async () => {
       await hubClaims(claim("throwaway-x", "galley"));
       const edit = (edit, args = {}) =>
@@ -344,14 +317,33 @@ describe("land.sh's landing check", () => {
       // The first call passed: land read the PR (where the claim moved) before refusing.
       expect(r.stdout).toContain("codex: ");
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
+      expect(r.stderr).toEqual(lineWith("land: pantry", "fixture/throwaway-x"));
       expect(passed(r)).toBe(false);
       expect(journals()).toEqual([]);
 
       r = land();
       expect(r.status).toBe(1);
       expect(out(r)).not.toContain("--resume");
-      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
+      expect(r.stdout).not.toContain("codex: ");
+      expect(r.stderr).toEqual(lineWith("land: pantry", "fixture/throwaway-x", "fence "));
+      expect(r.stderr).toContain("`risa fleet claims drop fixture/throwaway-x`");
+      expect(passed(r)).toBe(false);
+
+      // A code file, so the landing writes its report (a Markdown-only one has none).
+      git("checkout", "-q", "prd/throwaway-x");
+      commit({ "web/b.ts": "2" }, "code");
+      git("checkout", "-q", "dev");
+      r = land(["--force", "--no-review", "--by-user"], { RISA_PR_THROWAWAY: "" });
+      expect(r.status, out(r)).toBe(0);
+      const skipped = lineWith(
+        "check was skipped",
+        "--force --by-user",
+        "land: pantry",
+        "fixture/throwaway-x",
+      );
+      expect(r.stdout).toEqual(skipped);
+      expect(r.stdout.split("check was skipped")).toHaveLength(2);
+      expect(report()).toEqual(skipped);
     },
     scaledWait(60_000),
   );

@@ -5,8 +5,17 @@
 // checkout. On a sample repo in the .risa folder form and one in the risa.json form;
 // every machine config here is a temp file, none the machine's.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "../sample-project/repo.mjs";
@@ -60,6 +69,36 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
       expect(r.status).toBe(0);
       expect(JSON.parse(r.stdout).map((/** @type {{ id: string }} */ i) => i.id)).toEqual(["SAM-1", "SAM-2"]);
     }
+  });
+
+  // Whether the repo is listed comes from lib.sh's cache on every call but the first (RISA-5671).
+  it("the shell's backlog calls each read the config as it is then: moved to the other form, in both, in none", () => {
+    const repo = mkdtempSync(join(tmp, "moved-"));
+    makeRepo(repo, { folder, files: files("First") });
+    const listing = join(tmp, `machine-moved-${folder}.json`);
+    writeFileSync(listing, JSON.stringify({ repos: [{ path: repo }] }));
+    const other = join(repo, folder ? CONFIG_NAME : join(CONFIG_DIR, CONFIG_FILE));
+    const script = `source "${HERE}shared/lib.sh"; source "${HERE}backlog-config.sh"; backlog_config "${HERE}.." || exit; echo "$RISA_CONFIG"`;
+    const chosen = () =>
+      run("bash", ["-c", script], { cwd: repo, env: { ...env, RISA_MACHINE_CONFIG: listing, TMPDIR: tmp } });
+    expect(chosen().stdout).toBe(`${join(repo, rel)}\n`);
+    mkdirSync(dirname(other), { recursive: true });
+    renameSync(join(repo, rel), other);
+    expect(chosen().stdout).toBe(`${other}\n`);
+    // lib.sh's find_repo stops on both forms before a script's first call, so they turn up after it.
+    const later = (/** @type {string} */ change) =>
+      run("bash", ["-c", script.replace("; source", `; ${change}; source`)], {
+        cwd: repo,
+        env: { ...env, RISA_MACHINE_CONFIG: listing, TMPDIR: tmp },
+      });
+    mkdirSync(dirname(join(repo, rel)), { recursive: true });
+    const both = later(`cp "${other}" "${join(repo, rel)}"`);
+    expect(both.status).toBe(2);
+    expect(both.stderr).toContain(CONFIG_NAME);
+    rmSync(join(repo, rel));
+    const none = later(`rm "${other}"`);
+    expect(none.status).toBe(2);
+    expect(none.stderr).toContain(repo);
   });
 
   // With no machine config, the backlog step after the removal (the repo's own copy of

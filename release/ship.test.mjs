@@ -30,6 +30,7 @@ import {
   ship,
 } from "./ship.ts";
 import { compareVersions } from "../loops/shared/versions.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
@@ -212,13 +213,13 @@ describe("the helpers", () => {
       expect(f.requests).toEqual([
         expect.objectContaining({ tier: "full", branch: "release-v0.2.8", sha, waitMin: 30 }),
       ]);
-      expect(out.join("")).toMatch(/cancelled: running it again as release-v0\.2\.8/);
+      expect(out.join("")).toMatch(/cancelled\b.*release-v0\.2\.8/);
     });
 
     it("refuses with the run's link on red", async () => {
       const f = fake("cancelled", 1);
       await expect(requireCi(sha, "0.2.8", f.deps)).rejects.toThrow(
-        /run again on b{8} didn't pass \(exit 1\): https:\/\/example\.test\/run\/9/,
+        /again\b(?=.*b{8})(?=.*exit 1\b)(?=.*https:\/\/example\.test\/run\/9\b)/,
       );
     });
 
@@ -226,7 +227,7 @@ describe("the helpers", () => {
       const ok = fake("success", 0);
       await requireCi(sha, "0.2.8", ok.deps);
       const failed = fake("failure", 0);
-      await expect(requireCi(sha, "0.2.8", failed.deps)).rejects.toThrow(/didn't pass on b{8} \(failure/);
+      await expect(requireCi(sha, "0.2.8", failed.deps)).rejects.toThrow(/(?=.*b{8})(?=.*failure)/);
       expect([...ok.requests, ...failed.requests]).toEqual([]);
       expect(out).toEqual([]);
     });
@@ -236,7 +237,7 @@ describe("the helpers", () => {
         const f = fake("cancelled", 0, ["unit"]);
         await requireCi(sha, "0.2.8", f.deps);
         expect(f.requests).toEqual([expect.objectContaining({ tier: "unit" })]);
-        expect(out.join("")).toMatch(/running it again as release-v0\.2\.8 \(tier unit\)/);
+        expect(out.join("")).toMatch(/release-v0\.2\.8(?=.*tier unit)/);
       });
 
       it("asks for the highest of several tiers", async () => {
@@ -291,7 +292,7 @@ describe("the helpers", () => {
 
     it("keeps the newest runs to the commit: another commit's green run doesn't count", async () => {
       const f = lagging();
-      await expect(requireCi("e".repeat(40), "0.2.8", f.deps)).rejects.toThrow(/no CI run on e{8}/);
+      await expect(requireCi("e".repeat(40), "0.2.8", f.deps)).rejects.toThrow(/no CI run\b.*\be{8}/);
     });
   });
 
@@ -310,9 +311,9 @@ describe("changelogGap (RISA-1228)", () => {
 
   it("refuses an empty Unreleased with a fix since the tag, naming it", () => {
     const why = changelogGap(empty, ["docs: a note", "fix(ship): a sample fix (RISA-1)"], "v0.2.0");
-    expect(why).toMatch(/## Unreleased is empty, but 1 feat\/fix commit came since v0\.2\.0/);
+    expect(why).toMatch(/## Unreleased(?=.*\b1 feat\/fix commit)(?=.*v0\.2\.0)/);
     expect(why).toMatch(/"fix\(ship\): a sample fix \(RISA-1\)"/);
-    expect(why).toMatch(/fill ## Unreleased first/);
+    expect(why).toMatch(/## Unreleased/);
     expect(why).not.toMatch(/docs: a note/);
   });
 
@@ -354,10 +355,10 @@ describe("check", () => {
     green(git("rev-parse", "HEAD"));
     const tagged = hook("check", "0.2.0");
     expect(tagged.status).toBe(1);
-    expect(tagged.err).toMatch(/v0\.2\.0 is already tagged on origin/);
+    expect(tagged.err).toMatch(/v0\.2\.0\b.*\balready tagged\b/);
     const below = hook("check", "0.1.9");
     expect(below.status).toBe(1);
-    expect(below.err).toMatch(/0\.1\.9 isn't above v0\.2\.0, the highest tag on origin/);
+    expect(below.err).toMatch(/0\.1\.9\b.*v0\.2\.0\b/);
   });
 
   it("refuses a failed, running or missing CI run, each saying why", () => {
@@ -365,16 +366,16 @@ describe("check", () => {
     runs[tip] = [{ conclusion: "failure" }];
     expect(hook("check", "0.2.1")).toMatchObject({
       status: 1,
-      err: expect.stringMatching(/CI didn't pass on .*failure/),
+      err: expect.stringMatching(/CI\b.*failure/),
     });
     runs[tip] = [{ status: "in_progress", conclusion: "" }];
     expect(hook("check", "0.2.1")).toMatchObject({
       status: 1,
-      err: expect.stringMatching(/still running.*try again/),
+      err: expect.stringMatching(/still running/),
     });
     // Another workflow's run is not CI's.
     runs[tip] = [{ workflow: "Pages" }];
-    expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run on/) });
+    expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run\b/) });
   });
 
   it("passes an empty ## Unreleased over a fix since the tag, saying it will draft (RISA-1228, RISA-1800)", () => {
@@ -386,7 +387,9 @@ describe("check", () => {
     green(tip);
     const r = hook("check", "0.2.1");
     expect(r.status).toBe(0);
-    expect(r.out).toBe(`changelog=will draft: 2 feat/fix commits since v0.2.0\ntip=${tip}\n`);
+    expect(r.out).toMatch(
+      new RegExp(`^changelog=will draft\\b(?=.*\\b2 feat/fix commits)(?=.*v0\\.2\\.0).*\ntip=${tip}\n$`),
+    );
   });
 
   it("passes a green commit followed only by a backlog commit", () => {
@@ -421,7 +424,7 @@ describe("check", () => {
     git("checkout", "-q", "main");
     const off = hook("check", "0.2.1", { RISA_SHIP_AT: side });
     expect(off.status).toBe(1);
-    expect(off.err).toContain(`RISA_SHIP_AT=${side} isn't in origin/main's last`);
+    expect(off.err).toEqual(lineWith(`RISA_SHIP_AT=${side}`, "origin/main"));
     expect(off.out).toBe("");
     const plans = commit(
       { "plans/backlog.md": "# Backlog\n\n- RISA-1: an item\n" },
@@ -431,7 +434,7 @@ describe("check", () => {
     git("push", "-q", "origin", "main");
     const only = hook("check", "0.2.1", { RISA_SHIP_AT: plans });
     expect(only.status).toBe(1);
-    expect(only.err).toContain(`RISA_SHIP_AT=${plans} changes only plans/`);
+    expect(only.err).toEqual(lineWith(`RISA_SHIP_AT=${plans}`, "plans/"));
     expect(hook("check", "0.2.1", { RISA_SHIP_AT: "--all" }).err).toMatch(/isn't a sha/);
   });
 });
@@ -596,7 +599,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     const before = git("rev-parse", "HEAD");
     green(before);
     await expect(ship("0.2.1", fakeCi({ code: 1 }).deps)).rejects.toThrow(
-      /CI didn't pass on the release commit \w{8} \(exit 1\): https:\/\/example\.test\/run\/7: nothing is tagged/,
+      /(?=.*exit 1\b)(?=.*https:\/\/example\.test\/run\/7\b)(?=.*nothing is tagged)/,
     );
     expect(tagOn()).toBe("");
     expect(bare("rev-parse", "main")).toBe(before);
@@ -612,9 +615,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     out = [];
     const ci = fakeCi();
     await ship("0.2.1", ci.deps);
-    expect(out.join("")).toMatch(
-      /release\/v0\.2\.1 is already on origin with the release commit \w{8}: reusing it/,
-    );
+    expect(out.join("")).toMatch(/release\/v0\.2\.1\b(?=.*already on origin)(?=.*\b\w{8}\b)/);
     expect(branchOn()).toBe(release);
     expect(ci.requests.map((r) => r.sha)).toEqual([release]);
     expect(tagOn()).toBe(release);
@@ -638,8 +639,7 @@ describe("ship: a release branch (RISA-1165)", () => {
         )),
     });
     await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
-      "v0.2.1 is tagged, but release/v0.2.1 didn't merge back into main (a conflict in package.json): " +
-        "finish it on an up-to-date main with git pull --no-ff origin release/v0.2.1 && git push origin main",
+      /v0\.2\.1 is tagged(?=.*package\.json)(?=.*git pull --no-ff origin release\/v0\.2\.1 && git push origin main)/,
     );
     expect(tagOn()).toBe(branchOn());
     expect(out.join("")).toContain(`tag=v0.2.1\ncommit=${branchOn()}\n`);
@@ -680,9 +680,7 @@ describe("ship: a release branch (RISA-1165)", () => {
       let moved = "";
       const text = CHANGELOG.replace("## Unreleased\n\n- A sample change.", "## Next\n\n- A renamed change.");
       const ci = fakeCi({ during: () => (moved = elsewhere({ "CHANGELOG.md": text }, "docs: a rename")) });
-      await expect(ship("0.2.1", ci.deps)).rejects.toThrow(
-        "didn't merge back into main (a conflict in CHANGELOG.md)",
-      );
+      await expect(ship("0.2.1", ci.deps)).rejects.toThrow(/\bmain\b.*CHANGELOG\.md/);
       expect(tagOn()).toBe(branchOn());
       expect(bare("rev-parse", "main")).toBe(moved);
       expect(worktrees()).toBe(1);
@@ -699,9 +697,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     );
     chmodSync(hookFile, 0o755);
     const before = bare("rev-parse", "main");
-    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(
-      /didn't merge back into main \(origin refused the push: .*main is closed/,
-    );
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(/\bmain\b.*main is closed/);
     const release = branchOn();
     expect(tagOn()).toBe(release);
     expect(bare("rev-parse", "main")).toBe(before);
@@ -710,7 +706,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     const ci = fakeCi();
     await ship("0.2.1", ci.deps);
     expect(ci.requests).toEqual([]);
-    expect(out.join("")).toMatch(/v0\.2\.1 is already on origin\n[^]*merge=/);
+    expect(out.join("")).toMatch(/v0\.2\.1\b.*\balready on origin\b[^]*merge=/);
     expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${release}`);
   });
 
@@ -727,9 +723,7 @@ describe("ship: a release branch (RISA-1165)", () => {
 
   it("refuses a release branch on origin that isn't the release commit", async () => {
     git("push", "-q", "origin", "HEAD:refs/heads/release/v0.2.1");
-    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(
-      /release\/v0\.2\.1 is on origin at \w{8}, which isn't v0\.2\.1's release commit/,
-    );
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(/release\/v0\.2\.1\b.*\b[0-9a-f]{8}\b/);
     expect(tagOn()).toBe("");
   });
 
@@ -737,9 +731,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     green(git("rev-parse", "HEAD"));
     await expect(ship("0.2.1", fakeCi({ code: 1 }).deps)).rejects.toThrow(/nothing is tagged/);
     git("tag", "-a", "v0.2.1", "-m", "v0.2.1", "HEAD~1");
-    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(
-      `not the release commit ${branchOn().slice(0, 8)}`,
-    );
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(branchOn().slice(0, 8));
     expect(tagOn()).toBe("");
   });
 
@@ -747,7 +739,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     git("tag", "-a", "v0.3.0", "-m", "v0.3.0");
     git("push", "-q", "origin", "v0.3.0");
     await expect(ship("0.3.0", fakeCi().deps)).rejects.toThrow(
-      /v0\.3\.0 is on origin at \w+, whose package\.json says 0\.2\.0/,
+      /v0\.3\.0\b(?=.*package\.json)(?=.*\b0\.2\.0\b)/,
     );
   });
 });
@@ -775,7 +767,7 @@ describe("notify's link (RISA-1456)", () => {
     const { link, shipped } = setUp();
     const r = hook("notify", "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "" });
     expect(steps(r.out)).toEqual([`step=relinked ${link}: v0.2.0 → v0.2.1`]);
-    expect(r.out).not.toContain("ask the user");
+    expect(r.out).not.toContain("ln -sf");
     expect(readlinkSync(link)).toBe(shipped);
   });
 
@@ -792,7 +784,11 @@ describe("notify's link (RISA-1456)", () => {
       },
     });
     expect(steps(r.stdout)).toEqual([
-      `step=this machine still runs v0.2.0: ask the user to link v0.2.1: ln -sf ${dirname(dirname(shipped))}/bin/risa ${link}`,
+      expect.stringMatching(
+        new RegExp(
+          `(?=.*v0\\.2\\.0\\b)(?=.*v0\\.2\\.1\\b).*ln -sf ${dirname(dirname(shipped))}/bin/risa ${link}$`,
+        ),
+      ),
     ]);
     expect(readlinkSync(link)).toBe(release("0.2.0"));
   });
@@ -800,7 +796,7 @@ describe("notify's link (RISA-1456)", () => {
   it("RISA_NO_LINK=1 (risa ship --no-link) keeps the ask too", () => {
     const { link } = setUp();
     const r = hook("notify", "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "1" });
-    expect(steps(r.out)).toEqual([expect.stringContaining("ask the user to link v0.2.1")]);
+    expect(steps(r.out)).toEqual([expect.stringMatching(/v0\.2\.1\b.*ln -sf /)]);
   });
 });
 

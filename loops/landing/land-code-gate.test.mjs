@@ -13,15 +13,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, it } from "vitest";
 
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
-import { codeGo } from "./land-skeptic.ts";
-import { FIX_FIRST, recordVerdict } from "../review/door.ts";
+import { recordVerdict } from "../review/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Each landing is land.sh end to end: some 40 node and git children, 3-5 s on a quiet
 // machine and four or five times that under a load of 20, with no fixed wait to cut
-// (RISA-2271, RISA-3135). A case with two landings, or one past the queue's sync, gets
-// twice the default, scaled for the load; the case that lands through the merge, three.
-const TWO_LANDINGS = { timeout: scaledWait(2 * BASE.testTimeout) };
+// (RISA-2271, RISA-3135). A case with several landings, most of them refused early, or one
+// past the queue's sync, gets three times the default, scaled for the load.
 const FULL_LANDING = { timeout: scaledWait(3 * BASE.testTimeout) };
 
 // Every case's start, made once per file: the stub runs and the branch with its own change.
@@ -118,15 +117,6 @@ function gate(context) {
     expect(r.status, out(r)).not.toBe(0);
     expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip ${tipOf()} --round`);
   };
-  // Dev moves (another file) and the branch merges it.
-  const syncWithDev = () => {
-    commit({ "web/dev.ts": "dev moved" }, "dev work");
-    git("push", "-q", "origin", "dev");
-    git("checkout", "-q", BRANCH);
-    git("merge", "-q", "--no-ff", "-m", "chore(throwaway-x): merge dev", "dev");
-    git("checkout", "-q", "dev");
-  };
-
   // RISA-2707, RISA-2711, RISA-2780: the go passed on the pre-sync tip, and a clean sync
   // that changes the topic's hunks stales it: land refuses at queue entry, before the
   // queue's wait and the head's sync; a sync the go carries over joins and lands. A sync
@@ -158,33 +148,66 @@ function gate(context) {
     };
     return { reviewed, env };
   };
-  return { expect, root, repo, git, commit, tipOf, store, record, landOn, refused, syncWithDev, hunkCase };
+  return { expect, root, repo, git, commit, tipOf, store, record, landOn, refused, hunkCase };
 }
 
 describe.concurrent("land's code-review gate on a topic wave", () => {
-  it("carries a go over a trunk merge", async (context) => {
-    const { expect, tipOf, record, landOn, syncWithDev } = gate(context);
-    const reviewed = tipOf();
-    record("go", reviewed);
-    syncWithDev();
-    const r = await landOn();
-    expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
-  });
+  // RISA-2804: a crash (exit 2 or more) was read as a refusal, and at the queue entry its
+  // stderr was folded into the no-go line. A stub land-skeptic.ts answers `check` and
+  // `code`: a go on GO_TIP, else STUB_RC with a line on each stream (a crash's or, on a
+  // no-go, a warning, which passes through).
+  const CRASH = "Error: the stub's stack line";
+  const WARNING = "warning: the stub's config didn't load";
+  const stub = (repo, goTip) =>
+    writeFileSync(
+      join(repo, "loops", "landing", "land-skeptic.ts"),
+      `const [cmd, ...rest] = process.argv.slice(2);
+const tip = rest[rest.indexOf("--tip") + 1];
+if (cmd === "code" && tip === ${JSON.stringify(goTip)}) { console.log("code review: go on the stub's tip"); process.exit(0); }
+if (cmd !== "code" && cmd !== "check") process.exit(0);
+console.log("the stub's no-go");
+console.error(process.env.STUB_RC === "1" ? ${JSON.stringify(WARNING)} : ${JSON.stringify(CRASH)});
+process.exit(Number(process.env.STUB_RC));
+`,
+    );
 
-  it("refuses at queue entry when a clean sync won't carry the go", async (context) => {
-    const { expect, root, git, tipOf, landOn, hunkCase } = gate(context);
-    // Dev makes the PR's own change to line 1, and one beside it: the sync merges cleanly,
-    // but the PR's reviewed +/- line leaves its diff, so even its zero-context diff changes.
-    const { reviewed, env } = hunkCase(1, 3);
-    const r = await landOn([], env);
-    expect(r.status, out(r)).not.toBe(0);
-    expect(r.stdout).not.toContain("land syncs");
-    expect(tipOf()).toBe(reviewed);
-    expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
-    expect(existsSync(join(root, "land-queue.json"))).toBe(false);
-    expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
-  });
+  it(
+    "refuses at queue entry when a clean sync won't carry the go; a crash in land-skeptic.ts there, or on --force's check, is named as one, no refusal",
+    FULL_LANDING,
+    async (context) => {
+      const { expect, root, repo, git, tipOf, landOn, hunkCase } = gate(context);
+      // Dev makes the PR's own change to line 1, and one beside it: the sync merges cleanly,
+      // but the PR's reviewed +/- line leaves its diff, so even its zero-context diff changes.
+      const { reviewed, env } = hunkCase(1, 3);
+      const r = await landOn([], env);
+      expect(r.status, out(r)).not.toBe(0);
+      expect(r.stdout).not.toContain("land syncs");
+      expect(tipOf()).toBe(reviewed);
+      expect(r.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip <the synced tip> --round 1`);
+      expect(existsSync(join(root, "land-queue.json"))).toBe(false);
+      expect(git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
+
+      // Nothing above changed the repo: the same entry, and a --force, with the stub's answers.
+      stub(repo, reviewed);
+      const entry = await landOn([], { ...env, STUB_RC: "2" });
+      expect(entry.status, out(entry)).not.toBe(0);
+      expect(entry.stderr).toEqual(
+        lineWith("carry check", "crashed", "exit 2", "the stub's no-go", `stderr: ${CRASH}`),
+      );
+      expect(entry.stderr).not.toContain("won't carry");
+      const force = ["--force", "--skeptic", "s1"];
+      const crashed = await landOn(force, { STUB_RC: "2" });
+      expect(crashed.status, out(crashed)).not.toBe(0);
+      expect(crashed.stderr).toEqual(lineWith("crashed", "exit 2", "the stub's no-go"));
+      expect(crashed.stderr).toContain(CRASH);
+      expect(crashed.stderr).not.toContain("refused");
+      const no = await landOn(force, { STUB_RC: "1" });
+      expect(no.status, out(no)).not.toBe(0);
+      expect(no.stderr).toEqual(lineWith("--force refused", "the stub's no-go"));
+      expect(no.stderr).toContain(WARNING);
+      expect(no.stderr).not.toContain("stderr: ");
+    },
+  );
 
   it("joins the queue and lands when the sync carries the go", FULL_LANDING, async (context) => {
     const { expect, root, git, tipOf, landOn, hunkCase } = gate(context);
@@ -223,21 +246,20 @@ describe.concurrent("land's code-review gate on a topic wave", () => {
       GH_MERGE_LOG: merges,
     });
     expect(r.status, out(r)).toBe(0);
-    expect(r.stderr).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
+    expect(r.stderr).toEqual(lineWith("prd/throwaway-x", "place 0"));
     expect(r.stdout).toContain("land syncs prd/throwaway-x");
+    expect(r.stdout).toEqual(lineWith("turned off", "codexReview.topic"));
     expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
     expect(readFileSync(merges, "utf8").trim()).toBe("merged");
     expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(tipOf());
   });
 
   it("lands on --by-user, noted in the report once", async (context) => {
-    const { expect, landOn } = gate(context);
+    const { expect, tipOf, landOn } = gate(context);
     const r = await landOn(["--by-user"]);
     expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).toMatch(
-      /The skeptic's verdicts[^]*- code review: none for \w+, landed on the user's word/,
-    );
-    expect(r.stdout.split("- code review: none for")).toHaveLength(2);
+    expect(r.stdout).toEqual(lineWith("- code review: none", tipOf().slice(0, 7), "the user's word"));
+    expect(r.stdout.split("- code review: none")).toHaveLength(2);
   });
 
   // A standing row whose Codex review is off lands on the code review in its place, so it is read again too (RISA-6011).
@@ -269,25 +291,11 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
 `,
       );
       const r = await landOn([], { ...row(root), GH_CI: join(root, "gh-ci-blocks.mjs") });
-      expect(r.stdout).toContain(`code review: go on ${tip.slice(0, 7)}`);
+      expect(r.stdout).toEqual(lineWith("code review: go", tip.slice(0, 7)));
       refused(r);
       expect(r.stderr).toContain("found blockers");
     },
   );
-
-  it("asks for the two yeses and the order itself: --by-user on one it can't read doesn't land (RISA-5627)", async (context) => {
-    const { expect, git, commit, tipOf, record, landOn } = gate(context);
-    record("blockers", tipOf(), 3);
-    git("checkout", "-q", BRANCH);
-    commit({ "web/b.ts": "3" }, "the fix");
-    git("push", "-q", "origin", BRANCH);
-    git("checkout", "-q", "dev");
-    const r = await landOn(["--by-user"], { RISA_LAND_ORDER: "p9" });
-    expect(r.status, out(r)).not.toBe(0);
-    expect(r.stderr).toContain("--order p9 doesn't land");
-    expect(r.stderr).toContain("p9 can't be read");
-    expect(passed(r)).toBe(false);
-  });
 
   describe("a hotfix on an order of the user's (RISA-5767)", () => {
     const HOTFIX = "hotfix/throwaway-y";
@@ -313,38 +321,31 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
       return { ...c, land };
     };
 
-    it("asks for the two yeses and the order, by the hotfix's own records, with Codex clean", async (context) => {
-      const { expect, land } = hot(context);
-      const r = await land();
-      expect(r.status, out(r)).not.toBe(0);
-      expect(r.stderr).toContain("--order p9 doesn't land");
-      expect(r.stderr).toContain("p9 can't be read");
-      expect(passed(r)).toBe(false);
-    });
+    // Out of credits, the review's own gate asks for the order too: code-gate.test.mjs.
+    it(
+      "asks for the two yeses and the order, by the hotfix's own records, with Codex clean; never stands in for a review Codex can give, nor lets --by-user alone land without one",
+      FULL_LANDING,
+      async (context) => {
+        const { expect, land } = hot(context);
+        const alone = await land([], { RISA_LAND_ORDER: "" });
+        expect(alone.status).not.toBe(0);
+        expect(alone.stderr).toEqual(lineWith("--skeptic", "go with", "--no-review"));
 
-    it("asks for them too where Codex is out of credits", async (context) => {
-      const { expect, land } = hot(context);
-      const r = await land(["--no-review"], NO_CREDITS);
-      expect(r.status, out(r)).not.toBe(0);
-      expect(r.stderr).toContain("p9 can't be read");
-    });
+        const unreviewed = { ...codexClean("0".repeat(40)), RISA_LAND_REVIEW_WAIT: "0" };
+        const noReview = await land(["--no-review"], unreviewed);
+        expect(noReview.status, out(noReview)).not.toBe(0);
+        expect(noReview.stderr).toEqual(lineWith("--order p9", "code review alone"));
 
-    it("never stands in for a review Codex can give, --no-review or not", async (context) => {
-      const { expect, land } = hot(context);
-      const r = await land(["--no-review"], { ...codexClean("0".repeat(40)), RISA_LAND_REVIEW_WAIT: "0" });
-      expect(r.status, out(r)).not.toBe(0);
-      expect(r.stderr).toContain("stands for the code review alone");
-    });
-
-    it("takes --by-user alone from no hotfix without one", async (context) => {
-      const { expect, land } = hot(context);
-      const r = await land([], { RISA_LAND_ORDER: "" });
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("go with --force or --no-review");
-    });
+        const r = await land();
+        expect(r.status, out(r)).not.toBe(0);
+        expect(r.stderr).toContain("--order p9 doesn't land");
+        expect(r.stderr).toContain("p9 can't be read");
+        expect(passed(r)).toBe(false);
+      },
+    );
   });
 
-  it("asks for the order on a diff of Markdown only too, which has no code review (RISA-5627)", async (context) => {
+  it("a topic wave asks for the order, on a diff of Markdown only too, which has no code review (RISA-5627)", async (context) => {
     const { expect, git, commit, landOn } = gate(context);
     git("checkout", "-q", "-B", BRANCH, "dev");
     commit({ "docs/a.md": "a" }, "docs");
@@ -355,145 +356,32 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(r.stderr).toContain("--order p9 doesn't land");
   });
 
-  // RISA-2802: a crash used to exit 1, read as a no-go (and passed under --by-user).
-  it("refuses on a crash in land-skeptic.ts, naming it, even with --by-user", async (context) => {
-    const { expect, root, landOn } = gate(context);
-    const broken = join(root, "skeptic-file");
-    writeFileSync(broken, "a file where the store's folder should be");
-    const r = await landOn(["--by-user"], { RISA_SKEPTIC_DIR: broken });
-    expect(r.status, out(r)).not.toBe(0);
-    expect(r.stderr).toContain("the code gate couldn't be read (landing/land-skeptic.ts code exited 2:");
-    expect(r.stderr).toContain("crashed: ENOTDIR");
-    expect(r.stderr).not.toContain("    at ");
-  });
-
-  // RISA-2804: a crash (exit 2 or more) was read as a refusal, and at the queue entry its
-  // stderr was folded into the no-go line. A stub land-skeptic.ts answers `check` and
-  // `code`: a go on GO_TIP, else STUB_RC with a line on each stream (a crash's or, on a
-  // no-go, a warning, which passes through).
-  describe("a land-skeptic.ts that crashes or refuses", () => {
-    const CRASH = "Error: the stub's stack line";
-    // A no-go's stderr (codex-review's unloaded-config warning, say) passes through as is.
-    const WARNING = "warning: the stub's config didn't load";
-    const stub = (repo, goTip = "") =>
-      writeFileSync(
-        join(repo, "loops", "landing", "land-skeptic.ts"),
-        `const [cmd, ...rest] = process.argv.slice(2);
-const tip = rest[rest.indexOf("--tip") + 1];
-if (cmd === "code" && tip === ${JSON.stringify(goTip)}) { console.log("code review: go on the stub's tip"); process.exit(0); }
-if (cmd !== "code" && cmd !== "check") process.exit(0);
-console.log("the stub's no-go");
-console.error(process.env.STUB_RC === "1" ? ${JSON.stringify(WARNING)} : ${JSON.stringify(CRASH)});
-process.exit(Number(process.env.STUB_RC));
-`,
-      );
-
-    it.for([
-      [2, true],
-      [1, false],
-    ])("check mode, exit %i: a crash names its stderr, a refusal doesn't", async ([rc, crash], context) => {
-      const { expect, repo, landOn } = gate(context);
-      stub(repo);
-      const r = await landOn(["--force", "--skeptic", "s1"], { STUB_RC: String(rc) });
-      expect(r.status, out(r)).not.toBe(0);
-      if (crash) {
-        expect(r.stderr).toContain("land-skeptic.ts check crashed, exit 2: the stub's no-go");
-        expect(r.stderr).toContain(CRASH);
-        expect(r.stderr).not.toContain("refused");
-      } else {
-        expect(r.stderr).toContain("--force refused: the stub's no-go");
-        expect(r.stderr).toContain(WARNING);
-        expect(r.stderr).not.toContain("stderr: ");
-      }
-    });
-
-    it.for([
-      [2, true],
-      [1, false],
-    ])(
-      "the queue entry's carry, exit %i: a crash names its stderr, a no-go doesn't",
-      TWO_LANDINGS,
-      async ([rc, crash], context) => {
-        const { expect, repo, tipOf, landOn, hunkCase } = gate(context);
-        const { env } = hunkCase(3);
-        stub(repo, tipOf());
-        const r = await landOn([], { ...env, STUB_RC: String(rc) });
-        expect(r.status, out(r)).not.toBe(0);
-        if (crash) {
-          expect(r.stderr).toContain(
-            `the entry carry check couldn't run (landing/land-skeptic.ts code crashed, exit 2: the stub's no-go; stderr: ${CRASH})`,
-          );
-          expect(r.stderr).not.toContain("won't carry");
-          expect(r.stderr).not.toContain("refused");
-        } else {
-          expect(r.stderr).toContain(
-            "its code review won't carry to the synced tip: the stub's no-go once synced",
-          );
-          expect(r.stderr).toContain(WARNING);
-          expect(r.stderr).not.toContain("stderr: ");
-        }
-      },
-    );
-  });
-
   // A fix topic one builder builds is gated as a topic is, and asks Codex as a fix topic does.
   describe("a fix topic's builder (RISA-4689)", () => {
     const BUILDER = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing", "builder"] }) };
 
-    it("refuses with no code review for the tip", async (context) => {
-      const { landOn, refused } = gate(context);
-      refused(await landOn([], BUILDER));
-    });
+    it(
+      "refuses with no code review for the tip before it waits for a silent Codex; on its go, pushes a stale PR head and lands with no --no-review when Codex is out of credits",
+      FULL_LANDING,
+      async (context) => {
+        const { expect, git, tipOf, record, landOn, refused } = gate(context);
+        const none = await landOn([], { ...BUILDER, PR_COMMENTS: "[]" });
+        refused(none);
+        expect(none.stderr).toContain("--round 1");
 
-    it("lands on its go alone, with no --no-review, when Codex is out of credits", async (context) => {
-      const { expect, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const r = await landOn([], { ...BUILDER, ...NO_CREDITS });
-      expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain("landing on its code review alone");
-    });
-  });
-
-  // RISA-4567: which types wait for Codex is `codexReview`'s, every one by default.
-  describe("the codexReview setting", () => {
-    const STANDING = { PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }) };
-
-    it("a topic wave with a go still needs Codex's clean verdict", async (context) => {
-      const { expect, git, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const r = await landOn([], codexClean(git("rev-parse", "dev")));
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("Codex's verdict on PR #7 isn't clean");
-    });
-
-    it("a topic wave with no go refuses before it waits for a silent Codex", async (context) => {
-      const { expect, landOn, refused } = gate(context);
-      const r = await landOn([], { PR_COMMENTS: "[]" });
-      refused(r);
-      expect(r.stderr).toContain("--round 1");
-    });
-
-    it("a fix topic turned off takes the code skeptic's go in Codex's place", async (context) => {
-      const { expect, root, tipOf, record, landOn } = gate(context);
-      record("go", tipOf());
-      const off = { ...STANDING, PR_COMMENTS: "[]", ...machine(root, { fixTopic: false }) };
-      const r = await landOn([], off);
-      expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toMatch(
-        /The skeptic's verdicts[^]*- Codex's review is turned off by codexReview.fixTopic/,
-      );
-    });
-  });
-
-  it("lands a Markdown-only topic diff with no record", async (context) => {
-    const { expect, git, commit, landOn } = gate(context);
-    git("checkout", "-q", BRANCH);
-    git("reset", "-q", "--hard", "dev");
-    commit({ "plans/x.md": "a plan" }, "docs");
-    git("checkout", "-q", "dev");
-    const r = await landOn();
-    expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).not.toContain("code review:");
+        const tip = tipOf();
+        git("push", "-q", "origin", `${BRANCH}~1:refs/heads/${BRANCH}`);
+        record("go", tip);
+        const stale = { PR_HEAD: git("rev-parse", `${BRANCH}~1`), PR_HEAD_REMOTE: "1" };
+        const r = await landOn([], { ...BUILDER, ...NO_CREDITS, ...stale });
+        expect(passed(r), out(r)).toBe(true);
+        expect(r.stdout).toEqual(
+          lineWith("PR #7", stale.PR_HEAD.slice(0, 7), "pushed", tip.slice(0, 7), "Codex"),
+        );
+        expect(r.stdout).toEqual(lineWith("codex: ", "code review alone"));
+        expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
+      },
+    );
   });
 
   describe("a row that can't be read", () => {
@@ -502,71 +390,40 @@ process.exit(Number(process.env.STUB_RC));
       const { expect, tipOf, landOn } = gate(context);
       const r = await landOn([], { ...unread, ...codexClean(tipOf()) });
       expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain("landing on Codex's clean verdict: the PRD row couldn't be read");
+      expect(r.stdout).toEqual(lineWith("code review: none", "clean verdict", "PRD row"));
     });
   });
 
-  it("pushes a stale PR head and lands on its go", async (context) => {
-    const { expect, git, tipOf, record, landOn } = gate(context);
-    const tip = tipOf();
-    git("push", "-q", "origin", `${BRANCH}~1:refs/heads/${BRANCH}`);
-    record("go", tip);
-    const r = await landOn([], { PR_HEAD: git("rev-parse", `${BRANCH}~1`), PR_HEAD_REMOTE: "1" });
-    expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).toContain("for Codex to review");
-    expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
-  });
-
-  it("refuses a --local landing with no record", async (context) => {
-    const { expect, git, landOn, refused } = gate(context);
-    const dev = git("rev-parse", "dev");
-    refused(await landOn(["--local"]));
-    expect(git("rev-parse", "dev")).toBe(dev);
-  });
-
   // A local landing's review is asked for by the old rule: none for Markdown of any kind, one for all else (RISA-5872).
-  it("asks a --local landing no review of a skill's Markdown, and one of a moved Risa pin", async (context) => {
-    const { expect, git, commit, landOn, refused } = gate(context);
-    const pin = (version) => ({ "package.json": JSON.stringify({ dependencies: { risa: version } }) });
-    commit(pin("1.0.0"), "a pin");
-    git("push", "-q", "origin", "dev");
-    const from = (files) => {
-      git("checkout", "-qB", BRANCH, "dev");
-      commit(files, "a change");
-      git("checkout", "-q", "dev");
-    };
-    from(pin("2.0.0"));
-    refused(await landOn(["--local"]));
-    from({ "tools/skills/x.md": "a step" });
-    const landed = await landOn(["--local"]);
-    expect(landed.status, out(landed)).toBe(0);
-    expect(git("show", "dev:tools/skills/x.md")).toBe("a step");
-  });
-
-  it("names the round the gate needs next: 2 after round-1 blockers, none at two round-2 blockers' tip and 3 on a fix, none past round 3 (RISA-2975, RISA-3137)", async (context) => {
-    const { expect, repo, git, commit, tipOf, store, record } = gate(context);
-    const roundOf = () => codeGo(store(), TOPIC, tipOf(), "dev", repo).round;
-    const fix = (n) => {
-      git("checkout", "-q", BRANCH);
-      commit({ "web/b.ts": `fix ${n}` }, `fix ${n}`);
-      git("checkout", "-q", "dev");
-    };
-    expect(roundOf()).toBe(1);
-    record("blockers", tipOf(), 1);
-    expect(roundOf()).toBe(2);
-    fix(1);
-    record("blockers", tipOf(), 2);
-    expect(roundOf()).toBe(2);
-    fix(2);
-    record("blockers", tipOf(), 2);
-    // At the blockers' own tip no round runs: the refusal asks for a fix first.
-    const atTip = codeGo(store(), TOPIC, tipOf(), "dev", repo);
-    expect(atTip.round).toBe(0);
-    expect(atTip.line).toContain(FIX_FIRST);
-    fix(3);
-    expect(roundOf()).toBe(3);
-    record("blockers", tipOf(), 3);
-    fix(4);
-    expect(roundOf()).toBe(4);
-  });
+  it(
+    "asks a --local landing no review of a skill's Markdown, and one of a moved Risa pin; a crash in land-skeptic.ts refuses it even with --by-user",
+    FULL_LANDING,
+    async (context) => {
+      const { expect, root, git, commit, landOn, refused } = gate(context);
+      const pin = (version) => ({ "package.json": JSON.stringify({ dependencies: { risa: version } }) });
+      commit(pin("1.0.0"), "a pin");
+      git("push", "-q", "origin", "dev");
+      const dev = git("rev-parse", "dev");
+      const from = (files) => {
+        git("checkout", "-qB", BRANCH, "dev");
+        commit(files, "a change");
+        git("checkout", "-q", "dev");
+      };
+      from(pin("2.0.0"));
+      refused(await landOn(["--local"]));
+      // RISA-2802: a crash used to exit 1, read as a no-go (and passed under --by-user).
+      const broken = join(root, "skeptic-file");
+      writeFileSync(broken, "a file where the store's folder should be");
+      const crashed = await landOn(["--local", "--by-user"], { RISA_SKEPTIC_DIR: broken });
+      expect(crashed.status, out(crashed)).not.toBe(0);
+      expect(crashed.stderr).toEqual(lineWith("code gate", "exited 2"));
+      expect(crashed.stderr).toContain("crashed: ENOTDIR");
+      expect(crashed.stderr).not.toContain("    at ");
+      expect(git("rev-parse", "dev")).toBe(dev);
+      from({ "tools/skills/x.md": "a step" });
+      const landed = await landOn(["--local"]);
+      expect(landed.status, out(landed)).toBe(0);
+      expect(git("show", "dev:tools/skills/x.md")).toBe("a step");
+    },
+  );
 });

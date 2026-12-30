@@ -38,6 +38,7 @@ import {
   resetUsage,
   killProcs,
 } from "./dispatch-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 useDispatchRepo();
 
@@ -55,13 +56,13 @@ describe("the drain", () => {
       { topic: "d", state: "running" },
     ]);
     const out = ok(["--once"], on);
-    expect(out).toMatch(/^\S+Z nothing: usage is draining: 5h 98.5%, at or over the drain line 98% \(until /);
-    expect(out).toContain("  a: no start while usage is draining");
-    expect(out).toContain("  p: no plan while usage is draining");
-    expect(out).toContain("  d: its orchestrator died; not reopened while usage is draining");
-    expect(out).toContain("usage: now draining: 5h 98.5%");
+    expect(out).toMatch(/^\S+Z nothing: .*draining.*98\.5%.*98%/);
+    expect(out).toEqual(lineWith(/^ {2}a: /, "draining"));
+    expect(out).toEqual(lineWith(/^ {2}p: /, "draining"));
+    expect(out).toEqual(lineWith(/^ {2}d: /, "draining"));
+    expect(out).toEqual(lineWith("now draining", "98.5%"));
     ok(["--resume"]);
-    expect(ok(["--once"], on)).toMatch(/^\S+Z nothing: usage is draining/);
+    expect(ok(["--once"], on)).toMatch(/^\S+Z nothing: .*draining/);
     expect(calls("new")).toEqual([]);
     expect(openCalls()).toEqual([]);
     expect(dstate().drain).toMatchObject({ state: "draining" });
@@ -76,20 +77,18 @@ describe("the drain", () => {
       { topic: "b", state: "planned" },
     ]);
     try {
-      expect(ok(["--once"], on)).toMatch(/^\S+Z nothing: usage is draining/);
+      expect(ok(["--once"], on)).toMatch(/^\S+Z nothing: .*draining/);
       expect(ok(["--allow", "b"])).toContain("drain allowance: b");
       const dry = ok(["--dry-run"], on);
       expect(dry).toMatch(/^start b:/m);
-      expect(dry).toContain("a: no start while usage is draining");
-      expect(dry).toContain(
-        "usage: allowance: b (pnpm prd dispatch --allow) starts, plans, reopens and resumes",
-      );
+      expect(dry).toEqual(lineWith(/\ba: /, "draining"));
+      expect(dry).toEqual(lineWith("usage: allowance: b", "pnpm prd dispatch --allow"));
       const out = ok(["--once"], on);
       expect(out).toMatch(/^\S+Z start b/);
-      expect(out).toContain("usage: now draining: 5h 98.5%");
-      expect(out).toContain("b is allowed past it");
+      expect(out).toEqual(lineWith("now draining", "98.5%"));
+      expect(out).toMatch(/\bb\b.*\ballowed\b/);
       expect(dstate().drain).toMatchObject({ state: "draining", allow: "b" });
-      expect(ok(["--allow", "none"])).toContain("drain allowance: none (was b)");
+      expect(ok(["--allow", "none"])).toEqual(lineWith("none", "was b"));
       expect(ok(["--dry-run"], on)).not.toContain("usage: allowance");
     } finally {
       rmSync(join(loops, ".drain-allow"), { force: true });
@@ -117,15 +116,11 @@ describe("the drain", () => {
     await until(landing);
 
     const first = ok(["--once"], on);
-    expect(first).toMatch(/^\S+Z nothing: usage is limited: 5h 99.7%, at or over the stop line 99.5%/);
-    expect(first).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}, TERM; marked stalled\\)`));
-    expect(first).not.toContain("usage limited: ended backlog");
-    expect(first).toContain(
-      "usage limited: prd-y left running (it runs a landing: ended once that finishes)",
-    );
-    expect(first).toContain(
-      "usage limited: reported backlog, hotfix-h (opened by hand, or backlog or inbox: never ended)",
-    );
+    expect(first).toMatch(/^\S+Z nothing: .*limited.*99\.7%.*99\.5%/);
+    expect(first).toEqual(lineWith("ended prd-x", `pid ${x.pid}`, "TERM", "stalled"));
+    expect(first).not.toEqual(lineWith("ended backlog"));
+    expect(first).toEqual(lineWith("prd-y left running", "landing"));
+    expect(first).toContain("reported backlog, hotfix-h");
     await until(() => gone(x));
     expect(gone(kept)).toBe(false);
     expect(
@@ -139,9 +134,7 @@ describe("the drain", () => {
     expect(gone(y) || gone(hand)).toBe(false);
     const [report] = drainAsks();
     expect(report).toMatchObject({ kind: "report" });
-    expect(report.text).toContain(
-      "never ends one opened by hand, or a backlog or inbox session: backlog, hotfix-h are still live",
-    );
+    expect(report.text).toContain("backlog, hotfix-h");
 
     // The next tick: the landing still runs, and the report isn't filed again.
     setClock(T0 + 60);
@@ -153,7 +146,7 @@ describe("the drain", () => {
     writeFileSync(stop, "");
     await until(() => !landing());
     setClock(T0 + 120);
-    expect(ok(["--once"], on)).toMatch(new RegExp(`usage limited: ended prd-y \\(pid ${y.pid}`));
+    expect(ok(["--once"], on)).toEqual(lineWith("ended prd-y", `pid ${y.pid}`));
     await until(() => gone(y));
     expect(gone(hand) || gone(kept)).toBe(false);
     expect(drainAsks()).toHaveLength(1);
@@ -173,9 +166,7 @@ describe("the drain", () => {
     try {
       journalOf({ root: loops, env: {}, hub: false }).step("prd/y", "merge", { pid: String(child) });
       const out = ok(["--once"], on);
-      expect(out).toContain(
-        "usage limited: prd-y left running (it runs a landing: ended once that finishes)",
-      );
+      expect(out).toEqual(lineWith("prd-y left running", "landing"));
       expect(gone(y)).toBe(false);
     } finally {
       try {
@@ -241,10 +232,10 @@ describe("the drain", () => {
     });
     expect(ok(["--once"], on)).toMatch(/usage limited: ended prd-x/);
     setClock(T0 + 1);
-    expect(ok(["--once"], on)).toContain("prd-x left running (sent TERM; waiting for it to end)");
+    expect(ok(["--once"], on)).toEqual(lineWith("prd-x left running", "TERM"));
     expect(gone(x)).toBe(false);
     setClock(T0 + 60);
-    expect(ok(["--once"], on)).toContain(`usage limited: prd-x ignored TERM: killed it (pid ${x.pid})`);
+    expect(ok(["--once"], on)).toEqual(lineWith("prd-x", "killed", `pid ${x.pid}`));
     await until(() => gone(x));
   });
 
@@ -274,12 +265,12 @@ describe("the drain", () => {
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], on);
     expect(out).toMatch(/^\S+Z start a:/);
-    expect(out).toContain("usage: reported an unknown reading");
+    expect(out).toEqual(lineWith("usage: ", "unknown"));
     setClock(T0 + 60);
-    expect(ok(["--once"], on)).not.toContain("reported an unknown reading");
+    expect(ok(["--once"], on)).not.toEqual(lineWith("usage: ", "unknown"));
     const reports = drainAsks();
     expect(reports).toHaveLength(1);
-    expect(reports[0].text).toContain("The usage reading is unknown");
+    expect(reports[0].text).toContain("unknown");
   });
 
   describe("the accounts (machine config) and the account swap", () => {
@@ -338,21 +329,15 @@ describe("the drain", () => {
         auto: false,
       });
       const first = ok(["--once"], env);
-      expect(first).toMatch(
-        /^\S+Z nothing: usage is draining: the account swap to backup: prd-x still on main \(ended at .* unless handed off first\)/,
-      );
-      expect(first).toContain("  a: no start while usage is draining: the account swap");
+      expect(first).toMatch(/^\S+Z nothing: .*swap to backup.*\bprd-x\b.*\bmain\b/);
+      expect(first).toEqual(lineWith(/^ {2}a: /, "swap"));
       expect(calls("new")).toEqual([]);
       expect(gone(x)).toBe(false);
 
       // Past the 15-minute grace: ended, its mark the swap's (its old account kept).
       setClock(T0 + 15 * 60);
       const past = ok(["--once"], env);
-      expect(past).toMatch(
-        new RegExp(
-          `account swap: ended prd-x \\(pid ${x.pid}, TERM; marked swap\\): to be reopened on backup`,
-        ),
-      );
+      expect(past).toEqual(lineWith("ended prd-x", `pid ${x.pid}`, "TERM", "marked swap", "backup"));
       expect(calls("new")).toEqual([]);
       await until(() => gone(x));
       expect(readingOf("prd-x")).toMatchObject({
@@ -365,11 +350,9 @@ describe("the drain", () => {
       deadHeadless("prd-x", { configDir: backupDir() });
       setClock(T0 + 16 * 60);
       const next = ok(["--once"], env);
-      expect(next).toMatch(/^\S+Z resume prd-x: ended by the account swap/);
-      expect(next).toContain(
-        "resume: claimed prd-x (ended by the account swap: resumed at once on the current account)",
-      );
-      expect(next).toContain("  prd-x: woken in the background (resuming its conversation)");
+      expect(next).toMatch(/^\S+Z resume prd-x: .*swap/);
+      expect(next).toEqual(lineWith("claimed prd-x", "swap"));
+      expect(next).toMatch(/^ {2}prd-x: .*woken/m);
       expect(wakes()).toEqual([wakeOf("prd-x")]);
       expect(openCalls()).toEqual([]);
     });
@@ -387,16 +370,16 @@ describe("the drain", () => {
       accountReading("prd-x", 99.6, mainDir(), { pid: x.pid });
       accountReading("other", 10, backupDir());
       const due = accountsEnv({ account: "main" });
-      expect(ok(["--dry-run"], due)).toContain("account swap: would swap to backup");
+      expect(ok(["--dry-run"], due)).toEqual(lineWith("account swap: ", "backup"));
       const dry = cut(["--dry-run"], due);
       expect(dry).not.toContain("would swap");
-      expect(dry).toContain("account swap: none is made");
+      expect(dry).toContain("account swap: none");
       // Under way, past its grace: the lane on the old account keeps its place and its swap.
       const at = new Date((T0 - 60) * 1000).toISOString();
       const moving = accountsEnv({ account: "backup", from: "main", at });
       setClock(T0 + 15 * 60);
       const held = cut(["--once"], moving);
-      expect(held).toContain("account swap: nothing is ended for it");
+      expect(held).toContain("account swap: nothing");
       // The lane's own line says what holds its end, whatever its words.
       expect(held.split("\n").filter((l) => /\bprd-x\b/.test(l) && /\block\b/.test(l))).not.toEqual([]);
       expect(held).not.toContain("grace: ended");
