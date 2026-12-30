@@ -14,7 +14,7 @@ import * as text from "../test-support/backlog-text.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { pick } from "../scheduling/pick.ts";
-import { itemStates } from "./unblock-states.ts";
+import { itemStates, waitStates } from "./unblock-states.ts";
 
 /** A fixture digest for project RC: open rows LIST, COUNTS, highest id MAX. */
 const digest = ({ list = [], counts = null, max = 20, cut = [], prefix = "RC" } = {}) => {
@@ -70,6 +70,55 @@ describe("another project's items", () => {
     const cut = digest({ list: OPEN.map(({ title: _t, ...r }) => r), cut: ["items"], prefix: "RC-" });
     expect(states("RC-11", cut)).toMatchObject({ state: "met", seen: "landed" });
     expect(states("RC-7", cut)).toMatchObject({ state: "met", seen: "finished" });
+  });
+});
+
+describe("another project's items its digest can't tell of (RISA-5754)", () => {
+  const cut = digest({ counts: { landed: 40 }, cut: ["items"], max: 50 });
+  const states = (/** @type {any} */ statusesOf, waits = ["RC-7", "RC-9"], d = cut) =>
+    waitStates("/nowhere", {
+      ...{ waits, prefix: "B-", statusesOf },
+      fleetOf: () => ({ store: "store", projects: { rc: d } }),
+    });
+
+  it("are asked of the hub, by the project's name and their numbers alone", () => {
+    /** @type {any[]} */ const asked = [];
+    const r = states((/** @type {any[]} */ ...a) => {
+      asked.push(a);
+      return new Map([
+        [7, "live"],
+        [9, "in-progress"],
+      ]);
+    });
+    expect(asked).toEqual([["rc", [7, 9]]]);
+    expect(r.states).toMatchObject({ "RC-7": { state: "met", seen: "live" }, "RC-9": { state: "open" } });
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("stay unknown, with a line that names them, when the hub can't say", () => {
+    const down = () => {
+      throw new Error("the hub is down");
+    };
+    for (const [ask, why] of /** @type {[any, string][]} */ ([
+      [() => null, "isn't on this machine's hub"],
+      [() => new Map(), "has none of that number"],
+      [down, "the hub is down"],
+    ])) {
+      const r = states(ask, ["RC-7"]);
+      expect(r.states).toEqual({});
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toMatch(/^RC-7 of rc /);
+      expect(r.warnings[0]).toContain(why);
+    }
+  });
+
+  it("are asked only when the digest can't tell", () => {
+    const never = () => {
+      throw new Error("the hub was asked");
+    };
+    const r = states(never, ["RC-11", "RC-7"], digest({ list: OPEN }));
+    expect(r.warnings).toEqual([]);
+    expect(Object.keys(r.states)).toEqual(["RC-11", "RC-7"]);
   });
 });
 

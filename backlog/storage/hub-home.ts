@@ -115,6 +115,25 @@ function hubRead(
   return r;
 }
 
+/**
+ * The statuses on the hub of PROJECT's items by their numbers NS, the archived ones too (RISA-5754): any project's,
+ * by its store name, with no config of its own here. An item that isn't there has none; null: no hub is configured
+ * on this machine, or the project's backlog isn't on it. A hub that can't answer throws HubDown or HubOld.
+ */
+export function hubStatuses(
+  project: string,
+  ns: number[],
+  { env = process.env, hub }: { env?: Env; hub?: Hub } = {},
+): Map<number, string> | null {
+  if (!hub && !hubConfigured(env)) return null;
+  const withUrl = hubEnv(env as NodeJS.ProcessEnv);
+  const call: Hub =
+    hub ??
+    ((op, args) => hubCallNow(op, args, { env: withUrl, timeoutMs: callLimit(HUB_LIMIT_MS, withUrl) }));
+  const rows: { n: number; status: string }[] | null = call("backlog.statuses", { project, ns });
+  return rows && new Map(rows.map((r) => [r.n, r.status]));
+}
+
 /** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; they hold the items WANTED. */
 export function hubTexts(
   config: Config,

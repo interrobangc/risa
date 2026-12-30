@@ -479,6 +479,22 @@ async function backlogState(db: Db, a: any) {
     : { rows: false, live: false, rev: null };
 }
 
+/** The statuses of a project's items NS (their numbers), the archived ones too; null for a project with no backlog here. */
+async function backlogStatuses(db: Db, a: any) {
+  const project = await backlogProject(db, "backlog.statuses", a);
+  const ns = listOf(a.ns);
+  if (ns.some((n) => !Number.isSafeInteger(n))) throw new Error("backlog.statuses: ns takes item numbers");
+  const [p] = await db.query("select 1 from backlog_projects where project = $1 and live_at is not null", [
+    project,
+  ]);
+  if (!p) return null;
+  const rows = await db.query(
+    "select n, status, archived from backlog_items where project = $1 and n = any($2::int[]) order by archived desc",
+    [project, ns],
+  );
+  return rows.map((r: any) => ({ n: Number(r.n), status: r.status ?? "", archived: Boolean(r.archived) }));
+}
+
 /**
  * A project's rows, the archive's too with ARCHIVED. ITEMS narrows the items alone: false gives none, for a
  * reader of the topics (RISA-5323), "open" none archived. PRD: only that topic's, none archived (RISA-5272).
@@ -667,6 +683,7 @@ export const OPS = {
   ...asksOps,
   "backlog.state": backlogState,
   "backlog.read": backlogRead,
+  "backlog.statuses": backlogStatuses,
   "backlog.write": backlogWrite,
   "backlog.import": backlogImport,
   "backlog.confirm": backlogConfirm,

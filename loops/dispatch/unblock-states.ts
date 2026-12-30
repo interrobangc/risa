@@ -1,9 +1,10 @@
 // The states `risa backlog unblock` judges by (RISA-1268), gathered for what the blocked items wait
 // on: an ask (RISA_ASKS_DIR, else the main checkout's folder), a message (both mailboxes, done ones
-// too), another project's item (the fleet's digests). The backlog knows its own items, so an id with
+// too), another project's item (the fleet's digests, and the hub's backlog for one its digest can't
+// tell of: a list cut for size, RISA-5754). The backlog knows its own items, so an id with
 // its prefix gets no state here. What can't be read gets none either, with one warning, and its wait
 // stays unknown, which never unblocks.
-import { waitOnItem } from "../../backlog/door.ts";
+import { hubStatuses, waitOnItem } from "../../backlog/door.ts";
 import { getAsk, asksDirOf, askOrMessage, askState, messageState, messagesById } from "../attention/door.ts";
 import { backlogMailbox, listMessages, ownMailbox } from "../messaging/door.ts";
 import type { Wait } from "../../backlog/door.ts";
@@ -16,6 +17,9 @@ export interface States {
 
 /** The fleet's digests, by project, and the store they are in (null: none). */
 export type Fleet = { store: string | null; projects: Record<string, any> };
+
+/** The statuses on the hub of a project's items by their numbers; null: its backlog isn't there for this machine. */
+export type StatusesOf = (project: string, ns: number[]) => Map<number, string> | null;
 
 const firstLine = (e: unknown) => String(e instanceof Error ? e.message : e).split("\n")[0];
 
@@ -68,11 +72,43 @@ export function itemStates(
 }
 
 /**
- * Other projects' items, from the fleet's digests, which are read only when one is waited for. A
+ * Those of WAITS that DIGESTS name a project for and can't tell of (UNSEEN), by STATUSESOF, one ask a project: what
+ * the hub's backlog says of each. The rest stay unknown, with a line that says why.
+ */
+function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: StatusesOf): States {
+  const states: Record<string, Wait> = {};
+  const warnings: string[] = [];
+  for (const [project, d] of Object.entries(digests)) {
+    const prefix = prefixOf(d?.items?.prefix);
+    const asked = unseen.flatMap((w) => {
+      const id = split(w);
+      return prefix && id?.prefix === prefix ? [{ w, n: id.n }] : [];
+    });
+    if (!asked.length) continue;
+    let why = "its digest doesn't list them, and its backlog isn't on this machine's hub";
+    let found: Map<number, string> | null = null;
+    try {
+      found = statusesOf(project, [...new Set(asked.map((a) => a.n))]);
+      if (found) why = "its backlog on the hub has none of that number";
+    } catch (e) {
+      why = `its digest doesn't list them, and the hub can't be asked (${firstLine(e)})`;
+    }
+    const left = asked.filter(({ w, n }) => {
+      const status = found?.get(n);
+      if (status) states[w] = waitOnItem(status);
+      return !status;
+    });
+    if (left.length) warnings.push(`${left.map((a) => a.w).join(", ")} of ${project} stays unknown: ${why}`);
+  }
+  return { states, warnings };
+}
+
+/**
+ * Other projects' items, from the fleet's digests, which are read only when one is waited for, then the hub. A
  * reader that fails, no store, or no digest for a waited-on project (a store that couldn't be
  * fetched reads as none): one warning.
  */
-function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet): States {
+function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, statusesOf: StatusesOf): States {
   const others = waits.filter((w) => !askOrMessage(w) && split(w)?.prefix !== prefixOf(prefix));
   if (!others.length) return { states: {}, warnings: [] };
   const none = (why: string): States => ({
@@ -88,13 +124,20 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet): State
   if (fleet.store === null) return none("no inbox store");
   const seen = new Set(Object.values(fleet.projects).map((d: any) => prefixOf(d?.items?.prefix)));
   const missing = [...new Set(others.map((w) => w.replace(/-\d+$/, "")))].filter((p) => !seen.has(p));
+  const told = itemStates(others, prefix, fleet.projects);
+  const asked = fromHub(
+    others.filter((w) => !told[w]),
+    fleet.projects,
+    statusesOf,
+  );
   return {
-    states: itemStates(others, prefix, fleet.projects),
+    states: { ...told, ...asked.states },
     warnings: missing.length
       ? [
+          ...asked.warnings,
           `no fleet digest names ${missing.join(", ")} (the store ${fleet.store} couldn't be read, or that project writes none): their waits stay unknown`,
         ]
-      : [],
+      : asked.warnings,
   };
 }
 
@@ -143,12 +186,17 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
   };
 }
 
-/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, asked only for another project's item. */
+/** The states of WAITS for the project at MAIN, whose items have PREFIX. FLEETOF reads the digests, and STATUSESOF the hub, each asked only for another project's item. */
 export function waitStates(
   main: string,
-  { waits, prefix, fleetOf }: { waits: string[]; prefix: string; fleetOf: () => Fleet },
+  {
+    waits,
+    prefix,
+    fleetOf,
+    statusesOf = (project, ns) => hubStatuses(project, ns, { env }),
+  }: { waits: string[]; prefix: string; fleetOf: () => Fleet; statusesOf?: StatusesOf },
   env: NodeJS.ProcessEnv = process.env,
 ): States {
-  const [fleet, here] = [fromFleet(waits, prefix, fleetOf), fromHere(main, waits, env)];
+  const [fleet, here] = [fromFleet(waits, prefix, fleetOf, statusesOf), fromHere(main, waits, env)];
   return { states: { ...fleet.states, ...here.states }, warnings: [...fleet.warnings, ...here.warnings] };
 }
