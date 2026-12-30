@@ -44,7 +44,7 @@ function project(name, inbox) {
 /** The Hand off line of OUT: on the user's word, the context watch, or the backlog session's or the dispatcher's request (RISA-1077). */
 function expectHandOff(out, backlog) {
   const line = out.split("\n").find((l) => l.startsWith("- **Hand off**")) ?? "";
-  expect(line).toContain("on the user's word (from the phone too), a context-watch reminder,");
+  expect(line).toContain("on the user's word, a context-watch reminder,");
   expect(line).toContain(
     `or a rollover or rotate request from ${backlog} (\`backlog (<project>)\`, either name order)`,
   );

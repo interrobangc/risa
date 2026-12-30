@@ -4,8 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A coordinator's hand-off is its own call:** the context watch gives it what to weigh from 250k of context, tells it at 325k to hand off at the next safe point, and holds it to no hard limit (it was 60k/90k/110k). A project with `roles.coordinator.context` in its config takes it out, or keeps its own `soft` and `urgent`; a `hard` there does nothing now (RISA-5877, RISA-4767)
+
 ### Other changes
 
+- **The user's standing orders on how agents work are in the prompts and skills:** every session pushes back on a faulty, dangerous or contradictory order before acting on it, and writes to the user so they can skim it (both in full in `risa doc asking`). A question in a live talk is asked in plain text, with a dialog only after 30 seconds without an answer, or when the user wants to step through several. A code fix is a hotfix only when urgent or on the user's word, else an item in its fix topic. Another project's code is read from origin, never from its checkout as it stands. The plan pass also looks for follow-through nobody carries, data with no home or end, and options nobody asked for. A project does nothing; one whose preferences say the same can take those lines out once it runs this release (RISA-5877, RISA-5737)
+- **The backlog session replies before it runs anything:** it runs only quick asks, items, preferences and messages itself, and hands every lookup to a helper or the coordinator, which answers its questions on the project first. The coordinator now turns away mode on and off, on the user's words that backlog passes on. A question dialog is refused where away mode can't be read. A project does nothing (RISA-5876)
 - **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
 
 ## v0.60.0

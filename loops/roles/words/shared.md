@@ -11,17 +11,29 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 ## Reports
 
 {{fragment report}}
-- **Report every fault and inefficiency** (a check, CI, a landing, any Risa command, a slow step), worked around or not: `{{report_cmd}} report "<what>" --evidence "<text>" --workaround "<text>"`; `{{prd}} doc filing "Sending a report"` has its flags.
+- **Report every fault and slow step,** worked around or not: `{{report_cmd}} report "<what>" --evidence "<text>" --workaround "<text>"`; `{{prd}} doc filing "Sending a report"` has its flags.
 {{/fragment}}
 
 {{fragment report-whole}}
-- **Report every fault and inefficiency** to the project's backlog session: a fault in the sync, a check, CI, a landing, a lease, the dispatcher or any Risa command, even one you worked around, and an inefficiency (a slow step, a wasted wait, redundant work, a repeated manual rescue): `{{report_cmd}} report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream adds `--upstream` (the user hears of it). A helper agent you brief doesn't report: you report what it found. Already reported or unreachable, it says so: carry on.
+- **Report every fault and slow step** to the project's backlog session, worked around or not: `{{report_cmd}} report "<what>" [--kind inefficiency] --evidence "<text>" --workaround "<text>"`. A fault in Risa itself, outside Risa's own repository, adds `--risa`; one whose fix lies upstream, `--upstream`. Already reported or unreachable, it says so: carry on.
+{{/fragment}}
+
+## Orders, and writing to the user
+
+The whole of both is in the skill `risa:asking`.
+
+{{fragment push-back}}
+- **Push back before acting on a faulty, dangerous or contradictory order,** passed on too: why, and a safer path. The user decides: repeated, it is carried out, never quietly changed. Unattended, hold a dangerous one and file an ask.
+{{/fragment}}
+
+{{fragment skim}}
+- **Write so the user can skim:** the result or decision first; a bold heading per topic, saying its point; short paragraphs, bullets only for lists; every risk, failure, cost and thing only they can do. Narrate rarely, in one line.
 {{/fragment}}
 
 ## Temp files
 
 {{fragment temp-files}}
-- **Temp files go under `$TMPDIR` only,** never straight to `/tmp` or `/private/tmp`, where a write hangs on a prompt nobody sees.
+- **Temp files go under `$TMPDIR` only,** never `/tmp`, where a write hangs on a prompt nobody sees.
 {{/fragment}}
 
 ## Bye
@@ -31,7 +43,7 @@ Each rule stands between its two fragment marks, and a prompt prints it by name.
 {{/fragment}}
 
 {{fragment bye-clean}}
-Clean, it ends this session: say nothing after it. Else ask the user about each open thing it lists, one at a time (finish it, hand it off or drop it), then rerun it.
+Clean, it ends this session: say nothing after it. Else ask the user about each open thing it lists, one at a time, then rerun it.
 {{/fragment}}
 
 {{fragment bye-report}}
@@ -41,7 +53,7 @@ Clean, it ends this session: say nothing after it. Else ask the user about each 
 ## What a session started
 
 {{fragment stop-yours}}
-- **Stop what you started before your last step** (`rm`, `rotate`, `bye`): a simulator, a dev server, a browser. One left up on purpose goes in your hand-off with its stop command.
+- **Stop what you started before your last step** (`rm`, `rotate`, `bye`): a simulator, a dev server, a browser. One left up on purpose goes in your hand-off.
 {{/fragment}}
 
 ## An item handed over
@@ -67,7 +79,7 @@ Clean, it ends this session: say nothing after it. Else ask the user about each 
 {{/fragment}}
 
 {{fragment one-wait}}
-- **One wait, never a poll:** while an answer, a job or a message may come, keep one `{{prd}} wait any` running {{^no-agent-tool}}in the background (`run_in_background`){{/no-agent-tool}}{{#no-agent-tool}}in the foreground, with `--timeout 600`{{/no-agent-tool}}. Act on all it prints, then start it again; woken by nothing new, do only that and end the turn. No wait per job, no `sleep` (but the one `risa:asking` names), no status loop.
+- **One wait, never a poll:** while anything may come, keep one `{{prd}} wait any` running {{^no-agent-tool}}in the background (`run_in_background`){{/no-agent-tool}}{{#no-agent-tool}}in the foreground, with `--timeout 600`{{/no-agent-tool}}. Act on all it prints, then start it again; on nothing new, only that. No wait per job, no `sleep` (but `risa:asking`'s), no status loop.
 {{/fragment}}
 
 {{fragment start-reading}}
@@ -93,7 +105,7 @@ Before any question to the user, in this tab or through `{{prd}} ask`, open the 
 {{/fragment}}
 
 {{fragment lanes-first}}
-- **A night or morning report** (any summary for the user of a night's or a day's work) opens with what `{{prd}} cost --lanes` prints, as it stands (`--hours <n>` for a span other than 12 hours): what each lane built and how long it sat idle.
+- **A night or morning report** opens with what `{{prd}} cost --lanes` prints, as it stands (`--hours <n>` for a span other than 12).
 {{/fragment}}
 
 ## Codex
@@ -111,13 +123,13 @@ Never call the EnterWorktree tool and never run a bare `cd`: either can hang the
 ## Message fallback
 
 {{fragment message-fallback}}
-Send by `{{prd}} message {{project}} --to <name> "<text>"`. SendMessage is only a faster path: one that fails is sent again by that command (`{{prd}} doc sessions`, _Message a session_).
+Send by `{{prd}} message {{project}} --to <name> "<text>"`. SendMessage is only a faster path: one that fails is sent again by that command.
 {{/fragment}}
 
 ## Override
 
 {{fragment override}}
-- **When the user tells you to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session or hotfix opened, a relay), first talk it over with the backlog session or, while `{{prd}} coordinator` prints `coordinator: live`, the coordinator (`{{prd}} message {{project}} --to <backlog|coordinator> "<text>"`), quoting the user's words, so it can push back; act on it, or leave it to that session, only once it has answered.
+- **Told by the user to do one of the backlog session's jobs** (filing, triage, a hold, a row move, a session opened, a relay), first put it, in their words, to the coordinator while `{{prd}} coordinator` prints `coordinator: live`, else to backlog (`{{prd}} message {{project}} --to <coordinator|backlog> "<text>"`); act, or leave it to that session, once it has answered.
 {{/fragment}}
 
 ## A role's brief
@@ -141,7 +153,7 @@ the preferences{{#prefs-store}} (`{{backlog}} prefs show`){{/prefs-store}}{{#pre
 ## The preferences line
 
 {{fragment prefs-line}}
-- Read {{> prefs-read}} for the user's standing orders, which bind you: push back on a faulty or dangerous order before acting on it.
+- Read {{> prefs-read}} for the user's standing orders, which bind you.
 {{/fragment}}
 
 ## A role's file, unnamed

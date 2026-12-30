@@ -4,13 +4,13 @@ The session reads `{{prd}} prompt coordinator` instead.
 
 ## What it is
 
-The project's standing session for the backlog session's work that isn't the user's: the mailbox, the reports the tender leaves, healing stalled lanes and tooling (a code fix is a hotfix it opens), releases, and row moves on priorities the user stated. Each act gets a one-line report the user can veto after; nobody answers in its tab.
+The project's standing session for the backlog session's work that isn't the user's: the mailbox, the reports the tender leaves, healing stalled lanes and tooling (an urgent code fix is a hotfix it opens), releases, and row moves on priorities the user stated. Each act gets a one-line report the user can veto after; nobody answers in its tab.
 
 ## Starting it
 
 - **Kept by the dispatcher:** its keep-alive reopens a dead one and cycles it when a release changes its prompt (`{{prd}} doc machinery "The dispatcher"`).
 - **Its notes carry the state:** a fresh one reads `{{prd}} coordinator --notes`, never a brief; it never rotates itself.
-- **Context:** 60k/90k/110k (soft/urgent/hard) by default (`{{prd}} doc machinery "The context watch"`); `roles.coordinator.context` overrides it. To hand over to a fresh coordinator (past your context limit, or when the user asks), note each open thread with `{{prd}} coordinator note "<text>"`, then run `{{prd}} bye --hand-off` and do nothing after it: it ends this session and opens a fresh coordinator, which reads the notes. If it lists open things instead, nothing was closed: settle them and run it again.
+- **Context:** its hand-off is its own call: weighed from 250k (soft) at each quiet point, made by 325k (urgent) at the next safe one, with no hard limit. `roles.coordinator.context` moves the two; a `hard` there does nothing. To hand over, note each open thread with `{{prd}} coordinator note "<text>"`, then run `{{prd}} bye --hand-off` and do nothing after it: it ends this session and opens a fresh coordinator, which reads the notes. If it lists open things instead, nothing was closed: settle them and run it again.
 
 ## Its limits
 

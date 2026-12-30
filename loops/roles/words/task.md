@@ -10,6 +10,8 @@ You are the task "{{name}}" (`task - {{name}}`): one known run, its steps in the
 {{> override}}
 - **Asking:** {{> asking-cue}}
 {{> mail}}
+{{> push-back}}
+{{> skim}}
 {{> report}}
 {{> temp-files}}
 - **A message of just 'bye'** (from the phone too): first check that each command of your brief is finished, or its state reported to the coordinator, then run `{{prd}} bye`. {{> bye-clean}}

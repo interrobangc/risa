@@ -92,13 +92,14 @@ describe("the row and its copy", () => {
 });
 
 describe("who may do what", () => {
-  it("lets a main backlog session, the inbox and no session turn it, and nobody else", () => {
+  it("lets a coordinator, a main backlog session, the inbox and no session turn it, and nobody else", () => {
     const session = (/** @type {string} */ name, /** @type {string} */ kind) => ({ name, kind });
-    expect([null, session("backlog", "backlog"), session("inbox-galley", "inbox")].map(mayFlip)).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    const may = [
+      session("coordinator", "coordinator"),
+      session("backlog", "backlog"),
+      session("inbox-galley", "inbox"),
+    ];
+    for (const s of [null, ...may]) expect(mayFlip(s), s?.name).toBe(true);
     for (const s of [session("plan-tarts", "plan"), session("backlog-extra", "backlog"), { name: "stray" }])
       expect(mayFlip(s), s.name).toBe(false);
   });
@@ -173,4 +174,24 @@ it("the guard goes by the copy, inside a hook's 10 seconds, with a hub that neve
   } finally {
     silent.close();
   }
+});
+
+it("the guard refuses a dialog when neither the hub nor the copy can say whether it is on", () => {
+  const dir = testTempDir("away-broken-");
+  const down = () => {
+    throw new Error("the oven is out");
+  };
+  const asked = () => denyDialog({ subagent: false, env: {} }, { hub: down, dir });
+  expect(asked()).toBe(""); // no copy: this machine never saw it turned on
+  writeFileSync(join(dir, AWAY_COPY), "{");
+  expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
+});
+
+it("the guard goes by away mode alone when the session's record can't be read", () => {
+  const dir = testTempDir("away-record-");
+  writeFileSync(join(dir, "plan-tarts.json"), "{");
+  const env = { RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: "plan-tarts" };
+  const asked = (/** @type {any} */ row) =>
+    denyDialog({ subagent: false, env }, { hub: () => [{ key: "fleet", record: row }], dir });
+  expect(JSON.parse(asked(on(T0))).hookSpecificOutput.permissionDecision).toBe("deny");
 });

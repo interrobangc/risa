@@ -278,8 +278,8 @@ export function usage(n: Names): string {
                               lowest usage); sessions still on the old one are told how to hand off, none ended
     away [--json]             whether away mode is on, for the whole fleet: since when, who set it, and what
                               happens to cards. While it is on no session opens a question dialog
-    away on [--why "<words>"] [--cards [<project>/]<session>]   turn it on (a backlog session, the inbox or your
-                              own terminal); cards wait for you, or go to the session --cards names, which may
+    away on [--why "<words>"] [--cards [<project>/]<session>]   turn it on (the coordinator, a backlog session,
+                              the inbox or your own terminal); cards wait for you, or go to the session --cards names, which may
                               only accept them; lists the sessions already stopped on an open question dialog
     away off                  turn it off again
     rotate [<topic>] [--mid-wave] [--reason <text>]   replace an orchestrator's session with a fresh one

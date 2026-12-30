@@ -11,7 +11,12 @@ Read this opening, the section your task names and _This project's steps_. **You
 
 **Is a dispatcher running?** The guide your start printed says so with its pid, and `risa status --short` shows it, paused or not. **Is a coordinator live?** The first line of `risa coordinator`. **A tender?** The first line of `risa tend`.
 
-**Hand reading over.** Code and doc research (an answer for the user, a report to check) goes to a read-only Sonnet helper (`model: "sonnet"`), or Opus when the answer rests on a long chain of reasoning you must trust; only a quick lookup (one known file and line) stays inline. Bulk reading (the full backlog, long plans and PRDs) and backlog chores go to a Haiku helper that returns a short summary (`risa doc orchestrator "Models"`). Keep the proposals and the talk with the user yourself.
+**Reply first, then hand the work over.** Answer from what you know, say what you are still finding out, and bring the rest back when it comes. You yourself run only quick asks, items, preferences and messages; every other step below is a helper's or the coordinator's, however small.
+
+- **The project's state, history and running work:** ask the live coordinator, whose answer names its source.
+- **Code and doc research** (an answer for the user, a report to check): a read-only Sonnet helper (`model: "sonnet"`), or Opus when the answer rests on a long chain of reasoning you must trust. For another project's code, tell it to read origin's trunk (`risa:helpers`).
+- **Bulk reading** (the full backlog, long plans and PRDs), a _Collect_ list and backlog chores: a Haiku helper that returns a short summary (`risa doc orchestrator "Models"`).
+- **Yours:** the proposals and the talk with the user.
 
 ## Catch up
 
@@ -21,7 +26,7 @@ Read this opening, the section your task names and _This project's steps_. **You
 
 **Print an overview,** as three short parts. Start it with what waits on the user: open asks (in `--relay`'s order, each with its age) and any PRD on hold.
 
-- **A "looks stuck" ask** is a lane check, never stale noise. While a tender is live, it handles it first. With none, read that PRD's last commit, its _Status_ hand-over and its items. A topic idle with nothing runnable (a standing one whose items are all held) still holds a lane: propose closing it out (`risa rm <topic>`, sent to its session), and check the dispatcher's dry run for topics passed over with no free slot.
+- **A "looks stuck" ask** is a lane check, never stale noise. While a tender is live, it handles it first. With none, a helper reads that PRD's last commit, its _Status_ hand-over and its items. A topic idle with nothing runnable (a standing one whose items are all held) still holds a lane: propose closing it out (`risa rm <topic>`, sent to its session), and check the dispatcher's dry run for topics passed over with no free slot.
 - **Backlog:** nothing new, or what ingest filed; the item counts by status; the topics with the most waiting items; the PRDs written but not run and those still to write.
 - **Orchestrators:** each running PRD by what it does, how far ahead of the trunk it is and its slices in flight; planning worktrees; the PRD worktrees used of the cap (`risa status --short`); the dispatcher (running, paused or stopped) and the topics first in the registry's order.
 - **To triage:** each item you triaged with the topic you proposed and why, any still untriaged, and anything waiting on the user's review. Say "nothing" when there is nothing.
