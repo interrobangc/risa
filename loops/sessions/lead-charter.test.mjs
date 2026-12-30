@@ -188,6 +188,71 @@ describe("a charter", () => {
     expect([sent, row()?.charteredAt]).toEqual([[], null]);
   });
 
+  describe("of two projects' leads of the same name, each known by its launch", () => {
+    const COVE = "cove";
+    /** The checkout and records of each project's lead-tides. @type {Record<string, { main: string, env: any }>} */
+    let of = {};
+
+    beforeAll(() => {
+      const cove = join(made.root, COVE);
+      const sessions = join(cove, ".loops", ".sessions");
+      mkdirSync(sessions, { recursive: true });
+      const config = join(cove, "risa.json");
+      const own = JSON.parse(readFileSync(String(made.env.RISA_CONFIG), "utf8"));
+      writeFileSync(
+        config,
+        JSON.stringify({ ...own, name: COVE, inbox: { ...own.inbox, file: `${COVE}.md` } }),
+      );
+      const machine = join(made.root, "machine.json");
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: made.main }, { path: cove }] }));
+      const both = { ...made.env, RISA_MACHINE_CONFIG: machine };
+      of = {
+        [HARBOUR]: { main: made.main, env: both },
+        [COVE]: { main: cove, env: { ...both, RISA_CONFIG: config, RISA_SESSIONS_DIR: sessions } },
+      };
+      for (const [project, { env }] of Object.entries(of)) {
+        const own = { kind: "backlog", role: "lead", leadRequest: "r1" };
+        const launched = { headless: true, launchId: `launch-${project}`, pid: process.pid };
+        writeFileSync(
+          join(env.RISA_SESSIONS_DIR, "lead-tides.json"),
+          JSON.stringify({ ...own, ...launched }),
+        );
+      }
+    });
+    beforeEach(() => {
+      closeLead(COVE, "tides", { env: made.env });
+      putLead(leadRow(COVE, "tides"), { env: made.env });
+    });
+    afterAll(() => void closeLead(COVE, "tides", { env: made.env }));
+
+    /** The lead launched in PROJECT saving a charter with its command run in WHERE's checkout. */
+    const saved = (/** @type {string} */ project, /** @type {string} */ where) => {
+      const file = join(made.root, "charter.md");
+      writeFileSync(file, TEXT);
+      const { main, env } = /** @type {any} */ (of[where]);
+      const launch = { RISA_SESSION_NAME: "lead-tides", RISA_SESSION_ID: `launch-${project}` };
+      const given = { main, env: { ...env, ...launch }, send: () => send, chat: () => null };
+      return saveCharter(["--from", file, "--okayed", YES], given);
+    };
+    const charteredAt = (/** @type {string} */ project) =>
+      leadOf(project, "tides", { env: made.env })?.charteredAt;
+
+    it.each([
+      [HARBOUR, COVE],
+      [COVE, HARBOUR],
+    ])("the one of %s can't save the charter of %s's", async (project, other) => {
+      await expect(saved(project, other)).rejects.toThrow(/in its own project, not lead-tides/);
+      expect([sent, charteredAt(project), charteredAt(other)]).toEqual([[], null, null]);
+    });
+
+    it("each saves its own", async () => {
+      await saved(COVE, COVE);
+      expect(charteredAt(COVE)).toBeTruthy();
+      expect(charteredAt(HARBOUR)).toBeNull();
+      expect(reached()).toEqual([`${COVE}: coordinator`, `${COVE}: backlog`]);
+    });
+  });
+
   it("is only an open lead's to save", async () => {
     await expect(charter(TEXT, { by: "researcher-gulls" })).rejects.toThrow(RequestError);
     closeLead(HARBOUR, "tides", { env: made.env });
