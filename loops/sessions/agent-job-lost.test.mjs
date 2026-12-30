@@ -229,7 +229,7 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     writeFileSync(go, "");
     await waitUntil(() => groupGone(opener));
     // Nothing runs by then, so the line names nothing stopped.
-    expect(cli(["tick"]).out).toBe(`job tick: reported ${id}: lost: its runner is gone\n`);
+    expect(cli(["tick"]).out).toMatch(new RegExp(`^job tick: reported ${id}: lost\\b(?!.*stopped).*\\n$`));
     expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
   });
 

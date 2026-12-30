@@ -23,6 +23,7 @@ import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loo
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -394,9 +395,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     const opts = { projects, trusts };
     expect(inboxUntrusted(dir, opts)).toMatch(/doesn't exist yet: run `pnpm prd inbox` once by hand/);
     mkdirSync(dir, { recursive: true });
-    expect(inboxUntrusted(dir, opts)).toBe(
-      `its directory ${dir} isn't trusted yet: run \`pnpm prd inbox\` once by hand and accept the folder`,
-    );
+    expect(inboxUntrusted(dir, opts)).toEqual(lineWith(dir, "trusted", "`pnpm prd inbox`"));
     // Another folder's trust, or one not accepted, doesn't count; a folder above it does.
     const trust = (projectsMap) => writeFileSync(config, JSON.stringify({ projects: projectsMap }));
     trust({

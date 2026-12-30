@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test-support/config-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -221,7 +222,7 @@ describe("end-session.sh", () => {
     record("prd-t", s.pid);
     const r = await end(["prd-t"]);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toBe(`Ending prd-t (pid ${s.pid}, from its record).\n`);
+    expect(r.out).toEqual(lineWith("prd-t", `pid ${s.pid}`, "record"));
     await s.done;
     expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
   });

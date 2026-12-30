@@ -12,6 +12,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
 /** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
@@ -159,7 +160,7 @@ describe("the backlog's reads of the fleet", () => {
       err: "prompt: the fleet can't be read: TypeError: the store is broken\n",
     });
     const refused = withFleet('console.error("the hub is down"); process.exit(3);', "fleet-refused");
-    expect(refused.err).toBe("prompt: the fleet can't be read: the hub is down\n");
+    expect(refused.err).toEqual(lineWith(/^prompt: .*fleet/, "the hub is down"));
     expect(failed.sections).not.toContain("fleet");
     expect(failed.out).not.toContain("half");
   });

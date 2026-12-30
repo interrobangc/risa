@@ -16,9 +16,8 @@ import * as wakeSeam from "./lander-wake.ts";
 import { facts as landFacts } from "./lander-land.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { GIT_ENV, hubAt, shortGit as git } from "./lander-hub-fixture.ts";
+import { GIT_ENV, hubAt, shortGit as git, shortGitOut as gitOut } from "./lander-hub-fixture.ts";
 
-const gitOut = (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(cwd, args).stdout.trim();
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();

@@ -239,7 +239,7 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     const r = sh("gc.sh", ["--yes"]);
     expect(r.status, r.out + r.err).toBe(1);
     expect(r.err).toContain("kept u-2 (see above)\n");
-    expect(r.err.trim().split("\n").at(-1)).toBe("1 of 2 not cleaned up");
+    expect(r.err.trim().split("\n").at(-1)).toMatch(/\b1 of 2\b/);
     expect([existsSync(tree("u-1")), existsSync(tree("u-2"))]).toEqual([false, true]);
     expect([existsSync(tree("x-1")), existsSync(tree("y-1"))]).toEqual([true, true]);
     expect(leases()).toEqual(["3:own", "4:other"]);

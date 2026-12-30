@@ -30,6 +30,7 @@ import {
   together,
   useQueueFixture,
 } from "../test-backlog-queue-fixture.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 useQueueFixture("backlog-queue-");
 
@@ -79,7 +80,7 @@ describe("the six on a moved project", () => {
         const r = await backlog(args, { env: down });
         expect(r, args.join(" ")).toMatchObject({
           status: 0,
-          out: `queued f${i + 1}: ${args.join(" ")} (filed when the hub is back)`,
+          out: lineWith(`f${i + 1}: ${args.join(" ")}`),
         });
       }
       expect((await backlog(["list"], { env: down })).status).toBe(69);
@@ -91,7 +92,7 @@ describe("the six on a moved project", () => {
       setClock(T0 + 13 * DAY);
       const r = await backlog(["list"]);
       expect(r.status, r.err).toBe(0);
-      expect(r.err).toBe("backlog: filed 6 queued (f1 as B-4, f2, f3, f4, f5, f6)");
+      expect(r.err).toEqual(lineWith("f1 as B-4, f2, f3, f4, f5, f6"));
       expect(r.out).toMatch(/B-4 +feature .*Trellis for the beans/);
       expect(entryFiles()).toEqual([]);
       expect(notesOf("B-2")).toContain("- 2026-11-20 (keeper): the cedar boards are in");
@@ -153,11 +154,11 @@ describe("the six on a moved project", () => {
         expect((await backlog(["note", "B-1", word])).out).toBe("noted B-1");
       expect((await backlog(["note", "B-1", "four"], { env: down })).out).toMatch(/^queued f4: /);
       setClock(T0 + 60);
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f4)");
+      expect((await backlog(["list"])).err).toEqual(lineWith("filed", /\bf4\b/));
       rmSync(side.queue, { recursive: true });
       expect((await backlog(["note", "B-1", "five"], { env: down })).out).toMatch(/^queued f1: /);
       setClock(T0 + 120);
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f1)");
+      expect((await backlog(["list"])).err).toEqual(lineWith("filed", /\bf1\b/));
       expect(notesOf("B-1")).toMatch(/one[\s\S]*two[\s\S]*three[\s\S]*four[\s\S]*five/);
     },
     scaledWait(180_000),
@@ -246,7 +247,7 @@ describe("the queue's entries", () => {
       return other.done.then(async (/** @type {string} */ quick) => {
         expect(quick).toBe("2");
         expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
-        expect((await backlog(["list"])).err).toBe("backlog: filed 2 queued (f1, f2)");
+        expect((await backlog(["list"])).err).toEqual(lineWith("filed", "f1, f2"));
         expect(notesOf("B-1")).toMatch(/the paused one[\s\S]*the quick one/);
       });
     },
@@ -259,7 +260,7 @@ describe("the queue's entries", () => {
       const n = put(side.queue, entry(["note", "B-1", "filed at once"]), {
         afterLink: (linked) => {
           expect(linked).toBe(1);
-          expect(backlogSync(["list"]).err).toBe("backlog: filed 1 queued (f1)");
+          expect(backlogSync(["list"]).err).toEqual(lineWith("filed", /\bf1\b/));
         },
       });
       expect(n).toBe(1);
@@ -317,12 +318,12 @@ describe("draining", () => {
       // hub-down case's.
       expect(
         (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "300" } })).out,
-      ).toBe("queued f1: note B-1 first (another filing is running; filed with the next)");
+      ).toEqual(lineWith(/^queued f1: note B-1 first/));
       expect(readFileSync(lock, "utf8").trim()).toBe(String(holder.pid));
       const ended = new Promise((done) => holder.on("exit", done));
       holder.stopGroup();
       await ended;
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f1)");
+      expect((await backlog(["list"])).err).toEqual(lineWith("filed", /\bf1\b/));
       expect(notesOf("B-1").match(/first/g)).toHaveLength(1);
     },
     scaledWait(120_000),

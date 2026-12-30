@@ -242,6 +242,32 @@ it("lists no row of a list in a function declared in a suite's body", () => {
   expect(told(helper("a"), helper("a", "b"))).toEqual([]);
 });
 
+it("finds the row of a table in a function that makes the cases itself, whatever its form", () => {
+  const list = (names) => names.map((n) => `"${n}"`).join(", ");
+  const forms = {
+    call: (...names) => [`    it.each([${list(names)}])("row %s", () => {});`],
+    lines: (...names) => [
+      "    it.each([",
+      ...names.map((n) => `      "${n}",`),
+      '    ])("row %s", () => {});',
+    ],
+    named: (...names) => [`    const ROWS = [${list(names)}];`, '    it.each(ROWS)("row %s", () => {});'],
+    loop: (...names) => [`    for (const n of [${list(names)}])`, "      it(`row %s`, () => {});"],
+  };
+  for (const [form, body] of Object.entries(forms))
+    for (const open of ["  function register() {", "  const register = () => {"]) {
+      const file = (...names) => [
+        'describe("s", () => {',
+        open,
+        ...body(...names),
+        "  }",
+        "  register();",
+        "});",
+      ];
+      expect(told(file("a"), file("a", "b")), form + open).toEqual(['row %s["b"]']);
+    }
+});
+
 it("reads past a regex, a comment or a division with a quote or a bracket in it", () => {
   const rows = (...more) => [
     "it.each([",

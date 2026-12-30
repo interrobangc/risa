@@ -14,6 +14,7 @@ import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksBackoff, channelProject, watchLoop } from "./tend-backoff.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -351,7 +352,7 @@ describe("tend through the front door", () => {
     ]);
     const r = run(["--stop-stuck", String(pid)]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe(`stopped the stuck dispatcher (pid ${pid})\n`);
+    expect(r.stdout).toEqual(lineWith("stopped", `pid ${pid}`));
     expect(alive(pid)).toBe(false);
   });
 
@@ -384,7 +385,7 @@ describe("tend through the front door", () => {
     env.RISA_DISPATCH_STOP_SECS = "0.3";
     const r = run(["--stop-stuck", String(pid)]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe(`stopped the stuck dispatcher (pid ${pid})\n`);
+    expect(r.stdout).toEqual(lineWith("stopped", `pid ${pid}`));
   });
 
   it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {

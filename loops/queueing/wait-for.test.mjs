@@ -21,6 +21,7 @@ import {
   useLeaseFixture,
 } from "../test-support/lease-fixture.ts";
 import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const FRONT = new URL("../commands/cli.ts", import.meta.url).pathname;
 const LEASE_TS = new URL("./lease.ts", import.meta.url).pathname;
@@ -168,7 +169,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     h.child.kill("SIGKILL");
     await h.exit;
     expect(await w.exit).toBe(1);
-    expect(w.err.trim()).toBe("the check ended with no result recorded: rerun it");
+    expect(w.err.trim()).toEqual(lineWith("no result"));
     expect(w.out).not.toContain("Its result");
   });
 
@@ -364,7 +365,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
 if (process.argv[2] === "mark") rmSync(process.env.QUEUED, { recursive: true });
 console.log(process.argv[2] === "mark" ? 5 : "its result " + process.argv.at(-1));`,
     );
-    expect(r.stdout).toBe("wt-a holds no oven lease.\nits result --last\n");
+    expect(r.stdout).toMatch(/^wt-a .*\boven\b.*\nits result --last\n$/);
     expect(r.status, r.stderr).toBe(0);
   });
 

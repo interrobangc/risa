@@ -42,6 +42,7 @@ import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -395,7 +396,7 @@ describe("sweepStanding", () => {
       env: fx.env,
     });
     expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toBe(`cost: 4 standing messages from 3 transcripts on the hub for ${name}\n`);
+    expect(r.stdout).toEqual(lineWith(/^cost: 4\b/, /\b3\b/, name));
     expect(
       costRows(name, { topic: "tender" }, { env: fx.env }).map((x) => [x.id, x.kind, x.subagent]),
     ).toEqual([

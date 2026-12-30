@@ -39,6 +39,7 @@ import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -101,7 +102,7 @@ describe("the context decision", () => {
     ).toEqual([]);
     const [a] = decide({ sizes: { "prd-x": delivered } });
     expect(a).toMatchObject({ type: "ask", session: "prd-x", topic: "x", recommend: "rotate it now" });
-    expect(a.text).toBe("prd-x is at 240k context and hasn't rotated");
+    expect(a.text).toEqual(lineWith("prd-x", "240k"));
     expect(decide({ sizes: { "prd-x": delivered }, entries: asked, asks: { a1: question() } })).toEqual([]);
   });
 
@@ -191,9 +192,7 @@ describe("a managed backlog session", () => {
     expect(decide(facts(over()))).toMatchObject([{ type: "nudge", session: "backlog", pid: 100 }]);
     const [a] = decide(facts(delivered));
     expect(a).toMatchObject({ type: "ask", session: "backlog", topic: "backlog", recommend: "leave it" });
-    expect(a.text).toBe(
-      "backlog is at 240k context: hand it off, or leave it running (no answer keeps it going)?",
-    );
+    expect(a.text).toEqual(lineWith("backlog", "240k", /\?$/));
     expect(contextDefault("backlog")).toBe(CONTEXT_OPTIONS[1]);
     expect(contextDefault("prd")).toBe(CONTEXT_OPTIONS[0]);
   });

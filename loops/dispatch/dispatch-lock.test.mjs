@@ -176,11 +176,14 @@ describe("a bounded command's descendants (RISA-1098)", () => {
   /** Waits for the command's whole group to be gone: one left alone would go on, and fail what is checked next. */
   const groupGone = () =>
     until(() => {
+      // Its first act is to write its id: with none there yet, nothing is known of it.
+      const pgid = existsSync(pgidFile()) ? Number(readFileSync(pgidFile(), "utf8")) : 0;
+      if (!(pgid > 1)) return false;
       try {
-        process.kill(-Number(readFileSync(pgidFile(), "utf8")), 0);
+        process.kill(-pgid, 0);
         return false;
-      } catch {
-        return true;
+      } catch (e) {
+        return /** @type {NodeJS.ErrnoException} */ (e).code === "ESRCH";
       }
     });
 

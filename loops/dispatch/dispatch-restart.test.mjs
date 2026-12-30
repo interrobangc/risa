@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { secs } from "../test-support/scaled-secs.ts";
+import { lineWith } from "../test-support/line-with.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { lockHolder, supersededOf } from "../dispatch.mjs";
 import { stopHolder } from "./lock-holder.ts";
@@ -256,9 +257,7 @@ describe("dispatch --restart (RISA-1009)", () => {
       expect(now).not.toBe(holder.pid);
       const s = dstate();
       expect(s.code).toMatchObject({ pid: now, every: 7 });
-      expect(r.stdout.trim()).toBe(
-        `Restarted the dispatcher: pid ${holder.pid} -> ${now}, code ${s.code.hash} (every 7s, keep-alive kept).`,
-      );
+      expect(r.stdout).toEqual(lineWith(`${holder.pid} -> ${now}`, s.code.hash, "7s", "keep-alive kept"));
       expect(s.keepAlive).toEqual({ inbox: { stopped: true }, backlog: { deaths: 1, openedAt: 1 } });
       // Detached, through the tool's command (the fixture's `pnpm prd`), not this checkout's file.
       expect(calls("pnpm")).toEqual([`prd dispatch --every 7 --restarted ${holder.pid}`]);

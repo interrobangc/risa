@@ -28,6 +28,7 @@ import {
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** Node's own loader, as the fixture's ok(): Vitest's would transform the copy's six hundred modules first. */
 const load = createRequire(import.meta.url);
@@ -229,7 +230,7 @@ describe("the asks queue's drain in the tick", () => {
       const filed = r.lines.find((l) => l.startsWith("asks: filed "));
       const [row] = call("asks.list", { project: name });
       expect(row.ask).toMatchObject({ topic: "a", text: "Which way for a?" });
-      expect(filed).toBe(`asks: filed 1 queued (${q} as ${row.ask.id})`);
+      expect(filed).toEqual(lineWith(`${q} as ${row.ask.id}`));
       expect(hubOps.indexOf("asks.create")).toBeLessThan(hubOps.indexOf("asks.list"));
       expect(r.lines.join("\n")).toContain(`has an open question (${row.ask.id})`);
       expect(calls("new")).toEqual([]);

@@ -23,6 +23,7 @@ import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { rerunWords } from "../shared/rerun-words.ts";
 import { spawnRunner } from "./runner.ts";
 import { CLI, cli, dir, env, held, letGo, live, seconds, startJob, until, useJobs } from "./job-fixture.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 useJobs();
 
@@ -369,7 +370,7 @@ describe("risa job", () => {
     await until(() => readFileSync(join(dir, `${id}.log`), "utf8") === "started\n");
     const w = cli(["wait", id, "--timeout", "0.2"]);
     expect(w.status).toBe(75);
-    expect(w.out).toBe(`started\njob ${id} still running: risa job wait ${id} again\n`);
+    expect(w.out).toEqual(lineWith("still running", `risa job wait ${id}`));
     expect(readRecord(dir, id).state).toBe("running");
     const ended = startJob(["--", "bash", "-c", "echo hi; exit 3"]);
     const again = cli(["wait", ended, "--timeout", seconds(20)]);

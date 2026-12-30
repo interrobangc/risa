@@ -38,7 +38,7 @@ describe("a caller's clean-up (onLost)", () => {
     const record = readRecord(dir, id);
     process.kill(record.runnerPid, "SIGKILL");
     await until(() => !runnerAlive(record));
-    expect(stop(id, SOON)).toBe(`job ${id}: swept\njob ${id}: stopped\n`);
+    expect(stop(id, SOON)).toMatch(new RegExp(`${id}: swept\\n.*${id}: stopped\\n$`));
     expect(cleaned()).toBe(`${id} ${id}\n`);
     expect(live(-record.pid)).toBe(false);
   });
@@ -46,7 +46,7 @@ describe("a caller's clean-up (onLost)", () => {
   it("runs when a live runner's job had to be killed past the grace, and not after one that ended on the TERM", async () => {
     const id = started();
     await until(() => readFileSync(join(dir, `${id}.log`), "utf8").includes(id));
-    expect(stop(id, SOON)).toBe(`job ${id}: swept\njob ${id}: stopped\n`);
+    expect(stop(id, SOON)).toMatch(new RegExp(`${id}: swept\\n.*${id}: stopped\\n$`));
     // A grace a slow machine can't outrun: past the usual 2 s its command would be killed, and swept.
     const patient = { RISA_JOB_KILL_GRACE: seconds(60) };
     const quick = startJob(

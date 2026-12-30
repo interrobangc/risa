@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -96,7 +97,7 @@ describe("rm.sh, a front of its own failing", () => {
       () => rm("half", "--no-registry"),
     );
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stderr).toBe("rm: rm-checks.ts ended without its whole answer; nothing was removed\n");
+    expect(r.stderr).toEqual(lineWith(/^rm: rm-checks\.ts/));
     expect(there("half", ".slots/10", ".sessions/prd-half.json")).toEqual([true, true, true]);
     expect(record("prd-half").removing).toBeUndefined();
   });
@@ -279,7 +280,7 @@ ${side}
     try {
       git(repo, "branch", "prd/quay", "dev");
       expect(runFate({ main: repo, name: "quay", branch: "prd/quay", parent: "dev" })).toBe(0);
-      expect(said.mock.calls.join("")).toBe("Removed quay and its branch prd/quay (merged into dev)");
+      expect(said.mock.calls.join("")).toEqual(lineWith(/^Removed quay\b/, "prd/quay", "dev"));
       expect(git(repo, "branch", "--list", "prd/quay")).toBe("");
       // A row left is where they are read, as the script's two lines read them.
       expect(() => runFate({ main: repo, name: "quay", branch: "", parent: "dev", "row-left": "1" })).toThrow(

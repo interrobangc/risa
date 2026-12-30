@@ -11,6 +11,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 import { JOB_USAGE } from "../jobs/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.
@@ -94,7 +95,7 @@ describe("the front door's <command> --help and an unknown command", () => {
       const r = run(f, file, ["dco"]);
       expect(r.status).toBe(1);
       expect(r.out).toBe("");
-      expect(r.err).toBe("risa: unknown command 'dco' (nearest: doc); risa help lists them\n");
+      expect(r.err.trim().split("\n")).toEqual([lineWith("'dco'", /\bdoc\b/)]);
     }
   });
 

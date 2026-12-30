@@ -784,7 +784,7 @@ exec "${REAL_GIT}" "$@"
     const log = join(root, "starts");
     for (const [name, text] of [
       ["git", STUB_GIT],
-      ["node", `#!/usr/bin/env bash\necho node >> "${log}"\nexec "${process.execPath}" "$@"\n`],
+      ["node", `#!/usr/bin/env bash\necho "node $*" >> "${log}"\nexec "${process.execPath}" "$@"\n`],
       ["lsof", `#!/usr/bin/env bash\necho lsof >> "${log}"\n`],
     ]) {
       writeFileSync(join(bin, name), text);
@@ -812,7 +812,12 @@ exec "${REAL_GIT}" "$@"
       expect(existsSync(join(loops, ".slots", `${n}`))).toBe(false);
     }
     const starts = readFileSync(log, "utf8").split("\n");
-    expect(starts.filter((l) => l === "node").length).toBeLessThanOrEqual(8);
+    // Each removal's own: its checks are its first start.
+    const nodes = starts.filter((l) => l.startsWith("node "));
+    const firsts = nodes.flatMap((l, i) => (/rm-checks\.ts --main /.test(l) ? [i] : []));
+    expect(firsts).toEqual([0, expect.any(Number)]);
+    expect(firsts[1]).toBeLessThanOrEqual(4);
+    expect(nodes.length - (firsts[1] ?? 0), nodes.join("\n")).toBeLessThanOrEqual(4);
     const lsof = starts.filter((l) => l === "lsof").length;
     expect(lsof).toBeGreaterThan(0);
     expect(lsof).toBeLessThanOrEqual(2);

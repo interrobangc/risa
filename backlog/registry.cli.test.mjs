@@ -15,6 +15,7 @@ import {
   git,
   registryRepo,
 } from "./test-registry-fixture.mjs";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
 /** @type {typeof import("./test-backlog-inproc.mjs")} */
@@ -126,7 +127,7 @@ describe("backlog prd", () => {
     const text = (await cli(prd, "prd", "list")).split("\n");
     const at = text.findIndex((l) => l.startsWith("fixes-x "));
     expect(text[at]).toMatch(/^fixes-x\s+hold\s+standing,hold\s/);
-    expect(text[at + 1]).toBe(`  on hold since ${date}: waits on the user's call, see B-3`);
+    expect(text[at + 1]).toEqual(lineWith("hold", date, "waits on the user's call, see B-3"));
     expect((await cliFails(prd, "prd", "set", "beta", "why=nothing")).out).toContain("beta isn't held");
     await cli(prd, "prd", "set", "fixes-x", "flags-=hold");
     expect((await fixes()).flags).toEqual(["standing"]);
@@ -286,7 +287,7 @@ describe("backlog prd", () => {
     expect(order()).toEqual(["alpha", "beta", "epsilon", "gamma", "fixes-x", "delta"]);
     await cli(prd, "prd", "move", "delta", "--before", "alpha");
     expect(order()).toEqual(["delta", "alpha", "beta", "epsilon", "gamma", "fixes-x"]);
-    expect(await cli(prd, "prd", "move", "delta", "--after", "gamma")).toBe("moved delta after gamma");
+    expect(await cli(prd, "prd", "move", "delta", "--after", "gamma")).toEqual(lineWith("delta", "gamma"));
     expect(order()).toEqual(["alpha", "beta", "epsilon", "gamma", "delta", "fixes-x"]);
     expect((await cliFails(prd, "prd", "move", "delta")).out).toContain("where to?");
     expect((await cliFails(prd, "prd", "move", "delta", "--first", "--last")).out).toContain("give one of");

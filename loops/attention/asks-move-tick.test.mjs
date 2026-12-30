@@ -46,6 +46,7 @@ import { ledBy, leadDoor } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -289,6 +290,7 @@ describe("risa asks --move", () => {
       encoding: "utf8",
       env: { ...process.env, ...caseEnv({ RISA_HUB_URL: url }), RISA_ASKS_DIR: dir },
     });
+  const listed = (/** @type {string} */ dir) => listAsks(dir, { owed: isLateCard }).map((a) => a.text);
 
   it(
     "moves, then is already on the hub; a dead hub refuses with exit 1",
@@ -299,14 +301,18 @@ describe("risa asks --move", () => {
       question(fresh, "Not moved?");
       const moved = run(dir, hub);
       const dead = run(fresh, DEAD);
-      expect(moved.stdout).toBe("asks: moved to the hub (1 open)\n");
+      expect(moved.stdout).toEqual(lineWith(/^asks: .*\b1\b/));
       expect(moved.status).toBe(0);
+      expect(existsSync(join(dir, ON_HUB))).toBe(true);
+      expect(listed(dir)).toEqual(["Moved by the command?"]);
       expect(dead.stdout).toMatch(/^asks: not moved: /);
       expect(dead.status).toBe(1);
       expect(existsSync(join(fresh, ON_HUB))).toBe(false);
       const again = run(dir, hub);
-      expect(again.stdout).toBe("asks: already on the hub\n");
+      expect(again.stdout).not.toEqual(lineWith(/\d/));
       expect(again.status).toBe(0);
+      // Moved once: the second run adds none.
+      expect(listed(dir)).toEqual(["Moved by the command?"]);
     },
     CASE_MS,
   );

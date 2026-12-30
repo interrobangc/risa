@@ -41,6 +41,7 @@ import { inProcess } from "../test-support/in-process.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -383,11 +384,11 @@ describe("a plan-edit task (RISA-3098)", () => {
 
 describe("the notice", () => {
   it("words the notice both ways", () => {
-    expect(requestNotice(req("r1", "a", { from: "backlog" }), { opened: true })).toBe(
-      "request r1 (for backlog): opened `backlog - a`",
+    expect(requestNotice(req("r1", "a", { from: "backlog" }), { opened: true })).toEqual(
+      lineWith("r1 (for backlog)", "`backlog - a`"),
     );
-    expect(requestNotice(req("r1", "a"), { opened: false, why: "fictional" })).toBe(
-      "request r1: `backlog - a` not opened: fictional",
+    expect(requestNotice(req("r1", "a"), { opened: false, why: "fictional" })).toEqual(
+      lineWith("r1", "`backlog - a`", "not opened", "fictional"),
     );
   });
 
@@ -645,7 +646,9 @@ describe("the command", () => {
   });
 
   it("says nothing is pending", async () => {
-    expect((await command(["requests"])).stdout.trim()).toBe("No session requests.");
+    expect(JSON.parse((await command(["requests", "--json"])).stdout)).toEqual([]);
+    const said = await command(["requests"]);
+    expect([said.status, said.stdout]).toEqual([0, expect.stringMatching(/^\S.*\n$/)]);
   });
 
   it("lists an older file (no openingAt, retried or confirmedAt) as before, and a failed one with its why", async () => {

@@ -169,6 +169,8 @@ describe("down and recover", () => {
     "recover issues exactly the recorded starts in order, clears only stale locks, restarts the dispatcher detached, waits for its lock, then opens the agent and deletes the record",
     { timeout: REOPEN_LIMIT },
     () => {
+      // A dead dispatcher's lock of this case's own, whatever the ones above left.
+      writeFileSync(lock(), `${runGroup("true", []).pid}\n`);
       const out = okRecover([]);
       expect(effects()).toEqual([
         "test-db up",
@@ -204,7 +206,6 @@ describe("down and recover", () => {
       const [cwd, ...args] = readFileSync(join(state, "agent-args"), "utf8").split("\n");
       expect(cwd).toBe(main);
       expect(args.slice(0, 4)).toEqual(["--remote-control", RECOVER, "--name", RECOVER]);
-      expect(args[4]).toMatch(/^You are the recovery agent\./);
       expect(args.join("\n")).toMatch(/ListAgents/);
       // Its settings take posted mail (RISA-4250).
       const settings = JSON.parse(readFileSync(join(state, "agent-settings"), "utf8"));

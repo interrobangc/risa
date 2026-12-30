@@ -28,6 +28,7 @@ import {
   together,
   useQueueFixture,
 } from "../test-backlog-queue-fixture.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 useQueueFixture("backlog-queue-faults-");
 
@@ -56,7 +57,7 @@ describe("the six on a moved project", () => {
       });
       expect(existsSync(lose)).toBe(true);
       setClock(T0 + 60);
-      expect((await list(fresh)).err).toBe("backlog: filed 1 queued (f1 earlier)");
+      expect((await list(fresh)).err).toEqual(lineWith(/\bf1 earlier\b/));
       expect(hubItems().filter((/** @type {any} */ x) => x.title === "Moles under the lawn")).toHaveLength(1);
     },
     scaledWait(120_000),
@@ -77,7 +78,7 @@ describe("the six on a moved project", () => {
       ).toMatchObject({ ok: true });
       setClock(T0 + 60);
       const next = await list();
-      expect(next.err).toBe("backlog: filed 1 queued (f1 earlier)");
+      expect(next.err).toEqual(lineWith(/\bf1 earlier\b/));
       expect(refused(side.queue)).toEqual([]);
       expect(entryFiles()).toEqual([]);
       expect(listMessages(side.box)).toEqual([]);

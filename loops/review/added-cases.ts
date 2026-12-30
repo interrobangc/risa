@@ -280,6 +280,10 @@ const inFunction = (side: Side, at: number): boolean =>
     return /(?:=>|\)) \{$/.test(text) && !LOOP.test(text) && !SUITE.test(text) && !side.callOn(p, SUITE);
   });
 
+/** Whether FED is made in a function's body itself, where its table is no helper's data: a suite may be, so it counts. */
+const madeInFunction = (sides: Side[], fed: Fed): boolean =>
+  !("at" in fed) || sides.some((s) => s.cases.includes(fed) && inFunction(s, fed.at));
+
 /** Whether TEXT, a line, starts a table's row, not its end, a comment or a line of code. */
 const isRow = (text: string): boolean =>
   /^\s*(?:[[{"'`(\d-]|\.\.\.|[\w$.]+(?:\(.*\))?,?$|[\w$"'-]+: |new |\/(?![/*]))/.test(text) &&
@@ -339,9 +343,12 @@ function rowsOf(side: Side, sides: Side[]): Row[] {
     return null;
   };
   return side.lines.flatMap((line, i) => {
-    if (!line.text.trim() || inCase(side, i) || inFunction(side, i)) return [];
+    if (!line.text.trim() || inCase(side, i)) return [];
     const row = listed(i);
-    if (!row?.fed.length) return [];
+    // In a function, only the rows of what that function makes: a helper's list is data.
+    if (row && row.fed !== "maybe" && inFunction(side, i))
+      row.fed = row.fed.filter((fed) => madeInFunction(sides, fed));
+    if (!row?.fed.length || (row.fed === "maybe" && inFunction(side, i))) return [];
     const lines = side.lines.slice(i, (row.end ?? i) + 1);
     const rows = row.rows ?? partsOf(lines.map((l) => l.text).join("\n"));
     const changed = lines.some((l) => l.changed);

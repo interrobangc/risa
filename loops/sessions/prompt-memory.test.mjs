@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BRANCH } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { prefsHome, writePrefs } from "../roles/prefs-home.ts";
-import { memoryNotice } from "../providers/memory-retire.ts";
+import { memoryNotice, moveLine } from "../providers/memory-retire.ts";
 import { standingGiven } from "../commands/prompt-given.ts";
 import { inboxStore, loadConfig } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
@@ -64,6 +64,9 @@ const retired = (/** @type {Record<string, string>} */ files) =>
   });
 const prefsInStore = () => writePrefs(config, "# Preferences\n", "prefs", { env: storeEnv(), log: () => {} });
 
+/** What the line says of entries to move, whatever its words: the preferences to go first, or not. */
+const toMove = (/** @type {boolean} */ prefsFirst) => moveLine("@", prefsFirst).split("@")[1] ?? "";
+
 /** The backlog prompt on the config at CONFIG, its facts gathered in this process: its sections and the memory line (or ""). */
 const ask = async (/** @type {string} */ at, /** @type {Record<string, string>} */ extra = {}) => {
   const r = await standingPrompt(
@@ -91,7 +94,7 @@ describe("the backlog prompt's auto memory line", () => {
     const repo = await ask(configPath);
     expect(repo.sections).toContain("memory-notice");
     expect(repo.line).toContain("2 entries");
-    expect(repo.line).toContain("they come first");
+    expect(repo.line).toContain(toMove(true));
     // The guide it points to is a section of the desk skill, naming the commands of the move.
     const [, name] = /_([^_]+)_ in what risa doc desk prints/.exec(repo.line) ?? [];
     expect(name).toBeDefined();
@@ -108,7 +111,7 @@ describe("the backlog prompt's auto memory line", () => {
     const stored = notice();
     expect(stored).toContain("2 entries");
     expect(stored).toContain("memory retire");
-    expect(stored).not.toContain("they come first");
+    expect(stored).toContain(toMove(false));
     retired(ENTRIES);
     expect(notice()).toBeNull();
     memory({ ...ENTRIES, "late.md": "From the other machine.\n" });

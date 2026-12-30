@@ -21,13 +21,11 @@ import {
   tempDir,
   testTempDir,
 } from "../test-support/test-temp.mjs";
-import { GIT_ENV, shortGit as git, memoryHub } from "./lander-hub-fixture.ts";
+import { GIT_ENV, shortGit as git, shortGitOut as gitOut, memoryHub } from "./lander-hub-fixture.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
-
-const gitOut = (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(cwd, args).stdout.trim();
 
 let hubUrl = "";
 let projects = 0;

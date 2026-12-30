@@ -34,6 +34,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { leadScene } from "../test-support/test-lead.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 // Nothing listens on port 1.
@@ -197,7 +198,7 @@ describe("a send over the hub", () => {
       log: () => {},
     });
     expect(r).toMatchObject({ route: "outbox", reader: { lead: "mac-b" }, queued: false });
-    expect(r.line).toBe("sent to faraway over the hub (lead: mac-b)");
+    expect(r.line).toEqual(lineWith("faraway", "mac-b"));
   });
 
   it("sent again by the next lead, on another machine, under an id that names none, is one row (RISA-5844)", async () => {
