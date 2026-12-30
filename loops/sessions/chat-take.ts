@@ -23,7 +23,7 @@ export function handText(token: string, { messages, word }: Extract<HandAnswer, 
     token,
     messages.map((m) => m.id),
   );
-  const head = `${mark} ${WORDS[word]} Answer in your normal reply: the user reads this conversation.`;
+  const head = `${mark} ${WORDS[word]} Answer in your normal reply, never by a report or \`message --reply\`: the user reads this conversation.`;
   return [head, ...messages.map((m) => `${consoleMark(m.id)}${m.text}`)].join("\n");
 }
 
