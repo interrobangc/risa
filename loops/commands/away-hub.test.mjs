@@ -65,12 +65,12 @@ function applyIn(/** @type {string} */ project) {
   expect(JSON.parse(r.stdout), r.stdout).toMatchObject({ applied: 1 });
 }
 
-/** Away mode on, its cards given to bakery's backlog session. */
-function awayOn() {
+/** Away mode ON, its cards given to bakery's backlog session, or off. */
+function awayOn(on = true) {
   const now = new Date().toISOString();
   const by = { machine: "galley", project: "bakery", session: "backlog" };
-  const cards = { project: "bakery", session: "backlog" };
-  const record = { on: true, since: now, by, why: null, cards, at: now };
+  const cards = on ? { project: "bakery", session: "backlog" } : null;
+  const record = { on, since: now, by, why: null, cards, at: now };
   hub("records.put", { kind: "away-mode", key: "fleet", record, at: now });
 }
 
@@ -333,7 +333,6 @@ it("queues the acceptor's build of a card of its own, and nothing for its settle
 });
 
 describe("a lead whose launch no record has (RISA-1427)", () => {
-  const AWAY = { kind: "away-mode", key: "fleet" };
   const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   /** The env of a headless launch under a lead's name, which matches no record. */
   const unmatched = () => {
@@ -342,13 +341,7 @@ describe("a lead whose launch no record has (RISA-1427)", () => {
   };
 
   it.each([true, false])("answers no card by any of the three commands, away mode on: %s", async (on) => {
-    if (on) awayOn();
-    else {
-      const now = new Date().toISOString();
-      const by = { machine: "galley", project: "bakery", session: "backlog" };
-      const record = { on: false, since: now, by, why: null, cards: null, at: now };
-      hub("records.put", { ...AWAY, record, at: now });
-    }
+    awayOn(on);
     const asks = join(root, `asks-${on}`);
     const own = createAsk(asks, {
       kind: "question",
