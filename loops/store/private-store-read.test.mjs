@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { withTickMemo } from "../shared/tick-memo.ts";
 import { TRACKING, cloneName } from "./private-store-read.ts";
 import { storeFor } from "./private-store-write.ts";
@@ -253,12 +253,9 @@ describe("a read whose fetch has a bound of its own (RISA-5692)", () => {
   it("ends each of its git commands whatever it does, one that writes refs by a TERM first", () => {
     /** @type {string[][]} */
     const calls = [];
-    /** @type {number[]} */
-    const limits = [];
     const exec = (cmd, args, opts) => {
       const words = cmd === "git" ? args : args.slice(args.indexOf("git") + 1);
       calls.push([words.find((w) => /^(fetch|ls-remote|update-ref)$/.test(w)) ?? "", cmd, opts.killSignal]);
-      if (calls.at(-1)?.[0]) limits.push(opts.timeout);
       return uncached(cmd, args, opts);
     };
     const run = (/** @type {object} */ opts) => {
@@ -275,7 +272,58 @@ describe("a read whose fetch has a bound of its own (RISA-5692)", () => {
       ["ls-remote", "git", "SIGKILL"],
       ["update-ref", "bash", "SIGTERM"],
     ]);
-    for (const ms of limits) expect(ms > 0 && ms <= 20_000, String(ms)).toBe(true);
     expect(run({}).map(([, cmd, signal]) => [cmd, signal])).toEqual(Array(3).fill(["git", "SIGTERM"]));
+  });
+
+  it("gives each of them only what those before it left (RISA-6034)", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    onTestFinished(() => clock.mockRestore());
+    /** @type {[string, number][]} */
+    const limits = [];
+    const exec = (cmd, args, opts) => {
+      const word = args.find((w) => /^(fetch|ls-remote|update-ref)$/.test(w));
+      if (word) limits.push([word, opts.timeout]);
+      try {
+        return uncached(cmd, args, { ...opts, timeout: 60_000 });
+      } finally {
+        if (word) clock.mockReturnValue(Date.now() + 3_000);
+      }
+    };
+    const env = { RISA_INBOX_STORE: join(root, "left") };
+    const left = [
+      ["fetch", 10_000],
+      ["ls-remote", 7_000],
+      ["update-ref", 4_000],
+    ];
+    for (const opts of [{ fetchMs: 10_000 }, { by: 1_019_000 }]) {
+      limits.length = 0;
+      storeFor(remote, { env, exec: /** @type {any} */ (exec) }).read(FILE, opts);
+      expect(limits).toEqual(left);
+    }
+  });
+
+  it("says that an emptied remote's old copy is read still, where that couldn't be dropped (RISA-6033)", () => {
+    const at = { env: { RISA_INBOX_STORE: join(root, "undropped") } };
+    storeFor(remote, at).write(FILE, add("old"), "seed", fast);
+    const dropped = runGroup("git", [
+      "-C",
+      remote,
+      "update-ref",
+      "-d",
+      `refs/heads/${TRACKING.split("/").at(-1)}`,
+    ]);
+    expect(dropped.status).toBe(0);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    onTestFinished(() => said.mockRestore());
+    const exec = (cmd, args, opts) => {
+      if (args.includes("update-ref")) throw Object.assign(new Error("failed"), { stderr: "fatal: no\n" });
+      return uncached(cmd, args, opts);
+    };
+    const read = storeFor(remote, { ...at, exec: /** @type {any} */ (exec) }).read(FILE, { fetch: true });
+    expect(read).toContain("old");
+    expect(said.mock.calls.flat().join()).toMatch(/is read still: fatal: no/);
+    said.mockClear();
+    expect(storeFor(remote, at).read(FILE, { fetch: true })).toBeNull();
+    expect(said).not.toHaveBeenCalled();
   });
 });

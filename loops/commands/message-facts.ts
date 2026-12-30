@@ -45,6 +45,7 @@ import { hubConfigured } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
+import { sessionsOnHub } from "./main-chat-live.ts";
 import { heldHere, leadsOpen } from "./pickup-facts.ts";
 
 // What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
@@ -320,16 +321,27 @@ export function sendFacts(
     ...naming,
     routes,
     refetched: () => ({ ...routes(), ...storeFacts(here().store(), true) }),
-    address: (there, project) => ({
-      ...addressFacts(there, project === here().self, env),
-      // A name with no topic is never found: a hotfix's claim is `fixes-urgent`'s, not its own name's, so
-      // one live only on another machine can't be told here without session presence on the hub (RISA-2727).
-      elsewhere: (name) => {
-        const topic = topicInName(name, naming);
-        return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
-      },
-      openLead: (name) => leadsOpen(project, env, { hub, log })(name) !== false,
-    }),
+    address: (there, project) => {
+      // Asked of the hub once for an address and its warning. A hotfix's claim is `fixes-urgent`'s, not its own
+      // name's, so a name with no topic is looked for among the sessions the machines list there (RISA-6036).
+      let away: Set<string> | null = null;
+      const listedAway = () =>
+        (away ??= new Set(
+          (leased(here(), { env, hub }) ? sessionsOnHub(project, { env: env as NodeJS.ProcessEnv, hub }) : [])
+            .filter(({ machine }) => machine !== here().machine)
+            .map(({ session }) => session),
+        ));
+      return {
+        ...addressFacts(there, project === here().self, env),
+        elsewhere: (name) => {
+          const topic = topicInName(name, naming);
+          return topic
+            ? heldElsewhere(topic, project, here(), { env, hub, log, now })
+            : listedAway().has(name);
+        },
+        openLead: (name) => leadsOpen(project, env, { hub, log })(name) !== false,
+      };
+    },
     renamed: (there, project, name) => {
       const own = topicOfName(name, "backlog");
       if (!own || name !== nameOf("backlog", own)) return null;

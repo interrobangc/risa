@@ -151,7 +151,10 @@ export const refStamp = (dir: string): string | null => {
     .join("|");
 };
 /** A failed child's fields, as execFileSync's error has them. */
-type ChildError = { stderr?: unknown; message?: string; signal?: unknown; code?: string } | null | undefined;
+type ChildError =
+  | { stderr?: unknown; status?: unknown; message?: string; signal?: unknown; code?: string }
+  | null
+  | undefined;
 /** git's error for a path the commit doesn't hold. */
 const noSuchPath = (e: unknown): boolean =>
   !(e as ChildError)?.signal &&
@@ -238,7 +241,8 @@ export interface RunOpts {
 }
 
 /** BY: when the read under way must have ended, for each git command it runs (ReadOpts). */
-export type State = { step: string; fetchError: string; by?: number };
+/** `undropped`: the last fetch found the remote empty, and the old copy's ref couldn't be dropped. */
+export type State = { step: string; fetchError: string; undropped: boolean; by?: number };
 
 /** The clone of one store and git in it: what the reads and the writes share. */
 export interface Clone {
@@ -277,7 +281,7 @@ export function cloneOf(
   { env = process.env, exec = execFileSync }: { env?: Env; exec?: Exec } = {},
 ): Clone {
   const dir = join(root, cloneName(repo));
-  const state: State = { step: "", fetchError: "" };
+  const state: State = { step: "", fetchError: "", undropped: false };
   /** LIMIT, or what is left of the read under way, or of its caller's time, when that is less; never 0, which is no limit. */
   const within = (limit: number) =>
     limitOf(state.by === undefined ? limit : Math.min(limit, state.by - Date.now()));
@@ -384,6 +388,7 @@ export function cloneOf(
     withinMs,
   }: { sleep?: (ms: number) => void; quiet?: boolean; withinMs?: number } = {}) => {
     state.fetchError = "";
+    state.undropped = false;
     const end = withinMs === undefined ? Infinity : Date.now() + withinMs;
     // Never 0, which execFileSync takes as no timeout.
     const bound = (): RunOpts => (end === Infinity ? {} : { withinMs: Math.max(1, end - Date.now()) });
@@ -416,6 +421,7 @@ export function cloneOf(
     } catch (e) {
       // The old tip still stands there: no read of the empty remote.
       state.fetchError = gitError(e);
+      state.undropped = true;
       return false;
     }
     return true;
@@ -611,6 +617,11 @@ export function readsOf(clone: Clone) {
       throw new StoreError(`couldn't read the store (${repo}): ${state.fetchError || "the fetch failed"}`, {
         noCopy: true,
       });
+    // Not a remote out of reach, whose last copy is the best there is: it answered, and has no branch (RISA-6033).
+    else if (state.undropped)
+      console.error(
+        `store: ${repo} is empty now, but its old copy couldn't be dropped and is read still: ${state.fetchError}`,
+      );
   };
   /** Whether there is a clone to read; makes one when DOFETCH. */
   const present = (doFetch: boolean, strict = false): boolean => {

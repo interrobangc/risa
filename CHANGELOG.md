@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.62.0
+
 ### Other changes
 
 - **A send says when it can't tell who leads:** its line reads `lead: not known: <why>` where the store or the hub couldn't be read, no longer `none yet`; and a console's message for the backlog or the coordinator then goes over the hub, where it was filed on a machine whose session might never see it. A project does nothing (RISA-5465, RISA-5447)
@@ -18,6 +20,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A change to an `AGENTS.md` or a `CLAUDE.md`, in any folder, now needs the code review,** as a prompt does; Codex isn't asked. A project does nothing (RISA-6002)
 - **Blockers recorded for a hotfix or a fix topic while its landing waits stop it,** where its code review stood in for Codex: they were read only for a topic's. And what a change is owed is judged on the very commit that merges, never on a branch that moved meanwhile (RISA-6011, RISA-6012)
 - **`risa check-and-land` runs no static check where a full `risa check` already passed on the same commit,** by the record the worktree keeps. A project does nothing (RISA-6013)
+- **A Codex session shows what it does and how full it is:** the hub's session list says working or idle and gives its context size by its driver's own files, where it said unknown and none, and the machine's session scan lists it. A project does nothing (RISA-6029)
+- **A message reaches a hotfix that runs on another machine:** `risa message <project> --to hotfix-<slug>`, or any session whose name holds no topic, finds it in the hub's session list, where it was refused as not live. A project does nothing (RISA-6036)
+- **The coordinator no longer narrates in its own chat:** unless the user writes to it there, it gives no commentary and no summary, and sends the backlog session what the user would want to know (RISA-6018)
+- **What a hung git fetch had started is killed with it,** also where git itself had gone at its stop (RISA-6026, RISA-6031, RISA-6032)
+- **A store whose remote was emptied says when its old copy is read still** (RISA-6033)
 
 ### Changes a project may need to act on
 

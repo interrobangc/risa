@@ -30,6 +30,12 @@ The whole of both is in the skill `risa:asking`.
 - **Write so the user can skim:** the result or decision first; a bold heading per topic, saying its point; short paragraphs, bullets only for lists; every risk, failure, cost and thing only they can do. Narrate rarely, in one line.
 {{/fragment}}
 
+## A chat nobody reads
+
+{{fragment quiet-chat}}
+This chat goes unread: write in it only to answer the user there.
+{{/fragment}}
+
 ## Temp files
 
 {{fragment temp-files}}
