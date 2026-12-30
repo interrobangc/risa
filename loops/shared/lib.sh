@@ -475,10 +475,13 @@ _mkdir_excl() {
 # pid_tree PID → PID and every process under it, one per line (a pgrep -P walk).
 # List a tree before killing it: a child whose parent dies goes to init, out of
 # reach (lease-run.sh's stop, session.sh's bounded; RISA-1573, RISA-2007).
+# A pgrep that fails (exit 1 is only none found) is said on stderr: the list then lacks what is below.
 pid_tree() {
-  local c
+  local c kids rc=0
   echo "$1"
-  for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
+  kids=$(pgrep -P "$1" 2>/dev/null) || rc=$?
+  ((rc <= 1)) || echo "pid_tree: what runs below $1 can't be listed (pgrep: $rc)" >&2
+  for c in $kids; do pid_tree "$c"; done
 }
 
 # lease_kill_tree PID → TERM PID and everything under it: its children listed
