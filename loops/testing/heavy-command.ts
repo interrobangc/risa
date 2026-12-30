@@ -62,7 +62,9 @@ const SAYS: [tool: RegExp, only: (args: string[]) => boolean][] = [
       args.every(
         (a, i) =>
           /^(?:-.*|tasks|projects|properties|dependencies)$/.test(a) ||
-          /^--(?:configuration|console|group|property)$/.test(args[i - 1] ?? ""),
+          /^(?:-[pbcg]|--(?:configuration|console|group|property|project-dir|build-file))$/.test(
+            args[i - 1] ?? "",
+          ),
       ),
   ],
   [/^(?:nx|turbo)$/, ([first = ""]) => /^(?:graph|show|list|report|ls|login|link)$/.test(first)],
@@ -72,19 +74,16 @@ const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 /** Risa's commands that wait their turn themselves. */
 const OWN_TURN = /^(?:check|check-and-land|land|browser|lease)$/;
 
-/**
- * A simple command: its words, their quotes gone, where each stands in the text (its start and its end), and the
- * subshells and substitutions it is in, outermost first, each by where it starts.
- */
-type Piece = { words: string[]; spans: [number, number][]; within: number[] };
+/** A simple command: its words, their quotes gone, and where each stands in the text (its start and its end). */
+type Piece = { words: string[]; spans: [number, number][] };
 
 /**
  * TEXT's simple commands, in order; an operator of the shell ends one. A comment and a heredoc's body are no
  * commands. A substitution's are its own, before the command it stands in, quoted or not; there it stays a
- * word's part, as typed. BASE is where TEXT starts in the whole, WITHIN what it stands in there.
+ * word's part, as typed. BASE is where TEXT starts in the whole.
  */
-function piecesOf(text: string, base = 0, within: number[] = []): Piece[] {
-  const out: Piece[] = [{ words: [], spans: [], within }];
+function piecesOf(text: string, base = 0): Piece[] {
+  const out: Piece[] = [{ words: [], spans: [] }];
   let word: string | null = null;
   let from = 0;
   let docs: { delim: string; dash: boolean }[] = [];
@@ -100,8 +99,7 @@ function piecesOf(text: string, base = 0, within: number[] = []): Piece[] {
     word = null;
   };
   const cut = () => {
-    if (out.at(-1)!.words.length) out.push({ words: [], spans: [], within });
-    else out.at(-1)!.within = within;
+    if (out.at(-1)!.words.length) out.push({ words: [], spans: [] });
   };
   /** The end of the substitution at I, its commands taken; null where none starts. */
   const substitution = (i: number, quoted: boolean): number | null => {
@@ -109,7 +107,7 @@ function piecesOf(text: string, base = 0, within: number[] = []): Piece[] {
     if (!tick && !(text[i + 1] === "(" && (quoted ? "$" : "$<>").includes(text[i]!))) return null;
     const start = i + (tick ? 1 : 2);
     const close = tick ? closeTick(text, start) : closeParen(text, start);
-    out.splice(-1, 0, ...piecesOf(text.slice(start, close), base + start, [...within, base + start]));
+    out.splice(-1, 0, ...piecesOf(text.slice(start, close), base + start));
     return Math.min(close, text.length - 1);
   };
   for (let i = 0; i < text.length; i++) {
@@ -159,8 +157,6 @@ function piecesOf(text: string, base = 0, within: number[] = []): Piece[] {
       (/[{}]/.test(c) && word === null && /^(?:$|[\s;)&|])/.test(text.slice(i + 1, i + 2)))
     ) {
       end(i);
-      if (c === "(") within = [...within, base + i];
-      else if (c === ")") within = within.slice(0, -1);
       cut();
     } else if (/\s/.test(c)) end(i);
     else add(c, i);
@@ -398,14 +394,14 @@ export const checkWeight = (cmd: string[], project: Project): Weight =>
 const SETS = /^(?:cd|pushd|popd|export|source|\.|set|unset)$/;
 /** What runs a part of a line on a condition, over and over, or later: a command of it alone would miss that. */
 const SHAPES = /^(?:for|select|case|function)$/;
-/** A pipe into a group. */
-const INTO_GROUP = /(?:^|[^|])\|&?\s*[({]/;
+/** What keeps a line whole: a subshell, a substitution, input from a file or a heredoc, and a pipe into a group. */
+const WHOLE = /[()<`]|(?:^|[^|])\|&?\s*\{/;
 
 /**
  * Of TEXT, which mixes heavy checks with commands that wait their own turn, each heavy check as a line of its own,
  * after what sets its folder and its settings: alone, so it runs whatever the others came to and its exit is its
  * own. A project's script that has both is left out: nothing here can part it. null: the line isn't parted, for
- * only a plain chain is: no condition, loop or function, no input handed to the check, no folder set by an `||`.
+ * only a plain chain is (WHOLE, SHAPES), whose check is handed no input and whose folder no condition sets.
  */
 function heavyAlone(text: string, ground: Ground, depth: number): string[] | null {
   const found = weighed(text, ground, depth).map(({ piece, here, weight }) => {
@@ -431,17 +427,16 @@ function heavyAlone(text: string, ground: Ground, depth: number): string[] | nul
     }
     if (!alone.length) continue;
     const shaped = found.some(({ words: [first = ""] }) => KEYWORD.test(first) || SHAPES.test(first));
-    if (shaped || /<<|\(\s*\)/.test(text) || INTO_GROUP.test(text)) return null;
+    if (shaped || WHOLE.test(text)) return null;
     if (/(?:^|[^|])\|&?\s*$/.test(text.slice(0, from))) return null;
-    // A subshell's folder and settings end with it.
-    const before = found
-      .slice(0, i)
-      .filter(({ sets, within }) => sets && within.every((g, j) => piece.within[j] === g));
-    const holds = (set: (typeof found)[number]) =>
-      found.some((p) => p !== set && p.from >= set.from && p.to <= set.to && p.weight !== null);
-    const either = ({ from: f, to: t }: (typeof found)[number]) =>
-      /\|\|\s*$/.test(text.slice(0, f)) || /^\s*\|\|/.test(text.slice(t));
-    if (before.some((set) => holds(set) || either(set))) return null;
+    const before = found.slice(0, i).filter(({ sets }) => sets);
+    // One that runs whatever came before it: first, after another such, or past a `;`.
+    const always = (set: (typeof found)[number]) => {
+      const j = found.indexOf(set);
+      const chained = found.slice(0, j).every((p) => p.sets) && !/\|\|\s*$/.test(text.slice(0, set.from));
+      return (chained || /[;\n]\s*$/.test(text.slice(0, set.from))) && !/^\s*\|\|/.test(text.slice(set.to));
+    };
+    if (!before.every(always)) return null;
     const by = before.map((set) => text.slice(set.from, set.to));
     lines.push(...alone.map((line) => [...by, line].join(" && ")));
   }

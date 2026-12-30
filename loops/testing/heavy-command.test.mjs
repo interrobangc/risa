@@ -186,6 +186,7 @@ describe("a session's shell (RISA-6020)", () => {
     "pnpm exec tsc --showConfig",
     "xcodebuild -list",
     "./gradlew dependencies --configuration runtimeClasspath",
+    "./gradlew -p app dependencies",
     // Files named one by one in another package.
     "pnpm --filter web exec eslint src/a.ts 'src/[id].tsx'",
     // Files the line itself writes, a list of them, a few by a pattern for the formatter, or handed on.
@@ -237,9 +238,8 @@ describe("a session's shell (RISA-6020)", () => {
     ["risa check --quick hand-off || pnpm lint", "risa job start -- pnpm lint"],
     ["pnpm lint; risa check --quick hand-off;", "risa job start -- pnpm lint"],
     ["pnpm lint 2>&1 | tail; risa check --quick a", "risa job start -- bash -c 'pnpm lint 2>&1'"],
-    ["(cd apps && risa check --quick a); pnpm lint", "risa job start -- pnpm lint"],
     [
-      "export CI=1; (cd apps && pnpm lint); risa check --quick a",
+      "export CI=1; risa check --quick a; cd apps && pnpm lint",
       "risa job start -- bash -c 'export CI=1 && cd apps && pnpm lint'",
     ],
     ["pnpm lint && risa check --quick a && pnpm typecheck", "risa job start -- pnpm typecheck"],
@@ -292,6 +292,9 @@ it.each([
   "risa check --quick a && git show :src/a.mjs | pnpm exec eslint --stdin",
   "git show :src/a.mjs | (cd apps && pnpm exec eslint --stdin); risa check --quick a",
   "risa check --quick a; pnpm exec eslint --stdin <<EOF\nlamp()\nEOF",
+  "risa check --quick a && (cd apps && pnpm exec eslint --stdin) < staged.mjs",
+  "(cd apps && risa check --quick a); pnpm lint",
+  'test "$T" = web && cd web; pnpm lint && risa check --quick a',
   "cd web || cd api; pnpm lint && risa check --quick a",
   "if test -d web; then cd web; else cd api; fi; pnpm lint && risa check --quick a",
   "f() { pnpm lint; }; f; risa check --quick a",
