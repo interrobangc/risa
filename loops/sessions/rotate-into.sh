@@ -421,11 +421,17 @@ if [[ $kind == backlog ]]; then
     remote=${captain:-$(node "$bin/sessions/captain.ts" next 2>/dev/null || echo backlog)}
   fi
   if [[ $name != backlog ]]; then
-    mark=$(node "$bin/sessions/sessions.ts" get "$name" interactive) || mark=$rec_interactive
+    # again FIELD SAVED → FIELD of its record as it is now, else SAVED, read before the old session ended, saying so (RISA-6007).
+    again() {
+      node "$bin/sessions/sessions.ts" get "$name" "$1" && return
+      echo "rotate-into: $name's record couldn't be read again for $1: going by what it said before its session ended (${2:-nothing})" >&2
+      printf '%s\n' "$2"
+    }
+    mark=$(again interactive "$rec_interactive")
     [[ $mark != true ]] || interactive=1
     if [[ $mark != true && $role != lead ]]; then
       # An earlier hand-over's that nobody was told of yet goes on under its own time (RISA-5756).
-      came_unmarked=$(node "$bin/sessions/sessions.ts" get "$name" cameUnmarked) || came_unmarked=$rec_cameUnmarked
+      came_unmarked=$(again cameUnmarked "$rec_cameUnmarked")
       [[ -n $mark || -n $came_unmarked ]] || came_unmarked=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     fi
   fi

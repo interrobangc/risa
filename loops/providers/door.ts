@@ -30,6 +30,7 @@ export type { CodexLimits as UsageLimits } from "./codex/log.ts";
 export {
   conversationOf,
   findLaunch,
+  findUnhosted,
   isOurs,
   isService,
   oursAbove,

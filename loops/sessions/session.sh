@@ -359,6 +359,13 @@ if [[ $kind == backlog ]]; then
 fi
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
 if [[ -n $came_unmarked ]] && { $interactive || ! $headless || [[ $name == backlog || $kind != backlog || ( -n $role && $role != researcher ) ]]; }; then die "session.sh: --came-unmarked goes with a headless researcher or extra backlog session that has no --interactive"; fi
+# The session whose hand-over this start is (rotate-into.sh), kept: the launch's environment, taken below, drops it.
+rotates=${RISA_ROTATES:-}
+# Only a hand-over leaves one unmarked. Any other start goes on without it, as a refusal here would cost the session (RISA-6006).
+if [[ -n $came_unmarked && $rotates != "$name" ]]; then
+  echo "session.sh: --came-unmarked is ignored: no hand-over of $name started this" >&2
+  came_unmarked=""
+fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
@@ -698,7 +705,7 @@ if $headless; then
     # cli= first: the default program's launch clears another's, any other prints its own.
     kept=(model="$model" "$model_by_field" remote="$remote" reopened= handedOff= markUntold= cli= "$role_field" "$interactive_field" cameUnmarked="$came_unmarked" ${persona_field:+"$persona_field"})
   fi
-  printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || { opening_back; exit 1; }
+  printed=$(RISA_ROTATES=$rotates node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || { opening_back; exit 1; }
   start_step "headless launch"
   [[ -z $drop_brief ]] || rm -f "$drop_brief"
   fields=()
