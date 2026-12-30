@@ -14,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -22,6 +23,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
+import { keptConsoleStep } from "../dispatch/step-children.ts";
 import { sendKept } from "./console-kept.ts";
 import { cliTo, namelessTest } from "./message-facts.ts";
 import { consoleTo, sendResultHere } from "./message-send.ts";
@@ -31,7 +33,6 @@ import {
   MAX_TEXT,
   backlogMailbox,
   createMessage,
-  listMessages,
   mailboxDir,
   sessionMailbox,
 } from "../messaging/messages.ts";
@@ -771,28 +772,79 @@ describe("message --console to a session (console-direct)", () => {
     return { dir, main, env, store, cli, run, outbox, pickup };
   };
 
-  it("one whose send was cut off is sent once by the next tick, and one refused by then is told to the backlog session (RISA-6081)", async () => {
-    const s = studio();
-    const kept = join(s.main, ".loops", ".console-kept");
-    mkdirSync(kept, { recursive: true });
+  /** S's folder of kept messages; `left` puts one there as a send that is gone left it, first sent at AT. */
+  const keptOf = (/** @type {ReturnType<typeof studio>} */ s) => {
+    const dir = join(s.main, ".loops", ".console-kept");
+    mkdirSync(dir, { recursive: true });
     const gone = runGroup(process.execPath, ["-e", ""]).pid;
-    const left = (/** @type {string} */ to, /** @type {number} */ at) =>
-      writeFileSync(join(kept, `${at}-${gone}-${"0".repeat(12)}.json`), signed(to));
     /** @type {string[]} */ const said = [];
-    const tick = () => here(s.env, () => (sendKept(s.main, (l) => said.push(l), s.env), ""));
-    const filed = (/** @type {string} */ name) => listMessages(sessionMailbox(s.main, name, s.env));
-    left("prd-alpha", 1);
-    await tick();
-    left("prd-alpha", 2);
-    await tick();
-    expect(filed("prd-alpha")).toMatchObject([{ console: { id: "c-prd-alpha" } }]);
-    left("plan-alpha", 3);
-    await tick();
-    expect(readdirSync(kept)).toEqual([]);
+    return {
+      said,
+      left: (/** @type {string} */ raw, at = Date.now()) =>
+        writeFileSync(join(dir, `${at}-${gone}-${"0".repeat(12)}.json`), raw),
+      tick: () => here(s.env, () => (sendKept(s.main, (l) => said.push(l), s.env), "")),
+      names: () => readdirSync(dir),
+    };
+  };
+
+  it("one whose send is killed as the hub hangs is sent once, by the tick's child (RISA-6081)", async () => {
+    const s = studio({ onHub: true });
+    const kept = keptOf(s);
+    const silent = createServer(() => {});
+    await new Promise((done) => silent.listen(0, "127.0.0.1", () => done(null)));
+    const port = /** @type {import("node:net").AddressInfo} */ (silent.address()).port;
+    onTestFinished(() => void silent.close());
+    for (let i = 0; i < 2; i++) {
+      const send = spawnGroup(process.execPath, [CLI, "message", "--console", "--main", s.main], {
+        env: { ...s.env, RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none` },
+        stdio: ["pipe", "ignore", "ignore"],
+      });
+      send.stdin?.end(signed("prd-alpha"));
+      await expect.poll(() => kept.names().length, { timeout: scaledWait(20_000) }).toBe(1);
+      const ended = new Promise((done) => send.once("exit", done));
+      send.stopGroup();
+      await ended;
+      /** @type {any} */ const facts = { p: { main: s.main }, env: s.env, mode: { dryRun: false } };
+      /** @type {string[]} */ const lines = [];
+      keptConsoleStep.step(facts, {}, (l) => lines.push(l));
+      expect(lines.join()).toContain("its first send was cut off");
+      expect(kept.names()).toEqual([]);
+    }
+    await s.pickup();
+    expect(await listHere(sessionMailbox(s.main, "prd-alpha", s.env))).toMatchObject([
+      { console: { id: "c-prd-alpha" } },
+    ]);
+  });
+
+  it("one refused by the next tick is told to the backlog session once, as a claim where its signature is none", async () => {
+    const s = studio();
+    const kept = keptOf(s);
+    for (let i = 0; i < 2; i++) {
+      kept.left(signed("plan-alpha"));
+      await kept.tick();
+    }
     const [told, ...more] = s.outbox();
     expect(told).toMatchObject({ to: "studio", session: "backlog" });
-    expect(told?.text).toMatch(/plan-alpha has ended.*a fictional note for plan-alpha$/);
+    expect(told?.text).toMatch(/unverified.*plan-alpha has ended.*a fictional note for plan-alpha$/);
     expect(more).toEqual([]);
+    kept.left(signed("plan-alpha").slice(0, 40));
+    await kept.tick();
+    expect(
+      s
+        .outbox()
+        .map((m) => m.text)
+        .join(),
+    ).toContain("Ask the user to send it again");
+    expect(kept.names()).toEqual([]);
+  });
+
+  it("one for a lead that can't be looked up stays for the next tick", async () => {
+    const s = studio();
+    const kept = keptOf(s);
+    kept.left(signed("lead-tides"));
+    await kept.tick();
+    expect(kept.said.join()).toContain("stays kept");
+    expect([kept.names().length, s.outbox()]).toEqual([1, []]);
   });
 
   it("files a live session's message once in its own mailbox", async () => {

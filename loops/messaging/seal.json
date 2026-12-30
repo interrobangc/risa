@@ -20,6 +20,7 @@
     "OUTBOX",
     "RISA_SENDER",
     "TOPIC_NAME",
+    "UnreadError",
     "WAIT_ENDED_EXIT",
     "WATCHER_ARGS",
     "askCourier",

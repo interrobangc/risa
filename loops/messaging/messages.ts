@@ -75,6 +75,8 @@ export const DONE_KEEP_MS = 5 * 24 * 60 * 60_000;
 const ID_FILE = /^m(\d+)\.json$/;
 
 export class MessageError extends Error {}
+/** A send refused as what decides it can't be read now: the same send may go through later. */
+export class UnreadError extends MessageError {}
 
 const errCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 
