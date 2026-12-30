@@ -132,28 +132,27 @@ export function codexTurnsSession(file: string): string | null {
 }
 
 /** The ext of a turns file the publisher set aside (offload-hub-turns-3), up to its stamp. */
-const ASIDE_EXT = "turns.aside-";
-/** The same of one that later turns went past (RISA-6070): a release before v0.64.0 would take it for sent, and remove it, so it doesn't know the name. */
-const PASSED_EXT = "turns.passed-";
+const ASIDE_EXT = "turns.kept-";
+/** The same before v0.64.0. A release that knows the name takes a turn below its run's highest for sent, and removes the file (RISA-6070). */
+const OLD_ASIDE_EXT = "turns.aside-";
 
 /** A gone session's turns file set aside under STAMP, for the publisher to send and remove. */
 export function codexAsideFile(dir: string, name: string, stamp: string): string {
   return codexFileOf(dir, name, `${ASIDE_EXT}${stamp}.jsonl`);
 }
 
-/** The same for one that later turns go past. */
-export function codexPassedFile(dir: string, name: string, stamp: string): string {
-  return codexFileOf(dir, name, `${PASSED_EXT}${stamp}.jsonl`);
+/** The session and the stamp in FILE, a base name with EXT, or null when it has another. */
+function asideOf(file: string, ext: string): { session: string; stamp: string } | null {
+  const mark = codexFileOf("", "", ext);
+  const at = file.lastIndexOf(mark);
+  if (at <= 0 || !file.endsWith(".jsonl")) return null;
+  return { session: file.slice(0, at), stamp: file.slice(at + mark.length, -".jsonl".length) };
 }
 
-/** Whether the base name FILE is such a one's. */
-export const isCodexPassed = (file: string) => file.includes(codexFileOf("", "", PASSED_EXT));
-
-/** The session an aside or a passed turns file's base name FILE belongs to, or null when it is none. */
-export function codexAsideSession(file: string): string | null {
-  const at = Math.max(...[ASIDE_EXT, PASSED_EXT].map((ext) => file.lastIndexOf(codexFileOf("", "", ext))));
-  return at > 0 && file.endsWith(".jsonl") ? file.slice(0, at) : null;
-}
+/** The session an aside turns file's base name FILE belongs to, or null when it is none. */
+export const codexAsideSession = (file: string) => asideOf(file, ASIDE_EXT)?.session ?? null;
+/** The session and the stamp of one an older release set aside, or null when FILE is none. */
+export const codexOldAside = (file: string) => asideOf(file, OLD_ASIDE_EXT);
 
 /** The ext of a launch's conversation file, up to the launch's id. */
 const CHAT_EXT = "chat-";

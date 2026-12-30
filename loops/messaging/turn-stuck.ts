@@ -6,11 +6,13 @@ import { unserved } from "../store/hub-db.ts";
 /** How long a source fails on end before it is told, and between two tries at telling. */
 export const STUCK_MS = 10 * 60_000;
 
+/** The most that the time between two failures counts: the hub may have been out in it, or nothing tried. */
+const GAP_MS = 60_000;
 /** How long after a telling the same is told again. */
 const DAY_MS = 24 * 60 * 60_000;
 
-/** What fails: SINCE when on end, no outage of the hub counted, its LAST failure, and from when on it is to be told (again). */
-export type Stuck = { since: number; last: number; tellFrom: number };
+/** What fails: SINCE when, its LAST failure, how long it has FAILED in all, and from when on it is to be told (again). */
+export type Stuck = { since: number; last: number; failed: number; tellFrom: number };
 /** Whose turns a failure keeps from the hub (no session: every Codex one of the project), and the FILE or folder. */
 export type Held = { project: string; session?: string; file: string };
 /** One stuck, as it is told. */
@@ -37,21 +39,17 @@ export function stuckNotes({
   tell: (what: StuckTurns) => Promise<boolean>;
   now: number;
 }) {
-  // One that last failed long ago is over, its file gone, or its next failure is a new one.
-  for (const [who, s] of stuck) if (now - s.last > STUCK_MS) stuck.delete(who);
+  // Not tried for a day: its file is gone, or its next failure is a new one.
+  for (const [who, s] of stuck) if (now - s.last > DAY_MS) stuck.delete(who);
   const due = new Map<string, StuckTurns>();
   /** WHO failed with E, which keeps the turns of WHAT from the hub. */
   const failed = (who: string, what: Held, e: unknown) => {
-    const s: Stuck = stuck.get(who) ?? { since: now, last: now, tellFrom: 0 };
-    if (!ownFault(e)) {
-      // The hub's outage is no time of its own; one that was stuck before it still is.
-      if (now - s.since < STUCK_MS) s.since += now - s.last;
-      s.last = now;
-      return;
-    }
+    if (!ownFault(e)) return;
+    const s: Stuck = stuck.get(who) ?? { since: now, last: now, failed: 0, tellFrom: 0 };
+    s.failed += Math.min(now - s.last, GAP_MS);
     s.last = now;
     stuck.set(who, s);
-    if (now - s.since < STUCK_MS || now < s.tellFrom) return;
+    if (s.failed < STUCK_MS || now < s.tellFrom) return;
     due.set(who, { ...what, why: e instanceof Error ? e.message : String(e), since: s.since });
   };
   return {
@@ -87,6 +85,6 @@ export function stuckNotes({
     },
     of: (who: string) => stuck.get(who),
     /** Whether WHO has failed for so long that nothing is to wait for it any more. */
-    isStuck: (who: string) => now - (stuck.get(who)?.since ?? now) >= STUCK_MS,
+    isStuck: (who: string) => (stuck.get(who)?.failed ?? 0) >= STUCK_MS,
   };
 }
