@@ -5,6 +5,7 @@
 // read, with the scripts of the package it runs in: what a script file of its own starts isn't known.
 // A session's own shell is held to the same (RISA-6020): heavyRefusal, for the hook on its calls.
 import { shellWord } from "../shared/rerun-words.ts";
+import { closeParen, closeTick, heredocEnd, heredocWord } from "../shared/shell-text.ts";
 
 /** What the judge asks of the project. */
 export type Project = {
@@ -45,79 +46,113 @@ const TOOL_WORDS: Record<string, RegExp> = {
   biome: /^(?:check|lint|ci|format)$/,
   dprint: /^(?:check|fmt)$/,
 };
+/** What has a tool only say something of itself or its setup, no check: by its option, or its first word. */
+const SAYS: [tool: RegExp, option: RegExp | null, word: RegExp | null][] = [
+  [TYPES, /^(?:--(?:showConfig|listFilesOnly|init|all|clean)|-v)$/, null],
+  [LINTS, /^--(?:print-config|inspect-config|env-info|init)$/, null],
+  [FORMATS, /^--(?:find-config-path|file-info|support-info)(?:=|$)/, null],
+  [/^xcodebuild$/, /^-(?:list|showsdks|showBuildSettings|showdestinations|version)$/, null],
+  [/^gradlew?$/, null, /^(?:tasks|projects|properties|dependencies)$/],
+  [/^(?:nx|turbo)$/, null, /^(?:graph|show|list|report|ls|login|link)$/],
+];
 /** A shell's words before a command. */
 const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 /** Risa's commands that wait their turn themselves. */
 const OWN_TURN = /^(?:check|check-and-land|land|browser|lease)$/;
 
-/** The heredoc opened by the `<<` before AT in TEXT: the line that ends it, whether tabs may stand before that (`<<-`), and where its word ends. */
-function heredocAt(text: string, at: number): { ends: string; tabs: boolean; after: number } {
-  const m = /^(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])*)/.exec(text.slice(at))!;
-  return { ends: m[2]!.replace(/['"\\]/g, ""), tabs: m[1] === "-", after: at + m[0].length };
-}
+/** A simple command: its words, their quotes gone, and where each stands in the text (its start and its end). */
+type Piece = { words: string[]; spans: [number, number][] };
 
 /**
- * TEXT's simple commands, each its words with their quotes gone; an operator of the shell ends one. A comment
- * and a heredoc's body are no commands.
+ * TEXT's simple commands, in order; an operator of the shell ends one. A comment and a heredoc's body are no
+ * commands. A substitution's are its own, before the command it stands in, quoted or not; there it stays a
+ * word's part, as typed. BASE is where TEXT starts in the whole.
  */
-export function commandsOf(text: string): string[][] {
-  const out: string[][] = [[]];
+function piecesOf(text: string, base = 0): Piece[] {
+  const out: Piece[] = [{ words: [], spans: [] }];
   let word: string | null = null;
-  let docs: { ends: string; tabs: boolean }[] = [];
-  const end = () => {
-    if (word !== null) out.at(-1)!.push(word);
+  let from = 0;
+  let docs: { delim: string; dash: boolean }[] = [];
+  const add = (more: string, at: number) => {
+    if (word === null) from = at;
+    word = (word ?? "") + more;
+  };
+  const end = (at: number) => {
+    if (word !== null) {
+      out.at(-1)!.words.push(word);
+      out.at(-1)!.spans.push([base + from, base + at]);
+    }
     word = null;
+  };
+  const cut = () => {
+    if (out.at(-1)!.words.length) out.push({ words: [], spans: [] });
+  };
+  /** The end of the substitution at I, its commands taken; null where none starts. */
+  const substitution = (i: number, quoted: boolean): number | null => {
+    const tick = text[i] === "`";
+    if (!tick && !(text[i + 1] === "(" && (quoted ? "$" : "$<>").includes(text[i]!))) return null;
+    const start = i + (tick ? 1 : 2);
+    const close = tick ? closeTick(text, start) : closeParen(text, start);
+    out.splice(-1, 0, ...piecesOf(text.slice(start, close), base + start));
+    return Math.min(close, text.length - 1);
   };
   for (let i = 0; i < text.length; i++) {
     const c = text[i]!;
-    if (c === "'" || c === '"') {
+    const close = c === "'" || c === '"' ? null : substitution(i, false);
+    if (close !== null) {
+      add(text.slice(i, close + 1), i);
+      i = close;
+    } else if (c === "'" || c === '"') {
+      add("", i);
       let j = i + 1;
       for (; j < text.length && text[j] !== c; j++) {
+        const inner = c === '"' ? substitution(j, true) : null;
+        if (inner !== null) {
+          add(text.slice(j, inner + 1), i);
+          j = inner;
+          continue;
+        }
         if (c === '"' && text[j] === "\\") j++;
-        word = (word ?? "") + (text[j] ?? "");
+        add(text[j] ?? "", i);
       }
-      word ??= "";
       i = j;
     } else if (c === "$" && text[i + 1] === "{") {
-      const close = text.indexOf("}", i);
-      const to = close < 0 ? text.length : close + 1;
-      word = (word ?? "") + text.slice(i, to);
+      const brace = text.indexOf("}", i);
+      const to = brace < 0 ? text.length : brace + 1;
+      add(text.slice(i, to), i);
       i = to - 1;
-    } else if (c === "\\") word = (word ?? "") + (text[++i] ?? "");
+    } else if (c === "\\") add(text[i + 1] ?? "", i++);
     else if (c === "#" && word === null) {
       const line = text.indexOf("\n", i);
       i = (line < 0 ? text.length : line) - 1;
     } else if (text.startsWith("<<<", i)) {
-      word = (word ?? "") + "<<<";
+      add("<<<", i);
       i += 2;
     } else if (text.startsWith("<<", i)) {
-      const doc = heredocAt(text, i + 2);
+      const doc = heredocWord(text, i + 2);
       docs.push(doc);
-      i = doc.after - 1;
+      i = doc.end - 1;
     } else if (c === "\n" && docs.length) {
-      end();
-      if (out.at(-1)!.length) out.push([]);
-      for (const { ends, tabs } of docs)
-        for (let line: string | null = null; line !== ends && i < text.length;) {
-          const next = text.indexOf("\n", i + 1);
-          line = text.slice(i + 1, next < 0 ? text.length : next);
-          if (tabs) line = line.replace(/^\t+/, "");
-          i = next < 0 ? text.length : next;
-        }
+      end(i);
+      cut();
+      for (const { delim, dash } of docs) i = heredocEnd(text, i + 1, delim, dash);
       docs = [];
     } else if (
       (/[;&|\n()]/.test(c) && !(c === "&" && /[<>]/.test(text[i - 1] ?? ""))) ||
       // A brace groups commands only as a word of its own: not in `{}` or `{a,b}`.
       (/[{}]/.test(c) && word === null && /^(?:$|[\s;)&|])/.test(text.slice(i + 1, i + 2)))
     ) {
-      end();
-      if (out.at(-1)!.length) out.push([]);
-    } else if (/\s/.test(c)) end();
-    else word = (word ?? "") + c;
+      end(i);
+      cut();
+    } else if (/\s/.test(c)) end(i);
+    else add(c, i);
   }
-  end();
-  return out.filter((words) => words.length);
+  end(text.length);
+  return out.filter(({ words }) => words.length);
 }
+
+/** The words of each of TEXT's simple commands (piecesOf). */
+export const commandsOf = (text: string): string[][] => piecesOf(text).map(({ words }) => words);
 
 /** Options whose next word is their value, and those that take none: any other's next word may be either. */
 const VALUED =
@@ -135,12 +170,28 @@ type Ground = {
 const DIRTY = /[*?${]/;
 /** A file by its name alone, where nothing can be looked up. */
 const NAMED_TEST = /[\w-]\.\w[\w.-]*\.[cm]?[jt]sx?$/;
+/** And any file, by its ending, where a lenient judge takes its word. */
+const NAMED_FILE = /[^\s/.][^\s/]*\.[a-z]\w*$/i;
+
+/**
+ * Whether WORD names a file by its look, where a lenient judge takes it: one an earlier command of the line may
+ * yet write, a list in braces (`{a,b}.ts`), and with GLOBS a pattern of one folder's files (`src/lamp*`), never `**`.
+ */
+function looksLikeFile(word: string, tests: boolean, globs: boolean): boolean {
+  if (/\*\*/.test(word) || (!globs && /[*?]/.test(word))) return false;
+  const last = word.split("/").at(-1)!;
+  if (/[*?]/.test(last) && /\w/.test(last)) return true;
+  const one = word.replace(/\{([^{},]*),[^{}]*\}/g, "$1");
+  return (tests ? NAMED_TEST : NAMED_FILE).test(one);
+}
 
 /** Whether WORD names one file: it is there, and for a test run (whose words pick every path that has them, `page.test.ts` one in each folder) has its folder. */
-function isOneFile(word: string, { project, dirs }: Ground, tests: boolean): boolean {
+function isOneFile(word: string, { project, dirs }: Ground, tests: boolean, globs: boolean): boolean {
   const path = word.replace(/:\d+$/, "");
   if (project.lenient && /[$`]/.test(path)) return true;
-  if (DIRTY.test(path) || (tests && !/[^./][^/]*\//.test(path))) return false;
+  if (tests && !/[^./][^/]*\//.test(path)) return false;
+  if (project.lenient && looksLikeFile(path, tests, globs)) return true;
+  if (DIRTY.test(path)) return false;
   return dirs.some((dir) => (dir === null ? NAMED_TEST.test(path) : project.isFile(path, dir)));
 }
 
@@ -157,7 +208,7 @@ function namesFiles(words: string[], ground: Ground, { tests = false, most = MOS
     if (word === "--") only = true;
     else if ((!only && word.startsWith("-")) || /^\d*[<>]/.test(word)) continue;
     else if (/^\d*[<>]{1,2}$/.test(words[i - 1] ?? "") || VALUED.test(before)) continue;
-    else if (!isOneFile(word, ground, tests)) {
+    else if (!isOneFile(word, ground, tests, most === Infinity)) {
       if (!(before.startsWith("-") && /^\d+$/.test(word))) return false;
     } else if (!before.startsWith("-") || before === "--" || before.includes("=") || BARE.test(before))
       files++;
@@ -241,12 +292,16 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   );
 }
 
+/** Whether the command TEXT is one of the project's own light checks, whatever follows it. */
+const isLight = (text: string, project: Project) =>
+  Boolean(project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `)));
+
 /** The weight of one command's WORDS on GROUND. */
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
-  if (project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `))) return "light";
+  if (isLight(text, project)) return "light";
   if (project.whole.some((w) => w.trim() === text)) return "heavy";
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
@@ -255,6 +310,8 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
     // A word after an option may be its value or the command (`timeout -s TERM eslint`, `caffeinate -s
     // eslint`): it is read as the command, and so is the next, until one that follows no option.
     const readings: Weight[] = [];
+    // What xargs is handed can't be read here.
+    if (first === "xargs" && project.lenient) args.push("$files");
     for (const [i, word] of args.entries()) {
       if (/^(?:-|[\d.]+[smhd]?$|\w+=)/.test(word)) continue;
       readings.push(again(args.slice(i)));
@@ -273,6 +330,11 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (RUNNER.test(program)) return again(pastOptions(args).rest);
   if (PACKAGER.test(program)) return packaged(program === "npm", args, ground, depth);
   if (args.some((a) => /^(?:--version|-v|--help|-h)$/.test(a))) return "light";
+  const says = SAYS.some(
+    ([tool, option, word]) =>
+      tool.test(program) && (args.some((a) => option?.test(a)) || word?.test(args[0] ?? "")),
+  );
+  if (says) return "light";
   const on = TOOL_WORDS[program]?.test(args[0] ?? "") ? args.slice(1) : args;
   if (program === "node")
     return !args.includes("--test") ? null : namesFiles(args, ground) ? "light" : "heavy";
@@ -288,21 +350,30 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
 }
 
 /**
- * The weight of the commands in TEXT. A `cd` before a command may hold for it or not (a subshell's ends
- * with it), so each is read from every folder one may have left it in.
+ * Each of the commands in TEXT with its weight and the ground it was read on. A `cd` before a command may hold for
+ * it or not (a subshell's ends with it), so each is read from every folder one may have left it in.
  */
-function weigh(text: string, ground: Ground, depth: number): Weight {
-  if (ground.project.whole.some((w) => w.trim() === text.trim())) return "heavy";
+function weighed(text: string, ground: Ground, depth: number) {
   const dirs = [...ground.dirs];
-  return together(
-    commandsOf(text).map((words) => {
-      const [first, ...rest] = words.slice(words.findIndex((w) => !KEYWORD.test(w)));
-      if (first !== "cd") return weightOf(words, { ...ground, dirs: [...dirs] }, depth);
-      const to = rest.find((w) => w !== "--") ?? "~";
-      for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
-      return null;
-    }),
-  );
+  return piecesOf(text).map((piece) => {
+    const { words } = piece;
+    const here = { ...ground, dirs: [...dirs] };
+    const [first, ...rest] = words.slice(words.findIndex((w) => !KEYWORD.test(w)));
+    if (first !== "cd") return { piece, here, weight: weightOf(words, here, depth) };
+    const to = rest.find((w) => w !== "--") ?? "~";
+    for (const dir of dirs.map((at) => under(at, to))) if (!dirs.includes(dir)) dirs.push(dir);
+    return { piece, here, weight: null };
+  });
+}
+
+/** The weight of the commands in TEXT. The project's own light checks come before its whole ones, as in weightOf. */
+function weigh(text: string, ground: Ground, depth: number): Weight {
+  const { light = [], whole } = ground.project;
+  const names = (list: string[]) => list.some((w) => w.trim() === text.trim());
+  if (names(light)) return "light";
+  const found = weighed(text, ground, depth);
+  if (names(whole) && !(found.length === 1 && isLight(text.trim(), ground.project))) return "heavy";
+  return together(found.map(({ weight }) => weight));
 }
 
 /** What CMD, a command's words typed in PROJECT, is. */
@@ -310,23 +381,55 @@ export const checkWeight = (cmd: string[], project: Project): Weight =>
   weightOf(cmd, { project, dirs: [""] }, 0);
 
 /**
+ * TEXT with each command that waits its own turn out of it (a `:` in its place, so the rest keeps its folder, its
+ * settings and its shape), in a `sh -c` too; null where one is mixed in a script of the project's.
+ */
+function withoutOwnTurn(text: string, ground: Ground, depth: number): string | null {
+  let [out, at] = ["", 0];
+  const found = weighed(text, ground, depth).filter(
+    ({ weight }) => weight === "own turn" || weight === "mixed",
+  );
+  for (const { piece, here, weight } of found.toSorted(
+    (a, b) => a.piece.spans[0]![0] - b.piece.spans[0]![0],
+  )) {
+    const { words, spans } = piece;
+    let [from, to] = [spans[words.findIndex((w) => !KEYWORD.test(w))]![0], spans.at(-1)![1]];
+    if (from < at) continue;
+    let put = ":";
+    if (weight === "mixed") {
+      const c = words.findIndex((w, i) => /^-\w*c$/.test(w) && words.slice(0, i).some((s) => SHELL.test(s)));
+      const inner = c < 0 || !words[c + 1] ? null : withoutOwnTurn(words[c + 1]!, here, depth + 1);
+      if (inner === null) return null;
+      [from, to] = spans[c + 1]!;
+      put = /^"[^\\]*"$/.test(text.slice(from, to)) ? `"${inner}"` : shellWord(inner);
+    }
+    out += text.slice(at, from) + put;
+    at = to;
+  }
+  return (out + text.slice(at))
+    .trim()
+    .replace(/^(?::\s*(?:&&|;|\n)\s*)+/, "")
+    .replace(/(?:\s*(?:&&|\|\||;|\n)\s*:)+$/, "");
+}
+
+/**
  * Why a session's shell may not run COMMAND in PROJECT itself, or "": it has a heavy check, which waits its turn
- * in the machine's check queue. The words give the line that queues it, on RISA, the command's name here.
+ * in the machine's check queue. The words give the line that queues it, on RISA, the command's name here. Where a
+ * script of the project's has both a heavy check and one that waits its own turn, no line can part them: it runs.
  */
 export function heavyRefusal(command: string, project: Project, risa: string): string {
-  const judge = { ...project, lenient: true };
-  const weight = weigh(command, { project: judge, dirs: [""] }, 0);
+  const ground: Ground = { project: { ...project, lenient: true }, dirs: [""] };
+  const weight = weigh(command, ground, 0);
   if (weight !== "heavy" && weight !== "mixed") return "";
-  const queued = (words: string[]) => `${risa} job start -- ${words.map(shellWord).join(" ")}`;
-  const why = `Not run: a heavy check (a type check, a build, a whole lint, a folder of tests) waits its turn in the machine's check queue, never straight in a shell.`;
-  const own = `Tests and lint on files named one by one run here. A check of the project's that is light goes in its config's \`commands.light\`.`;
-  const parts = commandsOf(command);
-  if (weight === "mixed") {
-    const heavy = parts.filter((words) => weightOf(words, { project: judge, dirs: [""] }, 0) === "heavy");
-    const lines = heavy.map((words) => `  ${queued(words)}`);
-    return `${why} This line also has a command that waits its own turn, so queue the heavy part by itself:\n${lines.join("\n")}\n${own}`;
-  }
+  const text = weight === "heavy" ? command : withoutOwnTurn(command, ground, 0);
+  if (text === null || (weight === "mixed" && weigh(text, ground, 0) !== "heavy")) return "";
   // One command of plain words is queued as it is; any other through a shell, with its own text.
-  const plain = parts.length === 1 && parts[0]!.join(" ") === command.trim() && !/[$`*?~<>=#]/.test(command);
-  return `${why} Run this instead, and read it by its job when it ends:\n  ${queued(plain ? parts[0]! : ["bash", "-c", command])}\n${own}`;
+  const parts = commandsOf(text);
+  const plain = parts.length === 1 && parts[0]!.join(" ") === text.trim() && !/[$`*?~<>=#]|^!/.test(text);
+  const line = (plain ? parts[0]! : ["bash", "-c", text]).map(shellWord).join(" ");
+  const how =
+    weight === "mixed"
+      ? "This line also has a command that waits its own turn: run that by itself, and the rest as this"
+      : "Run this instead";
+  return `Not run: a heavy check (a type check, a build, a whole lint, a folder of tests) waits its turn in the machine's check queue, never straight in a shell. ${how}, and read it by its job when it ends:\n  ${risa} job start -- ${line}\nTests and lint on files named one by one run here. A check of the project's that is light goes in its config's \`commands.light\`.`;
 }

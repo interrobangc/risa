@@ -1,12 +1,14 @@
 // What the brake on starts over the load (scheduling's loadBrake, RISA-6015) reads of this machine: the CPU's
 // counters, whether memory is short, and when a session last began to work here.
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { cpus } from "node:os";
 import { join } from "node:path";
 import { loadMachineConfig } from "../config/machine.ts";
+import { READ_MOST_MS } from "../scheduling/door.ts";
 import type { CpuMark, MachineReads } from "../scheduling/door.ts";
-import { readRecords } from "../sessions/door.ts";
+import { readRecords, sessionsDirOf } from "../sessions/door.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 
 /** One core's counters, in ms since the boot. */
 type Times = Record<"user" | "nice" | "sys" | "idle" | "irq", number>;
@@ -54,17 +56,33 @@ export function memoryShort(
 /** The kinds of session that do a topic's work. */
 const WORKERS = new Set(["prd", "plan", "hotfix"]);
 
-/** When the last working session of a project of this machine (its config's repos, and the one with SESSIONS) began. */
-export function lastStartOf(sessions: string, env: NodeJS.ProcessEnv): number | null {
+/**
+ * When the session of the record in FILE began (epoch ms; 0: never), or null while one may be coming up: its
+ * record is written, and its account chosen, before its launch, which gives it its start. One still without after
+ * READ_MOST_MS never came up.
+ */
+function startOf(record: SessionRecord, file: string, now: number): number | null {
+  const at = (value: unknown) => Date.parse(String(value)) || 0;
+  const started = at(record.started);
+  const opened = at(record.accountAt);
+  // A start is known to the second.
+  if (started && opened < started + 1000) return started;
+  return now - (opened || statSync(file).mtimeMs) < READ_MOST_MS ? null : started;
+}
+
+/**
+ * When the last working session of a project of this machine (its config's repos, and the one with SESSIONS)
+ * began; null when that can't be told: a record can't be read, or a session is coming up.
+ */
+export function lastStartOf(sessions: string, env: NodeJS.ProcessEnv, now = Date.now()): number | null {
   try {
     const repos = loadMachineConfig({ env })?.repos ?? [];
-    const dirs = new Set([sessions, ...repos.map((r) => join(r.path, ".loops", ".sessions"))]);
-    const starts = [...dirs]
-      .flatMap((dir) => readRecords(dir))
-      .filter(({ record }) => WORKERS.has(String(record?.kind)))
-      .map(({ record }) => Date.parse(String(record?.started)))
-      .filter((at) => Number.isFinite(at));
-    return Math.max(0, ...starts);
+    const starts = [...new Set([sessions, ...repos.map((r) => sessionsDirOf(r.path))])].flatMap((dir) =>
+      readRecords(dir, undefined, { strict: true })
+        .filter(({ record }) => WORKERS.has(String(record?.kind)))
+        .map(({ name, record }) => startOf(record, join(dir, `${name}.json`), now)),
+    );
+    return starts.includes(null) ? null : Math.max(0, ...(starts as number[]));
   } catch (e) {
     console.error(`machine-load: the machine's sessions can't be read: ${(e as Error).message}`);
     return null;

@@ -180,6 +180,18 @@ describe("a session's shell (RISA-6020)", () => {
     'eval "$CMD"',
     "bash scripts/all.sh",
     "echo 'unclosed && pnpm lint",
+    "git commit -m \"$(cat <<'EOF'\nfix: a lamp (it's one)\n\npnpm typecheck\nEOF\n)\"",
+    "git log $(git merge-base main HEAD) eslint",
+    // A tool that only says something of itself.
+    "pnpm exec tsc --showConfig",
+    "xcodebuild -list",
+    // Files named one by one in another package.
+    "pnpm --filter web exec eslint src/a.ts 'src/[id].tsx'",
+    // Files the line itself writes, a list of them, a few by a pattern for the formatter, or handed on.
+    "echo x > src/new.test.ts && pnpm exec vitest run src/new.test.ts",
+    "pnpm exec eslint src/{a,new}.ts",
+    "pnpm exec prettier --write src/*.ts docs/lamp* apps/*/PAGE.md",
+    "git diff --name-only | xargs pnpm exec prettier --write",
     // Light, or queued already.
     "pnpm exec vitest run apps/web/a.test.ts",
     "pnpm exec eslint src/a.ts src/b.ts",
@@ -203,18 +215,54 @@ describe("a session's shell (RISA-6020)", () => {
     ],
     ["CI=1 pnpm test", "risa job start -- bash -c 'CI=1 pnpm test'"],
     ["cat <<EOF\nx\nEOF\npnpm lint", "risa job start -- bash -c 'cat <<EOF\nx\nEOF\npnpm lint'"],
-    // Queued by itself: a job refuses the two together.
+    // In a substitution, quoted or not.
+    [
+      'out="$(pnpm exec tsc --noEmit 2>&1)"',
+      `risa job start -- bash -c 'out="$(pnpm exec tsc --noEmit 2>&1)"'`,
+    ],
+    ["pnpm exec prettier --check **/*.ts", "risa job start -- bash -c 'pnpm exec prettier --check **/*.ts'"],
+    ["pnpm exec eslint src/*.ts", "risa job start -- bash -c 'pnpm exec eslint src/*.ts'"],
+    ["pnpm exec prettier --write src", "risa job start -- pnpm exec prettier --write src"],
+    ["out=`pnpm lint`", "risa job start -- bash -c 'out=`pnpm lint`'"],
+    ["pnpm --filter web exec eslint src", "risa job start -- pnpm --filter web exec eslint src"],
+    // Queued by itself, with its folder and settings: a job refuses the two together.
+    ["CI=1 pnpm lint && risa check-and-land lamp", "risa job start -- bash -c 'CI=1 pnpm lint'"],
+    [
+      "cd apps && risa check-and-land lamp > out.txt; pnpm lint",
+      "risa job start -- bash -c 'cd apps && :; pnpm lint'",
+    ],
+    ["risa check-and-land lamp && pnpm lint", "risa job start -- pnpm lint"],
+    [
+      "bash -c 'pnpm lint && risa check-and-land lamp' 2>&1",
+      "risa job start -- bash -c 'bash -c '\\''pnpm lint'\\'' 2>&1'",
+    ],
     ["pnpm lint && risa check-and-land lamp", "risa job start -- pnpm lint"],
   ])("refuses %j with the line that queues it", (text, line) => {
     expect(refusal(text)).toContain(`\n  ${line}\n`);
   });
 
   it("goes by the whole word of a light check, and by none the project doesn't name", () => {
-    expect(refusal("pnpm format:check-all && pnpm lint")).not.toBe("");
+    const scriptOf = (/** @type {string} */ name) =>
+      name === "format:check-all" ? "prettier --check ." : null;
+    const all = { ...project, light, scriptOf };
+    expect(heavyRefusal("pnpm format:check-all", all, "risa")).not.toBe("");
     expect(heavyRefusal("pnpm format:check", project, "risa")).not.toBe("");
   });
 });
 
 it("a job starts the project's own light check at once (RISA-6020)", () => {
   expect(checkWeight(["pnpm", "format:check"], { ...project, light: ["pnpm format:check"] })).toBe("light");
+});
+
+it("lets a project's whole check be named light (RISA-6020)", () => {
+  const both = { ...project, whole: ["pnpm lint && pnpm typecheck", "pnpm lint"] };
+  for (const text of both.whole) {
+    expect(heavyRefusal(text, both, "risa")).not.toBe("");
+    expect(heavyRefusal(text, { ...both, light: [text] }, "risa")).toBe("");
+  }
+});
+
+it("lets a script of the project's run that no line could part (RISA-6020)", () => {
+  const scriptOf = () => "eslint . && risa browser --changed";
+  expect(heavyRefusal("pnpm ship", { ...project, scriptOf }, "risa")).toBe("");
 });

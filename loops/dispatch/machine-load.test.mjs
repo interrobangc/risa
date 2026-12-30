@@ -1,5 +1,5 @@
 // What the brake on starts reads of this machine (machine-load.ts, RISA-6015).
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -34,7 +34,25 @@ it("finds the last start of a working session in every project of the machine", 
   record("lamp", "prd-a", { kind: "prd", started: "2027-01-10T11:00:00Z" });
   record("kite", "hotfix-b", { kind: "hotfix", started: "2027-01-10T11:30:00Z" });
   record("kite", "backlog", { kind: "backlog", started: "2027-01-10T11:50:00Z" });
+  const last = Date.parse("2027-01-10T11:30:00Z");
+  expect(lastStartOf(own, env)).toBe(last);
+  // Coming up: its record has no start yet, or an earlier run's. One that never came up counts no more.
+  const now = Date.parse("2027-01-10T12:00:00Z");
+  const asOf = () => lastStartOf(own, env, now);
+  const written = (/** @type {number} */ ms) =>
+    utimesSync(join(root, "kite/.loops/.sessions/prd-c.json"), new Date(now - ms), new Date(now - ms));
   record("kite", "prd-c", { kind: "prd" });
-  expect(lastStartOf(own, env)).toBe(Date.parse("2027-01-10T11:30:00Z"));
+  written(60_000);
+  expect(asOf()).toBeNull();
+  written(11 * 60_000);
+  expect(asOf()).toBe(last);
+  const earlier = { kind: "prd", started: "2027-01-10T09:00:00Z" };
+  record("kite", "prd-c", { ...earlier, accountAt: "2027-01-10T11:59:00.500Z" });
+  expect(asOf()).toBeNull();
+  record("kite", "prd-c", { ...earlier, accountAt: "2027-01-10T09:00:00.500Z" });
+  expect(asOf()).toBe(last);
+  // One that can't be read.
+  writeFileSync(join(own, "prd-d.json"), "{");
+  expect(asOf()).toBeNull();
   expect(machineHere(own, env).cpu().total).toBeGreaterThan(0);
 });

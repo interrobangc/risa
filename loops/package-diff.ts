@@ -158,7 +158,10 @@ const git = (repo: string, args: string[]) =>
     stdio: ["ignore", "pipe", "pipe"],
   });
 
-const atRef = (repo: string, ref: string, file: string) => {
+/** What a version that can't be read is told to; a throw of its own ends the read. */
+type Unread = (why: string) => void;
+
+const atRef = (repo: string, ref: string, file: string, unread: Unread) => {
   try {
     return git(repo, ["show", `${ref}:${file}`]);
   } catch (e) {
@@ -171,18 +174,17 @@ const atRef = (repo: string, ref: string, file: string) => {
       why = `no commit ${ref}`;
     }
     if (!gitMissingPath(why))
-      console.error(`package-diff: reading ${file} at ${ref} failed: ${why.split("\n").at(-1)}`);
+      unread(`package-diff: reading ${file} at ${ref} failed: ${why.split("\n").at(-1)}`);
     return null;
   }
 };
 
-const onDisk = (repo: string, file: string) => {
+const onDisk = (repo: string, file: string, unread: Unread) => {
   try {
     return readFileSync(join(repo, file), "utf8");
   } catch (e) {
     const { code, message } = e as NodeJS.ErrnoException;
-    if (code !== "ENOENT" && code !== "ENOTDIR")
-      console.error(`package-diff: reading ${file} failed: ${message}`);
+    if (code !== "ENOENT" && code !== "ENOTDIR") unread(`package-diff: reading ${file} failed: ${message}`);
     return null;
   }
 };
@@ -192,19 +194,30 @@ const onDisk = (repo: string, file: string) => {
  * file CONFIGS names (the project config's paths, for pinMoveFiles).
  * @param changed files changed against the base
  * @param from no base reads
- *   nothing (so every package.json still forces); no head reads the working tree
+ *   nothing (so every package.json still forces); no head reads the working tree;
+ *   STRICT: a version that can't be read throws, else it is said and reads as none
  */
 export function readPackages(
   changed: string[],
-  { repo, base, head, configs = [] }: { repo: string; base?: string; head?: string; configs?: string[] },
+  {
+    repo,
+    base,
+    head,
+    configs = [],
+    strict = false,
+  }: { repo: string; base?: string; head?: string; configs?: string[]; strict?: boolean },
 ): Map<string, Versions> {
   const packages = new Map<string, Versions>();
   if (!base) return packages;
+  const unread: Unread = (why) => {
+    if (strict) throw new Error(why);
+    console.error(why);
+  };
   for (const file of changed)
     if (PACKAGE_JSON.test(file) || PNPM_LOCK.test(file) || configs.includes(file))
       packages.set(file, {
-        base: atRef(repo, base, file),
-        head: head ? atRef(repo, head, file) : onDisk(repo, file),
+        base: atRef(repo, base, file, unread),
+        head: head ? atRef(repo, head, file, unread) : onDisk(repo, file, unread),
       });
   return packages;
 }
@@ -275,6 +288,12 @@ if (isMain(import.meta.url)) {
     process.exit(2);
   }
   const files = readFileSync(0, "utf8").split("\n").filter(Boolean);
-  const packages = readPackages(files, { repo: process.cwd(), base, head, configs: PROJECT_CONFIGS });
-  for (const file of pinOnlyFiles(packages)) console.log(file);
+  // The manifests and lockfiles alone: a project's config beside them is its own rules' to answer for.
+  try {
+    const packages = readPackages(files, { repo: process.cwd(), base, head, strict: true });
+    for (const file of pinOnlyFiles(packages)) console.log(file);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exitCode = 1;
+  }
 }

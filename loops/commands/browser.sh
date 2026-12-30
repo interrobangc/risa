@@ -723,12 +723,17 @@ if [[ $mode == changed ]]; then
   # A move of the Risa pin alone changes nothing a browser sees, whatever the project's rules say of
   # the files it is in (RISA-6072). Unread, they are the rules' to answer for.
   pins=""
-  if grep -Eq '(^|/)(package\.json|pnpm-lock\.yaml)$' <<< "$files"; then
+  if [[ -n $files ]]; then
     pins=$(cd "$top" && node "$loops_lib_dir/package-diff.ts" pins "$mb" ${head_ref:+"$head_ref"} <<< "$files") || {
       echo "browser: whether only the Risa pin moved can't be told: the project's rules answer for each file" >&2
       pins=""
     }
-    [[ -z $pins ]] || files=$(grep -vxF -- "$pins" <<< "$files" || true)
+    if [[ -n $pins ]]; then
+      rc=0
+      rest=$(grep -vxF -- "$pins" <<< "$files") || rc=$?
+      # 1: no other file changed.
+      if ((rc <= 1)); then files=$rest; else pins=""; fi
+    fi
   fi
   # One line per file: "<file><TAB><checks>". A tie (two equally specific
   # rules) exits 2 after naming them on stderr: the first still answers.

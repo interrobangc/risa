@@ -5,9 +5,10 @@
 // Over the limit a start goes only on a reading of the CPU between two ticks, at least READ_LEAST_MS apart, with
 // IDLE_LEAST percent idle and memory not short. Held besides: over LOAD_ALONE_PER_CORE times the cores, whatever
 // is idle; on anything that can't be read; and after any session began to work on this machine since the reading
-// did, since each adds load: so one start a reading, whichever project's it was. (Two projects'
-// dispatchers that read in the same seconds can both start on one, before either session is recorded: accepted, as rare.) The checks' own wait on the load
-// is the gate's, and stays. The dispatcher hands in the readings and keeps the mark (dispatch's machine-load.ts).
+// did, since each adds load: so one start a reading, whichever project's it was. (Two projects' dispatchers that
+// read in the same seconds can both start on one, before either session is recorded: accepted, as rare.) The
+// checks' own wait on the load is the gate's, and stays. The dispatcher hands in the readings and keeps the mark
+// (dispatch's machine-load.ts).
 
 /** The load per core over which nothing starts, whatever is idle. */
 export const LOAD_ALONE_PER_CORE = 6;
@@ -41,7 +42,7 @@ function idleBetween(was: CpuMark | undefined, mark: CpuMark, lastStart: number 
   const gap = mark.at - was.at;
   if (!(gap >= READ_LEAST_MS)) return "the reading is under a minute old";
   if (gap > READ_MOST_MS) return "the last reading is too old";
-  if (lastStart === null) return "whether a session has just started can't be read";
+  if (lastStart === null) return "whether a session is just starting can't be told";
   if (lastStart + 1000 > was.at) return "a session has started since the reading began";
   const total = mark.total - was.total;
   const idle = mark.idle - was.idle;

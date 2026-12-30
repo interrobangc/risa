@@ -37,6 +37,7 @@
     "MAX_REOPENS",
     "MAX_ROW_LANES",
     "MAX_WAVE_MIN",
+    "READ_MOST_MS",
     "REOPEN_OPTIONS",
     "RecordError",
     "SHARE_WHY",
