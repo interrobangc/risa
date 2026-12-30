@@ -8,7 +8,6 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
-  readdirSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -338,7 +337,7 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
     const left = start(flag, "backlog-x");
     rmSync(hold);
     // The launch's claim goes with the record's write.
-    expect(readdirSync(sessions).filter((f) => f.endsWith(".launching"))).toEqual([]);
+    expect(existsSync(join(sessions, "backlog-x.launching"))).toBe(false);
     expect(left).toMatchObject({ interactive: false, cameUnmarked: "2026-12-30T09:00:00Z" });
     writeRecord(sessions, "backlog-x", { markUntold: left.cameUnmarked, ended: left.cameUnmarked });
     const next = start([]);

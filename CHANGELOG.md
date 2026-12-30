@@ -22,7 +22,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A message reaches a hotfix that runs on another machine:** `risa message <project> --to hotfix-<slug>`, or any session whose name holds no topic, finds it in the hub's session list, where it was refused as not live. A project does nothing (RISA-6036)
 - **The coordinator no longer narrates in its own chat:** unless the user writes to it there, it gives no commentary and no summary, and sends the backlog session what the user would want to know (RISA-6018)
 - **What a hung git fetch had started is killed with it,** also where git itself had gone at its stop (RISA-6026, RISA-6031, RISA-6032)
-- **A launch refused because its worktree is being removed leaves no claim behind** (RISA-6028), and a store whose remote was emptied says when its old copy is read still (RISA-6033)
+- **A store whose remote was emptied says when its old copy is read still** (RISA-6033)
 
 ### Changes a project may need to act on
 

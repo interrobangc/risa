@@ -1,5 +1,5 @@
 // Tests ./removal-hold.ts
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
@@ -162,57 +162,12 @@ describe("what stands in a worktree held for its removal", () => {
     const { sessions, folder, rm } = made();
     const found = whileLaunching(sessions, "prd-t", folder, () => lookIn(sessions, { folder, began: rm }));
     expect(found).toEqual({ why: `prd-t is starting (pid ${process.pid})` });
-    launchRecorded(sessions, "prd-t", folder);
+    launchRecorded(sessions, "prd-t");
     expect(lookIn(sessions, { folder, began: rm })).toEqual({ up: [], recorded: false });
     holdFolder(sessions, folder, rm);
     const run = vi.fn();
     expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
     expect(run).not.toHaveBeenCalled();
-    // It started nothing, so it leaves no claim; a former launch's, here or elsewhere, is as it was (RISA-6028).
-    const claims = () => readdirSync(sessions).filter((f) => f.endsWith(".launching"));
-    expect(claims()).toEqual([]);
-    const far = `${folder}-2`;
-    mkdirSync(far);
-    const former = { pid: 999_999, started: new Date(0).toISOString(), dir: far };
-    writeFileSync(join(sessions, "prd-t.999999-0.launching"), JSON.stringify(former));
-    expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
-    expect(claims()).toEqual(["prd-t.999999-0.launching"]);
-    // Nor does one that goes on touch it, nor the record it leads to, while that folder is there.
-    rmSync(join(sessions, "t.removing"));
-    whileLaunching(sessions, "prd-t", folder, () => expect(claims()).toHaveLength(2));
-    // A record whose folder isn't known says nothing of any claim.
-    launchRecorded(sessions, "prd-t", undefined);
-    expect(claims()).toHaveLength(2);
-    // Another session's claim that can't be read is no bar.
-    mkdirSync(join(sessions, "prd-u.999999-0.launching"));
-    launchRecorded(sessions, "prd-t", folder);
-    // Launches that fail leave one claim between them, not one each.
-    const failed = { ...former, dir: folder };
-    writeFileSync(join(sessions, "prd-t.999998-0.launching"), JSON.stringify(failed));
-    whileLaunching(sessions, "prd-t", folder, () => expect(claims()).toHaveLength(3));
-    launchRecorded(sessions, "prd-t", folder);
-    rmSync(join(sessions, "prd-u.999999-0.launching"), { recursive: true });
-    expect(claims()).toEqual(["prd-t.999999-0.launching"]);
-    rmSync(far, { recursive: true });
-    launchRecorded(sessions, "prd-t", folder);
-    expect(claims()).toEqual([]);
-    // Another launch of the name that runs.
-    const { pid, started } = up();
-    const running = join(sessions, `prd-t.${pid}-1.launching`);
-    writeFileSync(running, JSON.stringify({ pid, started, dir: folder }));
-    expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${pid})`);
-    expect(claims()).toHaveLength(1);
-    rmSync(running);
-    // One of this very process is no other's.
-    const mine = { pid: process.pid, started: new Date(Date.now() - process.uptime() * 1000).toISOString() };
-    writeFileSync(
-      join(sessions, `prd-t.${process.pid}-1.launching`),
-      JSON.stringify({ ...mine, dir: folder }),
-    );
-    whileLaunching(sessions, "prd-t", folder, () => expect(claims()).toHaveLength(1));
-    launchRecorded(sessions, "prd-t", folder);
-    expect(run).not.toHaveBeenCalled();
-    holdFolder(sessions, folder, rm);
     // A hand-over's, its old session ended, goes on past the hold, as the removal gives way to its mark.
     writeRecord(sessions, "prd-t", { ...up(true), dir: folder, rotating: "true" });
     vi.stubEnv("RISA_ROTATES", "prd-t");
