@@ -1,7 +1,7 @@
 // A console's signed send (PAGE.md): the object it hands over checked in shape (whoever reads the mail
 // checks its signature), then filed for the session it names, or sent over the hub to where that runs.
 import { SESSION_NAME_RULE, isSessionName } from "../shared/session-name.ts";
-import { consoleTarget } from "./address.ts";
+import { consoleTarget, openLeadOf } from "./address.ts";
 import type { ConsoleTarget, Naming, SessionSeen } from "./address.ts";
 import {
   MAX_TEXT,
@@ -26,6 +26,8 @@ export type ConsoleFacts = Naming & {
   claimed: (topic: string) => boolean;
   /** The machine that leads this project (fleet's lease), or null: nobody, or no lease in use. Never throws. */
   lead: () => string | null;
+  /** The request of the open lead NAME; null: it is closed; undefined: NAME is no lead's. Throws when that can't be read. */
+  leadRequest: (name: string) => string | null | undefined;
 };
 
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -111,7 +113,8 @@ export function fileConsole(
  * Files or queues a console message (stdin's RAW) for the session its `to` names (consoleTarget);
  * the backlog's and the coordinator's are filed here where that session is live or this machine leads, else
  * sent over the hub for the machine where it is live (deliver-here.ts). Returns the one line saying where it
- * went. Throws a MessageError when refused.
+ * went. One for an area's lead always goes over the hub, naming the open one: a closed lead may still be up here under
+ * its name (RISA-5970). Throws a MessageError when refused, as one for a closed lead is.
  */
 export function consoleTo(
   raw: string,
@@ -119,7 +122,8 @@ export function consoleTo(
   facts: ConsoleFacts,
 ): string {
   const signed = parseConsole(raw);
-  const target = targetOf(signed.to, facts);
+  const areaLead = openLeadOf(signed.to, facts.leadRequest);
+  const target: ConsoleTarget = areaLead ? { kind: "queue" } : targetOf(signed.to, facts);
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
   const now = hubOpts.now ?? Date.now();
   const { project, machine } = facts.self();
@@ -134,6 +138,7 @@ export function consoleTo(
       session: signed.to,
       via: "console",
       console: signed,
+      ...(areaLead ? { lead: areaLead } : {}),
     };
     return settled(
       sendViaHub(message, reader === null ? null : { sent: reader, queued: reader }, {
@@ -144,6 +149,8 @@ export function consoleTo(
       "consoleTo",
     ).line;
   };
+  if (areaLead)
+    return `console message ${signed.id} for ${signed.to}, for the machine where that lead is up: ${overHub(localId({ project, machine }, signed.id), null)}`;
   // Its session runs on another machine, or nowhere yet: filed by whichever machine's pickup runs it.
   if (target.kind === "queue")
     return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(newStoreId(machine, now), null)}`;

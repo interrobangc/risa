@@ -98,7 +98,15 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
-import { ALONE, SESSION_KEEP_MS, deliverSteps, forOtherLead, forReader, forSession } from "./deliver-here.ts";
+import {
+  ALONE,
+  SESSION_KEEP_MS,
+  deliverSteps,
+  forOtherLead,
+  forReader,
+  forSession,
+  isForLead,
+} from "./deliver-here.ts";
 import type { Where } from "./deliver-here.ts";
 import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
@@ -263,6 +271,8 @@ function sortEntries(
   const copied: string[] = [];
   const dropped: string[] = [];
   const otherLead = new Set<string>();
+  /** The dropped ones that were for a lead: none is for its sender's own mailbox, `keep` or not. */
+  const ledIds = new Set<string>();
   entries.forEach((m, i) => {
     const who = `${m.from.project} on ${m.from.machine}`;
     const step = steps[i];
@@ -274,6 +284,7 @@ function sortEntries(
       );
       if (!dryRun) dropped.push(m.id);
       if (why === OTHER_LEAD) otherLead.add(m.id);
+      if (isForLead(m, where)) ledIds.add(m.id);
       return;
     }
     if (dryRun) {
@@ -319,7 +330,7 @@ function sortEntries(
       out(`pickup: ${m.id} from ${who} was in the mailbox already`);
     }
   });
-  return { delivered, already, copied, dropped, otherLead, boxed };
+  return { delivered, already, copied, dropped, otherLead, ledIds, boxed };
 }
 
 /** F applied to V, or to what V resolves to. */
@@ -749,7 +760,7 @@ function pickRows({
           const m = byId.get(id);
           if (s.otherLead.has(id)) return { m, reason: OTHER_LEAD };
           const why =
-            m.keep === true
+            m.keep === true && !s.ledIds.has(id)
               ? `it was for ${m.from.machine}'s own mailbox`
               : `${m.session} is unknown or has ended`;
           return { m, reason: `no machine took it within 24 hours: ${why}` };

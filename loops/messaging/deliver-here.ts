@@ -32,6 +32,7 @@ export type Row = {
   from?: { machine?: string };
   sentAt?: string;
   lead?: string | null;
+  via?: string | null;
 };
 
 /** Whether ROW is addressed to a recorded session other than the backlog. */
@@ -120,13 +121,20 @@ export function forOtherLead(row: Row, { leadOpen }: Pick<Where, "leadOpen">): b
 const NONE_LIVE: ReadonlySet<string> = new Set();
 
 /**
+ * Whether ROW goes to an area's lead, wherever that one is up. A wait's word is no such row: it is for the session here
+ * that declared the wait, whichever lead that was.
+ */
+export const isForLead = (row: Row, { leadHere }: Pick<Where, "leadHere">): boolean =>
+  !!row.session && row.via !== "wait" && leadHere?.(row.session) !== undefined;
+
+/**
  * ROW as an area's lead's, and the sessions of LIVE that may take it: none when what is up here under its name is
  * another than the lead it is for, the one it names, else the open one. It goes where that lead is, so a `keep` row
  * isn't its sender's machine's. null: which lead is open can't be told. A row for any other session is as it was.
  */
 function forLead(row: Row, live: ReadonlySet<string>, { leadOpen, leadHere }: Where) {
-  const here = row.session ? leadHere?.(row.session) : undefined;
-  if (!row.session || here === undefined) return { row, live };
+  if (!row.session || !isForLead(row, { leadHere })) return { row, live };
+  const here = leadHere?.(row.session);
   const meant = row.lead || leadOpen?.(row.session);
   if (meant === null) return null;
   return { row: { ...row, keep: false }, live: meant && meant !== here ? NONE_LIVE : live };

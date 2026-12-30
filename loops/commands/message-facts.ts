@@ -365,6 +365,11 @@ export function consoleFacts(
     },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
     lead: () => leadFor(here().self, here(), { env, hub, log }),
+    leadRequest: (name) => {
+      const area = areaOf(name);
+      if (area === null) return undefined;
+      return areaLeadOf(here().self, area, { env: env as NodeJS.ProcessEnv, hub, log })?.request ?? null;
+    },
   };
 }
 

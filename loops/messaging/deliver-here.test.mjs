@@ -128,6 +128,8 @@ describe("dropDue", () => {
     // One kept for its sender's machine, a console's, goes where its lead is too, whichever machine sent it.
     const kept = (/** @type {string} */ machine) => ({ keep: true, from: { machine } });
     expect([step(kept("galley"), "r2", "r1"), step(kept("pantry"), "r2", "r2")]).toEqual(["leave", "copy"]);
+    // But a wait's word is the session's here that declared it.
+    expect(step({ ...kept("galley"), via: "wait" }, "r2", "r1")).toBe("copy");
     // What is up under the name is no lead at all.
     expect(step({ lead: "r2" }, "r2", null)).toBe("leave");
     // Its own, closed as it is, still reaches it; and no other session is asked about.
