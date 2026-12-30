@@ -31,20 +31,19 @@ export const unnumbered = (answer: unknown) =>
 const plain = (words: unknown) => oneLine(unnumbered(words)).replace(/\.$/, "").toLowerCase();
 const BUILDS = CARD_BUILDS.map(plain);
 
-/** Whether SAID picks ANSWER and says no more: its words, or its number among OPTIONS. */
+/** Whether SAID picks ANSWER, an option that builds the card, and says no more: its words, or its number among OPTIONS. */
 const picks = (said: string, answer: unknown, options: string[]) =>
   plain(said) === plain(answer) ||
   (/^\d+\.?$/.test(said.trim()) && plain(options[Number.parseInt(said, 10) - 1]) === plain(answer));
 
 /**
- * The user's own words on ASK, on one line, or null where they only picked an option it offered: what they said to the
- * session that answered for them, else the answer. A card offers the options that build it, any other ask its own too.
+ * The words on ASK that are to be read, whole and on one line, or null where it was only answered with an option that
+ * builds the card: what the user said to the session that answered for them, else the answer. A question that is no
+ * card has options of its own, and none is known here to be a yes ("Release it", "Wait"): each is to be read.
  */
 export function ownWords(ask: CardSeen): string | null {
-  const options = ask.options ?? [];
-  if (ask.said && !picks(ask.said, ask.answer, options)) return oneLine(ask.said);
-  const offered = ask.card === true ? BUILDS : [...BUILDS, ...options.map(plain)];
-  return offered.includes(plain(ask.answer)) ? null : oneLine(ask.answer ?? "");
+  if (!BUILDS.includes(plain(ask.answer))) return oneLine(ask.said || (ask.answer ?? ""));
+  return ask.said && !picks(ask.said, ask.answer, ask.options ?? []) ? oneLine(ask.said) : null;
 }
 
 /** Whether an answered ASK keeps a finished plan standing: AS_CARDED, with no words of the user's own beside it. */

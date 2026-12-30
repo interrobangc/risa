@@ -94,9 +94,7 @@ const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
 function readWords(ask: CardAsk, go: string | null): string | null {
   if (go === null) return null;
   if (!isUnread(ask))
-    throw new Refusal(
-      `--go is for an ask answered in the user's own words, and ${ask.id}'s answer isn't: run it without`,
-    );
+    throw new Refusal(`--go is for an answer to be read, and ${ask.id}'s isn't one: run it without`);
   const own = ownWords({ ...ask });
   if (oneLine(go) !== own)
     throw new Refusal(`--go "${oneLine(go)}" isn't the whole of what the user answered: "${own}"`);

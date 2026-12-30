@@ -271,7 +271,8 @@ describe("risa card", () => {
     archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY });
     const file = join(dir, "archive", `${q.id}.json`);
     const before = readFileSync(file, "utf8");
-    expect(run(["demo", "--ask", q.id]).code).toBe(0);
+    expect(run(["demo", "--ask", q.id]).code).toBe(1);
+    expect(run(["demo", "--ask", q.id, "--go", "Release it"]).code).toBe(0);
     expect(readCard(readFileSync(prdFile(), "utf8"))).toMatchObject({ id: q.id, answer: "Release it" });
     expect(readFileSync(file, "utf8")).toBe(before);
   });
@@ -393,7 +394,7 @@ describe("risa card --answered (RISA-2183)", () => {
     answerAsk(dir, own.id, "Go");
     answerAsk(dir, away.id, "Go", { awayBy: { project: "demo", session: "backlog" } });
     expect(run(["demo", "--ask", away.id]).code).toBe(1);
-    expect(run(["demo", "--ask", own.id]).code).toBe(0);
+    expect(run(["demo", "--ask", own.id, "--go", "Go"]).code).toBe(0);
   });
 
   it("files the card's later parts once, as --ask does", () => {

@@ -155,13 +155,15 @@ describe("the gate over each state of the card", () => {
     ["that a session gave with the option it took them for", { said: LESS }],
     ["that name another option than the session gave", { said: "Build it without the added parts" }],
     ["on a question that isn't marked a card", { card: false, answer: "please don't", options: ["Go"] }],
+    ["there, an option of its own too", { card: false, answer: "Wait", options: ["Release it", "Wait"] }],
+    ["whole, the number they gave it too", { answer: "only search", said: "2. Only search" }],
   ])(
     "takes the user's own words %s for no go until the planner has read them as one (RISA-6111)",
     (_, extra) => {
       const ask = card({ ...said, ...extra });
       const own = ask.said ?? ask.answer;
       expect([isGo(ask), isUnread(ask)]).toEqual([false, true]);
-      expect(whyNoGo(ask)).toContain(`the user's own words, "${own}"`);
+      expect(whyNoGo(ask)).toContain(`words to be read, "${own}"`);
       expect(reason(verifyCard(attached(ask), gate))).toMatch(/card demo --ask a1 --go .* a redraft/);
       expect(verifyCard(PRD + cardSection(ask, { read: own }), gate).ok).toBe(true);
       expect(verifyCard(PRD + cardSection(ask, { read: "yes" }), gate).ok).toBe(false);
@@ -180,16 +182,14 @@ describe("the gate over each state of the card", () => {
     expect([late(LESS), late(AS_CARDED)]).toEqual([true, false]);
   });
 
-  it("takes the card's own options for a go however they are given, and a checkpoint's for one", () => {
+  it("takes the card's own options for a go however they are given, on a question that is no card too", () => {
     for (const words of ["1. Build it as carded", "build it as carded.", "Build it without the added parts"])
       expect(isGo(card({ ...said, answer: words })), words).toBe(true);
     const options = [AS_CARDED, "Build it without the added parts"];
     for (const words of ["1", "build it as carded"])
       expect(isGo(card({ ...said, options, said: words })), words).toBe(true);
     expect(isGo(card({ ...said, options, said: "2" }))).toBe(false);
-    expect(isGo(card({ ...said, answer: "Release it", card: false, options: ["Release it", "Wait"] }))).toBe(
-      true,
-    );
+    expect(isGo(card({ ...said, card: false, options }))).toBe(true);
   });
 
   it("never lets a reading turn a steer, a default or a session's answer into a go", () => {

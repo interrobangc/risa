@@ -186,8 +186,11 @@ export function formatReview(
     const body =
       key === "routine"
         ? these
-            .map(
-              (a) => `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago: ${a.text.replace(/\s+/g, " ").trim()}`,
+            .map((a) =>
+              // One owed a look is dismissed by the line below: what was answered is shown first.
+              owed(a)
+                ? formatAsk(a, owed, now)
+                : `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago: ${a.text.replace(/\s+/g, " ").trim()}`,
             )
             .join("\n")
         : these.map((a) => formatAsk(a, owed, now)).join("\n\n");

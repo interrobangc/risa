@@ -11,9 +11,8 @@
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager, its answer
 //     not starting _Steer_, _Don't build it_ or _Stop here_. One the named session accepted in away mode
 //     (`acceptedBy`) is a go; one a session answered then (`awayBy`), or on a standing order (`onOrder`), isn't. On a card
-//     only its own options that build it are a go by themselves (on any other ask, its options): words of the user's
-//     own (isUnread), a relayed answer's `said` too, are none until
-//     the planner says it reads them as one, which the PRD's section then carries (`read`, RISA-6111).
+//     only its own options that build it are a go by themselves, and on any other ask no option is known to be a yes:
+//     all other words (isUnread), a relayed answer's `said` too, are none until the planner says it reads them as one, which the PRD's section then carries (`read`, RISA-6111).
 //     whyNoGo(ask): the same as words, null for a go.
 //   - verifyCard(prdText, { port, topic, waitLine, unwaitedOk, format }): the PRD's `## Card` section
 //     against the asks (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason naming
@@ -112,7 +111,7 @@ export function whyNoGo(ask: CardAsk): string | null {
     return `${ask.id} was answered by ${acceptorText(ask.awayBy)} while the user was away, not by the user`;
   if (ask.onOrder) return `${ask.id} was answered on the user's order ${ask.onOrder}, not by the user`;
   if (isUnread(ask))
-    return `${ask.id} was answered in the user's own words, "${ownWords({ ...ask })}", which are no go by themselves`;
+    return `${ask.id} was answered in words to be read, "${ownWords({ ...ask })}", which are no go by themselves`;
   if (!isGo(ask))
     return `${ask.id} was answered "${oneLine(ask.answer ?? "")}"${ask.said ? ` ("${oneLine(ask.said)}")` : ""}, which is no go`;
   return null;
