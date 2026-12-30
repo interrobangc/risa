@@ -19,6 +19,7 @@ import {
   slice,
 } from "../test-support/prompt-facts.ts";
 import { prompt } from "./door.ts";
+import { notesOf } from "./kinds/backlog.ts";
 import { SKILLS_DIR } from "./docs.ts";
 
 /** The text of the skill NAME, and its ## headings. */
@@ -173,6 +174,20 @@ it("a backlog session carries the projects that share it, the relay the main one
   const extra = backlog({ sharing: ["mill"], extra: "rye" });
   expect(extra.sections).toEqual(expect.arrayContaining(["sharing", "sharing-read"]));
   expect(extra.sections).not.toContain("sharing-relay");
+});
+
+it("each project that shares the chat has a note of its own, a topic research takes, and is told one it can't guess (RISA-5843)", () => {
+  const long = `oven-${"works-".repeat(12)}`;
+  const names = ["oven-works", "Oven_Works", "oven_works", "oven--works", "Bäckerei", long, `${long}2`];
+  // Nor is a name that is another's note made plain.
+  names.push(notesOf("Oven_Works").replace("backlog-notes-", ""));
+  const notes = names.map(notesOf);
+  expect(new Set(notes).size).toBe(names.length);
+  for (const note of notes) expect(note).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
+  expect(notes[0]).toBe("backlog-notes-oven-works");
+  const { text } = backlog({ sharing: ["oven-works", "Oven_Works"] });
+  expect(text).toContain(notes[1]);
+  expect(text).not.toMatch(/backlog-notes-oven-works(?!--)/);
 });
 
 describe("the backlog's guide", () => {
