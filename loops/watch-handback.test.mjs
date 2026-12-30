@@ -336,11 +336,9 @@ function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape 
   };
   /** What `--handoff 2` prints. */
   const shown = async () => done(await readHandoffOut("T", "2", env));
-  /** A mark, a tick of the clock after what came before it: one in the same millisecond is no later. */
-  const mark = async (/** @type {string} */ word) => {
-    await new Promise((r) => setTimeout(r, 2));
-    return done(await markSlice("T", ["2", word], {}, env));
-  };
+  /** A mark set LATER ms from now: its time is kept in whole seconds, so one in a hand-off's own second is no later. */
+  const mark = async (/** @type {string} */ word, later = 0) =>
+    done(await markSlice("T", ["2", word], {}, env, Date.now() + later));
   /**
    * A final hand-off with no line of its own, as an older release inferred one from commits
    * (RISA-2645/2666): written straight to the file, its first final's time kept.
@@ -545,7 +543,7 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     f.lineless("Done: the widget sorts by name.");
     expect(await f.actions()).toEqual(["handoff"]);
     // The orchestrator replies to it, and the agent works and stops again in plain text.
-    await f.mark("replied");
+    await f.mark("replied", 1000);
     f.lineless("Looking at the reply.");
     expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true, text: "Looking at the reply." });
     expect(await f.actions()).not.toContain("handoff");

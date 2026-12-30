@@ -415,7 +415,7 @@ describe("the ship's migrate before the queue", () => {
 
 describe("the ship's hold on a hub", () => {
   it("kills the hub call its hold is making when the hold outlasts its stop, the queue left empty (RISA-1745)", async () => {
-    from(tagged);
+    from(plain);
     withMigrations();
     const { url, drop } = await freshHub(join(root, "hub"));
     onTestFinished(drop);
