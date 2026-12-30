@@ -118,11 +118,11 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
       join(fake, "session.sh"),
       'echo $$ > "$FAKE_PIDS/$1.wrapper"; "$FAKE_CLAUDE" & echo $! > "$FAKE_PIDS/$1"; wait\n',
     );
-    // A fake session.sh start still waiting: on TERM it revokes its launcher, then lingers.
+    // A fake session.sh start still waiting: on TERM it revokes its launcher, then lingers until "$2" is there.
     mkdirSync(join(fake, "opener"), { recursive: true });
     writeFileSync(
       join(fake, "opener", "session.sh"),
-      `trap 'mv "$1" "$1.revoked"; sleep 4; exit 143' TERM\nsleep 60 & wait $!\n`,
+      `trap 'mv "$1" "$1.revoked"; until [ -e "$2" ]; do sleep 0.05; done; exit 143' TERM\nsleep 60 & wait $!\n`,
     );
     env = {
       ...env,
@@ -182,8 +182,11 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     return { id, wrapper, claude };
   };
 
-  it("stops a running side session, reports it once, and a second tick does nothing", async () => {
+  it("stops a running side session, reports it once, and a second tick does nothing; a dry run before only says so", async () => {
     const { id, claude } = await lostAgent("live");
+    expect(cli(["tick", "--dry-run"]).out).toMatch(new RegExp(`^job tick: would report ${id}: `));
+    expect(alive(claude)).toBe(true);
+    expect(readRecord(jobsIn(dir), id).reported).toBeUndefined();
     const t = cli(["tick"]);
     expect(t.status, t.err).toBe(0);
     expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost: its runner is gone; .*side-${id}`));
@@ -201,18 +204,13 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
   });
 
-  it("reports one with nothing running, having nothing to stop", async () => {
-    const { id } = await lostAgent("none");
-    expect(cli(["tick"]).out).toBe(`job tick: reported ${id}: lost: its runner is gone\n`);
-    expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
-  });
-
   it("stops a still-waiting opener (its launcher revoked) and reports only on the tick after it is gone", async () => {
     const launcher = join(sessions, `side-${LOST}.1.launch`);
+    const go = join(fake, "opener", "go");
     writeFileSync(launcher, "exit 0\n");
     // The opener leads its managed group, as a job's opener does.
     const opener = Number(
-      spawnGroup("bash", [join(fake, "opener", "session.sh"), launcher], {
+      spawnGroup("bash", [join(fake, "opener", "session.sh"), launcher, go], {
         env,
         stdio: "ignore",
         limit: 60,
@@ -228,8 +226,10 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     expect(existsSync(launcher)).toBe(false);
     expect(existsSync(`${launcher}.revoked`)).toBe(true);
     expect(readRecord(jobsIn(dir), id).reported).toBeUndefined();
+    writeFileSync(go, "");
     await waitUntil(() => groupGone(opener));
-    expect(cli(["tick"]).out).toMatch(new RegExp(`^job tick: reported ${id}: `));
+    // Nothing runs by then, so the line names nothing stopped.
+    expect(cli(["tick"]).out).toBe(`job tick: reported ${id}: lost: its runner is gone\n`);
     expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
   });
 
@@ -239,12 +239,5 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     expect(r.status, r.err).toBe(0);
     await waitUntil(() => !alive(claude));
     expect(readRecord(jobsIn(dir), id).state).toBe("stopped");
-  });
-
-  it("--dry-run says it would stop it and stops nothing", async () => {
-    const { id, claude } = await lostAgent("live");
-    expect(cli(["tick", "--dry-run"]).out).toMatch(new RegExp(`^job tick: would report ${id}: `));
-    expect(alive(claude)).toBe(true);
-    expect(readRecord(jobsIn(dir), id).reported).toBeUndefined();
   });
 });

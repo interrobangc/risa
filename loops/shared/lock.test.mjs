@@ -25,6 +25,8 @@ import { withLock } from "./lock.ts";
 import { sameStart, startFrom, startIn } from "./processes.ts";
 
 const LOCK_MJS = new URL("./lock.ts", import.meta.url).href;
+/** A wait of two tries: a lock wrongly thought free is taken on the first, however slow the machine. */
+const WAIT_MS = 100;
 let root, lock;
 
 beforeEach(() => {
@@ -215,7 +217,7 @@ describe("withLock over a stale lock", () => {
 
   it("a lock whose holder still runs is its own however old: the waiter gives up (RISA-5185)", () => {
     rmSync(lock, { recursive: true });
-    const waiting = () => withLock(lock, () => "taken", { waitMs: 400 });
+    const waiting = () => withLock(lock, () => "taken", { waitMs: WAIT_MS });
     const got = withLock(lock, () => {
       aged();
       expect(waiting).toThrow(new RegExp(`is locked \\(.*, held by pid ${process.pid}\\); try again`));
@@ -236,7 +238,7 @@ describe("withLock over a stale lock", () => {
       lock,
       () => {
         aged();
-        expect(() => withLock(lock, () => "taken", { waitMs: 400, ...reads })).toThrow(
+        expect(() => withLock(lock, () => "taken", { waitMs: WAIT_MS, ...reads })).toThrow(
           `held by pid ${process.pid}, which couldn't be read: ps failed (EAGAIN)); try again`,
         );
       },
@@ -248,7 +250,7 @@ describe("withLock over a stale lock", () => {
     writeFileSync(join(lock, `holder.${2 ** 22 + 1}`), "");
     aged();
     const probe = () => ({ state: "unknown", cause: "ps failed (ENOENT)" });
-    expect(withLock(lock, () => "taken", { waitMs: 400, probe })).toBe("taken");
+    expect(withLock(lock, () => "taken", { waitMs: WAIT_MS, probe })).toBe("taken");
   });
 
   it("a holder file older than the process with its number names nobody: the pid was taken again", () => {
@@ -257,7 +259,7 @@ describe("withLock over a stale lock", () => {
     const before = Date.now() / 1000 - process.uptime() - 3600;
     utimesSync(named, before, before);
     aged();
-    expect(withLock(lock, () => "taken", { waitMs: 400 })).toBe("taken");
+    expect(withLock(lock, () => "taken", { waitMs: WAIT_MS })).toBe("taken");
   });
 
   // Where the kernel keeps a process's start no clock step moves, the owner file holds it (RISA-5213).
@@ -271,7 +273,7 @@ describe("withLock over a stale lock", () => {
       aged();
     };
     const waiting = (/** @type {string | null | undefined} */ has) => () =>
-      withLock(lock, () => "taken", { waitMs: 400, start: () => has });
+      withLock(lock, () => "taken", { waitMs: WAIT_MS, start: () => has });
 
     it("the holder writes its own", () => {
       rmSync(lock, { recursive: true });
@@ -350,7 +352,7 @@ describe("withLock over a stale lock", () => {
 
       stepped();
       const start = () => startFrom(process.pid, proc("EACCES"));
-      expect(() => withLock(lock, () => "taken", { waitMs: 400, start })).toThrow(
+      expect(() => withLock(lock, () => "taken", { waitMs: WAIT_MS, start })).toThrow(
         `held by pid ${process.pid}, which couldn't be read: /proc/${process.pid}/stat can't be read (EACCES)); try again`,
       );
     });
@@ -369,7 +371,7 @@ describe("withLock over a stale lock", () => {
       return named;
     };
     // No start kept, as on macOS: ages judge.
-    const reads = { waitMs: 400, start: () => undefined };
+    const reads = { waitMs: WAIT_MS, start: () => undefined };
 
     it("is its holder's while that process is as old as it: the waiter gives up", () => {
       unreadable();
@@ -382,13 +384,13 @@ describe("withLock over a stale lock", () => {
       const before = Date.now() / 1000 - process.uptime() - 3600;
       utimesSync(named, before, before);
       aged();
-      expect(() => withLock(lock, () => "taken", { waitMs: 400, start: () => "777" })).toThrow(
+      expect(() => withLock(lock, () => "taken", { waitMs: WAIT_MS, start: () => "777" })).toThrow(
         new RegExp(
           `held by pid ${process.pid}, which couldn't be read: .*holder\\.${process.pid} can't be read \\(EISDIR\\)`,
         ),
       );
       // No process with the pid is no holder, read or not.
-      expect(withLock(lock, () => "taken", { waitMs: 400, start: () => null })).toBe("taken");
+      expect(withLock(lock, () => "taken", { waitMs: WAIT_MS, start: () => null })).toBe("taken");
     });
 
     it("names nobody once a later process has its pid: the old lock is taken", () => {
@@ -403,7 +405,7 @@ describe("withLock over a stale lock", () => {
   it("an old lock naming a holder that is gone is taken", () => {
     writeFileSync(join(lock, `holder.${2 ** 22 + 1}`), "");
     aged();
-    expect(withLock(lock, () => "taken", { waitMs: 400 })).toBe("taken");
+    expect(withLock(lock, () => "taken", { waitMs: WAIT_MS })).toBe("taken");
     expect(existsSync(lock)).toBe(false);
   });
 });

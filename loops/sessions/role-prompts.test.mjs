@@ -42,20 +42,36 @@ beforeAll(() => {
 });
 afterAll(() => removeTemp(dir));
 
-describe("what the standing roles decide alone", () => {
-  /** @type {Map<string, string>} */
-  const outs = new Map();
-  beforeAll(() => {
-    const cases = { coordinator: ["coordinator"] };
-    const text = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) });
-    const parts = text.split(/^===== /m).slice(1);
-    Object.keys(cases).forEach((key, i) => outs.set(key, parts[i] ?? ""));
-  });
+const ROLES = {
+  hotfix: ["hotfix", "r", "the menu closes twice"],
+  orchestrator: ["orchestrator", "T"],
+  coordinator: ["coordinator"],
+  backlog: ["backlog"],
+  tender: ["tender"],
+};
+/** @type {Map<string, string>} */
+const inAlpha = new Map();
+/** ROLE's prompt in a project named alpha, which the sample's text names nowhere. */
+const alpha = (/** @type {string} */ role) => inAlpha.get(role) ?? "";
+beforeAll(() => {
+  const config = join(dir, "alpha.json");
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  writeFileSync(config, JSON.stringify({ ...sample, name: "alpha" }, null, 2));
+  // With a hub: with none a hotfix sends no message (standing-prompt.test.mjs).
+  const env = { RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
+  const parts = renderPrompts(config, { cases: Object.values(ROLES), env })
+    .split(/^===== /m)
+    .slice(1);
+  Object.keys(ROLES).forEach((key, i) => inAlpha.set(key, parts[i] ?? ""));
+});
 
+describe("what the standing roles decide alone", () => {
   // RISA-2587: lanes and budget move only on the user's order, never the coordinator's own call.
   it("leaves the coordinator no budget call of its own: a budget or lane share waits for the user's order", () => {
     const line = (/** @type {string} */ head) =>
-      (outs.get("coordinator") ?? "").split("\n").find((l) => l.startsWith(`- **${head}`)) ?? "";
+      alpha("coordinator")
+        .split("\n")
+        .find((l) => l.startsWith(`- **${head}`)) ?? "";
     expect(line("Yours:**")).toContain("rank");
     expect(line("Yours:**")).not.toContain("budget");
     expect(line("The user's")).toContain("budget");
@@ -130,36 +146,13 @@ describe("prompt.sh task", () => {
 // `coordinator` in SendMessage or ListAgents matches every project's coordinator on the
 // account. The sessions skill names the qualified one; a prompt names the command.
 describe("the SendMessage name of a project session", () => {
-  const ROLES = {
-    hotfix: ["hotfix", "r", "the menu closes twice"],
-    orchestrator: ["orchestrator", "T"],
-    coordinator: ["coordinator"],
-    backlog: ["backlog"],
-    tender: ["tender"],
-  };
-  /** @type {Map<string, Map<string, string>>} */
-  const byProject = new Map();
-  beforeAll(() => {
-    const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-    for (const name of ["alpha", "beta"]) {
-      const config = join(dir, `${name}.json`);
-      writeFileSync(config, JSON.stringify({ ...sample, name }, null, 2));
-      // With a hub: with none a hotfix sends no message (standing-prompt.test.mjs).
-      const env = { RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet" };
-      const parts = renderPrompts(config, { cases: Object.values(ROLES), env })
-        .split(/^===== /m)
-        .slice(1);
-      byProject.set(name, new Map(Object.keys(ROLES).map((key, i) => [key, parts[i] ?? ""])));
-    }
-  });
-  const out = (/** @type {string} */ name, /** @type {string} */ key) => byProject.get(name)?.get(key) ?? "";
   /** Each sentence that names SendMessage or ListAgents. */
   const sendSentences = (/** @type {string} */ text) =>
     text.split(/(?<=\.)\s+|\n/).filter((s) => /SendMessage|ListAgents/.test(s));
 
   it("never offers the bare role", () => {
     for (const key of Object.keys(ROLES)) {
-      const t = out("alpha", key);
+      const t = alpha(key);
       expect(t, key).toMatch(/\(exit 0\)/);
       for (const s of sendSentences(t)) {
         expect(s, key).not.toMatch(/SendMessage (to )?(the )?`?coordinator`?(?! \()/);
@@ -170,25 +163,14 @@ describe("the SendMessage name of a project session", () => {
 
   it("still sends a failed SendMessage again by the message command", () => {
     for (const key of Object.keys(ROLES))
-      for (const name of ["alpha", "beta"])
-        expect(out(name, key), key).toContain(`\`risa message ${name} --to <name> "<text>"\``);
+      expect(alpha(key), key).toContain('`risa message alpha --to <name> "<text>"`');
   });
 });
 
 // lean-start slice 3: the orchestrator starts from the digest; other roles keep their reads.
 describe("the orchestrator's start", () => {
-  /** @type {Map<string, string>} */
-  const outs = new Map();
-  beforeAll(() => {
-    const cases = { orchestrator: ["orchestrator", "T"], planner: ["plan", "T"], backlog: ["backlog"] };
-    const parts = renderPrompts(SAMPLE_CONFIG, { cases: Object.values(cases) })
-      .split(/^===== /m)
-      .slice(1);
-    Object.keys(cases).forEach((key, i) => outs.set(key, parts[i] ?? ""));
-  });
-
   it("runs the digest for its topic and no longer reads the preferences or the whole plan at start", () => {
-    const out = outs.get("orchestrator") ?? "";
+    const out = alpha("orchestrator");
     expect(out).toContain("`risa orchestrator start T`");
     expect(out).not.toMatch(/`[^`]*backlog prefs show`[^.]*\bstart\b/);
     expect(out).toContain("risa doc orchestrator");

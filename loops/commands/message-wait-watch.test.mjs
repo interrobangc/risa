@@ -16,6 +16,7 @@
 // the file's one hub (test-support/hub-mailbox-fixture.ts): a moved checkout's wait watches its
 // marker's folder, the project mailbox, and a send is a row filed as the pickup files it.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -28,6 +29,9 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
 const CLI = join(HERE, "message-front.ts");
 
 /** The waiters' interval (RISA_MESSAGES_POLL_MS), except the interval fallback case's. */
@@ -231,16 +235,6 @@ describe("messages --wait", () => {
     expect(out).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}the tide is in$/m);
     expect(listMessages(box)[0].deliveredAt).toBeTruthy();
   });
-
-  it("prints a message already undelivered when the wait starts at once", async () => {
-    const { root, box, sessions, env, send } = setup(INTERVAL_MS);
-    liveRecord(sessions, "coordinator", "coordinator");
-    send(box, "already here");
-    const r = await startWait(root, env).exited;
-    expect(r).toMatchObject({ code: 0, signal: null });
-    expect(r.stdout).toMatch(/^m1 {2}harbor@test-machine {2}.* ago {2}already here$/m);
-    expect(listMessages(box)[0].deliveredAt).toBeTruthy();
-  });
 });
 
 // The caller's mailbox (message.ts readerOf) and a watch's once-per-session rule
@@ -254,10 +248,11 @@ describe("the caller's mailbox", () => {
     const env = { ...s.env, RISA_SESSION_NAME: name };
     return { ...s, pid, env, mine: sessionMailbox(s.root, name, env) };
   }
+  /** `messages` on ARGS in this process. */
   const run = (env, root, args) =>
-    runGroup("node", [CLI, "messages", ...args, "--main", root], { encoding: "utf8", limit: 15, env });
+    runInProc(CLI, ["messages", ...args, "--main", root], { cwd: process.cwd(), env });
 
-  it("a named session reads its own mailbox, never the project's, and --done marks there", async () => {
+  it("a named session takes what waits in its own mailbox at once, never the project's, and --done marks there", async () => {
     const { root, box, env, mine, send } = asSession("prd-alpha");
     send(box, "for the project");
     send(mine, "for prd-alpha", "prd-alpha");
@@ -266,7 +261,8 @@ describe("the caller's mailbox", () => {
     expect(r.stdout).toMatch(/for prd-alpha$/m);
     expect(r.stdout).not.toMatch(/for the project/);
     expect(listMessages(box)[0].deliveredAt).toBeNull();
-    expect(run(env, root, ["--done", "m1"]).status).toBe(0);
+    expect(listMessages(mine)[0].deliveredAt).toBeTruthy();
+    expect((await run(env, root, ["--done", "m1"])).status).toBe(0);
     expect(listMessages(mine)).toEqual([]);
     expect(listMessages(box)).toHaveLength(1);
   });
@@ -307,10 +303,10 @@ describe("the caller's mailbox", () => {
     expect(listMessages(mine)[0].deliveredAt).toBeTruthy();
   });
 
-  it("the tender marks a report done in the project mailbox", () => {
+  it("the tender marks a report done in the project mailbox", async () => {
     const { root, box, env, send } = asSession("tender", "tender");
     send(box, "Report (fault) from other: a check hung");
-    expect(run(env, root, ["--done", "m1"]).status).toBe(0);
+    expect((await run(env, root, ["--done", "m1"])).status).toBe(0);
     expect(listMessages(box)).toEqual([]);
   });
 });

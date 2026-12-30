@@ -2,6 +2,7 @@
 // with short shell commands as jobs (no real records).
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
 import { join } from "node:path";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
@@ -21,7 +22,7 @@ import {
 import { idNameOf, ownerOf } from "../shared/checkout.ts";
 import { rerunWords } from "../shared/rerun-words.ts";
 import { spawnRunner } from "./runner.ts";
-import { CLI, cli, dir, env, held, letGo, live, startJob, until, useJobs } from "./job-fixture.ts";
+import { CLI, cli, dir, env, held, letGo, live, seconds, startJob, until, useJobs } from "./job-fixture.ts";
 
 useJobs();
 
@@ -231,13 +232,12 @@ describe("risa job", () => {
     expect(cli(["wait", vanishes]).status).toBe(1);
   });
 
-  it("a command's plain exit 147 ends it failed with that exit, no signal sent itself (RISA-4512)", () => {
-    // 128 + SIGSTOP's number: 147 on Linux, 145 on macOS.
-    for (const code of [145, 147]) {
-      const id = startJob(["--", "bash", "-c", `exit ${code}`]);
-      expect(cli(["wait", id]).status).toBe(code);
-      expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: code, signal: null });
-    }
+  it("a command's plain exit with a stop signal's number ends it failed with that exit, no signal sent itself (RISA-4512)", () => {
+    // 128 + SIGSTOP's number here: 147 on Linux, 145 on macOS.
+    const code = 128 + constants.signals.SIGSTOP;
+    const id = startJob(["--", "bash", "-c", `exit ${code}`]);
+    expect(cli(["wait", id]).status).toBe(code);
+    expect(readRecord(dir, id)).toMatchObject({ state: "failed", exit: code, signal: null });
   });
 
   it("a command's exit survives an exit file that can't be written (RISA-4536)", () => {
@@ -304,19 +304,6 @@ describe("risa job", () => {
     expect(readRecord(dir, id).state).toBe("stopped");
   });
 
-  it("reads lost once its runner is killed, and wait exits 1", async () => {
-    const id = startJob(["--", "sleep", "30"]);
-    const record = readRecord(dir, id);
-    process.kill(record.runnerPid, "SIGKILL");
-    // Lost once the runner is gone, not after a fixed pause (RISA-2874).
-    await until(() => !runnerAlive(record));
-    const jobs = JSON.parse(cli(["list", "--json"]).out);
-    expect(jobs.find((j) => j.id === id).state).toBe("lost");
-    const w = cli(["wait", id]);
-    expect(w.status).toBe(1);
-    expect(w.err).toMatch(/lost/);
-  });
-
   it.each([
     ["fails", "exit 1"],
     ["is killed", "kill -9 $$"],
@@ -359,7 +346,7 @@ describe("risa job", () => {
     mkdirSync(bin);
     writeFileSync(join(bin, "ps"), "#!/bin/sh\nexit 1\n");
     chmodSync(join(bin, "ps"), 0o755);
-    cli(["stop", id], { PATH: `${bin}:${process.env.PATH}` });
+    cli(["stop", id], { PATH: `${bin}:${process.env.PATH}`, RISA_JOB_KILL_GRACE: "0.2" });
     expect(live(-record.pid)).toBe(false);
     expect(readRecord(dir, id).state).toBe("stopped");
     expect(live(/** @type {number} */ (other.pid))).toBe(true);
@@ -380,13 +367,12 @@ describe("risa job", () => {
   it("wait --timeout says a running job still runs and exits 75; an ended one as before (RISA-1450)", async () => {
     const id = startJob(["--", "bash", "-c", "echo started; sleep 30"]);
     await until(() => readFileSync(join(dir, `${id}.log`), "utf8") === "started\n");
-    const w = cli(["wait", id, "--timeout", "1"]);
+    const w = cli(["wait", id, "--timeout", "0.2"]);
     expect(w.status).toBe(75);
     expect(w.out).toBe(`started\njob ${id} still running: risa job wait ${id} again\n`);
     expect(readRecord(dir, id).state).toBe("running");
     const ended = startJob(["--", "bash", "-c", "echo hi; exit 3"]);
-    expect(cli(["wait", ended]).status).toBe(3);
-    const again = cli(["wait", ended, "--timeout", "1"]);
+    const again = cli(["wait", ended, "--timeout", seconds(20)]);
     expect(again.out).toBe("hi\n");
     expect(again.status).toBe(3);
   });

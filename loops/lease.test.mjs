@@ -368,19 +368,12 @@ describe("an outer check's state (RISA-3610)", SLOW, () => {
 describe("pnpm prd check's check lease", SLOW, () => {
   // Every run's command holds until the test creates `go`, so nothing ends
   // while the test looks: no real-time race between a 2 s fake check, the
-  // takers' start-up (slow under load) and `holders` (B-654). The late case
-  // spawns its fifth taker only once the first four have settled (two started,
-  // two told to wait), a state, not a fixed sleep; both cases give the four
-  // start-ups the same budget, since they are the same work (B-824: the late
-  // case's first wait had half of it and was the only one that timed out on CI).
-  // Each case has its own lease root, so nothing an earlier test left can count.
-  it.each([
-    ["all at once", false],
-    ["one taker slowed", true],
-  ])(
-    "makes the runs beyond the default limit of two wait, and holders shows who holds what (%s)",
-    async (name, late) => {
-      const here = join(root, `check-${late ? "late" : "once"}`);
+  // takers' start-up (slow under load) and `holders` (B-654). A taker that comes
+  // once the others have settled: the three-slot case above.
+  it(
+    "makes the runs beyond the default limit of two wait, and holders shows who holds what",
+    async () => {
+      const here = join(root, "check-once");
       const extra = { [ROOT_VAR]: join(here, "leases") };
       mkdirSync(here);
       const log = join(here, "log");
@@ -407,12 +400,11 @@ describe("pnpm prd check's check lease", SLOW, () => {
       // 50329056830, run 2 waited, then "Took check lease 2"), so the count is of those
       // still waiting, not of every announcement.
       const took = (r) => /Took check lease \d+ of 2/.test(r.err);
-      const settled = (n) => () =>
-        lines().length === 2 && runs.filter((r) => waiting(r) && !took(r)).length === n;
+      const settled = () => lines().length === 2 && runs.filter((r) => waiting(r) && !took(r)).length === 3;
       // What each taker saw, for a timeout: the log, each run's exit and stderr, holders.
       const state = () =>
         [
-          `${name}: log ${JSON.stringify(lines())}`,
+          `log ${JSON.stringify(lines())}`,
           ...runs.map(
             (r, i) =>
               `run ${i} (pid ${r.child.pid}, exit ${r.child.exitCode ?? r.child.signalCode ?? "-"}): ${JSON.stringify(r.err)}`,
@@ -420,11 +412,9 @@ describe("pnpm prd check's check lease", SLOW, () => {
           cli(["holders", "check"], extra).out,
         ].join("\n");
       const runs = [];
-      for (let i = 0; i < 4; i++) runs.push(run());
-      if (late) await until(settled(2), 20_000, state);
-      runs.push(run());
+      for (let i = 0; i < 5; i++) runs.push(run());
       // Each taker's own state: two started, three told they wait.
-      await until(settled(3), 20_000, state);
+      await until(settled, 20_000, state);
       const { out } = cli(["holders"], extra);
       expect(out).toMatch(/^check leases: 2 of 2 held$/m);
       expect(out.match(/lease \d: \S+: pnpm check \(pid \d+/g)).toHaveLength(2);
@@ -447,37 +437,18 @@ describe("pnpm prd check's check lease", SLOW, () => {
       expect(most).toBe(2);
       expect(lines()).toHaveLength(10);
     },
-    // Its own limit: up to three 20 s waits (the slowed case), each scaled.
-    scaledWait(80_000),
+    // Its own limit: two 20 s waits, each scaled.
+    scaledWait(60_000),
   );
 });
 
 describe("takeLease (Node)", SLOW, () => {
-  it("takes a lease, waits behind holders, and releases", async () => {
+  it("takes a lease, rejects when lease.sh gives up behind it, waits for its release, and takes nothing with RISA_LEASES=off", async () => {
     const extra = { ...env, RISA_NODEK_SLOTS: "1" };
     const first = await takeLease("nodek", { label: "vitest one", env: extra, stderr: "pipe" });
     expect(first.n).toBe(1);
     expect(readFileSync(join(first.path, "name"), "utf8")).toMatch(/^check=vitest one$/m);
 
-    let second;
-    const pending = takeLease("nodek", { label: "vitest two", env: extra, stderr: "pipe" }).then(
-      (l) => (second = l),
-    );
-    // Waiting once its waiting mark is down; then a few polls without the lease.
-    const waiting = join(env[ROOT_VAR], "nodek", ".waiting");
-    await until(() => existsSync(waiting) && readdirSync(waiting).length > 0);
-    await sleep(POLLS);
-    expect(second).toBeUndefined();
-    await first.release();
-    await pending;
-    expect(second.n).toBe(1);
-    await second.release();
-    expect(existsSync(dir("nodek", 1))).toBe(false);
-  });
-
-  it("rejects when lease.sh gives up, and takes nothing with RISA_LEASES=off", async () => {
-    const extra = { ...env, RISA_NODEK_SLOTS: "1" };
-    const held = await takeLease("nodek", { env: extra, stderr: "pipe" });
     // The give-up ends cleanly: it rejects on lease.sh's 75, and its lease.sh is gone (RISA-1278).
     const gaveUp = await takeLease("nodek", {
       wait: 1,
@@ -486,8 +457,20 @@ describe("takeLease (Node)", SLOW, () => {
     }).catch((e) => e);
     expect(gaveUp.message).toMatch(/exited with 75/);
     expect(() => process.kill(gaveUp.pid, 0)).toThrow();
-    expect(readdirSync(join(env[ROOT_VAR], "nodek", ".waiting"))).toEqual([]);
-    await held.release();
+    const waiting = join(env[ROOT_VAR], "nodek", ".waiting");
+    expect(readdirSync(waiting)).toEqual([]);
+
+    let second;
+    const pending = takeLease("nodek", { label: "vitest two", env: extra, stderr: "pipe" }).then(
+      (l) => (second = l),
+    );
+    // Waiting once its waiting mark is down.
+    await until(() => readdirSync(waiting).length > 0);
+    expect(second).toBeUndefined();
+    await first.release();
+    await pending;
+    expect(second.n).toBe(1);
+    await second.release();
     expect(existsSync(dir("nodek", 1))).toBe(false);
     const off = await takeLease("nodek", { env: { ...extra, RISA_LEASES: "off" }, stderr: "pipe" });
     expect(off).toMatchObject({ n: 0, path: null });

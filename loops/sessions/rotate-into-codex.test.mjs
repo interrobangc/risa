@@ -155,26 +155,6 @@ describe("a Codex planner's brief", () => {
     expect(readFileSync(brief, "utf8")).toContain("Slice 3's rows are half cut");
   });
 
-  it("deletes the brief once the Codex start succeeded", () => {
-    const { old, brief } = rotation();
-    const r = run("sessions/rotate-into.sh", ["plan-w", String(old), "--brief", brief], cxEnv, planDir);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(existsSync(brief)).toBe(false);
-  });
-
-  it("goes over to the program of the model named, the old session ended by its own", () => {
-    const { old } = rotation();
-    const before = runs().length;
-    const args = ["plan-w", String(old), "--model", "sonnet"];
-    const r = run("sessions/rotate-into.sh", args, { ...cxEnv, STUB_NAME: "plan-w" }, planDir);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(alive(old)).toBe(false);
-    expect(runs()).toHaveLength(before);
-    const fresh = record("plan-w");
-    expect(fresh).toMatchObject({ kind: "plan", model: "sonnet", modelBy: "asked" });
-    expect(fresh.cli).toBeUndefined();
-  });
-
   it("rotates a backlog session whose record is on Codex onto Codex again, on its recorded model", () => {
     const words = ["--kind", "backlog", "--role", "researcher", "--headless", "--cli", "codex"];
     const started = run(
@@ -196,7 +176,8 @@ describe("a Codex planner's brief", () => {
 
   // RISA-4044: a Codex rotation with no model handed Codex `--model opus`, a Claude model it
   // can't run. A Claude rotation with none still passes opus: rotate-into.sh's first case.
-  describe("its model (RISA-4044)", () => {
+  // Three rotations in one case: the limit of codex-reopen.test.mjs's.
+  describe("its model (RISA-4044)", { timeout: scaledWait(60_000) }, () => {
     /** A machine whose planner role is Claude's: the Codex model is only the record's. */
     let plain = "";
     beforeAll(() => {
@@ -204,11 +185,11 @@ describe("a Codex planner's brief", () => {
       writeFileSync(plain, JSON.stringify({ repos: [{ path: main }] }));
     });
     /** The app-server run the rotation of OLD started. */
-    const rotatedRun = (/** @type {number} */ old) => {
+    const rotatedRun = (/** @type {number} */ old, /** @type {string[]} */ ...args) => {
       const before = new Set(readdirSync(fakeState));
       const r = run(
         "sessions/rotate-into.sh",
-        ["plan-w", String(old)],
+        ["plan-w", String(old), ...args],
         { ...cxEnv, RISA_MACHINE_CONFIG: plain },
         planDir,
       );
@@ -218,17 +199,32 @@ describe("a Codex planner's brief", () => {
       return fresh[0];
     };
 
-    it("starts with no model when neither the role nor the record names one", () => {
-      const { old } = rotation(null);
+    it("starts with no model when neither the role nor the record names one, passes the record's when it does, its brief then deleted, and goes over to the program of a model named, the old session ended by its own", () => {
+      const { old, brief } = rotation(null);
       expect(record("plan-w").model ?? "").toBe("");
       const fresh = rotatedRun(old);
       expect(fresh.argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
       expect(fresh.model).toBeNull();
-    });
 
-    it("passes the record's model when it names one", () => {
-      const { old } = rotation("gpt-old");
-      expect(rotatedRun(old).model).toBe("gpt-old");
+      const second = record("plan-w");
+      expect(second.pid).not.toBe(old);
+      writeFileSync(join(loops, ".sessions/plan-w.json"), JSON.stringify({ ...second, model: "gpt-old" }));
+      expect(rotatedRun(second.pid, "--brief", brief).model).toBe("gpt-old");
+      expect(existsSync(brief)).toBe(false);
+
+      // The machine's own model for the role is Codex's: the one named wins over it.
+      const third = record("plan-w").pid;
+      expect(third).not.toBe(second.pid);
+      expect(alive(third)).toBe(true);
+      const before = runs().length;
+      const args = ["plan-w", String(third), "--model", "sonnet"];
+      const r = run("sessions/rotate-into.sh", args, { ...cxEnv, STUB_NAME: "plan-w" }, planDir);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(alive(third)).toBe(false);
+      expect(runs()).toHaveLength(before);
+      const claude = record("plan-w");
+      expect(claude).toMatchObject({ kind: "plan", model: "sonnet", modelBy: "asked" });
+      expect(claude.cli).toBeUndefined();
     });
   });
 });

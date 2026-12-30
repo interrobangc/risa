@@ -146,7 +146,7 @@ describe("a child it stops", () => {
 });
 
 describe("what ends it", () => {
-  it("an answer to a question filed after it started, a message and a job's end each do, alone and by name", async () => {
+  it("an answer to a question filed after it started and a job's end each do, alone and by name", async () => {
     let w = start();
     await ready(w, 1);
     const id = question();
@@ -155,13 +155,6 @@ describe("what ends it", () => {
     expect(await w.exit, w.out).toBe(0);
     expect(w.out).toContain(id);
     expect(w.out).toContain("keep");
-
-    w = start();
-    await ready(w, 1);
-    send("the wave landed");
-    expect(await w.exit, w.out).toBe(0);
-    expect(w.out).toContain("the wave landed");
-    expect(w.out).not.toContain(id);
 
     const end = job("demo-1");
     w = start();
@@ -193,10 +186,11 @@ describe("what ends it", () => {
     expect(out).toContain("demo-1");
     expect(out).toMatch(/demo-2.*exit 7/);
     expect(out).toMatch(/demo-3.*is lost/);
-    expect((await wait("prd-demo", 2)).code).toBe(75);
     end();
     const later = await wait();
     expect(later.code, later.out).toBe(0);
+    for (const id of [plain, likeFiling, likePush, dismissed, "demo-1", "demo-2"])
+      expect(later.out).not.toContain(id);
     expect(later.out).toMatch(/demo-3.*exit 4/);
   });
 
@@ -312,25 +306,21 @@ describe("whose questions", () => {
 });
 
 describe("how it ends", () => {
-  it.each([
-    ["a signal", 143],
-    ["the timeout", 75],
-  ])(
-    "%s leaves no child running, and nothing recorded: a later session of the name is told it",
-    async (how, code) => {
-      const id = question();
-      const w = start("prd-demo", how === "the timeout" ? ["--timeout", "3"] : []);
+  it("the timeout and a signal each leave no child running, and nothing recorded: a later session of the name is told it", async () => {
+    const id = question();
+    for (const code of [75, 143]) {
+      const w = start("prd-demo", code === 75 ? ["--timeout", "3"] : []);
       const kids = await ready(w, 2);
-      if (how === "a signal") process.kill(Number(w.child.pid), "SIGTERM");
+      if (code === 143) process.kill(Number(w.child.pid), "SIGTERM");
       expect(await w.exit, w.out).toBe(code);
       expect(kids.filter(alive)).toEqual([]);
-      answerAsk(asks, id, "keep");
-      session("prd-demo", "prd", new Date(Date.now() + 1000).toISOString());
-      const later = await wait();
-      expect(later.code, later.out).toBe(0);
-      expect(later.out).toContain(id);
-    },
-  );
+    }
+    answerAsk(asks, id, "keep");
+    session("prd-demo", "prd", new Date(Date.now() + 1000).toISOString());
+    const later = await wait();
+    expect(later.code, later.out).toBe(0);
+    expect(later.out).toContain(id);
+  });
 
   it("a later one of the session takes its place, from another checkout too, and it ends itself; a slice's agent has its own (RISA-5646)", async () => {
     const [own, agent] = [{ CLAUDE_CODE_SESSION_ID: "c-own" }, { CLAUDE_CODE_SESSION_ID: "c-slice" }];

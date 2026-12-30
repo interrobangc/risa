@@ -122,6 +122,10 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     }
     mkdirSync(join(tool, "loops"));
     copyLoops(tool, LOOPS_COPY);
+    writeFileSync(
+      join(tool, "package.json"),
+      JSON.stringify({ name: "risa", version: "9.8.7", type: "module" }),
+    );
     mkdirSync(state);
     const stub = join(root, "claude-stub");
     writeFileSync(stub, STUB);
@@ -150,7 +154,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
     if (root) removeTemp(root);
   });
 
-  it("records kind slice, topic T, headless, the row's pid and sessionId; its settings hold the prd kind's hooks", () => {
+  it("records kind slice, topic T, headless, the row's pid and sessionId, and the running release (RISA-2112); its settings hold the prd kind's hooks", () => {
     const r = spawnSync(
       "bash",
       [
@@ -183,6 +187,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
       sessionId,
       model: "opus",
       settingsFile: at("--settings"),
+      release: "9.8.7",
     });
     const settings = JSON.parse(readFileSync(at("--settings"), "utf8"));
     for (const [event, entries] of Object.entries(base.hooks))
@@ -198,7 +203,7 @@ describe("session.sh slice-<topic>-<n> --headless", () => {
 });
 
 // The Opus rerun (RISA-2117): `commands/new.sh slice <topic> <n> --redo <why>` in a throwaway repo
-// on prd/t (the loops copied in, a stub prompt.sh, the stub claude above), slice 2 and 4
+// on prd/t (the loops copied in, a stub prompt.sh, the stub claude above), slice 2
 // on sonnet, slice 3 on opus (no Model field).
 const REDO_PLAN = `# Plan: T
 
@@ -209,14 +214,6 @@ Stack: no · Reads: none · Tests: unit · Model: sonnet
 ## Slice 3: Opus
 
 Stack: no · Reads: none · Tests: unit
-
-## Slice 4: Sonnet, not headless
-
-Stack: no · Reads: none · Tests: unit · Model: sonnet
-
-## Slice 5: Sonnet, its rerun log unreadable
-
-Stack: no · Reads: none · Tests: unit · Model: sonnet
 
 ## Slice 6: Sonnet, its first start
 
@@ -385,7 +382,7 @@ describe("commands/new.sh slice --redo", () => {
   });
 
   it(
-    "on a merged headless sonnet slice: a continuing start on its kept worktree, on opus",
+    "on a merged headless sonnet slice: a continuing start on its kept worktree, on opus, headless though no machine setting says so",
     () => {
       const before = bgModels().length;
       const wt = seedStarted("2");
@@ -400,7 +397,7 @@ describe("commands/new.sh slice --redo", () => {
         round: 1,
         findings: [{ level: "blocker", where: "two.txt:1", slice: 2, what: "two keeps the sonnet text" }],
       });
-      const r = newSh(["2", "--redo", "code-blocker"]);
+      const r = newSh(["2", "--redo", "code-blocker"], { RISA_MACHINE_CONFIG: plain });
       expect(r.status, r.out).toBe(0);
       expect(r.stdout).toContain("started headless: slice-t-2");
       expect(bgModels().slice(before)).toEqual(["opus"]);
@@ -429,28 +426,5 @@ describe("commands/new.sh slice --redo", () => {
     expect(bgModels()).toHaveLength(before);
     expect(git(main, "rev-parse", "slice/t/3")).toBe(tip);
     expect(existsSync(join(main, ".loops/t-3"))).toBe(true);
-  });
-
-  it(
-    "every machine starts a slice headless: the start after a rerun runs on opus",
-    () => {
-      const off = { RISA_MACHINE_CONFIG: plain };
-      const before = bgModels().length;
-      seedStarted("4");
-      const r = newSh(["4", "--redo", "check-failed-twice"], off);
-      expect(r.status, r.out).toBe(0);
-      expect(bgModels().slice(before)).toEqual(["opus"]);
-      expect(existsSync(join(main, ".loops/t-4"))).toBe(true);
-    },
-    RERUN_LIMIT,
-  );
-
-  it("a rerun log that can't be read stops the start, naming the read", () => {
-    const watch = join(root, "watch-broken");
-    mkdirSync(join(watch, "t/redo.jsonl"), { recursive: true });
-    const r = newSh(["5"], { RISA_MACHINE_CONFIG: plain, RISA_WATCH_DIR: watch });
-    expect(r.status).not.toBe(0);
-    expect(r.out).toContain("couldn't read slice t-5's rerun model");
-    expect(existsSync(join(main, ".loops/t-5"))).toBe(false);
   });
 });

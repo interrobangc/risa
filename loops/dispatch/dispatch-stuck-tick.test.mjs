@@ -258,14 +258,16 @@ describe("the stuck tick", () => {
   it("a paused dispatcher asks nothing and writes no clock, but its own tick time moves", () => {
     const pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
-    // The clocks a tick at T0 leaves, written.
+    // The clocks a tick at T0 leaves and --pause's mark (the command's own test is pause-command.test.mjs), written.
+    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
     writeFileSync(
       join(loops, ".dispatch.json"),
-      JSON.stringify({ lastTickAt: T0 * 1000, stuck: { lastTickAt: T0 * 1000, clockFrom: null } }),
+      JSON.stringify({ paused, lastTickAt: T0 * 1000, stuck: { lastTickAt: T0 * 1000, clockFrom: null } }),
     );
-    ok(["--pause", "t"]);
     setClock(T0 + 60);
-    expect(ok()).not.toContain("stuck:");
+    const out = ok();
+    expect(out).toContain("paused");
+    expect(out).not.toContain("stuck:");
     expect(tryAsks()).toEqual([]);
     // A paused tick writes nothing, its clocks neither.
     expect(dstate().stuck).toEqual({ lastTickAt: T0 * 1000, clockFrom: null });

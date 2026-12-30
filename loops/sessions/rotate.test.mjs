@@ -140,11 +140,9 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
         "#!/usr/bin/env bash",
         "p=$PPID",
         `while ((p > 1 && p != ${process.pid})); do`,
-        '  [[ $(ps -o command= -p "$p") != *rotate-into.sh* ]] || exec ' +
-          JSON.stringify(process.execPath) +
-          ' "$@"',
-        '  p=$(ps -o ppid= -p "$p" | tr -d " ")',
-        "  [[ -n $p ]] || break",
+        '  read -r up line < <(ps -o ppid=,command= -p "$p") || break',
+        `  [[ $line != *rotate-into.sh* ]] || exec ${JSON.stringify(process.execPath)} "$@"`,
+        "  p=$up",
         "done",
         'echo x >> "$NODE_STARTS"',
         `exec ${JSON.stringify(process.execPath)} "$@"`,
@@ -327,10 +325,12 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
           rmSync(join(state, "ready"), { force: true });
           const live = await seededSession(name, { kind, topic: "w" }, { dir });
           try {
-            const bad = run("sessions/rotate.sh", [name, "--model", "warble-3"]);
-            expect(bad.status).toBe(1);
-            expect(bad.stderr).toMatch(/warble-3.*nothing was ended/);
-            expect(existsSync(join(sessions, `${name}.rotate.log`))).toBe(false);
+            if (kind === "plan") {
+              const bad = run("sessions/rotate.sh", [name, "--model", "warble-3"]);
+              expect(bad.status).toBe(1);
+              expect(bad.stderr).toMatch(/warble-3.*nothing was ended/);
+              expect(existsSync(join(sessions, `${name}.rotate.log`))).toBe(false);
+            }
             const r = run("sessions/rotate.sh", [name, "--model=haiku"]);
             expect([r.status, r.stderr]).toEqual([0, ""]);
             expect(await rotatedInto(name)).toContain(` ${name} ${live.pid} --model haiku\n`);
@@ -649,14 +649,48 @@ Intro.
     expect(await rotatedInto("prd-rp")).toContain(` prd-rp ${pid}\n`);
   };
 
-  // One session sees each way it rotates as now.
+  /** The replan's own merge fails: refused, everything as it was (RISA-1167). */
+  const refusesFailedMerge = (/** @type {number} */ pid) => {
+    // merge-tree passes, but the main checkout's own edit to the plan stops the real merge.
+    const planFile = join(main, "plans/rp-plan.md");
+    const before = readFileSync(planFile, "utf8");
+    writeFileSync(planFile, `${before}\nA local edit.\n`);
+    const trunk = git(main, "rev-parse", "dev");
+    try {
+      const log = runLog();
+      const r = run("sessions/rotate.sh", ["rp"], log.env);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toEqual(lineWith(/\bprd\/rp\b.*\b1\b.*\bdev\b/, "would be overwritten by merge"));
+      expect(r.stderr).toEqual(lineWith("rotate: ", "failed", "prd-rp"));
+      expect(r.stdout).not.toEqual(lineWith("Closing prd-rp"));
+      expect(r.stdout).not.toContain("Ending prd-rp");
+      expect(existsSync(rpDir())).toBe(true);
+      expect(record("prd-rp").pid).toBe(pid);
+      expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
+      expect(git(main, "rev-parse", "dev")).toBe(trunk);
+      expect(git(main, "branch", "--list", "prd/rp")).not.toBe("");
+      expect(readFileSync(planFile, "utf8")).toBe(`${before}\nA local edit.\n`);
+      expect(log.rotations()).toEqual([
+        expect.objectContaining({
+          topic: "rp",
+          outcome: "refused",
+          line: expect.stringMatching(/replan failed/),
+        }),
+      ]);
+    } finally {
+      writeFileSync(planFile, before);
+    }
+  };
+
+  // One session sees each way it rotates as now, and the refusal that leaves it running.
   it(
-    "rotates as now mid-wave; saying why, off the trunk or with a tail that conflicts; and with code past the last landing, which rm --replan refuses",
+    "refuses, keeping the worktree, the record and the session, when the tail merge fails (RISA-1167); rotates as now mid-wave; saying why, off the trunk or with a tail that conflicts; and with code past the last landing, which rm --replan refuses",
     async () => {
       landed();
       commit("plans/rp-plan.md", STATUS, "docs(rp): status");
       const { s, pid } = await rpSession();
       try {
+        refusesFailedMerge(pid);
         await rotatesAsNow(["--mid-wave"]);
         git(main, "checkout", "-q", "-b", "side");
         try {
@@ -676,47 +710,6 @@ Intro.
         expect(r.stderr).toEqual(lineWith("rm --replan: ", /\bprd\/rp\b.*\b2\b/));
         expect(existsSync(rpDir())).toBe(true);
       } finally {
-        process.kill(pid, "SIGTERM");
-        await s.done;
-      }
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "keeps the worktree, the record and the session when the tail merge fails (RISA-1167)",
-    async () => {
-      landed();
-      commit("plans/rp-plan.md", STATUS, "docs(rp): status: wave 1 landed");
-      // merge-tree passes, but the main checkout's own edit to the plan stops the real merge.
-      const planFile = join(main, "plans/rp-plan.md");
-      const before = readFileSync(planFile, "utf8");
-      writeFileSync(planFile, `${before}\nA local edit.\n`);
-      const trunk = git(main, "rev-parse", "dev");
-      const { s, pid } = await rpSession();
-      try {
-        const log = runLog();
-        const r = run("sessions/rotate.sh", ["rp"], log.env);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toEqual(lineWith(/\bprd\/rp\b.*\b1\b.*\bdev\b/, "would be overwritten by merge"));
-        expect(r.stderr).toEqual(lineWith("rotate: ", "failed", "prd-rp"));
-        expect(r.stdout).not.toEqual(lineWith("Closing prd-rp"));
-        expect(r.stdout).not.toContain("Ending prd-rp");
-        expect(existsSync(rpDir())).toBe(true);
-        expect(record("prd-rp").pid).toBe(pid);
-        expect(spawnSync("kill", ["-0", String(pid)]).status).toBe(0);
-        expect(git(main, "rev-parse", "dev")).toBe(trunk);
-        expect(git(main, "branch", "--list", "prd/rp")).not.toBe("");
-        expect(readFileSync(planFile, "utf8")).toBe(`${before}\nA local edit.\n`);
-        expect(log.rotations()).toEqual([
-          expect.objectContaining({
-            topic: "rp",
-            outcome: "refused",
-            line: expect.stringMatching(/replan failed/),
-          }),
-        ]);
-      } finally {
-        writeFileSync(planFile, before);
         process.kill(pid, "SIGTERM");
         await s.done;
       }

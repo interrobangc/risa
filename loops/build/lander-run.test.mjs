@@ -1,10 +1,11 @@
 // The lander's runner (fix-lander slice 2): stepWave, doJob and tickAll on a
 // throwaway repo with a topic worktree and two slice branches, a hub (freshHub: the test Postgres), fake `risa`
 // commands and fake jobs. All fictional: a bakery project, topic `crust`.
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { applyResult, newWave, openMerge } from "./lander-plan.ts";
 import { askBack, readMarker, readWave, writeMarker, writeWave } from "./lander-store.ts";
@@ -12,15 +13,26 @@ import { HANDLERS, FRONT, defaultDeps, doJob, gatherFacts, stepWave, tickAll } f
 import { frontDoor } from "../shared/front-door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
-import { GIT_ENV, git, gitOut, memoryHub } from "./lander-hub-fixture.ts";
+import {
+  copyFixture,
+  removeTemp,
+  runGroup,
+  spawnGroup,
+  tempDir,
+  testTempDir,
+} from "../test-support/test-temp.mjs";
+import { GIT_ENV, shortGit as git, memoryHub } from "./lander-hub-fixture.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
 
+const gitOut = (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(cwd, args).stdout.trim();
+
 let hubUrl = "";
 let projects = 0;
+// Hub calls run in this process; the dead hub's is a child's, as the product's are.
+afterAll(inProcHub());
 beforeAll(async () => {
   const folder = tempDir("lander-run-hub-");
   afterAll(() => removeTemp(folder));
@@ -28,6 +40,42 @@ beforeAll(async () => {
   afterAll(() => hub.drop());
   hubUrl = hub.url;
 });
+
+/**
+ * The folder of a bakery repo with PRD's worktree and a committed branch `<SLICE>crust/<n>` in one of its
+ * own for each of FILES (slice, path): made once for each shape, then copied.
+ */
+const repos = new Map();
+function bakery(
+  /** @type {string} */ prd,
+  /** @type {string} */ slice,
+  /** @type {[number, string][]} */ files,
+) {
+  const key = JSON.stringify([prd, slice, files]);
+  if (!repos.has(key)) {
+    // Resolved, as git writes its paths: copyFixture finds them by this name.
+    const at = realpathSync(tempDir("lander-run-repo-"));
+    const main = join(at, "bakery");
+    mkdirSync(main);
+    git(main, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(main, "README.md"), "bakery\n");
+    writeFileSync(join(main, ".gitignore"), ".loops/\n");
+    git(main, ["add", "-A"]);
+    git(main, ["commit", "-q", "-m", "init"]);
+    git(main, ["branch", prd]);
+    git(main, ["worktree", "add", "-q", join(main, ".loops", "crust"), prd]);
+    for (const [n, file] of files) {
+      const dir = join(main, ".loops", `crust-${n}`);
+      git(main, ["worktree", "add", "-q", "-b", `${slice}crust/${n}`, dir, prd]);
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), `loaf ${n}\n`);
+      git(dir, ["add", "-A"]);
+      git(dir, ["commit", "-q", "-m", `loaf ${n}`]);
+    }
+    repos.set(key, at);
+  }
+  return copyFixture(repos.get(key), "lander-run-", ["bakery"]);
+}
 
 /**
  * A bakery repo: main, prd/crust in .loops/crust, slices 1 and 2 in .loops/crust-<n>, each
@@ -41,9 +89,6 @@ beforeAll(async () => {
  */
 function fixture(o = {}) {
   const ns = o.slices ?? [1, 2];
-  const root = testTempDir("lander-run-");
-  const main = join(root, "bakery");
-  mkdirSync(main);
   const base = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
   const prefixes = { ...base.branches.prefixes, ...o.prefixes };
   const config = {
@@ -51,29 +96,22 @@ function fixture(o = {}) {
     paths: { ...base.paths, ...o.paths },
     branches: { ...base.branches, trunk: "main", protected: ["release"], prefixes },
   };
+  const prd = `${prefixes.prd}crust`;
+  const root = bakery(
+    prd,
+    prefixes.slice,
+    ns.map((n) => [n, o.files?.[n] ?? `loaf-${n}.txt`]),
+  );
+  const main = join(root, "bakery");
   const configFile = join(root, "config", "risa.json");
   mkdirSync(dirname(configFile));
   writeFileSync(configFile, JSON.stringify(config));
-  const prd = `${prefixes.prd}crust`;
-  git(main, ["init", "-q", "-b", "main"]);
-  writeFileSync(join(main, "README.md"), "bakery\n");
-  writeFileSync(join(main, ".gitignore"), ".loops/\n");
-  git(main, ["add", "-A"]);
-  git(main, ["commit", "-q", "-m", "init"]);
-  git(main, ["branch", prd]);
   const topicDir = join(main, ".loops", "crust");
-  git(main, ["worktree", "add", "-q", topicDir, prd]);
   const sliceDir = (/** @type {number} */ n) => join(main, ".loops", `crust-${n}`);
   const project = `bakery${++projects}`;
   /** @type {Record<number, string>} */
   const heads = {};
   for (const n of ns) {
-    git(main, ["worktree", "add", "-q", "-b", `${prefixes.slice}crust/${n}`, sliceDir(n), prd]);
-    const file = o.files?.[n] ?? `loaf-${n}.txt`;
-    mkdirSync(dirname(join(sliceDir(n), file)), { recursive: true });
-    writeFileSync(join(sliceDir(n), file), `loaf ${n}\n`);
-    git(sliceDir(n), ["add", "-A"]);
-    git(sliceDir(n), ["commit", "-q", "-m", `loaf ${n}`]);
     heads[n] = gitOut(sliceDir(n), ["rev-parse", "HEAD"]);
     handoff(n, heads[n]);
     if (o.checked !== false) check(n, heads[n]);
@@ -87,8 +125,7 @@ function fixture(o = {}) {
     );
   }
   function check(/** @type {number} */ n, /** @type {string} */ head) {
-    const gitDir = gitOut(sliceDir(n), ["rev-parse", "--absolute-git-dir"]);
-    writeFileSync(join(gitDir, `${project}-checked`), `${head} quick\n`);
+    writeFileSync(join(main, ".git", "worktrees", `crust-${n}`, `${project}-checked`), `${head} quick\n`);
   }
   const landerDir = join(root, "lander");
   const cache = join(root, "hub-cache");

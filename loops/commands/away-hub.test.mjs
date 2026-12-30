@@ -1,9 +1,12 @@
 // Away mode on a real hub (away.ts and fleet-verbs.ts, RISA-5788): a card is found though no digest of its project
 // is out, and the session named to accept cards answers one filed since the digest, from another project's checkout.
+// The fronts and their hub calls run in this process, one accepted card as a process of its own.
 // Every project, session and card is fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { asksDirOf, createAsk, getAsk, listAsks } from "../attention/door.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
 import { AS_CARDED } from "../planning/door.ts";
@@ -11,11 +14,15 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { nextAway, setAway } from "../sessions/door.ts";
 import { hubCall } from "../store/hub.ts";
 import { GIT_IDENTITY } from "../test-support/git-init.mjs";
-import { runAsync } from "../test-support/run-async.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { awayCommand } from "./away.ts";
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
 
 const ATTENTION = new URL("../attention/door.ts", import.meta.url).href;
 const FLEET = new URL("./fleet-front.ts", import.meta.url).pathname;
@@ -48,8 +55,20 @@ const card = (/** @type {string} */ project) =>
       options: [AS_CARDED, "Steer"],
     },
   }).id;
-const fleet = (/** @type {string[]} */ ...args) =>
-  runGroup("node", [FLEET, "--main", main, ...args], { encoding: "utf8", env });
+/** FRONT with ARGS in this process, under ENV alone. */
+const run = async (
+  /** @type {string} */ front,
+  /** @type {string[]} */ args,
+  /** @type {Record<string, any>} */ given,
+  cwd = main,
+) => {
+  const { status, out, err } = await runInProc(front, args, { cwd, env: given });
+  return { status, stdout: out, stderr: err };
+};
+let runs = 0;
+/** `fleet ARGS`: the digests a run read are remembered in this process by the store's folder, so each has its own. */
+const fleet = (/** @type {string[]} */ args, given = env) =>
+  run(FLEET, ["--main", main, ...args], { ...given, RISA_INBOX_STORE: join(root, `clones-${++runs}`) });
 
 /** The answers waiting for PROJECT applied to its asks, all on the hub, as its dispatcher's tick does. */
 function applyIn(/** @type {string} */ project) {
@@ -131,10 +150,13 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
   expect(err.join("\n")).toMatch(/on the hub yet: bakery/);
   expect(sent.join("\n")).toContain(`fleet answer orchard ${id} "${AS_CARDED}"`);
 
-  const steer = fleet("answer", "orchard", id, "Steer");
+  const steer = await fleet(["answer", "orchard", id, "Steer"]);
   expect(steer.status, steer.stderr).toBe(1);
   expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
-  const taken = fleet("answer", "orchard", id, AS_CARDED);
+  const taken = runGroup("node", [FLEET, "--main", main, "answer", "orchard", id, AS_CARDED], {
+    encoding: "utf8",
+    env,
+  });
   expect(taken.status, taken.stderr).toBe(0);
   const { answers } = hub("answers.list", { project: "orchard" }).orchard;
   expect(answers).toHaveLength(1);
@@ -146,7 +168,7 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
   expect(hub("asks.get", { project: "orchard", id }).ask).toMatchObject({ answer: AS_CARDED, acceptedBy });
 });
 
-it("leaves a card the user has answered, not applied yet, to the user's answer", () => {
+it("leaves a card the user has answered, not applied yet, to the user's answer", async () => {
   awayOn();
   const id = card("orchard");
   digest("orchard", {
@@ -155,12 +177,13 @@ it("leaves a card the user has answered, not applied yet, to the user's answer",
   // No session: the user's own terminal.
   const own = { ...env };
   for (const k of ["RISA_SESSION_NAME", "RISA_SESSION_PID"]) delete own[k];
-  const said = runGroup("node", [FLEET, "--main", main, "answer", "orchard", id, "Steer"], {
-    encoding: "utf8",
-    env: { ...own, RISA_NO_SESSION: "1", RISA_SESSIONS_DIR: join(root, "none") },
+  const said = await fleet(["answer", "orchard", id, "Steer"], {
+    ...own,
+    RISA_NO_SESSION: "1",
+    RISA_SESSIONS_DIR: join(root, "none"),
   });
   expect(said.status, said.stderr).toBe(0);
-  const late = fleet("answer", "orchard", id, AS_CARDED);
+  const late = await fleet(["answer", "orchard", id, AS_CARDED]);
   expect(late.stderr).toMatch(/already waits to be applied/);
   const filed = hub("answers.list", { project: "orchard" }).orchard.answers.filter(
     (/** @type {any} */ e) => e.id === id,
@@ -169,9 +192,8 @@ it("leaves a card the user has answered, not applied yet, to the user's answer",
   expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
 });
 
-it("in its own project the named session's answer waits behind the user's too, and never takes another ask of the id", () => {
+it("in its own project the named session's answer waits behind the user's too, and never takes another ask of the id", async () => {
   awayOn();
-  const front = new URL("./ask-front.ts", import.meta.url).pathname;
   const dir = asksDirOf(main, {});
   const { id } = createAsk(dir, {
     kind: "question",
@@ -180,16 +202,15 @@ it("in its own project the named session's answer waits behind the user's too, a
     options: [AS_CARDED, "Steer"],
     card: true,
   });
-  const accept = () =>
-    runGroup("node", [front, "answer", id, "1"], { encoding: "utf8", env: { ...env, RISA_ASKS_DIR: dir } });
-  const first = accept();
+  const accept = () => run(ASK, ["answer", id, "1"], { ...env, RISA_ASKS_DIR: dir });
+  const first = await accept();
   expect(first.status, first.stderr).toBe(0);
   // Filed, for the dispatcher to apply: a second finds it there, as it would the user's.
   expect(getAsk(dir, id)?.answeredAt).toBeNull();
   expect(hub("answers.list", { project: "bakery" }).bakery.answers).toMatchObject([
     { id, acceptedBy: { project: "bakery", session: "backlog" } },
   ]);
-  expect(accept().stderr).toMatch(/already waits to be applied/);
+  expect((await accept()).stderr).toMatch(/already waits to be applied/);
 
   // An older release's digest names a card by an id that another card has on the hub.
   const taken = card("orchard");
@@ -200,10 +221,10 @@ it("in its own project the named session's answer waits behind the user's too, a
     options: [AS_CARDED, "Steer"],
   };
   digest("orchard", { asks: [old] });
-  expect(fleet("answer", "orchard", taken, AS_CARDED).status).toBe(1);
+  expect((await fleet(["answer", "orchard", taken, AS_CARDED])).status).toBe(1);
 });
 
-it("answers another project's asks from the main chat by the same rules, in that project's queue, and ends none", () => {
+it("answers another project's asks from the main chat by the same rules, in that project's queue, and ends none", async () => {
   const file = join(main, "risa.json");
   const before = readFileSync(file, "utf8");
   const config = JSON.parse(before);
@@ -211,13 +232,10 @@ it("answers another project's asks from the main chat by the same rules, in that
   try {
     awayOn();
     digest("orchard", { shared: true });
-    const run = (/** @type {string} */ front, /** @type {string[]} */ args, more = {}) =>
-      runGroup("node", [new URL(front, import.meta.url).pathname, ...args], {
-        encoding: "utf8",
-        env: { ...env, RISA_CONFIG: file, RISA_ASKS_DIR: asksDirOf(main, {}), ...more },
-      });
+    const ask = (/** @type {string[]} */ args, more = {}) =>
+      run(ASK, args, { ...env, RISA_CONFIG: file, RISA_ASKS_DIR: asksDirOf(main, {}), ...more });
     const answer = (/** @type {string} */ id, /** @type {string} */ reply, more = {}) =>
-      run("./ask-front.ts", ["answer", `orchard/${id}`, reply], more);
+      ask(["answer", `orchard/${id}`, reply], more);
     const ofOrchard = (/** @type {string} */ id) => hub("asks.get", { project: "orchard", id }).ask;
     const queued = (/** @type {string} */ project, /** @type {string} */ id) =>
       (hub("answers.list", { project })[project]?.answers ?? []).filter(
@@ -228,35 +246,35 @@ it("answers another project's asks from the main chat by the same rules, in that
     // A card: the named session's build waits in orchard's queue, behind any answer of the user's there.
     const id = card("orchard");
     const bakerys = hub("answers.list", { project: "bakery" }).bakery?.answers.length ?? 0;
-    expect(answer(id, "Steer").status).toBe(1);
+    expect((await answer(id, "Steer")).status).toBe(1);
     expect(queued("orchard", id)).toEqual([]);
-    const taken = answer(id, "1");
+    const taken = await answer(id, "1");
     expect(taken.status, taken.stderr).toBe(0);
     expect(taken.stdout).toContain(`orchard/${id} accepted: ${AS_CARDED}`);
     expect(ofOrchard(id).answeredAt ?? null).toBeNull();
     expect(queued("orchard", id)).toMatchObject([{ reply: "1", acceptedBy }]);
     expect(hub("answers.list", { project: "bakery" }).bakery?.answers.length ?? 0).toBe(bakerys);
-    expect(answer(id, "1").stderr).toMatch(/already waits to be applied/);
+    expect((await answer(id, "1")).stderr).toMatch(/already waits to be applied/);
 
     // Another backlog session of the main project isn't the one named for cards.
     const sessions = join(main, ".loops", ".sessions");
     writeFileSync(join(sessions, "backlog-pears.json"), JSON.stringify({ kind: "backlog", pid: 4343 }));
     const extra = { RISA_SESSION_NAME: "backlog-pears", RISA_SESSION_PID: "4343" };
     const other = card("orchard");
-    const refused = answer(other, "1", extra);
+    const refused = await answer(other, "1", extra);
     expect(refused.status).toBe(1);
     expect(refused.stderr).toMatch(/away mode/);
     expect(queued("orchard", other)).toEqual([]);
     expect(ofOrchard(other).answeredAt ?? null).toBeNull();
 
     // Any other question says which session answered it, and one that waits for the user isn't dismissed.
-    const ask = { kind: "question", askedAt: at, topic: "pears-0", text: "Ripe?", options: ["yes", "no"] };
-    const plain = hub("asks.create", { project: "orchard", machine: "larder", ask }).id;
-    const done = run("./ask-front.ts", ["asks", "--done", `orchard/${plain}`]);
+    const ripe = { kind: "question", askedAt: at, topic: "pears-0", text: "Ripe?", options: ["yes", "no"] };
+    const plain = hub("asks.create", { project: "orchard", machine: "larder", ask: ripe }).id;
+    const done = await ask(["asks", "--done", `orchard/${plain}`]);
     expect(done.status).toBe(1);
     expect(done.stderr).toMatch(/away mode is on/);
     expect(ofOrchard(plain).doneAt ?? null).toBeNull();
-    const said = answer(plain, "1");
+    const said = await answer(plain, "1");
     expect(said.status, said.stderr).toBe(0);
     expect(ofOrchard(plain)).toMatchObject({ answer: "yes", awayBy: acceptedBy });
   } finally {
@@ -303,7 +321,7 @@ it("goes on, on again, off and off again on the hub's one row, each seen by the 
   await twiceOff();
 });
 
-it("queues the acceptor's build of a card of its own, and nothing for its settle (RISA-5823)", () => {
+it("queues the acceptor's build of a card of its own, and nothing for its settle (RISA-5823)", async () => {
   awayOn();
   const dir = asksDirOf(main, {});
   const { id } = createAsk(dir, {
@@ -314,25 +332,25 @@ it("queues the acceptor's build of a card of its own, and nothing for its settle
     options: [AS_CARDED, "Steer"],
   });
   const answer = (/** @type {string[]} */ ...more) =>
-    runGroup("node", [ASK, "answer", id, AS_CARDED, ...more], {
-      encoding: "utf8",
-      cwd: main,
-      env: { ...env, RISA_CONFIG: join(main, "risa.json"), RISA_ASKS_DIR: dir },
+    run(ASK, ["answer", id, AS_CARDED, ...more], {
+      ...env,
+      RISA_CONFIG: join(main, "risa.json"),
+      RISA_ASKS_DIR: dir,
     });
   const queued = () =>
     (hub("answers.list", { project: "bakery" }).bakery?.answers ?? []).filter(
       (/** @type {any} */ a) => a.id === id,
     );
-  const settled = answer("--settled");
+  const settled = await answer("--settled");
   expect(settled.status, settled.stderr).toBe(1);
   expect(queued()).toEqual([]);
-  const taken = answer();
+  const taken = await answer();
   expect(taken.status, taken.stderr).toBe(0);
   expect(queued()).toHaveLength(1);
   expect(getAsk(dir, id)).toMatchObject({ answeredAt: null });
 });
 
-describe("a lead whose launch no record has (RISA-1427)", () => {
+describe("a lead whose launch no record has (RISA-1427)", async () => {
   const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   /** The env of a headless launch under a lead's name, which matches no record. */
   const unmatched = () => {
@@ -359,17 +377,14 @@ describe("a lead whose launch no record has (RISA-1427)", () => {
     writeFileSync(file, prd);
     writeFileSync(join(wt, "card.md"), "**Build:** the pears.\n\n1. Poach them.\n");
 
-    const run = (/** @type {string} */ front, /** @type {string[]} */ args, cwd = main) =>
-      runAsync(process.execPath, [front, ...args], {
-        cwd,
-        env: { ...unmatched(), RISA_ASKS_DIR: asks, RISA_CONFIG: join(main, "risa.json") },
-      });
+    const asLead = { ...unmatched(), RISA_ASKS_DIR: asks, RISA_CONFIG: join(main, "risa.json") };
     const said = ["--said", "bake them"];
-    const tried = await Promise.all([
-      run(ASK, ["answer", own.id, "1", ...said]),
-      run(CARD, ["pears-0", "--answered", AS_CARDED, "--text-file", join(wt, "card.md")], wt),
-      run(FLEET, ["--main", main, "answer", "orchard", theirs, AS_CARDED, ...said]),
-    ]);
+    const card1 = ["pears-0", "--answered", AS_CARDED, "--text-file", join(wt, "card.md")];
+    const tried = [
+      await run(ASK, ["answer", own.id, "1", ...said], asLead),
+      await run(CARD, card1, asLead, wt),
+      await fleet(["answer", "orchard", theirs, AS_CARDED, ...said], asLead),
+    ];
     for (const { status, stderr } of tried) {
       expect(status, stderr).toBe(1);
       expect(stderr).toContain("lead-ovens is a lead, which never answers a card");

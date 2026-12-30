@@ -12,7 +12,6 @@ import {
   rotateSelfLanes,
   settingsOf,
   shown,
-  until,
 } from "./test-support/rotate-fixture.mjs";
 
 rotateSelfLanes();
@@ -29,11 +28,8 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
     root,
     rotatedInto,
     scripts,
-    selfSession,
-    start,
-    state,
+    seededSession,
     stateFile,
-    stubPid,
     wt,
   } = rotateSelfLane();
 
@@ -44,25 +40,49 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         if (!existsSync(planDir())) git(main, "worktree", "add", "-q", "-b", "plan/w", planDir(), "dev");
       });
 
-      it("ends the plan session and opens a fresh (not resumed) planner of the same topic", async () => {
-        const old = await selfSession("plan-w", { cwd: planDir() });
+      // The rotation here is a dozen cold node starts (RISA-2510): every wait ends on its event within a load-scaled bound.
+      /** P's value, or a failure naming WHAT once a scaled bound passes. */
+      const within = (what, p, ms = 10_000) => {
+        let timer;
+        const late = new Promise((_, fail) => {
+          timer = setTimeout(() => fail(new Error(`timed out waiting for ${what}`)), scaledWait(ms));
+        });
+        return Promise.race([p, late]).finally(() => clearTimeout(timer));
+      };
+
+      /** plan-w's live session, running rotate --self with ARGS. */
+      const planner = (args) =>
+        seededSession(
+          "plan-w",
+          { kind: "plan", topic: "w", model: "sonnet", remote: "plan-w" },
+          { dir: planDir(), args },
+        );
+
+      it("ends the plan session and opens a fresh (not resumed) planner of the same topic, the brief leading its prompt, on the model named", async () => {
+        const text = "Fictional hand-over: the slice split is decided.";
+        // Beside the repo: session.sh deletes a stale brief at the session's own path as it starts.
+        const file = join(root, "plan-brief.md");
+        writeFileSync(file, `${text}\n`);
+        const old = await planner(`--brief ${file} --model haiku`);
         expect(old.code).toBe("0");
         expect(old.out).toContain(
-          `Rotating plan-w: pid ${old.pid} (the calling session): a new planner of w opens`,
+          `Rotating plan-w: pid ${old.pid} (the calling session), with a brief: a new planner of w opens`,
         );
-        const line = (await rotatedInto("plan-w")).split("\n")[0] ?? "";
+        const line = (await rotatedInto("plan-w", 20_000)).split("\n")[0] ?? "";
         expect(line).toMatch(
           new RegExp(
-            `^rotate-into line: cd ${planDir()} && ${scripts("sessions/rotate-into.sh")} plan-w ${old.pid} --waiter \\d+$`,
+            `^rotate-into line: cd ${planDir()} && ${scripts("sessions/rotate-into.sh")} plan-w ${old.pid} --model haiku --brief ${file} --waiter \\d+$`,
           ),
         );
-        expect((await old.s.done).code).toBe(143);
+        expect(await within("the old session's end", old.s.done)).toMatchObject({ code: 143 });
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
         const fresh = record("plan-w");
         expect(fresh).toMatchObject({
           kind: "plan",
           topic: "w",
-          model: "sonnet",
+          // The model it named, which the fresh one goes on with.
+          model: "haiku",
+          modelBy: "asked",
           dir: planDir(),
           headless: "true",
         });
@@ -75,7 +95,7 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
           "--permission-mode",
           "auto",
           "--model",
-          "sonnet",
+          "haiku",
           "--remote-control",
           shown("plan-w", "plan", "plan-w"),
         ]);
@@ -83,47 +103,20 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         expect(args).not.toContain("--continue");
         expect(args).not.toContain("--resume");
         const prompt = promptOf(args);
-        expect(prompt.startsWith('You are the planning agent for "w":')).toBe(true);
-        expect(prompt).not.toContain("Brief from the session before");
-      });
-
-      // Each rotation here is a dozen cold node starts (RISA-2510: three in one case outran 20 s in
-      // CI): one per case, and every wait ends on its event within a load-scaled bound.
-      /** P's value, or a failure naming WHAT once a scaled bound passes. */
-      const within = (what, p, ms = 10_000) => {
-        let timer;
-        const late = new Promise((_, fail) => {
-          timer = setTimeout(() => fail(new Error(`timed out waiting for ${what}`)), scaledWait(ms));
-        });
-        return Promise.race([p, late]).finally(() => clearTimeout(timer));
-      };
-
-      it("names the planner's own brief file for --brief-path", async () => {
-        const pathRun = await selfSession("plan-w", { cwd: planDir(), args: "--brief-path" });
-        expect(pathRun.out.trim()).toBe(briefFile("plan-w"));
-        await within("the session's end", finish(pathRun));
-      });
-
-      it("leads the fresh planner's prompt with the brief, on the model named", async () => {
-        const text = "Fictional hand-over: the slice split is decided.";
-        // Beside the repo: session.sh deletes a stale brief at the session's own path as it starts.
-        const file = join(root, "plan-brief.md");
-        writeFileSync(file, `${text}\n`);
-        const old = await selfSession("plan-w", { cwd: planDir(), args: `--brief ${file} --model haiku` });
-        expect(old.code).toBe("0");
-        // The rotate-into it started, on its own bound.
-        await rotatedInto("plan-w", 20_000);
-        await within("the old session's end", old.s.done);
-        const prompt = promptOf(newArgs());
         expect(prompt.startsWith("## Brief from the session before")).toBe(true);
-        // On the model it named, which the fresh one goes on with.
-        expect(record("plan-w")).toMatchObject({ model: "haiku", modelBy: "asked" });
+        expect(prompt.indexOf(text)).toBeGreaterThan(-1);
         expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w":'));
         expect(existsSync(file)).toBe(false);
       });
 
+      it("names the planner's own brief file for --brief-path", async () => {
+        const pathRun = await planner("--brief-path");
+        expect(pathRun.out.trim()).toBe(briefFile("plan-w"));
+        await within("the session's end", finish(pathRun));
+      });
+
       it("refuses --mid-wave before anything ends", async () => {
-        const mid = await selfSession("plan-w", { cwd: planDir(), args: "--mid-wave" });
+        const mid = await planner("--mid-wave");
         expect(mid.code).toBe("1");
         expect(mid.out).toContain("--mid-wave is for an orchestrator; plan-w is a planner");
         expect(() => process.kill(mid.pid, 0)).not.toThrow();
@@ -142,36 +135,28 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         "export function startNamed() {\n  throw new Error('no name');\n}\nfunction startNamedKept(";
       expect(kept).toContain("export function startNamed(");
       writeFileSync(namer, kept.replace("export function startNamed(", failing));
+      // Only what rotate --self does is asked: this rotate-into marks the record and ends nothing.
+      const into = scripts("sessions/rotate-into.sh");
+      const realInto = readFileSync(into, "utf8");
+      writeFileSync(
+        into,
+        `#!/usr/bin/env bash
+"$NODE" ${scripts("sessions/sessions.ts")} set "$1" rotating=true
+echo "$1 rotated into a fresh headless session (stubbed)"
+`,
+      );
       try {
-        const s = start(
-          "bash",
-          [scripts("sessions/session.sh"), "prd-w", "--", "x"],
-          { STUB_MODE: "self", STUB_STAY: "1", STUB_NAME: "prd-w" },
-          wt,
-        );
-        // Ended by the rotate-into it started, once rotate --self returned.
-        await until(() => existsSync(join(state, "rotate.code")));
-        const old = {
-          s,
-          pid: stubPid(),
-          out: stateFile("rotate.out"),
-          code: stateFile("rotate.code").trim(),
-        };
+        const old = await seededSession("prd-w", { kind: "prd", topic: "w" }, { dir: wt, args: "" });
         expect(old.code, old.out).toBe("0");
         expect(old.out).toContain(`Rotating prd-w: pid ${old.pid} (from its record).`);
         expect(old.out).not.toContain("Remote Control");
-        // The namer is restored only once the rotate-into it started is done, however it ends.
-        const log = join(loops, ".sessions/prd-w.rotate.log");
-        const out = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
-        await until(() => /rotated into a fresh headless session|^rotate-into: /m.test(out()), 30_000);
-        expect(out().split("\n")[0]).toMatch(
-          new RegExp(
-            `^rotate-into line: cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${old.pid} --waiter \\d+$`,
-          ),
+        expect((await rotatedInto("prd-w")).split("\n")[0]).toMatch(
+          new RegExp(`^rotate-into line: cd ${wt} && ${into} prd-w ${old.pid} --waiter \\d+$`),
         );
-        expect((await old.s.done).code).toBe(143);
+        await finish(old);
       } finally {
         writeFileSync(namer, kept);
+        writeFileSync(into, realInto);
       }
     });
   });

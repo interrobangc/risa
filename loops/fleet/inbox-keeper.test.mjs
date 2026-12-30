@@ -4,6 +4,7 @@
 // keeper's dispatcher on the machine that holds the `inbox` lease, the backlog session by the project's lead.
 // All projects, machines and sessions are fictional; never this checkout's config or ~/.risa.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -14,6 +15,7 @@ import {
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -21,8 +23,11 @@ import * as door from "./door.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const ME = "mac-a";
+/** Node's own loader, as the fixture's ok(): Vitest's would transform the copy's six hundred modules first. */
+const load = createRequire(import.meta.url);
 
 describe("the front door's inbox hop to the inbox keeper", () => {
+  const compileCache = useCompileCache();
   /** @type {string} */ let root;
   /** @type {Record<string, string>} */ const repos = {};
   /** @type {Record<string, string | undefined>} */ let base;
@@ -75,6 +80,7 @@ describe("the front door's inbox hop to the inbox keeper", () => {
     );
     writeFileSync(join(root, "processes"), "");
     base = childEnv({
+      ...compileCache(root),
       PATH: `${bin}:${process.env.PATH}`,
       HOME: join(root, "home"),
       GIT_AUTHOR_NAME: "T",
@@ -169,7 +175,7 @@ describe("the inbox session is kept where the inbox lease is held", () => {
         ME,
       )
     );
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { pathsOf, tick } = load(scripts("dispatch.mjs"));
     const env = {
       ...fixtureEnv,
       HOME: join(root, "home"),

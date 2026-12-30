@@ -2,7 +2,7 @@
 // job and `back`, on a throwaway repo with a topic worktree and slice branches, an in-memory
 // hub, fake `risa` commands, fake jobs and a fake agent runner. All fictional: a bakery
 // project, topic `crust`, machines oven-a and oven-b.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
@@ -15,9 +15,10 @@ import { doJob, FRONT, gatherFacts, stepWave } from "./lander.ts";
 import * as wakeSeam from "./lander-wake.ts";
 import { facts as landFacts } from "./lander-land.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { GIT_ENV, git, gitOut, hubAt } from "./lander-hub-fixture.ts";
+import { copyFixture, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { GIT_ENV, hubAt, shortGit as git } from "./lander-hub-fixture.ts";
 
+const gitOut = (/** @type {string} */ cwd, /** @type {string[]} */ args) => git(cwd, args).stdout.trim();
 const HERE = dirname(fileURLToPath(import.meta.url));
 const T0 = Date.parse("2026-12-04T09:00:00.000Z");
 const iso = (/** @type {number} */ t) => new Date(t).toISOString();
@@ -33,6 +34,39 @@ const PLAN = `# crust plan
 | 2     | working | —     |
 `;
 
+const sliceIn = (/** @type {string} */ main, /** @type {number} */ n) => join(main, ".loops", `crust-${n}`);
+/** Slice N's loaf in MAIN's worktree for it, committed as TEXT. */
+const bake = (/** @type {string} */ main, /** @type {number} */ n, /** @type {string} */ text) => {
+  const dir = sliceIn(main, n);
+  writeFileSync(join(dir, `loaf-${n}.txt`), text);
+  git(dir, ["add", "-A"]);
+  git(dir, ["commit", "-q", "-m", text.trim()]);
+};
+/** The folder of a bakery repo with a commit on each of slices NS: made once for each NS, then copied. */
+const repos = new Map();
+function bakery(/** @type {number[]} */ ns) {
+  const key = ns.join();
+  if (!repos.has(key)) {
+    // Resolved, as git writes its paths: copyFixture finds them by this name.
+    const at = realpathSync(tempDir("lander-wake-repo-"));
+    const main = join(at, "bakery");
+    mkdirSync(join(main, "docs", "plans"), { recursive: true });
+    git(main, ["init", "-q", "-b", "main"]);
+    writeFileSync(join(main, ".gitignore"), ".loops/\n");
+    writeFileSync(join(main, "docs", "plans", "crust-plan.md"), PLAN);
+    git(main, ["add", "-A"]);
+    git(main, ["commit", "-q", "-m", "init"]);
+    git(main, ["branch", "prd/crust"]);
+    git(main, ["worktree", "add", "-q", join(main, ".loops", "crust"), "prd/crust"]);
+    for (const n of ns) {
+      git(main, ["worktree", "add", "-q", "-b", `slice/crust/${n}`, sliceIn(main, n), "prd/crust"]);
+      bake(main, n, `loaf ${n}\n`);
+    }
+    repos.set(key, at);
+  }
+  return copyFixture(repos.get(key), "lander-wake-", ["bakery"]);
+}
+
 /**
  * A bakery repo: prd/crust in .loops/crust with its plan, slices in .loops/crust-<n> each
  * with a commit and a final hand-off (no check record: CHECKED adds one). A wave on the hub
@@ -41,28 +75,18 @@ const PLAN = `# crust plan
  */
 function fixture(o = {}) {
   const ns = o.slices ?? [1];
-  const root = testTempDir("lander-wake-");
+  const root = bakery(ns);
   const main = join(root, "bakery");
-  mkdirSync(join(main, "docs", "plans"), { recursive: true });
-  git(main, ["init", "-q", "-b", "main"]);
-  writeFileSync(join(main, ".gitignore"), ".loops/\n");
-  writeFileSync(join(main, "docs", "plans", "crust-plan.md"), PLAN);
   // The project config (a copy of this repo's) puts the plans in docs/plans.
   const config = JSON.parse(readFileSync(join(HERE, "..", "..", "risa.json"), "utf8"));
   config.paths.plans = "docs/plans";
   writeFileSync(join(root, "risa.json"), JSON.stringify(config));
-  git(main, ["add", "-A"]);
-  git(main, ["commit", "-q", "-m", "init"]);
-  git(main, ["branch", "prd/crust"]);
   const topicDir = join(main, ".loops", "crust");
-  git(main, ["worktree", "add", "-q", topicDir, "prd/crust"]);
-  const sliceDir = (/** @type {number} */ n) => join(main, ".loops", `crust-${n}`);
+  const sliceDir = (/** @type {number} */ n) => sliceIn(main, n);
   /** @type {Record<number, string>} */
   const heads = {};
   const commit = (/** @type {number} */ n, /** @type {string} */ text) => {
-    writeFileSync(join(sliceDir(n), `loaf-${n}.txt`), text);
-    git(sliceDir(n), ["add", "-A"]);
-    git(sliceDir(n), ["commit", "-q", "-m", text.trim()]);
+    bake(main, n, text);
     heads[n] = gitOut(sliceDir(n), ["rev-parse", "HEAD"]);
     return heads[n];
   };
@@ -72,12 +96,11 @@ function fixture(o = {}) {
     writeFileSync(join(dir, `${n}.json`), JSON.stringify({ at: iso(at), head, final: true }));
   };
   const check = (/** @type {number} */ n, /** @type {string} */ head) => {
-    const gitDir = gitOut(sliceDir(n), ["rev-parse", "--absolute-git-dir"]);
-    writeFileSync(join(gitDir, "bakery-checked"), `${head} quick\n`);
+    writeFileSync(join(main, ".git", "worktrees", `crust-${n}`, "bakery-checked"), `${head} quick\n`);
   };
   for (const n of ns) {
-    git(main, ["worktree", "add", "-q", "-b", `slice/crust/${n}`, sliceDir(n), "prd/crust"]);
-    handoff(n, commit(n, `loaf ${n}\n`));
+    heads[n] = gitOut(sliceDir(n), ["rev-parse", "HEAD"]);
+    handoff(n, heads[n]);
     if (o.checked) check(n, heads[n]);
   }
   // The machine's accounts: `work` is current; the caller runs under another folder.

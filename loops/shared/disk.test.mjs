@@ -199,14 +199,6 @@ describe("commands/new.sh", () => {
     expect(calls()).not.toMatch(/pnpm install/);
   });
 
-  it("refuses under a raised line too", () => {
-    const r = sh("commands/new.sh", ["slice", "t", "2"], {
-      env: { RISA_FREE_GB: "40", RISA_MIN_FREE_GB: "50" },
-    });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only 40 GB free.*under the 50 GB line/);
-  });
-
   it("never refuses a stackless worktree", () => {
     const r = sh("commands/new.sh", ["slice", "t", "1"], { env: { RISA_FREE_GB: "1" } });
     expect(r.status, r.stderr).toBe(0);

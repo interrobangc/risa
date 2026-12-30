@@ -1,12 +1,10 @@
 // `pnpm prd rotate --self`'s hand-off once rotate-into is started, and the inbox session, against
 // test-support/rotate-fixture.mjs's throwaway repo and stub claude (split from rotate-self.test.mjs).
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  ADMIRALS,
-  SETTINGS,
   env,
   finish,
   git,
@@ -17,8 +15,9 @@ import {
   root,
   rotatedInto,
   runInto,
+  rotateEvents,
   scripts,
-  selfSession,
+  seededSession,
   sessions,
   settingsOf,
   shown,
@@ -36,23 +35,7 @@ useRotateSelf();
 describe("pnpm prd rotate --self", () => {
   describe("says whether the hand-off took once rotate-into is started (RISA-1082)", () => {
     const alive = (pid) => spawnSync("kill", ["-0", String(pid)]).status === 0;
-    /** A run log of the test's own, and its rotate events' outcomes and lines (RISA-1168). */
-    const runLog = () => {
-      const file = join(root, `run-log-${Math.random().toString(36).slice(2)}.jsonl`);
-      return {
-        env: { RISA_RUN_LOG: file },
-        outcomes: () =>
-          existsSync(file)
-            ? readFileSync(file, "utf8")
-                .split("\n")
-                .filter(Boolean)
-                .map((l) => JSON.parse(l))
-                .filter((e) => e.kind === "rotate")
-                .map((e) => [e.outcome, e.line ?? null])
-            : [],
-      };
-    };
-
+    // One that starts, its run log's `opened` with it: rotate-self.test.mjs's first case.
     it("rotate-into refuses: not started, with its reason, and the reason's file is gone", async () => {
       const file = join(root, "gone-brief.md");
       writeFileSync(file, "Fictional notes.\n");
@@ -64,13 +47,14 @@ describe("pnpm prd rotate --self", () => {
         `#!/usr/bin/env bash\n[[ " $* " != *"rotate-front.ts facts "* ]] || rm -f "$FAKE_RM"\nexec ${JSON.stringify(process.execPath)} "$@"\n`,
       );
       chmodSync(join(shim, "node"), 0o755);
-      const log = runLog();
-      const old = await selfSession("backlog", {
+      const log = join(root, "refused-run-log.jsonl");
+      const seen = { kind: "backlog", model: "sonnet", remote: "backlog" };
+      const old = await seededSession("backlog", seen, {
         args: `--brief ${file}`,
-        extra: { ...log.env, PATH: `${shim}:${env.PATH}`, FAKE_RM: file },
+        extra: { RISA_RUN_LOG: log, PATH: `${shim}:${env.PATH}`, FAKE_RM: file },
       });
       expect(old.code).toBe("1");
-      expect(log.outcomes()).toEqual([["failed", lineWith("rotate-into: ", file)]]);
+      expect(rotateEvents(log)).toEqual([["failed", lineWith("rotate-into: ", file)]]);
       expect(old.out).toContain(file);
       expect(old.out).toEqual(lineWith("did not start", `pid ${old.pid}`));
       expect(old.out).not.toEqual(lineWith("rotating", `pid ${old.pid}`));
@@ -79,62 +63,20 @@ describe("pnpm prd rotate --self", () => {
       expect(record("backlog")).not.toHaveProperty("rotating");
       await finish(old);
     });
-
-    it("the record is marked rotating within the wait: the hand-off is under way, exit 0", async () => {
-      const log = runLog();
-      const old = await selfSession("backlog", { extra: log.env });
-      expect(old.code, old.out).toBe("0");
-      expect(log.outcomes()).toEqual([["opened", null]]);
-      // rotate-into's line names this rotate --self as its waiter (RISA-2216), and the new captain.
-      const out = await rotatedInto("backlog");
-      const [, captain] = / --captain ([A-Za-z]+) --waiter \d+$/.exec(out.split("\n")[0] ?? "") ?? [];
-      expect(ADMIRALS).toContain(captain);
-      // The line names the fresh session as the phone shows it (RISA-1131).
-      expect(old.out).toEqual(lineWith("rotating", `pid ${old.pid}`));
-      expect(old.out).toContain(`"${shown("backlog", "backlog", captain)}"`);
-      expect(old.out).not.toContain("did not start");
-      // Marked rotating as it ended.
-      expect((await old.s.done).code).toBe(143);
-      expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
-      expect(record("backlog").pid).not.toBe(old.pid);
-    });
   });
 
   describe("the inbox session", () => {
     const inboxDir = () => join(root, "home/.risa/inbox");
     const inboxEnv = () => ({ RISA_INBOX_DIR: join(root, "elsewhere") });
-    const startInbox = async (extraArgs = "", mode = "self") => {
+    /** Recorded on the old default, opus: the new session must come up on the front door's Sonnet. */
+    const INBOX = { kind: "inbox", model: "opus", remote: "inbox", managed: true };
+    const liveInbox = (opts = {}) => {
       mkdirSync(inboxDir(), { recursive: true });
-      const s = start(
-        "bash",
-        [
-          scripts("sessions/session.sh"),
-          "inbox",
-          "--kind",
-          "inbox",
-          "--managed",
-          "--",
-          // Recorded on the old default: the new session must come up on the front door's Sonnet.
-          "--model",
-          "opus",
-          "--remote-control",
-          "inbox",
-          "x",
-        ],
-        { STUB_MODE: mode, STUB_STAY: "1", STUB_NAME: "inbox", STUB_ARGS: extraArgs },
-        inboxDir(),
-      );
-      await until(() => existsSync(join(state, "ready")));
-      if (mode !== "self") return { s, pid: stubPid() };
-      return { s, pid: stubPid(), out: stateFile("rotate.out"), code: stateFile("rotate.code").trim() };
+      return seededSession("inbox", INBOX, { dir: inboxDir(), ...opts });
     };
-    /**
-     * The new session: in the recorded directory, on Sonnet with the low-effort settings, managed.
-     * Its record and args: a rotation's headless one (the record, its `--bg` launch), else the
-     * stub's in the foreground (the record it saw at start, its args).
-     */
-    const expectFresh = (oldPid, headless = true) => {
-      const atStart = headless ? record("inbox") : JSON.parse(stateFile("record-at-start"));
+    /** The new session: in the recorded directory, on Sonnet with the low-effort settings, managed. */
+    const expectFresh = (oldPid) => {
+      const atStart = record("inbox");
       expect(atStart).toMatchObject({
         kind: "inbox",
         model: "sonnet",
@@ -144,10 +86,8 @@ describe("pnpm prd rotate --self", () => {
       });
       expect(atStart.pid).not.toBe(oldPid);
       expect(atStart).not.toHaveProperty("rotating");
-      const args = headless ? newArgs() : stateFile("args").split("\n");
-      const settings = args[args.indexOf("--settings") + 1] ?? "";
-      if (headless) expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
-      else expect(settings).toEqual(SETTINGS);
+      const args = newArgs();
+      expect(settingsOf(args)).toMatchObject({ disableClaudeAiConnectors: true });
       const at = args.indexOf("--permission-mode");
       expect(args.slice(at, at + 6)).toEqual([
         "--permission-mode",
@@ -242,7 +182,7 @@ describe("pnpm prd rotate --self", () => {
     });
 
     it("refuses a brief or --mid-wave before anything ends", async () => {
-      const old = await startInbox("--brief-path");
+      const old = await liveInbox({ args: "--brief-path" });
       expect(old.code).toBe("1");
       expect(old.out).toContain("no brief");
       expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
@@ -256,7 +196,7 @@ describe("pnpm prd rotate --self", () => {
     });
 
     it("the keep-alive's opener reopens a dead Opus one the same way: its directory, Sonnet low, managed", async () => {
-      const old = await startInbox("", "wait");
+      const old = await liveInbox();
       await finish(old);
       expect(record("inbox").model).toBe("opus");
       rmSync(join(state, "record-at-start"), { force: true });

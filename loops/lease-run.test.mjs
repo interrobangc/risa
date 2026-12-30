@@ -95,8 +95,15 @@ describe("risa lease run", SLOW, () => {
   it("--in-group leaves its caller's other workers alone, one orphaned meanwhile too", () => {
     const root = testTempDir("lease-run-");
     const pids = join(root, "pids");
-    const cmd = [RUN_SH, "run", "--in-group", "--", ...noted(["sleep", "2"])].map((w) => `'${w}'`);
-    const script = `(sleep 600 & echo $! >> "${pids}"; sleep 1) & sleep 601 & echo $! >> "${pids}"; bash ${cmd.join(" ")}; for p in $(cat "${pids}"); do kill "$p" && echo kept; done`;
+    // The command runs until the first worker's parent has gone, so that one is orphaned while it does.
+    const at = (/** @type {string} */ f) => join(root, f);
+    writeFileSync(
+      at("cmd"),
+      `touch "${at("on")}"; while kill -0 $(cat "${at("parent")}") 2>/dev/null; do sleep 0.05; done\n`,
+    );
+    const cmd = [RUN_SH, "run", "--in-group", "--", ...noted(["bash", at("cmd")])].map((w) => `'${w}'`);
+    const orphans = `sleep 600 & echo $! >> "${pids}"; until [ -e "${at("on")}" ]; do sleep 0.05; done`;
+    const script = `( ${orphans} ) & echo $! > "${at("parent")}"; sleep 601 & echo $! >> "${pids}"; bash ${cmd.join(" ")}; for p in $(cat "${pids}"); do kill "$p" && echo kept; done`;
     const r = runGroup("bash", ["-c", script], { env: envFor(root), encoding: "utf8" });
     expect(r.stdout, r.stderr).toBe("kept\nkept\n");
   });
@@ -233,7 +240,7 @@ describe("load runs and the shared check slots", SLOW, () => {
       await queued(second);
       const two = load(root, "two", 2, LIGHT);
       await queued(two);
-      await sleep(1000); // some polls
+      await sleep(600); // some polls
       expect([second.on(), two.on()]).toEqual([false, false]);
       first.end();
       await soon(second.on); // the stand-in goes to the next check, not to the load run
@@ -255,7 +262,7 @@ describe("load runs and the shared check slots", SLOW, () => {
       await soon(held.on);
       const over = check(busy, "over", 2, OVER);
       await Promise.all([queued(third), queued(over)]);
-      await sleep(1000); // some polls
+      await sleep(600); // some polls
       expect([third.on(), over.on()]).toEqual([false, false]);
       await endAll(...none, third, one, held, over);
     });
@@ -311,7 +318,7 @@ describe("load runs and the shared check slots", SLOW, () => {
     });
 
     it("runs within its limit once the mutex is stale, and drops it", () => {
-      const root = left(28);
+      const root = left(29);
       expect(run(root, 20).status).toBe(0);
       expect(inKind(root)).not.toContain(".load-run");
       expect(checkLeases(root)).toEqual([]);

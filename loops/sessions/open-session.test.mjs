@@ -705,10 +705,8 @@ describe("pnpm prd open", () => {
     writeFileSync(join(main, ".gitignore"), "local.txt\n", { flag: "a" });
     git(main, "add", "-f", ".gitignore");
     git(main, "commit", "-q", "-m", "chore: ignore");
-    dead();
-    open(["plan-w"]);
-    const ignoring = git(dir, "rev-parse", "HEAD");
-    expect(ignoring).toBe(git(main, "rev-parse", "dev"));
+    const ignoring = git(main, "rev-parse", "dev");
+    git(dir, "switch", "-q", "--detach", ignoring);
     writeFileSync(join(dir, "local.txt"), "its own\n");
     writeFileSync(join(main, "local.txt"), "the trunk's\n");
     git(main, "add", "-f", "local.txt");

@@ -135,68 +135,50 @@ describe("finishing a store topic's plan", () => {
   useLandHub();
   beforeEach(startLanding);
 
-  it("its command: a refusal with its code, a go and a usage error", () => {
-    checkout(null);
-    const run = (...args) =>
-      runGroup("node", [join(repo, "loops/commands/plan-finish-front.ts"), ...args], {
-        cwd: repo,
-        encoding: "utf8",
-        env: { ...env, PRD_SET_LOG: log(), ROW_FLAGS: JSON.stringify(["draft"]) },
-      });
-    const check = ["throwaway-x", "--repo", repo, "--trunk", "dev", "--skeptic-dir", skeptics, "--check"];
-    const refused = run(...check);
-    expect(refused.status, refused.stderr).toBe(1);
-    expect(refused.stderr).toContain(REFUSAL_CODE_PREFIX);
-    verdict("go", 90 * MIN);
-    expect(run(...check)).toMatchObject({ status: 0, stderr: "" });
-    expect(run("--skeptic-dir", skeptics).status).toBe(2);
-  });
+  const cause = () =>
+    readFileSync(join(root, "run-log.jsonl"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .filter((e) => e.kind === "land-end")
+      .at(-1)?.cause;
 
-  it("lands a draft with no plan branch on a go older than an hour, clearing draft", () => {
+  it("with no plan branch, refuses a draft whose PRD carries no card with the gate on, under the cause card, and lands it with the gate off on a go older than an hour, clearing draft; its command ends 2 on a usage error", () => {
+    const usage = runGroup(
+      "node",
+      [join(repo, "loops/commands/plan-finish-front.ts"), "--skeptic-dir", skeptics],
+      { cwd: repo, encoding: "utf8", env },
+    );
+    expect(usage.status, usage.stderr).toBe(2);
+    const off = readFileSync(config, "utf8");
+    const { planning: _off, ...gated } = JSON.parse(off);
+    writeFileSync(config, JSON.stringify(gated, null, 2));
     checkout(null);
     verdict("go", 90 * MIN);
+    const refused = land(["draft"]);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain("card throwaway-x");
+    expect(set()).toBe("");
+    expect(cause()).toBe("card");
+
+    writeFileSync(config, off);
     const r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stdout).toContain("throwaway-x: plan finished in the store");
     expect(set()).toBe("throwaway-x flags-=draft\n");
   });
 
-  it("refuses a draft whose PRD carries no card with the gate on, under the cause card", () => {
-    const cfg = JSON.parse(readFileSync(config, "utf8"));
-    delete cfg.planning;
-    writeFileSync(config, JSON.stringify(cfg, null, 2));
-    checkout(null);
-    verdict("go", 5 * MIN);
-    const r = land(["draft"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("card throwaway-x");
-    expect(set()).toBe("");
-    const ends = readFileSync(join(root, "run-log.jsonl"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => JSON.parse(l))
-      .filter((e) => e.kind === "land-end");
-    expect(ends.at(-1)?.cause).toBe("card");
-  });
-
   // RISA-3465: land.sh's early check runs in its own shell, so its refusal keeps its cause.
-  it("refuses a plan branch's draft with no verdict at the early check, under the cause skeptic", () => {
-    checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
-    const r = land(["draft"]);
-    expect(r.status).toBe(1);
-    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
-    const ends = readFileSync(join(root, "run-log.jsonl"), "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => JSON.parse(l))
-      .filter((e) => e.kind === "land-end");
-    expect(ends.at(-1)?.cause).toBe("skeptic");
-  });
-
-  it("lands a plan branch of area docs, and refuses one carrying plan files", () => {
-    verdict("go", 5 * MIN);
+  it("refuses a plan branch's draft with no verdict at the early check, under the cause skeptic; on a go lands its area docs, and refuses it carrying plan files", () => {
     const wt = checkout("plan/throwaway-x", { "docs-area.md": "# Area\n" });
     let r = land(["draft"]);
+    expect(r.status).toBe(1);
+    expect(codeOf(r), r.stderr).toBe("draft-no-verdict");
+    expect(cause()).toBe("skeptic");
+    expect(set()).toBe("");
+
+    verdict("go", 5 * MIN);
+    r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(git("log", "-1", "--format=%s", "dev")).toBe("docs(throwaway-x): t");
     expect(set()).toBe("throwaway-x flags-=draft\n");

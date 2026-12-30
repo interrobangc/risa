@@ -1,7 +1,7 @@
 // What serve and dev-sync start and do (ddd-command-router-1-3-2 slice 1, US 7), each case through
 // the front door (`node loops/commands/cli.ts`), and one of each command's (BOTH) through bin/risa
 // too, which must print the same: that the doors hand on alike is arms-starts.test.mjs's. How
-// dev-sync moves a trunk with commits of its own is ../dev-sync.test.mjs's. The harness, its temp
+// dev-sync moves a trunk with commits of its own, and a fetch that fails, are ../dev-sync.test.mjs's. The harness, its temp
 // project, stubs and markers are test-support/arms-record.ts's. Each case checks what it did, as data: the exit
 // code; serve's hook start (its arguments, run from the main checkout), the migrationsBehind hook's
 // (the checkout it was asked about) and the served file each checkout holds after (the kind of
@@ -13,7 +13,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { libChild, merged, withFilesList } from "./arms-checkout.ts";
+import { checkoutArms, libChild, merged, withFilesList } from "./arms-checkout.ts";
 import { PRD, SAMPLE, TRUNK, git, gitDir, installed, nvmrc, runs } from "../test-support/arms-record.ts";
 import { staleImports } from "./sync-renamed.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -96,12 +96,6 @@ const SERVE = [
     args: ["serve", "t", "--port", "a b"],
   },
   {
-    name: "no name, in a slice's worktree",
-    want: { code: 0, serve: ["t-1"], behind: ".loops/t-1", served: { ".loops/t-1": ["dev"] } },
-    args: ["serve"],
-    at: "slice",
-  },
-  {
     name: "no name, in the main checkout",
     want: { code: 0, serve: [], behind: "", served: { main: ["dev"] } },
     args: ["serve"],
@@ -117,19 +111,6 @@ const SERVE = [
     want: { code: 0, serve: ["t", "--stop"], served: {} },
     args: ["serve", "--stop"],
     at: "wt",
-  },
-  {
-    name: "--built",
-    want: { code: 0, serve: ["t", "--built"], behind: ".loops/t", served: { ".loops/t": ["built"] } },
-    args: ["serve", "--built"],
-    at: "wt",
-  },
-  {
-    name: "the last call's kind kept",
-    want: { code: 0, serve: ["t"], behind: ".loops/t", served: { ".loops/t": ["built", "built"] } },
-    args: ["serve"],
-    at: "wt",
-    setup: (f) => writeFileSync(join(gitDir(f.wt), `${SAMPLE.name}-served`), "built 1 2\n"),
   },
   {
     name: "migrations trailing",
@@ -150,30 +131,38 @@ const SERVE = [
     args: ["serve", "nope"],
   },
   {
-    name: "an installed copy",
+    name: "an installed copy, the last call's kind kept",
     want: {
       code: 0,
       serve: ["t"],
       behind: ".loops/t",
-      served: T,
+      served: { ".loops/t": ["built", "built"] },
       env: { RISA_CONFIG: "<root>/repo/.loops/t/risa.json" },
     },
     args: ["serve"],
     at: "wt",
     ...installed,
+    setup: (f) => {
+      installed.setup(f);
+      writeFileSync(join(gitDir(f.wt), `${SAMPLE.name}-served`), "built 1 2\n");
+    },
   },
   {
-    name: "an .nvmrc naming a Node not installed",
-    want: { code: 0, serve: ["t"], behind: ".loops/t" },
-    args: ["serve"],
-    at: "wt",
+    name: "no name, in a slice's worktree, --built, an .nvmrc naming a Node not installed",
+    want: {
+      code: 0,
+      serve: ["t-1", "--built"],
+      behind: ".loops/t-1",
+      served: { ".loops/t-1": ["built"] },
+    },
+    args: ["serve", "--built"],
+    at: "slice",
     setup: nvmrc("19"),
   },
 ].map((c) => (c.want.served ? { ...c, after: servedAll } : c));
 
 /** @type {CheckoutCase[]} */
 const DEV_SYNC = [
-  { name: "two names", want: { code: 1 }, args: ["dev-sync", "a", "b"] },
   devSync({
     name: "off the trunk",
     want: { code: 1, trunk: "unchanged" },
@@ -185,12 +174,6 @@ const DEV_SYNC = [
     want: { code: 1, trunk: "unchanged" },
     args: ["dev-sync"],
     set: (f) => writeFileSync(join(gitDir(f.repo), "MERGE_HEAD"), `${git(f.repo, "rev-parse", "HEAD")}\n`),
-  }),
-  devSync({
-    name: "no origin to fetch",
-    want: { code: 1, trunk: "unchanged" },
-    args: ["dev-sync"],
-    set: (f) => git(f.repo, "remote", "set-url", "origin", join(f.root, "gone.git")),
   }),
   devSync({ name: "up to date", want: { code: 0, trunk: "unchanged" }, args: ["dev-sync"] }),
   devSync({
@@ -253,6 +236,14 @@ describe("what serve and dev-sync start and do", () => {
     },
     scaledWait(90_000),
   );
+
+  it("dev-sync takes one branch name at most, and starts nothing for two", () => {
+    const dir = testTempDir("risa-two-names-");
+    const facts = /** @type {any} */ ({ dir, main: dir, env: { ...process.env } });
+    const start = vi.fn(() => 0);
+    expect(new Map(checkoutArms).get("dev-sync")?.("dev-sync", ["a", "b"], facts, start)).toBe(1);
+    expect(start).not.toHaveBeenCalled();
+  });
 });
 
 describe("the check's file-list folder (RISA-2718)", () => {

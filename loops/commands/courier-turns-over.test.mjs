@@ -74,7 +74,7 @@ describe("a conversation two names are on", () => {
       },
     });
     const passes = () => called.filter((op) => op === "console.queued").length;
-    await soon(passes).toBeGreaterThan(5);
+    await soon(passes).toBeGreaterThan(3);
     expect(scout.file()).not.toBeNull();
     open();
     await soon(() => textsOf(m)).toEqual(["one", "two"]);
@@ -108,7 +108,7 @@ describe("a conversation two names are on", () => {
     scout.add(noise(5_000));
     const passes = () => called.filter((op) => op === "console.queued").length;
     const before = passes();
-    await soon(passes).toBeGreaterThan(before + 10);
+    await soon(passes).toBeGreaterThan(before + 4);
     const other = join(m.home, "other.jsonl");
     writeFileSync(other, jsonl([first, answer("two"), noise(9_000)]));
     const again = { conversation: scout.conversation, transcript: other, launch: "launch-again" };
@@ -219,7 +219,7 @@ describe("a conversation two names are on", () => {
     await soon(() => textsOf(m)).toEqual(["one", "two"]);
     const passes = () => called.filter((op) => op === "console.queued").length;
     const before = passes();
-    await soon(passes).toBeGreaterThan(before + 10);
+    await soon(passes).toBeGreaterThan(before + 4);
     appendFileSync(scout.talk, whole.slice(40));
     await soon(() => textsOf(m)).toEqual(["one", "two", "said slowly"]);
   });

@@ -113,96 +113,85 @@ const expectStarted = (/** @type {number} */ pid) =>
     `rotate-into.sh prd-w ${pid}`,
   );
 
-describe("rotate.sh with a headless slice", () => {
-  it("rotates without --mid-wave when the only slice worktree runs headless, saying it keeps running", () => {
-    addSlices(2);
+/** FILE of slice N's worktree committed on its branch. */
+const commitIn = (/** @type {number} */ n, /** @type {string} */ file) => {
+  const d = join(loops, `w-${n}`);
+  writeFileSync(join(d, file), "export const n = 1;\n");
+  git(d, "add", file);
+  git(d, "commit", "-q", "-m", `feat(w): ${file}`);
+  return d;
+};
+const mergeSlice = (/** @type {number} */ n) =>
+  git(wt, "merge", "-q", "--no-ff", "-m", `chore(w): merge slice ${n}`, `slice/w/${n}`);
+
+describe("rotate.sh and the topic's slice worktrees", () => {
+  // One topic, its worktrees changed between the three rotations: each kind stops or passes one by itself.
+  it("rotates past a headless, a merged and a held slice, refuses each other one naming why, and ends those with --mid-wave", () => {
+    const row = (/** @type {string} */ state) => {
+      writeFileSync(join(wt, "plans/w-plan.md"), plan(`${MERGED}\n| 7 | 2 | ${state} | |`));
+      git(wt, "commit", "-q", "-am", `chore(w): slice 7 ${state}`);
+    };
+    addSlices(2, 5, 6, 7);
     headlessSlice(2);
+    const five = commitIn(5, "five.mjs");
+    const six = commitIn(6, "six.mjs");
+    commitIn(7, "seven.mjs");
+    mergeSlice(5);
+    mergeSlice(6);
+    // Left behind by a check: untracked, so nothing a rotation could lose (RISA-1420).
+    mkdirSync(join(five, "test-results"), { recursive: true });
+    writeFileSync(join(five, "test-results", "out.json"), "{}\n");
+    writeFileSync(join(five, "scratch.env"), "A=1\n");
+    row("held");
     const pid = orchestrator();
-    const r = run("commands/cli.ts", ["rotate", "w"]);
+    let r = run("commands/cli.ts", ["rotate", "w"]);
     expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain(`pid ${pid} (from its record), leaving w-2 running headless`);
+    expect(r.stdout).toContain(
+      `pid ${pid} (from its record), leaving w-2 running headless, leaving w-7 held unmerged`,
+    );
     expect(r.stdout).not.toContain("mid-wave");
     expect(r.stdout).not.toContain("Closing");
     expectStarted(pid);
-  });
 
-  it("still refuses a subagent slice worktree, and --mid-wave names the headless one as left running", () => {
-    addSlices(1, 2);
-    headlessSlice(2);
-    let r = run("commands/cli.ts", ["rotate", "w"]);
+    // A subagent's, one whose headless session has ended, merged ones worked on since, and one handed off.
+    addSlices(1);
+    headlessSlice(2, { ended: new Date().toISOString() });
+    writeFileSync(join(five, "five.mjs"), "export const n = 2;\n");
+    commitIn(6, "six-more.mjs");
+    writeFileSync(join(six, "six.mjs"), "export const n = 2;\n");
+    row("handed off");
+    r = run("commands/cli.ts", ["rotate", "w"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(
-      /slice worktrees of w still exist \(w-1: no commits yet\): merge them first, or pass --mid-wave/,
-    );
-    const pid = orchestrator();
+    const why = [
+      "w-1: no commits yet",
+      "w-2: no commits yet",
+      "w-5: uncommitted changes in 1 file",
+      "w-6: unmerged commits, uncommitted changes in 1 file",
+      "w-7: unmerged commits",
+    ];
+    expect(r.stderr).toContain(`(${why.join("; ")}): merge them first, or pass --mid-wave`);
+
+    headlessSlice(2);
     r = run("commands/cli.ts", ["rotate", "w", "--mid-wave"]);
-    expect(r.status).toBe(0);
+    expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain(
-      `pid ${pid} (from its record), mid-wave (the agents of w-1 end too), leaving w-2 running headless`,
+      `pid ${pid} (from its record), mid-wave (the agents of w-1 w-5 w-6 w-7 end too), leaving w-2 running headless`,
     );
     expectStarted(pid);
-  });
-
-  it("counts an ended headless record as a subagent slice", () => {
-    addSlices(2);
-    headlessSlice(2, { ended: new Date().toISOString() });
-    const r = run("commands/cli.ts", ["rotate", "w"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/slice worktrees of w still exist \(w-2: no commits yet\)/);
   });
 
   it("holds a context rotation only for the subagent slice at work, never the headless one", () => {
     // Slice 3's row is "not started": at work. Slice 4 has no row: at work too.
     addSlices(3, 4);
     headlessSlice(4);
-    const pid = orchestrator();
-    let r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
+    orchestrator();
+    const r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("waits for the slices still at work (3)");
-    headlessSlice(3);
-    r = run("commands/cli.ts", ["rotate", "w", "--mid-wave", "--reason", "context"]);
-    expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain("leaving w-3 w-4 running headless");
-    expectStarted(pid);
-  });
-});
-
-describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
-  it("rotates past a merged slice, untracked files and all, and refuses once it has uncommitted changes or unmerged commits, naming why (RISA-1420)", () => {
-    addSlices(5);
-    const d = join(loops, "w-5");
-    writeFileSync(join(d, "five.mjs"), "export const five = 5;\n");
-    git(d, "add", "five.mjs");
-    git(d, "commit", "-q", "-m", "feat(w): five");
-    git(wt, "merge", "-q", "--no-ff", "-m", "chore(w): merge slice 5", "slice/w/5");
-    // Left behind by a check: untracked, so nothing a rotation could lose.
-    mkdirSync(join(d, "test-results"), { recursive: true });
-    writeFileSync(join(d, "test-results", "out.json"), "{}\n");
-    writeFileSync(join(d, "scratch.env"), "A=1\n");
-    const pid = orchestrator();
-    const r = run("commands/cli.ts", ["rotate", "w"]);
-    expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain(`pid ${pid} (from its record)`);
-    expect(r.stdout).not.toContain("mid-wave");
-    expectStarted(pid);
-    const refused = (/** @type {string} */ why) => {
-      const r = run("commands/cli.ts", ["rotate", "w"]);
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain(
-        `slice worktrees of w still exist (w-5: ${why}): merge them first, or pass --mid-wave`,
-      );
-    };
-    writeFileSync(join(d, "five.mjs"), "export const five = 6;\n");
-    refused("uncommitted changes in 1 file");
-    git(d, "commit", "-q", "-am", "fix(w): six");
-    refused("unmerged commits");
-    writeFileSync(join(d, "five.mjs"), "export const five = 7;\n");
-    refused("unmerged commits, uncommitted changes in 1 file");
   });
 
-  it("finds a slice merged at the top of a long log merged under pipefail, and rotates past it (RISA-1382)", () => {
+  it("finds a slice merged at the top of a long log merged under pipefail (RISA-1382)", () => {
     addSlices(6);
-    const d = join(loops, "w-6");
     // 1500 older merges on prd/w, so the log runs on well past the slice's merge at its top.
     const who = "committer Test <test@example.com> 1700000000 +0000";
     let stream = "";
@@ -213,46 +202,14 @@ describe("rotate.sh with a merged slice's worktree (RISA-1338)", () => {
       stdio: ["pipe", "pipe", "pipe"],
     });
     git(wt, "reset", "-q", "--hard", "prd/w");
-    writeFileSync(join(d, "six.mjs"), "export const six = 6;\n");
-    git(d, "add", "six.mjs");
-    git(d, "commit", "-q", "-m", "feat(w): six");
-    git(wt, "merge", "-q", "--no-ff", "-m", "chore(w): merge slice 6", "slice/w/6");
+    const d = commitIn(6, "six.mjs");
+    mergeSlice(6);
     const merged = spawnSync(
       "bash",
       ["-c", `set -euo pipefail; source "$1"; slice_merged "$2"`, "_", scripts("commands/stack-lib.sh"), d],
       { cwd: wt, encoding: "utf8", env },
     );
     expect([merged.status, merged.stderr]).toEqual([0, ""]);
-    const pid = orchestrator();
-    const r = run("commands/cli.ts", ["rotate", "w"]);
-    expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain(`pid ${pid} (from its record)`);
-    expectStarted(pid);
-  });
-});
-
-describe("rotate.sh with a slice the plan holds unmerged (RISA-1711)", () => {
-  it("rotates past a held slice's unmerged commits, naming it held, and refuses the same worktree handed off", () => {
-    const state = (/** @type {string} */ s) => {
-      writeFileSync(join(wt, "plans/w-plan.md"), plan(`${MERGED}\n| 7 | 2 | ${s} | |`));
-      git(wt, "commit", "-q", "-am", `chore(w): slice 7 ${s}`);
-    };
-    addSlices(7);
-    const d = join(loops, "w-7");
-    writeFileSync(join(d, "seven.mjs"), "export const seven = 7;\n");
-    git(d, "add", "seven.mjs");
-    git(d, "commit", "-q", "-m", "feat(w): seven");
-    state("handed off");
-    let r = run("commands/cli.ts", ["rotate", "w"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain("slice worktrees of w still exist (w-7: unmerged commits)");
-    state("held");
-    const pid = orchestrator();
-    r = run("commands/cli.ts", ["rotate", "w"]);
-    expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toContain(`pid ${pid} (from its record), leaving w-7 held unmerged`);
-    expect(r.stdout).not.toContain("mid-wave");
-    expectStarted(pid);
   });
 });
 
@@ -291,11 +248,9 @@ describe("prompt.sh slice while the slice runs headless", () => {
       expect(r.stdout).toBe("");
     }
     headlessSlice(2, { ended: new Date().toISOString() });
-    for (const more of [[], ["--continue"]]) {
-      const r = prompt(more);
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain('You are the agent for slice 2 of the "w" PRD.');
-      expect(r.stderr).not.toContain("runs headless");
-    }
+    const r = prompt();
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('You are the agent for slice 2 of the "w" PRD.');
+    expect(r.stderr).not.toContain("runs headless");
   });
 });

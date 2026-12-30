@@ -1,10 +1,9 @@
 // Every session records its release (tidy-gaps slice 9, RISA-2112): session.sh writes
 // `release`, its tool folder's package.json version, on every kind's record, headless
-// or not (one headless, one tab and the tender stand for every kind: the release step
+// or not (a tab one stands for every kind here, a headless one in headless-slice.test.mjs: the release step
 // reads no kind), so tidy keeps a live session's release; a tool folder with no readable
 // package.json leaves it empty. Against a throwaway tool folder (these scripts copied
-// in) and project, a stub claude that answers `--bg` and `agents --json` as
-// headless-slice.test.mjs's does and exits at once otherwise, and throwaway sessions folders.
+// in) and project, a stub claude that exits at once, and throwaway sessions folders.
 // Then a session v0.43.1 started, on its own hooks, once `risa` links to this release (RISA-5020):
 // this one's hook watches it, and its scripts rotate and end it (rotate-fixture.mjs's repo and stub).
 import {
@@ -23,7 +22,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { FIXTURE_CONFIG } from "./test-support/config-fixture.mjs";
 import { unpackRelease } from "./test-support/last-release.ts";
 import * as repoOf from "./test-support/rotate-fixture.mjs";
-import { standIn } from "./test-support/stand-in.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops } from "./test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
@@ -45,25 +43,8 @@ const LOOPS_COPY = {
   extra: ["shared/lib.sh", "sessions/session.sh", "inbox-settings.json", "context-settings.json"],
 };
 
-const STUB = `#!/usr/bin/env node
-const fs = require("fs"), path = require("path");
-const S = process.env.STUB_STATE, a = process.argv.slice(2);
-const rowFile = path.join(S, "row.json");
-const v = (f) => { const i = a.indexOf(f); return i < 0 ? undefined : a[i + 1]; };
-if (a[0] === "--bg") {
-  const sid = v("--session-id"), id = sid.slice(0, 8), name = v("--name") ?? "s";
-  console.log("backgrounded · " + id + " · " + name);
-  fs.writeFileSync(rowFile, JSON.stringify({ pid: Number(process.env.STUB_PID), id, cwd: process.cwd(),
-    kind: "background", startedAt: Date.now(), sessionId: sid, name, status: "busy", state: "working" }));
-} else if (a[0] === "agents") {
-  console.log(JSON.stringify(fs.existsSync(rowFile) ? [JSON.parse(fs.readFileSync(rowFile, "utf8"))] : []));
-}
-`;
-
 /** @type {string} */ let root;
 /** @type {string} */ let project;
-/** @type {string} */ let state;
-/** @type {{ pid: number }} */ let sleeper;
 /** @type {NodeJS.ProcessEnv} */ let env;
 
 /** A git folder with the fixture config named NAME. */
@@ -88,15 +69,12 @@ const tool = (/** @type {string} */ dir, /** @type {string | null} */ version) =
 beforeAll(() => {
   root = realpathSync(tempDir("session-release-test-"));
   project = join(root, "project");
-  state = join(root, "state");
   repo(project, "harbor");
   tool(join(root, "tool"), "9.8.7");
   tool(join(root, "bare"), null);
-  mkdirSync(state);
   const stub = join(root, "claude-stub");
-  writeFileSync(stub, STUB);
+  writeFileSync(stub, "#!/bin/sh\nexit 0\n");
   chmodSync(stub, 0o755);
-  sleeper = standIn();
   const machine = join(root, "machine.json");
   writeFileSync(
     machine,
@@ -109,9 +87,6 @@ beforeAll(() => {
     RISA_MACHINE_CONFIG: machine,
     RISA_CLAUDE_BIN: stub,
     RISA_CLAUDE_CONFIG_DIR: join(root, "claude"),
-    STUB_STATE: state,
-    STUB_PID: String(sleeper.pid),
-    RISA_HEADLESS_WAIT: "2",
   };
   for (const k of ["RISA_CONFIG", "RISA_CONFIG_FOUND", "RISA_MAIN", "CLAUDE_CONFIG_DIR"]) delete env[k];
 }, scaledWait(60_000));
@@ -122,7 +97,6 @@ afterAll(() => {
 /** session.sh NAME ARGS from the tool folder AT; the record it wrote. */
 const start = (/** @type {string} */ at, /** @type {string} */ name, /** @type {string[]} */ args) => {
   const sessions = join(root, `${at}-${name}.sessions`);
-  rmSync(join(state, "row.json"), { force: true });
   const r = runGroup("bash", [join(root, at, "loops/sessions/session.sh"), name, ...args, "--", "a prompt"], {
     cwd: project,
     encoding: "utf8",
@@ -134,12 +108,8 @@ const start = (/** @type {string} */ at, /** @type {string} */ name, /** @type {
 };
 
 describe("session.sh records its release", () => {
-  it.each([
-    ["a headless slice", "slice-harbor-3", ["--headless"], "slice"],
-    ["a backlog", "backlog", [], "backlog"],
-    ["a tender", "tender", [], "tender"],
-  ])("%s's record carries the running release", (_, name, args, kind) => {
-    expect(start("tool", name, args)).toMatchObject({ kind, release: "9.8.7" });
+  it("a backlog's record carries the running release", () => {
+    expect(start("tool", "backlog", [])).toMatchObject({ kind: "backlog", release: "9.8.7" });
   });
 
   it("a release with no readable package.json leaves it empty", () => {

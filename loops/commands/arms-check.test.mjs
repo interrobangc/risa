@@ -106,23 +106,16 @@ const CHECK = [
     args: ["check", "--times"],
   },
   {
-    name: "--times with --since, in a worktree",
-    want: { code: 0, times: { from: "repo/.loops/t", args: [...TIMES_LOG, "--since", "2026-01-01"] } },
-    args: ["check", "--since", "2026-01-01", "--times"],
-    at: "wt",
-  },
-  {
-    name: "--times with RISA_CHECK_LOG set",
+    name: "--times with --since and RISA_CHECK_LOG set, in a worktree",
     want: {
       code: 0,
-      times: { from: "repo/.loops/t", args: ["--log", "times.log"] },
+      times: { from: "repo/.loops/t", args: ["--log", "times.log", "--since", "2026-01-01"] },
       env: { RISA_CHECK_LOG: "<root>/times.log" },
     },
-    args: ["check", "--times"],
+    args: ["check", "--since", "2026-01-01", "--times"],
     at: "wt",
     env: (f) => ({ RISA_CHECK_LOG: join(f.root, "times.log") }),
   },
-  { name: "outside a worktree", want: { code: 1 }, args: ["check"] },
   { name: "outside any repo", want: { code: 1 }, args: ["check"], at: "outside" },
   {
     name: "a dirty tree",
@@ -149,60 +142,15 @@ const CHECK = [
     after: inWt,
   },
   {
-    name: "full, capped",
-    want: { code: 0, ran: full, record: "<topic> full --capped" },
-    args: ["check"],
-    at: "wt",
-    env: () => ({ STUB_LEASE: "capped" }),
-    after: inWt,
-  },
-  {
-    name: "full, the tooling joining",
+    name: "quick after a full pass on an earlier commit, capped",
     want: {
       code: 0,
-      ran: { ...full, tooling: ["loops/a.test.mjs", "loops/b.test.mjs"] },
-      record: "<topic> full",
+      ran: { mode: "quick", base: "<c1>", why: "again" },
+      record: "<topic> quick <c1> --capped again",
     },
-    args: ["check"],
-    at: "wt",
-    env: () => ({ STUB_PLAN: "tooling" }),
-    after: inWt,
-  },
-  {
-    name: "full, from a subfolder",
-    want: { code: 0, ran: { ...full, from: "repo/.loops/t/sub" }, record: "<topic> full" },
-    args: ["check"],
-    at: ".loops/t/sub",
-    after: inWt,
-  },
-  {
-    name: "quick, passing",
-    want: { code: 0, ran: quick, record: "<topic> quick <trunk> a why" },
-    args: ["check", "--quick", "a why"],
-    at: "wt",
-    after: inWt,
-  },
-  {
-    name: "quick, failing",
-    want: { code: 3, ran: quick, record: null },
-    args: ["check", "--quick", "a why"],
-    at: "wt",
-    env: failing,
-    after: inWt,
-  },
-  {
-    name: "quick, capped",
-    want: { code: 0, ran: quick, record: "<topic> quick <trunk> --capped a why" },
-    args: ["check", "--quick", "a why"],
-    at: "wt",
-    env: () => ({ STUB_LEASE: "capped" }),
-    after: inWt,
-  },
-  {
-    name: "quick after a full pass on an earlier commit",
-    want: { code: 0, ran: { mode: "quick", base: "<c1>", why: "again" }, record: "<topic> quick <c1> again" },
     args: ["check", "--quick", "again"],
     at: "wt",
+    env: () => ({ STUB_LEASE: "capped" }),
     setup: (f) => {
       const was = git(f.wt, "rev-parse", "HEAD");
       writeFileSync(join(gitDir(f.wt), `${SAMPLE.name}-checked`), `${was} full\n`);
@@ -213,18 +161,15 @@ const CHECK = [
     after: inWt,
   },
   {
-    name: "slice, passing",
+    name: "slice, passing, no rerun due, the trunk merged past its base",
     want: { code: 0, ran: slice, record: "<slice> quick <topic> slice hand-off" },
     args: ["check", "--quick", "slice hand-off"],
     at: "slice",
-    after: inSlice,
-  },
-  {
-    name: "slice, failing",
-    want: { code: 3, ran: slice, record: null },
-    args: ["check", "--quick", "slice hand-off"],
-    at: "slice",
-    env: failing,
+    setup: (f) => {
+      local(f, "m.txt", "m\n");
+      git(f.slice, "merge", "-q", "--no-ff", "-m", "chore: merge the trunk", TRUNK);
+      rerunScript(false)(f);
+    },
     after: inSlice,
   },
   {
@@ -238,29 +183,20 @@ const CHECK = [
     after: inSlice,
   },
   {
-    name: "slice, no rerun due",
-    want: { code: 0, ran: slice, record: "<slice> quick <topic> slice hand-off" },
-    args: ["check", "--quick", "slice hand-off"],
-    at: "slice",
-    setup: rerunScript(false),
-    after: inSlice,
-  },
-  {
-    name: "slice, having merged the trunk past its base",
-    want: { code: 0, ran: slice, record: "<slice> quick <topic> slice hand-off" },
-    args: ["check", "--quick", "slice hand-off"],
-    at: "slice",
-    setup: (f) => {
-      local(f, "m.txt", "m\n");
-      git(f.slice, "merge", "-q", "--no-ff", "-m", "chore: merge the trunk", TRUNK);
+    name: "full in a slice's worktree, from a subfolder, the tooling joining, capped",
+    want: {
+      code: 0,
+      ran: {
+        ...full,
+        wt: "t-1",
+        from: "repo/.loops/t-1/sub",
+        tooling: ["loops/a.test.mjs", "loops/b.test.mjs"],
+      },
+      record: "<slice> full --capped",
     },
-    after: inSlice,
-  },
-  {
-    name: "full in a slice's worktree",
-    want: { code: 0, ran: { ...full, wt: "t-1" }, record: "<slice> full" },
     args: ["check"],
-    at: "slice",
+    at: ".loops/t-1/sub",
+    env: () => ({ STUB_PLAN: "tooling", STUB_LEASE: "capped" }),
     after: inSlice,
   },
   {
@@ -271,35 +207,40 @@ const CHECK = [
     base: BUILDERS,
     after: inWt,
   },
+  // Let through, these four end at a plan that fails or gives no mode: refused, no plan is asked.
   {
     name: "full, on a builder's topic, by the user's word",
-    want: { code: 0, ran: full, record: "<topic> full" },
+    want: { code: 1, ran: { ...full, planOnly: true }, record: null },
     args: ["check", "--by-user", "run it all here"],
     at: "wt",
+    env: () => ({ STUB_PLAN: "fail" }),
     base: BUILDERS,
     after: inWt,
   },
   {
     name: "quick, on a builder's topic",
-    want: { code: 0, ran: quick, record: "<topic> quick <trunk> a why" },
+    want: { code: 1, ran: { ...quick, planOnly: true }, record: null },
     args: ["check", "--quick", "a why"],
     at: "wt",
+    env: () => ({ STUB_PLAN: "fail" }),
     base: BUILDERS,
     after: inWt,
   },
   {
     name: "full, on a builder's topic with no CI workflow",
-    want: { code: 0, ran: full, record: "<topic> full" },
+    want: { code: 1, ran: { ...full, planOnly: true }, record: null },
     args: ["check"],
     at: "wt",
+    env: () => ({ STUB_PLAN: "empty" }),
     base: BUILDERS_NO_CI,
     after: inWt,
   },
   {
     name: "full, on an orchestrator's topic with a CI workflow",
-    want: { code: 0, ran: full, record: "<topic> full" },
+    want: { code: 1, ran: { ...full, planOnly: true }, record: null },
     args: ["check"],
     at: "wt",
+    env: () => ({ STUB_PLAN: "fail" }),
     base: ORCHESTRATED,
     after: inWt,
   },
@@ -314,22 +255,6 @@ const CHECK = [
     at: "wt",
     base: BUILDERS,
     setup: (f) => git(f.wt, "checkout", "-q", "-b", `${SAMPLE.branches.prefixes.hotfix}h`),
-    after: inWt,
-  },
-  {
-    name: "the plan failing",
-    want: { code: 1, ran: { ...full, planOnly: true }, record: null },
-    args: ["check"],
-    at: "wt",
-    env: () => ({ STUB_PLAN: "fail" }),
-    after: inWt,
-  },
-  {
-    name: "the plan giving no mode",
-    want: { code: 1, ran: { ...full, planOnly: true }, record: null },
-    args: ["check"],
-    at: "wt",
-    env: () => ({ STUB_PLAN: "empty" }),
     after: inWt,
   },
   {
@@ -443,7 +368,7 @@ function check(/** @type {CheckCase} */ c, /** @type {Seen} */ seen) {
 }
 
 /** The cases through bin/risa too, which must print the same: that the doors hand on alike is arms-starts.test.mjs's. */
-const BOTH = ["--times", "full, passing", "slice, passing"];
+const BOTH = ["--times", "full, passing", "slice, passing, no rerun due, the trunk merged past its base"];
 
 describe("what check starts and does", () => {
   it(
@@ -495,6 +420,8 @@ describe("check's refused arguments", () => {
       ["--by-user"],
     ])
       expect(run("check", args, h, start), args.join(" ")).toBe(1);
+    // Outside a worktree there is nothing to check.
+    for (const args of [[], ["--quick", "x"]]) expect(run("check", args, { ...h, dir: root }, start)).toBe(1);
   });
 });
 

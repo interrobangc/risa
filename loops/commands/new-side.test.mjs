@@ -40,10 +40,6 @@ ${fields(" · Repo: nowhere")}
 
 ${fields(" · Repo: offside")}
 
-## Slice 5: At home
-
-${fields("")}
-
 ## Slice 6: In the side, from a home that isn't Risa's
 
 ${fields(" · Repo: side")}
@@ -179,13 +175,19 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(claudeCalls(run).filter((c) => c.args[0] === "--bg")).toEqual([]);
   });
 
-  it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, making nothing", () => {
+  it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, or by the side's PRD cap, making nothing", () => {
+    sideTopic();
+    // Its topic worktree counts toward the cap.
+    writeFileSync(join(side, ".loops/.prd-cap"), "1\n");
     const before = state();
     const one = (r, text) => {
       expect(r.status, r.out).toBe(1);
       expect(r.err.trim().split("\n"), r.out).toHaveLength(1);
       expect(r.err).toContain(text);
     };
+    const capped = newSh("slice", "u", "1");
+    expect(capped.status, capped.out).toBe(1);
+    expect(capped.out).toContain("already 1 PRD worktrees (cap 1;");
     one(newSh("slice", "t", "3"), 'lists no repo named "nowhere"');
     one(newSh("slice", "t", "4"), "slice: the work switch is off");
     const cfg = join(home, "risa.json");
@@ -193,16 +195,6 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     delete raw.tool.self;
     writeFileSync(cfg, JSON.stringify(raw));
     one(newSh("slice", "t", "6"), "refused: slice t-6: Repo: side is another project");
-    expect(state()).toEqual(before);
-  });
-
-  it("counts the side's topic worktree toward the side's PRD cap", () => {
-    sideTopic();
-    writeFileSync(join(side, ".loops/.prd-cap"), "1\n");
-    const before = state();
-    const r = newSh("slice", "u", "1");
-    expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("already 1 PRD worktrees (cap 1;");
     expect(state()).toEqual(before);
   });
 
@@ -235,9 +227,20 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     SEVEN_STARTS,
   );
 
-  it("reruns a home Sonnet slice on its kept worktree: on opus, its attempt tagged, no second worktree (RISA-3444)", () => {
+  it("makes a slice with no other Repo in the home, its headless session on the stub claude (RISA-4095); --redo reruns it on its kept worktree: on opus, its attempt tagged, no second worktree (RISA-3444)", () => {
+    buildablePrompt(home);
     let r = newSh("slice", "t", "8");
     expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("started headless: slice-t-8");
+    // Its launch: the plan's model, the slice's own prompt.
+    const launches = claudeLaunches(run, "slice-t-8");
+    expect(launches).toHaveLength(1);
+    const { args } = launches[0];
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
+    expect(args.some((a) => a.includes("slice prompt for t-8"))).toBe(true);
+    expect(git(join(home, ".loops/t-8"), "branch", "--show-current")).toBe("slice/t/8");
+    expect(r.out).not.toContain("bin/risa");
+    expect(dirs(side)).not.toContain("home-t-8");
     const wt = join(home, ".loops/t-8");
     const attempt = git(home, "rev-parse", "slice/t/8");
     const worktrees = () => git(home, "worktree", "list", "--porcelain");
@@ -254,21 +257,5 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(worktrees()).toBe(before);
     expect(git(home, "rev-parse", "slice/t/8")).toBe(attempt);
     expect(redoModel(home, "t", 8, {})).toBe("opus");
-  });
-
-  it("makes a slice with no Repo in the home, as before, its headless session on the stub claude (RISA-4095)", () => {
-    buildablePrompt(home);
-    const r = newSh("slice", "t", "5");
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("started headless: slice-t-5");
-    // Its launch: the plan's default model, the slice's own prompt.
-    const launches = claudeLaunches(run, "slice-t-5");
-    expect(launches).toHaveLength(1);
-    const { args } = launches[0];
-    expect(args[args.indexOf("--model") + 1]).toBe("opus");
-    expect(args.some((a) => a.includes("slice prompt for t-5"))).toBe(true);
-    expect(git(join(home, ".loops/t-5"), "branch", "--show-current")).toBe("slice/t/5");
-    expect(r.out).not.toContain("bin/risa");
-    expect(dirs(side)).not.toContain("home-t-5");
   });
 });

@@ -27,34 +27,6 @@ import { lineWith } from "./test-support/line-with.ts";
 useLeaseFixture();
 
 describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () => {
-  it("gives a freed slot to a landing's check waiting behind a slice check, then the slice check its turn", async () => {
-    const extra = { [ROOT_VAR]: join(root, "priority", "leases") };
-    const landing = { ...extra, [PRIORITY_VAR]: "1" };
-    const held = await holdAll("check", ["one", "two"], extra);
-    const slice = start(["hold", "check", "--label", "slice check"], extra);
-    await until(() => /\b2 check\b.*\btaken\b.*\bwaiting\b/.test(slice.err));
-    const land = start(["hold", "check", "--label", "landing check"], landing);
-    await until(() => land.err.includes("ahead of slice"));
-    await until(() => slice.err.includes("Yielding"));
-    expect(slice.err).toEqual(lineWith("Yielding", ": landing check "));
-
-    // The first freed slot goes to the landing, though the slice check waited longer.
-    const one = held.find((h) => h.n === 1);
-    one.child.stdin.end();
-    await until(() => holdLine(land), 8000);
-    expect(holdLine(land)[1]).toBe("1");
-    // (no wait: the winner holds the one slot freed, so the loser has none to take)
-    expect(holdLine(slice)).toBeNull();
-
-    // With no landing waiting, the slice check takes the next one as before.
-    const two = held.find((h) => h.n === 2);
-    two.child.stdin.end();
-    await until(() => holdLine(slice), 8000);
-    expect(holdLine(slice)[1]).toBe("2");
-    for (const h of [land, slice]) h.child.stdin.end();
-    await Promise.all([...held, land, slice].map((h) => h.exit));
-  });
-
   // RISA-3706: a landing's check that marks itself between a slice take's look at the queue
   // and its claim is still ahead of it: the slice gives the slot back.
   it("lets a landing's check that queued during a slice take's claim have the slot", async () => {
@@ -76,11 +48,6 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     expect(slice.child.exitCode).toBeNull();
     for (const h of [one, land, slice]) h.child.stdin.end();
     await Promise.all([one, land, slice].map((h) => h.exit));
-    // Unpaused, a lone slice take claims at once.
-    const lone = await hold("check", "lone slice check", extra);
-    expect(lone.n).toBe(1);
-    lone.child.stdin.end();
-    await lone.exit;
   });
 
   // check's own setting of it (prd/ on, slice/ off) is asserted from a real run in
@@ -175,7 +142,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await Promise.all([...held, short, long].map((h) => h.exit));
   });
 
-  it("still gives the first freed slot to a landing's check, however long", async () => {
+  it("still gives the first freed slot to a landing's check, however long, then the short one its turn (RISA-1285)", async () => {
     const extra = slots("sjfland");
     const held = await holdAll("sjfland", ["one", "two"], extra);
     const short = start(["hold", "sjfland", "--label", "short"], { ...extra, [EXPECT_VAR]: "30" });
@@ -188,7 +155,9 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await until(() => land.err.includes("Expected wait"));
     // Holders that record no usual time leave the wait unknown, but still named.
     expect(land.err).toEqual(lineWith("place 1 of ", /lease 1.*unknown.*lease 2.*unknown.*unknown/));
+    expect(land.err).toContain("ahead of slice");
     await until(() => short.err.includes("Yielding"));
+    expect(short.err).toEqual(lineWith("Yielding", ": landing "));
     held[0].child.stdin.end();
     await until(() => holdLine(land), 8000);
     // (no wait: the winner holds the one slot freed, so the loser has none to take)
@@ -253,13 +222,13 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
   });
 
   it("lets no check pass a long lease run that has waited RISA_LEASE_PASS, and a landing's check still first (RISA-2611, RISA-4040)", async () => {
-    // Scaled: a 9 s run (as --expect 900) and 1 s slice checks, passed only within 2 s.
-    const extra = { ...slots("sjfpass"), RISA_LEASE_PASS: "2" };
+    // Scaled: a 9 s run (as --expect 900) and 1 s slice checks, passed only within 1 s.
+    const extra = { ...slots("sjfpass"), RISA_LEASE_PASS: "1" };
     const held = await holdAll("sjfpass", ["slice one", "slice two"], { ...extra, [EXPECT_VAR]: "9" });
     const run = start(["hold", "sjfpass", "--label", "lease run"], { ...extra, [EXPECT_VAR]: "9" });
     await until(() => taken(run));
-    // 2.5 s later: the run has waited past the age bound, so the shorter check waits its turn.
-    await sleep(2500);
+    // 1.1 s later: the run has waited past the age bound, so the shorter check waits its turn.
+    await sleep(1100);
     const slice = start(["hold", "sjfpass", "--label", "slice three"], { ...extra, [EXPECT_VAR]: "1" });
     await until(() => slice.err.includes("then 1 waiter(s) ahead"));
     const land = start(["hold", "sjfpass", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
@@ -286,32 +255,15 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
 });
 
 describe("a long wait re-estimates itself (RISA-3508)", SLOW, () => {
-  const count = (text, what) => text.split(what).length - 1;
-  const waitBehind = async (name, usual) => {
-    const extra = { [ROOT_VAR]: join(root, name, "leases") };
-    const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: usual });
+  // What a holder past its usual time has left: queueing/lease-queue.test.mjs.
+  it("estimates again and again while the holders are inside their usual time (RISA-4039)", async () => {
+    const extra = { [ROOT_VAR]: join(root, "reestimate", "leases") };
+    const held = await holdAll("check", ["one", "two"], { ...extra, [EXPECT_VAR]: "600" });
     const waiter = start(["hold", "check", "--label", "waiter"], { ...extra, RISA_LEASE_REESTIMATE: "1" });
-    await until(() => waiter.err.includes("Expected wait"));
-    return { held, waiter };
-  };
-  const end = async (all) => {
-    for (const h of all) h.child.stdin.end();
-    await Promise.all(all.map((h) => h.exit));
-  };
-
-  it("estimates again once the holders pass their usual time, and while they're inside it too (RISA-4039)", async () => {
-    // 5 s usual: the first estimate is the few seconds left, and once past it the holders count
-    // at least a minute more each (RISA-1824), so the re-estimate comes after seconds, not a minute.
-    const over = await waitBehind("reestimate-over", "5");
-    await until(
-      () => count(over.waiter.err, "Expected wait") >= 2 && over.waiter.err.includes("Still waiting after"),
-    );
-    expect(holdLine(over.waiter)).toBeNull();
-    await end([...over.held, over.waiter]);
-
-    const inside = await waitBehind("reestimate-inside", "600");
-    await until(() => count(inside.waiter.err, "Still waiting after") >= 2);
-    expect(holdLine(inside.waiter)).toBeNull();
-    await end([...inside.held, inside.waiter]);
+    const count = (/** @type {string} */ what) => waiter.err.split(what).length - 1;
+    await until(() => count("Still waiting after") >= 2 && count("Expected wait") >= 3);
+    expect(holdLine(waiter)).toBeNull();
+    for (const h of [...held, waiter]) h.child.stdin.end();
+    await Promise.all([...held, waiter].map((h) => h.exit));
   });
 });

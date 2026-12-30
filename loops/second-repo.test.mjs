@@ -114,7 +114,7 @@ function makeLedger() {
   git(repo, "push", "-q", "origin", TRUNK);
 }
 
-/** The config check and the project-data check, on the repo's own config. */
+/** The config check and the project-data check, on the repo's own config: the second case's, whose config and rule files are the first's. */
 function checkConfig() {
   const at = { RISA_CONFIG: join(repo, CONFIG_DIR) };
   expect(ok("node", [join(LOOPS, "config/config.ts"), "where", repo], repo).trim()).toBe(
@@ -179,7 +179,7 @@ afterEach(() => {
 
 describe("a second repo, from risa init to a landing", () => {
   it(
-    "inits, checks, files, works a slice, checks it and lands to the seam",
+    "inits, files, works a slice, checks it and lands to the seam",
     () => {
       makeLedger();
       const init = risa(["init", ...INIT]);
@@ -191,7 +191,6 @@ describe("a second repo, from risa init to a landing", () => {
       git(repo, "add", CONFIG_DIR, "plans", "docs");
       git(repo, "commit", "-qm", "chore: start risa");
       git(repo, "push", "-q", "origin", TRUNK);
-      checkConfig();
 
       // The backlog: the topic's row, and an item for it (a topic with no row takes none, RISA-1623).
       risa(["backlog", "prd", "add", TOPIC]);

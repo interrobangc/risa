@@ -171,7 +171,8 @@ describe("risa skeptic run", () => {
     expect(argv()[0]).toBe("exec");
   });
 
-  it.each(["ask", "land", "plan", "stall", "hard", "code"])(
+  // The two roles a run's kind picks: the code review's, and the skeptic's for every other kind.
+  it.each(["plan", "code"])(
     "a %s run whose program is out answers from the next reviewer, and says so (RISA-5438)",
     (kind) => {
       const { dir, run, argv, after } = setup();
@@ -242,7 +243,7 @@ describe("risa skeptic run", () => {
   });
 
   it.each(PROGRAMS)(
-    "gives a skeptic on %s nothing that makes its risa calls act as the session running it",
+    "gives a skeptic on %s nothing that makes its risa calls act as the session running it, none of the parent's Claude Code session, and marks it no session (RISA-3760)",
     (_, agents) => {
       const { run, childEnv } = setup(agents);
       const parent = {
@@ -252,33 +253,16 @@ describe("risa skeptic run", () => {
         RISA_SESSION_ID: "launch-1",
         RISA_JOB_ID: "demo-1",
         RISA_CONTEXT_HOOK: "/t/loops/sessions/context.ts",
-      };
-      const r = run([], parent);
-      expect(r.status, r.stderr).toBe(0);
-      const names = Object.keys(childEnv());
-      expect(names).toContain("RISA_MACHINE_CONFIG");
-      for (const name of Object.keys(parent)) expect(names).not.toContain(name);
-      expect(childEnv().RISA_NO_SESSION).toBe("1");
-    },
-  );
-
-  it.each(PROGRAMS)(
-    "gives a skeptic on %s none of the parent's Claude Code session and marks it no session (RISA-3760)",
-    (_, agents) => {
-      const { run, childEnv } = setup(agents);
-      const parent = {
         CLAUDECODE: "1",
         CLAUDE_CODE_SESSION_ID: "parent-session",
         CLAUDE_CODE_MESSAGING_SOCKET: "/t/parent.sock",
         CLAUDE_CODE_MESSAGING_TOKEN: "parent-token",
-        CLAUDE_CONFIG_DIR: "/t/claude-personal",
       };
-      const r = run([], parent);
+      const r = run([], { ...parent, CLAUDE_CONFIG_DIR: "/t/claude-personal" });
       expect(r.status, r.stderr).toBe(0);
       const env = childEnv();
-      for (const name of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET"])
-        expect(env).not.toHaveProperty(name);
-      expect(env).not.toHaveProperty("CLAUDE_CODE_MESSAGING_TOKEN");
+      expect(env).toHaveProperty("RISA_MACHINE_CONFIG");
+      for (const name of Object.keys(parent)) expect(env).not.toHaveProperty(name);
       expect(env.CLAUDE_CONFIG_DIR).toBe("/t/claude-personal");
       expect(env.RISA_NO_SESSION).toBe("1");
     },
@@ -288,6 +272,11 @@ describe("risa skeptic run", () => {
 describe("runSkeptic told of a program that is out", () => {
   it("waits for the telling no longer than its own time limit, and keeps the answer", async () => {
     const { dir } = setup();
+    // Shell scripts, which start at once: the time limit is waited out whole, so it is short.
+    const fake = (/** @type {string} */ name, /** @type {string} */ does) =>
+      writeFileSync(join(dir, name), `#!/bin/sh\n${does}\n`);
+    fake("codex", 'echo "Error: Not logged in. Run \\`codex login\\`." >&2; exit 1');
+    fake("claude", 'printf "decide: keep"');
     vi.stubEnv("RISA_CLAUDE_BIN", join(dir, "claude"));
     onTestFinished(() => void vi.unstubAllEnvs());
     /** @type {AbortSignal | undefined} */
@@ -299,16 +288,11 @@ describe("runSkeptic told of a program that is out", () => {
     const got = await runSkeptic({
       brief: join(dir, "brief.md"),
       cwd: dir,
-      timeLimit: scaledWait(4000),
+      timeLimit: scaledWait(2000),
       launch: () => ({
         ...{ authors: ["claude"], machine: null, permissionMode: "auto", turnLine: ONE_SHOT_TURN_LINE },
         ...{ hook: DEFAULT_HOOK, hookLink: CONTEXT_LINK, onOutage },
-        env: childEnv({
-          PATH: `${dir}${delimiter}${process.env.PATH}`,
-          FAKE_ARGV: join(dir, "argv.json"),
-          FAKE_ANSWER: "decide: keep",
-          FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
-        }),
+        env: childEnv({ PATH: `${dir}${delimiter}${process.env.PATH}` }),
       }),
     });
     expect(got.answer).toBe("decide: keep");

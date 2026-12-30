@@ -16,7 +16,11 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { NO_HAND_OVER } from "./hand-over.ts";
+import { inProcess } from "../test-support/in-process.ts";
+import { send as sendMessage } from "../commands/message-send.ts";
+import { NO_HAND_OVER, handOverTo } from "./hand-over.ts";
+import { isRequestError } from "./request-error.ts";
+import { sessionCommand } from "./session-command.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 
 const compileCache = useCompileCache();
@@ -127,11 +131,37 @@ const run = (/** @type {string[]} */ args, /** @type {Record<string, string>} */
   const r = runGroup(process.execPath, args, { cwd: main, encoding: "utf8", env: { ...env, ...extra } });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
+/** `session ARGS` in this process, its exits those of its front (session-front.ts), which `run` starts. */
+const command = async (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) => {
+  const never = () => {
+    throw new Error("not expected here");
+  };
+  const given = { plans: never, send: () => sendMessage, report: never, topics: never, chat: never };
+  const call = async () => {
+    try {
+      await sessionCommand(args, /** @type {any} */ (given));
+      return 0;
+    } catch (e) {
+      console.error(e.message);
+      return isRequestError(e) ? 2 : 1;
+    }
+  };
+  const r = await inProcess(call, { env: { ...env, ...extra }, cwd: main });
+  return { status: r.status, out: `${r.stdout}${r.stderr}` };
+};
+const FRONT = "loops/commands/session-front.ts";
 const hotfix = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
   run([join(main, "loops/commands/cli.ts"), "hotfix", "x", ...args], extra);
 const restart = (/** @type {Record<string, string>} */ extra = {}, /** @type {string[]} */ args = []) =>
   run([join(main, "loops/dispatch.mjs"), "--restart", ...args], extra);
 const as = (/** @type {string} */ name) => ({ RISA_SESSION_NAME: name });
+/** Who hands over a hotfix, then a restart, the caller's environment being EXTRA's: handOverTo's answers. */
+const asked = (/** @type {Record<string, string>} */ extra) =>
+  [false, true].map((liveOnly) =>
+    handOverTo({ main, env: /** @type {NodeJS.ProcessEnv} */ ({ ...env, ...extra }), liveOnly }),
+  );
+/** The two ways a project has no coordinator set up. */
+const NONE_KEPT = [{ RISA_HUB_URL: "" }, { RISA_KEEP_SESSIONS: "off" }];
 const sent = () => (existsSync(outbox()) ? entries({ dir: outbox() }) : []);
 const logged = (/** @type {string} */ file) =>
   existsSync(join(log, file)) ? readFileSync(join(log, file), "utf8") : "";
@@ -205,28 +235,27 @@ describe("with a coordinator live", () => {
     expect(logged("dispatcher")).toBe("");
   });
 
-  it.each([
-    ["a researcher", "backlog-charts", { role: "researcher" }],
-    ["a named backlog session", "backlog-charts", {}],
-  ])("%s hands over too", (_who, name, extra) => {
-    record(name, "backlog", extra);
+  // Both commands ask handOverTo; one caller of each answer runs them, the others are asked of it.
+  it("a researcher hands both over too, as a named backlog session does", () => {
+    const name = "backlog-charts";
+    record(name, "backlog", { role: "researcher" });
     expect(hotfix(["--open", "Keep the last row"], as(name)).status).toBe(0);
     expect(restart(as(name)).status).toBe(0);
     expect(sent()).toHaveLength(2);
     expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
+    record("backlog-reefs", "backlog");
+    expect(asked(as("backlog-reefs"))).toEqual(Array(2).fill({ session: "backlog-reefs", live: true }));
   });
 
-  it.each([
-    ["a task", "backlog-chore", "backlog", { role: "task" }],
-    ["a hotfix session", "hotfix-y", "hotfix", {}],
-    ["the tender", "tender", "tender", {}],
-    ["a terminal", "", "", {}],
-  ])("%s does both itself", (_who, name, kind, extra) => {
-    if (name) record(name, kind, extra);
-    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], as(name));
+  it("a task does both itself, as a hotfix session, the tender and a terminal do", () => {
+    record("hotfix-y", "hotfix");
+    record("tender", "tender");
+    for (const name of ["hotfix-y", "tender", ""]) expect(asked(as(name)), name).toEqual([null, null]);
+    record("backlog-chore", "backlog", { role: "task" });
+    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], as("backlog-chore"));
     expect(r.status, r.out).toBe(0);
     expect(logged("started")).toContain("hotfix-x");
-    restart(as(name));
+    restart(as("backlog-chore"));
     expect(logged("dispatcher")).toContain("dispatch --every");
     expect(sent()).toEqual([]);
   });
@@ -239,12 +268,11 @@ describe("with a coordinator live", () => {
     expect(existsSync(join(loops, "hotfix-x"))).toBe(false);
   });
 
-  it.each([
-    ["no hub", { RISA_HUB_URL: "" }],
-    ["the kept sessions off", { RISA_KEEP_SESSIONS: "off" }],
-  ])("%s: none is set up, so one still live takes nothing (RISA-5728)", (_why, extra) => {
+  it("no hub, or the kept sessions off: none is set up, so one still live takes a restart alone (RISA-5728)", () => {
     record("backlog", "backlog");
-    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], { ...as("backlog"), ...extra });
+    for (const extra of NONE_KEPT)
+      expect(asked({ ...as("backlog"), ...extra })).toEqual([null, { session: "backlog", live: true }]);
+    const r = hotfix(["--item", "B-1", "--by", "agent", "--open"], { ...as("backlog"), ...NONE_KEPT[0] });
     expect(r.status, r.out).toBe(0);
     expect(logged("started")).toContain("hotfix-x");
     expect(sent()).toEqual([]);
@@ -306,87 +334,82 @@ describe("with no coordinator live (RISA-5728)", () => {
     expect(sent()).toEqual([]);
   });
 
-  it.each([
-    ["no hub", { RISA_HUB_URL: "" }],
-    ["the kept sessions off", { RISA_KEEP_SESSIONS: "off" }],
-  ])("%s: no coordinator is set up, so it opens it here", (_why, extra) => {
-    const r = hotfix(OPEN, { ...as("backlog"), ...extra });
-    expect(r.status, r.out).toBe(0);
-    expect(logged("started")).toContain("hotfix-x");
-    expect(sent()).toEqual([]);
+  it("no hub, or the kept sessions off: no coordinator is set up, so nothing is handed over", () => {
+    expect(asked(as("backlog"))).toEqual([{ session: "backlog", live: false }, null]);
+    for (const extra of NONE_KEPT) expect(asked({ ...as("backlog"), ...extra })).toEqual([null, null]);
   });
 });
 
 describe("a session's mark (RISA-5749)", () => {
   const session = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
-    run([join(main, "loops/commands/session-front.ts"), ...args], {
-      RISA_SESSIONS_DIR: join(loops, ".sessions"),
-      ...extra,
-    });
+    command(args, { RISA_SESSIONS_DIR: join(loops, ".sessions"), ...extra });
+  /** The same, the command started as itself. */
+  const started = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
+    run([join(main, FRONT), ...args], { RISA_SESSIONS_DIR: join(loops, ".sessions"), ...extra });
   const recorded = (/** @type {string} */ name) =>
     JSON.parse(readFileSync(join(loops, ".sessions", `${name}.json`), "utf8"));
   const marked = (/** @type {string} */ name) => recorded(name).interactive;
   const TIDES = "backlog-tides";
   const LEFT_OUT = { role: "researcher", interactive: false, cameUnmarked: "2026-12-30T09:00:00.000Z" };
 
-  it("is set and taken back by the main backlog session, the coordinator or a terminal, and the session told", () => {
+  it("is set and taken back by the main backlog session, the coordinator or a terminal, and the session told", async () => {
     record("backlog", "backlog");
     record("coordinator", "coordinator");
     record(TIDES, "backlog", { role: "researcher" });
-    expect(session(["mark", TIDES, "--interactive"], as("backlog")).status).toBe(0);
+    expect(started(["mark", TIDES, "--interactive"], as("backlog")).status).toBe(0);
     expect(marked(TIDES)).toBe(true);
-    expect(session(["mark", TIDES, "--interactive"], as("coordinator")).status).toBe(0);
+    expect((await session(["mark", TIDES, "--interactive"], as("coordinator"))).status).toBe(0);
     expect(sent()).toMatchObject([{ session: TIDES, from: { session: "backlog" } }]);
-    expect(session(["mark", TIDES, "--unmark"], as("coordinator")).status).toBe(0);
+    expect((await session(["mark", TIDES, "--unmark"], as("coordinator"))).status).toBe(0);
     expect(marked(TIDES)).toBe(false);
-    expect(session(["mark", TIDES, "--interactive"]).status).toBe(0);
+    expect((await session(["mark", TIDES, "--interactive"])).status).toBe(0);
     expect(marked(TIDES)).toBe(true);
     expect(sent()).toHaveLength(3);
   });
 
-  it("changes nothing for another session, its own included, nor on one with no mark or handing over", () => {
+  it("changes nothing for another session, its own included, nor on one with no mark or handing over", async () => {
     const mine = { role: "researcher", interactive: false };
     record("backlog", "backlog");
     record(TIDES, "backlog", mine);
     record("backlog-reefs", "backlog", { ...mine, rotating: true, rotatingAt: new Date().toISOString() });
     record("task-chore", "backlog", { role: "task" });
     record("hotfix-x", "hotfix");
-    expect(session(["mark", TIDES, "--interactive"], as(TIDES)).status).toBe(2);
+    expect((await session(["mark", TIDES, "--interactive"], as(TIDES))).status).toBe(2);
     for (const name of ["backlog-reefs", "task-chore", "hotfix-x", "backlog", "researcher-nobody"])
-      expect(session(["mark", name, "--interactive"], as("backlog")).status, name).toBe(2);
+      expect((await session(["mark", name, "--interactive"], as("backlog"))).status, name).toBe(2);
     for (const name of [TIDES, "backlog-reefs"]) expect(marked(name)).toBe(false);
     for (const name of ["task-chore", "hotfix-x", "backlog"]) expect(marked(name)).toBeUndefined();
     expect(existsSync(join(loops, ".sessions", "researcher-nobody.json"))).toBe(false);
     expect(sent()).toEqual([]);
   });
 
-  it("is refused for an ended session, and once a hand-over has said it is rotating", () => {
+  it("is refused for an ended session, and once a hand-over has said it is rotating", async () => {
     record(TIDES, "backlog", { role: "researcher", interactive: false, rotating: true });
     // The mark it has already is no answer either: the hand-over may have read another.
     for (const flag of ["--interactive", "--unmark"])
-      expect(session(["mark", TIDES, flag]).status, flag).toBe(2);
+      expect((await session(["mark", TIDES, flag])).status, flag).toBe(2);
     record(TIDES, "backlog", { role: "researcher", interactive: false, ended: new Date().toISOString() });
-    expect(session(["mark", TIDES, "--interactive"]).status).toBe(2);
+    expect((await session(["mark", TIDES, "--interactive"])).status).toBe(2);
     expect(marked(TIDES)).toBe(false);
     expect(sent()).toEqual([]);
   });
 
-  it("stands when the session can't be told, which is said", () => {
+  it("stands when the session can't be told, which is said", async () => {
     record(TIDES, "backlog", { role: "researcher", interactive: false });
     mkdirSync(join(outbox(), ".."), { recursive: true });
     writeFileSync(outbox(), "");
-    const r = session(["mark", TIDES, "--interactive"]);
+    const r = await session(["mark", TIDES, "--interactive"]);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("wasn't told");
     expect(marked(TIDES)).toBe(true);
     // The same command again tells it, once (RISA-5755).
     rmSync(outbox());
-    for (let i = 0; i < 2; i++) expect(session(["mark", TIDES, "--interactive"]).status).toBe(0);
+    for (let i = 0; i < 2; i++) expect((await session(["mark", TIDES, "--interactive"])).status).toBe(0);
     expect(sent()).toMatchObject([{ session: TIDES }]);
     expect(recorded(TIDES)).not.toHaveProperty("markUntold");
   });
 
-  it("is refused past a hand-over's grace where no process can be read, and given where it runs on (RISA-5764)", () => {
+  it("is refused past a hand-over's grace where no process can be read, and given where it runs on (RISA-5764)", async () => {
     const old = new Date(Date.now() - 3_600_000).toISOString();
     record(TIDES, "backlog", { role: "researcher", interactive: false, rotating: true, rotatingAt: old });
     // One process can't be looked up; the whole table, which tells who asks, can.
@@ -395,36 +418,36 @@ describe("a session's mark (RISA-5749)", () => {
     writeFileSync(join(broken, "ps"), '#!/bin/sh\ncase "$*" in *"-p "*) exit 3;; esac\nexec /bin/ps "$@"\n', {
       mode: 0o755,
     });
-    const blind = session(["mark", TIDES, "--interactive"], { PATH: `${broken}:${env.PATH}` });
+    const blind = await session(["mark", TIDES, "--interactive"], { PATH: `${broken}:${env.PATH}` });
     expect(blind.status, blind.out).toBe(2);
     expect(marked(TIDES)).toBe(false);
-    expect(session(["mark", TIDES, "--interactive"]).status).toBe(0);
+    expect((await session(["mark", TIDES, "--interactive"])).status).toBe(0);
     expect(marked(TIDES)).toBe(true);
   });
 
-  it("that a hand-over left out is told to the main backlog session, one it kept isn't", () => {
+  it("that a hand-over left out is told to the main backlog session, one it kept isn't", async () => {
     record(TIDES, "backlog", { role: "researcher", interactive: true });
-    expect(session(["unmarked", TIDES]).status).toBe(0);
+    expect((await session(["unmarked", TIDES])).status).toBe(0);
     expect(sent()).toEqual([]);
     record(TIDES, "backlog", { ...LEFT_OUT });
     // Said to nobody yet, it is told by the same command again, and then no more (RISA-5756).
     mkdirSync(join(outbox(), ".."), { recursive: true });
     writeFileSync(outbox(), "");
-    expect(session(["unmarked", TIDES]).status).toBe(1);
+    expect((await session(["unmarked", TIDES])).status).toBe(1);
     rmSync(outbox());
-    expect(session(["unmarked", TIDES]).status).toBe(0);
-    expect(session(["unmarked", TIDES]).status).toBe(2);
+    expect((await session(["unmarked", TIDES])).status).toBe(0);
+    expect((await session(["unmarked", TIDES])).status).toBe(2);
     const [m, ...more] = sent();
     expect(more).toEqual([]);
     expect(m).toMatchObject({ session: "backlog", from: { session: TIDES } });
     expect(m.text).toContain(`session mark ${TIDES} --interactive`);
   });
 
-  it("is told of no session a hand-over didn't leave out (RISA-5756)", () => {
+  it("is told of no session a hand-over didn't leave out (RISA-5756)", async () => {
     record(TIDES, "backlog", { role: "researcher", interactive: false });
     record("task-chore", "backlog", { role: "task" });
     for (const name of [TIDES, "task-chore", "researcher-nobody"])
-      expect(session(["unmarked", name]).status, name).toBe(2);
+      expect((await session(["unmarked", name])).status, name).toBe(2);
     expect(sent()).toEqual([]);
   });
 
@@ -434,7 +457,7 @@ describe("a session's mark (RISA-5749)", () => {
     // The second as after one cut off before the record said it was told: the same report.
     for (let i = 0; i < 2; i++) {
       record(TIDES, "backlog", { ...LEFT_OUT });
-      const r = session(["unmarked", TIDES], { RISA_HUB_URL: "", RISA_ASKS_DIR: asks });
+      const r = started(["unmarked", TIDES], { RISA_HUB_URL: "", RISA_ASKS_DIR: asks });
       expect(r.status, r.out).toBe(0);
     }
     expect(sent()).toEqual([]);
@@ -454,10 +477,11 @@ describe("a session request (RISA-5728)", () => {
   afterAll(() => writeFileSync(config(), withStore));
 
   const request = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ extra = {}) =>
-    run([join(main, "loops/commands/session-front.ts"), ...args], {
-      ...{ RISA_SESSIONS_DIR: join(loops, ".sessions"), RISA_REQUESTS_DIR: join(loops, ".requests") },
-      ...extra,
-    });
+    command(args, { ...folders(), ...extra });
+  const folders = () => ({
+    RISA_SESSIONS_DIR: join(loops, ".sessions"),
+    RISA_REQUESTS_DIR: join(loops, ".requests"),
+  });
   const stored = () => {
     const dir = join(loops, ".requests");
     const files = existsSync(dir) ? readdirSync(dir).filter((f) => /^r\d+\.json$/.test(f)) : [];
@@ -465,30 +489,30 @@ describe("a session request (RISA-5728)", () => {
   };
   const TIDES = ["request", "researcher", "tides", "--interactive"];
 
-  it("a backlog session's is asked of the live coordinator in one message, which opens it", () => {
+  it("a backlog session's is asked of the live coordinator in one message, which opens it", async () => {
     record("coordinator", "coordinator");
     record("backlog", "backlog");
-    const r = request(TIDES, as("backlog"));
+    const r = run([join(main, FRONT), ...TIDES], { ...folders(), ...as("backlog") });
     expect(r.status, r.out).toBe(0);
     expect(stored()).toMatchObject([{ state: "asked", interactive: true, from: "backlog" }]);
     const [m, ...more] = sent();
     expect(more).toEqual([]);
     expect(m).toMatchObject({ session: "coordinator", from: { session: "backlog" } });
     expect(m.text).toMatch(/Open researcher tides, interactive: .* session open r1$/);
-    expect(request(["open", "r1"], as("backlog")).status).toBe(2);
+    expect((await request(["open", "r1"], as("backlog"))).status).toBe(2);
     expect(stored()[0].state).toBe("asked");
-    expect(request(["open", "r1"], as("coordinator")).status).toBe(0);
+    expect((await request(["open", "r1"], as("coordinator"))).status).toBe(0);
     expect(stored()[0]).toMatchObject({ state: "pending", interactive: true });
-    expect(request(["open", "r1"], as("coordinator")).status).toBe(2);
+    expect((await request(["open", "r1"], as("coordinator"))).status).toBe(2);
   });
 
-  it("--now is refused while one is live, and files it for the dispatcher while none is; without it, it waits", () => {
+  it("--now is refused while one is live, and files it for the dispatcher while none is; without it, it waits", async () => {
     record("backlog", "backlog");
-    expect(request(TIDES, as("backlog")).out).toMatch(/None is live/);
-    expect(request(["open", "r1"]).status).toBe(0);
-    expect(request(["request", "researcher", "reefs", "--now"], as("backlog")).status).toBe(0);
+    expect((await request(TIDES, as("backlog"))).out).toMatch(/None is live/);
+    expect((await request(["open", "r1"])).status).toBe(0);
+    expect((await request(["request", "researcher", "reefs", "--now"], as("backlog"))).status).toBe(0);
     record("coordinator", "coordinator");
-    expect(request(["request", "researcher", "shoals", "--now"], as("backlog")).status).toBe(2);
+    expect((await request(["request", "researcher", "shoals", "--now"], as("backlog"))).status).toBe(2);
     expect(stored().map((x) => [x.name, x.state])).toEqual([
       ["tides", "pending"],
       ["reefs", "pending"],
@@ -496,21 +520,21 @@ describe("a session request (RISA-5728)", () => {
     expect(sent()).toHaveLength(1);
   });
 
-  it("the user's terminal is no session, though one is live in its checkout: it files and opens itself", () => {
+  it("the user's terminal is no session, though one is live in its checkout: it files and opens itself", async () => {
     record("researcher-reefs", "backlog", { role: "researcher", dir: main });
-    expect(request(TIDES).status).toBe(0);
+    expect((await request(TIDES)).status).toBe(0);
     expect(stored()).toMatchObject([{ state: "pending" }]);
-    expect(request(["request", "researcher", "shoals"], as("researcher-reefs")).status).toBe(0);
+    expect((await request(["request", "researcher", "shoals"], as("researcher-reefs"))).status).toBe(0);
     const { id } = stored().find((r) => r.name === "shoals");
-    expect(request(["open", id]).status).toBe(0);
+    expect((await request(["open", id])).status).toBe(0);
   });
 
-  it("files and opens nothing for a caller it can't tell: the process table can't be read", () => {
+  it("files and opens nothing for a caller it can't tell: the process table can't be read", async () => {
     const bin = join(root, "no-ps");
     mkdirSync(bin, { recursive: true });
     writeFileSync(join(bin, "ps"), "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
     const blind = { PATH: `${bin}:${env.PATH}` };
-    const r = request(TIDES, blind);
+    const r = await request(TIDES, blind);
     expect(r.status, r.out).not.toBe(0);
     expect(r.out).toMatch(/can't tell which session asks/);
     expect(stored()).toEqual([]);
@@ -519,12 +543,12 @@ describe("a session request (RISA-5728)", () => {
     expect(logged("started")).toBe("");
   });
 
-  it("one that can't be asked for is withdrawn, and says why", () => {
+  it("one that can't be asked for is withdrawn, and says why", async () => {
     record("backlog", "backlog");
     // A file where the outbox's folder goes: the message can't even wait on this machine.
     mkdirSync(join(outbox(), ".."), { recursive: true });
     writeFileSync(outbox(), "");
-    const r = request(TIDES, as("backlog"));
+    const r = await request(TIDES, as("backlog"));
     expect(r.status, r.out).not.toBe(0);
     expect(r.out).toMatch(/withdrawn/);
     expect(stored()).toMatchObject([{ state: "cancelled" }]);
@@ -536,9 +560,9 @@ describe("a session request (RISA-5728)", () => {
     ["a terminal", "", "", {}, {}],
     ["Risa's own call", "backlog", "backlog", {}, { [NO_HAND_OVER]: "1" }],
     ["a project with no coordinator set up", "backlog", "backlog", {}, { RISA_KEEP_SESSIONS: "off" }],
-  ])("%s files it for the dispatcher at once", (_who, name, kind, extra, vars) => {
+  ])("%s files it for the dispatcher at once", async (_who, name, kind, extra, vars) => {
     if (name) record(name, kind, extra);
-    expect(request(TIDES, { ...as(name), ...vars }).status).toBe(0);
+    expect((await request(TIDES, { ...as(name), ...vars })).status).toBe(0);
     expect(stored()).toMatchObject([{ state: "pending" }]);
     expect(stored()[0]).not.toHaveProperty("askedAt");
     expect(sent()).toEqual([]);

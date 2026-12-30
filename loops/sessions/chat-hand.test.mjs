@@ -165,13 +165,19 @@ describe("the hand", () => {
       s.flag();
       return s.at("stop");
     };
-    for (let i = 1; i <= 8; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
-    // A tool that ran, with no mail then, starts the row again: 8 more go on.
+    // The row so far is a file each Stop that goes on counts up (the first is 1: the case above).
+    writeFileSync(s.stops, "6");
+    for (const i of [7, 8]) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
+    expect(readFileSync(s.stops, "utf8")).toBe("8");
+    // A tool that ran, with no mail then, starts the row again: more go on.
     s.flag(false);
     expect(await s.at("tool")).toBe("");
-    for (let i = 9; i <= 16; i++) expect(await stopWith(`message ${i}`)).toContain(`message ${i}`);
+    expect(await stopWith("message 9")).toContain("message 9");
+    expect(readFileSync(s.stops, "utf8")).toBe("1");
+    writeFileSync(s.stops, "7");
+    expect(await stopWith("message 16")).toContain("message 16");
     expect(await stopWith("late")).toBe("");
-    expect([s.asked(), s.file().turn]).toEqual([16, null]);
+    expect([s.asked(), s.file().turn]).toEqual([4, null]);
   });
 
   it("whose text is lost after it printed it leaves the message to be told, even past the turn's own Stop", async () => {

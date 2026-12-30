@@ -183,10 +183,21 @@ const PAUSE_READ = `
   [state, rows].forEach((f, i) => fs.writeFileSync(f, kept[i]));
   return { lines, paused };
 `;
+/** The other release lifts it, in the folder its writer (its argument) left it in. */
 const RESUME = `
+  base = join(base, "writer-" + rest[0], "pause");
   ${PAUSE_HEAD}
   const said = command({ resume: true });
   return { said, lines: sync(), left: left() };
+`;
+/** The state a pause is kept in. */
+const PAUSED_FROM = { lastTickAt: 1767261600000, landIdle: {} };
+const NAMES = `return Object.keys(await from("dispatch.mjs"));`;
+/** What the watchdog reads by a stay-down mark: recover.sh and down.sh are its writers, in shell, and the bytes here are down.sh's shape. */
+const DOWN = `
+  fresh();
+  fs.writeFileSync(mark(".stay-down.json"), JSON.stringify({ at: "2026-01-01T09:00:00.000Z", why: "profiling" }, null, 2) + "\\n");
+  ${READ}
 `;
 /** The dispatchers a release leaves: each one's name, the lock the watchdog reads, and whether it is held. */
 const WORLDS = /** @type {const} */ ([
@@ -271,11 +282,11 @@ const STOP = `
 `;
 
 /**
- * BODIES (a name each), run in one process, each in a folder of its own name and with the environment as it was
+ * BODIES (a name each), run in one process, each in a folder of its own name among WRITER's and with the environment as it was
  * before the last: a start of a release is most of a short script's time. By name, what each said, or its error.
  */
-const each = (/** @type {Record<string, string>} */ bodies) => `
-  const top = base, given = { ...process.env }, all = JSON.parse(rest[0]), left = {};
+const each = (/** @type {number} */ writer, /** @type {Record<string, string>} */ bodies) => `
+  const top = join(base, "writer-${writer}"), given = { ...process.env }, all = JSON.parse(rest[0]), left = {};
   const inEach = async (name, body) => {
     base = join(top, name);
     for (const k of Object.keys(process.env)) if (!(k in given)) delete process.env[k];
@@ -304,15 +315,32 @@ describe(`beside ${OLD}`, () => {
       lastTickAt,
       drain: { state: "limited", unknownReported: true, reported: ["deep"] },
     };
-    const given = JSON.stringify({ finish: [JSON.stringify(finish)], drain: [JSON.stringify(drain)] });
-    const write = each({ marks: LEAVE, incident: INCIDENT, finish: FINISH, drain: DRAIN, cap: CAP });
-    const read = each({
-      marks: READ,
-      incident: INCIDENT_READ,
-      finish: FINISH_READ,
-      drain: DRAIN_READ,
-      cap: TAKE,
+    const given = JSON.stringify({
+      finish: [JSON.stringify(finish)],
+      drain: [JSON.stringify(drain)],
+      pause: [JSON.stringify(PAUSED_FROM)],
     });
+    const write = (/** @type {number} */ writer) =>
+      each(writer, {
+        marks: LEAVE,
+        incident: INCIDENT,
+        finish: FINISH,
+        drain: DRAIN,
+        cap: CAP,
+        pause: PAUSE,
+        names: NAMES,
+        units: UNITS,
+      });
+    const read = (/** @type {number} */ writer) =>
+      each(writer, {
+        marks: READ,
+        incident: INCIDENT_READ,
+        finish: FINISH_READ,
+        drain: DRAIN_READ,
+        cap: TAKE,
+        pause: PAUSE_READ,
+        down: DOWN,
+      });
     /** @type {{ wrote: any, reads: any[] }[] | undefined} */
     let made;
     const said = (/** @type {{ said?: any, error?: string }} */ one) => {
@@ -322,18 +350,19 @@ describe(`beside ${OLD}`, () => {
     /** For each writer: what it left of SUBJECT, and what the old release and this one read there. */
     return (/** @type {string} */ subject) => {
       made ??= /** @type {const} */ ([0, 1]).map((writer) => ({
-        wrote: run(writer, write, given),
-        reads: both(read, "{}"),
+        wrote: run(writer, write(writer), given),
+        reads: both(read(writer), "{}"),
       }));
       return made.map(({ wrote, reads }) => ({
-        left: said(wrote[subject]),
-        reads: reads.map((r) => said(r[subject])),
+        // One only written or only read is said once.
+        left: subject in wrote && said(wrote[subject]),
+        reads: reads.flatMap((r) => (subject in r ? [said(r[subject])] : [])),
       }));
     };
   })();
 
   it("exports from loops/dispatch.mjs every name that release's does, but those ended", () => {
-    const [before, now] = both(`return Object.keys(await from("dispatch.mjs"));`);
+    const [before, now] = subjects("names").map(({ left }) => left);
     expect(before).toContain("tick");
     expect(before.filter((/** @type {string} */ name) => !now.includes(name))).toEqual(ENDED);
   });
@@ -350,10 +379,7 @@ describe(`beside ${OLD}`, () => {
   });
 
   it("reads a stay-down mark, as down.sh writes it, the same", () => {
-    // recover.sh and down.sh are the writers, in shell: the bytes here are down.sh's shape.
-    const mark = `${JSON.stringify({ at: "2026-01-01T09:00:00.000Z", why: "profiling" }, null, 2)}\n`;
-    run(1, `fresh(); fs.writeFileSync(mark(".stay-down.json"), rest[0]); return 1;`, mark);
-    const [before, now] = both(READ);
+    const [before, now] = subjects("down")[0].reads;
     expect(now).toEqual(before);
     expect(now.decision.reason).toMatch(/^stay-down: .*\(profiling\)/);
   });
@@ -390,18 +416,16 @@ describe(`beside ${OLD}`, () => {
   });
 
   it("pauses the same in the state and on the hub, takes the other's pause, and lifts it", () => {
-    const state = { lastTickAt: 1767261600000, landIdle: {} };
     const left = [];
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      const set = run(writer, PAUSE, JSON.stringify(state));
+    for (const [writer, { left: set, reads }] of subjects("pause").entries()) {
       expect(JSON.parse(set.left[1])).toMatchObject({
         "dispatch-pause fixture": { record: { project: "fixture", why: "the oven is out" } },
       });
-      const [before, now] = both(PAUSE_READ);
+      const [before, now] = reads;
       expect(now).toEqual(before);
       expect(now.paused).toMatchObject({ why: "the oven is out", hub: true });
-      const lifted = run(writer === 0 ? 1 : 0, RESUME);
-      expect(JSON.parse(lifted.left[0])).toMatchObject({ ...state, paused: null });
+      const lifted = run(writer === 0 ? 1 : 0, RESUME, String(writer));
+      expect(JSON.parse(lifted.left[0])).toMatchObject({ ...PAUSED_FROM, paused: null });
       expect(JSON.parse(lifted.left[1])).not.toHaveProperty(["dispatch-pause fixture"]);
       left.push([set, lifted]);
     }
@@ -456,7 +480,7 @@ describe(`beside ${OLD}`, () => {
   });
 
   it("writes the dispatcher's and the watchdog's units, the same bytes on launchd and systemd", () => {
-    const [before, now] = both(UNITS);
+    const [before, now] = subjects("units").map(({ left }) => left);
     expect(before).toHaveLength(5);
     expect(now).toEqual(before);
   });

@@ -96,10 +96,13 @@ if (a[0] === "--bg") {
     dir: e.CLAUDE_CONFIG_DIR ?? null, pid: process.pid, job: e.RISA_JOB_ID, name: e.RISA_SESSION_NAME,
     jobs: e.RISA_JOBS_DIR, machine: e.RISA_MACHINE_CONFIG ?? null, hook: e.RISA_CONTEXT_HOOK ?? null }) + "\\n");
   // STUB_TERM_MS: how long it takes to exit on TERM (Claude Code's archive), logged once out.
-  process.on("SIGTERM", () => setTimeout(() => {
+  // STUB_TERM_HELD: it exits on TERM only once the test has written let-go.
+  const out = () => {
+    if (e.STUB_TERM_HELD && !fs.existsSync(path.join(e.STUB_STATE, "let-go"))) return void setTimeout(out, 25);
     fs.appendFileSync(path.join(e.STUB_STATE, "exits"), JSON.stringify({ pid: process.pid, term: true }) + "\\n");
     process.exit(143);
-  }, Number(e.STUB_TERM_MS) || 0));
+  };
+  process.on("SIGTERM", () => setTimeout(out, Number(e.STUB_TERM_MS) || 0));
   setInterval(() => { if (gone()) process.exit(3); }, 200);
   setTimeout(() => process.exit(3), Number(e.STUB_MAX_MS) || 120000);
 }
@@ -455,34 +458,19 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(r.status).toBe(3);
   });
 
-  it("end-session.sh in the fixture tool drops the ended session's mailbox with no warning (RISA-2843)", async ({
+  it("starts the side session in the background with Remote Control, in the caller's CLAUDE_CONFIG_DIR on a machine with accounts; its Stop hook's result ends the job done", async ({
     onTestFinished,
   }) => {
-    const c = setup(onTestFinished);
-    mkdirSync(c.sessions, { recursive: true });
-    writeFileSync(
-      join(c.sessions, "side-gone.json"),
-      JSON.stringify({ kind: "side", pid: 1, ended: "2026-01-02T03:04:05Z" }),
-    );
-    const r = await runAsync("bash", [join(tool, "loops/sessions/end-session.sh"), "side-gone"], {
-      cwd: project,
-      env: c.env,
-      onFinished: onTestFinished,
-    });
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).toBe("");
-  });
-
-  it("starts the side session in the background with Remote Control; its Stop hook's result ends the job done", async ({
-    onTestFinished,
-  }) => {
+    const folder = join(root, "claude-caller");
+    mkdirSync(folder, { recursive: true });
+    const accounts = ["main", "spare"].map((name) => ({ name, dir: join(root, `claude-${name}`) }));
     // A machine whose headless lists no side: every kind runs in the background.
-    const c = setup(onTestFinished, { headless: ["slice"] });
+    const c = setup(onTestFinished, { headless: ["slice"], accounts }, { CLAUDE_CONFIG_DIR: folder });
     const id = await c.startAgent(["--label", "count"]);
     expect(c.job(id)).toMatchObject({
       kind: "agent",
       label: "count",
-      data: { session: `side-${id}`, model: "sonnet", configDir: null, prompt: "Count the fixtures." },
+      data: { session: `side-${id}`, model: "sonnet", configDir: folder, prompt: "Count the fixtures." },
     });
     const rec = c.session(id);
     // The record (found by side-<id>) keeps the label as given; the outside sees the label (RISA-2206).
@@ -493,6 +481,7 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(call).toMatchObject({
       pid: rec.pid,
       name: `side-${id}`,
+      dir: folder,
       jobs: c.jobs,
       machine: c.env.RISA_MACHINE_CONFIG,
     });
@@ -547,23 +536,10 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(c.job(id)).toMatchObject({ state: "done", exit: 0 });
     await until(() => c.session(id).ended);
     expect(alive(rec.pid)).toBe(false);
+    // Its mailbox is dropped by end-session.sh, whose warning would be the log's word of the end (RISA-2843).
+    expect(c.log(id)).toContain(`--- `);
+    expect(c.log(id)).not.toContain("warning:");
     expect((await c.cli(["show", id])).out).toContain(`session: side-${id}`);
-  });
-
-  it("gives a session whose result is in past the stop's wait to exit on its TERM, so Claude Code can archive it (RISA-2531)", async ({
-    onTestFinished,
-  }) => {
-    // The stub takes 3 s to exit on TERM, past STOP_END_WAIT (2 s), well inside CLEAN_END_WAIT.
-    expect(Number(CLEAN_END_WAIT)).toBeGreaterThanOrEqual(15);
-    const c = setup(onTestFinished, {}, { STUB_TERM_MS: "3000" });
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
-    leaveResult(c, id);
-    await until(() => c.job(id).state === "done");
-    await until(() => !alive(pid));
-    // It exited on its own after the TERM, never KILLed.
-    expect(linesOf(String(c.env.STUB_STATE), "exits")).toContainEqual({ pid, term: true });
-    expect(c.log(id)).not.toMatch(/killed/);
   });
 
   it("refuses a --model no program runs, naming it, and writes no job", async ({ onTestFinished }) => {
@@ -572,49 +548,6 @@ printf '{"pid":%s,"kind":"side","started":"%s","ended":"%s"}' "$c" "$at" "$(date
     expect(r.status).not.toBe(0);
     expect(r.err).toContain('"warble-3"');
     expect(existsSync(c.jobs) ? readdirSync(c.jobs) : []).toEqual([]);
-  });
-
-  it("fails the job (exit 1) when the session ends with no result", async ({ onTestFinished }) => {
-    const c = setup(onTestFinished);
-    const id = await c.startAgent();
-    process.kill(c.session(id).pid, "SIGKILL");
-    const w = await c.cli(["wait", id]);
-    expect(w.status).toBe(1);
-    expect(w.out).toMatch(/ended with no result/);
-    expect(c.job(id)).toMatchObject({ state: "failed", exit: 1 });
-  });
-
-  it("stop on a running agent job ends its session and reads stopped", async ({ onTestFinished }) => {
-    const c = setup(onTestFinished);
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
-    const r = await c.cli(["stop", id]);
-    expect(r.status, r.err).toBe(0);
-    expect(r.out).toContain(`job ${id}: stopped`);
-    expect(c.job(id).state).toBe("stopped");
-    await until(() => c.session(id).ended);
-    expect(alive(pid)).toBe(false);
-  });
-
-  it("opens the side session in the caller's CLAUDE_CONFIG_DIR on a machine with accounts", async ({
-    onTestFinished,
-  }) => {
-    const folder = join(root, "claude-caller");
-    mkdirSync(folder, { recursive: true });
-    const c = setup(
-      onTestFinished,
-      {
-        accounts: [
-          { name: "main", dir: join(root, "claude-main") },
-          { name: "spare", dir: join(root, "claude-spare") },
-        ],
-      },
-      { CLAUDE_CONFIG_DIR: folder },
-    );
-    const id = await c.startAgent();
-    expect(c.job(id).data.configDir).toBe(folder);
-    expect(c.calls().find((x) => x.job === id).dir).toBe(folder);
-    expect((await c.cli(["stop", id])).status).toBe(0);
   });
 
   // ---- the start and every end (RISA-2171, RISA-2178), through a fake session.sh ----
@@ -630,6 +563,13 @@ claim() {
 }
 wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
 `;
+  // A background session as session.sh records one, without its chain of node starts (RISA-4642).
+  const RECORDED = `sid=5e1f0a2b-1c2d-4e3f-8a9b-0c1d2e3f4a5b
+"$FAKE_CLAUDE" --bg --name "$name" --session-id "$sid"
+pid=$(sed 's/^{"pid":\\([0-9]*\\),.*/\\1/' "$STUB_STATE/row.json")
+f=$RISA_SESSIONS_DIR/$name.json
+printf '{"pid":%s,"kind":"side","headless":"true","bgId":"%s","sessionId":"%s","started":"%s"}' "$pid" "\${sid%%-*}" "$sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f.tmp" && mv -f "$f.tmp" "$f"
+echo "opener: done"; exit 0`;
   let openers = 0;
   /** A case whose opener is BODY (after PRELUDE), with EXTRA env. @param {OnFinished} fin @param {string} body */
   const fakeCase = (fin, body, extra = {}) => {
@@ -644,6 +584,12 @@ wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
     const id = r.out.trim();
     await until(() => c.log(id).includes(mark));
     return id;
+  };
+  /** Starts an agent job in case C, its background session recorded and up: its id and that session's pid. */
+  const startRecorded = async (/** @type {ReturnType<typeof setup>} */ c) => {
+    const id = await startFake(c);
+    await until(() => stubOf(c, id));
+    return { id, pid: c.session(id).pid };
   };
   const claimOf = (/** @type {ReturnType<typeof setup>} */ c, /** @type {string} */ id) =>
     JSON.parse(readFileSync(join(c.sessions, `side-${id}.pending`), "utf8")).pid;
@@ -662,20 +608,10 @@ wrapper() { node "$FAKE_DETACH" bash "$FAKE_SESSION" "$name"; }
     }
   };
 
-  it("keeps a running agent job running through ps reads that fail, never failing it as ended (RISA-2138)", async ({
+  it("keeps a running agent job running through ps reads that fail (RISA-2138), and fails it (exit 1) once its session ends with no result", async ({
     onTestFinished,
   }) => {
-    // A background session as session.sh records one, without its chain of node starts (RISA-4642).
-    const c = fakeCase(
-      onTestFinished,
-      `sid=5e1f0a2b-1c2d-4e3f-8a9b-0c1d2e3f4a5b
-"$FAKE_CLAUDE" --bg --name "$name" --session-id "$sid"
-pid=$(sed 's/^{"pid":\\([0-9]*\\),.*/\\1/' "$STUB_STATE/row.json")
-f=$RISA_SESSIONS_DIR/$name.json
-printf '{"pid":%s,"kind":"side","headless":"true","bgId":"%s","sessionId":"%s","started":"%s"}' "$pid" "\${sid%%-*}" "$sid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$f.tmp" && mv -f "$f.tmp" "$f"
-echo "opener: done"; exit 0`,
-      { PATH: `${join(root, "ps-bin")}:${baseEnv.PATH}` },
-    );
+    const c = fakeCase(onTestFinished, RECORDED, { PATH: `${join(root, "ps-bin")}:${baseEnv.PATH}` });
     const id = await startFake(c);
     const state = String(c.env.STUB_STATE);
     const fails = join(state, "ps-fails");
@@ -688,8 +624,39 @@ echo "opener: done"; exit 0`,
     rmSync(fails);
     // Read again, the same session's end is seen: the runner was polling all along.
     process.kill(c.session(id).pid, "SIGKILL");
-    await stateIs(c, id, "failed");
-    expect(c.log(id)).toMatch(/ended with no result/);
+    const w = await c.cli(["wait", id]);
+    expect(w.status).toBe(1);
+    expect(w.out).toMatch(/ended with no result/);
+    expect(c.job(id)).toMatchObject({ state: "failed", exit: 1 });
+  });
+
+  it("gives a session whose result is in past the stop's wait to exit on its TERM, so Claude Code can archive it (RISA-2531)", async ({
+    onTestFinished,
+  }) => {
+    // The stub takes 3 s to exit on TERM, past STOP_END_WAIT (2 s), well inside CLEAN_END_WAIT.
+    expect(Number(CLEAN_END_WAIT)).toBeGreaterThanOrEqual(15);
+    const c = fakeCase(onTestFinished, RECORDED, { STUB_TERM_MS: "3000" });
+    const { id, pid } = await startRecorded(c);
+    leaveResult(c, id);
+    await stateIs(c, id, "done");
+    await until(() => !alive(pid));
+    // It exited on its own after the TERM, never KILLed.
+    expect(linesOf(String(c.env.STUB_STATE), "exits")).toContainEqual({ pid, term: true });
+    expect(c.log(id)).not.toMatch(/killed/);
+  });
+
+  it("stop on a running agent job: its runner ends its session and itself by the TERM, and the job reads stopped", async ({
+    onTestFinished,
+  }) => {
+    const c = fakeCase(onTestFinished, RECORDED);
+    const { id, pid } = await startRecorded(c);
+    expect(c.job(id).data.configDir).toBe(null);
+    const r = await c.cli(["stop", id]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.out).toContain(`job ${id}: stopped`);
+    expect(c.job(id)).toMatchObject({ state: "stopped", signal: "SIGTERM" });
+    await until(() => c.session(id).ended);
+    expect(alive(pid)).toBe(false);
   });
 
   it("counts a held claim alive past the grace, through an opener that waited longer than its start wait; a result ends it done and stops the wrapper", async ({
@@ -850,25 +817,13 @@ sleep 1; echo "opener: failing"; exit 1`,
     expect(c.log(id)).toMatch(/^Job failed: no such CLI$/m);
   });
 
-  it("stopped (SIGTERM) while its side session is live: the session is stopped", async ({
-    onTestFinished,
-  }) => {
-    const c = setup(onTestFinished);
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
-    process.kill(c.job(id).runnerPid, "SIGTERM");
-    await stateIs(c, id, "stopped");
-    await until(() => !alive(pid));
-  });
-
   it("its runner and its command killed: the session lives until the next tick, which stops it and reports it once", async ({
     onTestFinished,
   }) => {
-    const c = setup(onTestFinished);
+    const c = fakeCase(onTestFinished, RECORDED);
     const asks = join(c.jobs, "..", "asks");
     c.env.RISA_ASKS_DIR = asks;
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
+    const { id, pid } = await startRecorded(c);
     const { run } = JSON.parse(readFileSync(join(c.jobs, `${id}.d`, "pids.json"), "utf8"));
     const { runnerPid, pid: group } = c.job(id);
     kill(runnerPid);
@@ -886,15 +841,15 @@ sleep 1; echo "opener: failing"; exit 1`,
   it("its runner killed alone: ticks end the command and the session, and report the loss once", async ({
     onTestFinished,
   }) => {
-    // A session slow to end, so the first tick finds the command still at it.
-    const c = setup(onTestFinished, {}, { STUB_TERM_MS: "4000", RISA_END_WAIT: "6" });
+    // A session that ends once let go, so the first tick finds the command still at it.
+    const c = fakeCase(onTestFinished, RECORDED, { STUB_TERM_HELD: "yes" });
     c.env.RISA_ASKS_DIR = join(c.jobs, "..", "asks");
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
+    const { id, pid } = await startRecorded(c);
     const { runnerPid, pid: group } = c.job(id);
     kill(runnerPid);
     await until(() => !alive(runnerPid));
     await c.cli(["tick"]);
+    writeFileSync(join(String(c.env.STUB_STATE), "let-go"), "");
     await until(() => ![pid, group].some(alive));
     await c.cli(["tick"]);
     expect(c.job(id)).toMatchObject({ reported: true });
@@ -905,18 +860,16 @@ sleep 1; echo "opener: failing"; exit 1`,
   });
 
   it("its command killed alone: the job fails and its session is ended", async ({ onTestFinished }) => {
-    const c = setup(onTestFinished);
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
+    const c = fakeCase(onTestFinished, RECORDED);
+    const { id, pid } = await startRecorded(c);
     kill(-c.job(id).pid);
     await until(() => c.job(id).state === "failed");
     await until(() => !alive(pid));
   });
 
   it("its runner killed alone: stop ends the command, which ends the session", async ({ onTestFinished }) => {
-    const c = setup(onTestFinished);
-    const id = await c.startAgent();
-    const pid = c.session(id).pid;
+    const c = fakeCase(onTestFinished, RECORDED);
+    const { id, pid } = await startRecorded(c);
     const { run } = JSON.parse(readFileSync(join(c.jobs, `${id}.d`, "pids.json"), "utf8"));
     kill(c.job(id).runnerPid);
     await until(() => !alive(c.job(id).runnerPid));

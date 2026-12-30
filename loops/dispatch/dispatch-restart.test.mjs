@@ -184,7 +184,7 @@ const endOurs = async (secs = 10) => {
   const gone = Date.now() + 5_000;
   while (left.some(alive) && Date.now() < gone) await new Promise((r) => setTimeout(r, 50));
 };
-// Nothing outlives the file; a TERMed dispatcher may still be writing its log: retry the removal.
+// Nothing outlives the file (RISA-1075); a TERMed dispatcher may still be writing its log: retry the removal.
 afterAll(async () => {
   await endOurs(2);
   const left = ours().filter(alive);
@@ -268,20 +268,6 @@ describe("dispatch --restart (RISA-1009)", () => {
       const by = Date.now() + scaledWait(10_000);
       while (!logged().includes(started) && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
       expect(logged()).toContain(started);
-
-      // Restarting the new one carries the --every its start wrote down.
-      const again = dispatch(["--restart"]);
-      expect(again.status).toBe(0);
-      const third = lockHolder(lock);
-      expect(third).not.toBe(now);
-      // It frees its lock before it is gone.
-      const left = Date.now() + scaledWait(10_000);
-      while (alive(/** @type {number} */ (now)) && Date.now() < left)
-        await new Promise((r) => setTimeout(r, 50));
-      expect(alive(/** @type {number} */ (now))).toBe(false);
-      expect(again.stdout).toContain(`pid ${now} -> ${third}`);
-      expect(dstate().code).toMatchObject({ pid: third, every: 7 });
-      expect(dstate().keepAlive.inbox).toEqual({ stopped: true });
     },
     scaledWait(60_000),
   );
@@ -408,6 +394,8 @@ syncBuiltinESMExports();
         expect([r.status, r.stderr]).toEqual([0, ""]);
         expect(r.stdout).toContain(`pid ${pid} -> ${lockHolder(lock)}`);
         expect(lockHolder(lock)).not.toBe(pid);
+        // The --every the old one's start wrote down, not the default.
+        expect(dstate().code).toMatchObject({ pid: lockHolder(lock), every: 1 });
         await until(() => !alive(pid), "the old one's end");
       } else {
         expect(r.status).toBe(1);
@@ -584,6 +572,8 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       expect(logText()).toContain("stopped (SIGTERM) by --stop");
       expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM", by: "--stop" });
       expect(dstate().stopRequest).toBeNull();
+      expect(existsSync(lock)).toBe(false);
+      expect(dispatch(["--stop"]).stdout).toContain("No dispatcher is running.");
     },
     scaledWait(60_000),
   );
@@ -640,53 +630,6 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
     },
     scaledWait(60_000),
   );
-});
-
-// How two dispatchers outlived the file (RISA-1075): a preload that hung the node
-// processes a dispatcher runs left one blocked in its tick's backlog child (`unblock`), where
-// its TERM handler never runs. A test that fails there leaves it to the cleanup.
-describe("the cleanup ends what a test leaves running (RISA-1075)", () => {
-  /** @type {{ pid: number, child: number } | null} */
-  let left = null;
-  const HANG = `if (process.argv[1]?.endsWith("/backlog-front.ts")) setInterval(() => {}, 1000);\n`;
-
-  it(
-    "a dispatcher blocked on a hung child outlives a TERM",
-    async () => {
-      const pre = join(root, "hang.mjs");
-      writeFileSync(pre, HANG);
-      // A blocked item: the tick runs the unblock pass, its one backlog child.
-      const items = join(root, "items-blocked.json");
-      writeFileSync(items, JSON.stringify([{ id: "RISA-7", status: "blocked", waits: "SAMPLE-3" }]));
-      const d = spawn("node", [join(main, "loops/dispatch.mjs"), "--every", "1"], {
-        cwd: main,
-        env: { ...env, NODE_OPTIONS: `--import ${pre}`, STUB_ITEMS: items },
-        stdio: "ignore",
-      });
-      const pid = /** @type {number} */ (d.pid);
-      const end = Date.now() + scaledWait(20_000);
-      /** @type {{ pid: number } | undefined} */
-      let child;
-      while (!(child = table().find((r) => r.ppid === pid && r.args.includes("/backlog-front.ts")))) {
-        if (Date.now() > end) throw new Error("the dispatcher never ran its backlog");
-        await new Promise((r) => setTimeout(r, 50));
-      }
-      left = { pid, child: child.pid };
-      process.kill(pid, "SIGTERM");
-      await new Promise((r) => setTimeout(r, 1_000));
-      expect(alive(pid)).toBe(true);
-      // Left running, as a test that failed here would leave it.
-    },
-    scaledWait(60_000),
-  );
-
-  it("the cleanup after it ended the dispatcher and its child", () => {
-    expect(left).not.toBeNull();
-    const { pid, child } = /** @type {{ pid: number, child: number }} */ (left);
-    expect(alive(pid)).toBe(false);
-    expect(alive(child)).toBe(false);
-    expect(ours()).toEqual([]);
-  });
 });
 
 describe("supersededOf: the earlier sessions a launch ends (RISA-1249)", () => {

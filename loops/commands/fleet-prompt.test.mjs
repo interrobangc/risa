@@ -1,13 +1,15 @@
 // The backlog prompt's fleet block (./fleet-prompt-lines.ts, RISA-794): two throwaway
 // repos of fictional projects (bakery and orchard) on one temp machine config and a temp
 // bare repo standing in for the inbox store, holding a ledger and ranks for bakery, both digests
-// on a hub. Each renders `prompt.sh backlog` from the hub and the store's last fetched copy; with
-// no digest or no store the render is byte-equal to one whose block's command prints
-// nothing. Never ~/.risa, never the network. All projects, machines and words are fictional.
+// on a hub. What the block says is its command's, `fleet prompt-lines`, run in this process; bakery's whole
+// `prompt.sh backlog` is rendered with it, and once with that command printing nothing. That a render goes on
+// when the command fails is prompt-front.test.mjs's. Never ~/.risa, never the network. All projects, machines and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 import { digestOf } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
@@ -22,6 +24,11 @@ import { wordIn } from "./answer-word.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { freshHub, linkHubClients, setDigest } from "../test-support/test-hub.ts";
 
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
+const FLEET = new URL("./fleet-front.ts", import.meta.url).pathname;
 const compileCache = useCompileCache();
 
 const root = realpathSync(tempDir("fleet-prompt-"));
@@ -107,6 +114,13 @@ const empty = bareStore("empty.git");
 empty.store.write("pantry.md", () => "# pantry\n", "seed", quiet);
 empty.store.write(RANKS_FILE, () => renderRanks(ranks), "ranks", quiet);
 
+/** Project NAME's folder at ROOT/NAME, holding its config alone: CONFIG over the sample's. */
+const folder = (/** @type {string} */ name, /** @type {Record<string, any>} */ config) => {
+  const main = join(root, name);
+  mkdirSync(main);
+  writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name, ...config }));
+  return main;
+};
 /** A throwaway repo of project NAME at ROOT/NAME on CONFIG, with backlog/ beside loops/. */
 const project = (/** @type {string} */ name, /** @type {Record<string, any>} */ config) => {
   const main = join(root, name);
@@ -118,9 +132,9 @@ const project = (/** @type {string} */ name, /** @type {Record<string, any>} */ 
   return main;
 };
 const bakery = project("bakery", { inbox: { repo: remote } });
-const orchard = project("orchard", { inbox: { repo: remote } });
-const pantry = project("pantry", { inbox: { repo: empty.remote } });
-const loner = project("loner", {});
+const orchard = folder("orchard", { inbox: { repo: remote } });
+const pantry = folder("pantry", { inbox: { repo: empty.remote } });
+const loner = folder("loner", {});
 
 const machineConfig = (/** @type {string} */ file, /** @type {string[]} */ repos) => {
   const path = join(root, file);
@@ -163,6 +177,13 @@ const stubbed = (/** @type {string} */ main, /** @type {Record<string, string>} 
   } finally {
     writeFileSync(file, real);
   }
+};
+/** What the block's command prints in MAIN on ENV (EXTRA added). */
+const block = async (/** @type {string} */ main, /** @type {Record<string, string>} */ extra = {}) => {
+  const how = { cwd: main, env: { ...env, ...extra } };
+  const r = await runInProc(FLEET, ["prompt-lines", "--main", main], how);
+  expect(r).toMatchObject({ status: 0, err: "" });
+  return r.out;
 };
 const lineOf = (/** @type {string} */ text, /** @type {string} */ head) =>
   text.split("\n").find((l) => l.startsWith(head));
@@ -222,10 +243,17 @@ const expectPeersKept = (/** @type {string} */ out, /** @type {string} */ base) 
 };
 
 describe("the backlog prompt's fleet block", () => {
+  /** Bakery's prompt, as the first case rendered it. */
+  let rendered = "";
+
   it("a project with ranks renders the rule and its ranks line, each why and writer", () => {
-    const out = render(bakery);
+    const out = (rendered = render(bakery));
     expectRule(out);
-    expectPeersKept(out, stubbed(bakery));
+    // With nothing from the block's command, the rest stands as it was.
+    const bare = stubbed(bakery);
+    expectPeersKept(out, bare);
+    expect(bare).not.toContain("The fleet");
+    expect(bare).not.toContain("messages --wait");
     const line = lineOf(out, "- **Ranks set for bakery:**") ?? "";
     expect(line).toMatch(/r1 bakery-2: order 1\b.*the holiday loaf.*opus.*mac-b \(orchard, backlog\)/);
     expect(line).toMatch(
@@ -241,34 +269,28 @@ describe("the backlog prompt's fleet block", () => {
     expect(lines.findIndex((l) => l.startsWith("- **Ranks set for"))).toBeGreaterThan(at);
   });
 
-  it("a project with no ranks renders the rule and no ranks line", () => {
-    const out = render(orchard);
+  it("a project with no ranks renders the rule and no ranks line", async () => {
+    const out = await block(orchard);
     expectRule(out);
-    expectPeersKept(out, stubbed(orchard));
     expect(out).not.toContain("Ranks set for");
   });
 
-  it("a store with no digest, and no store, render byte-equal to the block printing nothing", () => {
+  it("a store with no digest, and no store, put nothing in the prompt", async () => {
     const pantryEnv = {
       RISA_MACHINE_CONFIG: machineConfig("pantry.json", [pantry, loner]),
       RISA_HUB_URL: emptyHub.url,
     };
-    const withEmpty = render(pantry, pantryEnv);
-    expect(withEmpty).toBe(stubbed(pantry, pantryEnv));
-    expect(withEmpty).not.toContain("The fleet");
+    expect(await block(pantry, pantryEnv)).toBe("");
     const lonerEnv = {
       RISA_MACHINE_CONFIG: machineConfig("loner.json", [loner]),
       RISA_INBOX_STORE: join(root, "no-clones"),
     };
-    const alone = render(loner, lonerEnv);
-    expect(alone).toBe(stubbed(loner, lonerEnv));
-    expect(alone).not.toContain("The fleet");
-    expect(lineOf(alone, "- **Long work")).toBeTruthy();
-    expect(alone).not.toContain("messages --wait");
+    expect(await block(loner, lonerEnv)).toBe("");
   });
 
-  it("asks no store over the network: a rank pushed after the last fetch isn't shown, and a moved remote still renders", () => {
-    const before = render(bakery);
+  it("asks no store over the network: a rank pushed after the last fetch isn't shown, and a moved remote still renders", async () => {
+    const before = await block(bakery);
+    expect(lineOf(before, "- **Ranks set for bakery:**")).toContain("the holiday loaf");
     store.write(
       RANKS_FILE,
       (t) =>
@@ -285,13 +307,11 @@ describe("the backlog prompt's fleet block", () => {
       "a later rank",
       quiet,
     );
-    expect(render(bakery)).toBe(before);
+    expect(await block(bakery)).toBe(before);
     const moved = join(root, "store-moved.git");
     renameSync(remote, moved);
     try {
-      const out = render(bakery);
-      expect(out).toBe(before);
-      expect(lineOf(out, "- **Ranks set for bakery:**")).toContain("the holiday loaf");
+      expect(render(bakery)).toBe(rendered);
     } finally {
       renameSync(moved, remote);
     }

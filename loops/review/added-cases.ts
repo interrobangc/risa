@@ -274,7 +274,9 @@ const inFunction = (side: Side, at: number): boolean =>
   side.above(at).some((p) => {
     const { text } = side.lines[p] as Line;
     const up = side.parents[p] ?? -1;
-    if (CALLBACK.test(text) && up >= 0 && side.callOn(up, SUITE)) return false;
+    // Where the suite's line opens its body, the function is one declared in it.
+    const argument = up >= 0 && side.callOn(up, SUITE) && !/\{$/.test((side.lines[up] as Line).text);
+    if (argument && CALLBACK.test(text)) return false;
     return /(?:=>|\)) \{$/.test(text) && !LOOP.test(text) && !SUITE.test(text) && !side.callOn(p, SUITE);
   });
 

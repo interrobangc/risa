@@ -23,6 +23,7 @@ import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
 import { expectedOf, tookLine } from "./check-prepare.ts";
 import { landingLive } from "./landing-tree.ts";
+import { plainDocs } from "./tip-checks.ts";
 import { tellClash } from "./trunk-watch.ts";
 
 const CLEAN = `echo '{"state":"clean","findings":[]}'`;
@@ -293,7 +294,7 @@ describe("a prepare step that fails returns at once", () => {
 });
 
 describe("side by side", () => {
-  it("the checks overlap, and every failure, landCheck's too, comes in one report with no landing", async () => {
+  it("the checks overlap, and every failure, landCheck's and Codex's with its thread too, comes in one report with no landing", async () => {
     hooks({ landCheck: "echo 'the map is stale'; exit 1" });
     answers("review", { meets: "tests start" });
     answers("tests", { ...FAILED("src/two.test.mjs", "expected 2"), meets: "review start" });
@@ -302,6 +303,7 @@ describe("side by side", () => {
     const r = await land();
     expect(r.code).toBe(1);
     expect(r.text).toContain("adds twice");
+    expect(r.text).toContain("T_1");
     expect(r.text).toContain("expected 2");
     expect(r.text).toContain("the map is stale");
     expect(calls()).not.toContain("land");
@@ -340,11 +342,12 @@ exec ${real} "$@"
     expect(readFileSync(seen, "utf8")).toMatch(/^review /m);
   });
 
-  it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled; one that fails after the tests cancels nothing (RISA-5770)", async () => {
+  it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled, waiting no longer than its limit for a GitHub that doesn't answer; one that fails after the tests cancels nothing (RISA-5770)", async () => {
     answers("tests", { hang: true });
     answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests start" });
     on("review", `while :; do sleep 0.1; done`);
-    const r = await land();
+    writeFileSync(join(kase, "cancel-hangs"), "");
+    const r = await land([], { env: { ...env, RISA_LAND_CANCEL_MS: String(scaledWait(1000)) } });
     expect([r.code, r.text.includes("adds twice")], r.text).toEqual([1, true]);
     expect(r.text).toContain("ended: the code review failed");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
@@ -352,29 +355,15 @@ exec ${real} "$@"
     expect(cancels()).toBe(1);
     expect(calls()).not.toContain("land");
 
-    // A GitHub that doesn't answer the cancelling holds the report no longer than its limit.
-    writeFileSync(join(kase, "cancel-hangs"), "");
-    const slow = await land([], { env: { ...env, RISA_LAND_CANCEL_MS: "300" } });
-    expect([slow.code, cancels()], slow.text).toEqual([1, 2]);
-    expect(slow.text).toContain("couldn't be cancelled");
+    expect(r.text).toContain("couldn't be cancelled");
 
     // Once the landing has the tests' answer there is nothing to cancel.
     answers("tests", {});
     const got = '"check":"GitHub tests","result":"passed"';
     answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: got });
-    expect((await land()).code).toBe(1);
-    expect(cancels()).toBe(2);
-  });
-
-  it("Codex's findings block with their thread, and no credits don't", async () => {
-    const finding = { path: "src/two.txt", line: 1, priority: "P1", body: "off by one", threadId: "T_9" };
-    on("review", `echo '${JSON.stringify({ state: "findings", findings: [finding] })}'; exit 1`);
-    const blocked = await land();
-    expect(blocked.code).toBe(1);
-    expect(blocked.text).toContain("off by one");
-    expect(blocked.text).toContain("T_9");
-    on("review", `echo '{"state":"out-of-credits","findings":[]}'; exit 4`);
-    expect((await land()).code).toBe(0);
+    const after = await land();
+    expect([after.code, cancels()], after.text).toEqual([1, 1]);
+    expect(after.text).not.toContain("couldn't be cancelled");
   });
 
   it("Codex's finding below P1 is filed from the first pass and its thread resolved, and the landing's report names one filed on an earlier call (RISA-5125, RISA-5169)", async () => {
@@ -415,7 +404,7 @@ exec ${real} "$@"
         "review",
         `[[ $* == *--reply* ]] && exit 0; echo '${JSON.stringify({ state: "findings", findings, passes: 3 })}'; exit 1`,
       );
-    const wait = ["--wait", String(scaledWait(4000) / 60_000)];
+    const wait = ["--wait", String(scaledWait(2500) / 60_000)];
     // Another check still out: nothing is filed, and Codex's findings are all in the report.
     says([found(1, "P1"), found(2, "P2")]);
     on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
@@ -609,12 +598,14 @@ exec ${real} "$@"
     if (l.startsWith("check-and-land: Codex")) change();
   };
 
-  it("a commit and an edit made while the checks run: the commit it started on lands, and both stay (RISA-4996)", async () => {
+  it("a commit, an edit and a second call made while the checks run: the commit it started on lands, both stay, and the call is refused (RISA-4996)", async () => {
     on("land", `git rev-parse HEAD > "$CASE/landed"; echo "$RISA_LANDING_TREE" >> "$CASE/landed"`);
     const started = tip();
     let own = "";
+    let second;
     const r = await land([], {
       out: during(() => {
+        second = land();
         own = commit(wt, "src/three.txt", "three\n");
         write(wt, "src/two.txt", "edited\n");
       }),
@@ -623,17 +614,11 @@ exec ${real} "$@"
     expect(readFileSync(join(kase, "landed"), "utf8")).toBe(`${started}\n${tree()}\n`);
     expect(tip()).toBe(own);
     expect(readFileSync(join(wt, "src/two.txt"), "utf8")).toBe("edited\n");
-    gone();
-  });
-
-  it("a second call while one runs is refused, and the first lands", async () => {
-    let second;
-    const r = await land([], { out: during(() => void (second = land())) });
-    expect(r.code).toBe(0);
     const other = await second;
     expect(other.code).toBe(1);
     expect(other.text).toContain(`pid ${process.pid}`);
     expect(calls().filter((c) => c === "land")).toHaveLength(1);
+    gone();
   });
 });
 
@@ -775,16 +760,18 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     expect(calls().at(-1)).toBe("land");
   });
 
-  it("what a static check leaves running is ended with it, so it commits nothing later", async () => {
+  it("what a static check leaves running is ended with it, so it changes nothing later", async () => {
     const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     env.RISA_CONFIG = join(at, "risa.json");
     writeFileSync(env.RISA_CONFIG, JSON.stringify({ ...raw, hooks: {} }));
-    on("lease", '(sleep 1; git commit -q --allow-empty -m stray; touch "$CASE/strayed") > /dev/null 2>&1 &');
-    on("pr", 'sleep 2; git log -1 --format=%s > "$CASE/pushed"; touch "$CASE/pr-open"');
-    const r = await land(["--stop-at-ready"]);
-    expect(r.code, r.text).toBe(0);
-    expect(existsSync(join(kase, "strayed"))).toBe(false);
-    expect(readFileSync(join(kase, "pushed"), "utf8")).toBe("change src/two.txt\n");
+    on("lease", 'sleep 600 > /dev/null 2>&1 & echo $! > "$CASE/kid"');
+    let leftAtPr;
+    const out = (l) => {
+      if (l === "check-and-land: pr") leftAtPr = alive(Number(readFileSync(join(kase, "kid"), "utf8")));
+    };
+    const r = await land(["--stop-at-ready"], { out });
+    expect(r.code).toBe(0);
+    expect(leftAtPr).toBe(false);
   });
 
   it("landPrepare's change that can't be committed returns at once with git's reason", async () => {
@@ -818,7 +805,7 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
 
   it("landPrepare that never ends is ended at the limit with its children, and named", async () => {
     hooks({ landPrepare: 'sleep 600 & echo $! > "$CASE/kid"; wait' });
-    const r = await land(["--wait", String(scaledWait(3000) / 60_000)]);
+    const r = await land(["--wait", String(scaledWait(1500) / 60_000)]);
     expect(r.code).toBe(1);
     expect(r.text).toContain("hooks.landPrepare: still running");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
@@ -890,15 +877,6 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     expect(readdirSync(join(main, ".loops")).filter((f) => f.startsWith(".land-"))).toEqual([]);
   });
 
-  it("what a check commits is the builder's in no case, a failed attempt's neither", async () => {
-    hooks({ landCheck: 'git -C "$1" commit -q --allow-empty -m stray' });
-    answers("tests", FAILED("src/two.test.mjs", "expected 2"));
-    const before = tip();
-    expect((await land()).code).toBe(1);
-    expect(tip()).toBe(before);
-    gone();
-  });
-
   it("a hook the trunk brought in is asked of the synced commit", async () => {
     const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
     const text = (hooks) => JSON.stringify({ ...raw, hooks });
@@ -927,22 +905,7 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
 });
 
 describe("run again", () => {
-  it("--stop-at-ready doesn't land; the next call asks no second review and no second pr, then lands", async () => {
-    const first = await land(["--stop-at-ready"]);
-    expect(first.code, first.text).toBe(0);
-    expect(calls()).not.toContain("land");
-    recordVerdict(env.RISA_SKEPTIC_DIR, {
-      ...{ kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 },
-    });
-    writeFileSync(join(kase, "calls"), "");
-    const second = await land();
-    expect(second.code, second.text).toBe(0);
-    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
-    expect(calls()).not.toContain("pr");
-    expect(calls()).toContain("land");
-  });
-
-  it("a tip already reviewed lands on its record's goals, and says when the record answered none", async () => {
+  it("a tip already reviewed asks no second review and no second pr: --stop-at-ready doesn't land it, the next call does, on its record's goals, each saying when the record answered none", async () => {
     const reviewed = (goals) =>
       recordVerdict(env.RISA_SKEPTIC_DIR, {
         ...{ kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1, goals },
@@ -953,13 +916,18 @@ describe("run again", () => {
     expect((await land([], more)).text).toMatch(/it glows: NOT ANSWERED/);
     writeFileSync(join(kase, "calls"), "");
     reviewed([]);
-    expect((await land(["--stop-at-ready"], more)).text).toMatch(/it glows: NOT ANSWERED/);
+    const ready = await land(["--stop-at-ready"], more);
+    expect(ready.code, ready.text).toBe(0);
+    expect(ready.text).toMatch(/it glows: NOT ANSWERED/);
+    expect(calls()).not.toContain("land");
     reviewed([{ n: 1, goal: "it glows", state: "met", evidence: "src/two.txt:1 says so" }]);
     const r = await land([], more);
     expect(r.code, r.text).toBe(0);
     // In the report, and again after the landing.
     expect(r.text.split("src/two.txt:1 says so")).toHaveLength(3);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
+    expect(calls()).not.toContain("pr");
+    expect(calls()).toContain("land");
   });
 
   it("reads the goals from the skeptic's command, and a failed read is a review not run, never no goals", async () => {
@@ -1124,10 +1092,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
       spent();
       all();
       let asked = 0;
-      await refused("it was dropped", { orderRefused: () => (++asked > 1 ? "it was dropped" : null) });
-      expect(asked).toBe(2);
       // An override recorded meanwhile would pass the review: the order named is still what it lands on.
-      asked = 0;
       await refused("it was dropped", {
         orderRefused: () => {
           if (++asked > 1) return "it was dropped";
@@ -1137,7 +1102,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
           return null;
         },
       });
-      asked = 2;
+      expect(asked).toBe(2);
       await refused("said no", {
         orderRefused: () => {
           if (++asked === 3) say("skeptic", { verdict: "no" });
@@ -1151,11 +1116,20 @@ describe("past round-3 blockers (RISA-4727)", () => {
 describe("handing back", () => {
   const syncs = `echo made > made.txt; git add made.txt; git commit -qm "a sync's merge"`;
 
-  it("a failed check moves an idle builder's branch up; the next call lands from its new commit, with no forced push, its report holding both attempts' times", async () => {
-    on("sync", `[[ -e made.txt ]] || { ${syncs}; }`);
-    answers("tests", FAILED("ci", "a unit test failed"));
+  it("a failed check moves an idle builder's branch up to the synced commit the static check was asked of, with nothing a check committed, its packages installed again as the lockfile moved; the next call lands from its new commit, with no forced push, its report holding both attempts' times", async () => {
     const before = tip();
+    on(
+      "sync",
+      `[[ -e made.txt ]] || { echo made > made.txt; echo lock > pnpm-lock.yaml; git add made.txt pnpm-lock.yaml; git commit -qm "a sync's merge"; }`,
+    );
+    hooks({ landCheck: 'git -C "$1" commit -q --allow-empty -m stray' });
+    answers("tests", FAILED("ci", "a unit test failed"));
     expect((await land()).code).toBe(1);
+    const asked = readFileSync(join(kase, "asked-static"), "utf8");
+    expect(asked).toMatch(/--tip [0-9a-f]{40} /);
+    expect(asked).not.toContain(before);
+    const installs = () => readFileSync(join(kase, "installs"), "utf8").trim().split("\n");
+    expect(installs()).toEqual(Array(2).fill(`${tree()} install --frozen-lockfile`));
     expect(git(wt, "log", "-1", "--format=%s")).toBe("a sync's merge");
     expect(git(wt, "rev-parse", "HEAD~1")).toBe(before);
     gone();
@@ -1166,6 +1140,7 @@ describe("handing back", () => {
     expect(r.code, r.text).toBe(0);
     expect(r.text).toContain("attempt 1:");
     expect(r.text).toContain("attempt 2:");
+    expect(installs()).toHaveLength(3);
     expect(calls().filter((c) => c === "pr")).toHaveLength(2);
     expect(readFileSync(join(kase, "landed"), "utf8").trim()).toBe(next);
     expect(git(main, "ls-remote", "origin", "refs/heads/prd/t")).toContain(next);
@@ -1186,15 +1161,6 @@ describe("handing back", () => {
     expect(r.code, r.text).toBe(0);
     for (const sha of [own, pushed]) expect(git(wt, "merge-base", sha, "HEAD")).toBe(sha);
     gone();
-  });
-
-  it("packages are installed there, and again when the sync moved the lockfile", async () => {
-    await land(["--stop-at-ready"]);
-    const installs = () => readFileSync(join(kase, "installs"), "utf8").trim().split("\n");
-    expect(installs()).toEqual([`${tree()} install --frozen-lockfile`]);
-    on("sync", "echo lock > pnpm-lock.yaml; git add pnpm-lock.yaml; git commit -qm lock");
-    await land(["--stop-at-ready"]);
-    expect(installs()).toHaveLength(3);
   });
 });
 
@@ -1241,87 +1207,6 @@ printf '#!/bin/sh\necho "prettier $*" >> "$CASE/calls"\n[ ! -e "$CASE/unformatte
 chmod +x node_modules/.bin/prettier
 `,
     );
-
-  // RISA-4719
-  it("that passed on this tip isn't run again; after a commit, or a failure, it is", async () => {
-    on("lease", "exit 1");
-    await land(["--stop-at-ready"]);
-    on("lease", "exit 0");
-    await land(["--stop-at-ready"]);
-    expect(leases()).toBe(2);
-    expect((await land(["--stop-at-ready"])).code).toBe(0);
-    expect(leases()).toBe(2);
-    commit(wt, "src/two.txt", "more\n");
-    await land(["--stop-at-ready"]);
-    expect(leases()).toBe(3);
-  });
-
-  it("isn't run where the builder's worktree records a full check of this tip, whole (RISA-6013)", async () => {
-    const { checked } = sharedNames(JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")));
-    const recorded = (line) => writeFileSync(join(git(wt, "rev-parse", "--absolute-git-dir"), checked), line);
-    answers("static-by", { github: true, why: "the unit run on GitHub makes it" });
-    recorded(`${tip()} full dev\n`);
-    const passed = await land(["--stop-at-ready"]);
-    expect(passed.code, passed.text).toBe(0);
-    expect(passed.text).toContain("already passed a full check");
-    expect(existsSync(join(kase, "asked-static"))).toBe(false);
-    answers("static-by", { github: false, why: "carried" });
-    recorded(`${tip()} full --capped\n`);
-    await land(["--stop-at-ready"]);
-    expect(leases()).toBe(1);
-  });
-
-  // RISA-5774
-  it("is GitHub's where its run makes it: none here, the tests told so, and none recorded as passed", async () => {
-    const ciFile = join(at, "told.mjs");
-    writeFileSync(
-      ciFile,
-      `import { writeFileSync } from "node:fs";
-const note = "static: " + process.argv.includes("--static");
-writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note, findings: [], others: [] }));
-`,
-    );
-    on("lease", "exit 1");
-    answers("static-by", { github: true, why: "the unit run on GitHub makes it" });
-    const left = await land(["--stop-at-ready"], { ciFile });
-    expect(left.code, left.text).toBe(0);
-    expect(left.text).toContain("static: true");
-    expect(leases()).toBe(0);
-    expect(events().some((e) => e.kind === "land-static")).toBe(false);
-
-    on("lease", "exit 0");
-    answers("static-by", { github: false, why: "carried" });
-    expect((await land(["--stop-at-ready"], { ciFile })).text).toContain("static: false");
-    expect(leases()).toBe(1);
-  });
-
-  it("runs here when whose it is can't be told, saying so", async () => {
-    writeFileSync(join(kase, "static-by.json"), "no answer");
-    const r = await land(["--stop-at-ready"]);
-    expect(r.code, r.text).toBe(0);
-    expect(r.text).toContain("can't be told");
-    expect(leases()).toBe(1);
-  });
-
-  it("is asked of the synced commit, never the one before the sync", async () => {
-    on("sync", `echo more > src/synced.txt; git add src/synced.txt; git commit -qm "sync"`);
-    const before = tip();
-    await land(["--stop-at-ready"]);
-    const asked = readFileSync(join(kase, "asked-static"), "utf8");
-    expect(asked).toMatch(/--tip [0-9a-f]{40} /);
-    expect(asked).not.toContain(before);
-  });
-
-  it("is only the docs' format on the first call of a branch that is docs alone (RISA-5787)", async () => {
-    wt = join(main, ".loops/hotfix-notes");
-    git(main, "worktree", "add", "-q", "-b", "hotfix/notes", wt, "dev");
-    fakePrettier();
-    writeFileSync(join(main, ".git/info/exclude"), "node_modules/\n");
-    commit(wt, "docs/garden.md", "one\n");
-    const first = await land(["--stop-at-ready"], {}, "hotfix/notes");
-    expect(first.code, first.text).toBe(0);
-    expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
-  });
 
   /** In a lease's script: drops its words up to the command's, and fails when no -- parts them. */
   const TO_COMMAND = 'while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; [ $# -gt 0 ] || exit 9; shift';
@@ -1377,7 +1262,10 @@ perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked";
     expect(r.text).toMatch(/^check-and-land: pr: took 40 s$/m);
   });
 
-  it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
+  // RISA-4719
+  it("that passed on this tip isn't run again; after a commit, or a failure, it is, its lease told how long it takes by its last runs without their wait (RISA-5869)", async () => {
+    on("lease", "exit 1");
+    await land(["--stop-at-ready"]);
     // The mark its command makes once its turn has come, put back 100 s: the time is read from that alone.
     on(
       "lease",
@@ -1385,10 +1273,14 @@ perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked";
 [ ! -e "$4" ] || exit 9; "$@"; rc=$?; perl -e 'utime time - 100, time - 100, shift' "$4"; exit $rc`,
     );
     await land(["--stop-at-ready"]);
+    expect(leases()).toBe(2);
     const held = events().find((e) => e.kind === "land-static")?.held;
     expect(held).toBeGreaterThanOrEqual(100);
+    expect((await land(["--stop-at-ready"])).code).toBe(0);
+    expect(leases()).toBe(2);
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
+    expect(leases()).toBe(3);
     const [first, second] = readFileSync(join(kase, "leased"), "utf8").split("\n");
     expect(first).not.toContain("--expect");
     expect(second).toContain(`--expect ${held}`);
@@ -1398,6 +1290,44 @@ perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked";
       "--expect",
       "70",
     ]);
+  });
+
+  // RISA-5774
+  it("is GitHub's where its run makes it, the tests told so and none recorded as passed; isn't run where the builder's worktree records a full check of this tip, whole (RISA-6013); and runs here when whose it is can't be told", async () => {
+    const ciFile = join(at, "told.mjs");
+    writeFileSync(
+      ciFile,
+      `import { writeFileSync } from "node:fs";
+const note = "static: " + process.argv.includes("--static");
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note, findings: [], others: [] }));
+`,
+    );
+    const { checked } = sharedNames(JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")));
+    const recorded = (line) => writeFileSync(join(git(wt, "rev-parse", "--absolute-git-dir"), checked), line);
+    answers("static-by", { github: true, why: "the unit run on GitHub makes it" });
+    recorded(`${tip()} full dev\n`);
+    const passed = await land(["--stop-at-ready"]);
+    expect(passed.code, passed.text).toBe(0);
+    expect(passed.text).toContain("already passed a full check");
+    expect(existsSync(join(kase, "asked-static"))).toBe(false);
+
+    recorded(`${tip()} full --capped\n`);
+    // None of it is recorded, so the next call has it all to do again.
+    const mark = events().filter((e) => e.kind === "land-static").length;
+    on("lease", "exit 1");
+    const left = await land(["--stop-at-ready"], { ciFile });
+    expect(left.code, left.text).toBe(0);
+    expect(left.text).toContain("static: true");
+    expect(leases()).toBe(0);
+    expect(events().filter((e) => e.kind === "land-static")).toHaveLength(mark);
+
+    on("lease", "exit 0");
+    writeFileSync(join(kase, "static-by.json"), "no answer");
+    const here = await land(["--stop-at-ready"], { ciFile });
+    expect(here.code, here.text).toBe(0);
+    expect(here.text).toContain("can't be told");
+    expect(here.text).toContain("static: false");
+    expect(leases()).toBe(1);
   });
 
   it("is only the docs' format once a tip that passed it has nothing but docs since; code beside them, or tooling's docs, run it whole (RISA-5751)", async () => {
@@ -1418,18 +1348,16 @@ perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked";
     expect(formatted()).toEqual([once, once]);
     expect(leases()).toBe(1);
 
-    commit(wt, "loops/docs/garden.md", "a role's\n");
-    await land(["--stop-at-ready"]);
-    expect(leases()).toBe(2);
     write(wt, "docs/garden.md", "two\n");
     git(wt, "add", "docs/garden.md");
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
-    expect(leases()).toBe(3);
-    commit(wt, "CHANGELOG.md", "a line fewer\n");
-    await land(["--stop-at-ready"]);
-    expect(leases()).toBe(4);
+    expect(leases()).toBe(2);
     expect(formatted()).toHaveLength(2);
+    const plain = (/** @type {string[]} */ ...files) => plainDocs(files, env, wt);
+    expect(plain("docs/garden.md", "notes.md")).toBe(true);
+    for (const own of ["loops/docs/garden.md", "CHANGELOG.md", "src/two.txt"])
+      expect(plain("docs/garden.md", own), own).toBe(false);
   });
 });
 
@@ -1458,23 +1386,7 @@ describe("a hotfix", () => {
     expect(calls().filter((c) => c === "land")).toHaveLength(1);
   });
 
-  it("the user's stops at ready; with --pr it lands, with no second review and no second pr", async () => {
-    const users = { usersHotfix: () => true };
-    const first = await fix([], users);
-    expect(first.code, first.text).toBe(0);
-    expect(first.text).toContain("--pr");
-    expect(landed()).toBeNull();
-    go();
-    writeFileSync(join(kase, "calls"), "");
-    expect((await fix(["--pr", "--stop-at-ready"], users)).code).toBe(0);
-    expect(landed()).toBeNull();
-    expect((await fix(["--pr"], users)).code).toBe(0);
-    expect(landed()).toContain("--pr");
-    expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("review start");
-    expect(calls()).not.toContain("pr");
-  });
-
-  it("its code review, in the landing's worktree, knows it for a hotfix", async () => {
+  it("the user's stops at ready, its code review knowing it for a hotfix in the landing's worktree; with --pr it lands, with no second review and no second pr", async () => {
     const facts = JSON.stringify(join(import.meta.dirname, "../commands/review-facts.ts"));
     const config = JSON.stringify(join(import.meta.dirname, "../config/config.ts"));
     const reviewFile = join(at, "knows.mjs");
@@ -1488,28 +1400,39 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
   JSON.stringify({ result: "passed", note, findings: [], others: [] }));
 `,
     );
-    expect((await fix(["--stop-at-ready"], { reviewFile })).text).toContain("a hotfix: true");
+    const users = { usersHotfix: () => true, reviewFile };
+    const first = await fix([], users);
+    expect(first.code, first.text).toBe(0);
+    expect(first.text).toContain("a hotfix: true");
+    expect(first.text).toContain("--pr");
+    expect(landed()).toBeNull();
     // In the copy it reads beside a landCheck too, which is on no branch.
-    const raw = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    env.RISA_CONFIG = join(at, "hooked.json");
-    writeFileSync(env.RISA_CONFIG, JSON.stringify({ ...raw, hooks: { landCheck: "true" } }));
-    expect((await fix(["--stop-at-ready"], { reviewFile })).text).toContain("a hotfix: true");
+    hooks({ landCheck: "true" });
+    const ready = await fix(["--pr", "--stop-at-ready"], users);
+    expect(ready.code, ready.text).toBe(0);
+    expect(ready.text).toContain("a hotfix: true");
+    expect(landed()).toBeNull();
+    go();
+    writeFileSync(join(kase, "calls"), "");
+    const r = await fix(["--pr"], users);
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).not.toContain("a hotfix: true");
+    expect(landed()).toContain("--pr");
+    expect(calls()).not.toContain("pr");
   });
 
-  it("blockers of its code review stop it, though Codex is clean; its second attempt counts as the second", async () => {
+  it("blockers of its code review stop it, though Codex is clean; its second attempt counts as the second, and lands with --no-review where Codex is out of credits, and only then", async () => {
     answers("review", FAILED("src/lamp.txt:1", "it flickers"));
     const r = await fix();
     expect(r.code).toBe(1);
     expect(r.text).toContain("it flickers");
     expect(landed()).toBeNull();
+    answers("review", {});
     commit(wt, "src/lamp.txt", "steady\n");
-    await fix();
-    expect([...new Set(events().map((e) => e.attempt))]).toEqual([1, 2]);
-  });
-
-  it("lands with --no-review when Codex is out of credits, and only then", async () => {
     on("review", `echo '{"state":"out-of-credits","findings":[]}'; exit 4`);
-    expect((await fix()).code).toBe(0);
+    const fixed = await fix();
+    expect(fixed.code, fixed.text).toBe(0);
+    expect([...new Set(events().map((e) => e.attempt))]).toEqual([1, 2]);
     expect(landed()).toContain("--no-review");
     on("review", `echo '{"state":"no-environment","findings":[]}'; exit 5`);
     on("land", `printf '%s|' "$@" > "$CASE/landed"; exit 3`);

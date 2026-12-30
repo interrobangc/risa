@@ -275,33 +275,6 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
     return rec.pid;
   };
 
-  it("stops the old run and records a fresh Codex one, the brief and the Codex section in its prompt", async () => {
-    const old = codexPlanner();
-    const [first] = calls();
-    expect(first.pid).toBe(old);
-
-    const brief = join(root, "brief-plan-w.md");
-    writeFileSync(brief, "Slice 3's rows are half cut: finish them.\n");
-    const r = run("sessions/rotate-into.sh", ["plan-w", String(old), "--brief", brief], cxEnv, planDir);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("on Codex");
-    expect(await ended([first.pid, first.app])).toEqual([]);
-    const rec = record("plan-w");
-    expect(rec).toMatchObject({ cli: "codex", headless: "true", kind: "plan", topic: "w", auto: true });
-    expect(rec.pid).not.toBe(old);
-    expect(rec).not.toHaveProperty("rotating");
-    const next = calls().find((c) => c.pid === rec.pid);
-    expect(next).toBeTruthy();
-    const { argv, model, prompt } = next;
-    expect(argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
-    expect(model).toBe("gpt-plan");
-    expect(prompt).toContain("## Brief from the session before");
-    expect(prompt).toContain("Slice 3's rows are half cut");
-    expect(prompt).toContain("**You run on Codex:**");
-    expect(prompt).toContain('You are the planning agent for "w":');
-    expect(existsSync(brief)).toBe(false);
-  });
-
   /** The opener's choice for plan-w, its command run as the dispatcher runs it (with --carry-on). */
   const reopen = () => {
     const choice = run("sessions/open-session.ts", [planDir, "--carry-on"], cxEnv);
@@ -328,9 +301,18 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
       .filter((got) => got.find((m) => m.argv)?.ppid === driver)
       .flatMap((got) => got.filter((m) => m.method === method));
 
-  it("reopens a dead one into a driver resuming its thread with the carry-on prompt as a turn", async () => {
+  it("reopens a live one by sending the carry-on prompt to its driver, nothing new started, and a dead one into a driver resuming its thread with that prompt as a turn", async () => {
     const old = codexPlanner();
     const thread = record("plan-w").sessionId;
+    reopen();
+    expect(record("plan-w").pid).toBe(old);
+    expect(received("thread/resume")).toEqual([]);
+    const sentTexts = [...received("turn/start"), ...received("turn/steer")].map(
+      (m) => m.params.input[0].text,
+    );
+    expect(sentTexts).toContain(carryOnPrompt("plan", "w"));
+    expect(calls()).toHaveLength(1);
+
     expect(run("sessions/headless.ts", ["stop", "plan-w"], cxEnv).status).toBe(0);
     expect(await ended([old])).toEqual([]);
 
@@ -345,20 +327,10 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
     expect(turns).toEqual([carryOnPrompt("plan", "w")]);
   });
 
-  it("reopens a live one by sending the carry-on prompt to its driver, nothing new started", () => {
+  it("reopens a live one marked rotating, lander, removing and bye with each mark kept; a rotation then stops it and records a fresh Codex one, the brief and the Codex section in its prompt", async () => {
     const pid = codexPlanner();
-    reopen();
-    expect(record("plan-w").pid).toBe(pid);
-    expect(received("thread/resume")).toEqual([]);
-    const sentTexts = [...received("turn/start"), ...received("turn/steer")].map(
-      (m) => m.params.input[0].text,
-    );
-    expect(sentTexts).toContain(carryOnPrompt("plan", "w"));
-    expect(calls()).toHaveLength(1);
-  });
-
-  it("reopens a live one marked rotating, lander, removing and bye with each mark kept", () => {
-    const pid = codexPlanner();
+    const [first] = calls();
+    expect(first.pid).toBe(pid);
     const marks = {
       rotating: true,
       lander: "running",
@@ -381,7 +353,7 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
     expect(stamp.status, stamp.stderr).toBe(0);
     const r = run(
       "sessions/session.sh",
-      ["plan-w", "--headless", "--cli", "codex", "--resume", "--", "go on"],
+      ["plan-w", "--auto", "--headless", "--cli", "codex", "--resume", "--", "go on"],
       cxEnv,
       planDir,
     );
@@ -391,6 +363,30 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
       (m) => m.params.input[0].text,
     );
     expect(sentTexts).toContain("go on");
+
+    // The marks taken back, as the flows that set them do.
+    const cleared = [...Object.keys(marks), "rotatingAt"].map((k) => `${k}=`);
+    expect(run("sessions/sessions.ts", ["set", "plan-w", ...cleared], cxEnv).status).toBe(0);
+    const brief = join(root, "brief-plan-w.md");
+    writeFileSync(brief, "Slice 3's rows are half cut: finish them.\n");
+    const rotated = run("sessions/rotate-into.sh", ["plan-w", String(pid), "--brief", brief], cxEnv, planDir);
+    expect(rotated.status, rotated.stdout + rotated.stderr).toBe(0);
+    expect(rotated.stdout).toContain("on Codex");
+    expect(await ended([first.pid, first.app])).toEqual([]);
+    const rec = record("plan-w");
+    expect(rec).toMatchObject({ cli: "codex", headless: "true", kind: "plan", topic: "w", auto: true });
+    expect(rec.pid).not.toBe(pid);
+    expect(rec).not.toHaveProperty("rotating");
+    const next = calls().find((c) => c.pid === rec.pid);
+    expect(next).toBeTruthy();
+    const { argv, model, prompt } = next;
+    expect(argv.slice(0, 2)).toEqual(["--dangerously-bypass-hook-trust", "app-server"]);
+    expect(model).toBe("gpt-plan");
+    expect(prompt).toContain("## Brief from the session before");
+    expect(prompt).toContain("Slice 3's rows are half cut");
+    expect(prompt).toContain("**You run on Codex:**");
+    expect(prompt).toContain('You are the planning agent for "w":');
+    expect(existsSync(brief)).toBe(false);
   });
 
   it("rotates a Claude orchestrator as before: a tab session with its Remote Control name, no Codex run", async () => {

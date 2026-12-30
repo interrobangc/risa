@@ -20,7 +20,6 @@ import { installDir } from "./ship.ts";
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const HERE = fileURLToPath(new URL("..", import.meta.url));
 export const VERSION = "9.9.9";
-export const BROKEN = "9.9.8";
 export const NOISY = "9.9.7";
 export const BACKLOG =
   "# Backlog\n\n## Topics\n\n## Items\n\n### SAM-1 · bug · A sample item\n\n- status: ready\n";
@@ -80,23 +79,26 @@ export const sample = (
 export const machine = (/** @type {string[]} */ ...paths) =>
   writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: paths.map((path) => ({ path })) }));
 
+/** The environment a hook runs in, with EXTRA. */
+export const hookEnv = (extra = {}) => ({
+  ...clean(),
+  PATH: `${join(root, "bin")}:${process.env.PATH}`,
+  HOME: home,
+  RISA_MACHINE_CONFIG: join(root, "machine.json"),
+  // As a ship's hook inherits them: the shipping repo's config, found.
+  RISA_CONFIG: join(repo, "risa.json"),
+  RISA_CONFIG_FOUND: join(repo, "risa.json"),
+  // No `risa` link unless a test names one (notify relinks it, RISA-1456).
+  RISA_BIN_LINK: "",
+  ...extra,
+});
+
 export const hook = (/** @type {string} */ verb, /** @type {string} */ version, extra = {}) => {
   const r = runGroup(process.execPath, [SCRIPT, verb, version], {
     cwd: repo,
     limit: childLimit(),
     encoding: "utf8",
-    env: {
-      ...clean(),
-      PATH: `${join(root, "bin")}:${process.env.PATH}`,
-      HOME: home,
-      RISA_MACHINE_CONFIG: join(root, "machine.json"),
-      // As a ship's hook inherits them: the shipping repo's config, found.
-      RISA_CONFIG: join(repo, "risa.json"),
-      RISA_CONFIG_FOUND: join(repo, "risa.json"),
-      // No `risa` link unless a test names one (notify relinks it, RISA-1456).
-      RISA_BIN_LINK: "",
-      ...extra,
-    },
+    env: hookEnv(extra),
   });
   return { status: r.status, out: String(r.stdout), err: String(r.stderr) };
 };
@@ -155,9 +157,7 @@ beforeAll(() => {
     const commit = c("commit-tree", c("write-tree"), "-p", head, "-m", `chore: v${v}'s broken risa`);
     c("tag", "-a", `v${v}`, "-m", `v${v}`, commit);
   };
-  // A release whose bin/risa can't start.
-  release(BROKEN, "#!/usr/bin/env bash\necho 'risa: broken' >&2\nexit 3\n");
-  // A release whose bin/risa prints six account link notes before its cause (RISA-1534).
+  // A release whose bin/risa can't start: it prints six account link notes before the cause (RISA-1534).
   const notes = [1, 2, 3, 4, 5, 6]
     .map((n) => `echo 'accounts: work: unknown  /tmp/x/stray-${n}: not an entry setup knows; left alone' >&2`)
     .join("\n");

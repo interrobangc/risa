@@ -235,10 +235,10 @@ exec '${process.execPath}' "$@"
       const r = await run("commands/new.sh", ["slice", "t", "1"], {
         RISA_SLICE_LOAD_WAIT: "8",
         RISA_LOAD_WAIT: "8",
-        RISA_LOAD_TREND: "2",
+        RISA_LOAD_TREND: "1",
       });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/waiting up to 2s\b.*slice t-1\b/);
+      expect(r.out).toMatch(/waiting up to 1s\b.*slice t-1\b/);
       expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {

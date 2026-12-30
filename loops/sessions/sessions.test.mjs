@@ -354,6 +354,9 @@ async function setup({ onTestFinished }) {
   };
 }
 
+/** What a start from inside another session's shell inherits. */
+const INHERITED = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
+
 /** Takes a slot per case, as the landing cases do: each starts node processes one after another. */
 const slots = landSlots();
 const takeSlot = () => {
@@ -395,8 +398,8 @@ describe.concurrent("session.sh", () => {
     await first.done;
   });
 
-  it("records the session at start and after it exits, passing its exit code on", async (context) => {
-    const { sessions, state, stub, record, stubPid, run } = await setup(context);
+  it("records the session at start and after it exits, passing its exit code on, its context hook its own, not one it inherited", async (context) => {
+    const { sessions, state, stub, scripts, record, stubPid, run } = await setup(context);
     // A rotation's leftovers in the record are cleared at start.
     mkdirSync(sessions, { recursive: true });
     writeFileSync(
@@ -410,6 +413,7 @@ describe.concurrent("session.sh", () => {
       {
         STUB_NAME: "prd-t",
         STUB_EXIT: "3",
+        ...INHERITED,
       },
     );
     const end = Date.now();
@@ -435,39 +439,34 @@ describe.concurrent("session.sh", () => {
       "a prompt",
       "",
     ]);
+    expect(readFileSync(join(state, "hook"), "utf8").trim()).toBe(`prd-t ${scripts("sessions/context.ts")}`);
     const after = record("prd-t");
     expect(after).toMatchObject({ pid: stubPid(), exit: 3, auto: true });
     expect(Date.parse(after.ended)).toBeGreaterThanOrEqual(Date.parse(after.started));
   });
 
-  it("records --managed (the dispatcher's), and by hand without it", async (context) => {
-    const { state, record, run } = await setup(context);
-    const r = await run("sessions/session.sh", ["plan-m", "--auto", "--managed", "--", "x"], {
-      STUB_NAME: "plan-m",
-    });
-    expect(r.status).toBe(0);
-    expect(JSON.parse(readFileSync(join(state, "record-at-start"), "utf8"))).toMatchObject({
-      kind: "plan",
-      auto: true,
-      managed: true,
-    });
-    expect(claudeArgs(readFileSync(join(state, "args"), "utf8"))).toEqual([
-      "--settings",
-      SETTINGS,
+  // A planner's kind, topic and settings: "pnpm prd plan --open records a planner".
+  it("records a slice's kind, topic and model and --managed (the dispatcher's), and by hand without it a recovery's", async (context) => {
+    const { sessions, state, record, run } = await setup(context);
+    const model = ["--model", "sonnet"];
+    const slice = ["slice-trim-2", "--auto", "--managed", "--", ...model, "x"];
+    expect((await run("sessions/session.sh", slice, { STUB_NAME: "slice-trim-2" })).status).toBe(0);
+    const auto = { kind: "slice", topic: "trim", model: "sonnet", auto: true, managed: true };
+    expect(JSON.parse(readFileSync(join(state, "record-at-start"), "utf8"))).toMatchObject(auto);
+    expect(record("slice-trim-2")).toMatchObject({ ...auto, exit: 0 });
+    const args = claudeArgs(readFileSync(join(state, "args"), "utf8"));
+    expect(args.slice(args.indexOf("--permission-mode"))).toEqual([
       "--permission-mode",
       "auto",
+      ...model,
       "x",
       "",
     ]);
-    expect(record("plan-m")).toMatchObject({ managed: true, exit: 0 });
-    expect((await run("sessions/session.sh", ["plan-m", "--", "x"], { STUB_NAME: "plan-m" })).status).toBe(0);
-    expect(record("plan-m")).toMatchObject({
-      kind: "plan",
-      topic: "m",
-      auto: false,
-      managed: false,
-      exit: 0,
-    });
+    writeRecord(sessions, "recover", { kind: "recovery", pid: 1, auto: true, managed: true, exit: 1 });
+    expect((await run("sessions/session.sh", ["recover", "--", ...model, "x"])).status).toBe(0);
+    const byHand = record("recover");
+    expect(byHand).toMatchObject({ kind: "recovery", model: "sonnet", auto: false, managed: false, exit: 0 });
+    expect(byHand.topic).toBe(undefined);
   });
 
   // RISA-3252, RISA-3359: both stubs outlive any start (afterEach kills them), and each start
@@ -500,62 +499,25 @@ describe.concurrent("session.sh", () => {
     scaledWait(90_000),
   );
 
-  // A planner's kind and topic from its name: the case of --managed.
+  // An unknown --kind ends the same way: roles/describe.test.mjs (exit 3).
   it("refuses a name it can't type", async (context) => {
     const { run } = await setup(context);
     const r = await run("sessions/session.sh", ["other", "--", "x"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery/);
-    const bad = await run("sessions/session.sh", ["other", "--kind", "nope", "--", "x"]);
-    expect(bad.status).toBe(1);
-    expect(bad.stderr).toMatch(
-      /--kind prd\|plan\|slice\|side\|backlog\|hotfix\|recovery\|inbox\|tender\|coordinator \(nope\)/,
-    );
   });
 
-  it.for([
-    // A hotfix's: session.test.mjs's node starts.
-    ["slice-trim-2", "slice", "trim"],
-    ["recover", "recovery", undefined],
-  ])("records %s as kind %s, with its model", async ([name, kind, topic], context) => {
-    const { record, run } = await setup(context);
-    const r = await run(
-      "sessions/session.sh",
-      [name, "--", "--model", "sonnet", "--remote-control", name, "a prompt"],
-      {
-        STUB_NAME: name,
-      },
-    );
-    expect(r.status).toBe(0);
-    const rec = record(name);
-    expect(rec).toMatchObject({ kind, model: "sonnet", exit: 0 });
-    expect(rec.topic).toBe(topic);
-  });
-
-  it("reads --model=<m>, and a later session with no model clears the old one", async (context) => {
-    const { record, run } = await setup(context);
-    expect(
-      (await run("sessions/session.sh", ["backlog", "--", "--model=haiku", "x"], { STUB_NAME: "backlog" }))
-        .status,
-    ).toBe(0);
-    expect(record("backlog").model).toBe("haiku");
-    expect((await run("sessions/session.sh", ["backlog", "--", "x"], { STUB_NAME: "backlog" })).status).toBe(
-      0,
-    );
-    expect(record("backlog").model).toBeUndefined();
-  });
-
-  it("records who chose the model, a later session's without it clearing it, and refuses any other word", async (context) => {
+  it("reads --model=<m> and records who chose it, a later session with neither clearing both, and refuses any other word", async (context) => {
     const { record, run } = await setup(context);
     const start = (/** @type {string[]} */ ...by) =>
-      run("sessions/session.sh", ["backlog", ...by, "--", "--model", "haiku", "x"], { STUB_NAME: "backlog" });
-    expect((await start("--model-by", "asked")).status).toBe(0);
+      run("sessions/session.sh", ["backlog", ...by, "x"], { STUB_NAME: "backlog" });
+    expect((await start("--model-by", "asked", "--", "--model=haiku")).status).toBe(0);
     expect(record("backlog")).toMatchObject({ model: "haiku", modelBy: "asked" });
-    const bad = await start("--model-by", "whim");
+    const bad = await start("--model-by", "whim", "--", "--model=haiku");
     expect(bad.status).not.toBe(0);
     expect(bad.stderr).toContain("--model-by");
-    expect((await start()).status).toBe(0);
-    expect(record("backlog").modelBy).toBeUndefined();
+    expect((await start("--")).status).toBe(0);
+    expect([record("backlog").model, record("backlog").modelBy]).toEqual([undefined, undefined]);
   });
 });
 
@@ -583,12 +545,10 @@ describe.concurrent("liveness", () => {
     ]);
   });
 
-  it("gives prd and plan sessions the context hook and a hotfix the inbox recorder, whatever it inherited", async (context) => {
+  it("gives a hotfix the inbox recorder, whatever it inherited", async (context) => {
     const { state, scripts, record, run } = await setup(context);
     const argsOf = () => claudeArgs(readFileSync(join(state, "args"), "utf8").trim());
-    // A prd's and a plan's settings: "records the session at start" and "records --managed" above.
-    const inherited = { RISA_SESSION_NAME: "prd-other", RISA_CONTEXT_HOOK: "/elsewhere" };
-    expect((await run("sessions/session.sh", ["hotfix-t", "--", "go"], inherited)).status).toBe(0);
+    expect((await run("sessions/session.sh", ["hotfix-t", "--", "go"], INHERITED)).status).toBe(0);
     // Its settings (the inbox keys alone, offload-last-hop-4), then the conversation id it records (RISA-1186).
     expect(argsOf()[0]).toBe("--settings");
     expect(argsOf().slice(2)).toEqual([
@@ -600,26 +560,22 @@ describe.concurrent("liveness", () => {
     ]);
     const hook = () => readFileSync(join(state, "hook"), "utf8").trim();
     expect(hook()).toBe(`hotfix-t ${scripts("sessions/inbox-record.ts")}`);
-    expect((await run("sessions/session.sh", ["prd-t", "--", "go"])).status).toBe(0);
-    expect(hook()).toBe(`prd-t ${scripts("sessions/context.ts")}`);
   });
 
-  it("gives a backlog session the context hook, a named one too", async (context) => {
+  it("gives a named backlog session the context hook, as the main one", async (context) => {
     const { state, run } = await setup(context);
     const argsOf = () => claudeArgs(readFileSync(join(state, "args"), "utf8").trim());
-    for (const name of ["backlog", "backlog-tax"]) {
-      expect((await run("sessions/session.sh", [name, "--", "--model", "opus", "go"])).status).toBe(0);
-      expect(argsOf()).toEqual([
-        "--settings",
-        SETTINGS,
-        BACKLOG_ALLOWED,
-        "--permission-mode",
-        "auto",
-        "--model",
-        "opus",
-        "go",
-      ]);
-    }
+    expect((await run("sessions/session.sh", ["backlog-tax", "--", "--model", "opus", "go"])).status).toBe(0);
+    expect(argsOf()).toEqual([
+      "--settings",
+      SETTINGS,
+      BACKLOG_ALLOWED,
+      "--permission-mode",
+      "auto",
+      "--model",
+      "opus",
+      "go",
+    ]);
   });
 
   it("finds the ancestor claude from a shell under the stub, and none from one that isn't", async (context) => {
@@ -742,10 +698,9 @@ describe.concurrent("pnpm prd end", () => {
     expect((await s.done).status).toBe(137);
   });
 
-  it.for(["another command", "a claude of no session"])(
-    "refuses a record whose live pid is %s, not the session's claude, and leaves that process alone (B-810)",
-    async (what, context) => {
-      const { root, main, sessions, stub, run, start } = await setup(context);
+  it("refuses a record whose live pid is another command or a claude of no session, and leaves that process alone (B-810)", async (context) => {
+    const { root, main, sessions, stub, run, start } = await setup(context);
+    for (const what of ["another command", "a claude of no session"]) {
       const stray = join(root, "stray");
       const { child } =
         what === "another command"
@@ -760,8 +715,8 @@ describe.concurrent("pnpm prd end", () => {
       expect(r.stderr).toMatch(new RegExp(`end: pid ${pid} in prd-s's record isn't its claude`));
       expect(r.stdout).not.toMatch(/Ending/);
       expect(() => process.kill(pid, 0)).not.toThrow();
-    },
-  );
+    }
+  });
 
   it("ends the live reopened session when the record names an older pid, and gives the record its pid, so its wrapper records the end (B-810)", async (context) => {
     const { sessions, record, seeded, run, start } = await setup(context);
@@ -798,16 +753,12 @@ describe.concurrent("pnpm prd end", () => {
     for (const { pid } of all) expect(() => process.kill(pid, 0)).not.toThrow();
   };
 
-  it("a plain end refuses a session with an unrecorded duplicate, naming --twins (RISA-1965)", async (context) => {
-    const { run, own, twin, other } = await twins(context);
+  it("a plain end refuses a session with an unrecorded duplicate; --twins ends the duplicates, and keeps the recorded session and others' (RISA-1965)", async (context) => {
+    const { run, record, own, twin, other, before } = await twins(context);
     const plain = await run("commands/cli.ts", ["end", "prd-t"]);
     expect(plain.status).toBe(1);
     expect(plain.stderr).toMatch(/--twins/);
     alive(own, twin, other);
-  });
-
-  it("--twins ends the unrecorded duplicates, and keeps the recorded session and others' (RISA-1965)", async (context) => {
-    const { run, record, own, twin, other, before } = await twins(context);
     const r = await run("commands/cli.ts", ["end", "prd-t", "--twins"]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`Ending prd-t twin \\(pid ${twin.pid}\\)`));
@@ -816,18 +767,14 @@ describe.concurrent("pnpm prd end", () => {
     expect(record("prd-t")).toEqual(before);
   });
 
-  it("--twins with no name is a usage error (RISA-1965)", async (context) => {
-    const { run } = await setup(context);
-    const bare = await run("commands/cli.ts", ["end", "--twins"]);
-    expect(bare.status).not.toBe(0);
-    expect(bare.stderr).toMatch(/usage/);
-  });
-
-  it("--twins on a headless record is a usage error and signals nothing (RISA-1965)", async (context) => {
+  it("--twins with no name, or on a headless record, is a usage error and signals nothing (RISA-1965)", async (context) => {
     const { main, sessions, run, start } = await setup(context);
     const sleeper = start("sleep", ["300"]).child;
     const started = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
     writeRecord(sessions, "prd-h", { pid: sleeper.pid, started, kind: "prd", headless: true, dir: main });
+    const bare = await run("commands/cli.ts", ["end", "--twins"]);
+    expect(bare.status).not.toBe(0);
+    expect(bare.stderr).toMatch(/usage/);
     const r = await run("commands/cli.ts", ["end", "prd-h", "--twins"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/usage/);
@@ -848,22 +795,18 @@ describe.concurrent("pnpm prd end", () => {
 
 describe.concurrent("sessions start through the wrapper", () => {
   takeSlot();
-  it("pnpm prd start prints a command through session.sh", async (context) => {
-    const { loops, scripts, run } = await setup(context);
+  it("pnpm prd start prints a command through session.sh, a builder-fable topic's on Fable (RISA-5141)", async (context) => {
+    const { main, loops, scripts, run } = await setup(context);
     const r = await run("commands/cli.ts", ["start", "w"]);
     expect(r.stdout).toContain(
       `cd ${join(loops, "w")} && ${scripts("sessions/session.sh")} prd-w -- --model opus --remote-control prd-w "$(${scripts("prompt.sh")} orchestrator w)"`,
     );
-  });
-
-  it("pnpm prd start prints a builder-fable topic's command on Fable (RISA-5141)", async (context) => {
-    const { main, run } = await setup(context);
     writeFileSync(
       join(main, "plans/backlog.md"),
       "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `w` | builder, builder-fable | — | — | — |\n",
     );
-    const r = await run("commands/cli.ts", ["start", "w"]);
-    expect(r.stdout).toContain("prd-w --model-by row -- --model fable --remote-control prd-w ");
+    const fable = await run("commands/cli.ts", ["start", "w"]);
+    expect(fable.stdout).toContain("prd-w --model-by row -- --model fable --remote-control prd-w ");
   });
 
   it("pnpm prd plan without --open prints the wrapped command", async (context) => {
@@ -911,34 +854,21 @@ describe.concurrent("sessions start through the wrapper", () => {
     }
   });
 
-  it("pnpm prd plan with no topic is a recorded backlog session in the main checkout", async (context) => {
-    const { state, record, stubPid, run, stubPrompt } = await setup(context);
+  it("pnpm prd plan with no topic is a recorded backlog session in the main checkout, a new captain at each start", async (context) => {
+    const { sessions, state, record, stubPid, run, stubPrompt } = await setup(context);
     stubPrompt();
+    const last = ADMIRALS[0];
+    writeRecord(sessions, "backlog", { pid: 1, kind: "backlog", remote: last, exit: 0 });
     expect((await run("commands/cli.ts", ["plan", "--model", "sonnet"])).status).toBe(0);
     expect(record("backlog")).toMatchObject({ pid: stubPid(), kind: "backlog", model: "sonnet", exit: 0 });
     const args = claudeArgs(readFileSync(join(state, "args"), "utf8"));
-    expect(args[2]).toEqual(BACKLOG_ALLOWED);
+    expect(args.slice(0, 3)).toEqual(["--settings", SETTINGS, BACKLOG_ALLOWED]);
     expect(args.slice(3, 8)).toEqual(["--permission-mode", "auto", "--model", "sonnet", "--remote-control"]);
     // Its display name carries an admiral; the record stays backlog and remembers it.
     const { remote } = record("backlog");
     expect(ADMIRALS).toContain(remote);
+    expect(remote).not.toBe(last);
     expect(args[8]).toBe(shown("backlog", "backlog", remote));
-  });
-
-  // RISA-2121, RISA-2255: the title is --remote-control's value wherever it sits (RISA-2678's
-  // allow flag moved it). One start over a last one's record (RISA-3981): a first start, with no
-  // record, is the case above, which reads the same field.
-  it("each start of the main backlog session is a new captain", async (context) => {
-    const { sessions, state, record, run, stubPrompt } = await setup(context);
-    stubPrompt();
-    const last = ADMIRALS[0];
-    writeRecord(sessions, "backlog", { pid: 1, kind: "backlog", remote: last, exit: 0 });
-    expect((await run("commands/cli.ts", ["plan"])).status).toBe(0);
-    const captain = record("backlog").remote;
-    expect(ADMIRALS).toContain(captain);
-    expect(captain).not.toBe(last);
-    const args = claudeArgs(readFileSync(join(state, "args"), "utf8"));
-    expect(args[args.indexOf("--remote-control") + 1]).toBe(shown("backlog", "backlog", captain));
   });
 
   // The machine config's permission mode, as open-session.mjs gives its sessions (RISA-1422), for

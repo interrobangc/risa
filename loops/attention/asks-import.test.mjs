@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB } from "./asks-store.ts";
 import { createAsk, getAsk, listAsks } from "./door.ts";
@@ -39,6 +40,7 @@ const root = realpathSync(tempDir("asks-import-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const inbox = join(root, "inbox.git");
 const broken = join(root, "broken.git");
+afterAll(inProcHub());
 let hub = "";
 let dropHub = async () => {};
 
@@ -440,10 +442,15 @@ describe("asks filed during a move", () => {
       const dir = checkout("dill");
       question(dir, "Seed head?");
       const c =
-        child(`store.storeHooks.changeChecked = (d, id) => { signal("checked"); until(() => fs.existsSync(d + "/." + id + ".lock")); };
+        child(`store.storeHooks.changeChecked = (d, id) => { signal("checked"); until(() => fs.existsSync(d + "/." + id + ".lock")); signal("met"); };
         return asks.answerAsk(${JSON.stringify(dir)}, "a1", "2", { lockWaitMs: 120000 });`);
       until(() => c.seen("checked"));
-      expect(moveAsks(dir, { jobRelease: noJob })).toMatchObject({ moved: true });
+      // The import, under the lock, waits until the change has met it.
+      const met = (/** @type {string} */ op, /** @type {any} */ args) => {
+        if (op === "asks.import") until(() => c.seen("met"));
+        return call(op, args);
+      };
+      expect(moveAsks(dir, { hub: met, jobRelease: noJob })).toMatchObject({ moved: true });
       expect(c.result().value).toMatchObject({ id: "a1", answer: "no" });
       expect(fileAsk(dir, "a1").answer).toBeFalsy();
       expect(getAsk(dir, "a1")).toMatchObject({ answer: "no" });

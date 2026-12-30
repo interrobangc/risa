@@ -3,7 +3,7 @@
 // refuses a plan/ branch and a branch dev has moved past. The throwaway repo is
 // test-support/land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
 // logs what pr.sh asks of it; no GitHub.
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -88,71 +88,45 @@ describe("pr.sh", () => {
     expect(body).toMatch(/\*\*Tier:\*\* \w+ \(proposed /);
   });
 
-  // RISA-4124: land lands a Markdown-only prd/ diff without a verdict, so pr asks none.
-  it("updates the open PR instead, with -m as its title, and asks no review of a Markdown-only diff, saying why", () => {
-    branch({ "docs/x.md": "d" });
-    const r = pr(
-      { PR_NUMBER: "7", PRD_ROW: JSON.stringify({ flags: ["standing"] }) },
-      ...["throwaway-x", "-m", "fix(throwaway-x): a subject"],
-    );
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/no review: .*ordinary docs/);
-    expect(read(".comment")).toBe("");
-    expect(r.stdout).toContain("updated PR #7: https://example.test/pr/7");
-    expect(read()).toBe("pr edit\n");
-    expect(read(".title")).toBe("fix(throwaway-x): a subject");
-  });
-
-  it("stops after one try on an error that isn't transient, showing gh's own line without its warning", () => {
+  // Each run is on the branch the last one pushed, with a log of its own.
+  it("a create that fails: an error that isn't transient stops after one try, three transient ones give up, and a PR that is said to exist is reused where one is listed, trying once", () => {
     branch({ "web/b.ts": "2" });
-    const r = pr(
-      {
-        GH_NOISE: "1",
-        CREATE_FAILS: "3",
-        CREATE_ERR: "pull request create failed: GraphQL: No commits between dev and prd/throwaway-x",
-      },
-      "throwaway-x",
-    );
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("GraphQL: No commits between dev and prd/throwaway-x");
-    expect(r.stderr).not.toMatch(/Event subscriptions/);
-    expect(r.stderr).toContain("couldn't open a PR from prd/throwaway-x");
+    const fresh = (env) => {
+      rmSync(ghLog(), { force: true });
+      return pr(env, "throwaway-x");
+    };
+    const refused = fresh({
+      GH_NOISE: "1",
+      CREATE_FAILS: "3",
+      CREATE_ERR: "pull request create failed: GraphQL: No commits between dev and prd/throwaway-x",
+    });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("GraphQL: No commits between dev and prd/throwaway-x");
+    expect(refused.stderr).not.toMatch(/Event subscriptions/);
+    expect(refused.stderr).toContain("couldn't open a PR from prd/throwaway-x");
     expect(read()).toBe("pr create\n");
-  });
 
-  it("gives up after three transient errors", () => {
-    branch({ "web/b.ts": "2" });
-    const r = pr({ CREATE_FAILS: "3", CREATE_ERR: "HTTP 502: Bad Gateway" }, "throwaway-x");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("couldn't open a PR");
+    const down = fresh({ CREATE_FAILS: "3", CREATE_ERR: "HTTP 502: Bad Gateway" });
+    expect(down.status).not.toBe(0);
+    expect(down.stderr).toContain("couldn't open a PR");
     expect(read()).toBe("pr create\npr create\npr create\n");
-  });
 
-  // RISA-2462: a concurrent run opened the PR between the lookup and the create.
-  const exists =
-    "pull request create failed: GraphQL: A pull request already exists for owner/repo:prd/throwaway-x";
-  it("reuses the PR another run opened when the create says one already exists, trying once", () => {
-    branch({ "web/b.ts": "2" });
-    const r = pr(
-      { CREATE_FAILS: "1", CREATE_LEAVES: "1", CREATE_ERR: exists, RISA_PR_RETRY_SLEEP: "9" },
-      "throwaway-x",
-    );
-    expect(r.status).toBe(0);
-    expect(r.stderr).not.toContain("trying again");
-    expect(r.stdout).toContain("PR #9 was opened by another run");
-    expect(r.stdout).toContain("opened https://example.test/pr/9");
+    // RISA-2462: a concurrent run opened the PR between the lookup and the create.
+    const exists =
+      "pull request create failed: GraphQL: A pull request already exists for owner/repo:prd/throwaway-x";
+    const unlisted = fresh({ CREATE_FAILS: "1", CREATE_ERR: exists });
+    expect(unlisted.status).not.toBe(0);
+    expect(unlisted.stderr).toContain("couldn't open a PR from prd/throwaway-x");
+    expect(read()).toBe("pr create\n");
+    const again = { CREATE_FAILS: "1", CREATE_LEAVES: "1", CREATE_ERR: exists, RISA_PR_RETRY_SLEEP: "9" };
+    const reused = fresh(again);
+    expect(reused.status, reused.stderr).toBe(0);
+    expect(reused.stderr).not.toContain("trying again");
+    expect(reused.stdout).toContain("PR #9 was opened by another run");
+    expect(reused.stdout).toContain("opened https://example.test/pr/9");
     expect(read()).toBe("pr create\n");
   });
 
-  it("still fails when the create says a PR exists but none is listed", () => {
-    branch({ "web/b.ts": "2" });
-    const r = pr({ CREATE_FAILS: "1", CREATE_ERR: exists }, "throwaway-x");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("couldn't open a PR from prd/throwaway-x");
-    expect(read()).toBe("pr create\n");
-  });
-
-  // RISA-1575, RISA-2657: the doc budget land holds it to, run as land runs it, refuses ahead of land.
   it("warns of a docBudget hook killed by a signal, never reading it as a breach (RISA-2683), and reuses a PR a failed create opened anyway, never opening a second", () => {
     branch({ "docs/x.md": "d" });
     const raw = JSON.parse(readFileSync(config, "utf8"));
@@ -166,62 +140,64 @@ describe("pr.sh", () => {
     expect(read()).toBe("pr create\n");
   });
 
-  // RISA-2684: on a tip the trunk has moved past, the budget reads the merge with the
-  // trunk, as land does. The hook measures docs/x.md at the head it is given: 12 bytes at most.
-  describe("on a tip the trunk has moved past", () => {
-    const sizeHook = () => {
-      const raw = JSON.parse(readFileSync(config, "utf8"));
-      raw.hooks.docBudget = `sh -c 'n=$(git -C "$6" show "$4:docs/x.md" | wc -c | tr -d " "); echo "docs/x.md: $n bytes, budget 12 ($1 $2 $3 $4)"; [ "$n" -le 12 ] || exit 1' budget`;
-      writeFileSync(config, JSON.stringify(raw));
-      commit({ "docs/x.md": "a\nb\nc\nd\ne\nf\n" }, "doc");
+  // RISA-1575, RISA-2657: the doc budget land holds it to, run as land runs it, refuses ahead of land.
+  // RISA-2684: on a tip the trunk has moved past, it reads the merge with the trunk, as land does.
+  // The hook measures docs/x.md at the head it is given: 12 bytes at most.
+  it("a doc over its budget refuses before any push or gh call, on the synced tip and on the merge with a trunk that moved on; a merge within it goes on, updating the open PR with -m as its title and asking no review of Markdown alone", () => {
+    const raw = JSON.parse(readFileSync(config, "utf8"));
+    raw.hooks.docBudget = `sh -c 'n=$(git -C "$6" show "$4:docs/x.md" | wc -c | tr -d " "); echo "docs/x.md: $n bytes, budget 12 ($1 $2 $3 $4)"; [ "$n" -le 12 ] || exit 1' budget`;
+    writeFileSync(config, JSON.stringify(raw));
+    const trunk = (text) => {
+      commit({ "docs/x.md": text }, "doc");
       git("push", "-q", "origin", "dev");
     };
-    // The trunk trims (or doesn't) the doc's head; the branch grows its tail; the queue
-    // is live, so pr goes on unsynced.
-    const diverge = (trunkText) => {
-      sizeHook();
-      branch({ "docs/x.md": "a\nb\nc\nd\ne\nf\ng\nh\ni\n" });
-      commit({ "docs/x.md": trunkText }, "trim");
-      git("push", "-q", "origin", "dev");
-      return pr({ RISA_LAND_QUEUE_FILE: join(root, "queue.json") }, "throwaway-x");
-    };
-
-    it("goes on when the merge is within the budget, though the tip alone is over it", () => {
-      const r = diverge("d\ne\nf\n");
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("read on the merge of prd/throwaway-x with origin/dev");
-      expect(r.stdout).toMatch(/docs\/x\.md: 12 bytes, budget 12 \(land origin\/dev --head \w+\)/);
-      expect(r.stdout).not.toMatch(/warning/);
-      expect(r.stdout).toContain("opened https://example.test/pr/8");
-    });
-
-    it("refuses when the merge is still over the budget", () => {
-      const r = diverge("b\nc\nd\ne\nf\n");
+    trunk("a\nb\nc\nd\ne\nf\n");
+    branch({ "docs/x.md": "a\nb\nc\nd\ne\nf\ng\nh\ni\n" });
+    // Any gh call at all leaves its marker.
+    const marker = join(root, "gh-called");
+    writeFileSync(join(root, "bin", "gh"), `#!/bin/sh\necho "$*" >> ${marker}\nexit 1\n`);
+    const over = (r, line) => {
       expect(r.status).not.toBe(0);
-      expect(r.stdout).toMatch(/docs\/x\.md: 16 bytes, budget 12 \(land origin\/dev --head \w+\)/);
-      expect(r.stderr).toContain("prd/throwaway-x grows a doc past its budget");
-      expect(onOrigin("prd/throwaway-x")).toBe("");
-    });
-
-    it("reads the tip itself once it is synced, and refuses before any push or gh call, naming the doc, size and budget", () => {
-      sizeHook();
-      branch({ "docs/x.md": "a\nb\nc\nd\ne\nf\ng\nh\ni\n" });
-      // Any gh call at all leaves its marker.
-      const marker = join(root, "gh-called");
-      writeFileSync(join(root, "bin", "gh"), `#!/bin/sh\necho "$*" >> ${marker}\nexit 1\n`);
-      const r = pr({}, "throwaway-x");
-      expect(r.status).not.toBe(0);
-      expect(r.stdout).not.toContain("read on the merge");
-      expect(r.stdout).toContain("docs/x.md: 18 bytes, budget 12 (land dev --head prd/throwaway-x)");
+      expect(r.stdout).toMatch(line);
       expect(r.stderr).toContain("prd/throwaway-x grows a doc past its budget");
       expect(existsSync(marker)).toBe(false);
       expect(onOrigin("prd/throwaway-x")).toBe("");
-    });
+    };
+    const synced = pr({}, "throwaway-x");
+    over(synced, /docs\/x\.md: 18 bytes, budget 12 \(land dev --head prd\/throwaway-x\)/);
+    expect(synced.stdout).not.toContain("read on the merge");
+
+    // The trunk trims the doc's head; the queue is live, so pr goes on unsynced.
+    const queue = { RISA_LAND_QUEUE_FILE: join(root, "queue.json") };
+    trunk("b\nc\nd\ne\nf\n");
+    over(pr(queue, "throwaway-x"), /docs\/x\.md: 16 bytes, budget 12 \(land origin\/dev --head \w+\)/);
+
+    trunk("d\ne\nf\n");
+    writeFileSync(join(root, "bin", "gh"), GH);
+    const r = pr(
+      { ...queue, PR_NUMBER: "7", PRD_ROW: JSON.stringify({ flags: ["standing"] }) },
+      ...["throwaway-x", "-m", "fix(throwaway-x): a subject"],
+    );
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("read on the merge of prd/throwaway-x with origin/dev");
+    expect(r.stdout).toMatch(/docs\/x\.md: 12 bytes, budget 12 \(land origin\/dev --head \w+\)/);
+    expect(r.stdout).not.toMatch(/warning/);
+    // RISA-4124: land lands a Markdown-only prd/ diff without a verdict, so pr asks none.
+    expect(r.stdout).toMatch(/no review: .*ordinary docs/);
+    expect(read(".comment")).toBe("");
+    expect(r.stdout).toContain("updated PR #7: https://example.test/pr/7");
+    expect(read()).toBe("pr edit\n");
+    expect(read(".title")).toBe("fix(throwaway-x): a subject");
   });
 
   // RISA-1738: a forced landing at --tier none passes --why, and pr.sh opens its PR.
-  it("opens the PR at --tier none with --why, its Tier line naming none, the proposal and the reason, after two transient GitHub errors", () => {
+  it("refuses --tier none without --why, naming it, and pushes nothing; with it opens the PR, its Tier line naming none, the proposal and the reason, after two transient GitHub errors", () => {
     branch({ "web/b.ts": "2" });
+    const bare = pr({}, "throwaway-x", "--tier", "none");
+    expect(bare.status).not.toBe(0);
+    expect(bare.stderr).toMatch(/--tier none skips the gate, and this diff proposes \w+ .*add --why/);
+    expect(onOrigin("prd/throwaway-x")).toBe("");
+    expect(read()).toBe("");
     const r = pr({ CREATE_FAILS: "2" }, "throwaway-x", "--tier", "none", "--why", "a forced landing");
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toContain("GraphQL: Something went wrong");
@@ -230,52 +206,6 @@ describe("pr.sh", () => {
     expect(read(".body")).toMatch(
       /\*\*Tier:\*\* none \(proposed (?!none)\w+: .+\); below the proposal because: a forced landing\n/,
     );
-  });
-
-  it("refuses --tier none without --why, naming --why, and pushes nothing", () => {
-    branch({ "web/b.ts": "2" });
-    const r = pr({}, "throwaway-x", "--tier", "none");
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/--tier none skips the gate, and this diff proposes \w+ .*add --why/);
-    expect(onOrigin("prd/throwaway-x")).toBe("");
-    expect(read()).toBe("");
-  });
-
-  // RISA-2252: a fix topic's push says it needs a Codex review only when the verdict doesn't carry.
-  describe("a fix topic's push", () => {
-    const NEEDS = "a new push needs a Codex review";
-    const standing = { PR_NUMBER: "7", PRD_ROW: JSON.stringify({ flags: ["standing"] }) };
-    // Codex finished clean on the branch's tip; then the branch gets FILES.
-    const reviewedThen = (files) => {
-      branch({ "web/b.ts": "2" });
-      const sha = git("rev-parse", "prd/throwaway-x");
-      git("checkout", "-q", "prd/throwaway-x");
-      commit(files, "after the review");
-      git("checkout", "-q", "dev");
-      const body = `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: { commit_sha: sha, status: "completed" } })} -->`;
-      const at = "2026-01-01T00:00:00Z";
-      return {
-        ...standing,
-        PR_COMMENTS: JSON.stringify([
-          { author: { login: "chatgpt-codex-connector" }, body, createdAt: at, updatedAt: at },
-        ]),
-      };
-    };
-
-    it("says a clean verdict carries over a docs-only push, and asks for no review", () => {
-      const r = pr(reviewedThen({ "docs/x.md": "d" }), "throwaway-x");
-      expect(r.status).toBe(0);
-      expect(r.stdout).toMatch(/verdict carries \(codex: clean on \w+ \(approved on \w+/);
-      expect(r.stdout).not.toContain(NEEDS);
-    });
-
-    it("says a code push needs a review", () => {
-      const r = pr(reviewedThen({ "web/c.ts": "3" }), "throwaway-x");
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain(NEEDS);
-      expect(r.stdout).not.toMatch(/the verdict carries \(/);
-      expect(read(".comment")).toBe("pr comment\n");
-    });
   });
 
   // RISA-1681, RISA-1647: a push that drops once is tried again; a rejection stops at once, saying why.

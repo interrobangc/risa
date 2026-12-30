@@ -1,13 +1,16 @@
-// The skeptic's command (skeptic-front.ts) through the front door, `pnpm prd skeptic` and `prompt skeptic`,
-// with RISA_SKEPTIC_DIR set: nothing reads or writes the real .loops/.skeptic. The brief's rules come from
+// The skeptic's command (skeptic-front.ts) in this process, and once each through the front door, `pnpm prd
+// skeptic` and `prompt skeptic`, with RISA_SKEPTIC_DIR set: nothing reads or writes the real .loops/.skeptic.
+// How a refusal ends the process is skeptic-front-code.test.mjs's. The brief's rules come from
 // the fixture project (fixture-project/). A brief is checked by its parts, never by wording (RISA-2879);
 // a code brief's cases are skeptic-front-code.test.mjs's.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getRecord, listRecords, planChecklist, questionHash } from "../review/door.ts";
+import { inProcess } from "../test-support/in-process.ts";
 import { loadedModules } from "../test-support/loaded-modules.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { skepticCommand } from "./skeptic-front.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const FIXTURE = join(HERE, "fixture-project");
@@ -26,21 +29,36 @@ beforeEach(() => {
   dir = mkdtempSync(join(root, "store-"));
 });
 
+/** The skeptic's command on WORDS in this process. */
+const skeptic = async (words, { cwd = HERE, env }) => {
+  const { status, stdout, stderr } = await inProcess(() => skepticCommand(words), {
+    ...{ cwd, env },
+    // Review's door is loaded by require: its SkepticError is another copy of the class here.
+    refused: (e) => e?.constructor?.name === "SkepticError",
+  });
+  return { code: status, out: stdout, err: stderr };
+};
+
 describe("the commands", () => {
-  const prd = (...args) => {
+  const envHere = () => {
     const env = { ...process.env, RISA_SKEPTIC_DIR: dir, RISA_CONFIG: join(FIXTURE, "risa.json") };
     delete env.RISA_SESSION;
-    const r = runGroup(process.execPath, [FRONT, ...args], { encoding: "utf8", env });
+    return env;
+  };
+  /** The front door, as a process of its own. */
+  const prd = (...args) => {
+    const r = runGroup(process.execPath, [FRONT, ...args], { encoding: "utf8", env: envHere() });
     return { code: r.status, out: r.stdout, err: r.stderr };
   };
-  const listed = (...args) => JSON.parse(prd("skeptic", "list", ...args, "--json").out);
-  const briefOf = (kind, file, ...args) => {
-    const r = prd("prompt", "skeptic", kind, "--evidence", file, ...args, "--parts");
+  const run = (...words) => skeptic(words, { env: envHere() });
+  const listed = async (...args) => JSON.parse((await run("list", ...args, "--json")).out);
+  const briefOf = async (kind, file, ...args) => {
+    const r = await run("brief", kind, "--evidence", file, ...args, "--parts");
     expect(r.code).toBe(0);
     return JSON.parse(r.out);
   };
 
-  it("records and lists a verdict", () => {
+  it("records and lists a verdict", async () => {
     const made = prd(
       "skeptic",
       "record",
@@ -61,9 +79,9 @@ describe("the commands", () => {
     );
     expect(made.err).toBe("");
     expect(made.out.trim()).toBe("s1");
-    expect(prd("skeptic").code).toBe(0);
-    expect(listed("--topic", "other")).toEqual([]);
-    expect(listed("--topic", "t")[0]).toMatchObject({
+    expect((await run()).code).toBe(0);
+    expect(await listed("--topic", "other")).toEqual([]);
+    expect((await listed("--topic", "t"))[0]).toMatchObject({
       id: "s1",
       kind: "land",
       action: "force",
@@ -74,9 +92,8 @@ describe("the commands", () => {
     });
   });
 
-  it("records what an ask verdict judged", () => {
-    const made = prd(
-      "skeptic",
+  it("records what an ask verdict judged", async () => {
+    const made = await run(
       "record",
       "--kind",
       "ask",
@@ -104,9 +121,8 @@ describe("the commands", () => {
     });
   });
 
-  it("records a hard verdict with its trigger and prints Fable's brief", () => {
-    const made = prd(
-      "skeptic",
+  it("records a hard verdict with its trigger and prints Fable's brief", async () => {
+    const made = await run(
       "record",
       "--kind",
       "hard",
@@ -127,7 +143,7 @@ describe("the commands", () => {
       "t",
     );
     expect(made.err).toBe("");
-    expect(listed()[0]).toMatchObject({
+    expect((await listed())[0]).toMatchObject({
       kind: "hard",
       trigger: "running",
       verdict: "user",
@@ -135,18 +151,18 @@ describe("the commands", () => {
     });
     const file = join(dir, "evidence.md");
     writeFileSync(file, "two charters disagree\n");
-    const brief = briefOf("hard", file);
+    const brief = await briefOf("hard", file);
     expect(brief.find((p) => p.part === "job").kind).toBe("hard");
     expect(brief.some((p) => "text" in p)).toBe(false);
   });
 
-  it("refuses a bad verdict and files nothing", () => {
-    const r = prd("skeptic", "record", "--kind", "ask", "--verdict", "go", "--why", "x", "--topic", "t");
+  it("refuses a bad verdict and files nothing", async () => {
+    const r = await run("record", "--kind", "ask", "--verdict", "go", "--why", "x", "--topic", "t");
     expect(r.code).toBe(1);
     expect(listRecords(dir)).toEqual([]);
   });
 
-  it("a plan brief with --topic shows the card of the PRD in the worktree it runs in: a repo topic, no store, nothing on the trunk", () => {
+  it("a plan brief with --topic shows the card of the PRD in the worktree it runs in: a repo topic, no store, nothing on the trunk", async () => {
     const wt = mkdtempSync(join(root, "wt-"));
     runGroup("git", ["-C", wt, "init", "-q"]);
     mkdirSync(join(wt, "plans"));
@@ -156,22 +172,14 @@ describe("the commands", () => {
     );
     const file = join(dir, "evidence.md");
     writeFileSync(file, "the plan\n");
-    const env = { ...process.env, RISA_SKEPTIC_DIR: dir, RISA_CONFIG: join(FIXTURE, "risa.json") };
-    const r = runGroup(
-      process.execPath,
-      [SKEPTIC, "brief", "plan", "--topic", "t", "--evidence", file, "--parts"],
-      {
-        cwd: wt,
-        encoding: "utf8",
-        env,
-      },
-    );
-    expect(r.stderr).toBe("");
-    expect(JSON.parse(r.stdout).find((p) => p.part === "card").card).toBe("answered");
-    expect(JSON.parse(r.stdout).map((p) => p.part)).toContain("orders");
+    const words = ["brief", "plan", "--topic", "t", "--evidence", file, "--parts"];
+    const r = await skeptic(words, { cwd: wt, env: envHere() });
+    expect(r.err).toBe("");
+    expect(JSON.parse(r.out).find((p) => p.part === "card").card).toBe("answered");
+    expect(JSON.parse(r.out).map((p) => p.part)).toContain("orders");
   });
 
-  it("a builder topic's plan brief judges its waves, and carries no model mark, slice size or slice rules; any other's does (RISA-4686)", () => {
+  it("a builder topic's plan brief judges its waves, and carries no model mark, slice size or slice rules; any other's does (RISA-4686)", async () => {
     const repo = mkdtempSync(join(root, "parts-"));
     runGroup("git", ["-C", repo, "init", "-q"]);
     mkdirSync(join(repo, "plans"));
@@ -181,32 +189,21 @@ describe("the commands", () => {
     );
     const file = join(dir, "evidence.md");
     writeFileSync(file, "the plan\n");
-    const planBrief = (topic, ...more) => {
-      const env = {
-        ...process.env,
-        RISA_SKEPTIC_DIR: dir,
-        RISA_CONFIG: join(FIXTURE, "risa.json"),
-        RISA_MACHINE_CONFIG: "",
-        RISA_HUB_URL: "",
-        RISA_MAIN: repo,
-      };
-      const args = ["brief", "plan", "--topic", topic, "--evidence", file, ...more];
-      return runGroup(process.execPath, [SKEPTIC, ...args], {
-        cwd: repo,
-        encoding: "utf8",
-        env,
-      }).stdout;
+    const planBrief = async (topic, ...more) => {
+      const env = { ...envHere(), RISA_MACHINE_CONFIG: "", RISA_HUB_URL: "", RISA_MAIN: repo };
+      const words = ["brief", "plan", "--topic", topic, "--evidence", file, ...more];
+      return (await skeptic(words, { cwd: repo, env })).out;
     };
-    const names = (topic) => JSON.parse(planBrief(topic, "--parts")).map((p) => p.part);
-    expect(names("lamp")).not.toContain("slice-rules");
-    expect(names("wick")).toContain("slice-rules");
-    const marked = planBrief("lamp");
+    const names = async (topic) => JSON.parse(await planBrief(topic, "--parts")).map((p) => p.part);
+    expect(await names("lamp")).not.toContain("slice-rules");
+    expect(await names("wick")).toContain("slice-rules");
+    const marked = await planBrief("lamp");
     expect(marked).toContain(planChecklist(true));
     expect(marked).not.toContain("Model: sonnet");
-    expect(planBrief("wick")).toContain("Model: sonnet");
+    expect(await planBrief("wick")).toContain("Model: sonnet");
   });
 
-  it("prints a plan's checklist alone, by its kind of topic, with no evidence", () => {
+  it("prints a plan's checklist alone, by its kind of topic, with no evidence", async () => {
     const main = mkdtempSync(join(root, "checklist-"));
     runGroup("git", ["-C", main, "init", "-q"]);
     mkdirSync(join(main, "plans"));
@@ -215,50 +212,46 @@ describe("the commands", () => {
       "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `lamp` | builder | — | — | notes |\n\n## Items\n",
     );
     let config = join(FIXTURE, "risa.json");
-    const ask = (/** @type {string[]} */ ...args) =>
-      runGroup(process.execPath, [SKEPTIC, "brief", ...args], {
-        cwd: main,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          RISA_SKEPTIC_DIR: dir,
-          RISA_CONFIG: config,
-          RISA_MACHINE_CONFIG: "",
-          RISA_HUB_URL: "",
-          RISA_MAIN: main,
-          RISA_INBOX_STORE: join(main, "clones"),
-        },
-      });
-    const said = ask("plan", "--topic", "wick", "--checklist");
-    expect(said.status, said.stderr).toBe(0);
-    expect(said.stdout.trim()).toBe(planChecklist(false).trim());
-    expect(ask("plan", "--topic", "lamp", "--checklist").stdout.trim()).toBe(planChecklist(true).trim());
+    const envOf = () => ({
+      ...envHere(),
+      RISA_CONFIG: config,
+      RISA_MACHINE_CONFIG: "",
+      RISA_HUB_URL: "",
+      RISA_MAIN: main,
+      RISA_INBOX_STORE: join(main, "clones"),
+    });
+    const ask = (/** @type {string[]} */ ...args) => skeptic(["brief", ...args], { cwd: main, env: envOf() });
+    const said = await ask("plan", "--topic", "wick", "--checklist");
+    expect(said.code, said.err).toBe(0);
+    expect(said.out.trim()).toBe(planChecklist(false).trim());
+    expect((await ask("plan", "--topic", "lamp", "--checklist")).out.trim()).toBe(planChecklist(true).trim());
     for (const args of [
       ["plan", "--checklist"],
       ["ask", "--topic", "wick", "--checklist"],
     ])
-      expect(ask(...args).status, args.join(" ")).toBe(1);
+      expect((await ask(...args)).code, args.join(" ")).toBe(1);
     // Rules that can't be read are said, and no checklist is printed in their place.
     const given = JSON.parse(readFileSync(config, "utf8"));
     config = join(main, "risa.json");
     writeFileSync(config, JSON.stringify({ ...given, paths: { ...given.paths, preferences: "gone.md" } }));
-    const unread = ask("plan", "--topic", "wick", "--checklist");
-    expect(unread.status).toBe(1);
-    expect(unread.stderr).toContain("gone.md");
-    expect(unread.stdout).toBe("");
+    const unread = await ask("plan", "--topic", "wick", "--checklist");
+    expect(unread.code).toBe(1);
+    expect(unread.err).toContain("gone.md");
+    expect(unread.out).toBe("");
     // So are a planning store's, with no copy fetched before.
     const store = join(main, "no-store.git");
     writeFileSync(config, JSON.stringify({ ...given, inbox: { repo: store, planning: true } }));
-    const unreached = ask("plan", "--topic", "wick", "--checklist");
+    const words = [SKEPTIC, "brief", "plan", "--topic", "wick", "--checklist"];
+    const unreached = runGroup(process.execPath, words, { cwd: main, encoding: "utf8", env: envOf() });
     expect(unreached.status).toBe(1);
     expect(unreached.stderr).toContain("no-store.git");
     expect(unreached.stdout).toBe("");
   });
 
-  it("prints a brief from an evidence file and refuses a missing one", () => {
+  it("prints a brief from an evidence file and refuses a missing one", async () => {
     const file = join(dir, "evidence.md");
     writeFileSync(file, "the failing test is unrelated\n");
-    expect(briefOf("land", file).map((p) => p.part)).toEqual([
+    expect((await briefOf("land", file)).map((p) => p.part)).toEqual([
       "intro",
       "job",
       "what-to-ask",
@@ -266,14 +259,14 @@ describe("the commands", () => {
       "evidence",
       "answer",
     ]);
-    // Without --parts, the brief itself.
+    // Without --parts, the brief itself, through the front.
     const ok = prd("prompt", "skeptic", "land", "--evidence", file);
     expect(ok.code).toBe(0);
     expect(ok.out.trim()).not.toBe("");
-    const missing = prd("prompt", "skeptic", "land", "--evidence", join(dir, "none.md"));
+    const missing = await run("brief", "land", "--evidence", join(dir, "none.md"));
     expect(missing.code).toBe(1);
     expect(missing.out).toBe("");
-    expect(prd("prompt", "skeptic", "land").code).toBe(1);
+    expect((await run("brief", "land")).code).toBe(1);
   });
 });
 
@@ -308,34 +301,32 @@ describe("the design kind retired", () => {
       BACKLOG_BY: "",
     };
     delete env.RISA_SESSION;
-    const prd = (...args) => {
-      const r = runGroup(process.execPath, [FRONT, ...args], { cwd: repo, encoding: "utf8", env });
-      return { code: r.status, out: r.stdout, err: r.stderr };
-    };
-    return { repo, prd };
+    const start = () =>
+      runGroup(process.execPath, [FRONT, "start", "d"], { cwd: repo, encoding: "utf8", env });
+    return { repo, start, run: (...words) => skeptic(words, { cwd: repo, env }) };
   }
 
-  it("refuses `prompt skeptic design` and `record --kind design`, and records nothing", () => {
-    const { prd } = project();
+  it("refuses `prompt skeptic design` and `record --kind design`, and records nothing", async () => {
+    const { run } = project();
     const evidence = join(dir, "evidence.md");
     writeFileSync(evidence, "the planner's notes\n");
-    const brief = prd("prompt", "skeptic", "design", "--topic", "d", "--evidence", evidence);
+    const brief = await run("brief", "design", "--topic", "d", "--evidence", evidence);
     expect(brief.code).toBe(1);
     expect(brief.out).toBe("");
-    const record = prd(
-      ...["skeptic", "record", "--kind", "design", "--topic", "d", "--verdict", "go", "--why", "holds up"],
+    const record = await run(
+      ...["record", "--kind", "design", "--topic", "d", "--verdict", "go", "--why", "holds up"],
     );
     expect(record.code).toBe(1);
     expect(listRecords(dir)).toEqual([]);
   });
 
-  it("records a plan pass with --pass through the command", () => {
-    const { prd } = project();
-    const base = ["skeptic", "record", "--kind", "plan", "--topic", "d", "--why", "the approach is wrong"];
-    expect(prd(...base, "--verdict", "go", "--pass", "2").code).toBe(1);
-    expect(prd(...base, "--verdict", "redesign", "--pass", "1").code).toBe(0);
-    expect(prd(...base, "--verdict", "go", "--pass", "2").code).toBe(0);
-    expect(prd(...base, "--verdict", "go", "--pass", "3").code).toBe(1);
+  it("records a plan pass with --pass through the command", async () => {
+    const { run } = project();
+    const base = ["record", "--kind", "plan", "--topic", "d", "--why", "the approach is wrong"];
+    expect((await run(...base, "--verdict", "go", "--pass", "2")).code).toBe(1);
+    expect((await run(...base, "--verdict", "redesign", "--pass", "1")).code).toBe(0);
+    expect((await run(...base, "--verdict", "go", "--pass", "2")).code).toBe(0);
+    expect((await run(...base, "--verdict", "go", "--pass", "3")).code).toBe(1);
     expect(listRecords(dir).map((r) => [r.verdict, r.pass])).toEqual([
       ["redesign", 1],
       ["go", 2],
@@ -355,8 +346,8 @@ describe("the design kind retired", () => {
   });
 
   it("starts a design topic with no design review", () => {
-    const { repo, prd } = project();
-    prd("start", "d");
+    const { repo, start } = project();
+    start();
     expect(git(repo, "branch", "--list", "prd/d").stdout.trim()).not.toBe("");
   });
 });

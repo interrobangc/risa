@@ -223,18 +223,23 @@ describe("the queue's entries", () => {
   it(
     "a put paused before its link holds its number: another put and a drain wait, then both are stored",
     async () => {
-      const script = `import { put } from ${JSON.stringify(QUEUE_MODULE)}; console.log(put(process.argv[1], { argv: ["note", "B-1", "the quick one"], by: "keeper", date: "2026-11-20", branch: "dev", head: "", commit: null, at: new Date().toISOString() }));`;
+      const script = `import { writeFileSync } from "node:fs"; import { put } from ${JSON.stringify(QUEUE_MODULE)}; writeFileSync(process.argv[2], ""); console.log(put(process.argv[1], { argv: ["note", "B-1", "the quick one"], by: "keeper", date: "2026-11-20", branch: "dev", head: "", commit: null, at: new Date().toISOString() }));`;
+      const asking = join(side.dir, "..", "asking");
+      const pause = (/** @type {number} */ ms) =>
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
       /** @type {any} */
       let other;
       const n = put(side.queue, entry(["note", "B-1", "the paused one"]), {
         beforeLink: () => {
           if (other) return;
-          other = spawnGroup("node", ["--input-type=module", "-e", script, side.queue]);
+          other = spawnGroup("node", ["--input-type=module", "-e", script, side.queue, asking]);
           let out = "";
           other.stdout.on("data", (/** @type {any} */ d) => (out += d));
           other.done = new Promise((done) => other.on("close", () => done(out.trim())));
-          const until = Date.now() + 1500;
-          while (Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+          // Held until the other is about to ask for a number, and a moment on.
+          const until = Date.now() + scaledWait(20_000);
+          while (!existsSync(asking) && Date.now() < until) pause(20);
+          pause(200);
         },
       });
       expect(n).toBe(1);
@@ -308,10 +313,10 @@ describe("draining", () => {
       writeFileSync(lock, `${holder.pid}\n`);
       const old = new Date(Date.now() - 120_000);
       utimesSync(lock, old, old);
-      // One command waits its full lock wait (a short one here, five looks at the lock): the order of filing is the
+      // One command waits its full lock wait (a short one here): the order of filing is the
       // hub-down case's.
       expect(
-        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "1000" } })).out,
+        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "300" } })).out,
       ).toBe("queued f1: note B-1 first (another filing is running; filed with the next)");
       expect(readFileSync(lock, "utf8").trim()).toBe(String(holder.pid));
       const ended = new Promise((done) => holder.on("exit", done));
@@ -326,13 +331,13 @@ describe("draining", () => {
   it(
     "a refused entry is marked, told once, listed by doctor, the rest filed, and gone after seven days",
     async () => {
-      // Children: a refused entry is told of only once the command that queued it is gone.
+      // A child: a refused entry is told of only once the command that queued it is gone.
+      expect((await backlogChild(["set", "B-2", "prd=gone"], { env: down })).out).toMatch(/^queued f1: /);
       for (const args of [
-        ["set", "B-2", "prd=gone"],
         ["add", "bug", "Gate creaks in the wind at night"],
         ["note", "B-1", "after the refused one"],
       ])
-        expect((await backlogChild(args, { env: down })).out).toMatch(/^queued f\d: /);
+        expect((await backlog(args, { env: down })).out).toMatch(/^queued f[23]: /);
       setClock(T0 + 60);
       const r = await backlog(["list"]);
       expect(r.status, r.err).toBe(0);

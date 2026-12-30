@@ -6,7 +6,8 @@ import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } fro
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { hubCall } from "../store/hub.ts";
+import { hubCallNow } from "../store/tick-hub.ts";
+import { dropCalls } from "../test-support/held-calls.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -15,6 +16,11 @@ import { ON_HUB, drainQueue } from "./asks-store.ts";
 import { addAnswer, parseAnswers } from "./answers.ts";
 import { runReport } from "./report.ts";
 import { signalReport } from "./signal.ts";
+
+// The hub calls go over one kept connection, not a Node process each.
+vi.mock("../store/tick-hub.ts", async (real) =>
+  (await import("../test-support/held-calls.ts")).heldCalls(await real()),
+);
 
 const T = Date.parse("2026-12-22T09:00:00.000Z");
 const at = (/** @type {number} */ s) => new Date(T + s * 1000).toISOString();
@@ -95,6 +101,7 @@ beforeAll(async () => {
 }, CASE_MS);
 afterAll(async () => {
   vi.unstubAllEnvs();
+  dropCalls();
   await hub?.drop();
   removeTemp(root);
 });
@@ -111,7 +118,7 @@ function folder(/** @type {string} */ name, marked = false) {
 /** An ask as it lies in DIR, by a plain read of the file or the row. */
 const stored = (/** @type {string} */ dir, /** @type {string} */ id, project = "") =>
   project
-    ? hubCall("asks.get", { project, id }, { env: { ...process.env, RISA_HUB_URL: hub.url } }).ask
+    ? hubCallNow("asks.get", { project, id }, { env: { ...process.env, RISA_HUB_URL: hub.url } }).ask
     : JSON.parse(readFileSync(join(dir, `${id}.json`), "utf8"));
 
 /** What answering, settling and dismissing write, over OLD's asks in DIR, each with ALSO(id) kept beside its fields. */
@@ -182,7 +189,7 @@ describe("an ask as the last release wrote it", () => {
     () => {
       const dir = folder("spelt-hub", true);
       const asks = KINDS.map((kind, i) => ({ id: `a${i + 1}`, ...OLD[kind] }));
-      hubCall(
+      hubCallNow(
         "asks.import",
         { project: "spelt-hub", machine: "galley", home: true, asks, highest: 4 },
         { env: { ...process.env, RISA_HUB_URL: hub.url } },
@@ -255,7 +262,7 @@ describe("an answer given elsewhere", () => {
     "holds them in the hub's row too",
     () => {
       const call = (/** @type {string} */ op, /** @type {any} */ args) =>
-        hubCall(op, { project: "oven", ...args }, { env: { ...process.env, RISA_HUB_URL: hub.url } });
+        hubCallNow(op, { project: "oven", ...args }, { env: { ...process.env, RISA_HUB_URL: hub.url } });
       expect(call("answers.add", { entry: ANSWER, now: at(60) })).toEqual({ n: 1 });
       expect(call("answers.list", {})).toEqual({ oven: { v: 1, seq: 1, answers: [ANSWER] } });
       expect(call("answers.applied", { marks: [{ n: 1, ...APPLIED }] })).toEqual({ marked: 1 });

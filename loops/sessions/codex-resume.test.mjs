@@ -148,12 +148,25 @@ beforeEach(async () => {
 });
 
 describe("session.sh --headless --cli codex --resume", () => {
-  it("starts a turn on a live idle thread, the record's pid and started untouched", async () => {
+  // In one session, each send after the one before it is done: refused, then taken, then with no record written.
+  it("on a live idle thread: a send that fails leaves the session as it was (RISA-5993); the next starts a turn, the record's pid and started untouched; and one whose start dies before it writes the record still opens it anew (RISA-5882)", async () => {
     cue([TURN_ENDS]);
     launched();
     const before = record();
     expect(await until("idle")).toBe("idle");
 
+    const spec = readFileSync(headlessFile("spec.json"), "utf8");
+    writeFileSync(headlessFile("spec.json"), "{");
+    const failed = resume("more");
+    writeFileSync(headlessFile("spec.json"), spec);
+    expect(failed.status).not.toBe(0);
+    expect(sent("turn/start")).toHaveLength(1);
+    expect(record().opened).toBe(before.opened);
+
+    // The fake gives each turn the next id: the second one's own end.
+    const [end] = TURN_ENDS.send;
+    const second = { threadId: THREAD, turn: { id: "turn-2", status: "completed" } };
+    cue([{ ...TURN_ENDS, send: [{ ...end, params: second }] }]);
     const r = resume("mail is waiting");
     expect(r.status, r.stderr).toBe(0);
     const starts = sent("turn/start");
@@ -171,34 +184,17 @@ describe("session.sh --headless --cli codex --resume", () => {
     // The one driver still runs: nothing was replaced.
     expect(sent("thread/resume")).toEqual([]);
     expect(alive(before.pid)).toBe(true);
-  });
 
-  it("is opened anew with its prompt, though the start that sent it dies before it writes the record (RISA-5882)", async () => {
-    cue([TURN_ENDS]);
-    launched();
-    const { opened } = record();
+    for (let i = 0; i < 200 && driverState().turnId !== "turn-2"; i++)
+      await new Promise((r) => setTimeout(r, 50));
     expect(await until("idle")).toBe("idle");
     const send = [join(tool, "loops/sessions/headless.ts"), "launch", NAME, "--resume", "--", "more"];
-    const r = runShort(process.execPath, send, {
+    const cut = runShort(process.execPath, send, {
       ...{ cwd: project, encoding: "utf8", limit: LIMIT },
       env: { ...env, RISA_SESSIONS_DIR: sessions, RISA_MAIN: project },
     });
-    expect([r.status, sent("turn/start").length], r.stderr).toEqual([0, 2]);
-    expect(Date.parse(record().opened)).toBeGreaterThan(Date.parse(opened));
-  });
-
-  it("stays the session it was when the send fails before it is given anything (RISA-5993)", async () => {
-    cue([TURN_ENDS]);
-    launched();
-    const before = record();
-    expect(await until("idle")).toBe("idle");
-    const spec = readFileSync(headlessFile("spec.json"), "utf8");
-    writeFileSync(headlessFile("spec.json"), "{");
-    const r = resume("more");
-    writeFileSync(headlessFile("spec.json"), spec);
-    expect(r.status).not.toBe(0);
-    expect(sent("turn/start")).toHaveLength(1);
-    expect(record().opened).toBe(before.opened);
+    expect([cut.status, sent("turn/start").length], cut.stderr).toEqual([0, 3]);
+    expect(Date.parse(record().opened)).toBeGreaterThan(Date.parse(after.opened));
   });
 
   it("steers a running turn", async () => {

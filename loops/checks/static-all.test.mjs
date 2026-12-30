@@ -44,7 +44,9 @@ function staticRun(scripts, names, env = {}) {
 }
 
 describe("static-all", () => {
-  it("runs every script past failures, prints each failure under its name and exits naming both", () => {
+  // Its seconds in the check's state are how a stalled static step names its script (RISA-4217).
+  it("runs every script past failures, prints each failure under its name, keeps each one's seconds and exits naming both", () => {
+    const state = testTempDir("static-all-state-");
     const { dir, status, out } = staticRun(
       {
         lint: say(LINT, 1),
@@ -52,6 +54,7 @@ describe("static-all", () => {
         typecheck: say(TSC, 2),
       },
       ["lint", "fine", "typecheck"],
+      { RISA_CHECK_STATE: state },
     );
     expect(status).not.toBe(0);
     const at = (s) => out.indexOf(s);
@@ -62,6 +65,9 @@ describe("static-all", () => {
     expect(at("static: typecheck")).toBeLessThan(at("error TS7006"));
     expect(out).toMatch(/static failed: lint, typecheck/);
     expect(existsSync(join(dir, "ran-fine"))).toBe(true);
+    const kept = readFileSync(join(state, "static-times"), "utf8").trim().split("\n");
+    expect(kept.map((l) => l.split(" ")[1])).toEqual(["lint", "fine", "typecheck"]);
+    expect(kept.every((l) => /^\d+ /.test(l))).toBe(true);
 
     // The digest reads both failed sections from the one run.
     const lines = digest({ output: out, step: "static", exit: status, logPath: "/work/.check-last.log" });
@@ -71,27 +77,10 @@ describe("static-all", () => {
     expect(lines.some((l) => l.includes("TS7006"))).toBe(true);
   });
 
-  it("exits 0 when every script passes", () => {
-    const ok = say([], 0);
-    const { status, out } = staticRun({ a: ok, b: ok }, ["a", "b"]);
-    expect(status).toBe(0);
-    expect(out).not.toMatch(/failed/);
-  });
-
-  it("keeps each script's seconds in the check's state, so a stalled static step names its script (RISA-4217)", () => {
-    const ok = say([], 0);
-    const state = testTempDir("static-all-state-");
-    const { status } = staticRun({ a: ok, b: say([], 1) }, ["a", "b"], { RISA_CHECK_STATE: state });
-    expect(status).not.toBe(0);
-    const kept = readFileSync(join(state, "static-times"), "utf8").trim().split("\n");
-    expect(kept.map((l) => l.split(" ")[1])).toEqual(["a", "b"]);
-    expect(kept.every((l) => /^\d+ /.test(l))).toBe(true);
-  });
-
   it("leaves each script's seconds in a passing check's log line, the slowest printed (RISA-4504)", () => {
     const dir = testTempDir("static-all-check-");
     const log = join(dir, "check-log");
-    const scripts = { "pear:check": "node -e 0", plum: "sleep 1.2" };
+    const scripts = { "pear:check": "node -e 0", plum: "sleep 0.6" };
     writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "orchard", private: true, scripts }));
     const command = [process.execPath, SCRIPT, "pear:check", "plum"];
     const r = runGroup("bash", [CHECK_RUN, "slice", "orchard", "--", ...command], {
@@ -104,7 +93,7 @@ describe("static-all", () => {
     const [run] = parseLog(readFileSync(log, "utf8")).runs;
     expect(run.exit).toBe(0);
     expect(run.scriptTimes.map((t) => t.script)).toEqual(["pear:check", "plum"]);
-    expect(run.scriptTimes[1].seconds).toBeGreaterThanOrEqual(1);
+    expect(run.scriptTimes[1].seconds).toBeGreaterThanOrEqual(1); // over half a second, rounded
     expect(r.stdout).toMatch(/slowest scripts: .*plum \d+ s/);
   });
 
@@ -152,27 +141,32 @@ else for (let i = 1; i <= 6; i++) { while (used() < 0.3 * i); tick(); }
 });
 
 // A slice's quick check scales with its diff (RISA-4447): with RISA_STATIC_CHANGED set,
-// on stub scripts (fictional) that each leave a mark naming the files they were given.
+// a stub pnpm leaving a mark for each script it is asked for, with the files given it. That the
+// real one runs them so is the other blocks'.
 describe("static-all scoped to a diff (RISA-4447)", () => {
-  const MARK = `const fs=require("fs");fs.writeFileSync("ran-"+process.argv[2].replace(":","_"),process.argv.slice(3).join(" "))`;
   function scoped(changed) {
     const dir = testTempDir("static-all-scoped-");
-    writeFileSync(join(dir, "mark.cjs"), MARK);
-    const names = [...STATIC_SCRIPTS.map((s) => s.script), "lint:files"];
-    const scripts = Object.fromEntries(names.map((n) => [n, `node mark.cjs ${n}`]));
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "orchard", private: true, scripts }));
+    const bin = testTempDir("static-all-pnpm-");
+    const stub =
+      '#!/bin/sh\n[ "$1 $2" = "run --silent" ] || exit 9\nname=$3\nshift 3\nprintf %s "$*" >"ran-$name"\n';
+    writeFileSync(join(bin, "pnpm"), stub, { mode: 0o755 });
     mkdirSync(join(dir, "loops/orchard"), { recursive: true });
     writeFileSync(join(dir, "loops/orchard/grove.test.mjs"), "");
     const r = runGroup(process.execPath, [SCRIPT], {
       cwd: dir,
       encoding: "utf8",
       limit: 60,
-      env: { ...process.env, RISA_STATIC_CHANGED: changed, RISA_STATIC_BASE: "" },
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        RISA_STATIC_CHANGED: changed,
+        RISA_STATIC_BASE: "",
+      },
     });
     expect(r.status).toBe(0);
     const ran = readdirSync(dir).filter((f) => f.startsWith("ran-"));
     const args = (n) => readFileSync(join(dir, `ran-${n}`), "utf8");
-    return { ran: ran.map((f) => f.slice(4).replace("_", ":")).sort(), args };
+    return { ran: ran.map((f) => f.slice(4)).sort(), args };
   }
 
   it("a one-file test-only diff runs no whole-repo script whose inputs it doesn't touch", () => {
@@ -186,8 +180,8 @@ describe("static-all scoped to a diff (RISA-4447)", () => {
       "rules:check",
       "times:missing",
     ]);
-    expect(args("lint_files")).toBe("loops/orchard/grove.test.mjs");
-    expect(args("format_check")).toBe("loops/orchard/grove.test.mjs");
+    expect(args("lint:files")).toBe("loops/orchard/grove.test.mjs");
+    expect(args("format:check")).toBe("loops/orchard/grove.test.mjs");
   });
 
   it("runs every script whole when the diff touches the checks' config, or names nothing", () => {

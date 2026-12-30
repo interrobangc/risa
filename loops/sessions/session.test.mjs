@@ -25,11 +25,15 @@ import { MIN_CLAUDE } from "../providers/claude/version.ts";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord } from "./record.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
+
+// Every start shares one compile cache, but where a case is about the cache a session gets.
+const compileCache = useCompileCache();
 
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" > "$STUB_STATE/config-dir"
@@ -106,7 +110,13 @@ beforeAll(() => {
       ],
     }),
   );
-  env = { ...process.env, RISA_MACHINE_CONFIG: machine, RISA_CLAUDE_BIN: stub, STUB_STATE: state };
+  env = {
+    ...process.env,
+    ...compileCache(root),
+    RISA_MACHINE_CONFIG: machine,
+    RISA_CLAUDE_BIN: stub,
+    STUB_STATE: state,
+  };
   // The config each repo's own: found by find_repo, never the tests' pin.
   delete env.RISA_CONFIG;
   delete env.RISA_CONFIG_FOUND;
@@ -122,12 +132,13 @@ beforeEach(() => {
 });
 
 describe("session.sh's project", () => {
-  it("outside any repo, takes RISA_MAIN's: its claude config folder and its sessions", () => {
+  it("outside any repo, takes RISA_MAIN's: its claude config folder and its sessions; an inbox gets this release's skills folder, and the allow rule for `risa doc` alone", () => {
     const r = session(outside, { RISA_MAIN: project });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(readFileSync(join(state, "config-dir"), "utf8").trim()).toBe("/acct/project");
     expect(record(project)).toMatchObject({ kind: "inbox", dir: outside, exit: 0 });
+    expectSkills("inbox");
     expect(existsSync(join(tool, ".loops/.sessions/inbox.json"))).toBe(false);
   });
 
@@ -148,7 +159,7 @@ describe("session.sh's project", () => {
   });
 
   // The machine config's permission mode too (RISA-1391); auto when it names none is the node starts' case.
-  it("goes on with the account its record names, not the current one; one with none gets the current one; it gets the config's sessions.permissionMode, and keeps one the args give", () => {
+  it("goes on with the account its record names, not the current one; one with none gets the current one; it gets the config's sessions.permissionMode, and keeps one the args give, as it keeps their agent definitions, never doubled (RISA-2324)", () => {
     const machine = join(root, "machine-accounts.json");
     writeFileSync(
       machine,
@@ -174,11 +185,20 @@ describe("session.sh's project", () => {
       const args = readFileSync(join(state, "args"), "utf8").split("\n");
       return args.filter((_, i) => args[i - 1] === "--permission-mode");
     };
-    expect(start().status).toBe(0);
+    const agents = '{"mine":{}}';
+    /** claude got the caller's agents alone, however they were spelled. */
+    const expectAgents = () => {
+      const args = readFileSync(join(state, "args"), "utf8").trimEnd().split("\n");
+      expect(args.slice(-3)).toEqual(["a prompt", "--agents", agents]);
+      expect(args.filter((a) => a.startsWith("--agents"))).toHaveLength(1);
+    };
+    expect(start("--agents", agents).status).toBe(0);
     expect([folder(), modes()]).toEqual(["/acct/harbor", ["acceptEdits"]]);
+    expectAgents();
     writeRecord(join(project, ".loops/.sessions"), "inbox", { kind: "inbox", account: "lantern" });
-    expect(start("--permission-mode", "plan").status).toBe(0);
+    expect(start("--permission-mode", "plan", `--agents=${agents}`).status).toBe(0);
     expect([folder(), modes()]).toEqual(["/acct/lantern", ["plan"]]);
+    expectAgents();
   });
 
   it("outside any repo without RISA_MAIN, falls back to the tool's own checkout", () => {
@@ -250,7 +270,18 @@ describe("session.sh and the last session's conversation id (RISA-1186) and hand
     }
   });
 
-  it("a fresh tab start over a former headless record clears handedOff, drops its headless fields and records its own pid (RISA-3745)", () => {
+  it("a fresh tab start over a former headless record clears handedOff, drops its headless fields and records its own pid (RISA-3745), and the mark its row has, a later one clearing a mark taken off (RISA-4686)", () => {
+    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
+    const backlog = join(project, config.paths.backlog);
+    mkdirSync(join(backlog, ".."), { recursive: true });
+    const start = (/** @type {string} */ flags) => {
+      writeFileSync(
+        backlog,
+        `# Backlog\n\n${config.backlog?.registryHeading ?? "## PRDs"}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`quay\` | ${flags} | — | — | — |\n\n## Items\n`,
+      );
+      expect(run("prd-quay", ["a prompt"]).status).toBe(0);
+      return rec("prd-quay");
+    };
     const old = {
       kind: "prd",
       handedOff: handed,
@@ -263,36 +294,14 @@ describe("session.sh and the last session's conversation id (RISA-1186) and hand
       settingsFile: "/acct/former/settings.json",
     };
     writeRecord(sessions(), "prd-quay", old);
-    expect(run("prd-quay", ["a prompt"]).status).toBe(0);
-    const r = rec("prd-quay");
+    const r = start("builder");
     for (const key of ["handedOff", "headless", "sessionId", "bgId", "launchId", "configDir", "settingsFile"])
       expect(r).not.toHaveProperty(key);
     expect(r.pid).toEqual(expect.any(Number));
     expect(r.pid).not.toBe(old.pid);
+    expect(r.builder).toBe(true);
     // A Claude session of another kind than the backlog's: Risa's skills, and `risa doc` alone allowed.
     expectSkills("prd-quay");
-  });
-});
-
-describe("session.sh and a builder topic (RISA-4686)", () => {
-  it("records the mark the row has at each start, and clears one taken off", () => {
-    const config = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-    const backlog = join(project, config.paths.backlog);
-    mkdirSync(join(backlog, ".."), { recursive: true });
-    const start = (flags) => {
-      writeFileSync(
-        backlog,
-        `# Backlog\n\n${config.backlog?.registryHeading ?? "## PRDs"}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`lamp\` | ${flags} | — | — | — |\n\n## Items\n`,
-      );
-      const r = runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-lamp", "--", "a prompt"], {
-        cwd: project,
-        encoding: "utf8",
-        env,
-      });
-      expect(r.status).toBe(0);
-      return JSON.parse(readFileSync(join(project, ".loops/.sessions/prd-lamp.json"), "utf8"));
-    };
-    expect(start("builder").builder).toBe(true);
     expect(start("—").builder).toBeUndefined();
     rmSync(backlog);
   });
@@ -347,37 +356,36 @@ describe("session.sh started from inside a Claude Code session (RISA-1187)", () 
 });
 
 describe("session.sh's temp folder (RISA-2522)", () => {
-  it("gives claude TMPDIR and CLAUDE_CODE_TMPDIR at <RISA_TMP_ROOT>/<name>, made 0700, and a compile cache of its own, never another session's or the caller's default; one set on purpose is kept (RISA-3915)", () => {
-    const tmpRoot = join(root, "tmp-root");
-    const cacheFrom = (/** @type {string | undefined} */ NODE_COMPILE_CACHE) => {
-      const r = session(project, { RISA_TMP_ROOT: tmpRoot, NODE_COMPILE_CACHE });
+  it("gives claude TMPDIR and CLAUDE_CODE_TMPDIR at <RISA_TMP_ROOT>/<name>, made 0700, and a compile cache of its own, never another session's or the caller's default, begun afresh once it holds too many files (RISA-5234); one set on purpose is kept (RISA-3915)", async () => {
+    /** The cache claude got under the temp root TMP, its session's own holding at most MAX files. */
+    const cacheFrom = (
+      /** @type {string} */ tmp,
+      /** @type {string | undefined} */ NODE_COMPILE_CACHE,
+      max = "3",
+    ) => {
+      const extra = { RISA_TMP_ROOT: tmp, NODE_COMPILE_CACHE, RISA_COMPILE_CACHE_MAX: max };
+      const r = session(project, extra);
       expect([r.status, r.stderr]).toEqual([0, ""]);
       return stubEnv().NODE_COMPILE_CACHE;
     };
+    const ownIn = (/** @type {string} */ tmp) => join(tmp, "inbox", "node-compile-cache");
+    const tmpRoot = join(root, "tmp-root");
     const dir = join(tmpRoot, "inbox");
-    const own = join(dir, "node-compile-cache");
-    expect(cacheFrom(join(tmpRoot, "prd-ended", "node-compile-cache"))).toBe(own);
+    expect(cacheFrom(tmpRoot, join(tmpRoot, "prd-ended", "node-compile-cache"))).toBe(ownIn(tmpRoot));
     expect(stubEnv()).toMatchObject({ TMPDIR: dir, CLAUDE_CODE_TMPDIR: dir });
     expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(cacheFrom(`${env.TMPDIR}/node-compile-cache`)).toBe(own);
-    expect(cacheFrom(undefined)).toBe(own);
+    // One that holds three files already.
+    const full = join(root, "tmp-root-full");
+    const own = ownIn(full);
+    mkdirSync(join(own, "v24"), { recursive: true });
+    for (const n of [1, 2, 3]) writeFileSync(join(own, "v24", `entry-${n}`), "x");
+    const kept = () => existsSync(join(own, "v24/entry-1"));
+    expect([cacheFrom(full, `${env.TMPDIR}/node-compile-cache`), kept()]).toEqual([own, true]);
+    expect([cacheFrom(full, undefined, "2"), kept()]).toEqual([own, false]);
+    const old = () => readdirSync(join(full, "inbox")).filter((f) => f.includes(".old-"));
+    await vi.waitFor(() => expect(old()).toEqual([]), 10_000);
     const chosen = join(root, "chosen", "node-compile-cache");
-    expect(cacheFrom(chosen)).toBe(chosen);
-  });
-
-  it("starts its own compile cache afresh once it holds too many files, and keeps a smaller one (RISA-5234)", async () => {
-    const tmpRoot = join(root, "tmp-root-full");
-    const dir = join(tmpRoot, "inbox");
-    const cache = join(dir, "node-compile-cache/v24");
-    mkdirSync(cache, { recursive: true });
-    for (const n of [1, 2, 3]) writeFileSync(join(cache, `entry-${n}`), "x");
-    const start = (/** @type {string} */ max) =>
-      expect(session(project, { RISA_TMP_ROOT: tmpRoot, RISA_COMPILE_CACHE_MAX: max }).status).toBe(0);
-    start("3");
-    expect(existsSync(join(cache, "entry-1"))).toBe(true);
-    start("2");
-    expect(existsSync(join(cache, "entry-1"))).toBe(false);
-    await vi.waitFor(() => expect(readdirSync(dir).filter((f) => f.includes(".old-"))).toEqual([]), 10_000);
+    expect(cacheFrom(tmpRoot, chosen)).toBe(chosen);
   });
 });
 
@@ -607,20 +615,17 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     }
   });
 
-  // Its other kinds' (expectSkills): a prd session's in the hand-off's case, a hotfix's in the node starts'.
-  it("a backlog and an inbox session get this release's skills folder, the inbox the allow rule for `risa doc` alone, the backlog one Risa's and read-only git's commands", () => {
-    for (const name of ["inbox", "backlog-quay"]) {
-      expect(start(name, project, env).status, name).toBe(0);
-      expectSkills(name);
-    }
+  // Its other kinds' (expectSkills): an inbox's in the first case, a prd session's in the hand-off's, a hotfix's in the node starts'.
+  it("a backlog session gets this release's skills folder, and the allow rules for Risa's and read-only git's commands", () => {
+    expect(start("backlog-quay", project, env).status).toBe(0);
+    expectSkills("backlog-quay");
     // A label named as a topic is not that topic's session (RISA-4803; slice-<topic>-<n>'s topic: sessions.test.mjs).
     const label = JSON.parse(readFileSync(join(project, ".loops/.sessions/backlog-quay.json"), "utf8"));
     expect(label.topic || undefined).toBeUndefined();
   });
 });
 
-describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () => {
-  const args = () => readFileSync(join(state, "args"), "utf8").trimEnd().split("\n");
+describe("session.sh and Claude Code's version (RISA-2324)", () => {
   const log = () => readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
   const start = (/** @type {string[]} */ claudeArgs, e = env) =>
     runGroup("bash", [join(tool, "loops/sessions/session.sh"), "prd-quay", "--", ...claudeArgs], {
@@ -628,15 +633,6 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
       encoding: "utf8",
       env: e,
     });
-
-  // None of Risa's own: the node starts' case.
-  it("keeps a caller's own agent definitions, never doubled", () => {
-    for (const own of [["--agents", '{"mine":{}}'], ['--agents={"mine":{}}']]) {
-      expect(start([...own, "a prompt"]).status).toBe(0);
-      expect(args().slice(-3)).toEqual(["a prompt", "--agents", '{"mine":{}}']);
-      expect(args().filter((a) => a.startsWith("--agents"))).toHaveLength(1);
-    }
-  });
 
   it("the real claude's version gates the start: too old stops it, named in the trace (the minimum starts: the RISA-2310 case of a real claude)", () => {
     // `claude` on PATH, no RISA_CLAUDE_BIN: the stub answering --version as CLAUDE_VERSION says.
