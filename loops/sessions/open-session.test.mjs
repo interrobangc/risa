@@ -100,11 +100,14 @@ const ok = (args, extra) => {
   return r.stdout;
 };
 /** The choice open-session.sh makes for worktree NAME, in this process: for a case that is about the choice alone. */
-const choose = (name, { carryOn = false, machine = "", config = process.env.RISA_CONFIG } = {}) => {
+const choose = (
+  name,
+  { carryOn = false, machine = "", config = process.env.RISA_CONFIG, asked = undefined } = {},
+) => {
   vi.stubEnv("RISA_MACHINE_CONFIG", machine);
   vi.stubEnv("RISA_CONFIG", config);
   try {
-    return chooseFor(join(loops, name), openFacts, projects, join(loops, ".sessions"), { carryOn });
+    return chooseFor(join(loops, name), openFacts, projects, join(loops, ".sessions"), { carryOn, asked });
   } finally {
     vi.unstubAllEnvs();
   }
@@ -740,6 +743,45 @@ describe("pnpm prd open", () => {
     } finally {
       rmSync(join(main, "plans/backlog.md"), { force: true });
     }
+  });
+
+  it("--model starts a stopped session fresh on it, though its conversation could be resumed, and marks it asked", () => {
+    const run = (/** @type {string | undefined} */ asked) => choose("asks", { asked });
+    const id = "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d";
+    writeRecord("prd-asks", { kind: "prd", cli: "codex", model: "gpt-old", sessionId: id, headless: "true" });
+    expect(run(undefined).mode).toBe("resume");
+    const named = run("haiku");
+    expect(named.mode).toBe("fresh");
+    expect(named.command).toContain("--model-by asked --headless -- --model haiku ");
+    // With no record at all, too.
+    rmSync(join(loops, ".sessions/prd-asks.json"));
+    expect(run("haiku").command).toContain("--model-by asked --headless -- --model haiku ");
+  });
+
+  it("--model never changes a live session, saying what does, nor one that has its own", () => {
+    const live = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    const at = { pid: live.pid, started: new Date().toISOString() };
+    try {
+      writeRecord("prd-auto", { ...at, kind: "prd", topic: "auto" });
+      writeRecord("hotfix-trim", { ...at, kind: "hotfix", topic: "trim" });
+      expect(() => choose("auto", { asked: "haiku" })).toThrow(/live.* rotate prd-auto --model haiku/);
+      expect(() => choose("hotfix-trim", { asked: "haiku" })).toThrow(/live.* end hotfix-trim/);
+    } finally {
+      live.stopGroup();
+    }
+    writeRecord("tender", { kind: "tender" });
+    writeRecord("task-ebb", { kind: "backlog", role: "task" });
+    for (const name of ["tender", "task-ebb"])
+      expect(() => chooseMainFor(name, main, join(loops, ".sessions"), { asked: "haiku" })).toThrow(
+        /none can be named for it; nothing was started/,
+      );
+  });
+
+  it("opens a topic's session by its own name too, prd-<topic>, handing --model on", () => {
+    const r = open(["prd-auto", "--model", "warble-3"]);
+    expect(r.status).toBe(1);
+    // It found the topic's worktree, and got as far as the model.
+    expect(r.stderr).toMatch(/warble-3.*nothing was started/);
   });
 
   it("ignores a projects folder with no transcript in it", () => {

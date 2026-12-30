@@ -61,8 +61,8 @@ describe("rotate-into.sh", () => {
    * runs the two together): these cases test what rotate-into carries over, one rotation each,
    * so a loaded machine stays inside the limit.
    */
-  const rotateInto = (/** @type {number} */ pid) =>
-    runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}`);
+  const rotateInto = (/** @type {number} */ pid, more = "") =>
+    runLine(`cd ${wt} && ${scripts("sessions/rotate-into.sh")} prd-w ${pid}${more}`);
 
   const SEEDED = `code=0; "$1" x || code=$?
 sed '$ s/}$/,"ended":"'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'","exit":'"$code"'}/' "$2" >"$2.part" && mv "$2.part" "$2"
@@ -222,6 +222,21 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       } finally {
         git(wt, "checkout", "--", "plans/w-plan.md");
       }
+    });
+
+    it("starts on the model named, over the one the old session was asked for; one nothing runs ends nothing", async () => {
+      const { s, pid } = await seededPrd({ model: "sonnet", modelBy: "asked" });
+      const bad = rotateInto(pid, " --model warble-3");
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toMatch(/warble-3.*nothing was ended/);
+      expect(record("prd-w").rotating).toBeUndefined();
+      const r = rotateInto(pid, " --model haiku");
+      expect(r.status, r.stderr).toBe(0);
+      await s.done;
+      expect(handed()).toEqual(
+        expect.arrayContaining(["--model-by", "asked", "--headless", "--model", "haiku"]),
+      );
+      expect(handed()).not.toContain("sonnet");
     });
 
     it("reads _Status_ in the folder the config's paths.plans names", () => {

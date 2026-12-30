@@ -2,6 +2,7 @@
 // the row's, then what it ran on, then the role's usual one; a restart and a hand-over choose the same.
 import { describe, expect, it } from "vitest";
 import { Refusal } from "../providers/door.ts";
+import { namedModel } from "./named-model.ts";
 import { startChoice } from "./start-choice.ts";
 
 /** @typedef {import("./start-choice.ts").StartAsk} StartAsk */
@@ -95,5 +96,16 @@ describe("startChoice", () => {
     expect(of({ kind: "tender", when: "reopen", configured: other, record: { model: "sonnet" } })).toBe(
       other,
     );
+  });
+});
+
+describe("namedModel", () => {
+  it("takes a model its program can start that kind on, and refuses every other before anything is started", () => {
+    for (const kind of ["prd", "plan", "backlog", "hotfix"])
+      for (const model of ["sonnet", "gpt-test"]) expect(() => namedModel(kind, model)).not.toThrow();
+    expect(() => namedModel("prd", "warble-3")).toThrow("warble-3");
+    // Each of these always goes back to its own model, so a named one would be dropped in silence.
+    for (const kind of ["tender", "coordinator", "inbox", "recovery", "task"])
+      expect(() => namedModel(kind, "sonnet"), kind).toThrow(Refusal);
   });
 });

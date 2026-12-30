@@ -9,12 +9,13 @@
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
-#   … [--waiter <pid>]
+#   … [--waiter <pid>] [--model <model>]
 #
 # --waiter (RISA-2216) is the pid of the `rotate --self` that started this run and waits on its
 # start: gone by step 1 (stopped, given up, killed), the run refuses before it marks anything,
 # its reason in the refusal file, and exits 0; nothing is ended. Without it (plain rotate, the
 # dispatcher's, a hand-run line) nothing is checked.
+# --model (not a slice's or the inbox's) is the model named for the fresh session, which keeps it.
 # A backlog session needs its live record at that pid (else nothing is ended).
 # It reopens fresh in the main checkout with the backlog prompt, on the record's
 # model and Remote Control name; --brief leads the prompt; --no-brief (the dispatcher,
@@ -102,7 +103,7 @@ source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>] [--model <model>]"
 name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
@@ -127,7 +128,7 @@ die() {
   echo "$*" >&2
   exit 1
 }
-reason="" brief="" no_brief="" captain="" waiter=""
+reason="" brief="" no_brief="" captain="" waiter="" model=""
 while (($#)); do
   case $1 in
     --reason) reason=${2:?--reason <text>}; shift ;;
@@ -135,6 +136,7 @@ while (($#)); do
     --no-brief) no_brief=1 ;;
     --captain) captain=${2:?--captain <C>}; shift ;;
     --waiter) waiter=${2:?--waiter <pid>}; shift ;;
+    --model) model=${2:?--model <model>}; shift ;;
     *) die "rotate-into: unknown option $1 ($usage)" ;;
   esac
   shift
@@ -145,6 +147,7 @@ done
 [[ -z $brief || -z $no_brief ]] || die "rotate-into: --brief or --no-brief, not both"
 [[ -z $captain || $name == backlog ]] || die "rotate-into: --captain is for the main backlog session, not $name"
 [[ -z $captain || $captain =~ ^[A-Za-z]+$ ]] || die "rotate-into: --captain takes a captain's name ($captain)"
+[[ -z $model || ($hands_off != branch && $hands_off != line) ]] || die "rotate-into: no model can be named for $name; nothing was ended"
 dir=$main
 if [[ $hands_off == branch ]]; then
   dir=$loops/$topic-$slice_n

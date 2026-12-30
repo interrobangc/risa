@@ -195,9 +195,11 @@ describe("sessions' page", () => {
       if (
         ![
           "agent-job.ts",
+          "open-choice.ts",
           "release-script.ts",
           "request-store.ts",
           "request-text.ts",
+          "rotate-facts.ts",
           "session-command.ts",
         ].includes(f)
       )

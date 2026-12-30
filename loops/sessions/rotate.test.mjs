@@ -40,6 +40,7 @@ import {
   rotatedInto,
   sessions,
   shown,
+  finish,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
@@ -322,6 +323,33 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       }
     });
 
+    it("hands the model named on to an orchestrator's and a planner's hand-over, and refuses one nothing runs, ending nothing", async () => {
+      const planDir = join(loops, "plan-w");
+      git(main, "worktree", "add", "-q", "--detach", planDir, "dev");
+      try {
+        for (const [name, kind, dir] of [
+          ["prd-w", "prd", wt],
+          ["plan-w", "plan", planDir],
+        ]) {
+          rmSync(join(state, "ready"), { force: true });
+          const live = await seededSession(name, { kind, topic: "w" }, { dir });
+          try {
+            const bad = run("sessions/rotate.sh", [name, "--model", "warble-3"]);
+            expect(bad.status).toBe(1);
+            expect(bad.stderr).toMatch(/warble-3.*nothing was ended/);
+            expect(existsSync(join(sessions, `${name}.rotate.log`))).toBe(false);
+            const r = run("sessions/rotate.sh", [name, "--model=haiku"]);
+            expect([r.status, r.stderr]).toEqual([0, ""]);
+            expect(await rotatedInto(name)).toContain(` ${name} ${live.pid} --model haiku\n`);
+          } finally {
+            await finish(live);
+          }
+        }
+      } finally {
+        git(main, "worktree", "remove", "--force", planDir);
+      }
+    });
+
     // Slice 3's row is "not started": its agent would be cut off (B-877).
     describe("a mid-wave rotation with a slice still at work", () => {
       const slice = () => join(loops, "w-3");
@@ -575,8 +603,9 @@ Intro.
   const closes = async () => {
     const { s } = await rpSession();
     const log = runLog();
-    const r = run("sessions/rotate.sh", ["rp"], log.env);
+    const r = run("sessions/rotate.sh", ["rp", "--model", "haiku"], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toContain("The model haiku was not used");
     expect(r.stdout).toContain("Closing prd-rp for a replan: the dispatcher plans rp again from the trunk.");
     expect(r.stdout).not.toContain("Rotating prd-rp");
     expect((await s.done).code).toBe(143);

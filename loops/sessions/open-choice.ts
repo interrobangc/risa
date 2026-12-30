@@ -105,6 +105,7 @@ import { keptStart } from "./kept-model.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { inboxDirOf } from "./inbox-place.ts";
+import { namedModel } from "./named-model.ts";
 import { countsAs, topicOfName } from "../roles/door.ts";
 import { pendingPid } from "./start-claim.ts";
 import { recordLive } from "./liveness.ts";
@@ -453,17 +454,40 @@ export function refusePending(name: string, sessions: string, pending = pendingP
     );
 }
 
-/** Reads a main-checkout session's record and chooses. */
+/**
+ * Refuses MODEL, named for this start, for a session of KIND: one it can't run on (named-model.ts), and a live
+ * session (R), whose model changes only by a hand-over: how HOW says.
+ */
+function refuseNamed(name: string, kind: string, model: string, r: SessionRecord | null, how: string) {
+  try {
+    namedModel(kind, model);
+  } catch (e) {
+    throw new Error(`open: ${e instanceof Error ? e.message : String(e)}; nothing was started`, { cause: e });
+  }
+  if (r && recordLive(r)) throw new Error(`open: ${name} is live (pid ${r.pid}), so its model stays: ${how}`);
+}
+
+/** Reads a main-checkout session's record and chooses; ASKED: the model named for this start. */
 export function chooseMainFor(
   name: string,
   main: string,
   sessions = process.env.RISA_SESSIONS_DIR || join(main, ".loops", ".sessions"),
+  { asked = null }: { asked?: string | null } = {},
 ) {
   refusePending(name, sessions);
   const record = readRecord(sessions, name);
   if (!record || !MAIN_PROMPTS[record.kind ?? ""])
     throw new Error(
       `open: no worktree ${name}, and no recorded backlog, recovery, inbox, tender or coordinator session of that name`,
+    );
+  const kind = record.role === "task" ? "task" : (record.kind ?? "");
+  if (asked)
+    refuseNamed(
+      name,
+      kind,
+      asked,
+      record,
+      `${toolCmd.prd} rotate --self --model ${sh(asked)}, run in it, changes it`,
     );
   refuseLive(name, record);
   // The coordinator's Remote Control name carries the project's name (risa.json's, else the folder's).
@@ -476,6 +500,7 @@ export function chooseMainFor(
     record,
     permissionMode: permissionModeOf(machine),
     tenderTools: tenderToolsOf(machine),
+    asked,
     ...(project ? { project } : {}),
   });
 }
@@ -535,13 +560,16 @@ export function sessionBranch(dir: string, branch: string) {
   return topic ? branchKinds().branch("plan", topic) : "";
 }
 
-/** Reads the worktree's facts (branch, transcript, session record), takes the rest of FACTS, and chooses. */
+/**
+ * Reads the worktree's facts (branch, transcript, session record), takes the rest of FACTS, and chooses. ASKED:
+ * the model named for this start, which only a fresh session can take.
+ */
 export function chooseFor(
   dir: string,
   facts: OpenFacts,
   projects: string | undefined = undefined,
   sessions = process.env.RISA_SESSIONS_DIR || join(dirname(dir), ".sessions"),
-  { carryOn = false } = {},
+  { carryOn = false, asked = null }: { carryOn?: boolean; asked?: string | null } = {},
 ) {
   const branch = sessionBranch(
     dir,
@@ -553,6 +581,16 @@ export function chooseFor(
   // start that is past its claim by now is on record when it's read below.
   if (["prd", "plan", "hotfix"].includes(kind)) refusePending(`${kind}-${topic}`, sessions);
   const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
+  if (asked && ["prd", "plan", "hotfix"].includes(kind))
+    refuseNamed(
+      `${kind}-${topic}`,
+      kind,
+      asked,
+      record,
+      kind === "hotfix"
+        ? `end it first (${toolCmd.prd} end hotfix-${topic}), then open it on ${asked}`
+        : `${toolCmd.prd} rotate ${kind}-${topic} --model ${sh(asked)} hands it over to a fresh one on it`,
+    );
   // A live session of the worktree is refused (a live headless one is attached to instead): a
   // second orchestrator or planner on one worktree would start its slices again (RISA-2022).
   if (["prd", "plan", "hotfix"].includes(kind) && !isHeadless(record)) refuseLive(`${kind}-${topic}`, record);
@@ -563,8 +601,12 @@ export function chooseFor(
     branch,
     runThrough: facts.runsThrough(dir, topic),
     record,
+    fresh: !!asked,
     choose: () =>
-      startChoice({ kind, when: "reopen", ...facts.rowFacts({ kind, topic, main, record }), machine }),
+      startChoice({
+        ...{ kind, when: "reopen", asked, machine },
+        ...facts.rowFacts({ kind, topic, main, record, asked }),
+      }),
     carryOn,
     permissionMode: permissionModeOf(machine),
     headless: headlessFacts(`${kind}-${topic}`, record, dir, kind, main, sessions, projects),

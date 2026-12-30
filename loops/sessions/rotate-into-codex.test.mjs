@@ -162,6 +162,19 @@ describe("a Codex planner's brief", () => {
     expect(existsSync(brief)).toBe(false);
   });
 
+  it("goes over to the program of the model named, the old session ended by its own", () => {
+    const { old } = rotation();
+    const before = runs().length;
+    const args = ["plan-w", String(old), "--model", "sonnet"];
+    const r = run("sessions/rotate-into.sh", args, { ...cxEnv, STUB_NAME: "plan-w" }, planDir);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(alive(old)).toBe(false);
+    expect(runs()).toHaveLength(before);
+    const fresh = record("plan-w");
+    expect(fresh).toMatchObject({ kind: "plan", model: "sonnet", modelBy: "asked" });
+    expect(fresh.cli).toBeUndefined();
+  });
+
   it("rotates a backlog session whose record is on Codex onto Codex again, on its recorded model", () => {
     const words = ["--kind", "backlog", "--role", "researcher", "--headless", "--cli", "codex"];
     const started = run(

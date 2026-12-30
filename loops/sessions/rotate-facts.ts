@@ -188,9 +188,12 @@ export async function rotateInto(
   ];
   if (!handsOff) return { sessions: dir, text: assignments(named) };
   let brief: string | undefined;
+  let asked: string | undefined;
   // Every option but --no-brief takes a value.
-  for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2)
+  for (let i = 0; i < opts.length; i += opts[i] === "--no-brief" ? 1 : 2) {
     if (opts[i] === "--brief") brief = opts[i + 1];
+    if (opts[i] === "--model") asked = opts[i + 1];
+  }
   const record = readRecord(dir, name) as Record<string, unknown> | null;
   const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
   out.push(["rec_process", record ? processIdOf(record as SessionRecord) : ""]);
@@ -198,7 +201,7 @@ export async function rotateInto(
   let choice: StartChoice = { cli: DEFAULT_PROGRAM };
   let why = "";
   try {
-    choice = await nextOn(record, { kind, topic, main, handsOff }, given);
+    choice = await nextOn(record, { kind, topic, main, handsOff, asked }, given);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     why = e.message;
@@ -223,21 +226,21 @@ export async function rotateInto(
 }
 
 /**
- * What the fresh session goes on with (start-choice.ts), by the old one's RECORD and its topic's row. The inbox
+ * What the fresh session goes on with (start-choice.ts), by the model ASKED for now, the old one's RECORD and its topic's row. The inbox
  * follows its setting's model at each start (the inbox arm), and a slice's launcher picks its own model.
  */
 async function nextOn(
   record: Record<string, unknown> | null,
-  s: { kind: string; topic: string | null | undefined; main: string; handsOff: string },
+  s: { kind: string; topic: string | null | undefined; main: string; handsOff: string; asked?: string },
   given: IntoGiven,
 ): Promise<StartChoice> {
   if (s.handsOff === "line") return { cli: DEFAULT_PROGRAM };
   if (s.handsOff === "branch") return { cli: programOf(record) };
   const its = record as SessionRecord | null;
   const row = s.topic
-    ? await given.rowFacts({ kind: s.kind, topic: s.topic, main: s.main, record: its })
+    ? await given.rowFacts({ kind: s.kind, topic: s.topic, main: s.main, record: its, asked: s.asked })
     : { record: its };
-  return startChoice({ kind: s.kind, when: "rotate", ...row, machine: given.machine });
+  return startChoice({ kind: s.kind, when: "rotate", asked: s.asked, ...row, machine: given.machine });
 }
 
 /** A row of a plan's _Status_ table, as planning reads it. */
