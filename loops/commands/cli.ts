@@ -101,39 +101,29 @@ function shellDir(): string {
 }
 
 /** The flag check's first refused argument of COMMAND's ARGS (plan, start, slice, hotfix), or null. */
-function unknownFlag(command: string, args: string[]): string | null {
+async function unknownFlag(command: string, args: string[]): Promise<string | null> {
   if (!["plan", "start", "slice", "hotfix"].includes(command)) return null;
+  // Its flags are the command's own list (RISA-5757).
+  const hotfixFlag = command === "hotfix" ? (await import("./hotfix-flags.ts")).hotfixFlag : null;
   let skip = false;
   for (const a of args) {
     if (skip) {
       skip = false;
       continue;
     }
+    if (hotfixFlag) {
+      const read = hotfixFlag(a);
+      if (!read && a.startsWith("-")) return a;
+      skip = !!read?.valued && read.given === undefined;
+      continue;
+    }
     const at = `${command}:${a}`;
     if (
-      [
-        "plan:--open",
-        "hotfix:--open",
-        "hotfix:--interactive",
-        "hotfix:--now",
-        "slice:--restart",
-        "slice:--continue",
-        "start:--by-user",
-      ].includes(at) ||
-      /^(plan|hotfix):--model=/.test(at) ||
-      /^hotfix:--(by|item|follows)=/.test(at)
+      ["plan:--open", "slice:--restart", "slice:--continue", "start:--by-user"].includes(at) ||
+      at.startsWith("plan:--model=")
     )
       continue;
-    if (
-      [
-        "plan:--model",
-        "hotfix:--model",
-        "hotfix:--by",
-        "hotfix:--item",
-        "hotfix:--follows",
-        "slice:--redo",
-      ].includes(at)
-    ) {
+    if (["plan:--model", "slice:--redo"].includes(at)) {
       skip = true;
       continue;
     }
@@ -226,7 +216,7 @@ if (h.env.RISA_GONE_CWD && !route.gone)
     1,
   );
 // 6. The commands that take a topic or name first refuse a flag not their own.
-const flag = unknownFlag(word, rest);
+const flag = await unknownFlag(word, rest);
 if (flag !== null) {
   const { commandUsage, namesOf } = await helpText();
   put(2, `${word}: unknown flag ${flag}\n${commandUsage(namesOf(h), word)}`);

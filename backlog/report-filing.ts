@@ -156,7 +156,9 @@ export function fileReport(
   report: Report,
   { env, orderItems }: Pick<RunOpts, "env" | "orderItems">,
 ): { filed: Filed; notices: Notice[] } {
-  const open = opening(config, { env, here, orderItems, warn: () => {} });
+  // What the backlog warns of goes to stderr, as its own command says it: why a reopened item went to the inbox
+  // instead of its topic, a queue that couldn't be filed (RISA-5892).
+  const open = opening(config, { env, here, orderItems });
   try {
     const run = open.run();
     return { filed: file(run, report), notices: run.notices };

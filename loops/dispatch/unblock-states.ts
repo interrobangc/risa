@@ -135,7 +135,8 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
   }
   if (fleet.store === null) return none("no inbox store");
   const seen = new Set(Object.values(fleet.projects).map((d: any) => prefixOf(d?.items?.prefix)));
-  const missing = [...new Set(others.map((w) => w.replace(/-\d+$/, "")))].filter((p) => !seen.has(p));
+  const itemPrefix = (w: string) => w.replace(/-\d+$/, "");
+  const missing = [...new Set(others.map(itemPrefix))].filter((p) => !seen.has(p));
   const told = itemStates(others, prefix, fleet.projects);
   const asked = fromHub(
     others.filter((w) => !told[w]),
@@ -147,7 +148,7 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
     warnings: missing.length
       ? [
           ...asked.warnings,
-          `no fleet digest names ${missing.join(", ")} (that project writes none, or its digest can't be read): their waits stay unknown`,
+          `no fleet digest names ${missing.join(", ")} (that project writes none, or its digest can't be read): ${others.filter((w) => missing.includes(itemPrefix(w))).join(", ")} stays unknown`,
         ]
       : asked.warnings,
   };

@@ -300,17 +300,28 @@ describe("the front door's steps before a start", () => {
       err: `plan: unknown flag --bogus\n${commandUsage(NAMES, "plan")}`,
     });
     expect(logOf(log)).toEqual([]);
+    // slice, start and hotfix are ts entries: stood in for by one that prints what it was called with (RISA-5758).
+    writeFileSync(
+      join(f.repo, "loops/commands/commands.ts"),
+      `const say = (own: string) => (word: string, args: string[]) => (console.log(JSON.stringify([own, word, ...args])), 0);
+export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => [w, say(w)]));
+`,
+    );
     for (const args of [
       ["slice", "t", "--restart"],
       ["slice", "t", "--continue"],
       ["start", "t", "--by-user"],
       ["hotfix", "h-1", "--open", "--follows", "t", "the fix"],
       ["hotfix", "h-1", "--follows=t"],
-    ]) {
-      const ok = run(f, args);
-      // slice, start and hotfix are ts entries: only that the flag check let them through.
-      expect(ok.err, args.join(" ")).not.toContain("unknown flag");
-    }
+      ["hotfix", "h-1", "--by", "--odd", "--item=R-1", "--now", "--interactive", "--model", "opus"],
+    ])
+      expect(run(f, args), args.join(" ")).toMatchObject({
+        ...{ status: 0, out: `${JSON.stringify([args[0], ...args])}\n` },
+      });
+    for (const bad of ["--open=yes", "--bogus", "--modelx=opus"])
+      expect(run(f, ["hotfix", "h-1", bad])).toMatchObject({
+        ...{ status: 1, out: "", err: expect.stringContaining(`hotfix: unknown flag ${bad}\n`) },
+      });
   });
 
   it("<command> --help: a lines entry prints its lines and starts nothing; a self entry is started with it", () => {

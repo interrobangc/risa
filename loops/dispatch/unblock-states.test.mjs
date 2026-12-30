@@ -128,6 +128,18 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
     expect(none.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-7/)]);
   });
 
+  it("are each named where no digest names their prefix (RISA-5932)", () => {
+    const fleetOf = () => ({ store: "store", projects: {} });
+    const r = waitStates("/nowhere", {
+      waits: ["RC-7", "RC-9"],
+      prefix: "B-",
+      statusesOf: () => null,
+      fleetOf,
+    });
+    expect(r.states).toEqual({});
+    expect(r.warnings).toEqual([expect.stringMatching(/names RC .*RC-7, RC-9 stays unknown/)]);
+  });
+
   it("are asked only when the digest can't tell", () => {
     const never = () => {
       throw new Error("the hub was asked");
