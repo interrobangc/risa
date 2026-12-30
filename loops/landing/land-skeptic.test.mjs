@@ -1,12 +1,14 @@
 // --no-review on the code skeptic's go (RISA-2656): with Codex out of credits a code go
 // for the tip stands in, found on its own or given by --skeptic; one for another tip is
 // refused naming it; with credits a code verdict alone stays refused.
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { codeDecision, codeGo, creditsDecision, creditsGo, landGo } from "./land-skeptic.ts";
-import { carried } from "./carry-refusals.ts";
+import { surelyStale } from "./carry-past.ts";
+import { carryReport } from "./carry.ts";
+import { carried, testsRefusal } from "./carry-refusals.ts";
 import { CODEX_LOGIN } from "./codex-query.ts";
 import { verdictLine } from "./codex-review.ts";
 import { getRecord, recordVerdict } from "../review/door.ts";
@@ -259,6 +261,86 @@ describe("codeGo: a wave of Markdown and the durations table, with no code revie
     expect(codeGo(store, TOPIC, docs, "dev", repo).ok).toBe(true);
     const more = commit("ci/other.json", "{}");
     expect(codeGo(store, TOPIC, more, "dev", repo).ok).toBe(false);
+  });
+});
+
+// A standing topic keeps every review it had: the landed ones are told stale at once (RISA-5849).
+describe("codeGo: a standing topic's landed reviews", () => {
+  const DOCS = "\\.md$";
+  /** A topic whose N waves were each reviewed and landed, then DO's commits on top. */
+  const standing = (n) => {
+    const s = setup();
+    const waves = [];
+    for (let i = 0; i < n; i++) {
+      waves.push(s.commit(`wave-${i}.ts`, "code"));
+      s.code(waves[i], i ? "go" : "blockers");
+    }
+    s.git("branch", "-f", "dev", "HEAD");
+    return { ...s, waves };
+  };
+  /** The git commands codeGo starts for TIP, and its answer. */
+  const asked = (s, tip) => {
+    const trace = join(s.repo, "../trace");
+    writeFileSync(trace, "");
+    vi.stubEnv("GIT_TRACE", trace);
+    try {
+      const go = codeGo(s.store, TOPIC, tip, "dev", s.repo);
+      return { go, starts: readFileSync(trace, "utf8").match(/built-in: git/g).length };
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  };
+
+  it("cost the same however many there are, and none covers new code", () => {
+    const [few, many] = [3, 9].map((n) => {
+      const s = standing(n);
+      return asked(s, s.commit("next.ts", "new"));
+    });
+    expect([few.go.ok, many.go.ok]).toEqual([false, false]);
+    expect(many.starts).toBe(few.starts);
+  });
+
+  it("still cover a tip with only docs since", () => {
+    const s = standing(3);
+    const { go } = asked(s, s.commit("notes.md", "a note"));
+    expect(go).toMatchObject({ ok: true, record: { tip: s.waves[2] } });
+  });
+
+  it("are named only where both rules refuse them", () => {
+    const s = standing(3);
+    const [first, second, last] = s.waves;
+    s.git("checkout", "-q", "-b", "aside", first);
+    const aside = s.commit("aside.ts", "x");
+    s.git("checkout", "-q", `prd/${TOPIC}`);
+    const unlanded = s.commit("next.ts", "new");
+    const all = [first, second, last, aside, unlanded, "d".repeat(40)];
+    /** Those named of ALL at the tip, each of them checked against the two rules. */
+    const named = (tip) => {
+      const stale = surelyStale(s.repo, "dev", all, tip, DOCS, []);
+      for (const from of stale) {
+        expect(carryReport(s.repo, "dev", from, tip, DOCS, { overlap: true, lists: [] }).why).toBeTruthy();
+        expect(testsRefusal(s.repo, "dev", from, tip, DOCS).why).toBeTruthy();
+      }
+      return all.filter((t) => stale.has(t));
+    };
+    expect(named(s.commit("café.ts", "é"))).toEqual([first, second, last, aside, all[5]]);
+    // Docs and tests alone since the last landed one: that one is left to the rules.
+    s.git("reset", "-q", "--hard", last);
+    s.commit("a.test.mjs", "a test");
+    expect(named(s.commit("café.md", "é"))).toEqual([first, second, aside, unlanded, all[5]]);
+    // A PR of context pairs alone, whose counts the rules may take: only what it doesn't build on.
+    s.git("reset", "-q", "--hard", last);
+    mkdirSync(join(s.repo, "loops/checks"), { recursive: true });
+    const pairs = s.commit("loops/checks/context-pairs.json", '{"allowed":{}}');
+    expect(named(pairs)).toEqual([aside, unlanded, all[5]]);
+  });
+
+  it("are each left to the rules where git can't compare them at once", () => {
+    const s = standing(2);
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(surelyStale(s.repo, "no-such-trunk", s.waves, s.commit("n.ts", "n"), DOCS, []).size).toBe(0);
+    expect(said).toHaveBeenCalledOnce();
+    said.mockRestore();
   });
 });
 

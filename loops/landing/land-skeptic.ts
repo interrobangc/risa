@@ -27,6 +27,7 @@ import { execFileSync } from "node:child_process";
 import { isMain } from "../shared/is-main.mjs";
 
 import { type CarryReport, carryReport, renamesTook } from "./carry.ts";
+import { surelyStale } from "./carry-past.ts";
 import { testsRefusal } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS, TEST_TIMES, withTestTimes } from "./ci-paths.ts";
 import type { Rename } from "./renumbered.ts";
@@ -270,6 +271,12 @@ export function codeDecision(
   };
 }
 
+/** What an old review that surelyStale names is answered with, by either rule. */
+const STALE = {
+  ...{ why: "landed, and more than docs and tests changed since", tests: [], merges: 0, docs: 0 },
+  ...{ lists: [], map: false, pairs: false, context: false, renames: [] },
+};
+
 /**
  * codeDecision on the records in DIR and the checkout REPO, which holds the tip and the trunk; `docs` the
  * docs files' RegExp source (Markdown); `lists` CI's lists (ci-paths.ts's ciListPaths by default).
@@ -283,17 +290,26 @@ export function codeGo(
   docs: string = MARKDOWN,
   lists?: string[],
 ): CodeAnswer {
-  const records = listRecords(dir, { topic })
-    .filter((r: any) => r.kind === "code")
-    .reverse();
   // A commit changing only the durations table (its refresh before the last landing)
   // carries the review like a docs commit; one changing any other file with it doesn't.
   const carries = withTestTimes(docs);
+  const records = listRecords(dir, { topic })
+    .filter((r: any) => r.kind === "code")
+    .reverse();
+  // Past the newest, which mostly answers, a standing topic's old reviews are told stale all at once (RISA-5849).
+  let stale: Set<string> | null = null;
+  const past = (from: string): boolean => {
+    if (from === records[0].tip) return false;
+    const older = () => records.map((r: any) => r.tip as string).filter((t) => t !== tip);
+    stale ??= surelyStale(repo, trunk, older(), tip, carries, lists);
+    return stale.has(from);
+  };
   return codeDecision(
     { records, topic, tip },
     {
-      carry: (from) => carryReport(repo, trunk, from, tip, carries, { overlap: true, lists }),
-      tests: (from) => testsRefusal(repo, trunk, from, tip, carries),
+      carry: (from) =>
+        past(from) ? STALE : carryReport(repo, trunk, from, tip, carries, { overlap: true, lists }),
+      tests: (from) => (past(from) ? STALE : testsRefusal(repo, trunk, from, tip, carries)),
       refreshed: (from) => refreshedTimes(repo, trunk, from, tip),
       nothingToReview: () => nothingToReview(repo, trunk, tip, docs),
       nextRound: () => codeNextRound(dir, topic, tip, repo),

@@ -307,6 +307,23 @@ describe("side by side", () => {
     });
   });
 
+  it("the GitHub tests and Codex are started before the code review's records are read (RISA-5849)", async () => {
+    const go = { kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 };
+    recordVerdict(env.RISA_SKEPTIC_DIR, go);
+    // Read in the landing's own process, which it holds: only what was started before can have begun.
+    const seen = [];
+    const goals = () => {
+      const until = Date.now() + scaledWait(5_000);
+      while (!(calls().includes("tests") && calls().includes("review")) && Date.now() < until)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+      seen.push(...calls());
+      return [];
+    };
+    const r = await land(["--stop-at-ready"], { goals });
+    expect(r.code, r.text).toBe(0);
+    expect(seen).toEqual(expect.arrayContaining(["tests", "review"]));
+  });
+
   it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled; one that fails after the tests cancels nothing (RISA-5770)", async () => {
     answers("tests", { hang: true });
     answers("review", { ...FAILED("src/two.txt:1", "adds twice"), meets: "tests start" });
