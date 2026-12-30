@@ -183,7 +183,6 @@ describe("tooOld", () => {
       store: true,
       pin: FIRST,
       linked: FIRST,
-      follows: true,
       worktrees: [],
       up: true,
       release: FIRST,
@@ -220,11 +219,11 @@ describe("tooOld", () => {
       checkout("galley", { pin: null, worktrees: pins(null) }),
       checkout("larder", { linked: OLDER, worktrees: pins(FIRST) }),
       checkout("stable", { worktrees: null }),
-      checkout("yard", { linked: OLDER, follows: false }),
+      checkout("yard", { linked: null }),
     ];
     const old = of({ bakery: digest() }, {}, facts);
     expect(old.map((l) => l.split(" (")[0])).toEqual(
-      ["attic", "barn", "cellar", "dairy", "stable", "yard"].map((m) => `bakery on ${m}`),
+      ["attic", "barn", "cellar", "dairy", "larder", "stable"].map((m) => `bakery on ${m}`),
     );
     expect(old[0]).toMatch(/worktree ovens pins 0\.60\.2/);
   });

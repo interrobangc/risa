@@ -72,6 +72,8 @@ function below(verb: string, release: unknown, first: string): string | null {
 }
 
 type Row = { key: string; record: any };
+/** A worktree and the release its config pins; null: none. */
+type Pinned = { name: string; pin: string | null };
 type Fact = { machine: string; kind: string; fact: any };
 
 /**
@@ -79,10 +81,10 @@ type Fact = { machine: string; kind: string; fact: any };
  * (`release`) or whose dispatcher's own release (`running`, null from a checkout) is below it or missing, with
  * its digest's age at NOW, and each digest that doesn't read; by the MACHINES' records and the tender FACTS each
  * machine whose tender is below it, names no release or isn't there to say; and by the `dispatcher` FACTS, one a
- * checkout of each machine, each whose own pin (with none, its machine's `risa` link), worktree's pin or
- * running dispatcher is below it (only the lead's is in the digest), whose config doesn't load, or whose project has a store and no digest. One of a project with no store counts too:
- * its commands reach the machine's store. A tender at FIRST or later
- * publishes one for every checkout it is configured with, so none missing goes unsaid. Pure.
+ * checkout of each machine, each whose pin, `risa` link, worktree's pin or running dispatcher is below it (the digest
+ * says only the lead's), whose config doesn't load, or whose project has a store and no digest. One of a project
+ * with no store counts too: its commands reach the machine's store. A tender at FIRST or later publishes one for
+ * every checkout it is configured with, so none missing goes unsaid. Pure.
  */
 export function tooOld(
   { digests, machines, facts }: { digests: Row[]; machines: Row[]; facts: Fact[] },
@@ -111,19 +113,16 @@ export function tooOld(
   const checkouts = facts
     .filter((f) => f.kind === "dispatcher")
     .flatMap(({ machine, fact }) => {
-      const command = (pin: string | null) =>
-        !fact.follows
-          ? below("follows no pin and its risa link runs a checkout of", fact.linked, first)
-          : pin
-            ? below("pins", pin, first)
-            : below("pins none and its risa link runs", fact.linked, first);
+      const pins: (string | null)[] = [fact.pin, ...(fact.worktrees ?? []).map((w: Pinned) => w.pin)];
       const why = [
         fact.store === null ? "its config doesn't load, so what it pins can't be told" : null,
-        command(fact.pin),
+        fact.pin ? below("pins", fact.pin, first) : null,
+        // Each on its own, whichever a command would follow: outside a checkout the link's release runs.
+        fact.linked || pins.includes(null) ? below("has a risa link that runs", fact.linked, first) : null,
         fact.up ? below("runs", fact.release, first) : null,
         ...(fact.worktrees
-          ? fact.worktrees.map((w: { name: string; pin: string | null }) => {
-              const old = command(w.pin);
+          ? fact.worktrees.map((w: Pinned) => {
+              const old = w.pin ? below("pins", w.pin, first) : null;
               return old && `its worktree ${w.name} ${old}`;
             })
           : ["its worktrees' pins can't be told"]),
@@ -144,9 +143,10 @@ export function tooOld(
 /** What the marker's clear can't see, for whoever runs it to check by hand; FIRST: the first release without it. */
 const byHand = (first: string) => [
   `check by hand first, as a release before ${first} goes back to the store's files without the marker:`,
-  "  - a branch with no worktree now that pins one: it takes its trunk's pin before it is resumed",
-  "  - a worktree made since the last scan, or outside the checkouts the machine config lists",
+  "  - a branch with no worktree now that pins one: put its trunk's pin on that branch before it is resumed",
+  "  - a worktree made since the last scan, moved by hand, or outside the checkouts the machine config lists",
   "  - a risa command run from a checkout by its path, or by another link than ~/.local/bin/risa",
+  "to put the marker back afterwards: revert the commit that removed it, in the store's repo",
 ];
 
 /**
@@ -270,6 +270,6 @@ export async function clear({
     return 1;
   }
   out(commit ? `cleared ${what} (they remain in the store's history)` : none);
-  if (commit && kind === "marker") out(`to put it back: revert ${commit} in the store's repo`);
+  if (commit && kind === "marker") out(`the commit to revert, to put it back: ${commit}`);
   return 0;
 }

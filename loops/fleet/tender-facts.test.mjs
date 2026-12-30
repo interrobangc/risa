@@ -351,7 +351,6 @@ describe("tenderFacts dispatchers (RISA-1827)", () => {
       store: false,
       pin: null,
       linked,
-      follows: true,
       worktrees: [],
       up: false,
       release: null,
@@ -365,7 +364,6 @@ describe("tenderFacts dispatchers (RISA-1827)", () => {
       store: true,
       pin: "0.61.0",
       linked,
-      follows: true,
       worktrees,
       up: true,
     };
@@ -377,17 +375,11 @@ describe("tenderFacts dispatchers (RISA-1827)", () => {
     for (const args of [`node ${sample}/loops/dispatch.mjs --every 60`, null])
       expect(said((p) => (p === sample ? args : false))[0][1]).toEqual({ ...mine, release: null });
     // A worktree whose place can't be read: its pin is unknown, never none.
-    rmSync(join(sample, ".git/worktrees/gone/gitdir"));
-    mkdirSync(join(sample, ".git/worktrees/gone/gitdir"));
+    const gitdir = join(sample, ".git/worktrees/gone/gitdir");
+    writeFileSync(gitdir, "");
     expect(said(() => false)[0][1].worktrees).toBeNull();
-    // A link to a checkout, not a release's folder: it follows no pin.
-    const dev = join(home, "dev");
-    mkdirSync(join(dev, "bin"), { recursive: true });
-    writeFileSync(join(dev, "bin/risa"), "");
-    writeFileSync(join(dev, "package.json"), JSON.stringify({ version: "0.60.0" }));
-    rmSync(join(home, ".local/bin/risa"));
-    symlinkSync(join(dev, "bin/risa"), join(home, ".local/bin/risa"));
-    expect(said(() => false)[1][1]).toMatchObject({ linked: "0.60.0", follows: false });
+    rmSync(gitdir);
+    expect(said(() => false)[0][1].worktrees).toBeNull();
   });
 });
 
