@@ -10,6 +10,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint, a type check, a build or the project's own check commands; tests and lint on named files start at once, and `RISA_LEASES=off` turns it off. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
+
 - **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)
 
 ## v0.58.1

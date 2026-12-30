@@ -16,6 +16,10 @@ For a builder: the one session that builds a whole topic, in `.loops/<topic>` on
 
 Under the table keep _From the user_ first, then what is in hand, what surprised you and what is still running.
 
+## Checks while building
+
+Run light checks on the code you changed: its own test files, named one by one, and the lint on the files changed. Anything heavier (a folder of tests, a whole lint, the typecheck, a build) goes through the machine's check queue: `{{prd}} job start --label "<what>" -- <command>` takes a check lease for it by itself. Never run one straight in a shell: it slows every project on the machine. The full suite is the landing's.
+
 ## Waves
 
 Most plans have one, and land once. A plan over about 100 changed files, or with work that must land in pieces, has several. Build and land one wave at a time, by `{{prd}} check-and-land` (`risa:landing`, _A builder's landing_); mark its parts `landed`, fold its docs, then hand off.

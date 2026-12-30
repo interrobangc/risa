@@ -3,7 +3,7 @@
 // Tests ./job-front.ts
 import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
 import { readRecord, readRecords } from "../jobs/record.ts";
 import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
@@ -84,4 +84,40 @@ it("a landing by a name only an unreadable config could tell is refused, nothing
   expect(r.status).toBe(1);
   expect(r.stderr).toContain("is a landing can't be read");
   expect(readRecords(dir)).toEqual([]);
+});
+
+describe("a heavy command (RISA-5772)", () => {
+  /** A stand-in `vitest`, with a lease root of the test's. */
+  const stand = () => {
+    const vitest = join(dir, "vitest");
+    writeFileSync(
+      vitest,
+      `#!/bin/bash\ncat "$RISA_LEASE_ROOT"/check/*/name 2>/dev/null\necho "ran $*"\nexit 3\n`,
+    );
+    chmodSync(vitest, 0o755);
+    const more = { RISA_LEASES: "", RISA_LEASE_ROOT: join(dir, "leases"), RISA_FREE_CORES: "", RISA_CHECK_STATE: "", RISA_LEASE_HELD: "" }; // prettier-ignore
+    return { vitest, more };
+  };
+
+  it("runs under a check lease, its own words kept, its exit passed on", () => {
+    const { vitest, more } = stand();
+    const r = front(["run", "--", vitest, "run", "apps/web"], more);
+    expect([r.status, r.stderr], r.stdout).toEqual([3, expect.stringContaining("waits its turn")]);
+    expect(r.stdout).toMatch(/^check=.*vitest run apps\/web$/m);
+    expect(r.stdout).toContain("ran run apps/web");
+    const [job] = readRecords(dir);
+    expect(job.shown).toEqual([vitest, "run", "apps/web"]);
+  });
+
+  it("starts at once when it is light, leases are off, or its caller holds one", () => {
+    const { vitest, more } = stand();
+    for (const [words, set] of /** @type {[string[], object][]} */ ([
+      [["run", "apps/web/a.test.ts"], more],
+      [["run", "apps/web"], { ...more, RISA_LEASES: "off" }],
+      [["run", "apps/web"], { ...more, RISA_FREE_CORES: "2" }],
+    ])) {
+      const r = front(["run", "--", vitest, ...words], set);
+      expect([r.status, r.stderr.includes("waits its turn"), /^check=/m.test(r.stdout)]).toEqual([3, false, false]); // prettier-ignore
+    }
+  });
 });
