@@ -6,14 +6,16 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { leadOf, repoPeers } from "../fleet/door.ts";
+import { leadsNow, leadsUnready, repoPeers } from "../fleet/door.ts";
 import { ownMailbox, sessionMailbox, topicInName } from "../messaging/door.ts";
 import type {
   AddressFacts,
   Caller,
   ConsoleFacts,
   Held,
+  Leader,
   Naming,
+  Reader,
   RouteFacts,
   SendFacts,
   Who,
@@ -39,6 +41,7 @@ import {
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { sharedOf } from "./shared-facts.ts";
+import { hubConfigured } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
@@ -138,17 +141,18 @@ const routesOf = (here: Here, main: string, env: Env): RouteFacts => ({
  * The machine whose running claim on the hub (claimsNow) holds TOPIC of PROJECT, or null:
  * the one reader of "which machine runs this topic" for an address (sendFacts), the console's route
  * (consoleFacts) and a send's line. A stale claim still names its holder: a running claim is never taken
- * over, so its mail is that machine's. No store: null.
+ * over, so its mail is that machine's. No store: null. LIVE: it throws while the hub can't be reached, where
+ * else it answers by this machine's own claims as they were.
  */
 export function holderOf(
   topic: string,
   project: string,
   { store: find, machine }: Pick<Here, "store" | "machine">,
-  { env, hub, log }: Omit<ClaimOpts, "now">,
+  { env, hub, log, live }: Omit<ClaimOpts, "now"> & { live?: boolean },
 ): string | null {
   const store = find();
   if (!store) return null;
-  const { claims } = scheduling().claimsNow({ store, env, machine, hub, log });
+  const { claims } = scheduling().claimsNow({ store, env, machine, hub, log, live });
   const claim = claims.find((c: any) => c.project === project && c.topic === topic && c.state === "running");
   return claim?.machine ?? null;
 }
@@ -176,18 +180,24 @@ const heldElsewhere = (topic: string, project: string, here: Here, opts: ClaimOp
   return holder !== null && holder !== here.machine;
 };
 
-/** The machine that leads PROJECT (fleet's lease), or null: nobody, no store, or it can't be told. Never throws. */
-function leadFor(
-  project: string,
-  { store: find }: Here,
-  { env, hub, log }: Omit<ClaimOpts, "now">,
-): string | null {
+/** E in one line, as the reason a lead isn't known. */
+const unreadBy = (e: unknown): Leader => ({
+  lead: null,
+  unread: (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim(),
+});
+
+/** Whether leases are in use: the project has a store, and this machine a hub. Throws when the store can't be told. */
+const leased = ({ store }: Pick<Here, "store">, { env, hub }: Pick<ClaimOpts, "env" | "hub">): boolean =>
+  !!store() && Boolean(hub || hubConfigured(env as NodeJS.ProcessEnv));
+
+/** Who leads PROJECT (fleet's lease): nobody with no store or no hub, where no lease is in use. Never throws. */
+function leadFor(project: string, here: Here, { env, hub, log }: Omit<ClaimOpts, "now">): Leader {
   try {
-    const store = find();
-    return store ? leadOf(project, { store, env, hub, log }) : null;
-  } catch {
-    // fallback: a store that can't be read names no lead; the send goes on
-    return null;
+    if (!leased(here, { env, hub })) return { lead: null };
+    return { lead: leadsNow({ store: here.store(), env, hub, log })[project]?.machine ?? null };
+  } catch (e) {
+    // fallback: the send goes on, its line saying the lead isn't known
+    return unreadBy(e);
   }
 }
 
@@ -269,16 +279,17 @@ function backlogOwned(sessions: string, env: Env): boolean {
 
 /**
  * A send's reader asked of CALL, the send's own hub call in this process (no child: RISA-4461): TOPIC's holder
- * by the claims, else PROJECT's lead by the leases; `lead: null` with no store or on any failure.
+ * by the claims, else PROJECT's lead by the leases. A failure is the lead not known, and why.
  */
 async function readerHere(
   project: string,
   topic: string | null,
   here: () => Here,
   call: (op: string, args?: any) => any,
-): Promise<{ holder: string } | { lead: string | null }> {
+  given: Pick<ClaimOpts, "env" | "hub">,
+): Promise<Reader> {
   try {
-    if (!here().store()) return { lead: null };
+    if (!leased(here(), given)) return { lead: null };
     if (topic) {
       const { claims = [] } = (await call("claims.list", null)) ?? {};
       const holder = claims.find(
@@ -286,11 +297,13 @@ async function readerHere(
       )?.machine;
       if (holder) return { holder };
     }
-    const { leads = [] } = (await call("leads.list", { project })) ?? {};
-    return { lead: leads[0]?.machine ?? null };
-  } catch {
-    // fallback: a hub or store that can't say names no reader; the send goes on
-    return { lead: null };
+    const listed = await call("leads.list", { project });
+    const unready = leadsUnready(listed);
+    if (unready !== null) throw new Error(unready);
+    return { lead: listed.leads[0]?.machine ?? null };
+  } catch (e) {
+    // fallback: the send goes on, its line saying the reader isn't known
+    return unreadBy(e);
   }
 }
 
@@ -341,14 +354,16 @@ export function sendFacts(
     },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
-      if (inProcess) return readerHere(project, topic, here, inProcess);
+      if (inProcess) return readerHere(project, topic, here, inProcess, { env, hub });
       try {
-        const holder = topic ? holderOf(topic, project, here(), { env, hub, log }) : null;
+        const asked = topic && leased(here(), { env, hub });
+        const holder = asked ? holderOf(topic, project, here(), { env, hub, log, live: true }) : null;
         if (holder) return { holder };
-      } catch {
-        // fallback: claims that can't be read name no holder; the line names the lead
+      } catch (e) {
+        // fallback: no holder is known, so who reads it isn't, whoever leads
+        return unreadBy(e);
       }
-      return { lead: leadFor(project, here(), { env, hub, log }) };
+      return leadFor(project, here(), { env, hub, log });
     },
   };
 }

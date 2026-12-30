@@ -200,6 +200,22 @@ describe("a send over the hub", () => {
     expect(r.line).toBe("sent to faraway over the hub (lead: mac-b)");
   });
 
+  it("sent again by the next lead, on another machine, under an id that names none, is one row (RISA-5844)", async () => {
+    const text = "the bakery shares this chat";
+    for (const machine of ["mac-a", "mac-b"]) {
+      const s = sender();
+      const key = machine === "mac-a" ? MAC_A_KEY : join(root, `${machine}.key`);
+      const env = { ...s.env, RISA_MACHINE_NAME: machine, RISA_MACHINE_KEY: key };
+      const again = { storeId: "shared-on-1-backlog", anyMachine: true };
+      const r = sendResult({ main: s.main, project: "faraway", text, ...again, env, log: () => {} });
+      expect(r.queued, r.line).toBe(false);
+    }
+    const { records } = await onHub(hub, (db) => OPS["messages.untaken"](db, { project: "faraway" }));
+    expect(records.filter((/** @type {any} */ m) => m.text === text)).toMatchObject([
+      { from: { machine: "mac-a" } },
+    ]);
+  });
+
   it("with the hub unreachable queues it in the outbox; a later drain with the hub back inserts it", async () => {
     const s = sender();
     const before = s.head();

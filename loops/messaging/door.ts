@@ -53,7 +53,7 @@ export { messageId, reply, sentList, threadLines } from "./reply.ts";
 export type { Caller } from "./reply.ts";
 export type { RouteFacts } from "./route.ts";
 export { deliverLocal, send, sendResult, sendResultHere } from "./send.ts";
-export type { Reader, SendFacts, SendResult } from "./send.ts";
+export type { Leader, Reader, SendFacts, SendResult } from "./send.ts";
 export { publishTurns } from "./turn-publish.ts";
 export type { Cursor } from "./turn-publish.ts";
 export { OUTBOX, checkoutHere, clearOtherLeads, entries, outboxDir } from "./outbox.ts";

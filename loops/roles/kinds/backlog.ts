@@ -3,6 +3,7 @@
 //
 // The coordinator and the tender are named the same way whether or not one is live: the session
 // asks at run time.
+import { createHash } from "node:crypto";
 import { quotesDirectives, quotesUser } from "../compose.ts";
 import type { CommonFacts, Composer, PersonaFacts, Prompt, Wait } from "../compose.ts";
 
@@ -59,6 +60,27 @@ function peerRow(c: Composer, p: PeerFacts): string {
   );
 }
 
+/** The longest project name a note's own takes as it is: a research topic is 64 characters, `backlog-notes-` 14 of them. */
+const NOTE_NAME_MAX = 50;
+
+/**
+ * The research note of what holds for PROJECT alone, a name of its own for each project (RISA-5843): the project's
+ * where that is only small letters, digits and single hyphens and short enough, else the same made of it, with a hash
+ * of the name after a double hyphen, which no name taken as it is has. The desk skill says the same in words
+ * (_Close a project's own chat_).
+ */
+export function notesOf(project: string): string {
+  const plain = /^[a-z0-9-]+$/.test(project) && !project.includes("--") && project.length <= NOTE_NAME_MAX;
+  if (plain) return `backlog-notes-${project}`;
+  const hash = createHash("sha256").update(project).digest("hex").slice(0, 16);
+  const like = project.toLowerCase().replace(/[^a-z0-9]/gu, "-");
+  return `backlog-notes-${like.slice(0, NOTE_NAME_MAX - hash.length - 2)}--${hash}`;
+}
+
+/** PROJECT in the list of those that share the chat, its note's name beside it where that isn't made of the name alone. */
+const sharingRow = (project: string): string =>
+  notesOf(project) === `backlog-notes-${project}` ? project : `${project} (its notes: ${notesOf(project)})`;
+
 export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   if (facts.brief === "none") c.choose("no-brief");
   else if (facts.brief) {
@@ -85,7 +107,7 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   if (facts.sharing.length) {
     c.choose("sharing");
     c.choose(facts.extra ? "sharing-read" : "sharing-relay");
-    c.fill({ sharing_list: facts.sharing.join(", ") });
+    c.fill({ sharing_list: facts.sharing.map(sharingRow).join(", ") });
   }
   if (facts.paths.preferences) c.switch("prefs-doc");
   if (facts.prefsInStore) c.choose("prefs-store");

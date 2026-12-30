@@ -93,14 +93,20 @@ export const handedLine = (what: string, live: boolean) =>
     ? `Handed to the live coordinator: ${what}. Nothing was done here; it does it and answers you.`
     : `Handed to the coordinator: ${what}. None is live, so it waits in its mailbox for the next one; nothing was done here. On the user's "now", run it again with --now.`;
 
-/** Sends TEXT from SESSION (null: no session) to the session TO of this project; the send's line. Throws when it can't. */
+/** Sends TEXT from SESSION (null: no session) to the session TO of this project, under STOREID where it may be sent again; the send's line. Throws when it can't. */
 export function sendWithin(
-  { main, env, session, to }: { main: string; env: Env; session: string | null; to: string },
+  {
+    main,
+    env,
+    session,
+    to,
+    storeId,
+  }: { main: string; env: Env; session: string | null; to: string; storeId?: string },
   text: string,
   send: Send,
 ): string {
   const project = storeNameOf(loadConfig({ env }).config);
-  return send({ main, project, text, session, to, env });
+  return send({ main, project, text, session, to, env, ...(storeId ? { storeId } : {}) });
 }
 
 /** Sends TEXT from the backlog-kind SESSION to the project's coordinator; as sendWithin. */
