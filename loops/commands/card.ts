@@ -36,6 +36,7 @@ import {
   planFile,
   whyNoGo,
   withCard,
+  withCopies,
 } from "../planning/door.ts";
 import type { AskPort, CardAsk } from "../planning/door.ts";
 import { factsPaths } from "../sessions/door.ts";
@@ -260,7 +261,9 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     const { ask, unwaited } = answered
       ? { ask: answered, unwaited: false }
       : chooseCard(askPort(asksDir(env, cwd)), topic, id, rows);
-    writeFileSync(file, withCard(prd, cardSection(ask, { unwaited })));
+    withCopies(root, topic, () =>
+      writeFileSync(file, withCard(readFileSync(file, "utf8"), cardSection(ask, { unwaited }))),
+    );
     out(`${topic}: card ${ask.id} attached to ${shown} (${unwaited ? "not waited" : "answered"})`);
     // An unwaited card's parts too (RISA-3000): the row is held, so they wait for the user's pick all the same.
     const ids = backlogIds(config).lookupPattern;

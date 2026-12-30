@@ -263,10 +263,6 @@ export const startSlice = async (...args: Parameters<typeof import("./slice-star
 export const restartSlice = async (...args: Parameters<typeof import("./slice-start.ts").restartSlice>) =>
   (await import("./slice-start.ts")).restartSlice(...args);
 
-/** The id of the session a slice runs in now, or "". */
-export const sliceHolder = async (topic: string, n: string) =>
-  (await import("./slice-start.ts")).sliceHolder(topic, n);
-
 /** Whether a slice's record is live and headless. */
 export const sliceLive = async (topic: string, n: string) =>
   (await import("./slice-start.ts")).sliceLive(topic, n);
