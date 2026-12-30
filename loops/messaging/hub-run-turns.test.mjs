@@ -144,6 +144,7 @@ describe("which table serves a conversation", () => {
 
   it("is the new one from its first end on, but not while it grows in the old one alone after its close", async () => {
     const project = await switchedProject(db);
+    await db.query("update console_projects set switched_at = $2 where project = $1", [project, ago(DAY)]);
     const ask = appendAsk(project);
     const { conversation } = ask;
     const old = (/** @type {number} */ n, /** @type {string} */ at) =>
@@ -169,6 +170,64 @@ describe("which table serves a conversation", () => {
     await append({ ...ask, from: 40, to: 50, end: true });
     expect(await logOf(conversation)).toMatchObject({ closed_at: null, caught_up_at: caughtUp });
     expect(await storeOf(conversation)).toBe("run_turns");
+  });
+
+  it("is the old one once its project is off, until it is on and at the end of its file again", async () => {
+    const project = await switchedProject(db);
+    const ask = appendAsk(project, { to: 10, end: true });
+    const over = appendAsk(project, { conversation: `over-${project}`, to: 10, end: true, closedAt: ago(0) });
+    await append(ask);
+    await append(over);
+    expect(await storeOf(ask.conversation)).toBe("run_turns");
+    await call("console.switch", { project, on: false });
+    expect(await append({ ...ask, from: 10, to: 20 })).toEqual({ refused: "off" });
+    expect(await storeOf(ask.conversation)).toBe("session_turns");
+    expect(await storeOf(over.conversation)).toBe("session_turns");
+    await call("console.switch", { project });
+    expect(await storeOf(ask.conversation)).toBe("session_turns");
+    await append({ ...ask, from: 10, to: 20 });
+    expect(await storeOf(ask.conversation)).toBe("run_turns");
+  });
+
+  it("is the old one for good where the file may be remade and the conversation began before the last switch on", async () => {
+    const project = await switchedProject(db);
+    const ask = (/** @type {string} */ name) =>
+      appendAsk(project, { name, conversation: `${name}-${project}`, to: 10, end: true, remade: true });
+    const told = async (/** @type {string} */ name) => storeOf(`${name}-${project}`);
+    await append(ask("bound"));
+    expect(await told("bound")).toBe("run_turns");
+    await call("console.switch", { project, on: false });
+    await call("console.switch", { project });
+    await append({ ...ask("bound"), from: 10, to: 20 });
+    await append({ ...ask("bound"), from: 20, to: 30, closedAt: ago(0) });
+    expect(await told("bound")).toBe("session_turns");
+    // Said while no courier read it: only the tender's table knows, once its scan has come.
+    await append(ask("spoken"));
+    expect(await told("spoken")).toBe("run_turns");
+    const turn = {
+      project,
+      session: "spoken",
+      run: `spoken-${project}`,
+      n: 0,
+      role: "assistant",
+      text: "hot",
+    };
+    await call("turns.append", { machine: "galley", turns: [{ ...turn, at: ago(60_000) }] });
+    expect(await told("spoken")).toBe("session_turns");
+    // Once known it stays so, though the turns that told it are trimmed.
+    await db.query("delete from session_turns where project = $1", [project]);
+    await append({ ...ask("spoken"), from: 10, to: 20, closedAt: ago(0) });
+    expect(await told("spoken")).toBe("session_turns");
+    await append({ ...ask("filed"), entries: [{ ...said("e1", "hot"), at: ago(60_000) }] });
+    expect(await told("filed")).toBe("session_turns");
+    await db.query("delete from run_turns where project = $1", [project]);
+    await append({ ...ask("filed"), from: 10, to: 20 });
+    expect(await told("filed")).toBe("session_turns");
+    await append(ask("fresh"));
+    const now = { ...turn, session: "fresh", run: `fresh-${project}`, at: new Date().toISOString() };
+    await call("turns.append", { machine: "galley", turns: [now] });
+    await append({ ...ask("fresh"), from: 10, to: 20 });
+    expect(await told("fresh")).toBe("run_turns");
   });
 
   it("moves nowhere for entries that are no list", async () => {
@@ -197,7 +256,7 @@ describe("which table serves a conversation", () => {
 
 it("a project not switched on to phone chat stores nothing, whoever asks", async () => {
   const ask = appendAsk(`never-on-${process.pid}`, { to: 10, entries: [said("e1", "hot")] });
-  await expect(append(ask)).rejects.toThrow("isn't switched on to phone chat");
+  expect(await append(ask)).toEqual({ refused: "off" });
   expect(await logOf(ask.conversation)).toBeUndefined();
   expect(await turnsOf(ask.project)).toEqual([]);
   const bound = await db.query("select 1 from console_conversations where conversation = $1", [

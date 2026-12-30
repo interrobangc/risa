@@ -1,7 +1,19 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
 // and the control socket's path limit. Node built-ins only, so the adapter (adapters/codex.ts) reads them without
 // loading the driver (driver.ts) and what it imports.
-import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import type { Effort } from "../../config/machine.ts";
 
@@ -43,6 +55,8 @@ export interface DriverSpec {
   chatFile?: string;
   /** A thread to resume (`thread/resume`) in place of a new one. */
   threadId?: string;
+  /** The least number a turn of that thread may take: past those its drivers are known to have given. */
+  nextN?: number;
   /** Each request's deadline, ms (default 60 s). */
   requestMs?: number;
   /** The `initialize` handshake's deadline, ms (default requestMs): app-server's spawn counts against it. */
@@ -66,7 +80,7 @@ export interface DriverState {
   status: DriverStatus;
   /** Why the driver ended, or the last request that failed. */
   error?: string;
-  /** The next turn number `n` per run (thread id), kept across relaunches; a run with none is seeded from the turns file. */
+  /** The next turn number `n` per run (thread id), kept across relaunches; a run with none begins at 0, or by the clock (turns.ts). */
   nextN?: Record<string, number>;
   /** The companion kept dying and is given up: the session goes on without it. */
   companion?: "gone";
@@ -171,9 +185,34 @@ export interface TurnLine {
   at: string;
 }
 
-/** Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). */
+const NEWLINE = 0x0a;
+
+/** What ends the last line of the file FD is open on, "" for a whole one: a write cut off by a kill costs itself alone. */
+export function tornEnd(fd: number): string {
+  const { size } = fstatSync(fd);
+  const last = Buffer.alloc(1);
+  return size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE ? "\n" : "";
+}
+
+/** How often a turn is written before its file, taken away each time, is given up on. */
+const APPEND_TRIES = 5;
+
+/**
+ * Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). Written again where the
+ * publisher took the file away meanwhile, as it may have been done reading: the hub keeps one of a number.
+ * Throws where it is taken each time.
+ */
 export function appendTurn(file: string, turn: TurnLine): void {
-  appendFileSync(file, JSON.stringify(turn) + "\n");
+  for (let tries = 0; tries < APPEND_TRIES; tries++) {
+    const fd = openSync(file, "a+");
+    try {
+      appendFileSync(fd, `${tornEnd(fd)}${JSON.stringify(turn)}\n`);
+      if (statSync(file, { throwIfNoEntry: false })?.ino === fstatSync(fd).ino) return;
+    } finally {
+      closeSync(fd);
+    }
+  }
+  throw new Error(`${file} was taken away ${APPEND_TRIES} times as a turn was written`);
 }
 
 /** The session's draft file (offload-hub-turns-3): the agent message being written, its text so far. */

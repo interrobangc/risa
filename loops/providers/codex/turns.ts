@@ -3,7 +3,6 @@
 // is written to the draft file (`{run, n, text, at}`, `n` the turn it will be) at most every DRAFT_MS, each write
 // told (ONDRAFT); the agent message's completion appends its turn and removes the draft. A draft or turn that fails
 // to write is logged; the session goes on.
-import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   appendTurn,
@@ -18,6 +17,18 @@ import type { AgentMessageDeltaNotification, ItemCompletedNotification } from ".
 
 /** The least time between two writes of the draft file, ms. */
 export const DRAFT_MS = 250;
+
+/** The start of resumedAt's clock, and its tick, ms: the hub's number, 31 bits, holds it for 13 years. */
+const CLOCK_FROM = Date.UTC(2026, 0, 1);
+const CLOCK_TICK_MS = 200;
+
+/**
+ * The first turn number of a driver that goes on with a thread, by the clock. A number the thread has had already is
+ * dropped by the hub, its turn with it, and nothing here says how many it had: the publisher takes a dead session's
+ * turns file, and an older release began again at 0 (RISA-6043). A thread says less than a message a tick, so every
+ * driver before this one stayed below it. Numbers may skip; they only ever go up.
+ */
+const resumedAt = (): number => Math.floor((Date.now() - CLOCK_FROM) / CLOCK_TICK_MS);
 
 /** What ITEM says, where it is a user's or an agent's message; null for any other. */
 export function messageOf(item: unknown): { role: "user" | "assistant"; text: string } | null {
@@ -43,35 +54,27 @@ export function turnsOf({
   onDraft: () => void;
 }): { delta(p: AgentMessageDeltaNotification): void; completed(p: ItemCompletedNotification): void } {
   const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
-  /** The next turn number of RUN: the state's counter, seeded on first use from the file's lines for the run. */
+  /**
+   * The next turn number of RUN: the state's counter, begun at 0; on a thread gone on with, by the clock, or past the
+   * last number known where the clock was set back.
+   */
   const nextN = (run: string): number => {
-    const kept = state.nextN?.[run];
-    if (kept !== undefined) return kept;
-    let torn = 0;
-    let first = 0;
-    const seeded = existsSync(turnsFile)
-      ? readFileSync(turnsFile, "utf8")
-          .split("\n")
-          .filter((l: string, i: number) => {
-            if (!l.trim()) return false;
-            try {
-              return (JSON.parse(l) as { run?: string }).run === run;
-            } catch {
-              // fallback: a torn line is no turn of this run
-              if (!torn) first = i + 1;
-              torn++;
-              return false;
-            }
-          }).length
-      : 0;
-    if (torn) log("turns line torn", { file: turnsFile, run, torn, first });
-    // Kept in memory (saved with the next turn), so the drafts before it don't read the file again.
-    state.nextN = { ...state.nextN, [run]: seeded };
-    return seeded;
+    // Kept in memory (saved before the next turn), so the drafts before it have its number too.
+    state.nextN ??= {};
+    return (state.nextN[run] ??= run === spec.threadId ? Math.max(resumedAt(), spec.nextN ?? 0) : 0);
   };
 
   // The draft (the header's): each agent item's text so far; the one last added to is written.
   const draftFile = codexDraftFile(dirname(spec.state), spec.session);
+  const dropDraft = () => {
+    try {
+      removeDraft(draftFile);
+    } catch (e) {
+      log("draft not removed", { error: (e as Error).message });
+    }
+  };
+  // One a killed driver left is of a reply that never ends.
+  dropDraft();
   const drafts = new Map<string, string>();
   let draftItem = "";
   let draftRun = "";
@@ -108,11 +111,7 @@ export function turnsOf({
     if (item !== draftItem) return;
     if (draftTimer) clearTimeout(draftTimer);
     draftTimer = null;
-    try {
-      removeDraft(draftFile);
-    } catch (e) {
-      log("draft not removed", { error: (e as Error).message });
-    }
+    dropDraft();
   };
 
   /** Appends a completed user or agent message to the turns file; a failed write is logged, never fatal. */
@@ -123,14 +122,9 @@ export function turnsOf({
     try {
       const run = p.threadId ?? state.threadId ?? "";
       const n = nextN(run);
-      appendTurn(turnsFile, {
-        run,
-        n,
-        role,
-        text,
-        at: new Date().toISOString(),
-      });
+      // Its number is spent before it is written: a driver killed in between leaves a gap, never one given twice.
       save({ nextN: { ...state.nextN, [run]: n + 1 } });
+      appendTurn(turnsFile, { run, n, role, text, at: new Date().toISOString() });
     } catch (e) {
       log("turn not stored", { error: (e as Error).message });
     }

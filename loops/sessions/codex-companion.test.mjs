@@ -1,9 +1,18 @@
 // A Codex session's companion: over the real driver on the fake app-server (codex-session-fixture.ts), killed at
 // each step of a hand-over, and, once gone for good, reported by the session's hook; its rules on their own.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ON_HUB, createMessage, listMessages, markDelivered, sessionMailbox } from "../messaging/messages.ts";
+import {
+  CLAIM_STALE_MS,
+  ON_HUB,
+  createMessage,
+  listMessages,
+  markDelivered,
+  markShown,
+  sessionMailbox,
+  stampGen,
+} from "../messaging/messages.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -105,6 +114,35 @@ describe("a Codex session's mail", CASE, () => {
     s.writeRecord();
     await wait(() => s.sent("turn/start").length === 2, "the mail's turn");
     expect(s.texts("turn/start")[1]).toContain(SECRET);
+  });
+
+  it("claimed by a driver that was killed before it was shown is handed over by the next; one shown is not (RISA-6043)", async () => {
+    const main = testTempDir("cm-");
+    const box = sessionMailbox(main, NAME);
+    const mail = (text) =>
+      createMessage(box, {
+        from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+        to: "risa",
+        text,
+        session: NAME,
+      });
+    const [cut, read] = [mail(SECRET), mail("an older word")];
+    const before = Date.now() - 60_000;
+    const [claimed] = markDelivered(box, [cut.id], before);
+    // Killed as it gave the message back: its lock on that stands for some looks yet.
+    const lock = join(box, `.${cut.id}.shown-${stampGen(claimed)}`);
+    writeFileSync(lock, "1\n");
+    const stale = (Date.now() - CLAIM_STALE_MS) / 1000 + 6;
+    utimesSync(lock, stale, stale);
+    markShown(box, [read.id], { session: NAME, started: "2026-12-15T00:00:00Z" }, before);
+    const s = startSession({ cues: ENDS, main });
+    await s.idle();
+    s.cue([]);
+    s.writeRecord();
+    await wait(() => shown(s.message(cut.id)), "the message shown");
+    const given = [...s.texts("turn/start"), ...s.texts("turn/steer")];
+    expect(given.filter((t) => t.includes(SECRET))).toHaveLength(1);
+    expect(s.logged("mail left claimed given back")).toMatchObject([{ messages: [cut.id] }]);
   });
 
   it("stays for the next session when the record names another pid past the slack: this one ends", async () => {
@@ -321,6 +359,48 @@ describe("a claim a companion before this one left", CASE, () => {
     rmSync(marker);
     await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
     expect(listMessages(box)[0].deliveredAt).toBeFalsy();
+    await c.end();
+  });
+
+  it("is handed over once it can be given back, its lock left by the companion killed at that (RISA-6043)", async () => {
+    const main = testTempDir("cm-");
+    const box = sessionMailbox(main, NAME);
+    const { id } = createMessage(box, {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: SECRET,
+      session: NAME,
+    });
+    const sessions = join(main, ".loops", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    writeFileSync(join(sessions, `${NAME}.json`), JSON.stringify({ pid: 1, started: STARTED }));
+    const startedMs = Date.now() - 1_000;
+    const at = Date.now();
+    const [claimed] = markDelivered(box, [id], at);
+    writeFileSync(join(box, `.${id}.shown-${stampGen(claimed)}`), "1\n");
+    /** @type {any[]} */ const said = [];
+    /** @type {string[]} */ const logged = [];
+    const c = companion({
+      cli: "codex",
+      env: { RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") },
+      say: (s) => said.push(s),
+      log: (event) => logged.push(event),
+      pollMs: 20,
+    });
+    const text = { id: "t1", note: { ids: [id], at, who: null }, state: /** @type {const} */ ("held") };
+    c.hear({ tell: "hello", session: NAME, pid: 1, startedMs, idle: false, due: false, texts: [text] });
+    await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
+    await sleep(100);
+    // Its driver's own note is done with, and nothing is handed over while the lock stands.
+    expect(said.filter((s) => s.say === "take")).toEqual([]);
+    const stale = (Date.now() - CLAIM_STALE_MS) / 1000 - 1;
+    utimesSync(join(box, `.${id}.shown-${stampGen(claimed)}`), stale, stale);
+    const taken = () => said.filter((s) => s.say === "take");
+    await wait(() => taken().length > 0, "the message handed over");
+    c.hear({ tell: "taken", id: taken()[0].id, via: "start" });
+    await wait(() => shown(listMessages(box)[0]), "the message shown");
+    await sleep(100);
+    expect(taken()).toMatchObject([{ text: expect.stringContaining(SECRET) }]);
     await c.end();
   });
 });

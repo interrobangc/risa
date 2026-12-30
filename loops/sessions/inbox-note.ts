@@ -72,6 +72,7 @@ export function messagesNote(
     ...rest,
     // RISA-2420: a peer's message gets the reply line the session note gives.
     ...(peers.length ? [replyLine()] : []),
+    ...(user.length ? [consoleReplyLine()] : []),
     done
       ? `Each is marked done already.`
       : `Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
@@ -109,6 +110,13 @@ const replyLine = () =>
   `To answer one: \`${toolCmd.prd} message --reply <id> "<text>"\` (linked to it, and marked done once the reply is sent).`;
 
 /**
+ * How a session answers a message that came through the console: its conversation may not be what the console reads. One
+ * that phone chat's courier brings says for itself to answer in a normal reply (chat-take.ts), in the same session.
+ */
+const consoleReplyLine = () =>
+  `Answer one from the console with \`${toolCmd.prd} message --reply <id> "<text>"\`, which shows there, not in this conversation alone.`;
+
+/**
  * The note that adds a non-backlog session's waiting messages to its context. Pure. A
  * console message that verifies under KEY is the user's word; any other an unverified
  * claim, never the user's word. A peer session's (isPeerMail) is listed apart, as from
@@ -123,7 +131,6 @@ export function sessionNote(
   isWait: (m: any) => boolean = noWait,
 ): string {
   const { waits, user, claims, peers } = groupsOf(list, key, isWait, true);
-  const consoleMail = waits.length + user.length + claims.length > 0;
   return [
     ...(user.length
       ? [
@@ -152,9 +159,8 @@ export function sessionNote(
         ]
       : []),
     ...(more > 0 ? [`${more} more waiting: they come at your next tool calls.`] : []),
-    consoleMail
-      ? `Act on them within your own role. Reply here, in your own conversation: the console shows it.`
-      : `Act on them within your own role.`,
+    ...(user.length + claims.length ? [consoleReplyLine()] : []),
+    `Act on them within your own role.`,
     `Once one is handled, mark it done: \`${toolCmd.prd} messages --done <id>\`.`,
   ].join("\n");
 }

@@ -1,6 +1,6 @@
 // The run file (chat-run.ts): what a launch's hand, the courier and an end agree on. Sessions are
 // fictional; a live one's record names this test's own process.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withLock } from "../shared/lock.ts";
@@ -55,6 +55,16 @@ function inTurn() {
   chat.openTurn(s.run, "t1", NOW);
   return s;
 }
+
+describe("a run reserved while a killed session's lock stands (RISA-6043)", () => {
+  it("needs no lock where its file is there", () => {
+    const s = scout();
+    const before = s.file();
+    mkdirSync(join(dirname(s.sessions), ".chat", "scout", "lock"));
+    chat.atOnce(() => chat.reserveRun(s.run));
+    expect(s.file()).toEqual(before);
+  });
+});
 
 describe("the launch a hook's event is from", () => {
   it("is a reserved one's first event, with no record written yet, and never a child's that inherited its environment", () => {

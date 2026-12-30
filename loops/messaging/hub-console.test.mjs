@@ -102,6 +102,55 @@ describe("console.send, cancel and lookup", () => {
   });
 });
 
+describe("console.switch", () => {
+  it("off refuses what waits and all sent after, leaves a claimed message, and on again takes new ones", async () => {
+    const project = await switchedProject(db);
+    const other = await switchedProject(db);
+    const [claimed, waiting, theirs] = [
+      envelope({ project }),
+      envelope({ project }),
+      envelope({ project: other }),
+    ];
+    await call("console.send", claimed);
+    const ask = takeAsk(project);
+    await call("console.take", ask);
+    await call("console.send", waiting);
+    await call("console.send", theirs);
+    expect(await call("console.switched", { project })).toEqual({ since: expect.any(String), waiting: 1 });
+
+    expect(await call("console.switch", { project, on: false })).toEqual({ changed: true, ended: 1 });
+    expect(await call("console.switched", { project })).toEqual({ since: null, waiting: 0 });
+    expect(await call("console.lookup", waiting)).toMatchObject({
+      state: "refused",
+      reason: expect.stringContaining("switched off"),
+      endedAt: expect.any(String),
+    });
+    expect(await state(theirs.id)).toBe("queued");
+    expect((await call("console.send", envelope({ project }))).state).toBe("refused");
+    expect(await call("console.seen", { id: claimed.id, token: ask.token })).toBe(true);
+    expect(await state(claimed.id)).toBe("claimed");
+    expect(await call("console.switch", { project, on: false })).toEqual({ changed: false, ended: 0 });
+
+    expect(await call("console.switch", { project })).toEqual({ changed: true, ended: 0 });
+    expect(await call("console.switch", { project, on: true })).toEqual({ changed: false, ended: 0 });
+    // Sent again under its own id it stays ended: the phone sends it anew.
+    expect((await call("console.send", waiting)).state).toBe("refused");
+    expect((await call("console.send", envelope({ project }))).state).toBe("queued");
+  });
+
+  it("tells the couriers, and takes no ON that is neither true nor false", async () => {
+    const project = await switchedProject(db);
+    /** @type {string[]} */
+    const heard = [];
+    const stop = await db.listen("console", (/** @type {string} */ p) => heard.push(p));
+    await call("console.switch", { project, on: false });
+    await expect.poll(() => heard).toContain(project);
+    await stop?.();
+    await expect(call("console.switch", { project, on: "off" })).rejects.toThrow("neither true nor false");
+    await expect(call("console.switch", { project, on: null })).rejects.toThrow("neither true nor false");
+  });
+});
+
 describe("console.take", () => {
   it("gives the oldest messages that fit whole, as they were signed, and leaves the rest queued", async () => {
     const project = await switchedProject(db);
@@ -212,7 +261,7 @@ describe("what becomes of a claimed message", () => {
     expect([await state(old.id), await state(gone.id)]).toEqual(["expired", "none"]);
     const again = envelope({ project, id: gone.id, sentAt: at(-91 * 24 * HOUR) });
     expect((await call("console.send", again)).state).toBe("unknown");
-    expect(await call("console.queued", { projects: [project, "unswitched"] })).toEqual({
+    expect(await call("console.queued", { projects: [project, "unswitched"] })).toMatchObject({
       on: [project],
       rows: [],
     });
