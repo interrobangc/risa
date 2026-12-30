@@ -285,7 +285,17 @@ describe("the records through the store, from mac-a and mac-b", () => {
     expect(line(next)).toContain("for landings past the review rounds");
     expect(line("p1")).not.toContain("review rounds");
     expect(macA(["prefer", "past-rounds"]).status).toBe(2);
-    expect(ok(macA, ["prefer", "drop", next])).toBe(`dropped ${next}: "Bread first."\n`);
+    // Several go in one store write, or none does (RISA-5894).
+    const last = `p${JSON.parse(before.prefs).length + 2}`;
+    ok(macA, ["prefer", "Cakes last."]);
+    const live = head();
+    expect(macA(["prefer", "drop", next, "p99"]).stderr).toContain("no preference p99");
+    expect(head()).toBe(live);
+    expect(ok(macA, ["prefer", "drop", next, last])).toBe(
+      `dropped ${next}: "Bread first."\ndropped ${last}: "Cakes last."\n`,
+    );
+    const writes = ["-C", remote, "rev-list", "--count", `${live}..main`];
+    expect(execFileSync("git", writes, { encoding: "utf8" }).trim()).toBe("1"); // raw-child: a synchronous count of the temp store's commits, done before it returns
   });
 });
 

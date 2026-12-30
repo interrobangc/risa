@@ -188,29 +188,37 @@ export function ranks({ main, args, env }: Ctx) {
 }
 
 /**
- * `prefer "<the user's words>" [--scope <project>]`, `prefer drop <id>` and `prefer past-rounds <id>`: one
- * store write each, the edit running addPref (dropPref, markPastRounds) on the tip's copy. A scope other than
+ * `prefer "<the user's words>" [--scope <project>]`, `prefer drop <id>…` and `prefer past-rounds <id>`: one
+ * store write each, however many it drops (RISA-5894; one it can't drop, and none is), the edit running addPref (dropPref, markPastRounds) on the tip's copy. A scope other than
  * `all` must be a project the digests know.
  */
 export function prefer({ main, args, env }: Ctx) {
   if (args[0] === "drop" || args[0] === "past-rounds") {
     const verb = args[0];
     const { rest } = options(`fleet prefer ${verb}`, args.slice(1), {});
-    if (rest.length !== 1) throw new UsageError(`fleet prefer ${verb} needs one entry id`);
+    if (verb === "drop" ? !rest.length : rest.length !== 1)
+      throw new UsageError(`fleet prefer ${verb} needs ${verb === "drop" ? "an" : "one"} entry id`);
+    const ids: string[] = [...new Set<string>(rest)];
     const { store, by } = recordsStore(main, env);
-    let got: any = null;
+    let prefs: any[] = [];
     recordWrite(
       store,
       LEDGER_FILE,
       (t) => {
-        const ledger = parseLedger(t, LEDGER_FILE);
-        got = verb === "drop" ? dropPref(ledger, rest[0], Date.now()) : markPastRounds(ledger, rest[0]);
-        return renderLedger(got.ledger);
+        // From the start each time: the write is tried again on a newer copy.
+        prefs = [];
+        let ledger = parseLedger(t, LEDGER_FILE);
+        for (const id of ids) {
+          const got = verb === "drop" ? dropPref(ledger, id, Date.now()) : markPastRounds(ledger, id);
+          ledger = got.ledger;
+          prefs.push(got.pref);
+        }
+        return renderLedger(ledger);
       },
-      `fleet: ${verb === "drop" ? "drop preference" : "past-rounds order"} ${rest[0]} from ${by.machine}`,
+      `fleet: ${verb === "drop" ? "drop preference" : "past-rounds order"} ${ids.join(", ")} from ${by.machine}`,
     );
     const did = verb === "drop" ? "dropped" : "work past its review rounds may land on";
-    console.log(`${did} ${got.pref.id}: "${got.pref.text}"`);
+    for (const pref of prefs) console.log(`${did} ${pref.id}: "${pref.text}"`);
     return;
   }
   const { opts, rest } = options("fleet prefer", args, { "--scope": "value" });
