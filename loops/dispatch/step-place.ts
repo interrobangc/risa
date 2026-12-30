@@ -309,7 +309,8 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
         const fits = (action: string, topic: string) =>
           mayStartHere({
             cap,
-            running: runningLanes(m, { now }),
+            // The clock now, not the tick's: a slow tick would misjudge which processes are the records' own.
+            running: runningLanes(m, { now: Date.now(), but: { dir: p.sessions, name: session } }),
             needs: () => (action === "start" ? needs(topic) : []),
             has: tagsOf(m),
             othersHave,
@@ -323,7 +324,7 @@ export const claimStartStep: Step<Where & { next: Next }, Started> = {
           const taken = () => {
             const got = fits(action, topic);
             slot = got.ok;
-            if (slot) writeRecord(p.sessions, session, { launchingAt: new Date(now).toISOString() });
+            if (slot) writeRecord(p.sessions, session, { launchingAt: new Date().toISOString() });
             return got;
           };
           return withLock(join(dirname(file), ".lane-place.lock"), taken, { what: "the machine's lanes" });

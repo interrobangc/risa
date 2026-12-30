@@ -5,12 +5,16 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathsOf, readState } from "../dispatch/door.ts";
-import { idleDownTopics, liveState, pendingPid, readRecord } from "../sessions/door.ts";
+import { idleDownTopics, launchOut, liveState, pendingPid, readRecord } from "../sessions/door.ts";
+
+/** Whether the dispatcher's launch of TOPIC's session is out. */
+const comingUp = (sessions: string, topic: string) =>
+  launchOut(readRecord(sessions, `prd-${topic}`) ?? {}, Date.now());
 
 /** Whether nobody is in TOPIC's worktree now: no session of it live, starting or of unknown state. */
 function empty(sessions: string, topic: string): boolean {
   const name = `prd-${topic}`;
-  if (pendingPid(sessions, name) !== null) return false;
+  if (pendingPid(sessions, name) !== null || comingUp(sessions, topic)) return false;
   const record = readRecord(sessions, name);
   return !record || !["live", "unknown"].includes(liveState(record).state);
 }
@@ -19,8 +23,8 @@ function empty(sessions: string, topic: string): boolean {
 export function parkedHere(main: string, loops: string, sessions: string): string[] {
   const state = readState(pathsOf(main).state);
   const { parkedLanes: parked = [], parkedUnsure: unsure = [], codexFailed = {} } = state;
-  // One whose launch failed on its way back has its lane, though its record still says it ended idle.
-  const tried = (topic: string) => Object.hasOwn(codexFailed, `prd-${topic}`);
+  // One on its way back has its lane, a failed launch's too, though its record still says it ended idle.
+  const tried = (topic: string) => Object.hasOwn(codexFailed, `prd-${topic}`) || comingUp(sessions, topic);
   return [
     ...new Set([
       ...idleDownTopics(sessions, loops).flatMap(({ topic }) => (tried(topic) ? [] : [topic])),

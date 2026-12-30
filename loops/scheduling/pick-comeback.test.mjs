@@ -455,8 +455,8 @@ describe("lanes and parked worktrees", () => {
       for (const session of [{}, { idleEnd }]) {
         const f = facts(session, { codexFailed: { "prd-garden": "no" }, words: { garden: "come back" } });
         expect(parked(f)).toBe(false);
-        expect(pick(f)).toMatchObject({ action: "reopen", topic: "garden" });
-        expect(pick(f)).not.toHaveProperty("returns");
+        // Its project's lane is its own; the machine's it asks for again.
+        expect(pick(f)).toMatchObject({ action: "reopen", topic: "garden", returns: true });
       }
     });
 

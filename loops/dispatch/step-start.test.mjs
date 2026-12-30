@@ -246,7 +246,8 @@ describe("a reopen", () => {
       parkedLanes: ["flow"],
       codexFailed: { "prd-ebb": expect.any(String) },
     });
-    expect(down.calls).toEqual(["supersede", "reopen", "writeRecord"]);
+    // The machine's slot stays marked for the retry.
+    expect(down.calls).toEqual(["supersede", "reopen"]);
     // Not launched at all: still parked, and the machine's slot is given back.
     const not = reopen({ returns: true }, { midCall: true }, was());
     expect([not.state, not.calls]).toEqual([was(), ["supersede", "writeRecord"]]);

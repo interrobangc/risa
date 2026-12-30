@@ -186,7 +186,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
           project,
           topic,
           machine,
-          account: parked.includes(topic) ? null : (account?.(topic) ?? null),
+          account: parked.includes(topic) || unsure.has(topic) ? null : (account?.(topic) ?? null),
           at,
         }),
     });

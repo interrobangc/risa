@@ -311,7 +311,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       const env = (/** @type {string} */ main) => {
         const sessions = join(main, "cellar", ".loops", ".sessions");
         mkdirSync(sessions, { recursive: true });
-        const started = new Date(NOW - process.uptime() * 1000).toISOString();
+        const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
         const live = { kind: "prd", topic: "wine-rack", managed: true, pid: process.pid, started };
         writeFileSync(join(sessions, "prd-wine-rack.json"), JSON.stringify(live));
         const file = join(main, "machine.json");
@@ -350,6 +350,9 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       expect(second?.start).toBe(false);
       expect(second?.choice.why).toContain("the machine's lane cap is full (1 of 1)");
       expect(out(mains[1])).toBe(false);
+      // Its launch failed: the retry is let past its own mark, and the place is still no other's.
+      expect(run(mains[0])?.start).toBe(true);
+      expect(run(mains[1])?.start).toBe(false);
       rmSync(root, { recursive: true, force: true });
     });
 

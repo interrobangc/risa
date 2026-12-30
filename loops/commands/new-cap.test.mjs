@@ -41,6 +41,15 @@ describe("a start at the cap", () => {
     const failed = { ...JSON.parse(state), codexFailed: { "prd-garden": "no" } };
     writeFileSync(join(root, ".loops", ".dispatch.json"), JSON.stringify(failed));
     expect(prds().count).toBe(1);
+    // So has each while its launch is out.
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
+    const launch = (/** @type {string | undefined} */ launchingAt) => {
+      for (const topic of ["garden", "orchard"])
+        writeRecord(sessions, `prd-${topic}`, { started: "2026-01-15T01:00:00Z", launchingAt });
+    };
+    launch(new Date().toISOString());
+    expect(prds().count).toBe(2);
+    launch(undefined);
     // One the tick couldn't tell of counts, one ended idle too.
     const unsure = JSON.stringify({
       parkedLanes: ["orchard", "garden"],

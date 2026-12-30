@@ -134,6 +134,8 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
     const failed = entryOf(facts.codexFailed, w.session) !== undefined;
     const rested = w.kind === "prd" && !!facts.parkedLanes?.includes(w.topic);
     const returning = w.kind === "prd" && gone.has(w.topic) && (rested || (!!idle && !failed));
+    // One whose launch failed has its project's lane, but the machine's went by with nobody in it: asked for again.
+    const gated = returning || (failed && w.kind === "prd") ? { returns: true as const } : {};
     const waits = () => (returning || idle ? comebackWaits(w.topic) : null);
     const over = reopensOf(w) >= MAX_REOPENS && (!idle || failed);
     // Neither landed nor not: a reopen, the closer's too, could start a finished topic again, and none is called down.
@@ -260,7 +262,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
         worktree: w.name,
         why: `${w.session} ${idle.self ? howEnded : `was ${howEnded}`}, and ${back} (not counted)`,
         comeback: true,
-        ...(returning ? { returns: true } : {}),
+        ...gated,
         reasons: [],
       };
     } else if (w.kind === "prd" && atWorkBeside(w.topic) >= caps.prds)
@@ -275,7 +277,7 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
         session: w.session,
         worktree: w.name,
         why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})${s.selfEnded && standing(row) && waitHold?.over ? `; ${waitHold.line}` : ""}`,
-        ...(returning ? { returns: true } : {}),
+        ...gated,
         reasons: [],
       };
     }

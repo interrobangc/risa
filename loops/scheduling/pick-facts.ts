@@ -213,7 +213,7 @@ export type Pick = {
   counted?: false;
   /** a reopen of a topic whose session was ended idle: no death, so not counted (RISA-5240) */
   comeback?: true;
-  /** a reopen of a topic that held no lane: it passes this machine's gate and claims as a start does (RISA-6014) */
+  /** a reopen of a topic that held no lane, or whose last launch failed: it passes this machine's gate and claims as a start does (RISA-6014) */
   returns?: true;
   reasons: Reason[];
 };
