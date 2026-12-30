@@ -223,14 +223,21 @@ export async function poll(
   return true;
 }
 
-/** Whether nothing is at PATH; a look that fails for another reason doesn't say so. */
-function isAbsent(path: string): boolean {
-  try {
-    statSync(path);
+/** Tells whether nothing is at PATH now. A look that fails for another reason says it isn't so, and why on stderr, once until that changes. */
+function absence(path: string): () => boolean {
+  let told = "";
+  return () => {
+    try {
+      statSync(path);
+      told = "";
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code === "ENOENT" || code === "ENOTDIR") return true;
+      if (message !== told) console.error(`job: a wait can't look at its jobs folder: ${message}`);
+      told = message;
+    }
     return false;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "ENOENT";
-  }
+  };
 }
 
 /** `poll`, as a process: a signal ends the running check's group, then this. Its exit code. */
@@ -246,10 +253,10 @@ export async function pollCommand(args: string[], env: Place["env"] = process.en
       process.kill(process.pid, sig);
     });
   const every = Number(env.RISA_WATCH_POLL_MS);
-  const jobs = env.RISA_JOBS_DIR;
+  const gone = env.RISA_JOBS_DIR ? absence(env.RISA_JOBS_DIR) : () => false;
   const met = await poll(word === "--at" ? { at: cmd[0] } : { cmd, cwd }, {
     onCheck: (e) => (end = e),
-    heard: () => !jobs || !isAbsent(jobs),
+    heard: () => !gone(),
     ...(every > 0 ? { intervalMs: every } : {}),
   });
   return met ? 0 : 1;
