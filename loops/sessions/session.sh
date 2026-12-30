@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|lead|task] [--interactive | --came-unmarked] [--topic <t>] [--auto] [--managed] [--model-by asked|row] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|lead|task] [--interactive | --came-unmarked <time>] [--topic <t>] [--auto] [--managed] [--model-by asked|row] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
@@ -306,7 +306,7 @@ while (($#)); do
     --role) role=${2:?--role researcher|lead|task}; shift ;;
     --interactive) interactive=true ;;
     # The hand-over's (rotate-into.sh): the record says when, until the main backlog session is told.
-    --came-unmarked) came_unmarked=1 ;;
+    --came-unmarked) came_unmarked=${2:?--came-unmarked <time>}; shift ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
     --managed) managed=true ;;
@@ -358,7 +358,7 @@ if [[ $kind == backlog ]]; then
   interactive_field=interactive=$interactive
 fi
 if $plain && $headless; then die "session.sh: --plain doesn't go with --headless: a headless session is claude's own background launch, and --plain runs the command given"; fi
-if [[ -n $came_unmarked ]] && { $interactive || ! $headless || [[ $kind != backlog ]]; }; then die "session.sh: --came-unmarked goes with a headless backlog session that has no --interactive"; fi
+if [[ -n $came_unmarked ]] && { $interactive || ! $headless || [[ $name == backlog || $kind != backlog || ( -n $role && $role != researcher ) ]]; }; then die "session.sh: --came-unmarked goes with a headless researcher or extra backlog session that has no --interactive"; fi
 if $resume && ! $headless; then die "session.sh: --resume goes with --headless"; fi
 if $headless; then
   if $resume && (($# != 1)); then die "session.sh: --headless --resume takes one claude arg, the prompt"; fi
@@ -696,7 +696,7 @@ if $headless; then
     launch=(launch "$name" "$kind" --display "${display:-$name}" ${role:+--role "$role"} --interactive "$interactive")
     [[ -z $cli ]] || launch+=(--cli "$cli")
     # cli= first: the default program's launch clears another's, any other prints its own.
-    kept=(model="$model" "$model_by_field" remote="$remote" reopened= handedOff= markUntold= cli= "$role_field" "$interactive_field" cameUnmarked="${came_unmarked:+$(now)}" ${persona_field:+"$persona_field"})
+    kept=(model="$model" "$model_by_field" remote="$remote" reopened= handedOff= markUntold= cli= "$role_field" "$interactive_field" cameUnmarked="$came_unmarked" ${persona_field:+"$persona_field"})
   fi
   printed=$(node "$bin/sessions/headless.ts" "${launch[@]}" -- ${mode[@]+"${mode[@]}"} "$@") || { opening_back; exit 1; }
   start_step "headless launch"

@@ -323,8 +323,8 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
       expect(r.status, r.stderr).toBe(0);
       return JSON.parse(readFileSync(join(sessions, "backlog-x.json"), "utf8"));
     };
-    const left = start(["--came-unmarked"]);
-    expect([left.interactive, Date.parse(left.cameUnmarked) > 0]).toEqual([false, true]);
+    const left = start(["--came-unmarked", "2026-12-30T09:00:00Z"]);
+    expect(left).toMatchObject({ interactive: false, cameUnmarked: "2026-12-30T09:00:00Z" });
     writeRecord(sessions, "backlog-x", { markUntold: left.cameUnmarked, ended: left.cameUnmarked });
     const next = start([]);
     expect(next).not.toHaveProperty("cameUnmarked");
