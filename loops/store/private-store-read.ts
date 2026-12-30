@@ -43,6 +43,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { limitOf, msLeft } from "../shared/deadline.ts";
 import { tickRead } from "../shared/tick-memo.ts";
+import { clearLocks, endable } from "./ref-writer.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -280,14 +281,9 @@ export function cloneOf(
   /** LIMIT, or what is left of the read under way, or of its caller's time, when that is less; never 0, which is no limit. */
   const within = (limit: number) =>
     limitOf(state.by === undefined ? limit : Math.min(limit, state.by - Date.now()));
-  /**
-   * What ends COMMAND at its time: in a bounded read a signal none can ignore, but for the two that write refs. git
-   * takes its ref locks down on a TERM; one left behind by a KILL would fail every later fetch.
-   */
-  const killsBy = (command: string) =>
-    (state.by === undefined && msLeft() === undefined) || command === "fetch" || command === "update-ref"
-      ? "SIGTERM"
-      : "SIGKILL";
+  /** Whether each command must end at its time, whatever it does: by a KILL, or as ref-writer.ts says for the two that write refs. */
+  const bounded = () => state.by !== undefined || msLeft() !== undefined;
+  const writesRefs = (command: string) => command === "fetch" || command === "update-ref";
   /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
    * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only
@@ -306,19 +302,26 @@ export function cloneOf(
     const inFile =
       input === undefined ? null : join(tmpdir(), `inbox-store-input-${process.pid}-${++inputs}`);
     let fd: number | null = null;
+    const sure = bounded();
+    const words = ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args];
+    const gently = sure && writesRefs(args[0]);
+    const began = Date.now();
     try {
       if (inFile) {
         writeFileSync(inFile, input as string);
         fd = openSync(inFile, "r");
       }
-      return exec("git", ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args], {
+      return exec(...(gently ? endable(words) : (["git", words] as const)), {
         encoding: raw ? undefined : "utf8",
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
         maxBuffer: 64 * 1024 * 1024,
         stdio: [fd ?? "ignore", "pipe", "pipe"],
         timeout: within(limit),
-        killSignal: killsBy(args[0]),
+        killSignal: sure && !gently ? "SIGKILL" : "SIGTERM",
       });
+    } catch (e) {
+      if (gently) clearLocks(e, { dir, ref: TRACKING, began, sleep: sleepSync });
+      throw e;
     } finally {
       if (fd !== null) closeSync(fd);
       if (inFile) rmSync(inFile, { force: true });
