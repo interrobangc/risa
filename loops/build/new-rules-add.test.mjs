@@ -222,6 +222,14 @@ describe("the worktree's adding", () => {
     const { f, did } = facts({ ...hotfix, ahead: () => 2 });
     rules.worktreeAdd(f);
     expect(did).toEqual(["behind", expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\bdev ignored)/)]);
+    // With nothing of its own either, it is level: nothing to move.
+    const level = facts(hotfix);
+    rules.worktreeAdd(level.f);
+    expect(level.did).toEqual([
+      "ahead",
+      "behind",
+      expect.stringMatching(/^say (?=.*hotfix\/leak)(?=.*\bdev ignored)/),
+    ]);
   });
 });
 

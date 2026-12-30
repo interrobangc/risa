@@ -7,12 +7,15 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { root, repo, git, commit, branch, GH_CI, useLandRepo } from "./test-support/land-fixture.mjs";
 import { lineWith } from "./test-support/line-with.ts";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 
 useLandRepo();
+// A case lands twice.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const WRAP = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 const args = process.argv.slice(2);

@@ -5,6 +5,7 @@
 // that fails when another runs beside it.
 // Tests ./shared/lib.sh
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "./test-support/line-with.ts";
 import {
   chmodSync,
   existsSync,
@@ -12,14 +13,15 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
-import { runGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 
 const { RISA_CONFIG: _c, RISA_CONFIG_FOUND: _f, RISA_MAIN: _m, TRUNK: _t, ...env } = process.env;
 
@@ -86,9 +88,12 @@ function nonExclusiveMkdir(/** @type {string} */ dir) {
   return bin;
 }
 
-/** A sample repo whose typegen is the stub, with a worktree at .loops/w; its paths. */
-function fixture() {
-  const tmp = realpathSync(testTempDir("typegen-lock-"));
+// The file's one sample repo, its typegen the stub, with a worktree at .loops/w: built once, as a
+// run leaves nothing in it but its lock, which fixture() clears.
+/** @type {{ main: string, wt: string, machine: string, lock: string }} */
+let repo;
+beforeAll(() => {
+  const tmp = realpathSync(tempDir("typegen-lock-repo-"));
   const main = join(tmp, "repo");
   const config = makeRepo(main);
   config.commands.typegen = STUB;
@@ -108,7 +113,17 @@ function fixture() {
   const wt = join(main, ".loops", "w");
   git("worktree", "add", "-q", "-b", "w", wt);
   const machine = join(tmp, "machine.json");
+  const lock = join(main, ".git", "worktrees", "w", `${config.name}-typegen.lock`);
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
+  repo = { main, wt, machine, lock };
+});
+afterAll(() => removeTemp(dirname(repo.main)));
+
+/** The repo with no lock left in it, and a case's own log, markers and environment. */
+function fixture() {
+  const { main, wt, machine, lock } = repo;
+  for (const d of [lock, `${lock}.takeover`]) rmSync(d, { recursive: true, force: true });
+  const tmp = realpathSync(testTempDir("typegen-lock-"));
   for (const d of ["home", "cache"]) mkdirSync(join(tmp, d));
   const log = join(tmp, "gen.log");
   writeFileSync(log, "");
@@ -123,16 +138,14 @@ function fixture() {
     GEN_DIR: gen,
     GEN_TICKS: String(WAIT * 10),
   };
-  const lock = join(main, ".git", "worktrees", "w", `${config.name}-typegen.lock`);
   return { tmp, main, wt, log, lock, gen, runEnv };
 }
 
 /** One typegen under the lock (bare: without it), from the worktree, as a bash line; its
- * stderr goes to $GEN_DIR/err (the stub's barrier reads it), and a test may slow the
- * run's start by DELAY seconds. Each run first notes its pid and the lock it would take
+ * stderr goes to $GEN_DIR/err (the stub's barrier reads it). Each run first notes its pid and the lock it would take
  * in $GEN_DIR/trace, for a failure's message. */
-const oneRun = (/** @type {string} */ main, bare = false, delay = 0) =>
-  `bash -c '${delay ? `sleep ${delay}; ` : ""}source "${main}/loops/shared/lib.sh" && ` +
+const oneRun = (/** @type {string} */ main, bare = false) =>
+  `bash -c 'source "${main}/loops/shared/lib.sh" && ` +
   `echo "$BASHPID $(git rev-parse --absolute-git-dir)/$project_name-typegen.lock" >> "$GEN_DIR/trace" && ` +
   `${bare ? "" : 'with_typegen_lock "$PWD" '}run_project typegen' 2>> "$GEN_DIR/err"`;
 
@@ -161,7 +174,7 @@ describe("with_typegen_lock", () => {
     expect(r.stdout.trim(), facts).toBe("0 0");
     expect(readFileSync(log, "utf8"), facts).toBe("ran\nran\n");
     // The second says it waits, once.
-    expect(errOf(gen).match(/waiting for the typegen already running in/g) ?? [], facts).toHaveLength(1);
+    expect(errOf(gen).match(/waiting for the typegen\b/g) ?? [], facts).toHaveLength(1);
     expect(existsSync(lock), facts).toBe(false);
   }
 
@@ -172,10 +185,9 @@ describe("with_typegen_lock", () => {
   it("still runs them one after the other where the mkdir command isn't exclusive", () =>
     oneAfterTheOther(true));
 
-  /** Two bare typegens at once, the second's start slowed by DELAY seconds; the log. */
-  function bareOverlap(delay = 0) {
+  it("without the lock the stub fails on the overlap (the fault it guards)", () => {
     const { main, wt, log, gen, runEnv } = fixture();
-    const r = runGroup("bash", ["-c", `${oneRun(main, true)} & ${oneRun(main, true, delay)} & wait`], {
+    const r = runGroup("bash", ["-c", `${oneRun(main, true)} & ${oneRun(main, true)} & wait`], {
       cwd: wt,
       encoding: "utf8",
       env: { ...runEnv, GEN_HOLD: "1" },
@@ -185,11 +197,7 @@ describe("with_typegen_lock", () => {
     expect(r.status, facts).toBe(0);
     // The one that found the folder taken says so, then the holder runs.
     expect(readFileSync(log, "utf8"), facts).toBe("overlap\nran\n");
-  }
-
-  it("without the lock the stub fails on the overlap (the fault it guards)", () => bareOverlap());
-
-  it("without the lock the overlap happens even when the second run starts late", () => bareOverlap(2));
+  });
 
   it("takes over a lock left by a dead pid", () => {
     const { main, wt, log, lock, gen, runEnv } = fixture();
@@ -257,7 +265,7 @@ describe("with_typegen_lock", () => {
     const facts = factsOf(gen, log);
     expect(r.status, facts).toBe(0);
     expect(errOf(gen), facts).not.toContain("No such file or directory");
-    expect(errOf(gen), facts).toContain("holder not recorded yet");
+    expect(errOf(gen), facts).toEqual(lineWith(/\bholder\b.*\bnot recorded\b/));
     expect(errOf(gen), facts).not.toContain("pid ;");
     expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
   });

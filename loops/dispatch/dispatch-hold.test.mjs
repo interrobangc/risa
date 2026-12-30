@@ -4,6 +4,7 @@
 // with the hub's pause (syncPause) over a temp state file and an in-memory hub
 // call, then through the tick. Projects, items and releases are fictional.
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -28,7 +29,9 @@ import {
 } from "./dispatch-fixture.mjs";
 import { syncPause } from "./pause-here.ts";
 import { logEntry } from "./log.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
+const load = createRequire(import.meta.url);
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
 
 /** A fictional release record. */
@@ -88,9 +91,9 @@ describe("--until", () => {
   });
 
   it("is refused without --pause, or with a bad id", () => {
-    expect(() => parse(["--until", "RISA-5"], IDS)).toThrow("--until goes with --pause");
-    expect(() => parse(["--pause", "--until", "1403"], IDS)).toThrow("--until takes an item id");
-    expect(() => parse(["--pause", "--until"], IDS)).toThrow("--until takes an item id");
+    expect(() => parse(["--until", "RISA-5"], IDS)).toThrow(lineWith(/--until\b.*--pause\b/));
+    expect(() => parse(["--pause", "--until", "1403"], IDS)).toThrow(/--until .*\bitem id\b/);
+    expect(() => parse(["--pause", "--until"], IDS)).toThrow(/--until .*\bitem id\b/);
   });
 });
 
@@ -370,178 +373,190 @@ describe("syncPause", () => {
   });
 });
 
-describe("the tick lifts the pause when its item ships", () => {
+// One repo for both blocks: its copy of the tool is most of what they cost.
+describe("in the dispatcher's repo", () => {
   useDispatchRepo();
 
-  // The tick reads some facts through process.env and the current folder, as a dispatcher
-  // in the fixture's main checkout would (dispatch-watcher.test.mjs does the same).
-  /** @type {NodeJS.ProcessEnv} */
-  let saved = {};
-  let cwd = "";
-  beforeEach(() => {
-    saved = { ...process.env };
-    Object.assign(process.env, env);
-    cwd = process.cwd();
-    process.chdir(main);
-  });
-  afterEach(() => {
-    process.chdir(cwd);
-    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
-    Object.assign(process.env, saved);
-  });
+  describe("the tick lifts the pause when its item ships", () => {
+    // The tick reads some facts through process.env and the current folder, as a dispatcher
+    // in the fixture's main checkout would (dispatch-watcher.test.mjs does the same).
+    /** @type {NodeJS.ProcessEnv} */
+    let saved = {};
+    let cwd = "";
+    beforeEach(() => {
+      saved = { ...process.env };
+      Object.assign(process.env, env);
+      cwd = process.cwd();
+      process.chdir(main);
+    });
+    afterEach(() => {
+      process.chdir(cwd);
+      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+      Object.assign(process.env, saved);
+    });
 
-  const PAUSED = { at: "2026-11-30T09:00:00Z", why: "until RISA-1403 ships", until: "RISA-1403" };
-  const pause = () => writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused: PAUSED }));
-  const reports = () =>
-    existsSync(asks)
-      ? readdirSync(asks)
-          .filter((f) => f.endsWith(".json"))
-          .map((f) => JSON.parse(readFileSync(join(asks, f), "utf8")))
-          .filter((a) => a.session === "dispatch-hold")
-      : [];
+    const PAUSED = { at: "2026-11-30T09:00:00Z", why: "until RISA-1403 ships", until: "RISA-1403" };
+    const pause = () => writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused: PAUSED }));
+    const reports = () =>
+      existsSync(asks)
+        ? readdirSync(asks)
+            .filter((f) => f.endsWith(".json"))
+            .map((f) => JSON.parse(readFileSync(join(asks, f), "utf8")))
+            .filter((a) => a.session === "dispatch-hold")
+        : [];
 
-  /** One tick in this process with LIST as the release listing, HUB its hub call if given; its lines. */
-  const tickWith = async (/** @type {() => any[]} */ list, /** @type {any} */ hub = null) => {
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    const e = { ...env, RISA_CONFIG: process.env.RISA_CONFIG };
-    let calls = 0;
-    const releases = () => {
-      calls++;
-      return list();
-    };
-    const r = tick(pathsOf(main, e), { env: e, say: () => {}, releases, hub });
-    return { lines: r.lines.join("\n"), calls, action: r.action };
-  };
-
-  it(
-    "clears a pause whose item a release carries and files one report",
-    async () => {
-      pause();
-      const { lines, calls } = await tickWith(() => [rel("0.7.1", ["RISA-1403"]), rel("0.7.0", ["RISA-2"])]);
-      expect(calls).toBe(1);
-      expect(lines).toContain("pause lifted: RISA-1403 is in v0.7.1");
-      expect(dstate().paused).toBeNull();
-      const filed = reports();
-      expect(filed).toHaveLength(1);
-      expect(filed[0].text).toContain("RISA-1403 is in risa v0.7.1");
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "keeps the pause when no release carries the item",
-    async () => {
-      pause();
-      const { lines } = await tickWith(() => [rel("0.7.0", ["RISA-2"])]);
-      expect(lines).not.toContain("pause lifted");
-      expect(dstate().paused).toEqual(PAUSED);
-      expect(reports()).toHaveLength(0);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "keeps the pause and logs one line when the hub is down",
-    async () => {
-      pause();
-      const { lines } = await tickWith(() => {
-        throw new HubDown("the hub can't serve the releases");
-      });
-      expect(lines.split("\n").filter((l) => l.startsWith("pause kept:"))).toEqual([
-        "pause kept: couldn't read the releases for RISA-1403 (the hub can't serve the releases)",
-      ]);
-      expect(dstate().paused).toEqual(PAUSED);
-      expect(reports()).toHaveLength(0);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "reads no releases for a pause without until",
-    async () => {
-      writeFileSync(
-        join(loops, ".dispatch.json"),
-        JSON.stringify({ paused: { at: PAUSED.at, why: "by hand" } }),
-      );
-      const { calls } = await tickWith(() => [rel("0.7.1", ["RISA-1403"])]);
-      expect(calls).toBe(0);
-      expect(dstate().paused).toEqual({ at: PAUSED.at, why: "by hand" });
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "picks nothing while the hub holds a pause, and picks again once it is gone",
-    async () => {
-      const hub = memoryHub();
-      const { pauseProject: projectOf } = await import("../scheduling/pause.ts");
-      setRows([{ topic: "a", state: "planned" }]);
-      hub.rows.set(projectOf(process.env) ?? "", { at: PAUSED.at, why: "freeze", machine: "pantry" });
-      expect((await tickWith(() => [], hub.call)).action).toBe("none");
-      expect(dstate().paused).toMatchObject({ why: "freeze", hub: true });
-      hub.rows.clear();
-      const { action, lines } = await tickWith(() => [], hub.call);
-      expect(action, lines).toBe("start");
-      expect(lines).toContain(HUB_RESUMED);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "keeps a hub's pause when no hub is configured to lift it on",
-    async () => {
-      const paused = { ...PAUSED, hub: true };
-      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
-      const { lines } = await tickWith(() => [rel("0.7.1", ["RISA-1403"])]);
-      expect(lines).toMatch(/^pause kept: it is the hub's/m);
-      expect(dstate().paused).toEqual(paused);
-      expect(reports()).toHaveLength(0);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "files the one report on the next tick when the lift's answer was lost",
-    async () => {
-      const hub = memoryHub();
-      const { pauseProject: projectOf } = await import("../scheduling/pause.ts");
-      hub.rows.set(projectOf(process.env) ?? "", PAUSED);
-      hub.after = (op) => {
-        if (op === "records.delete") throw new HubDown("timed out");
+    /** One tick in this process with LIST as the release listing, HUB its hub call if given; its lines. */
+    const tickWith = async (/** @type {() => any[]} */ list, /** @type {any} */ hub = null) => {
+      // Node's own loader, as the fixture's: Vitest's would transform the copy's six hundred modules.
+      const { pathsOf, tick } = load(scripts("dispatch.mjs"));
+      const e = { ...env, RISA_CONFIG: process.env.RISA_CONFIG };
+      let calls = 0;
+      const releases = () => {
+        calls++;
+        return list();
       };
-      const list = () => [rel("0.7.1", ["RISA-1403"])];
-      expect((await tickWith(list, hub.call)).lines).toContain("pause kept: couldn't lift it on the hub");
-      expect([hub.rows.has(projectOf(process.env) ?? ""), reports().length]).toEqual([false, 0]);
-      hub.after = () => {};
-      rmSync(join(root, "home", ".risa"), { recursive: true, force: true }); // no quiet period after the down hub
-      expect((await tickWith(list, hub.call)).lines).toContain("pause lifted: RISA-1403 is in v0.7.1");
-      expect(dstate().paused).toBeNull();
-      expect(dstate()).not.toHaveProperty("pauseLifting");
-      await tickWith(list, hub.call);
-      expect(reports()).toHaveLength(1);
-      // Its own lift got no answer: another machine or a person may have lifted it first (RISA-3529).
-      expect(reports()[0].text).toContain("elsewhere");
-    },
-    scaledWait(120_000),
-  );
-});
+      const r = tick(pathsOf(main, e), { env: e, say: () => {}, releases, hub });
+      return { lines: r.lines.join("\n"), calls, action: r.action };
+    };
 
-describe("a pause on a standing order of the user's (RISA-5748)", () => {
-  useDispatchRepo();
+    it(
+      "clears a pause whose item a release carries and files one report",
+      async () => {
+        pause();
+        const { lines, calls } = await tickWith(() => [
+          rel("0.7.1", ["RISA-1403"]),
+          rel("0.7.0", ["RISA-2"]),
+        ]);
+        expect(calls).toBe(1);
+        expect(lines).toEqual(lineWith(/^pause lifted: .*\bRISA-1403\b.*\bv0\.7\.1\b/));
+        expect(dstate().paused).toBeNull();
+        const filed = reports();
+        expect(filed).toHaveLength(1);
+        expect(filed[0].text).toContain("RISA-1403 is in risa v0.7.1");
+      },
+      scaledWait(60_000),
+    );
 
-  it(
-    "is refused by the command where the order was dropped, and taken where it stands",
-    () => {
-      const project = storeNameOf(JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")));
-      const extra = { ...ledgerStore(testTempDir("hold-order-"), project).env, RISA_SESSION_NAME: "backlog" };
-      const pause = (/** @type {string} */ id) => dispatch(["--pause", "--order", id], extra);
-      const no = pause(ORDERS.dropped);
-      expect([no.status, no.stderr]).toEqual([1, expect.stringContaining("dropped")]);
-      expect(existsSync(join(loops, ".dispatch.json")) && dstate().paused).toBeFalsy();
-      const yes = pause(ORDERS.live);
-      expect(yes.stderr).toBe("");
-      expect(dstate().paused.why).toContain(ORDERS.live);
-    },
-    scaledWait(60_000),
-  );
+    it(
+      "keeps the pause when no release carries the item",
+      async () => {
+        pause();
+        const { lines } = await tickWith(() => [rel("0.7.0", ["RISA-2"])]);
+        expect(lines).not.toContain("pause lifted");
+        expect(dstate().paused).toEqual(PAUSED);
+        expect(reports()).toHaveLength(0);
+      },
+      scaledWait(60_000),
+    );
+
+    it(
+      "keeps the pause and logs one line when the hub is down",
+      async () => {
+        pause();
+        const { lines } = await tickWith(() => {
+          throw new HubDown("the hub can't serve the releases");
+        });
+        expect(lines.split("\n").filter((l) => l.startsWith("pause kept:"))).toEqual([
+          lineWith(/^pause kept: /, "RISA-1403", "the hub can't serve the releases"),
+        ]);
+        expect(dstate().paused).toEqual(PAUSED);
+        expect(reports()).toHaveLength(0);
+      },
+      scaledWait(60_000),
+    );
+
+    it(
+      "reads no releases for a pause without until",
+      async () => {
+        writeFileSync(
+          join(loops, ".dispatch.json"),
+          JSON.stringify({ paused: { at: PAUSED.at, why: "by hand" } }),
+        );
+        const { calls } = await tickWith(() => [rel("0.7.1", ["RISA-1403"])]);
+        expect(calls).toBe(0);
+        expect(dstate().paused).toEqual({ at: PAUSED.at, why: "by hand" });
+      },
+      scaledWait(60_000),
+    );
+
+    it(
+      "picks nothing while the hub holds a pause, and picks again once it is gone",
+      async () => {
+        const hub = memoryHub();
+        const { pauseProject: projectOf } = await import("../scheduling/pause.ts");
+        setRows([{ topic: "a", state: "planned" }]);
+        hub.rows.set(projectOf(process.env) ?? "", { at: PAUSED.at, why: "freeze", machine: "pantry" });
+        expect((await tickWith(() => [], hub.call)).action).toBe("none");
+        expect(dstate().paused).toMatchObject({ why: "freeze", hub: true });
+        hub.rows.clear();
+        const { action, lines } = await tickWith(() => [], hub.call);
+        expect(action, lines).toBe("start");
+        expect(lines).toContain(HUB_RESUMED);
+      },
+      scaledWait(60_000),
+    );
+
+    it(
+      "keeps a hub's pause when no hub is configured to lift it on",
+      async () => {
+        const paused = { ...PAUSED, hub: true };
+        writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+        const { lines } = await tickWith(() => [rel("0.7.1", ["RISA-1403"])]);
+        expect(lines).toMatch(/^pause kept: .*\bhub's\b/m);
+        expect(dstate().paused).toEqual(paused);
+        expect(reports()).toHaveLength(0);
+      },
+      scaledWait(60_000),
+    );
+
+    it(
+      "files the one report on the next tick when the lift's answer was lost",
+      async () => {
+        const hub = memoryHub();
+        const { pauseProject: projectOf } = await import("../scheduling/pause.ts");
+        hub.rows.set(projectOf(process.env) ?? "", PAUSED);
+        hub.after = (op) => {
+          if (op === "records.delete") throw new HubDown("timed out");
+        };
+        const list = () => [rel("0.7.1", ["RISA-1403"])];
+        expect((await tickWith(list, hub.call)).lines).toContain("pause kept: couldn't lift");
+        expect([hub.rows.has(projectOf(process.env) ?? ""), reports().length]).toEqual([false, 0]);
+        hub.after = () => {};
+        rmSync(join(root, "home", ".risa"), { recursive: true, force: true }); // no quiet period after the down hub
+        expect((await tickWith(list, hub.call)).lines).toEqual(
+          lineWith(/^pause lifted: .*\bRISA-1403\b.*\bv0\.7\.1\b/),
+        );
+        expect(dstate().paused).toBeNull();
+        expect(dstate()).not.toHaveProperty("pauseLifting");
+        await tickWith(list, hub.call);
+        expect(reports()).toHaveLength(1);
+        // Its own lift got no answer: another machine or a person may have lifted it first (RISA-3529).
+        expect(reports()[0].text).toContain("elsewhere");
+      },
+      scaledWait(120_000),
+    );
+  });
+
+  describe("a pause on a standing order of the user's (RISA-5748)", () => {
+    it(
+      "is refused by the command where the order was dropped, and taken where it stands",
+      () => {
+        const project = storeNameOf(
+          JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")),
+        );
+        const extra = {
+          ...ledgerStore(testTempDir("hold-order-"), project).env,
+          RISA_SESSION_NAME: "backlog",
+        };
+        const pause = (/** @type {string} */ id) => dispatch(["--pause", "--order", id], extra);
+        const no = pause(ORDERS.dropped);
+        expect([no.status, no.stderr]).toEqual([1, expect.stringContaining("dropped")]);
+        expect(existsSync(join(loops, ".dispatch.json")) && dstate().paused).toBeFalsy();
+        const yes = pause(ORDERS.live);
+        expect(yes.stderr).toBe("");
+        expect(dstate().paused.why).toContain(ORDERS.live);
+      },
+      scaledWait(60_000),
+    );
+  });
 });

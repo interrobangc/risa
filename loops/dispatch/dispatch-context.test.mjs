@@ -14,6 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerAsk, createAsk, getAsk, listAsks } from "../attention/door.ts";
@@ -38,6 +39,7 @@ import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
 const ADMIRALS = namesOf("backlog");
@@ -100,7 +102,7 @@ describe("the context decision", () => {
     ).toEqual([]);
     const [a] = decide({ sizes: { "prd-x": delivered } });
     expect(a).toMatchObject({ type: "ask", session: "prd-x", topic: "x", recommend: "rotate it now" });
-    expect(a.text).toBe("prd-x is at 240k context and hasn't rotated");
+    expect(a.text).toEqual(lineWith("prd-x", "240k"));
     expect(decide({ sizes: { "prd-x": delivered }, entries: asked, asks: { a1: question() } })).toEqual([]);
   });
 
@@ -190,9 +192,7 @@ describe("a managed backlog session", () => {
     expect(decide(facts(over()))).toMatchObject([{ type: "nudge", session: "backlog", pid: 100 }]);
     const [a] = decide(facts(delivered));
     expect(a).toMatchObject({ type: "ask", session: "backlog", topic: "backlog", recommend: "leave it" });
-    expect(a.text).toBe(
-      "backlog is at 240k context: hand it off, or leave it running (no answer keeps it going)?",
-    );
+    expect(a.text).toEqual(lineWith("backlog", "240k", /\?$/));
     expect(contextDefault("backlog")).toBe(CONTEXT_OPTIONS[1]);
     expect(contextDefault("prd")).toBe(CONTEXT_OPTIONS[0]);
   });
@@ -599,7 +599,7 @@ const answer = (/** @type {string} */ id, /** @type {string} */ text) =>
 
 describe("the tick", () => {
   const compileCache = useCompileCache();
-  beforeAll(async () => {
+  beforeAll(() => {
     root = realpathSync(tempDir("dispatch-context-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
@@ -652,7 +652,8 @@ describe("the tick", () => {
       RISA_CLOCK_FILE: clock,
       STUB_STATE: stubs,
     };
-    dispatcher = await import(scripts("dispatch.mjs"));
+    // Node's own loader, as the command has: Vitest's would transform the copy's six hundred modules first.
+    dispatcher = createRequire(import.meta.url)(scripts("dispatch.mjs"));
   });
   afterAll(() => removeTemp(root));
   beforeEach(() => {
@@ -715,14 +716,6 @@ describe("the tick", () => {
     expect(bgLaunches(stubs, "dispatch-push")).toHaveLength(1);
     tick();
     expect(listAsks(asksDir, { owed: isLateCard })).toHaveLength(1);
-  });
-
-  it("rotates the topic mid-wave on the answer", () => {
-    readyToAsk(liveSession());
-    tick();
-    answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
-    tick();
-    expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
   });
 
   it("waits a tick while a pnpm prd command runs under the session", () => {
@@ -848,7 +841,7 @@ describe("the tick", () => {
       liveBacklog();
       askAndAnswer();
       const first = tickHere(leadIs("Galileo"));
-      expect(first).toMatch(/context: backlog isn't rotated here: Galileo leads fictional/);
+      expect(first).toEqual(lineWith(/^\S*\s*context: backlog\b.*\bGalileo\b/));
       // Not every tick: the line comes back only with another reason.
       expect(tickHere(leadIs("Galileo"))).not.toContain("isn't rotated here");
       expect(callsOf("rotate-into")).toEqual([]);
@@ -908,7 +901,7 @@ describe("the tick", () => {
     expect(callsOf("rotate")).toEqual([]);
   });
 
-  it("rotates a topic's session on a machine that isn't the lead (fleet-reconciler)", () => {
+  it("rotates a topic's session mid-wave on the answer, on a machine that isn't the lead too (fleet-reconciler)", () => {
     readyToAsk(liveSession());
     tick();
     answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);

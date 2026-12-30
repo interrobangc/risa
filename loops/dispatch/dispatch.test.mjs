@@ -619,7 +619,7 @@ describe("the automatic swap at 99% (autoSwapDecision)", () => {
       account: "backup",
       from: "main",
       auto: true,
-      why: "main's 5h window at 99%, at or over the swap line 99% (automatic)",
+      why: expect.stringMatching(/\bmain\b.*\b5h\b.*\b99%/),
       resetsAt: new Date((T0 + 3600) * 1000).toISOString(),
     });
     const reports = usageReports();

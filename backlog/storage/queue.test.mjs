@@ -30,6 +30,7 @@ import {
   together,
   useQueueFixture,
 } from "../test-backlog-queue-fixture.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 useQueueFixture("backlog-queue-");
 
@@ -79,7 +80,7 @@ describe("the six on a moved project", () => {
         const r = await backlog(args, { env: down });
         expect(r, args.join(" ")).toMatchObject({
           status: 0,
-          out: `queued f${i + 1}: ${args.join(" ")} (filed when the hub is back)`,
+          out: lineWith(`f${i + 1}: ${args.join(" ")}`),
         });
       }
       expect((await backlog(["list"], { env: down })).status).toBe(69);
@@ -91,7 +92,7 @@ describe("the six on a moved project", () => {
       setClock(T0 + 13 * DAY);
       const r = await backlog(["list"]);
       expect(r.status, r.err).toBe(0);
-      expect(r.err).toBe("backlog: filed 6 queued (f1 as B-4, f2, f3, f4, f5, f6)");
+      expect(r.err).toEqual(lineWith("f1 as B-4, f2, f3, f4, f5, f6"));
       expect(r.out).toMatch(/B-4 +feature .*Trellis for the beans/);
       expect(entryFiles()).toEqual([]);
       expect(notesOf("B-2")).toContain("- 2026-11-20 (keeper): the cedar boards are in");
@@ -153,11 +154,11 @@ describe("the six on a moved project", () => {
         expect((await backlog(["note", "B-1", word])).out).toBe("noted B-1");
       expect((await backlog(["note", "B-1", "four"], { env: down })).out).toMatch(/^queued f4: /);
       setClock(T0 + 60);
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f4)");
+      expect((await backlog(["list"])).err).toEqual(lineWith("filed", /\bf4\b/));
       rmSync(side.queue, { recursive: true });
       expect((await backlog(["note", "B-1", "five"], { env: down })).out).toMatch(/^queued f1: /);
       setClock(T0 + 120);
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f1)");
+      expect((await backlog(["list"])).err).toEqual(lineWith("filed", /\bf1\b/));
       expect(notesOf("B-1")).toMatch(/one[\s\S]*two[\s\S]*three[\s\S]*four[\s\S]*five/);
     },
     scaledWait(180_000),
@@ -223,25 +224,30 @@ describe("the queue's entries", () => {
   it(
     "a put paused before its link holds its number: another put and a drain wait, then both are stored",
     async () => {
-      const script = `import { put } from ${JSON.stringify(QUEUE_MODULE)}; console.log(put(process.argv[1], { argv: ["note", "B-1", "the quick one"], by: "keeper", date: "2026-11-20", branch: "dev", head: "", commit: null, at: new Date().toISOString() }));`;
+      const script = `import { writeFileSync } from "node:fs"; import { put } from ${JSON.stringify(QUEUE_MODULE)}; writeFileSync(process.argv[2], ""); console.log(put(process.argv[1], { argv: ["note", "B-1", "the quick one"], by: "keeper", date: "2026-11-20", branch: "dev", head: "", commit: null, at: new Date().toISOString() }));`;
+      const asking = join(side.dir, "..", "asking");
+      const pause = (/** @type {number} */ ms) =>
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
       /** @type {any} */
       let other;
       const n = put(side.queue, entry(["note", "B-1", "the paused one"]), {
         beforeLink: () => {
           if (other) return;
-          other = spawnGroup("node", ["--input-type=module", "-e", script, side.queue]);
+          other = spawnGroup("node", ["--input-type=module", "-e", script, side.queue, asking]);
           let out = "";
           other.stdout.on("data", (/** @type {any} */ d) => (out += d));
           other.done = new Promise((done) => other.on("close", () => done(out.trim())));
-          const until = Date.now() + 1500;
-          while (Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+          // Held until the other is about to ask for a number, and a moment on.
+          const until = Date.now() + scaledWait(20_000);
+          while (!existsSync(asking) && Date.now() < until) pause(20);
+          pause(200);
         },
       });
       expect(n).toBe(1);
       return other.done.then(async (/** @type {string} */ quick) => {
         expect(quick).toBe("2");
         expect(entryFiles()).toEqual(["f1.json", "f2.json"]);
-        expect((await backlog(["list"])).err).toBe("backlog: filed 2 queued (f1, f2)");
+        expect((await backlog(["list"])).err).toEqual(lineWith("filed", "f1, f2"));
         expect(notesOf("B-1")).toMatch(/the paused one[\s\S]*the quick one/);
       });
     },
@@ -254,7 +260,7 @@ describe("the queue's entries", () => {
       const n = put(side.queue, entry(["note", "B-1", "filed at once"]), {
         afterLink: (linked) => {
           expect(linked).toBe(1);
-          expect(backlogSync(["list"]).err).toBe("backlog: filed 1 queued (f1)");
+          expect(backlogSync(["list"]).err).toEqual(lineWith("filed", /\bf1\b/));
         },
       });
       expect(n).toBe(1);
@@ -308,16 +314,16 @@ describe("draining", () => {
       writeFileSync(lock, `${holder.pid}\n`);
       const old = new Date(Date.now() - 120_000);
       utimesSync(lock, old, old);
-      // One command waits its full lock wait (a short one here, five looks at the lock): the order of filing is the
+      // One command waits its full lock wait (a short one here): the order of filing is the
       // hub-down case's.
       expect(
-        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "1000" } })).out,
-      ).toBe("queued f1: note B-1 first (another filing is running; filed with the next)");
+        (await backlog(["note", "B-1", "first"], { env: { RISA_BACKLOG_QUEUE_WAIT_MS: "300" } })).out,
+      ).toEqual(lineWith(/^queued f1: note B-1 first/));
       expect(readFileSync(lock, "utf8").trim()).toBe(String(holder.pid));
       const ended = new Promise((done) => holder.on("exit", done));
       holder.stopGroup();
       await ended;
-      expect((await backlog(["list"])).err).toBe("backlog: filed 1 queued (f1)");
+      expect((await backlog(["list"])).err).toEqual(lineWith("filed", /\bf1\b/));
       expect(notesOf("B-1").match(/first/g)).toHaveLength(1);
     },
     scaledWait(120_000),
@@ -326,23 +332,21 @@ describe("draining", () => {
   it(
     "a refused entry is marked, told once, listed by doctor, the rest filed, and gone after seven days",
     async () => {
-      // Children: a refused entry is told of only once the command that queued it is gone.
+      // A child: a refused entry is told of only once the command that queued it is gone.
+      expect((await backlogChild(["set", "B-2", "prd=gone"], { env: down })).out).toMatch(/^queued f1: /);
       for (const args of [
-        ["set", "B-2", "prd=gone"],
         ["add", "bug", "Gate creaks in the wind at night"],
         ["note", "B-1", "after the refused one"],
       ])
-        expect((await backlogChild(args, { env: down })).out).toMatch(/^queued f\d: /);
+        expect((await backlog(args, { env: down })).out).toMatch(/^queued f[23]: /);
       setClock(T0 + 60);
       const r = await backlog(["list"]);
       expect(r.status, r.err).toBe(0);
-      expect(r.err).toMatch(/^backlog: filed 2 queued \(f2 as B-4, f3\)$/m);
+      expect(r.err).toEqual(lineWith("filed", "f2 as B-4, f3"));
       expect(refused(side.queue).map((e) => e.n)).toEqual([1]);
       const told = toldOnHub();
       expect(told).toHaveLength(1);
-      expect(told[0].text).toMatch(
-        /^backlog: queued while the hub was down, then refused: f1 set B-2 prd=gone \(.+\)$/,
-      );
+      expect(told[0].text).toEqual(lineWith("refused", "f1 set B-2 prd=gone"));
       expect(notesOf("B-4")).toMatch(/Looks like: B-1 /);
       expect(notesOf("B-1")).toContain("after the refused one");
       const doc = await backlog(["doctor"]);

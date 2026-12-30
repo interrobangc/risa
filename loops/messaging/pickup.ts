@@ -107,7 +107,7 @@ import {
   forSession,
   isForLead,
 } from "./deliver-here.ts";
-import type { Where } from "./deliver-here.ts";
+import type { Live, Where } from "./deliver-here.ts";
 import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
 
@@ -120,6 +120,13 @@ type Out = (line: string) => void;
 
 /** The names of the sessions live on this machine by MAIN's records, at NOW (default: now). */
 export type LiveSessions = (main: string, now?: number) => Set<string>;
+
+/**
+ * Whether a session is live on this machine as asked now, and whether any is. A reader that looks on and on may answer
+ * LiveSessions from a while ago: mail taken here on such an answer would be lost to a session that lives on another
+ * machine since (RISA-6127).
+ */
+export type LiveNow = Live & { any: () => boolean };
 
 /** What a pickup and the watcher need to know that isn't messaging's, handed in by who runs them. */
 export type PickupFacts = {
@@ -135,6 +142,8 @@ export type PickupFacts = {
   /** Whether the project whose main checkout is MAIN shares the main backlog chat. Throws when it can't be told. */
   shared: (main: string, env: Env) => boolean;
   liveSessions: LiveSessions;
+  /** Who is live, asked now: whom mail is taken for goes by it. Unset: by liveSessions. */
+  liveNow?: (main: string) => LiveNow;
   /** The request of the lead whose record MAIN holds as SESSION (deliver-here.ts Where); unset: no session is a lead. */
   leadHere?: (main: string, session: string) => string | null | undefined;
   /** Whether MAIN's dispatcher runs. */
@@ -194,6 +203,7 @@ export function pickup({
   hub,
   stateDir,
   liveSessions,
+  liveNow,
   now,
   where = ALONE,
 }: {
@@ -205,10 +215,11 @@ export function pickup({
   hub?: HubCall;
   stateDir?: string;
   liveSessions: LiveSessions;
+  liveNow?: PickupFacts["liveNow"];
   now?: number;
   where?: Where | (() => Where);
 }): PickupResult | Promise<PickupResult> {
-  return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, liveSessions, now, where });
+  return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, liveSessions, liveNow, now, where });
 }
 
 /**
@@ -240,6 +251,7 @@ function sortEntries(
     main,
     env,
     liveSessions,
+    liveNow,
     now = Date.now(),
     where,
     machine,
@@ -251,6 +263,7 @@ function sortEntries(
     main: string;
     env: Env;
     liveSessions: LiveSessions;
+    liveNow?: PickupFacts["liveNow"];
     now?: number;
     where: Where;
     machine: string;
@@ -263,7 +276,10 @@ function sortEntries(
   // A shared project's backlog rows are its coordinator's, from here to their mailbox.
   const entries = rows.map((m) => forReader(m, where));
   // The backlog's rows too: they are taken where a backlog session is live.
-  const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
+  let listed: Set<string> | null = null;
+  const here = liveNow?.(main) ?? {
+    has: (name: string) => (listed ??= liveSessions(main, now)).has(name),
+  };
   const steps = entryStep(entries, { live: here, now, where, machine });
   const delivered: object[] = [];
   const boxed: { id: string; box: string; verified: boolean }[] = [];
@@ -482,6 +498,7 @@ export function pickupFromHub({
   hub,
   stateDir,
   liveSessions,
+  liveNow,
   now,
   where = ALONE,
 }: {
@@ -493,6 +510,7 @@ export function pickupFromHub({
   hub?: HubCall;
   stateDir?: string;
   liveSessions: LiveSessions;
+  liveNow?: PickupFacts["liveNow"];
   now?: number;
   where?: Where | (() => Where);
 }): PickupResult | Promise<PickupResult> {
@@ -501,7 +519,7 @@ export function pickupFromHub({
   const via: Via = (op, args) => viaHub(() => call(op, args), { log: out, dir, kind: "messages" });
   const moved = movedBox(mailboxDir(main));
   const pick = () =>
-    pickRows({ main, project, dryRun, out, env, call, dir, via, liveSessions, now, where, moved });
+    pickRows({ main, project, dryRun, out, env, call, dir, via, liveSessions, liveNow, now, where, moved });
   if (!moved || dryRun) return pick();
   return chain(
     sweepFiles({ main, via, out, liveSessions }),
@@ -686,6 +704,7 @@ function pickRows({
   dir,
   via,
   liveSessions,
+  liveNow,
   now,
   where,
   moved,
@@ -699,6 +718,7 @@ function pickRows({
   dir: string;
   via: Via;
   liveSessions: LiveSessions;
+  liveNow?: PickupFacts["liveNow"];
   now?: number;
   where: Where | (() => Where);
   moved: ReturnType<typeof movedBox>;
@@ -741,6 +761,7 @@ function pickRows({
         main,
         env,
         liveSessions,
+        liveNow,
         now,
         // Asked only when there is mail to place: a pass with none makes no call for the lead.
         where: !good.length ? ALONE : typeof where === "function" ? where() : where,
@@ -1055,6 +1076,7 @@ export async function pickupPass({
       hub: call,
       stateDir,
       liveSessions,
+      liveNow: facts.liveNow,
       where: mine,
     });
     await facts.sweep({ main, env: penv, out: err, hub: call, stateDir, backoff: passBackoff });

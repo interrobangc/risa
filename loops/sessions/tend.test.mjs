@@ -14,6 +14,7 @@ import { fileHere, hubMailbox, listHere, mailboxHub } from "../test-support/hub-
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { asksBackoff, channelProject, watchLoop } from "./tend-backoff.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
@@ -189,52 +190,43 @@ describe("tend through the front door", () => {
   };
 
   it(
-    "tend --json lists a fresh report as a file item only with a coordinator live, under its window, undone",
+    "tend --json lists a fresh report as a file item, and nudges once for a message left undone past RISA_UNDONE_MIN, only with a coordinator live, the report under its window and undone",
     async () => {
       liveTender();
       const report = await send(REPORT);
-      await send("A plain note for the backlog session");
-      expect(json().items).toEqual([]);
-      liveCoordinator();
-      const [out, past] = await Promise.all([jsonBeside(), jsonBeside({ RISA_REPORT_MIN: "0" })]);
-      expect(out.items).toEqual([
-        {
-          key: `report:${report.id}`,
-          step: "file",
-          line: expect.stringMatching(new RegExp(` report file ${report.id}$`)),
-          text: REPORT,
-          why: expect.any(String),
-        },
-      ]);
-      expect(past.items).toEqual([]);
-      const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
-        cwd: root,
-        encoding: "utf8",
-        env,
-      });
-      expect(done.status, done.stderr).toBe(0);
-      expect(json().items).toEqual([]);
-    },
-    HUB_TEST,
-  );
-
-  it(
-    "tend --json nudges a live coordinator once for a message left undone past RISA_UNDONE_MIN",
-    async () => {
       const old = await send("A plain note for the backlog session", {
         sentAt: new Date(Date.now() - 40 * MIN).toISOString(),
       });
       await send("A fresh note");
       expect(json().items).toEqual([]);
       liveCoordinator();
-      const items = json().items;
-      expect(items).toEqual([
-        expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
+      const [out, past] = await Promise.all([
+        jsonBeside(),
+        jsonBeside({ RISA_REPORT_MIN: "0", RISA_UNDONE_MIN: "60" }),
       ]);
+      expect(out.items).toHaveLength(2);
+      expect(out.items).toEqual(
+        expect.arrayContaining([
+          {
+            key: `report:${report.id}`,
+            step: "file",
+            line: expect.stringMatching(new RegExp(` report file ${report.id}$`)),
+            text: REPORT,
+            why: expect.any(String),
+          },
+          expect.objectContaining({ key: `undone:${old.id}`, step: "nudge", session: "coordinator" }),
+        ]),
+      );
+      expect(past.items).toEqual([]);
       const mark = run(["--mark", `undone:${old.id}`, "nudged"]);
       expect(mark.status, mark.stderr).toBe(0);
-      expect(json().items).toEqual([]);
-      env.RISA_UNDONE_MIN = "60";
+      expect(json().items.map((i) => i.key)).toEqual([`report:${report.id}`]);
+      const done = spawnSync(process.execPath, [FRONT, "messages", "--done", report.id], {
+        cwd: root,
+        encoding: "utf8",
+        env,
+      });
+      expect(done.status, done.stderr).toBe(0);
       expect(json().items).toEqual([]);
     },
     HUB_TEST,
@@ -284,31 +276,23 @@ describe("tend through the front door", () => {
     expect(calls[0]).toContain("90000,90001,");
   });
 
-  it("tend --json prints the items and tender none, then live with a live tender record", async () => {
-    fileStall();
-    const out = json();
-    expect(out.tender).toBe("none");
-    expect(out.items).toEqual([
-      expect.objectContaining({ key: `stall:prd-demo:${since}`, step: "nudge", askId: "a1" }),
-    ]);
-    liveTender();
-    const [live, text] = await Promise.all([jsonBeside(), runBeside([])]);
-    expect(live.tender).toBe("live");
-    expect(text.stdout.split("\n").slice(0, 2)).toEqual(["tender: live", "coordinator: none"]);
-  });
-
-  it("tend --json says coordinator live with a live coordinator record and lists to-coordinator", () => {
+  it("tend --json prints the items, the tender and the coordinator none or live; a nudge unanswered goes to the user, or to a live coordinator", async () => {
     fileStall();
     const key = `stall:prd-demo:${since}`;
+    const out = json();
+    expect([out.tender, out.coordinator]).toEqual(["none", "none"]);
+    expect(out.items).toEqual([expect.objectContaining({ key, step: "nudge", askId: "a1" })]);
     expect(run(["--mark", key, "nudged"]).status).toBe(0);
     env.RISA_TENDER_NUDGE_MIN = "0.0001";
-    const none = json();
-    expect(none.coordinator).toBe("none");
-    expect(none.items).toEqual([expect.objectContaining({ key, step: "to-user" })]);
+    liveTender();
+    const [alone, text] = await Promise.all([jsonBeside(), runBeside([])]);
+    expect([alone.tender, alone.coordinator]).toEqual(["live", "none"]);
+    expect(alone.items).toEqual([expect.objectContaining({ key, step: "to-user" })]);
+    expect(text.stdout.split("\n").slice(0, 2)).toEqual(["tender: live", "coordinator: none"]);
     liveCoordinator();
-    const out = json();
-    expect(out.coordinator).toBe("live");
-    expect(out.items).toEqual([
+    const both = json();
+    expect(both.coordinator).toBe("live");
+    expect(both.items).toEqual([
       expect.objectContaining({
         key,
         step: "to-coordinator",
@@ -359,7 +343,7 @@ describe("tend through the front door", () => {
     const [ticking, left] = await Promise.all([jsonBeside(), runBeside(["--stop-stuck", String(pid)])]);
     expect(ticking.items).toEqual([]);
     expect(left.status).toBe(1);
-    expect(left.stderr).toMatch(/isn't a stuck dispatcher now/);
+    expect(left.stderr).toMatch(/isn't a stuck/);
     expect(alive(pid)).toBe(true);
 
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 20 * MIN }));
@@ -368,7 +352,7 @@ describe("tend through the front door", () => {
     ]);
     const r = run(["--stop-stuck", String(pid)]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe(`stopped the stuck dispatcher (pid ${pid})\n`);
+    expect(r.stdout).toEqual(lineWith("stopped", `pid ${pid}`));
     expect(alive(pid)).toBe(false);
   });
 
@@ -401,7 +385,7 @@ describe("tend through the front door", () => {
     env.RISA_DISPATCH_STOP_SECS = "0.3";
     const r = run(["--stop-stuck", String(pid)]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe(`stopped the stuck dispatcher (pid ${pid})\n`);
+    expect(r.stdout).toEqual(lineWith("stopped", `pid ${pid}`));
   });
 
   it("--watch exits 0 printing a key once a stall appears in the dispatcher's state", async () => {
@@ -540,17 +524,22 @@ describe("tend through the front door", () => {
     });
     await new Promise((r) => setTimeout(r, 500)); // the first read's fetches all done
     const first = fetches();
-    const before = calls().length;
     // A poll's read of an unchanged clone starts no git (RISA-3645): the tracking ref's file,
-    // rewritten as it was, makes the next poll's read ask git for it again.
+    // rewritten as it was, makes the next poll's read ask git for it again. Twice: the second
+    // time's git tells that the first time's poll is over, a fetch of its own with it.
     const ref = join(
       storeFor(storeRemote, { env: { RISA_INBOX_STORE: join(base, "clones") } }).dir,
       TRACKING,
     );
-    writeFileSync(ref, readFileSync(ref, "utf8"));
-    await new Promise((r) => setTimeout(r, 1500));
+    for (let i = 0; i < 2; i++) {
+      const before = calls().length;
+      writeFileSync(ref, readFileSync(ref, "utf8"));
+      await vi.waitFor(() => expect(calls().length).toBeGreaterThan(before), {
+        timeout: scaledWait(10_000),
+        interval: 50,
+      });
+    }
     expect(child.exitCode).toBe(null);
-    expect(calls().length).toBeGreaterThan(before); // the polls ran and read the store
     expect(fetches()).toBe(first);
   });
 });

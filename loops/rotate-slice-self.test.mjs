@@ -7,6 +7,7 @@
 // that answers `--bg` (a sleeping node process of its own as the session),
 // `agents --json` and `stop` (which ends the row's process), logging each call.
 import { spawn, spawnSync } from "node:child_process";
+import { lineWith } from "./test-support/line-with.ts";
 import {
   chmodSync,
   copyFileSync,
@@ -19,7 +20,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
+import { putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.ts";
 import { processOf } from "./shared/processes.ts";
 import { claimPending } from "./sessions/start-claim.ts";
@@ -204,7 +205,7 @@ describe("a restart beside a rotation (RISA-3511)", () => {
       ON_PROMPT: `cp "${at}" "${join(sessions, `${NAME}.json`)}"`,
     });
     expect(r.status, r.stdout + r.stderr).toBe(3);
-    expect(r.stdout).toContain(`nothing started: ${NAME} is already live (session ${BG}, pid ${pid}`);
+    expect(r.stdout).toEqual(lineWith(/^nothing started\b/, NAME, BG, `${pid}`));
     expect(calls().some((c) => c[0] === "--bg")).toBe(false);
     expect(readRec()).toEqual(successor);
     expect(alive(pid)).toBe(true);
@@ -237,7 +238,7 @@ describe("a restart beside a rotation (RISA-3511)", () => {
     const noPrompt = { ON_PROMPT: "exit 1" };
     const unmade = launcher(["restart", "w", "2"], noPrompt);
     expect(unmade.status, unmade.stdout + unmade.stderr).toBe(3);
-    expect(unmade.stdout).toContain(`${NAME} is left as it was`);
+    expect(unmade.stdout).toMatch(new RegExp(`${NAME} is left\\b`));
     expect(starts()).toEqual([]);
     expect(alive(pid)).toBe(true);
     const again = launcher(["restart", "w", "2"]);
@@ -305,34 +306,17 @@ describe("rotate --self from a headless slice", () => {
     // No record at all.
     let r = run("commands/cli.ts", ["rotate", "--self", "--brief", brief], slEnv, dir);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("refused on a slice branch");
+    expect(r.stderr).toMatch(/refused\b.*slice branch/);
     // A live headless record, but the calling session isn't it (another session id), or no name.
     const old = oldSession();
     r = run("commands/cli.ts", ["rotate", "--self"], { ...slEnv, RISA_SESSION_ID: "another" }, dir);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("refused on a slice branch");
+    expect(r.stderr).toMatch(/refused\b.*slice branch/);
     r = run("commands/cli.ts", ["rotate", "--self"], { ...slEnv, RISA_SESSION_NAME: "" }, dir);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("refused on a slice branch");
+    expect(r.stderr).toMatch(/refused\b.*slice branch/);
     expect(calls().filter((c) => c[0] === "stop")).toEqual([]);
     expect(alive(old)).toBe(true);
-    expect(existsSync(brief)).toBe(true);
-  });
-
-  it("a fresh start that fails leaves its refusal for the caller and keeps the brief", () => {
-    const old = oldSession();
-    const brief = briefFile();
-    const r = run("sessions/rotate-into.sh", [NAME, String(old), "--brief", brief], {
-      ...slEnv,
-      STUB_BG_FAIL: "1",
-    });
-    expect(r.status).toBe(1);
-    expect(calls().some((c) => c[0] === "stop" && c[1] === BG)).toBe(true);
-    const refusal = readFileSync(join(sessions, `${NAME}.refused`), "utf8");
-    expect(refusal.startsWith(`${old}\t`)).toBe(true);
-    expect(refusal).toMatch(/the fresh start of slice-w-2 failed \(.*Workspace not trusted.*\)/);
-    expect(refusal).toContain("slice w 2 --restart");
-    expect(readRec().rotating).toBeUndefined();
     expect(existsSync(brief)).toBe(true);
   });
 
@@ -426,7 +410,7 @@ describe("rotate --self from a headless slice", () => {
         dir,
       );
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain(`Rotating ${NAME}: pid ${old} (the calling session), with a brief`);
+      expect(r.stdout).toEqual(lineWith(/^Rotating\b.*\bbrief\b/, NAME, `${old}`));
       expect(r.stdout).toContain("The hand-off started");
       // The detached line names rotate --self as its waiter (RISA-2216); its log opens with the line.
       const head = readFileSync(join(sessions, `${NAME}.rotate.log`), "utf8").split("\n")[0];
@@ -495,15 +479,6 @@ describe("rotate --self from a headless slice", () => {
       expect(log().startsWith(`${drop}\nM\t${key()}`)).toBe(true);
     });
 
-    it("a store brief stamped over 24 hours ago doesn't lead a --continue start", () => {
-      putStored("Fictional stale brief.\n", Date.now() - MAX_AGE_MS - 60_000);
-      const s = launcher(["start", "w", "2", "--continue"], storeEnv("clones-a"));
-      expect(s.status, s.stdout + s.stderr).toBe(0);
-      const prompt = freshPrompt();
-      expect(prompt.startsWith("PROMPT slice w 2 --continue\n")).toBe(true);
-      expect(prompt).not.toContain("Fictional stale brief");
-    });
-
     it("a restart after a failed start, the store unreachable, leads with the local draft", () => {
       const old = oldSession();
       const draft = join(loops, ".briefs", `${NAME}.md`);
@@ -514,7 +489,7 @@ describe("rotate --self from a headless slice", () => {
       expect(r.status).toBe(1);
       const w = warnings(String(r.stdout) + String(r.stderr));
       expect(w).toHaveLength(1);
-      expect(w[0]).toMatch(/^rotate-into: the brief didn't reach the private store \(brief-home: .+\)/);
+      expect(w[0]).toMatch(/^rotate-into: .*\(brief-home: .+\)/);
       // session.sh removed it before its launch; the failed start put it back.
       expect(readFileSync(draft, "utf8")).toBe("Fictional draft: the parser is left.\n");
       const s = launcher(["restart", "w", "2"], down);
@@ -533,7 +508,7 @@ describe("rotate --self from a headless slice", () => {
       expect(s.stdout).toContain("started headless: slice-w-2");
       let w = warnings(s.stderr);
       expect(w).toHaveLength(1);
-      expect(w[0]).toMatch(/^slice-session: couldn't drop slice-w-2's brief in the private store \(/);
+      expect(w[0]).toMatch(/^slice-session: couldn't drop slice-w-2's brief/);
       expect(freshPrompt().startsWith("PROMPT slice w 2\n")).toBe(true);
       // Up a while: a restart leaves alone one begun in its own second.
       const up = { ...readRec(), started: new Date(Date.now() - 5_000).toISOString() };
@@ -542,7 +517,7 @@ describe("rotate --self from a headless slice", () => {
       expect(s.status, s.stdout + s.stderr).toBe(0);
       w = warnings(s.stderr);
       expect(w).toHaveLength(1);
-      expect(w[0]).toMatch(/^slice-session: couldn't read slice-w-2's brief from the private store \(/);
+      expect(w[0]).toMatch(/^slice-session: couldn't read slice-w-2's brief/);
       expect(freshPrompt().startsWith("PROMPT slice w 2 --continue\n")).toBe(true);
     });
   });

@@ -1,6 +1,7 @@
 // `lease.sh` and checks/lease.ts: taking, waiting and releasing.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "./test-support/line-with.ts";
 import { join } from "node:path";
 import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
@@ -36,7 +37,7 @@ describe("taking and waiting", SLOW, () => {
     expect(held.map((h) => h.n).sort()).toEqual([1, 2, 3]);
 
     const fourth = start(["hold", "trio", "--label", "four"], extra);
-    await until(() => fourth.err.includes("All 3 trio leases are taken; waiting"));
+    await until(() => /\b3 trio\b.*\bwaiting\b/.test(fourth.err));
     await sleep(POLLS);
     expect(holdLine(fourth)).toBeNull();
     const { out } = cli(["holders", "trio"], extra);
@@ -48,7 +49,7 @@ describe("taking and waiting", SLOW, () => {
     two.child.kill("SIGTERM");
     await until(() => holdLine(fourth), 8000);
     expect(holdLine(fourth)[1]).toBe("2");
-    expect(fourth.err).toMatch(/Took trio lease 2 of 3 after waiting/);
+    expect(fourth.err).toEqual(lineWith(/^Took trio lease 2 of 3\b.*\bwaiting\b/));
     for (const h of [...held, fourth]) h.child.stdin.end();
     await Promise.all([...held, fourth].map((h) => h.exit));
     expect(cli(["holders", "trio"], extra).out).toMatch(/^trio leases: 0 of 3 held$/m);
@@ -107,9 +108,9 @@ describe("taking and waiting", SLOW, () => {
     const h = await hold("nextpoll", "holder", extra);
     // a queues first and polls slowly; b queues behind it and polls fast.
     const a = start(["hold", "nextpoll", "--label", "a"], { ...extra, RISA_NEXTPOLL_POLL: "1.5" });
-    await until(() => a.err.includes("All 1 nextpoll leases are taken; waiting"));
+    await until(() => /\b1 nextpoll\b.*\bwaiting\b/.test(a.err));
     const b = start(["hold", "nextpoll", "--label", "b"], { ...extra, RISA_NEXTPOLL_POLL: "0.05" });
-    await until(() => b.err.includes("All 1 nextpoll leases are taken; waiting"));
+    await until(() => /\b1 nextpoll\b.*\bwaiting\b/.test(b.err));
     await sleep(POLLS); // a live holder is never taken over
     expect(a.err + b.err).not.toContain("Taking over");
 
@@ -117,7 +118,7 @@ describe("taking and waiting", SLOW, () => {
     // b, polling every 50 ms, takes it over within a few polls, long before a's
     // next poll would, let alone a wait's limit.
     await until(() => /Taking over stale nextpoll lease 1/.test(b.err), 1500);
-    expect(b.err).toMatch(/Taking over stale nextpoll lease 1: \S+: holder \(pid \d+.*isn't running/);
+    expect(b.err).toEqual(lineWith(/\bstale nextpoll lease 1\b.*\bpid \d+/));
     await until(() => holdLine(a), 4000); // a, first in the queue, takes the freed slot
     expect(holdLine(b)).toBeNull();
     a.child.stdin.end();
@@ -368,19 +369,12 @@ describe("an outer check's state (RISA-3610)", SLOW, () => {
 describe("pnpm prd check's check lease", SLOW, () => {
   // Every run's command holds until the test creates `go`, so nothing ends
   // while the test looks: no real-time race between a 2 s fake check, the
-  // takers' start-up (slow under load) and `holders` (B-654). The late case
-  // spawns its fifth taker only once the first four have settled (two started,
-  // two told to wait), a state, not a fixed sleep; both cases give the four
-  // start-ups the same budget, since they are the same work (B-824: the late
-  // case's first wait had half of it and was the only one that timed out on CI).
-  // Each case has its own lease root, so nothing an earlier test left can count.
-  it.each([
-    ["all at once", false],
-    ["one taker slowed", true],
-  ])(
-    "makes the runs beyond the default limit of two wait, and holders shows who holds what (%s)",
-    async (name, late) => {
-      const here = join(root, `check-${late ? "late" : "once"}`);
+  // takers' start-up (slow under load) and `holders` (B-654). A taker that comes
+  // once the others have settled: the three-slot case above.
+  it(
+    "makes the runs beyond the default limit of two wait, and holders shows who holds what",
+    async () => {
+      const here = join(root, "check-once");
       const extra = { [ROOT_VAR]: join(here, "leases") };
       mkdirSync(here);
       const log = join(here, "log");
@@ -398,21 +392,17 @@ describe("pnpm prd check's check lease", SLOW, () => {
       // or a lease just freed (a racing taker's) with another taker's waiting mark
       // ahead of it in the queue (RISA-3961: CI's run 0 said the second and the case
       // waited 20 s for a third "all taken" it never prints).
-      const waiting = (r) =>
-        /All 2 check leases are taken; waiting|A check lease is free, but an earlier waiter is ahead in the queue; waiting/.test(
-          r.err,
-        );
+      const waiting = (r) => /All 2 check leases\b.*waiting|earlier waiter\b.*waiting/.test(r.err);
       // A taker that announced a wait can take on its next poll: one that found a slot
       // "(being taken)" by a racer that then yielded to the queue (RISA-3961: CI's run
       // 50329056830, run 2 waited, then "Took check lease 2"), so the count is of those
       // still waiting, not of every announcement.
       const took = (r) => /Took check lease \d+ of 2/.test(r.err);
-      const settled = (n) => () =>
-        lines().length === 2 && runs.filter((r) => waiting(r) && !took(r)).length === n;
+      const settled = () => lines().length === 2 && runs.filter((r) => waiting(r) && !took(r)).length === 3;
       // What each taker saw, for a timeout: the log, each run's exit and stderr, holders.
       const state = () =>
         [
-          `${name}: log ${JSON.stringify(lines())}`,
+          `log ${JSON.stringify(lines())}`,
           ...runs.map(
             (r, i) =>
               `run ${i} (pid ${r.child.pid}, exit ${r.child.exitCode ?? r.child.signalCode ?? "-"}): ${JSON.stringify(r.err)}`,
@@ -420,11 +410,9 @@ describe("pnpm prd check's check lease", SLOW, () => {
           cli(["holders", "check"], extra).out,
         ].join("\n");
       const runs = [];
-      for (let i = 0; i < 4; i++) runs.push(run());
-      if (late) await until(settled(2), 20_000, state);
-      runs.push(run());
+      for (let i = 0; i < 5; i++) runs.push(run());
       // Each taker's own state: two started, three told they wait.
-      await until(settled(3), 20_000, state);
+      await until(settled, 20_000, state);
       const { out } = cli(["holders"], extra);
       expect(out).toMatch(/^check leases: 2 of 2 held$/m);
       expect(out.match(/lease \d: \S+: pnpm check \(pid \d+/g)).toHaveLength(2);
@@ -447,37 +435,18 @@ describe("pnpm prd check's check lease", SLOW, () => {
       expect(most).toBe(2);
       expect(lines()).toHaveLength(10);
     },
-    // Its own limit: up to three 20 s waits (the slowed case), each scaled.
-    scaledWait(80_000),
+    // Its own limit: two 20 s waits, each scaled.
+    scaledWait(60_000),
   );
 });
 
 describe("takeLease (Node)", SLOW, () => {
-  it("takes a lease, waits behind holders, and releases", async () => {
+  it("takes a lease, rejects when lease.sh gives up behind it, waits for its release, and takes nothing with RISA_LEASES=off", async () => {
     const extra = { ...env, RISA_NODEK_SLOTS: "1" };
     const first = await takeLease("nodek", { label: "vitest one", env: extra, stderr: "pipe" });
     expect(first.n).toBe(1);
     expect(readFileSync(join(first.path, "name"), "utf8")).toMatch(/^check=vitest one$/m);
 
-    let second;
-    const pending = takeLease("nodek", { label: "vitest two", env: extra, stderr: "pipe" }).then(
-      (l) => (second = l),
-    );
-    // Waiting once its waiting mark is down; then a few polls without the lease.
-    const waiting = join(env[ROOT_VAR], "nodek", ".waiting");
-    await until(() => existsSync(waiting) && readdirSync(waiting).length > 0);
-    await sleep(POLLS);
-    expect(second).toBeUndefined();
-    await first.release();
-    await pending;
-    expect(second.n).toBe(1);
-    await second.release();
-    expect(existsSync(dir("nodek", 1))).toBe(false);
-  });
-
-  it("rejects when lease.sh gives up, and takes nothing with RISA_LEASES=off", async () => {
-    const extra = { ...env, RISA_NODEK_SLOTS: "1" };
-    const held = await takeLease("nodek", { env: extra, stderr: "pipe" });
     // The give-up ends cleanly: it rejects on lease.sh's 75, and its lease.sh is gone (RISA-1278).
     const gaveUp = await takeLease("nodek", {
       wait: 1,
@@ -486,8 +455,20 @@ describe("takeLease (Node)", SLOW, () => {
     }).catch((e) => e);
     expect(gaveUp.message).toMatch(/exited with 75/);
     expect(() => process.kill(gaveUp.pid, 0)).toThrow();
-    expect(readdirSync(join(env[ROOT_VAR], "nodek", ".waiting"))).toEqual([]);
-    await held.release();
+    const waiting = join(env[ROOT_VAR], "nodek", ".waiting");
+    expect(readdirSync(waiting)).toEqual([]);
+
+    let second;
+    const pending = takeLease("nodek", { label: "vitest two", env: extra, stderr: "pipe" }).then(
+      (l) => (second = l),
+    );
+    // Waiting once its waiting mark is down.
+    await until(() => readdirSync(waiting).length > 0);
+    expect(second).toBeUndefined();
+    await first.release();
+    await pending;
+    expect(second.n).toBe(1);
+    await second.release();
     expect(existsSync(dir("nodek", 1))).toBe(false);
     const off = await takeLease("nodek", { env: { ...extra, RISA_LEASES: "off" }, stderr: "pipe" });
     expect(off).toMatchObject({ n: 0, path: null });

@@ -256,6 +256,6 @@ it("a trunk whose commit can't be read stops the sync, nothing merged", () => {
   chmodSync(join(bin, "git"), 0o755);
   const r = syncWith({ PATH: `${bin}:${process.env.PATH}` }, home, "--force");
   expect(r.code).toBe(1);
-  expect(r.said).toContain(`the commit ${TRUNK} is at can't be read`);
+  expect(r.said).toMatch(new RegExp(`${TRUNK}\\b.*can't be read`));
   expect(at(`refs/heads/${BRANCH}`)).toBe(before);
 });

@@ -18,6 +18,7 @@ import {
 } from "../test-support/lease-fixture.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runGroup } from "../test-support/test-temp.mjs";
+import { takeLease } from "./lease-take.ts";
 
 useLeaseFixture();
 
@@ -74,7 +75,6 @@ describe("a take that waits", SLOW, () => {
     writeFileSync(log, "");
     const w = start(["hold", "cost", "--label", "watched"], {
       ...extra,
-      RISA_LEASE_POLL: "0.5",
       RISA_CHECK_STATE: state,
       PATH: `${shims}:${process.env.PATH}`,
       SHIM_LOG: log,
@@ -206,39 +206,44 @@ describe("a take whose Node was killed", SLOW, () => {
 });
 
 describe("a kind's numbers", SLOW, () => {
-  it("are its owner's, by a declaration of its own; one nobody declared has a slot", () => {
+  it("are its owner's, by a declaration of its own; one nobody declared has a slot", async () => {
     const own = join(root, "own");
     mkdirSync(own);
     const kinds = join(own, "kinds.json");
-    writeFileSync(kinds, JSON.stringify({ mill: { slots: 2, waitSecs: 1, mark: ["mark.mjs"] } }));
+    writeFileSync(kinds, JSON.stringify({ mill: { slots: 2, waitSecs: 0, mark: ["mark.mjs"] } }));
     writeFileSync(join(own, "mark.mjs"), "console.log(41)\n");
-    /** @param {string} kind @param {string[]} more */
-    const take = (kind, ...more) => {
-      const who = [
-        "--pid",
-        String(process.pid),
-        "--parent",
-        String(process.pid),
-        "--worktree",
-        "w",
-        "--label",
-        "l",
-      ];
-      const rule = ["--since", String(Date.now()), "--small-under", "180", "--pass", "600", ...more];
-      const at = ["--root", join(own, "leases"), "--kinds", kinds];
-      const LEASE = new URL("./lease.ts", import.meta.url).pathname;
-      return runGroup("node", [LEASE, "take", kind, ...who, ...rule, ...at], { env, encoding: "utf8" });
+    // Called in this process: the command's own reading of its words is every other case's.
+    const take = async (/** @type {string} */ kind, /** @type {Record<string, string>} */ extra = {}) => {
+      /** @type {string[]} */
+      const said = [];
+      const want = {
+        ...{
+          root: join(own, "leases"),
+          kinds,
+          kind,
+          env: { ...env, ...extra },
+          pid: process.pid,
+          parent: process.pid,
+        },
+        ...{ worktree: "w", label: "l", group: null, priority: false, expect: null, loadRun: false },
+        ...{ smallUnder: 180, passSecs: 600, waitSecs: null, since: Date.now() },
+      };
+      const taken = await takeLease(want, new AbortController().signal, (line) => said.push(line));
+      return { slot: taken?.slot ?? null, said: said.join("\n") };
     };
-    expect([take("mill"), take("mill"), take("mill")].map((r) => r.status)).toEqual([0, 0, 75]);
+    const slots = [];
+    for (let i = 0; i < 3; i++) slots.push((await take("mill")).slot);
+    expect(slots).toEqual([1, 2, null]);
     expect(readFileSync(join(own, "leases/mill/1/name"), "utf8")).toMatch(/^from=41$/m);
     // A command of the owner's that breaks costs a wait its estimate, not its turn.
     writeFileSync(join(own, "breaks.mjs"), 'process.kill(process.pid, "SIGKILL");\n');
-    writeFileSync(kinds, JSON.stringify({ mill: { slots: 2, usual: ["breaks.mjs"] } }));
-    const waited = take("mill", "--wait", "1");
-    expect(waited.status).toBe(75);
-    expect(waited.stderr).toMatch(/the usual times aren't known: .*ended by SIGKILL/);
-    expect(waited.stderr).toContain("Expected wait: unknown");
-    expect([take("loom"), take("loom", "--wait", "0")].map((r) => r.status)).toEqual([0, 75]);
+    writeFileSync(kinds, JSON.stringify({ mill: { slots: 2, waitSecs: 0, usual: ["breaks.mjs"] } }));
+    const waited = await take("mill");
+    expect(waited.slot).toBeNull();
+    expect(waited.said).toMatch(/usual times .*ended by SIGKILL/);
+    expect(waited.said).toContain("Expected wait: unknown");
+    expect((await take("loom")).slot).toBe(1);
+    expect((await take("loom", { RISA_LOOM_WAIT: "0" })).slot).toBeNull();
   });
 
   it("are beaten by the kind's own variables", async () => {

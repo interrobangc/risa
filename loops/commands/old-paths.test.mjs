@@ -2,12 +2,12 @@
 // path from the project's pinned release, so each path and command line below is a contract. Each line is
 // written out as its starter builds it, never taken from it: a change to both would pass.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { releaseCommand } from "../sessions/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
-import { env as recoverEnv, loops, main, useRecoverRepo } from "../test-support/recover-fixture.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 describe("the workshop's scripts, by an older release's command lines", () => {
@@ -86,8 +86,7 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     git(repo, "add", "plans");
     git(repo, "commit", "-q", "-m", "docs: plan lathe");
     git(repo, "branch", "prd/lathe", "dev");
-    const first = run("bash", [script("new.sh"), "slice", "lathe", "1"]);
-    expect(first.status, first.said).toBe(0);
+    git(repo, "worktree", "add", "-q", "-b", "slice/lathe/1", tree("lathe-1"), "prd/lathe");
     const head = git(tree("lathe-1"), "rev-parse", "HEAD");
     const again = run("bash", [script("new.sh"), "slice", "lathe", "1", "--restart"]);
     // The words are taken and the slice's own start is reached: this fixture has no prompt to build, which ends it.
@@ -98,7 +97,7 @@ describe("the workshop's scripts, by an older release's command lines", () => {
   });
 
   it("rm.sh <name> --no-registry --force (dispatch/launch-left.ts), after a refusal without it", () => {
-    expect(run("bash", [script("new.sh"), "prd", "mill"]).status).toBe(0);
+    git(repo, "worktree", "add", "-q", "-b", "prd/mill", tree("mill"), "dev");
     writeFileSync(join(tree("mill"), "wip.txt"), "uncommitted\n");
     expect(run("bash", [script("rm.sh"), "mill", "--no-registry"]).status).toBe(1);
     expect(existsSync(tree("mill"))).toBe(true);
@@ -120,7 +119,7 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     leftBy("kit-1", "7", "slice-kit-1");
     const r = run("bash", [script("rm.sh"), "kit-1"]);
     expect(r.status, r.said).toBe(0);
-    expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
+    expect(r.stdout).toEqual(lineWith(/^Removed kit-1\b/, "slice/kit/1", "prd/kit"));
     expect([tree("kit-1"), tree(".slots/7")].map((f) => existsSync(f))).toEqual([false, false]);
     expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");
     // A slice's record stays, its end written (RISA-3500).
@@ -166,18 +165,12 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     // The tick says how a tidy went by its last line (tidyResult).
     expect(r.said.trim().split("\n").at(-1)).toMatch(/^tidy: went through \d+ safe$/);
   });
-});
 
-describe("recover.sh, by the watchdog's command line", () => {
-  useRecoverRepo();
   it("recover.sh --unattended (dispatch/watchdog.ts) runs as a program, and answers 75 while another recover runs", () => {
-    writeFileSync(join(loops, ".recover.lock"), `${process.pid}\n`);
-    const r = runGroup(join(main, "loops/commands/recover.sh"), ["--unattended"], {
-      cwd: main,
-      env: recoverEnv,
-      encoding: "utf8",
-    });
-    rmSync(join(loops, ".recover.lock"));
-    expect(r.status, r.stderr).toBe(75);
+    mkdirSync(join(repo, ".loops"), { recursive: true });
+    writeFileSync(tree(".recover.lock"), `${process.pid}\n`);
+    const r = run(script("recover.sh"), ["--unattended"]);
+    rmSync(tree(".recover.lock"));
+    expect(r.status, r.said).toBe(75);
   });
 });

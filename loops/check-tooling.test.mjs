@@ -846,14 +846,14 @@ describe("the help tests of a command's changed options (RISA-2393)", () => {
     expect(flag.tooling).toContain("loops/prd-help.test.mjs");
     expect(flag.tooling).not.toContain("loops/help-other.test.mjs");
     expect(flag.script).toContain("loops/prd-help.test.mjs");
-    for (const after of [
-      { "loops/fmt.mjs": 'export const fmt = (a) => (a === "--tail" ? 1 : 0);\n' },
-      { "loops/job.mjs": JOB("", "2") },
-    ]) {
-      const other = picked(after);
-      expect(other.tooling).not.toContain("loops/prd-help.test.mjs");
-      expect(other.script).not.toContain("loops/prd-help.test.mjs");
-    }
+    // Both in one change: neither selects it.
+    const other = picked({
+      "loops/fmt.mjs": 'export const fmt = (a) => (a === "--tail" ? 1 : 0);\n',
+      "loops/job.mjs": JOB("", "2"),
+    });
+    expect(other.tooling).toContain("loops/job.test.mjs");
+    expect(other.tooling).not.toContain("loops/prd-help.test.mjs");
+    expect(other.script).not.toContain("loops/prd-help.test.mjs");
   });
 });
 
@@ -969,10 +969,11 @@ if [ -n "$STUB_LATE" ]; then
 fi
 exec sleep 300
 `;
-  const late = async (after) => {
+  /** The step on a run reporting after AFTER seconds, or never, the grace GRACE seconds. */
+  const late = async (after, grace) => {
     const vitest = join(root, "vitest-late");
     writeFileSync(vitest, LATE, { mode: 0o755 });
-    process.env.RISA_TOOLING_DONE_GRACE = "1";
+    process.env.RISA_TOOLING_DONE_GRACE = grace;
     if (after) process.env.STUB_LATE = after;
     else delete process.env.STUB_LATE;
     return toolingStep({ root, projects: ["t:unit"], vitest, load: () => null });
@@ -981,7 +982,7 @@ exec sleep 300
   it(
     "passes a run whose report lands after the grace but within the longer bound",
     async () => {
-      expect(await late("2")).toBe(0);
+      expect(await late("2", "1")).toBe(0);
     },
     scaledWait(30_000),
   );
@@ -989,7 +990,7 @@ exec sleep 300
   it(
     "fails a run that never writes its report",
     async () => {
-      expect(await late("")).toBe(1);
+      expect(await late("", "0.1")).toBe(1);
     },
     scaledWait(30_000),
   );

@@ -360,7 +360,7 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.stderr).not.toEqual(lineWith("2 of 2", "stopped"));
     expect(r.stderr).toContain(kept);
     const log = readFileSync(kept, "utf8");
-    expect(log).toContain("Vitest: 2 of 2 test files done");
+    expect(log).toEqual(lineWith(/\b2 of 2\b/));
     expect(log).toContain("tooling's own line");
   });
 

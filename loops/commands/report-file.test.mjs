@@ -1,6 +1,7 @@
 // `risa report file` (report-file.ts) on a fixture backlog and mailbox: where each report ends,
-// and that its message is done only then. Forwarding with --risa is in report.test.mjs.
+// and that its message is done only then. The command runs in this process, once as a process of its own. Forwarding with --risa is in report.test.mjs.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +9,10 @@ import { makeRepo, sampleData } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { createMessage, listMessages } from "../messaging/messages.ts";
 import { reportMessage } from "../attention/report.ts";
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
 
 const CLI = fileURLToPath(new URL("./report.ts", import.meta.url));
 const TAG = "[signal job-failed:quick]";
@@ -87,8 +92,10 @@ const report = (what, { evidence = "seen once", project = "sample" } = {}) =>
     to: "sample",
     text: reportMessage({ kind: "fault", what, evidence, session: "prd-x", project }),
   }).id;
-const file = (...args) =>
-  runGroup(process.execPath, [CLI, "file", ...args], { cwd: repo, encoding: "utf8", env });
+const file = async (...args) => {
+  const { status, out, err } = await runInProc(CLI, ["file", ...args], { cwd: repo, env });
+  return { status, stdout: out, stderr: err };
+};
 const undone = () => listMessages(env.RISA_MESSAGES_DIR).map((m) => m.id);
 /** The backlog's items as their text, by id. */
 const items = () =>
@@ -101,9 +108,10 @@ const items = () =>
 const unchanged = () => expect(git("rev-parse", "HEAD")).toBe(start);
 
 describe("report file", () => {
-  it("notes an open sure match, and a rerun that finds the note only finishes", () => {
+  it("notes an open sure match, and a rerun that finds the note only finishes", async () => {
     const id = report("the gate STICKS in rain");
-    const r = file(id);
+    // As a process of its own.
+    const r = runGroup(process.execPath, [CLI, "file", id], { cwd: repo, encoding: "utf8", env });
     expect(r.status, r.stderr).toBe(0);
     expect(items()["SAM-1"]).toMatch(new RegExp(`Report ${id} \\(fault\\) from prd-x in sample`));
     expect(undone()).toEqual([]);
@@ -112,31 +120,31 @@ describe("report file", () => {
     const { doneAt: _done, ...open } = JSON.parse(readFileSync(box, "utf8"));
     writeFileSync(box, JSON.stringify(open));
     const tip = git("rev-parse", "HEAD");
-    expect(file(id).status).toBe(0);
+    expect((await file(id)).status).toBe(0);
     expect(git("rev-parse", "HEAD")).toBe(tip);
     expect(undone()).toEqual([]);
-    expect(file(id).status).toBe(1);
+    expect((await file(id)).status).toBe(1);
   });
 
-  it("reopens a finished sure match", () => {
-    const r = file(report("The lamp flickers at dusk"));
+  it("reopens a finished sure match", async () => {
+    const r = await file(report("The lamp flickers at dusk"));
     expect(r.status, r.stderr).toBe(0);
     expect(items()["SAM-2"]).toMatch(/- status: triaged[\s\S]*Reopened/);
     expect(undone()).toEqual([]);
   });
 
-  it("reopens a finished one into the topic named (RISA-2631)", () => {
-    const r = file(report("The lamp flickers at dusk"), "--prd", "fixes-lamp");
+  it("reopens a finished one into the topic named (RISA-2631)", async () => {
+    const r = await file(report("The lamp flickers at dusk"), "--prd", "fixes-lamp");
     expect(r.status, r.stderr).toBe(0);
     expect(items()["SAM-2"]).toMatch(/- status: triaged\n- prd: fixes-lamp/);
   });
 
-  it("adds what matches nothing to the topic named, and refuses with none named", () => {
+  it("adds what matches nothing to the topic named, and refuses with none named", async () => {
     const id = report("A heron eats every fish", { project: "pond" });
-    expect(file(id).status).toBe(1);
+    expect((await file(id)).status).toBe(1);
     unchanged();
     expect(undone()).toEqual([id]);
-    const r = file(id, "--prd", "gate");
+    const r = await file(id, "--prd", "gate");
     expect(r.status, r.stderr).toBe(0);
     expect(items()["SAM-12"]).toMatch(/bug · A heron eats every fish[\s\S]*- status: triaged\n- prd: gate/);
     expect(items()["SAM-12"]).toContain("- notify: pond");
@@ -145,37 +153,39 @@ describe("report file", () => {
     expect(undone()).toEqual([]);
   });
 
-  it("reopens a signal's item when the reporter's release has the fix, else notes it", () => {
+  it("reopens a signal's item when the reporter's release has the fix, else notes it", async () => {
     const evidence = "log; Risa 1.0.0";
-    expect(file(report(`A job died ${TAG}`, { evidence })).status).toBe(0);
+    expect((await file(report(`A job died ${TAG}`, { evidence }))).status).toBe(0);
     expect(items()["SAM-4"]).toContain("- status: triaged");
-    expect(file(report("A job died [signal job-failed:slow]", { evidence, project: "pond" })).status).toBe(0);
+    expect(
+      (await file(report("A job died [signal job-failed:slow]", { evidence, project: "pond" }))).status,
+    ).toBe(0);
     expect(items()["SAM-5"]).toMatch(/- status: live[\s\S]*- notify: pond[\s\S]*not a reopen/);
     expect(undone()).toEqual([]);
   });
 
-  it("notes any report from a release that lacks the fix; one whose release isn't told reopens (RISA-5462)", () => {
+  it("notes any report from a release that lacks the fix; one whose release isn't told reopens (RISA-5462)", async () => {
     const lacks = { evidence: "seen on it all day, Risa 1.0.0", project: "pond" };
-    expect(file(report("The slow check died", lacks)).status).toBe(0);
+    expect((await file(report("The slow check died", lacks))).status).toBe(0);
     expect(items()["SAM-5"]).toMatch(/- status: live[\s\S]*not a reopen/);
     // The only release its words name is the reporter's; two could be either.
-    expect(file(report("The slow check died", { evidence: "on v1.0.0." })).status).toBe(0);
+    expect((await file(report("The slow check died", { evidence: "on v1.0.0." }))).status).toBe(0);
     expect(items()["SAM-5"]).toContain("- status: live");
     // A build's tag is its own, read whole: the first lacks the fix, as only its own tag says.
-    expect(file(report("The slow check died", { evidence: "Risa 1.0.0+b1-." })).status).toBe(0);
+    expect((await file(report("The slow check died", { evidence: "Risa 1.0.0+b1-." }))).status).toBe(0);
     expect(items()["SAM-5"]).toContain("- status: live");
     // The second has it, and what is no release's version names none.
     for (const evidence of ["Risa 1.0.0+b2", "Risa 1.0.0rc1"]) {
-      expect(file(report("The slow check died", { evidence })).status).toBe(0);
+      expect((await file(report("The slow check died", { evidence }))).status).toBe(0);
       expect(items()["SAM-5"], evidence).toContain("- status: triaged");
       git("reset", "-q", "--hard", start);
     }
-    expect(file(report("The slow check died", { evidence: "v1.0.0, then v9.9.9" })).status).toBe(0);
+    expect((await file(report("The slow check died", { evidence: "v1.0.0, then v9.9.9" }))).status).toBe(0);
     expect(items()["SAM-5"]).toContain("- status: triaged");
   });
 
-  it("notes a match that is built but not landed, keeping its commit", () => {
-    expect(file("The hose leaks", "--evidence", "a puddle").status).toBe(0);
+  it("notes a match that is built but not landed, keeping its commit", async () => {
+    expect((await file("The hose leaks", "--evidence", "a puddle")).status).toBe(0);
     expect(items()["SAM-6"]).toMatch(
       /- commit: abc1234[\s\S]*from tender in sample: The hose leaks\. Evidence: a puddle/,
     );
@@ -187,20 +197,20 @@ describe("report file", () => {
     ["one named in lower case (RISA-5307)", "The stairs creak, as before (sam-10)", ["SAM-10"]],
     ["a dropped match", "The fence is painted badly", ["SAM-7"]],
     ["two finished ones", "The bell rings twice", ["SAM-8", "SAM-9"]],
-  ])("files nothing on %s, and lists it", (_what, what, ids) => {
+  ])("files nothing on %s, and lists it", async (_what, what, ids) => {
     const id = report(what);
-    const r = file(id, "--prd", "gate");
+    const r = await file(id, "--prd", "gate");
     expect(r.status, r.stderr).toBe(3);
     for (const x of ids) expect(r.stdout).toContain(x);
     unchanged();
     expect(undone()).toEqual([id]);
   });
 
-  it("takes the session's word for a look-alike: --on files it there, --new adds", () => {
+  it("takes the session's word for a look-alike: --on files it there, --new adds", async () => {
     const what = "In rain sticks the gate";
-    expect(file(report(what), "--on", "SAM-1").status).toBe(0);
+    expect((await file(report(what), "--on", "SAM-1")).status).toBe(0);
     expect(items()["SAM-1"]).toContain(what);
-    expect(file(report(what), "--new", "--prd", "gate").status).toBe(0);
+    expect((await file(report(what), "--new", "--prd", "gate")).status).toBe(0);
     expect(items()["SAM-12"]).toContain(what);
     expect(undone()).toEqual([]);
   });
@@ -221,25 +231,25 @@ describe("report file", () => {
     git("commit", "-qam", "chore: topics");
   };
 
-  it("files into the inbox when the project has no open fix topic (RISA-3180), else names the open ones", () => {
+  it("files into the inbox when the project has no open fix topic (RISA-3180), else names the open ones", async () => {
     topics(["gate", "—"], ["fixes-old", "done"]);
     for (const [topic, what] of [
       ["fixes-bug", "A heron eats every fish"],
       ["fixes-old", "The kettle never boils"],
     ]) {
-      const r = file(report(what), "--prd", topic);
+      const r = await file(report(what), "--prd", topic);
       expect(r.status, r.stderr).toBe(0);
     }
     expect(items()["SAM-12"]).toMatch(/A heron[\s\S]*- status: inbox\n- prd: *\n/);
     expect(items()["SAM-13"]).toMatch(/The kettle[\s\S]*- status: inbox/);
     expect(undone()).toEqual([]);
     // A finished one it surely is reopens in its own topic.
-    expect(file(report("The lamp flickers at dusk"), "--prd", "fixes-bug").status).toBe(0);
+    expect((await file(report("The lamp flickers at dusk"), "--prd", "fixes-bug")).status).toBe(0);
     expect(items()["SAM-2"]).toMatch(/- status: triaged\n- prd: gate/);
     // Its own closed: the inbox, and the line says so.
     git("reset", "-q", "--hard", start);
     topics(["gate", "done"], ["fixes-old", "done"]);
-    const back = file(report("The lamp flickers at dusk"), "--prd", "fixes-old");
+    const back = await file(report("The lamp flickers at dusk"), "--prd", "fixes-old");
     expect(back.status, back.stderr).toBe(0);
     expect(back.stdout).toContain("inbox");
     // It says which topic was refused too (RISA-5345).
@@ -247,36 +257,36 @@ describe("report file", () => {
     expect(items()["SAM-2"]).toMatch(/- status: inbox\n- prd: *\n/);
     git("reset", "-q", "--hard", start);
     topics(["fixes-ui", "standing"]);
-    const r = file(report("A heron eats every fish"), "--prd", "fixes-bug");
+    const r = await file(report("A heron eats every fish"), "--prd", "fixes-bug");
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("fix topics: fixes-ui");
     expect(items()["SAM-12"]).toBeUndefined();
   });
 
-  it("with no topic given, a finished one whose own topic is done reopens in the inbox (RISA-5346)", () => {
+  it("with no topic given, a finished one whose own topic is done reopens in the inbox (RISA-5346)", async () => {
     topics(["gate", "done"]);
-    const r = file(report("The lamp flickers at dusk"));
+    const r = await file(report("The lamp flickers at dusk"));
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("inbox");
     expect(items()["SAM-2"]).toMatch(/- status: inbox\n- prd: *\n/);
   });
 
-  it("a reopen its topic refuses leaves the project to tell unwritten (RISA-5308)", () => {
+  it("a reopen its topic refuses leaves the project to tell unwritten (RISA-5308)", async () => {
     topics(["gate", "—"], ["fixes-old", "done"], ["fixes-ui", "standing"]);
     const id = report("The lamp flickers at dusk", { project: "pond" });
-    expect(file(id, "--prd", "fixes-old").status).toBe(1);
+    expect((await file(id, "--prd", "fixes-old")).status).toBe(1);
     expect(items()["SAM-2"]).not.toContain("pond");
-    expect(file(id, "--prd", "gate").status).toBe(0);
+    expect((await file(id, "--prd", "gate")).status).toBe(0);
     expect(items()["SAM-2"]).toMatch(/- status: triaged[\s\S]*- notify: pond/);
   });
 
-  it("refuses a message that isn't a report", () => {
+  it("refuses a message that isn't a report", async () => {
     const { id } = createMessage(env.RISA_MESSAGES_DIR, {
       from: { project: "pond", machine: "mac-a", session: "s" },
       to: "sample",
       text: "Is the gate fixed?",
     });
-    expect(file(id).status).toBe(1);
+    expect((await file(id)).status).toBe(1);
     expect(undone()).toEqual([id]);
   });
 });

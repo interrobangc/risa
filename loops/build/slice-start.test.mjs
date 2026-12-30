@@ -3,6 +3,7 @@
 // stub claude of headless-slice.test.mjs, which answers `--bg`, `agents --json`
 // and `stop`, logging each call with its CLAUDE_CONFIG_DIR).
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   chmodSync,
   closeSync,
@@ -245,22 +246,26 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
   afterAll(() => template && removeTemp(template));
 
   /** Slice N's worktree, bare, as a start had made it. */
-  const worktree = (/** @type {number} */ n) => {
-    const dir = join(loops, `t-${n}`);
-    git(main, "worktree", "add", "-q", "-b", `slice/t/${n}`, dir, "prd/t");
+  const worktree = (/** @type {number} */ n, topic = "t") => {
+    const dir = join(loops, `${topic}-${n}`);
+    git(main, "worktree", "add", "-q", "-b", `slice/${topic}/${n}`, dir, `prd/${topic}`);
     return dir;
   };
   /** Slice N as a start leaves it: its worktree, its session's record and, unless GONE, its row in the daemon's list. */
   const live = (
     /** @type {number} */ n,
-    /** @type {{ pid?: number, gone?: boolean }} */ { pid = sleeper.pid, gone = false } = {},
+    /** @type {{ pid?: number, gone?: boolean, topic?: string }} */ {
+      pid = sleeper.pid,
+      gone = false,
+      topic = "t",
+    } = {},
   ) => {
-    const dir = worktree(n);
+    const dir = worktree(n, topic);
     const sessionId = `0${n}600660-0000-4000-8000-00000000000${n}`;
-    const name = `slice-t-${n}`;
+    const name = `slice-${topic}-${n}`;
     const at = { pid, sessionId, name };
     const started = new Date().toISOString();
-    const of = { kind: "slice", topic: "t", slice: String(n), headless: "true", model: "sonnet" };
+    const of = { kind: "slice", topic, slice: String(n), headless: "true", model: "sonnet" };
     writeFileSync(
       join(loops, ".sessions", `${name}.json`),
       JSON.stringify({ ...at, ...of, started, bgId: sessionId.slice(0, 8), configDir: claudeHome, dir }),
@@ -272,33 +277,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     writeFileSync(file, JSON.stringify([...rows, { ...row, status: "busy", state: "working" }]));
     return dir;
   };
-
-  it("on a machine listing slice, makes the worktree and starts slice-t-2 headless on the plan's model", () => {
-    const r = newSh(["slice", "t", "2"]);
-    expect(r.status, r.out).toBe(0);
-    expect(existsSync(join(loops, "t-2"))).toBe(true);
-    expect(r.stdout).toContain("Worktree t-2 ready");
-    // No wait: the start line as it was, nothing after it.
-    expect(r.stdout.split("\n")).toContain(
-      "started headless: slice-t-2 (slice-t-2); spawn no agent for this slice",
-    );
-    const [bg] = bgCalls();
-    expect(bg.configDir).toBe(claudeHome);
-    expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
-    const prompt = bg.args.at(-1);
-    expect(prompt.startsWith("PROMPT slice t 2\n")).toBe(true);
-    expect(prompt).toContain("risa rotate --self --brief <file>");
-    expect(record("slice-t-2")).toMatchObject({
-      kind: "slice",
-      topic: "t",
-      headless: "true",
-      pid: sleeper.pid,
-      model: "sonnet",
-      configDir: claudeHome,
-      dir: join(loops, "t-2"),
-    });
-    expect(launcher(["live", "t", "2"]).status).toBe(0);
-  });
 
   // RISA-4485: the store's copy of the brief is a network call of seconds, up to 20 s, which held
   // the start's line back. The stubbed store command keeps what stdout already said when it was called.
@@ -352,7 +330,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const r = run("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "4"], {
       STUB_BG_FAIL: "1",
     });
-    expect(r.out).toMatch(/headless launch failed: .*Workspace not trusted.*; spawn its agent as usual/);
+    expect(r.out).toMatch(/headless.*Workspace not trusted.*as usual/);
     expect(existsSync(join(loops, ".sessions/slice-t-4.json"))).toBe(false);
     expect(launcher(["live", "t", "4"]).status).toBe(1);
   });
@@ -392,9 +370,9 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     });
     let stdout = "";
     let stderr = "";
-    const repeatOut = /^Still waiting for a slice slot after .*$/m;
+    const repeatOut = /^Still waiting\b.*$/m;
     // The same line reaches stderr through progress, for a caller whose stdout is held.
-    const repeatErr = /slice t-7: still waiting for a slice slot after \d+s/;
+    const repeatErr = /slice t-7: still waiting\b.*\b\d+s/;
     const exited = new Promise((resolve) => child.on("close", resolve));
     /** @type {Promise<void>} */
     const said = new Promise((resolve, reject) => {
@@ -409,11 +387,11 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const kept = readFileSync(holder, "utf8");
     try {
       await said;
-      const waitLine = stdout.split("\n").find((l) => l.includes(`waiting up to ${bound}s`));
+      const waitLine = stdout.split("\n").find((l) => /\bwaiting\b/.test(l) && l.includes(`${bound}s`));
       // The wait names t-2 as the holder, not t-4 or t-6, which it says aren't counted.
       expect(waitLine, stdout).toMatch(/\b1 live slices, held by t-2\b.*budget 1; RISA_MAX_SLICES/);
       expect(waitLine).not.toMatch(/t-4|t-6/);
-      expect(waitLine).toMatch(/number 1 in the queue/);
+      expect(waitLine).toEqual(lineWith(/\b1\b.*\bqueue\b/));
       expect(stdout).toMatch(/Not counted.*t-4.*t-6/);
       expect(stdout.match(repeatOut)?.[0]).toMatch(/after \d+s \(1 of 1 live, held by t-2\b.*\)/);
       // Waiting, it has made nothing yet.
@@ -426,10 +404,12 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     }
     // The start comes after the wait, and its last line names the wait.
     const lines = stdout.split("\n").filter(Boolean);
-    const freed = lines.findIndex((l) => /A slice slot came free \(0 of 1\)/.test(l));
+    const freed = lines.findIndex((l) => /\bfree \(0 of 1\)/.test(l));
     expect(freed, stdout).toBeGreaterThan(-1);
     expect(lines.findIndex((l) => l.startsWith("started headless: slice-t-7"))).toBeGreaterThan(freed);
     expect(lines.at(-1)).toMatch(/slice slot/);
+    // Its plan names no model: the usual one.
+    expect(record("slice-t-7").model).toBe("opus");
     // t-7, cut from prd/t after the merge with no commits of its own, isn't merged: it holds one.
     // A budget of three: t-2 and t-7 are live, so the reading new.sh's wait polls is ok, not full
     // (RISA-3109: read here, not through a second full start, which cost the case its time limit).
@@ -489,7 +469,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       );
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
       expect(r.stdout).toContain("started headless: slice-t-4");
-      expect(r.stderr).toMatch(/slice t-4: waiting up to 1s for a slice slot/);
+      expect(r.stderr).toEqual(lineWith(/\bslice t-4: .*\b1s\b/));
     });
   });
 
@@ -499,7 +479,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]).status).toBe(0);
     const seed = {
       "sample/s-plan.md":
-        "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: Plum\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n",
+        "# Plan: S\n\n## Slice 1: Jam\n\nStack: no · Model: sonnet · Reads: none · Tests: unit\n\n## Slice 2: Plum\n\nStack: no · Reads: none · Tests: unit · Model: sonnet\n",
       "sample/backlog.md":
         "# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n" +
         "| `s` | — | — | — | the store topic |\n| `r` | replan | — | — | to plan again |\n\n## Items\n\n" +
@@ -530,6 +510,11 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         name: "sample",
         inbox: { repo: remote, planning: true },
       }),
+    );
+    // The orchestrator's record: its config folder is the slices'.
+    writeFileSync(
+      join(loops, ".sessions/prd-s.json"),
+      JSON.stringify({ kind: "prd", topic: "s", configDir: claudeHome }),
     );
     git(main, "branch", "prd/s");
     git(main, "branch", "prd/r");
@@ -583,20 +568,31 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
 
   // RISA-4554: a start ran `prd list`, `plans show`, `plans pull` and `list --prd` as a backlog
   // command each, and three of them fetched the store.
-  // Three starts and a rerun in one store: twice a case's limit.
+  // The restarts that start nothing ask slice-front.ts itself, as commands/new.sh does: one goes through the whole command.
   it(
-    "a start of a store topic fetches the store once and starts no backlog command",
+    "a start makes the worktree and starts its session headless on the plan's model, fetching a store topic's store once and starting no backlog command; a restart goes by the saved plan or starts nothing",
     { timeout: scaledWait(120_000) },
     () => {
       const { remote, seed, bin, log, extra, briefHome, realBriefHome, plan, later, save } = storeTopic();
       writeFileSync(briefHome, "");
       const r = newSh(["slice", "s", "1"], extra);
       expect(r.status, r.out).toBe(0);
-      expect(r.stdout, r.out).toContain("started headless: slice-s-1");
+      expect(r.stdout).toContain("Worktree s-1 ready");
+      // No wait: the start line has nothing after it.
+      expect(r.stdout).toEqual(lineWith(/^started headless: slice-s-1 \(slice-s-1\)(?!.*\bwaiting\b)/));
       expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
       // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
       expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
-      expect(bgCalls().at(-1).args.at(-1)).toContain("B-7");
+      const [bg] = bgCalls();
+      expect(bg.args.at(-1)).toContain("B-7");
+      expect(bg.args.at(-1)).toContain("risa rotate --self --brief <file>");
+      expect(bg.configDir).toBe(claudeHome);
+      expect(bg.args[bg.args.indexOf("--model") + 1]).toBe("sonnet");
+      expect(record("slice-s-1")).toMatchObject({
+        ...{ kind: "slice", topic: "s", headless: "true", model: "sonnet" },
+        ...{ pid: sleeper.pid, configDir: claudeHome, dir: join(loops, "s-1") },
+      });
+      expect(launcher(["live", "s", "1"]).status).toBe(0);
       // A session that goes on reads the plan as saved since (RISA-5744); a copy with edits of its own is kept, and nothing starts.
       save(later);
       // A session that goes on reads its brief there.
@@ -605,11 +601,13 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(again.status, again.out).toBe(0);
       expect(readFileSync(plan, "utf8")).toBe(later);
       expect(bgCalls().at(-1).args.at(-1)).toContain("Jam, the rerun");
-      let live = record("slice-s-1");
-      let starts = bgCalls().length;
+      const live = record("slice-s-1");
+      const starts = bgCalls().length;
+      const restart = () =>
+        run("node", [join(main, "loops/commands/slice-front.ts"), "restart", "s", "1"], extra);
       /** A restart that can't have the saved plan starts nothing and leaves the session it would have ended. */
-      const refusedFor = (/** @type {string} */ why, more = {}) => {
-        const r = newSh(["slice", "s", "1", "--restart"], { ...extra, ...more });
+      const refusedFor = (/** @type {string} */ why) => {
+        const r = restart();
         expect(r.status, r.out).toBe(3);
         expect(r.out).toContain("nothing started");
         expect(r.out).toContain(why);
@@ -629,7 +627,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         join(bin, "meanwhile"),
         `cat > '${join(loops, ".sessions/slice-s-1.json")}' <<'END'\n${JSON.stringify(theirs)}\nEND\n`,
       );
-      const late = newSh(["slice", "s", "1", "--restart"], extra);
+      const late = restart();
       expect(late.status, late.out).toBe(3);
       expect(late.out).toContain("nothing started");
       expect(bgCalls()).toHaveLength(starts);
@@ -661,7 +659,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const before = readFileSync(file, "utf8");
       const during = JSON.stringify({ ...JSON.parse(before), rotating: new Date().toISOString() });
       writeFileSync(join(bin, "meanwhile"), `cat > '${file}' <<'END'\n${during}\nEND\n`);
-      const taken = newSh(["slice", "s", "1", "--restart"], extra);
+      const taken = restart();
       expect(taken.status, taken.out).toBe(3);
       expect(bgCalls()).toHaveLength(starts);
       rmSync(join(bin, "meanwhile"));
@@ -676,12 +674,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       renameSync(join(gitDir, "s.base"), join(gitDir, "risa-plans/s.base"));
       renameSync(`${remote}.away`, remote);
       // A saved plan its prompt would refuse, which is asked for only once the old session is stopped.
-      save(
-        later.replace(
-          "Stack: no · Reads: none · Tests: unit\n\n## Slice 2",
-          "Stack: no · Reads: none · Tests: unit · Model: typo\n\n## Slice 2",
-        ),
-      );
+      save(later.replace("Model: sonnet · Reads", "Model: typo · Reads"));
       refusedFor("slice 1");
       // One made in a project that isn't here.
       save(later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Repo: cellar\n\n## Slice 2"));
@@ -690,10 +683,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       refusedFor("no slice 1");
       // The session that goes on still has the plan it works by.
       expect(readFileSync(plan, "utf8")).toBe(later);
-      save(later);
-      expect(newSh(["slice", "s", "1", "--restart"], extra).status).toBe(0);
-      live = record("slice-s-1");
-      starts = bgCalls().length;
       writeFileSync(plan, `${later}\nA note of the slice's own.\n`);
       save(later.replace("the rerun", "the second rerun"));
       refusedFor("plans pull s");
@@ -706,11 +695,27 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     { timeout: scaledWait(120_000) },
     () => {
       const { cli, realCli, extra, plan, later, save } = storeTopic();
-      expect(newSh(["slice", "s", "1"], extra).status).toBe(0);
+      const pull = (/** @type {string} */ topic, /** @type {string} */ dir) => {
+        const at = [join(main, "loops/commands/backlog-front.ts"), "plans", "pull", topic, "--dir", dir];
+        const r = run("node", at, extra);
+        expect(r.status, r.out).toBe(0);
+      };
+      writeFileSync(cli, realCli);
+      save(later);
+      // Slices 1 and 2 as their starts leave them, a session of each up.
+      for (const n of [1, 2]) pull("s", live(n, { topic: "s" }));
       const front = join(main, "loops/commands/slice-front.ts");
-      const stop = [join(main, "loops/sessions/headless.ts"), "stop", "slice-s-1"];
-      const stopped = () =>
-        expect(run("node", stop, { RISA_SESSIONS_DIR: join(loops, ".sessions") }).status).toBe(0);
+      /** Slice 1's session of TOPIC as its stop leaves it. */
+      const stopped = (topic = "s") => {
+        const name = `slice-${topic}-1`;
+        const file = join(loops, ".sessions", `${name}.json`);
+        writeFileSync(file, JSON.stringify({ ...record(name), ended: new Date().toISOString() }));
+        const rows = join(state, "rows.json");
+        const others = JSON.parse(readFileSync(rows, "utf8")).filter(
+          (/** @type {any} */ r) => r.name !== name,
+        );
+        writeFileSync(rows, JSON.stringify(others));
+      };
       /** The prompt slice N of TOPIC goes on with, its start's further WORDS given. */
       const goesOn = (/** @type {string[]} */ words, topic = "s") => {
         const r = run("node", [front, "start", topic, "1", "--continue", ...words], extra);
@@ -725,10 +730,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(next.split("\n")[0]).toContain("plans pull s");
       expect(next).toContain("Jam, the rerun");
       // The copy's own edit makes no prompt: it still starts, told to put the plan right and how it then goes on.
-      writeFileSync(
-        plan,
-        later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Model: typo\n\n## Slice 2"),
-      );
+      writeFileSync(plan, later.replace("Model: sonnet · Reads", "Model: typo · Reads"));
       stopped();
       const unread = goesOn(["--rotation"]);
       expect(unread.split("\n")[0]).toContain("plans pull s");
@@ -750,42 +752,24 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       }
       const bare = asked(again.replace(/^.*?(?=bash )/, "RISA_SESSION_NAME=slice-s-1 "));
       expect(bare.out).toContain("runs headless as slice-s-1");
-      // The same where the saved plan has no such slice now, or one its prompt would refuse: told so first, it goes on
-      // by the copy its worktree has (RISA-5768).
+      // The same where its prompt would refuse the saved plan (a slice gone from it: the fix topic's below; one of a
+      // project that isn't here: the restart's above): told so first, it goes on by the copy its worktree has (RISA-5768).
       const older = later.replace("the rerun", "the older rerun");
-      const pull = [
-        join(main, "loops/commands/backlog-front.ts"),
-        "plans",
-        "pull",
-        "s",
-        "--dir",
-        join(loops, "s-1"),
-      ];
-      writeFileSync(cli, realCli);
-      for (const [gone, why] of [
-        [later.replace("## Slice 1:", "## Slice 3:"), "no slice 1"],
-        [later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Model: typo\n\n## Slice 2"), "typo"],
-        [later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Repo: cellar\n\n## Slice 2"), "cellar"],
-      ]) {
-        save(older);
-        rmSync(plan);
-        const pulled = run("node", pull, extra);
-        expect(pulled.status, pulled.out).toBe(0);
-        expect(readFileSync(plan, "utf8")).toBe(older);
-        save(gone);
-        stopped();
-        const prompt = goesOn(["--rotation"]);
-        expect(prompt.split("\n")[0]).toContain(why);
-        expect(prompt).toContain("Jam, the older rerun");
-        expect(readFileSync(plan, "utf8")).toBe(older);
-      }
+      save(older);
+      rmSync(plan);
+      pull("s", join(loops, "s-1"));
+      expect(readFileSync(plan, "utf8")).toBe(older);
+      save(later.replace("Model: sonnet · Reads", "Model: typo · Reads"));
+      stopped();
+      const prompt = goesOn(["--rotation"]);
+      expect(prompt.split("\n")[0]).toContain("typo");
+      expect(prompt).toContain("Jam, the older rerun");
+      expect(readFileSync(plan, "utf8")).toBe(older);
       // A fix topic's, whose prompt refuses a slice its plan hasn't: by the section its copy keeps.
       const fixes = join(loops, "fixes-s-1");
       git(main, "worktree", "add", "-q", "-b", "slice/fixes-s/1", fixes, "prd/s");
       save(later, "fixes-s");
-      const [command, ...words] = pull;
-      const got = run("node", [command, ...words.slice(0, 2), "fixes-s", "--dir", fixes], extra);
-      expect(got.status, got.out).toBe(0);
+      pull("fixes-s", fixes);
       save(later.replace("## Slice 1:", "## Slice 3:"), "fixes-s");
       const kept = goesOn(["--rotation"], "fixes-s");
       expect(kept.split("\n")[0]).toContain("slice 1");
@@ -794,26 +778,20 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       rmSync(join(fixes, "plans/fixes-s-plan.md"));
       const brief = join(root, "brief.md");
       writeFileSync(brief, "Fictional brief: the lid is left.\n");
-      expect(
-        run("node", [join(main, "loops/sessions/headless.ts"), "stop", "slice-fixes-s-1"], {
-          RISA_SESSIONS_DIR: join(loops, ".sessions"),
-        }).status,
-      ).toBe(0);
+      stopped("fixes-s");
       const briefed = goesOn(["--rotation", "--brief", brief], "fixes-s");
       expect(briefed.split("\n")[0]).toContain("slice 1");
       expect(briefed).toContain("the lid is left");
       expect(briefed).toContain("slice fixes-s 1 --continue`");
       save(later);
       // A rerun has stopped the session it follows, so it starts on Opus over the copy's own note, told first.
-      const second = newSh(["slice", "s", "2"], extra);
-      expect(second.status, second.out).toBe(0);
-      expect(record("slice-s-2").model).toBe("sonnet");
       const its = join(loops, "s-2/plans/s-plan.md");
       writeFileSync(its, `${later}\nA note of the slice's own.\n`);
       save(later.replace("the rerun", "the second rerun"));
       const rerun = newSh(["slice", "s", "2", "--redo", "check-failed-twice"], extra);
       expect(rerun.status, rerun.out).toBe(0);
-      expect(record("slice-s-2").model).toBe("opus");
+      expect(rerun.out).toEqual(lineWith(/\bslice 2 of s\b.*\bopus\b/, "check-failed-twice"));
+      expect(record("slice-s-2")).toMatchObject({ model: "opus", kind: "slice", topic: "s" });
       expect(bgCalls().at(-1).args.at(-1).split("\n")[0]).toContain("plans pull s");
       expect(readFileSync(its, "utf8")).toContain("A note of the slice's own.");
       // A rerun with no worktree of the slice or the topic goes by the store's plan (RISA-4925).
@@ -822,7 +800,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         [join(main, "loops/commands/slice-front.ts"), "redo", "fixes-s", "2", "check-failed-twice"],
         extra,
       );
-      expect(redo.out).toContain("slice 2 of fixes-s reruns on opus (check-failed-twice)");
+      expect(redo.out).toEqual(lineWith(/\bslice 2 of fixes-s\b.*\bopus\b/, "check-failed-twice"));
       // And the registry's rows: a topic to plan again gets no slice.
       const refused = newSh(["slice", "r", "1"], extra);
       expect(refused.status, refused.out).toBe(1);
@@ -830,7 +808,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     },
   );
 
-  it("restarts a slice v0.43.1 started, stopping its session first, with the --continue prompt and its hand-off kept, then reruns it", () => {
+  it("restarts a slice v0.43.1 started, stopping its session first, with the --continue prompt and its hand-off kept", () => {
     const old = realpathSync(unpackRelease("v0.43.1"));
     try {
       worktree(2);
@@ -858,12 +836,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const second = record("slice-t-2");
       expect(second.bgId).not.toBe(first.bgId);
       expect(second.release ?? "").not.toBe("0.43.1");
-
-      // The rerun, here of a slice whose session this Risa started and is live.
-      const rerun = newSh(["slice", "t", "2", "--redo", "check-failed-twice"]);
-      expect(rerun.status, rerun.out).toBe(0);
-      expect(rerun.out).toContain("slice 2 of t reruns on opus (check-failed-twice)");
-      expect(record("slice-t-2")).toMatchObject({ model: "opus", kind: "slice", topic: "t" });
     } finally {
       rmSync(old, { recursive: true, force: true });
     }

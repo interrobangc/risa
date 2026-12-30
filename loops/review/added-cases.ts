@@ -216,8 +216,11 @@ function sideOf(lines: Line[]) {
 }
 type Side = ReturnType<typeof sideOf>;
 
+/** A function by its declaration: the line LINE of SIDE that opens it. */
+type Opened = { side: Side; line: number };
+
 /** What a table's row makes cases of: a case, or a suite and all in it (`title` null). */
-type Fed = Case | { title: null; suite: string };
+type Fed = Case | { title: null; suite: string; round: Opened[] };
 const isLoop = (text: string): boolean => LOOP.test(text) || /\.(?:forEach|map|flatMap)\(.*=> /.test(text);
 
 /** What a table that opens on line AT of SIDE feeds: the case or suite on it, or each case in the loop. */
@@ -227,7 +230,13 @@ function fedBy(side: Side, at: number): Fed[] {
   if (own) return own.tables.length || isLoop(text) ? [own] : [];
   const suite = side.callOn(at, SUITE);
   if (suite?.tables.length || (suite && isLoop(text)))
-    return [{ title: null, suite: [side.suiteOf(at), suite.title].filter(Boolean).join(" > ") }];
+    return [
+      {
+        title: null,
+        suite: [side.suiteOf(at), suite.title].filter(Boolean).join(" > "),
+        round: functionsRound(side, at),
+      },
+    ];
   if (!LOOP.test(text) && !/\.(?:forEach|map|flatMap)\(.*[({]$/.test(text)) return [];
   return side.cases.filter((c) => side.above(c.at).includes(at));
 }
@@ -269,14 +278,24 @@ function feeds(sides: Side[], name: string, seen = new Set<string>()): Fed[] | "
 /** A function alone on its line, as an argument is. */
 const CALLBACK = /^\s*(?:async )?(?:\(.*\)|\w+) => \{$|^\s*(?:async )?function\b.*\{$/;
 
-/** Whether line AT of SIDE stands in a function's body, where a table is a helper's own; a suite's callback is none. */
-const inFunction = (side: Side, at: number): boolean =>
-  side.above(at).some((p) => {
+/** The functions line AT of SIDE stands in, the nearest first; a suite's callback is none. */
+const functionsRound = (side: Side, at: number): Opened[] =>
+  side.above(at).flatMap((p) => {
     const { text } = side.lines[p] as Line;
     const up = side.parents[p] ?? -1;
-    if (CALLBACK.test(text) && up >= 0 && side.callOn(up, SUITE)) return false;
-    return /(?:=>|\)) \{$/.test(text) && !LOOP.test(text) && !SUITE.test(text) && !side.callOn(p, SUITE);
+    // Where the suite's line opens its body, the function is one declared in it.
+    const argument = up >= 0 && side.callOn(up, SUITE) && !/\{$/.test((side.lines[up] as Line).text);
+    if (argument && CALLBACK.test(text)) return [];
+    const opens =
+      /(?:=>|\)) \{$/.test(text) && !LOOP.test(text) && !SUITE.test(text) && !side.callOn(p, SUITE);
+    return opens ? [{ side, line: p }] : [];
   });
+
+/** Whether FED is made in the function HOME opens, a table's own: elsewhere the table is that function's data, whatever its name. */
+const madeIn = (fed: Fed, home: Opened): boolean =>
+  "at" in fed
+    ? home.side.cases.includes(fed) && functionsRound(home.side, fed.at).some((f) => f.line === home.line)
+    : fed.round.some((f) => f.side === home.side && f.line === home.line);
 
 /** Whether TEXT, a line, starts a table's row, not its end, a comment or a line of code. */
 const isRow = (text: string): boolean =>
@@ -337,8 +356,11 @@ function rowsOf(side: Side, sides: Side[]): Row[] {
     return null;
   };
   return side.lines.flatMap((line, i) => {
-    if (!line.text.trim() || inCase(side, i) || inFunction(side, i)) return [];
+    if (!line.text.trim() || inCase(side, i)) return [];
     const row = listed(i);
+    // In a function, only the rows of what that function makes: a helper's list is data.
+    const [home] = functionsRound(side, i);
+    if (row && home) row.fed = row.fed === "maybe" ? [] : row.fed.filter((fed) => madeIn(fed, home));
     if (!row?.fed.length) return [];
     const lines = side.lines.slice(i, (row.end ?? i) + 1);
     const rows = row.rows ?? partsOf(lines.map((l) => l.text).join("\n"));

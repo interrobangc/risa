@@ -194,7 +194,9 @@ function cardBlock(
   );
   const values = {
     topic,
-    ...(card ? { card_section: cardSection(card, { unwaited: card.state === "not waited" }) } : {}),
+    ...(card
+      ? { card_section: cardSection(card, { unwaited: card.state === "not waited", read: card.read }) }
+      : {}),
     ...(items.length ? { item_texts: texts.join("\n\n") } : {}),
     ...(hotfix && !items.length ? { messages: hotfix.messages } : {}),
     ...(opening ? { opening } : {}),

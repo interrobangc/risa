@@ -7,6 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Changes a project may need to act on
 
 - **A heavy check typed straight into a session's shell is refused,** in every project, for Claude and Codex sessions alike: a type check, a build, a whole lint or formatting, a folder of tests, and the checks the config names. The refusal gives the line that queues it (`risa job start -- <the command>`). Tests and lint on files named one by one, `risa`'s own checks, and what jobs, landings, hooks and scripts start underneath run as before; so does a command that can't be read, and a headless slice's. A project whose own light check is refused (`pnpm format:check`) names it in its config's `commands.light`, once its pin reads that key (RISA-6020)
+- **Free words on a card are no go by themselves:** only _Build it as carded_ and _Build it without the added parts_ are. An answer in the user's own words ("yes, but smaller", "please don't"), or such words a session gave with `--said`, holds the plan, as does any answer but those two to a question that is no card, until the planner attaches it with `risa card <topic> --go "<all their words>"` (with `--ask <id>` for a question that is no card), which the PRD then says, or sends a redraft. A plan already attached to such an answer runs that command before it lands (RISA-6111)
 
 ### Other changes
 

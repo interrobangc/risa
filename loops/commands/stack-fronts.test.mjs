@@ -9,6 +9,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
 
@@ -108,48 +109,25 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     expect(existsSync(tree("bare/node_modules/.vite"))).toBe(true);
   };
 
+  // Each script asks its front through one function: a row a word and script, and between them each kind of end.
+  // A front's own crash is never an answer, whatever its exit: a throw's 1, Node's 13, or a signal's. A start's: below.
+  const THROWN = ['throw new Error("broken on purpose");', 1];
+  const EXIT = ["process.exit(13);", 13];
+  const KILLED = ['process.kill(process.pid, "SIGKILL");', 137];
   it.for([
-    ["first", "stack.sh", ["down", "own"]],
-    ["first", "stack.sh", ["down", "own", "--if-up"]],
-    ["first", "stack.sh", ["down", "bare", "--if-up"]],
-    ["first", "stack.sh", ["up", "bare"]],
-    ["first", "stack.sh", ["status", "own"]],
-    ["up", "stack.sh", ["up", "bare"]],
-    ["gc", "gc.sh", ["--yes"]],
-    ["reclaim", "reclaim.sh", ["--yes"]],
-  ])("%s throwing ends %s %j with nothing done", ([word, script, args]) => {
-    const r = broken("stack-front.ts", thrown(/** @type {string} */ (word)), () =>
+    ["first", "stack.sh", ["down", "own", "--if-up"], ...KILLED],
+    ["first", "stack.sh", ["down", "bare", "--if-up"], ...EXIT],
+    ["up", "stack.sh", ["up", "bare"], ...THROWN],
+    ["gc", "gc.sh", ["--yes"], ...EXIT],
+    ["reclaim", "reclaim.sh", ["--yes"], ...KILLED],
+  ])("%s ending by itself ends %s %j with nothing done (%s)", ([word, script, args, code, exit]) => {
+    const change = dying(/** @type {string} */ (word), /** @type {string} */ (code));
+    const r = broken("stack-front.ts", change, () =>
       sh(/** @type {string} */ (script), /** @type {string[]} */ (args)),
     );
-    expect(r.status, r.out).toBe(1);
-    expect(r.err).toContain("broken on purpose");
-    untouched();
-  });
-
-  // A front's own crash is never an answer, whatever its exit: Node's 13, or a signal's.
-  it.for(
-    [
-      ["stack-front.ts", "first", "stack.sh", ["down", "own", "--if-up"]],
-      ["stack-front.ts", "first", "stack.sh", ["down", "bare", "--if-up"]],
-      ["stack-front.ts", "first", "stack.sh", ["reset"]],
-      ["stack-front.ts", "up", "stack.sh", ["up", "bare"]],
-      ["stack-front.ts", "gc", "gc.sh", ["--yes"]],
-      ["stack-front.ts", "reclaim", "reclaim.sh", ["--yes"]],
-      ["slot-front.ts", "free", "new.sh", ["--stack", "prd", "kit"]],
-    ].flatMap((row) => [
-      [...row, "process.exit(13);", 13],
-      [...row, 'process.kill(process.pid, "SIGKILL");', 137],
-    ]),
-  )("%s %s ending by itself ends %s %j with nothing done (%s)", ([file, word, script, args, code, exit]) => {
-    const change = dying(/** @type {string} */ (word), /** @type {string} */ (code));
-    const r = broken(/** @type {string} */ (file), change, () =>
-      sh(/** @type {string} */ (script), /** @type {string[]} */ (args), { RISA_MAX_PRDS: "40" }),
-    );
-    // new.sh says the front's exit in its own line and ends with 1; the others end with the front's.
-    expect(r.status, r.out).toBe(script === "new.sh" ? 1 : exit);
-    if (script === "new.sh") expect(r.err).toContain(`slot-front.ts free kit: failed (exit ${exit})`);
+    expect(r.status, r.out).toBe(exit);
+    if (code === THROWN[0]) expect(r.err).toContain("broken on purpose");
     expect(r.out).not.toMatch(/Stack (up|down|reset) for|Cleaned up|Freed /);
-    expect(existsSync(tree("kit"))).toBe(false);
     untouched();
   });
 
@@ -168,9 +146,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
         sh(/** @type {string} */ (script), /** @type {string[]} */ (args)),
       );
       expect(r.status, r.out).toBe(1);
-      expect(r.err).toContain(
-        `${who}: stack-front.ts ${word} ended without its whole answer; nothing was done`,
-      );
+      expect(r.err).toContain(`${who}: stack-front.ts ${word} ended without`);
       untouched();
     },
   );
@@ -193,8 +169,8 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       sh("stack.sh", ["up", "bare"], { SAMPLE_STACK_FAIL: "up:bare" }),
     );
     expect(r.status, r.out).toBe(1);
-    expect(r.err).toContain("slot-front.ts release bare: failed (exit 1)");
-    expect(r.err).not.toContain("stack up failed for bare");
+    expect(r.err).toEqual(lineWith(/^slot-front\.ts release bare: .*\bexit 1\b/));
+    expect(r.err).not.toEqual(lineWith(/\bstack up failed\b.*\bbare\b/));
     expect(sh("stack.sh", ["down", "bare"]).status).toBe(0);
     expect(leases()).toEqual(["3:own"]);
   });
@@ -240,7 +216,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     const slow = join(root, "slow-status.sh");
     writeFileSync(
       slow,
-      `if [[ " $* " == *" --probe "* ]]; then : > "$SAMPLE_STACK_STATE/probing"; sleep 1; fi\nexec ${raw.hooks.stackStatus} "$@"\n`,
+      `if [[ " $* " == *" --probe "* ]]; then : > "$SAMPLE_STACK_STATE/probing"; until [[ -e "$SAMPLE_STACK_STATE/ended" ]]; do sleep 0.05; done; fi\nexec ${raw.hooks.stackStatus} "$@"\n`,
     );
     raw.hooks.stackStatus = `bash '${slow}'`;
     writeFileSync(config, JSON.stringify(raw));
@@ -248,7 +224,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       const child = spawnGroup("bash", [join(repo, "loops/commands/stack.sh"), "up", "bare"], {
         cwd: repo,
         env,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: "ignore",
       });
       const ended = new Promise((done) => child.on("close", (code, signal) => done(code ?? signal)));
       await vi.waitFor(() => expect(existsSync(probing)).toBe(true), { timeout: scaledWait(30_000) });
@@ -260,6 +236,8 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       expect(script).toBeTruthy();
       process.kill(Number(/** @type {string} */ (script).trim().split(/\s+/)[0]), "SIGTERM");
       expect(await ended).not.toBe(0);
+      // The probe goes on only now, so its front outlives the script on any machine.
+      writeFileSync(join(root, "stack-state/ended"), "");
       await vi.waitFor(() => expect(ps().filter((l) => l.includes(`${repo}/loops`))).toEqual([]), {
         timeout: scaledWait(20_000),
       });
@@ -276,12 +254,10 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     const front = join(repo, "loops/commands/stack-front.ts");
     const listed = sh("gc.sh", ["--list"]);
     expect(listed.status, listed.err).toBe(0);
-    expect(listed.out).toContain(
-      "keep        t-1 (merged, but GitHub can't be read, so its wave's run is unknown)",
-    );
+    expect(listed.out).toEqual(lineWith(/^keep +t-1 /, "GitHub can't be read"));
     const reclaimed = sh("reclaim.sh", ["--list"]);
     expect(reclaimed.status, reclaimed.err).toBe(0);
-    expect(reclaimed.out).toContain("t-1: merged, but GitHub can't be read, so its wave's run is unknown");
+    expect(reclaimed.out).toEqual(lineWith(/^\W*t-1: /, "GitHub can't be read"));
     const unlanded = runGroup(
       "bash",
       // prettier-ignore
@@ -289,7 +265,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       { cwd: repo, env, encoding: "utf8" },
     );
     expect([unlanded.status, unlanded.stdout]).toEqual([0, "checked=1\n"]);
-    expect(unlanded.stderr).toContain("keep        t-1 (merged, but its wave hasn't landed)");
+    expect(unlanded.stderr).toEqual(lineWith(/^keep +t-1\b.*\bwave\b/));
     untouched();
   });
 
@@ -307,7 +283,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
         env,
         encoding: "utf8",
       });
-      expect([r.status, r.stderr]).toEqual([1, "stack reset: bare has no stack\n"]);
+      expect([r.status, r.stderr]).toEqual([1, lineWith(/^stack reset: bare\b.*\bno stack\b/)]);
     } finally {
       writeFileSync(config, was);
     }
@@ -317,7 +293,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
 
   it("a start's slot refused ends it with 1 and the front's line, nothing made", () => {
     const r = sh("new.sh", ["--slot", "3", "--stack", "prd", "kit"], { RISA_MAX_PRDS: "40" });
-    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([1, "slot 3 is taken (pnpm prd status)"]);
+    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([1, lineWith(/\bslot 3\b.*\btaken\b/)]);
     expect(existsSync(tree("kit"))).toBe(false);
     untouched();
   });

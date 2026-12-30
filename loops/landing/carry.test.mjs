@@ -1,13 +1,13 @@
 // A review carried to a later head (carry.ts, carry-refusals.ts), against a throwaway repository, with PR
 // states built by hand in the shape GitHub returns.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PAIRS_PATH } from "../checks/context-report.ts";
 import { MAP_PATH } from "../context-map.ts";
 import { recordVerdict } from "../review/door.ts";
-import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { copyFixture, removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { carryRefusal, carryReport } from "./carry.ts";
 import { carried } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS, withTestTimes } from "./ci-paths.ts";
@@ -20,13 +20,18 @@ import { lineWith } from "../test-support/line-with.ts";
 const CLI = new URL("./codex-review.ts", import.meta.url).pathname;
 
 describe("a clean verdict carried over dev merges", () => {
-  let repo, reviewed;
+  let repo, reviewed, template;
   const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
+  /** HEAD's commit, read from git's own files. */
+  const headOf = () => {
+    const at = readFileSync(join(repo, ".git/HEAD"), "utf8").trim();
+    return at.startsWith("ref: ") ? readFileSync(join(repo, ".git", at.slice(5)), "utf8").trim() : at;
+  };
   const commit = (files, msg) => {
     for (const [name, text] of Object.entries(files)) writeFileSync(join(repo, name), text);
     git("add", "-A");
     git("commit", "-qm", msg);
-    return git("rev-parse", "HEAD");
+    return headOf();
   };
   const lines = (...changed) =>
     Array.from({ length: 9 }, (_, i) => (changed.includes(i) ? `line ${i} changed` : `line ${i}`)).join(
@@ -38,7 +43,7 @@ describe("a clean verdict carried over dev merges", () => {
     commit(files, "dev work");
     git("checkout", "-q", "prd/x");
     git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
-    return git("rev-parse", "HEAD");
+    return headOf();
   };
   // unresolved, when given, is the state's has_unresolved_findings.
   const state = (sha, status, unresolved) =>
@@ -70,8 +75,8 @@ describe("a clean verdict carried over dev merges", () => {
   });
   const check = (json) => carried(json, { repo, trunk: "dev" });
 
-  beforeEach(() => {
-    repo = realpathSync(tempDir("codex-carry-"));
+  beforeAll(() => {
+    template = repo = realpathSync(tempDir("codex-carry-"));
     execFileSync("git", ["init", "-q", "-b", "dev", repo]);
     git("config", "user.email", "t@example.com");
     git("config", "user.name", "T");
@@ -80,7 +85,10 @@ describe("a clean verdict carried over dev merges", () => {
     git("checkout", "-qb", "prd/x");
     reviewed = commit({ "mine.txt": lines(1) }, "work");
   });
-  afterEach(() => rmSync(repo, { recursive: true, force: true }));
+  beforeEach(() => {
+    repo = copyFixture(template, "codex-carry-");
+  });
+  afterEach(() => removeTemp(repo));
 
   it("carries over a plain merge of dev that touches other files", () => {
     const head = mergeDev({ "other.txt": "dev\n", "new.txt": "n\n" });
@@ -316,7 +324,7 @@ describe("a clean verdict carried over dev merges", () => {
     writeFileSync(join(repo, "extra.txt"), "slipped in\n");
     git("add", "-A");
     git("commit", "-q", "--amend", "--no-edit");
-    const v = check(pr(git("rev-parse", "HEAD"), [reviewed, "completed"]));
+    const v = check(pr(headOf(), [reviewed, "completed"]));
     expect(v.notCarried).toContain("plain");
   });
 
@@ -325,7 +333,7 @@ describe("a clean verdict carried over dev merges", () => {
     commit({ "side.txt": "s\n" }, "side work");
     git("checkout", "-q", "prd/x");
     git("merge", "-q", "--no-ff", "-m", "merge side", "side");
-    const v = check(pr(git("rev-parse", "HEAD"), [reviewed, "completed"]));
+    const v = check(pr(headOf(), [reviewed, "completed"]));
     expect(v.notCarried).toContain("merge of dev");
   });
 
@@ -403,7 +411,7 @@ describe("a clean verdict carried over dev merges", () => {
     const revert = () => {
       const b = commit({ "mine.txt": lines(1, 5) }, "more work");
       git("revert", "--no-edit", b);
-      return { b, head: git("rev-parse", "HEAD") };
+      return { b, head: headOf() };
     };
 
     it("carries from the earlier clean review, not from the latest", () => {
@@ -461,7 +469,7 @@ describe("a clean verdict carried over dev merges", () => {
       commit({ "backlog.md": "- [ ] RISA-1 done\n", ...files }, "backlog");
       git("checkout", "-q", "prd/x");
       git("merge", "-q", "--no-ff", "-m", "merge dev", "dev");
-      return git("rev-parse", "HEAD");
+      return headOf();
     };
 
     it("carries a go at the topic's tip to the next tip when dev gained only its landing merge and backlog commits", () => {
@@ -475,7 +483,7 @@ describe("a clean verdict carried over dev merges", () => {
       git("merge", "-q", "--no-ff", "-m", "land prd/x", "prd/x");
       git("checkout", "-q", "prd/x");
       git("merge", "-q", "--no-ff", "-m", "merge dev by hand", "dev");
-      const head = git("rev-parse", "HEAD");
+      const head = headOf();
       expect(git("diff", "--name-only", reviewed, head)).toBe("");
       expect(carry(head)).toBeNull();
     });
@@ -485,7 +493,7 @@ describe("a clean verdict carried over dev merges", () => {
       commit({ "other.txt": "dev\n" }, "dev work");
       git("checkout", "-q", "prd/x");
       git("merge", "-q", "-s", "ours", "-m", "merge dev by hand", "dev");
-      expect(carry(git("rev-parse", "HEAD"))).not.toBeNull();
+      expect(carry(headOf())).not.toBeNull();
     });
 
     // RISA-3115: git failing in the same-code check left the refusal naming only the wrong cause.
@@ -882,34 +890,20 @@ describe("a clean verdict carried over dev merges", () => {
         lineWith("the head", /[0-9a-f]{7}/),
       );
     });
-
-    it("carries from the command line with --docs", () => {
-      const head = planCommit();
-      const file = join(repo, "..", `codex-docs-${head}.json`);
-      writeFileSync(file, JSON.stringify(pr(head, [reviewed, "completed"])));
-      try {
-        const run = (...args) =>
-          execFileSync("node", [CLI, file, "--line", `--repo=${repo}`, "--trunk=dev", ...args], {
-            encoding: "utf8",
-          });
-        expect(run()).toMatch(/^codex: stale /);
-        expect(run(`--docs=${docs}`)).toEqual(lineWith("clean", "approved", "docs"));
-      } finally {
-        rmSync(file, { force: true });
-      }
-    });
   });
 
-  it("carries from the command line with --repo and --trunk only", () => {
-    const head = mergeDev({ "other.txt": "dev\n" });
-    const file = join(repo, "..", `codex-carry-${head}.json`);
-    writeFileSync(file, JSON.stringify(pr(head, [reviewed, "completed"])));
-    try {
-      const run = (...args) => execFileSync("node", [CLI, file, "--line", ...args], { encoding: "utf8" });
-      expect(run()).toMatch(/^codex: stale /);
-      expect(run(`--repo=${repo}`, "--trunk=dev")).toEqual(lineWith("clean", "carried"));
-    } finally {
-      rmSync(file, { force: true });
-    }
+  it("carries from the command line with --repo and --trunk alone, and over docs with --docs", () => {
+    const run = (head, ...args) => {
+      const file = join(testTempDir("codex-carry-cli-"), "pr.json");
+      writeFileSync(file, JSON.stringify(pr(head, [reviewed, "completed"])));
+      return execFileSync("node", [CLI, file, "--line", `--repo=${repo}`, "--trunk=dev", ...args], {
+        encoding: "utf8",
+      });
+    };
+    expect(run(mergeDev({ "other.txt": "dev\n" }))).toEqual(lineWith("clean", "carried"));
+    git("reset", "-q", "--hard", reviewed);
+    const docs = commit({ "notes.md": "n\n" }, "docs");
+    expect(run(docs)).toMatch(/^codex: stale /);
+    expect(run(docs, "--docs=\\.md$")).toEqual(lineWith("clean", "approved", "docs"));
   });
 });

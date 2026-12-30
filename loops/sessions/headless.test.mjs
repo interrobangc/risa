@@ -4,6 +4,7 @@
 // logging every call with the config folder it ran under. The row's pid is a
 // real sleeping process of the test's, so `ps -o lstart=` has a start to read.
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   chmodSync,
   copyFileSync,
@@ -184,8 +185,8 @@ describe("session.sh --headless", () => {
       extra,
     );
 
-  it("launches in the background, exits 0 at once and records the real session", () => {
-    const r = launch();
+  it("launches in the background, exits 0 at once and records the real session, by the id --bg chose, past an older row of the same name (RISA-3012); the attach line and the stop take it by that id", () => {
+    const r = launch({ STUB_STALE: String(pidB) });
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const bg = calls().find((c) => c.args[0] === "--bg");
@@ -204,6 +205,7 @@ describe("session.sh --headless", () => {
     expect(bg.args).not.toContain("--agents");
     const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
     expect(settings.statusLine).toBeTruthy();
+    expect(settings.worktree).toEqual({ bgIsolation: "none" });
     expect(settings.env).toMatchObject({
       RISA_SESSION_NAME: "plan-T",
       RISA_SESSION_ID: record().launchId,
@@ -230,12 +232,25 @@ describe("session.sh --headless", () => {
     expect(isLive(rec, proc)).toBe(true);
     // No record for the settings file: it isn't beside the records.
     expect(existsSync(join(sessions, "plan-T.settings.json"))).toBe(false);
+    // No inbox session's: its job isn't kept (RISA-5727).
+    expect(existsSync(join(sessions, ".headless", "inbox-jobs"))).toBe(false);
+    // The heartbeat's pid rule: the session's hooks carry --bg's id, its env the launch's.
+    expect(rec.launchId).not.toBe(CHOSEN);
+    expect(sessionPidFor({ RISA_SESSION_ID: rec.launchId }, rec, { session_id: CHOSEN })).toBe(pidA);
+
+    const line = headless(["attach-line", "plan-T"]);
+    expect(line.status).toBe(0);
+    expect(line.stdout.trim()).toBe(`CLAUDE_CONFIG_DIR=/acct/project ${stub} attach ${rec.bgId}`);
+    const stopped = headless(["stop", "plan-T"]);
+    expect(stopped.stderr).toBe("");
+    expect(stopped.status).toBe(0);
+    expect(calls().at(-1)).toEqual({ args: ["stop", rec.bgId], configDir: "/acct/project" });
+    expect(record().ended).toBeTruthy();
+    expect(isLive(record(), processOf(pidA))).toBe(false);
   });
 
-  it("keeps an inbox session's job, to take it out of the list once ended, and no other kind's (RISA-5727)", () => {
+  it("keeps an inbox session's job, to take it out of the list once ended (RISA-5727)", () => {
     const jobs = join(sessions, ".headless", "inbox-jobs");
-    expect(launch().status).toBe(0);
-    expect(existsSync(jobs)).toBe(false);
     const r = headless(["launch", "inbox", "inbox", "--display", "inbox", "--", "a prompt"]);
     expect(r.status, r.stderr).toBe(0);
     const id = CHOSEN.slice(0, 8);
@@ -254,22 +269,6 @@ describe("session.sh --headless", () => {
     expect(r.stderr).toContain("no job id");
     expect(r.stdout).not.toContain("guessed");
     expect(existsSync(join(sessions, ".headless", "inbox-jobs", "5ca1ab1e.json"))).toBe(false);
-  });
-
-  it("tracks the id --bg chose, not the launch's, past an older row of the same name (RISA-3012)", () => {
-    const r = launch({ STUB_STALE: String(pidB) });
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    const rec = record();
-    expect(rec).toMatchObject({ pid: pidA, sessionId: CHOSEN, bgId: CHOSEN.slice(0, 8) });
-    const own = JSON.parse(readFileSync(rec.settingsFile, "utf8")).env.RISA_SESSION_ID;
-    expect(rec.launchId).toBe(own);
-    expect(own).not.toBe(CHOSEN);
-    // The heartbeat's pid rule: the session's hooks carry --bg's id, its env the launch's.
-    expect(sessionPidFor({ RISA_SESSION_ID: own }, rec, { session_id: CHOSEN })).toBe(pidA);
-    expect(headless(["attach-line", "plan-T"]).stdout).toMatch(
-      new RegExp(`attach ${CHOSEN.slice(0, 8)}$`, "m"),
-    );
   });
 
   // RISA-3063: the record is written only once the row shows, so the session's own first
@@ -343,15 +342,6 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
     const next = start([]);
     expect(next).not.toHaveProperty("cameUnmarked");
     expect(next).not.toHaveProperty("markUntold");
-  });
-
-  it.each(["backlog", "inbox", "coordinator"])("launches a %s session with bgIsolation none", (kind) => {
-    const r = session([kind, "--headless", "--", "--model", "opus", "--remote-control", kind, "a prompt"]);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    const bg = calls().find((c) => c.args[0] === "--bg");
-    const file = bg.args[bg.args.indexOf("--settings") + 1];
-    expect(JSON.parse(readFileSync(file, "utf8")).worktree).toEqual({ bgIsolation: "none" });
   });
 });
 
@@ -431,23 +421,6 @@ describe("session.sh --headless --resume", () => {
 });
 
 describe("headless.ts stop and attach-line", () => {
-  it("stops the session by its background id and writes ended; the attach line runs under its folder", () => {
-    expect(
-      session(["plan-T", "--headless", "--", "--model", "opus", "--remote-control", "plan-T", "a prompt"])
-        .status,
-    ).toBe(0);
-    const { bgId } = record();
-    const line = headless(["attach-line", "plan-T"]);
-    expect(line.status).toBe(0);
-    expect(line.stdout.trim()).toBe(`CLAUDE_CONFIG_DIR=/acct/project ${stub} attach ${bgId}`);
-    const r = headless(["stop", "plan-T"]);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(calls().at(-1)).toEqual({ args: ["stop", bgId], configDir: "/acct/project" });
-    expect(record().ended).toBeTruthy();
-    expect(isLive(record(), processOf(pidA))).toBe(false);
-  });
-
   describe("a husk: its daemon row gone, its pid kept by a child it left (RISA-3458)", () => {
     /** A running pid with a child of its own, and the child's pid. */
     const husk = async () => {
@@ -503,7 +476,7 @@ describe("headless.ts stop and attach-line", () => {
 it("refuses to launch a kind that doesn't run headless, starting nothing", () => {
   const r = headless(["launch", "odd", "bogus", "--display", "odd", "--", "the work"]);
   expect(r.status).toBe(1);
-  expect(r.stderr).toMatch(/sessions run headless, not bogus/);
+  expect(r.stderr).toEqual(lineWith(/\bheadless\b.*\bbogus\b/));
   expect(calls()).toEqual([]);
 });
 

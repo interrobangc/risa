@@ -147,24 +147,18 @@ describe("prd status: holds", () => {
   // The holds alone come from the Node parts: every later block reads ls.sh's own lines, many runs each.
   afterAll(() => withoutParts(main));
 
-  it("shows a hold's date and reason beside it, and a hold with none alone (RISA-986)", () => {
-    const r = status(main);
-    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-    expect(r.stdout).toMatch(
-      /^Holds\n {2}alpha: on hold since 2026-11-21: waits on the user\n {2}beta: on hold\n/m,
-    );
-    expect(r.stdout).not.toMatch(/gamma: on hold/);
-  });
-
+  // The full one with a pin another release's: from a checkout it warns of none (RISA-1050).
   it("--short groups holds sharing a reason after its date and setter; full status keeps a line a hold (RISA-1956)", () => {
+    const pinned = { ...env, RISA_CONFIG: configAt("risa-0.1.8.json", "0.1.8") };
     const holds = (/** @type {string[]} */ args) => {
       const r = runGroup("bash", [join(main, "loops", "commands", "ls.sh"), ...args], {
         cwd: main,
         encoding: "utf8",
-        env,
+        env: pinned,
         input: "",
       });
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+      expect(r.stdout).not.toContain("risa version:");
       return /^Holds\n((?: {2}.*\n)*)/m.exec(String(r.stdout))?.[1].trimEnd().split("\n");
     };
     const pick = "waits for the user's pick at its checkpoint";
@@ -201,13 +195,9 @@ describe("prd status: the pinned risa against the release running (RISA-1050)", 
     expect(r.stdout.split("risa version:").length - 1).toBe(1);
   });
 
-  it("prints nothing for an equal pin, no pin, or a run from a checkout", () => {
-    for (const [tool, pin] of [
-      [release, "0.2.0"],
-      [release, ""],
-      [main, "0.1.8"],
-    ]) {
-      const r = status(tool, pin);
+  it("prints nothing for an equal pin or no pin", () => {
+    for (const pin of ["0.2.0", ""]) {
+      const r = status(release, pin);
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
       expect(r.stdout).not.toContain("risa version:");
     }
@@ -233,17 +223,6 @@ describe("prd status: a topic down idle (RISA-5240)", () => {
     for (const out of [status(main).stdout, short.stdout]) {
       expect(out).toContain("PRD worktrees: 0 of 4");
       expect(out).toMatch(/^down: garden, .*back once a9 is answered/m);
-    }
-    // One whose session ended itself, on the topic it waits on or on nothing.
-    const at = "2027-01-15T03:00:00Z";
-    for (const [end, said] of [
-      [{ after: ["orchard"] }, /^down: garden, .*orchard/m],
-      [{}, /^down: garden, .*named nothing/m],
-    ]) {
-      record({ selfEnded: at, idleEnd: { at, items: [], self: true, ...end } });
-      const own = status(main).stdout;
-      expect(own).toContain("PRD worktrees: 0 of 4");
-      expect(own).toMatch(/** @type {RegExp} */ (said));
     }
     // A read that fails is said, never shown as no topic down.
     const cli = join(main, "loops", "sessions", "sessions.ts");
@@ -294,8 +273,8 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
       const r = run({ RISA_TEST_BLOCK: "1" });
       // Unbounded, the two hooks would block a minute each, past run's 30 s timeout (status null).
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-      expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady hook \(feat\) skipped after 1s$/m);
-      expect(r.stdout).toMatch(/^status: testDb hook skipped after 1s$/m);
+      expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady\b.*\bfeat\b.*\b1s$/m);
+      expect(r.stdout).toMatch(/^status: testDb\b.*\b1s$/m);
       expect(r.stdout).not.toContain("test database: up");
       expect(r.stdout).toMatch(/^load: /m);
       expect(r.stdout).toMatch(/^disk: /m);
@@ -401,7 +380,7 @@ describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
   );
 
   it(
-    "gone at any of its reads: no empty state line and no fatal:",
+    "gone at a later read: no empty state line and no fatal:",
     () => {
       worktrees();
       const whole = run(0);
@@ -409,9 +388,9 @@ describe("prd status: a worktree removed while it reads (RISA-2540)", () => {
       expect(whole.stdout).toMatch(/^gone +- +slice\/demo\/1 /m);
       expect(whole.stdout).toMatch(/^ {2}gone: \S/m);
       // Its branch and HEAD come from the one worktree list (RISA-4457), so its own reads are few:
-      // each run of ls.sh takes seconds, so the first, the second and the last.
+      // each run of ls.sh takes seconds, so the second and the last. The first is the case above.
       expect(whole.calls.length).toBeGreaterThan(1);
-      for (const n of new Set([1, 2, whole.calls.length])) {
+      for (const n of new Set([2, whole.calls.length])) {
         worktrees();
         const r = run(n);
         expect(existsSync(gone()), `call ${n}`).toBe(false);

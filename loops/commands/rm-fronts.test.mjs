@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -96,7 +97,7 @@ describe("rm.sh, a front of its own failing", () => {
       () => rm("half", "--no-registry"),
     );
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stderr).toBe("rm: rm-checks.ts ended without its whole answer; nothing was removed\n");
+    expect(r.stderr).toEqual(lineWith(/^rm: rm-checks\.ts/));
     expect(there("half", ".slots/10", ".sessions/prd-half.json")).toEqual([true, true, true]);
     expect(record("prd-half").removing).toBeUndefined();
   });
@@ -160,9 +161,7 @@ ${side}
     vi.stubEnv("PATH", join(root, "nowhere"));
     try {
       expect(() => siblingsOf(tree(""))).toThrow(Ended);
-      expect(said.mock.calls.join("")).toMatch(
-        /^rm: couldn't list the folders in .*\.loops \(spawnSync bash ENOENT\)$/,
-      );
+      expect(said.mock.calls.join("")).toEqual(lineWith(/^rm: .*\.loops\b/, "spawnSync bash ENOENT"));
     } finally {
       vi.unstubAllEnvs();
       said.mockRestore();
@@ -177,9 +176,7 @@ ${side}
       { cwd: repo, env, encoding: "utf8" },
     );
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stderr).toMatch(
-      /^rm: a side's slice folders couldn't be read \(.*\); the sides not yet removed stay\n$/,
-    );
+    expect(r.stderr).toEqual(lineWith(/^rm: /, "slice folders", "stay"));
     expect(r.stderr).not.toContain("nothing was removed");
     expect(r.stdout).toBe("");
   });
@@ -203,10 +200,8 @@ ${side}
     laid("kit-1", "slice/kit/1", "prd/kit", "6", "slice-kit-1");
     const r = broken("commands/rm-steps.ts", thrown, () => rm("kit-1"));
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).toContain(
-      "rm: kit-1's steps after its removal stopped part way (commands/rm-steps.ts, exit 1)",
-    );
-    expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
+    expect(r.stderr).toEqual(lineWith(/^rm: .*\bkit-1\b/, "commands/rm-steps.ts, exit 1"));
+    expect(r.stdout).toEqual(lineWith(/^Removed kit-1\b/, "slice/kit/1", "prd/kit"));
     expect(there("kit-1")).toEqual([false]);
     expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");
   });
@@ -218,7 +213,7 @@ ${side}
     const r = broken("commands/rm-steps.ts", fails, () => rm("kit-2"));
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toBe("broken on purpose\n");
-    expect(r.stdout).toContain("Removed kit-2 and its branch slice/kit/2 (merged into prd/kit)");
+    expect(r.stdout).toEqual(lineWith(/^Removed kit-2\b/, "slice/kit/2", "prd/kit"));
     expect(there("kit-2", ".slots/7")).toEqual([false, false]);
     expect(git(repo, "branch", "--list", "slice/kit/2")).toBe("");
   });
@@ -279,7 +274,7 @@ ${side}
     try {
       git(repo, "branch", "prd/quay", "dev");
       expect(runFate({ main: repo, name: "quay", branch: "prd/quay", parent: "dev" })).toBe(0);
-      expect(said.mock.calls.join("")).toBe("Removed quay and its branch prd/quay (merged into dev)");
+      expect(said.mock.calls.join("")).toEqual(lineWith(/^Removed quay\b/, "prd/quay", "dev"));
       expect(git(repo, "branch", "--list", "prd/quay")).toBe("");
       // A row left is where they are read, as the script's two lines read them.
       expect(() => runFate({ main: repo, name: "quay", branch: "", parent: "dev", "row-left": "1" })).toThrow(

@@ -1,12 +1,13 @@
 // The hub form of the asks store (fleet-state-3 slice 3): asks folders marked `.on-hub`
 // (asks-store.ts ON_HUB) on one hub (freshHub: a test Postgres database or a `pglite:`
-// folder), reached through hubCall's child (RISA_HUB_URL), the store and the asks module's
-// exports called in process; the working directory and a dead hub in child processes. Each
-// hub call is a child process, so the cases are few and share their asks. All projects,
+// folder), reached by RISA_HUB_URL, the store and the asks module's
+// exports called in process, their hub calls too; the working directory in a child process,
+// whose hub calls, like a dead hub's, are children as the product's are. All projects,
 // machines and asks are fictional.
 import { mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import {
   AskError,
   answerAsk,
@@ -27,6 +28,7 @@ import { storeFor } from "./asks-store.ts";
 import { fromOrchestrator } from "../sessions/session-names.ts";
 import { ON_HUB } from "./asks-store.ts";
 import { archiveAsks } from "./tidy.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -67,6 +69,7 @@ const CASE_MS = scaledWait(60_000);
 
 const root = realpathSync(tempDir("asks-hub-"));
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+afterAll(inProcHub());
 let hub = "";
 let dropHub = async () => {};
 
@@ -406,13 +409,12 @@ describe("the folder's own project, and a hub that is down", () => {
     "throws HubDown from a marked folder with the hub down, and writes no file",
     () => {
       const dir = checkout("quince", { name: "quince" });
-      const got = child(
-        `try { asks.createAsk(${JSON.stringify(dir)}, { kind: "report", topic: "quince", text: "Frost." }); console.log("null"); }
-       catch (e) { console.log(JSON.stringify(e.name)); }`,
-        root,
-        { RISA_HUB_URL: DEAD },
-      );
-      expect(got).toBe("HubDown");
+      vi.stubEnv("RISA_HUB_URL", DEAD);
+      try {
+        expect(() => createAsk(dir, { kind: "report", topic: "quince", text: "Frost." })).toThrow(HubDown);
+      } finally {
+        vi.stubEnv("RISA_HUB_URL", hub);
+      }
       expect(readdirSync(dir)).toEqual([ON_HUB]);
     },
     CASE_MS,

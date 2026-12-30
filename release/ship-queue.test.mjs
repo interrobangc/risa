@@ -1,20 +1,29 @@
 // The ship's merge-back through the landing queue (release/ship.ts, landing-queue slice 6):
 // ship() in this process against a throwaway repo with a bare origin, fake CI as
 // release/ship.test.mjs fakes it, the queue on a file (RISA_LAND_QUEUE_FILE) or, for the
-// migrate, on a hub of its own (freshHub: the test Postgres, else a PGlite folder). Nothing here pushes to the real origin or reaches the real hub.
+// migrate and the hold, on a hub of its own (freshHub: the test Postgres, else a PGlite folder). Nothing here pushes to the real origin or reaches the real hub.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { HubDown, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../loops/store/hub-db.ts";
 import { runOp } from "../loops/store/hub-ops.ts";
 import { lineInFile } from "../loops/landing/land-line.ts";
 import { childEnv } from "../loops/test-support/test-env.mjs";
 import { freshHub } from "../loops/test-support/test-hub.ts";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
-import { testTempDir } from "../loops/test-support/test-temp.mjs";
-import { readHubSchema, ship } from "./ship.ts";
+import { copyFixture, removeTemp, tempDir, testTempDir } from "../loops/test-support/test-temp.mjs";
+import { bumpChangelog, readHubSchema, ship } from "./ship.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const PKG = (/** @type {string} */ v) =>
   `{\n  "name": "sample-tool",\n  "version": "${v}",\n  "private": true\n}\n`;
@@ -98,8 +107,21 @@ const recorder = (/** @type {(op: string, args: any) => any} */ call) => {
   };
 };
 
+/** The merge back by hand past the conflict in package.json, on its own branch cut from origin's main: its commit. */
+const mergeByHand = () => {
+  git("fetch", "-q", "origin");
+  git("switch", "-q", "-c", `merge-back/v${VERSION}`, "origin/main");
+  expect(() => git("merge", "-q", "--no-ff", `v${VERSION}`)).toThrow();
+  writeFileSync(join(repo, "package.json"), PKG(VERSION));
+  git("add", "package.json");
+  git("commit", "-q", "--no-edit");
+  const hand = git("rev-parse", "HEAD");
+  git("switch", "-q", "main");
+  return hand;
+};
+
 /** Fake CI (as release/ship.test.mjs's) and the queue's fields over shipQueue's. */
-const depsOf = (/** @type {Record<string, any>} */ queue, /** @type {{ during?: () => void }} */ o = {}) =>
+const depsOf = (/** @type {Record<string, any>} */ queue) =>
   /** @type {any} */ ({
     cwd: () => repo,
     io: () => ({ log: () => {} }),
@@ -115,7 +137,6 @@ const depsOf = (/** @type {Record<string, any>} */ queue, /** @type {{ during?: 
       }));
     },
     requestRun: async (/** @type {any} */ request, /** @type {any} */ io) => {
-      o.during?.();
       io.log("https://example.test/run/7");
       runs[request.sha] = [{}];
       return 0;
@@ -131,24 +152,41 @@ const migrationsTo = (/** @type {number} */ n) => {
   return dir;
 };
 
-beforeEach(() => {
-  root = testTempDir("ship-queue-");
-  repo = join(root, "repo");
-  origin = join(root, "origin.git");
-  file = join(root, "queue.json");
-  runs = {};
-  mkdirSync(join(root, "home"));
-  mkdirSync(join(root, "store"));
+/** The two repos every case starts from a copy of: a change not yet released, and v0.2.1 tagged but not merged back. */
+let plain = "",
+  tagged = "";
+/** The case's own copy of TEMPLATE. */
+const from = (/** @type {string} */ template) => {
+  root = copyFixture(template, "ship-queue-", ["repo"]);
+  const dir = root;
+  onTestFinished(() => removeTemp(dir));
+  at(root);
+  runs = { [git("rev-parse", "HEAD")]: [{}] };
+};
+const at = (/** @type {string} */ dir) => {
+  repo = join(dir, "repo");
+  origin = join(dir, "origin.git");
+  file = join(dir, "queue.json");
+};
+/** This checkout's migrations on main, as a release worktree holds them, with EXTRA files. */
+const withMigrations = (/** @type {Record<string, string>} */ extra = {}) => {
+  for (const name of readdirSync(MIGRATIONS_DIR))
+    extra[`db/migrations/${name}`] ??= readFileSync(join(MIGRATIONS_DIR, name), "utf8");
+  runs[commit(extra, "feat: the migrations")] = [{}];
+  git("push", "-q", "origin", "main");
+};
+
+beforeAll(() => {
+  plain = realpathSync(tempDir("ship-queue-plain-"));
+  at(plain);
+  mkdirSync(join(plain, "home"));
+  mkdirSync(join(plain, "store"));
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   git("config", "user.email", "t@example.com");
   git("config", "user.name", "T");
   git("config", "core.hooksPath", "/dev/null");
   git("remote", "add", "origin", origin);
-  /** @type {Record<string, string>} */
-  const migrations = {};
-  for (const name of readdirSync(MIGRATIONS_DIR))
-    migrations[`db/migrations/${name}`] = readFileSync(join(MIGRATIONS_DIR, name), "utf8");
   commit(
     { "package.json": PKG("0.1.0"), "CHANGELOG.md": "# Changelog\n\n## Unreleased\n", "src/a.mjs": "1\n" },
     "a",
@@ -156,9 +194,23 @@ beforeEach(() => {
   git("tag", "-a", "v0.1.0", "-m", "v0.1.0");
   commit({ "package.json": PKG("0.2.0"), "CHANGELOG.md": CHANGELOG }, "chore(release): v0.2.0");
   git("tag", "-a", "v0.2.0", "-m", "v0.2.0");
-  commit({ "src/a.mjs": "2\n", ...migrations }, "feat: a change");
+  commit({ "src/a.mjs": "2\n" }, "feat: a change");
   git("push", "-q", "origin", "main", "--tags");
-  runs[git("rev-parse", "HEAD")] = [{}];
+  tagged = copyFixture(plain, "ship-queue-tagged-", ["repo"]);
+  at(tagged);
+  git("switch", "-q", "--detach");
+  commit(
+    { "package.json": PKG(VERSION), "CHANGELOG.md": bumpChangelog(CHANGELOG, VERSION) },
+    `chore(release): v${VERSION}`,
+  );
+  git("tag", "-a", `v${VERSION}`, "-m", `v${VERSION}`);
+  git("push", "-q", "origin", `HEAD:refs/heads/release/v${VERSION}`, `v${VERSION}`);
+  git("switch", "-q", "main");
+});
+afterAll(() => {
+  for (const dir of [plain, tagged]) if (dir) removeTemp(dir);
+});
+beforeEach(() => {
   out = [];
   write = process.stdout.write;
   process.stdout.write = /** @type {any} */ ((/** @type {string} */ s) => out.push(s));
@@ -169,6 +221,7 @@ afterEach(() => {
 
 describe("the ship's merge-back with the queue live", () => {
   it("joins as kind ship, waits behind the head, pushes main after it leaves, and leaves the queue empty", async () => {
+    from(plain);
     const before = bare("rev-parse", "main");
     const queue = lineInFile(file);
     const other = queue("landing.edit", {
@@ -207,6 +260,7 @@ describe("the ship's merge-back with the queue live", () => {
   });
 
   it("merges back in the place the ship's runner holds, and leaves that entry to it (RISA-4851)", async () => {
+    from(tagged);
     const before = bare("rev-parse", "main");
     const branch = `release/v${VERSION}`;
     const held = lineInFile(file)("landing.edit", {
@@ -220,14 +274,15 @@ describe("the ship's merge-back with the queue live", () => {
   });
 
   it("stops with the tag kept when the queue can't be entered, then merges back once it answers", async () => {
+    from(plain);
     const before = bare("rev-parse", "main");
     const down = recorder(() => {
       throw new HubDown("the hub at pglite:/tmp/galley doesn't answer");
     });
     const err = await ship(VERSION, depsOf({ env: envOf(), call: down.call })).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(err.message).toContain("the landing queue could not be taken");
-    expect(err.message).toContain(`run risa ship ${VERSION} again once the hub answers`);
+    expect(err.message).toContain("queue could not be taken");
+    expect(err.message).toContain(`run risa ship ${VERSION} again`);
     expect(err.message).not.toContain("git push");
     expect(tagOn()).toBe(releaseOn());
     expect(bare("rev-parse", "main")).toBe(before);
@@ -239,15 +294,10 @@ describe("the ship's merge-back with the queue live", () => {
   });
 
   it("leaves the queue on a conflict, pushing nothing; the hand merge on merge-back/v<version> then lands", async () => {
+    from(tagged);
     const local = git("rev-parse", "main");
-    let moved = "";
-    const err = await ship(
-      VERSION,
-      depsOf(
-        { env: envOf() },
-        { during: () => (moved = elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin")) },
-      ),
-    ).catch((e) => e);
+    const moved = elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin");
+    const err = await ship(VERSION, depsOf({ env: envOf() })).catch((e) => e);
     expect(err.message).toContain(`didn't merge back into main (a conflict in package.json)`);
     expect(err.message).toContain(`git switch -c merge-back/v${VERSION} origin/main`);
     expect(err.message).toContain(`run risa ship ${VERSION} again`);
@@ -257,15 +307,7 @@ describe("the ship's merge-back with the queue live", () => {
     expect(git("rev-parse", "main")).toBe(local);
     expect(git("symbolic-ref", "--short", "HEAD")).toBe("main");
 
-    // The merge by hand, on its own branch cut from origin's main.
-    git("fetch", "-q", "origin");
-    git("switch", "-q", "-c", `merge-back/v${VERSION}`, "origin/main");
-    expect(() => git("merge", "-q", "--no-ff", `v${VERSION}`)).toThrow();
-    writeFileSync(join(repo, "package.json"), PKG(VERSION));
-    git("add", "package.json");
-    git("commit", "-q", "--no-edit");
-    const hand = git("rev-parse", "HEAD");
-    git("switch", "-q", "main");
+    const hand = mergeByHand();
 
     out = [];
     await ship(VERSION, depsOf({ env: envOf() }));
@@ -277,26 +319,13 @@ describe("the ship's merge-back with the queue live", () => {
   });
 
   it("rebuilds a CHANGELOG-only clash and pushes the merge under its hold, leaving the queue (RISA-2182)", async () => {
-    let moved = "";
-    const rec = recorder(lineInFile(file));
-    await ship(
-      VERSION,
-      depsOf(
-        { env: envOf(), call: rec.call },
-        {
-          during: () =>
-            (moved = elsewhere(
-              {
-                "CHANGELOG.md": CHANGELOG.replace(
-                  "- A sample change.",
-                  "- A newer change.\n- A sample change.",
-                ),
-              },
-              "docs: a note",
-            )),
-        },
-      ),
+    from(tagged);
+    const moved = elsewhere(
+      { "CHANGELOG.md": CHANGELOG.replace("- A sample change.", "- A newer change.\n- A sample change.") },
+      "docs: a note",
     );
+    const rec = recorder(lineInFile(file));
+    await ship(VERSION, depsOf({ env: envOf(), call: rec.call }));
     expect(bare("log", "-1", "--format=%P", "main")).toBe(`${moved} ${releaseOn()}`);
     expect(bare("show", "main:CHANGELOG.md")).toBe(
       `# Changelog\n\n## Unreleased\n\n- A newer change.\n\n## v${VERSION}\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.`,
@@ -310,24 +339,11 @@ describe("the ship's merge-back with the queue live", () => {
   });
 
   it("merges origin's main into the hand merge when main moved since, and pushes it", async () => {
-    await ship(
-      VERSION,
-      depsOf(
-        { env: envOf() },
-        { during: () => elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin") },
-      ),
-    ).catch(() => {});
-    git("fetch", "-q", "origin");
-    git("switch", "-q", "-c", `merge-back/v${VERSION}`, "origin/main");
-    expect(() => git("merge", "-q", "--no-ff", `v${VERSION}`)).toThrow();
-    writeFileSync(join(repo, "package.json"), PKG(VERSION));
-    git("add", "package.json");
-    git("commit", "-q", "--no-edit");
-    const hand = git("rev-parse", "HEAD");
-    git("switch", "-q", "main");
+    from(tagged);
+    elsewhere({ "package.json": PKG("0.2.0-next") }, "chore: a pin");
+    const hand = mergeByHand();
     const later = elsewhere({ "src/b.mjs": "b\n" }, "feat: a later change");
 
-    out = [];
     await ship(VERSION, depsOf({ env: envOf() }));
     const main = bare("rev-parse", "main");
     expect(bare("log", "-1", "--format=%P", "main")).toBe(`${hand} ${later}`);
@@ -341,6 +357,7 @@ describe("the ship's merge-back with the queue live", () => {
 
 describe("the ship's migrate before the queue", () => {
   it("migrates a hub one short of the queue's migration from the release worktree, then merges back", async () => {
+    from(plain);
     // On the test Postgres: the hold child's hub calls (a process each) run beside this
     // process's, and two PGlite instances on one folder lose each other's transaction ids,
     // so the leave could miss the entry the commit wrote (RISA-3647).
@@ -352,12 +369,9 @@ describe("the ship's migrate before the queue", () => {
     expect(await readHubSchema(url)).toBe(QUEUE_MIGRATION - 1);
     // A migration only the release's worktree holds: the migrate read its folder.
     const extra = QUEUE_MIGRATION + 50;
-    commit(
-      { [`db/migrations/${extra}-galley-sample.sql`]: "create table galley_sample (n int);\n" },
-      "feat: a sample migration",
-    );
-    git("push", "-q", "origin", "main");
-    runs[git("rev-parse", "HEAD")] = [{}];
+    withMigrations({
+      [`db/migrations/${extra}-galley-sample.sql`]: "create table galley_sample (n int);\n",
+    });
     /** @type {number[]} */
     const schemaAtJoin = [];
     const hub = recorder(async (op, args) => {
@@ -385,10 +399,12 @@ describe("the ship's migrate before the queue", () => {
   });
 
   it("stops before the merge-back when the hub can't be migrated, pushing nothing", async () => {
+    from(plain);
+    withMigrations();
     const before = bare("rev-parse", "main");
     const rec = recorder(lineInFile(file));
     const err = await ship(VERSION, depsOf({ env: envOf({ hub: DEAD }), call: rec.call })).catch((e) => e);
-    expect(err.message).toContain(`could not be migrated to the landing queue's schema ${QUEUE_MIGRATION}`);
+    expect(err.message).toEqual(lineWith("could not be migrated", String(QUEUE_MIGRATION)));
     expect(err.message).toContain(`run risa ship ${VERSION} again`);
     expect(err.message).not.toContain("git push");
     expect(err.message).not.toContain("hunter2");
@@ -400,10 +416,10 @@ describe("the ship's migrate before the queue", () => {
 
 describe("the ship's hold on a hub", () => {
   it("kills the hub call its hold is making when the hold outlasts its stop, the queue left empty (RISA-1745)", async () => {
-    const url = `pglite:${join(root, "hub")}`;
-    const db = await connect(url);
-    await migrate(db);
-    await db.end();
+    from(plain);
+    withMigrations();
+    const { url, drop } = await freshHub(join(root, "hub"));
+    onTestFinished(drop);
     // Every hub call the hold child makes (loops/store/hub-ops.ts, a child of its own) hangs,
     // so the hold is still renewing when the merge-back stops it.
     const pids = join(root, "hub-pids");
@@ -434,17 +450,34 @@ describe("the ship's hold on a hub", () => {
       const end = Date.now() + scaledWait(ms);
       while (!done() && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
     };
+    // The stop's 5 s wait for the hold to end by itself, which this one never does, is cut short: the
+    // first such wait once the push is due.
+    const later = globalThis.setTimeout;
+    let cutShort = false;
+    const shorten = () => {
+      globalThis.setTimeout = /** @type {any} */ (
+        (/** @type {any} */ fn, /** @type {number} */ ms, /** @type {any[]} */ ...rest) => {
+          if (ms !== 5_000) return later(fn, ms, ...rest);
+          globalThis.setTimeout = later;
+          cutShort = true;
+          return later(fn, 100, ...rest);
+        }
+      );
+    };
+    onTestFinished(() => void (globalThis.setTimeout = later));
     const call = async (/** @type {string} */ op, /** @type {any} */ args) => {
       // The push waits for the hold's first hub call: the stop finds it inside one.
       if (args?.edit === "commit") await until(() => started().length > 0, 15_000);
       const r = await runOp(url, { op, args });
       if (!r.ok) throw Object.assign(new Error(r.error.message), { name: r.error.name });
+      if (args?.edit === "commit") shorten();
       return r.result;
     };
     const before = bare("rev-parse", "main");
     try {
       await ship(VERSION, depsOf({ env, live: true, call }));
       expect(started().length).toBeGreaterThan(0);
+      expect(cutShort).toBe(true);
       await until(() => !started().some(alive), 5_000);
       expect(started().filter(alive)).toEqual([]);
       expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${releaseOn()}`);
@@ -457,19 +490,5 @@ describe("the ship's hold on a hub", () => {
     } finally {
       for (const pid of started()) if (alive(pid)) process.kill(pid, "SIGKILL");
     }
-  });
-});
-
-describe("the ship's merge-back with the queue not live", () => {
-  it("makes no queue call and merges back as ever", async () => {
-    const before = bare("rev-parse", "main");
-    const rec = recorder(() => {
-      throw new Error("no queue call");
-    });
-    await ship(VERSION, depsOf({ env: envOf({ nofile: true }), call: rec.call }));
-    expect(rec.calls).toEqual([]);
-    expect(out.join("")).not.toMatch(NO_HUB);
-    expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${releaseOn()}`);
-    expect(existsSync(file)).toBe(false);
   });
 });

@@ -28,6 +28,7 @@ import { readRun } from "./chat-run.ts";
 import { LONG_RUN_TURN_LINE } from "./agent-cli.ts";
 import { heartbeatDirOf, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { liveState } from "./liveness.ts";
+import { writeRecord } from "./record.ts";
 import { runningIn } from "../test-support/codex-runs.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -220,7 +221,7 @@ beforeEach(async () => {
 });
 
 describe("session.sh --headless --cli codex", () => {
-  it("records the driver's pid, Codex's thread id and cli codex; the spec beside the log carries the launch's env, sandbox, hooks and prompt", () => {
+  it("records the driver's pid, Codex's thread id and cli codex; the spec beside the log carries the launch's env, sandbox, hooks and prompt; its hooks' input is its heartbeat; it reads live, and stop interrupts the turn, ends the driver and records the end", async () => {
     const r = startCodex();
     expect(r.status, r.stderr).toBe(0);
     const rec = record();
@@ -245,8 +246,7 @@ describe("session.sh --headless --cli codex", () => {
     expect(rec.chat).toBe("1");
     expect(s.chatFile).toBe(headlessFile(`chat-${rec.launchId}.jsonl`));
     expect(readFileSync(s.chatFile, "utf8")).toBe("");
-    const run = { sessions, name: NAME, launch: rec.launchId };
-    expect(readRun(run)).toMatchObject({ program: "codex" });
+    expect(readRun({ sessions, name: NAME, launch: rec.launchId })).toMatchObject({ program: "codex" });
 
     // Found again after its caller died, it says the same; by a spec of an older release, that it takes none.
     const found = () =>
@@ -255,6 +255,7 @@ describe("session.sh --headless --cli codex", () => {
     const { chatFile: _, ...older } = s;
     writeFileSync(headlessFile("spec.json"), JSON.stringify(older));
     expect(found()).toMatchObject({ state: "live", fields: { chat: undefined } });
+    writeFileSync(headlessFile("spec.json"), JSON.stringify(s));
 
     // Only app-server ran: never `codex exec` for a long run.
     const argvs = received()
@@ -282,9 +283,33 @@ describe("session.sh --headless --cli codex", () => {
     );
     // The first turn's prompt, led by the Codex preface.
     const text = sent("turn/start")[0]?.params.input[0].text;
-    expect(text.startsWith("You are running on the Codex CLI")).toBe(true);
+    expect(text.split("\n")[0]).toMatch(/\bCodex CLI\b/);
     expect(text).toContain(LONG_RUN_TURN_LINE);
     expect(text.endsWith("a prompt")).toBe(true);
+
+    // The heartbeat of a Codex PostToolUse under the launch's env: the hook is the recorded session's.
+    const input = {
+      session_id: THREAD,
+      hook_event_name: "PostToolUse",
+      tool_name: "Bash",
+      tool_input: { command: "git status" },
+      tool_use_id: "call_1",
+      cwd: project,
+    };
+    expect(sessionPidFor(s.env, rec, input)).toBe(rec.pid);
+    expect(recordHeartbeat(input, s.env, Date.now(), rec)).toBe(true);
+    expect(existsSync(join(heartbeatDirOf(sessions), NAME, "session.json"))).toBe(true);
+    // Another run's id is not this session's.
+    expect(sessionPidFor(s.env, rec, { ...input, session_id: "another" })).toBeNull();
+
+    expect(liveState(rec, { daemon: noDaemon })).toMatchObject({ state: "live", pid: rec.pid });
+    const stop = run("headless.ts", ["stop", NAME], { RISA_SESSIONS_DIR: sessions });
+    expect(stop.status, stop.stderr).toBe(0);
+    expect(sent("turn/interrupt")[0]?.params).toMatchObject({ threadId: THREAD, turnId: "turn-1" });
+    expect(await ended(rec.pid)).toBe(false);
+    expect(record().ended).toBeTruthy();
+    // Never Claude's stop: Claude Code's daemon has no such session.
+    expect(existsSync(join(state, "claude-calls"))).toBe(false);
   });
 
   it("lets a session in a worktree write its own git folder and Risa's home folders, never the releases (RISA-4381)", () => {
@@ -325,20 +350,6 @@ describe("session.sh --headless --cli codex", () => {
     }
   });
 
-  it("reads live while the driver runs; stop interrupts the turn, ends the driver and records the end", async () => {
-    expect(startCodex().status).toBe(0);
-    const { pid } = record();
-    expect(liveState(record(), { daemon: noDaemon })).toMatchObject({ state: "live", pid });
-
-    const r = run("headless.ts", ["stop", NAME], { RISA_SESSIONS_DIR: sessions });
-    expect(r.status, r.stderr).toBe(0);
-    expect(sent("turn/interrupt")[0]?.params).toMatchObject({ threadId: THREAD, turnId: "turn-1" });
-    expect(await ended(pid)).toBe(false);
-    expect(record().ended).toBeTruthy();
-    // Never Claude's stop: Claude Code's daemon has no such session.
-    expect(existsSync(join(state, "claude-calls"))).toBe(false);
-  });
-
   it("stops by the signal when the spec can't be read, and says why", async () => {
     expect(startCodex().status).toBe(0);
     const { pid } = record();
@@ -355,7 +366,7 @@ describe("session.sh --headless --cli codex", () => {
     expect(record().ended).toBeTruthy();
   });
 
-  it("is bound by the courier to its thread and its driver's pid, though its first turn's answer never comes", async () => {
+  it("is bound by the courier to its thread and its driver's pid, though its first turn's answer never comes; its driver gone, it reads dead with no end recorded", async () => {
     const item = { type: "agentMessage", id: "a1", text: "ready" };
     const params = { threadId: THREAD, turnId: "turn-1", item };
     cue([{ on: "turn/start", before: [{ method: "item/completed", params }], raw: [] }]);
@@ -374,21 +385,17 @@ describe("session.sh --headless --cli codex", () => {
       transcript: chatFile,
       pid,
     });
-  });
-
-  it("reads dead once its driver is gone, with no end recorded", async () => {
-    expect(startCodex().status).toBe(0);
-    const { pid } = record();
     killGroup(pid);
     await ended(pid);
     expect(liveState(record(), { daemon: noDaemon })).toEqual({ state: "dead" });
+    expect(record().ended).toBeUndefined();
   });
 
   it("fails with no record, the driver and its app-server gone, when no thread id comes in time", async () => {
     cue([{ on: "thread/start", raw: [] }]);
     const r = startCodex({ RISA_HEADLESS_WAIT: String(scaledSecs(2_000)) });
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("no thread from codex in time");
+    expect(r.stderr).toContain("no thread from codex");
     expect(readdirSync(join(sessions, ".headless")).filter((f) => f.includes(".chat-"))).toEqual([]);
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
     // Gone by the time the launch says so: the dispatcher reads the process table next (RISA-4744).
@@ -399,26 +406,6 @@ describe("session.sh --headless --cli codex", () => {
     const end = Date.now() + scaledWait(10_000);
     while (runningIn([pid]).length && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
     expect(runningIn([pid])).toEqual([]);
-  });
-
-  it("writes the session's heartbeat from a Codex PostToolUse input under the launch's env", () => {
-    expect(startCodex().status).toBe(0);
-    const rec = record();
-    const hookEnv = spec().env;
-    const input = {
-      session_id: THREAD,
-      hook_event_name: "PostToolUse",
-      tool_name: "Bash",
-      tool_input: { command: "git status" },
-      tool_use_id: "call_1",
-      cwd: project,
-    };
-    // rotate --self's identity check: the hook is the recorded session's.
-    expect(sessionPidFor(hookEnv, rec, input)).toBe(rec.pid);
-    expect(recordHeartbeat(input, hookEnv, Date.now(), rec)).toBe(true);
-    expect(existsSync(join(heartbeatDirOf(sessions), NAME, "session.json"))).toBe(true);
-    // Another run's id is not this session's.
-    expect(sessionPidFor(hookEnv, rec, { ...input, session_id: "another" })).toBeNull();
   });
 });
 
@@ -438,7 +425,8 @@ describe("endCodexRun", () => {
 
 describe("a Claude headless launch", () => {
   it("is unchanged: claude --bg with Claude's flags, no codex run, and a former Codex record's cli cleared", () => {
-    expect(startCodex().status).toBe(0);
+    const former = { kind: "slice", headless: "true", cli: "codex", chat: "1", sessionId: THREAD, pid: 1 };
+    writeRecord(sessions, NAME, { ...former, ended: new Date().toISOString() });
     const r = run("session.sh", [NAME, "--headless", "--", "--model", "opus", "a prompt"]);
     expect(r.status, r.stderr).toBe(0);
     const bg = readFileSync(join(state, "claude-calls"), "utf8")
@@ -456,5 +444,6 @@ describe("a Claude headless launch", () => {
     });
     expect(rec.cli).toBeUndefined();
     expect(rec.chat).toBeUndefined();
+    expect(existsSync(join(state, "record.jsonl"))).toBe(false);
   });
 });

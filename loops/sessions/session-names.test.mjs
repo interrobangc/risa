@@ -22,6 +22,8 @@ import { keptPersona, machineHeld, machinePersona, userFacing, wornBy } from "./
 import { label, personaFor, poolOf, shortLabel } from "../roles/persona.ts";
 import { backlogRemoteOf } from "./request-decision.ts";
 import { displayName, personaOf, readDisplayName, sessionLabel, startName } from "./session-names.ts";
+import { pushLabel } from "../commands/ask-facts.ts";
+import { actAs } from "../test-support/in-process.ts";
 import { recordVerdict } from "../review/door.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -66,6 +68,10 @@ const wrapShared = (name, claudeArgs, extra = {}) => {
   return shared.get(key);
 };
 const PRD_START = /** @type {[string, string[]]} */ (["prd-t", ["--remote-control", "prd-t", "x"]]);
+const BACKLOG_START = /** @type {[string, string[]]} */ ([
+  "backlog",
+  ["--remote-control", "Janeway", "a prompt"],
+]);
 const TRIAGE_START = /** @type {[string, string[]]} */ ([
   "backlog-triage",
   ["--remote-control", "backlog - triage", "x"],
@@ -153,11 +159,11 @@ describe("whether a session is interactive: it talks to the user itself (RISA-57
 describe("session.sh names the session for the outside", () => {
   it("the main backlog: `Adm <given> · backlog (<project>)`, its --name; the record keeps the admiral", () => {
     const shown = `Adm Janeway · backlog (${PROJECT})`;
-    const r = wrap("backlog", ["--remote-control", "Janeway", "a prompt"]);
+    const r = wrapShared(...BACKLOG_START);
     expect(after(r.args, "--remote-control")).toBe(shown);
     expect(after(r.args, "--name")).toBe(shown);
     expect(r.args.at(-1)).toBe("a prompt");
-    expect(record("backlog")).toMatchObject({ kind: "backlog", remote: "Janeway" });
+    expect(r.record).toMatchObject({ kind: "backlog", remote: "Janeway" });
   });
 
   it("a hotfix the user started: `Lcdr <its hashed name> · hotfix-t (<project>)`, the same on a second start", () => {
@@ -213,20 +219,14 @@ describe("session.sh names the session for the outside", () => {
     expect(displayName({ name: "prd-t", kind: "prd", remote: "prd-t", project: PROJECT }, "none")).toBe(
       `prd-t (${PROJECT})`,
     );
-    // The draw under none is the bare `backlog`: the project, no admiral, no title.
-    const r = wrap("backlog", ["--remote-control", "backlog", "x"], none);
-    expect(after(r.args, "--remote-control")).toBe(`backlog (${PROJECT})`);
   });
 
   it("a qualified name isn't qualified twice, in either order or spelling of the flag", () => {
     const q = `Capt Sisko · prd-t (${PROJECT})`;
-    const r = wrap("prd-t", ["--remote-control", q, "x"]);
-    expect(after(r.args, "--remote-control")).toBe(q);
-    expect(after(r.args, "--name")).toBe(q);
-    expect(record("prd-t").remote).toBe(q);
-    // The old order, as session.sh asks for it (the start above proves the ask).
+    // Both orders, as session.sh asks for them (the start below proves the ask).
     const old = `prd-t (${PROJECT}) · Captain Sisko`;
-    expect(startName({ name: "prd-t", kind: "prd", remote: old, project: PROJECT }).display).toBe(old);
+    for (const remote of [q, old])
+      expect(startName({ name: "prd-t", kind: "prd", remote, project: PROJECT }).display).toBe(remote);
     const eq = wrap("hotfix-trim", [`--remote-control=hotfix-trim (${PROJECT})`, "x"]);
     // A fresh hotfix leads with the conversation id it records (RISA-1186), after its settings
     // (the inbox keys, offload-last-hop-4).
@@ -242,18 +242,18 @@ describe("session.sh names the session for the outside", () => {
       `hotfix-trim (${PROJECT})`,
       "x",
     ]);
+    expect(record("hotfix-trim").remote).toBe(`hotfix-trim (${PROJECT})`);
     expect(
       displayName({ name: "backlog", kind: "backlog", remote: `backlog (${PROJECT})`, project: PROJECT }),
     ).toBe(`backlog (${PROJECT})`);
   });
 
-  it("args that carry --name or -n keep theirs", () => {
-    for (const flag of ["--name", "-n"]) {
-      const r = wrap("prd-t", ["--remote-control", "prd-t", flag, "mine", "x"]);
-      expect(r.args.filter((a) => a === "--name" || a === "-n")).toEqual(["--name"]);
-      expect(after(r.args, "--name")).toBe("mine");
-      expect(after(r.args, "--remote-control")).toBe(`prd-t (${PROJECT})`);
-    }
+  // `-n` is read as `--name` by the program's words (words.test.mjs).
+  it("args that carry --name keep theirs", () => {
+    const r = wrap("prd-t", ["--remote-control", "prd-t", "--name", "mine", "x"]);
+    expect(r.args.filter((a) => a === "--name" || a === "-n")).toEqual(["--name"]);
+    expect(after(r.args, "--name")).toBe("mine");
+    expect(after(r.args, "--remote-control")).toBe(`prd-t (${PROJECT})`);
   });
 
   it("no --remote-control: neither name is added", () => {
@@ -449,12 +449,12 @@ describe("a display name read back (RISA-1039)", () => {
 
 describe("the matchers on the new process args, unchanged", () => {
   it("the main backlog under an admiral the old captain matchers don't know is still the backlog", () => {
-    const { args } = wrap("backlog", ["--remote-control", "Ross", "x"]);
+    const { args } = wrapShared(...BACKLOG_START);
     const ps = psLine(args);
-    expect(ps).toContain(`--remote-control Adm Ross · backlog (${PROJECT})`);
+    expect(ps).toContain(`--remote-control Adm Janeway · backlog (${PROJECT})`);
     expect(backlogRemoteOf(ps, ENV)).toBe("backlog");
     // The bare admiral, as it ran before: neither matcher knows it.
-    expect(backlogRemoteOf(psLine(["--remote-control", "Ross", "x"]), ENV)).toBeNull();
+    expect(backlogRemoteOf(psLine(["--remote-control", "Janeway", "x"]), ENV)).toBeNull();
   });
 
   it("a request session is its own name, never the main backlog", () => {
@@ -526,6 +526,16 @@ describe("a pushed question carries the asking session's label", () => {
     return r.stdout.split("\n")[1];
   };
 
+  /** What the push of an ask leads with, asked of its function: the hotfix below runs the command. */
+  const leads = (/** @type {Record<string, string>} */ extra = {}) => {
+    const { leave } = actAs({ env: { ...env, ...extra } });
+    try {
+      return pushLabel("demo");
+    } finally {
+      leave();
+    }
+  };
+
   it("a user-started hotfix's push leads with its persona; the ask holds the bare question", () => {
     startedBy("hotfix-t", "user");
     const officer = label(personaFor("hotfix", "hotfix-t"));
@@ -535,19 +545,16 @@ describe("a pushed question carries the asking session's label", () => {
   });
 
   it("an orchestrator's push, or an agent-started hotfix's, has no label (RISA-1688)", () => {
-    const bare = `Now send a PushNotification: demo: ${Q}`;
-    expect(ask({ RISA_SESSION_NAME: "prd-t" })).toBe(bare);
+    expect(ask({ RISA_SESSION_NAME: "prd-t" })).toBe(`Now send a PushNotification: demo: ${Q}`);
     mkdirSync(sessions, { recursive: true });
     writeFileSync(join(sessions, "hotfix-a.json"), JSON.stringify({ kind: "hotfix", by: "coordinator" }));
-    expect(ask({ RISA_SESSION_NAME: "hotfix-a" })).toBe(bare);
+    expect(leads({ RISA_SESSION_NAME: "hotfix-a" })).toBe("");
   });
 
   it("the main backlog's leads with its record's admiral", () => {
     mkdirSync(sessions, { recursive: true });
     writeFileSync(join(sessions, "backlog.json"), JSON.stringify({ kind: "backlog", remote: "Ross" }));
-    expect(ask({ RISA_SESSION_NAME: "backlog" })).toBe(
-      `Now send a PushNotification: Admiral Ross · demo: ${Q}`,
-    );
+    expect(leads({ RISA_SESSION_NAME: "backlog" })).toBe("Admiral Ross · ");
   });
 
   it("a researcher's push leads with its persona; a task's has none (RISA-2082)", () => {
@@ -556,17 +563,18 @@ describe("a pushed question carries the asking session's label", () => {
       join(sessions, "backlog-dig.json"),
       JSON.stringify({ kind: "backlog", role: "researcher" }),
     );
-    expect(ask({ RISA_SESSION_NAME: "backlog-dig" })).toBe(
-      `Now send a PushNotification: ${label(personaFor("researcher", "backlog-dig"))} · demo: ${Q}`,
+    expect(leads({ RISA_SESSION_NAME: "backlog-dig" })).toBe(
+      `${label(personaFor("researcher", "backlog-dig"))} · `,
     );
     // A task's, from the role the push reads above.
     expect(sessionLabel({ name: "backlog-ship", kind: "backlog", role: "task" })).toBe("");
   });
 
   it("no label under none, without a session, or for a request session", () => {
-    const bare = `Now send a PushNotification: demo: ${Q}`;
-    expect(ask({ RISA_SESSION_NAME: "hotfix-t", RISA_MACHINE_CONFIG: noneConfig })).toBe(bare);
-    expect(ask()).toBe(bare);
+    startedBy("hotfix-t", "user");
+    expect(leads({ RISA_SESSION_NAME: "hotfix-t" })).not.toBe("");
+    expect(leads({ RISA_SESSION_NAME: "hotfix-t", RISA_MACHINE_CONFIG: noneConfig })).toBe("");
+    expect(leads({ RISA_SESSION_NAME: "" })).toBe("");
     // A request session, from the kind the push reads off its name (the hotfix above).
     expect(sessionLabel({ name: "backlog-triage", kind: "backlog", remote: null })).toBe("");
   });

@@ -2,6 +2,7 @@
 // throwaway repo, with a stub rotate.sh. Its decision is
 // dispatch-stuck-decision.test.mjs's.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -127,7 +128,7 @@ describe("the stuck tick", () => {
     writeFileSync(join(state, "refuse"), "");
     answer(stuckAsks()[0].id, STUCK_OPTIONS[0]);
     setClock(T0 + 60);
-    expect(ok()).toContain("stuck: rotating prd-x was refused");
+    expect(ok()).toEqual(lineWith(/^stuck: .*\bprd-x\b.*\brefused\b/));
     expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
     const reports = stuckAsks().filter((a) => a.kind === "report");
     expect(reports).toHaveLength(1);
@@ -258,14 +259,16 @@ describe("the stuck tick", () => {
   it("a paused dispatcher asks nothing and writes no clock, but its own tick time moves", () => {
     const pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
-    // The clocks a tick at T0 leaves, written.
+    // The clocks a tick at T0 leaves and --pause's mark (the command's own test is pause-command.test.mjs), written.
+    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
     writeFileSync(
       join(loops, ".dispatch.json"),
-      JSON.stringify({ lastTickAt: T0 * 1000, stuck: { lastTickAt: T0 * 1000, clockFrom: null } }),
+      JSON.stringify({ paused, lastTickAt: T0 * 1000, stuck: { lastTickAt: T0 * 1000, clockFrom: null } }),
     );
-    ok(["--pause", "t"]);
     setClock(T0 + 60);
-    expect(ok()).not.toContain("stuck:");
+    const out = ok();
+    expect(out).toContain("paused");
+    expect(out).not.toContain("stuck:");
     expect(tryAsks()).toEqual([]);
     // A paused tick writes nothing, its clocks neither.
     expect(dstate().stuck).toEqual({ lastTickAt: T0 * 1000, clockFrom: null });
@@ -365,7 +368,7 @@ describe("the stuck tick", () => {
         running: {},
       }),
     );
-    expect(ok()).toContain("stuck: reported prd-x, prd-y quiet together");
+    expect(ok()).toEqual(lineWith(/^stuck: reported prd-x, prd-y\b/));
     setClock(T0 + 60);
     ok();
     const all = stuckAsks();
