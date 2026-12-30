@@ -17,7 +17,9 @@ await db.end();`;
 
 /** SELECT over the connections of the hub at URL: each row's value, once at most MOST are left or a while has passed. */
 function rowsOf(url: string, select: string, most = Infinity): unknown[] {
-  const SQL = `select ${select} as v from pg_stat_activity where datname = $1 order by pid`;
+  // A client's only: the server's own workers (autovacuum's) come and go in any database (RISA-6037).
+  const SQL = `select ${select} as v from pg_stat_activity
+    where datname = $1 and backend_type = 'client backend' order by pid`;
   const env = {
     ...process.env,
     HUB_DB: DB,
@@ -46,6 +48,11 @@ export const hubBackends = (url: string, most: number): unknown[] => rowsOf(url,
  * could still take the caller's next call and drop it.
  */
 export function closeBackends(url: string): void {
-  const gone = rowsOf(url, `pg_terminate_backend(pid, ${scaledWait(10_000)})`);
-  if (gone.includes(false)) throw new Error("a connection the test closed is still open on the server");
+  const told = rowsOf(url, `json_build_array(pid, pg_terminate_backend(pid, ${scaledWait(10_000)}))`);
+  // False is one that outlived the wait, or one that had ended by itself before its signal: the server's list tells.
+  const doubted = (told as [number, boolean][]).filter(([, gone]) => !gone).map(([pid]) => pid);
+  if (!doubted.length) return;
+  const open = hubBackends(url, 0).filter((pid) => doubted.includes(pid as number));
+  if (open.length)
+    throw new Error(`a connection the test closed is still open on the server: ${open.join(", ")}`);
 }
