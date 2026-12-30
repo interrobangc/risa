@@ -33,7 +33,8 @@ import {
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, testTempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
-import { isLateCard } from "../planning/door.ts";
+import { AS_CARDED, isLateCard } from "../planning/door.ts";
+import { awayEnv } from "../test-support/away-env.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -187,6 +188,44 @@ describe("applying what waits (applyAnswers)", () => {
   });
 });
 
+describe("what a session answered in away mode", () => {
+  const taster = { project: "orchard", session: "taster" };
+  const planner = { project: "orchard", session: "plan-row" };
+
+  /** One entry with MARKS applied to an ask, a card or not: the ask, and its mark. */
+  function applied(/** @type {boolean} */ card, /** @type {Record<string, any>} */ marks) {
+    const dir = join(testTempDir("apply-away-"), "asks");
+    const a = createAsk(dir, { kind: "question", topic: "pantry", text: "Bake it?", options: ["Go"], card });
+    // Filed through addAnswer, by a digest that says nothing of cards, as an older release's.
+    const { card: _, ...old } = /** @type {any} */ (digest([a]).asks[0]);
+    const filed = addAnswer(parseAnswers(null), /** @type {any} */ ({ asks: [old] }), {
+      id: a.id,
+      kind: "answer",
+      reply: "1",
+      by: BY,
+      now: NOW,
+      ...marks,
+    });
+    const { marks: got } = applyAnswers(filed, { asksDir: dir, now: NOW });
+    return { ask: getAsk(dir, a.id), ok: got[0].ok };
+  }
+
+  it("keeps a card's acceptor, and refuses a card any other session answered", () => {
+    expect(applied(true, { acceptedBy: taster })).toMatchObject({ ok: true, ask: { acceptedBy: taster } });
+    const no = applied(true, { awayBy: planner });
+    expect([no.ok, no.ask?.answeredAt]).toEqual([false, null]);
+    const broken = applied(true, { awayBy: planner, acceptedBy: { project: "orchard" } });
+    expect([broken.ok, broken.ask?.answeredAt]).toEqual([false, null]);
+  });
+
+  it("marks any other question's, and applies the user's own and an older release's as before", () => {
+    expect(applied(false, { awayBy: planner })).toMatchObject({ ok: true, ask: { awayBy: planner } });
+    const own = applied(true, {});
+    expect(own).toMatchObject({ ok: true, ask: { answer: "Go" } });
+    expect(own.ask).not.toHaveProperty("acceptedBy");
+  });
+});
+
 // ---- two machines ------------------------------------------------------------
 
 const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
@@ -250,8 +289,8 @@ const envB = {
   RISA_INBOX_STORE: join(root, "mac-b-clones"),
   RISA_SESSION: "backlog",
 };
-const fleet = (/** @type {string[]} */ args) =>
-  spawnSync("node", [FLEET, "--main", orchard, ...args], { encoding: "utf8", env: envB });
+const fleet = (/** @type {string[]} */ args, env = {}) =>
+  spawnSync("node", [FLEET, "--main", orchard, ...args], { encoding: "utf8", env: { ...envB, ...env } });
 const answer = (/** @type {string[]} */ args) => fleet(["answer", "bakery", ...args]);
 
 const ask = (/** @type {Record<string, any>} */ over = {}) =>
@@ -307,6 +346,27 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(late.stderr).toContain(`not filed: bakery's digest lists no ask ${a.id}`);
     expect(answer(["a99", "rye"]).stderr).toContain("bakery's digest lists no ask a99");
     expect(fleet(["answer", "pantry", "a1", "rye"]).stderr).toContain("not filed: no digest for pantry");
+  });
+
+  it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", () => {
+    // The row is this machine's copy: the hub is down.
+    const { RISA_HUB_URL } = awayEnv(envB.HOME, null, null);
+    const copy = join(envB.HOME, ".risa", "away.json");
+    const cards = { project: "orchard", session: "taster" };
+    writeFileSync(copy, JSON.stringify({ ...JSON.parse(readFileSync(copy, "utf8")), cards }));
+    try {
+      const a = ask({ card: true, defaults: false, options: [AS_CARDED, "Steer"], recommended: AS_CARDED });
+      publish();
+      const as = (/** @type {string} */ RISA_SESSION_NAME) =>
+        fleet(["answer", "bakery", a.id, "1"], { RISA_HUB_URL, RISA_SESSION_NAME });
+      expect(as("plan-row").status).toBe(1);
+      expect(entryFor(a.id)).toBeUndefined();
+      expect(as("taster").stderr).toBe("");
+      step();
+      expect(getAsk(asksDir, a.id)).toMatchObject({ answer: AS_CARDED, acceptedBy: cards });
+    } finally {
+      rmSync(copy);
+    }
   });
 
   it("--done dismisses a report", () => {

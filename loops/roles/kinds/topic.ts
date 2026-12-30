@@ -33,7 +33,7 @@ export type OrchestratorFacts = BuildingFacts & {
 
 export type BuilderFacts = BuildingFacts & {
   /** The card the user answered, word for word; `unreadable`: there is one that can't be read; null: none. */
-  card: { text: string } | "unreadable" | null;
+  card: { text: string; acceptedBy?: string | null } | "unreadable" | null;
 };
 
 export type PlanFacts = TopicFacts & {
@@ -80,6 +80,10 @@ export function builder(c: Composer, facts: BuilderFacts): Prompt {
   else {
     c.choose("card");
     c.fill({ card_text: card.text });
+    if (card.acceptedBy) {
+      c.switch("accepted");
+      c.fill({ card_acceptor: card.acceptedBy });
+    }
   }
   if (facts.fixes) c.choose("fixes-builder");
   if (facts.paths.preferences) {

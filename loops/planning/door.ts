@@ -62,6 +62,7 @@ export {
   cardSection,
   oneLine,
   opensField,
+  acceptorText,
   readCard,
   splitOutside,
   withCard,

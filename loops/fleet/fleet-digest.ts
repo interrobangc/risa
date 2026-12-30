@@ -198,6 +198,8 @@ export function digestOf({
   const asks = (facts.asks ?? []).map((a: any) => ({
     id: a.id,
     kind: a.kind,
+    // Whether it is a card, which `fleet answer` judges by in away mode.
+    card: a.card === true,
     topic: a.topic ?? null,
     session: a.session ?? null,
     text: cap(a.text, ASK_TEXT_CAP),

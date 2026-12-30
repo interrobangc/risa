@@ -4,7 +4,11 @@
 // `<project>.answers.json` (`<project>` the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
-//     at, applied }] }
+//     at, applied, acceptedBy?, awayBy? }] }
+//
+// `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
+// that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
+// applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
 //
 // `kind` is `answer` or `done` (dismiss); `applied` is null until the home dispatcher has
 // tried the entry, then `{ at, ok, line }`. Entries are added from anywhere (addAnswer,
@@ -27,6 +31,7 @@
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError } from "./ask-record.ts";
+import type { Answerer } from "./ask-record.ts";
 import { answerAsk, dismissAsk, getAsk } from "./asks.ts";
 import { span } from "../shared/span.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -59,6 +64,8 @@ export type Entry = {
   by: By;
   at: string;
   applied: Applied | null;
+  acceptedBy?: Answerer;
+  awayBy?: Answerer;
 };
 export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
@@ -115,7 +122,13 @@ export function addAnswer(
     by,
     now,
     project,
-  }: { id: string; kind: "answer" | "done"; reply?: string | null; by: By; now?: number; project?: string },
+    acceptedBy,
+    awayBy,
+  }: Pick<Entry, "id" | "kind" | "by" | "acceptedBy" | "awayBy"> & {
+    reply?: string | null;
+    now?: number;
+    project?: string;
+  },
 ): Answers {
   const name = project ?? digest?.project ?? "the project";
   if (!digest)
@@ -163,10 +176,15 @@ export function addAnswer(
         by,
         at: iso(at),
         applied: null,
+        ...(acceptedBy ? { acceptedBy } : {}),
+        ...(awayBy ? { awayBy } : {}),
       },
     ],
   };
 }
+
+const isAnswerer = (v: any): v is Answerer =>
+  typeof v?.project === "string" && !!v.project && typeof v?.session === "string" && !!v.session;
 
 /**
  * Applies each entry of ANSWERS not yet applied to the asks in ASKSDIR, through answerAsk
@@ -212,9 +230,18 @@ export function applyAnswers(
         mark(true, `${e.id} answered: ${ask.answer}`);
         continue;
       }
+      const accepted = isAnswerer(e.acceptedBy) ? e.acceptedBy : undefined;
+      if (ask.card === true && e.awayBy && !accepted) {
+        mark(
+          false,
+          `${e.id} is a card, and away mode was on: only the session named to accept cards answers one, so it waits for the user`,
+        );
+        continue;
+      }
+      const by = ask.card === true ? { acceptedBy: accepted } : { awayBy: accepted ?? e.awayBy };
       mark(
         true,
-        `${e.id} answered: ${answerAsk(asksDir, e.id, e.reply ?? "", { now, lockWaitMs: 500 }).answer}`,
+        `${e.id} answered: ${answerAsk(asksDir, e.id, e.reply ?? "", { now, lockWaitMs: 500, ...by }).answer}`,
       );
     } catch (err) {
       if (!(err instanceof AskError)) throw err;

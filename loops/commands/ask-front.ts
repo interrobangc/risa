@@ -126,7 +126,9 @@
 //                                     a triager settles it (`settled: true`, listed as decided for
 //                                     you), refused on a question marked as needing the user, save
 //                                     the dispatcher's stuck and context ones, which the coordinator
-//                                     settles (and the backlog session while a coordinator is live)
+//                                     settles (and the backlog session while a coordinator is live).
+//                                     In away mode a card takes the answer of the session named to
+//                                     accept cards alone (away-answer.ts)
 //
 // The directory is RISA_ASKS_DIR (prd.sh sets the main checkout's
 // .loops/.asks). `ask` takes --session <name> (default RISA_SESSION, else
@@ -180,13 +182,23 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { AskError, answerAsk, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
+import {
+  AskError,
+  answerAsk,
+  asksProjectOf,
+  getAsk,
+  hubOut,
+  queueEntries,
+  resolveReply,
+  waitAsk,
+} from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
-import { COORDINATOR } from "../sessions/door.ts";
+import { COORDINATOR, factsPaths } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
+import { AwayRefusal, awayMarks } from "./away-answer.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
@@ -221,11 +233,24 @@ function answer(argv: string[]) {
   const dir = dirOf();
   const by = callerRole(process.env.RISA_SESSION_NAME);
   const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
-  const a = answerAsk(dir, id, words.join(" "), {
+  const reply = words.join(" ");
+  const ask = getAsk(dir, id);
+  // The marks of a session's answer in away mode; a card not its to answer is refused here.
+  const marks = ask
+    ? awayMarks({
+        main: factsPaths(dir).main,
+        env: process.env,
+        project: () => asksProjectOf(dir, process.env),
+        card: ask.card === true,
+        answer: resolveReply(ask.options, reply.trim()),
+      })
+    : {};
+  const a = answerAsk(dir, id, reply, {
     now: nowOf(),
+    ...marks,
     ...(settled ? { settled, by, coordinated } : {}),
   });
-  console.log(`${a.id} ${settled ? "settled" : "answered"}: ${a.answer}`);
+  console.log(`${a.id} ${settled ? "settled" : marks.acceptedBy ? "accepted" : "answered"}: ${a.answer}`);
 }
 
 /** `ask`: filing loads the review's, landing's and planning's rules, which a list or an answer never asks (RISA-5323). */
@@ -247,7 +272,7 @@ try {
   else if (cmd === "answer") answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
-  if (e instanceof AskError) fail(e.message);
+  if (e instanceof AskError || e instanceof AwayRefusal) fail(e.message);
   // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
   if (hubOut(e)) fail(`${(e as Error).message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;

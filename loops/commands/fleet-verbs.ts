@@ -52,6 +52,8 @@ import { HubDown, HubOld } from "../store/hub-db.ts";
 import { dropRecord, listRecords } from "../store/hub-records.ts";
 import { liveBackend } from "../store/live-backend.ts";
 import { storeFor } from "../store/private-store-write.ts";
+import { AwayRefusal, awayMarks } from "./away-answer.ts";
+import type { AwayMarks } from "./away-answer.ts";
 import { UsageError, options, recordsStore, viewOptions, viewStore } from "./fleet-args.ts";
 import type { Ctx, Env } from "./fleet-args.ts";
 import { writeBrief } from "./fleet-brief.ts";
@@ -137,9 +139,25 @@ export function answer({ main, args, env }: Ctx) {
   const file = answersFileFor(project);
   const kind = done ? "done" : ("answer" as "answer" | "done");
   const reply = words.join(" ");
+  const ask = digest?.asks?.find((a: any) => a.id === id);
+  let marks: AwayMarks = {};
+  if (!done && ask)
+    try {
+      marks = awayMarks({
+        main,
+        env: env as NodeJS.ProcessEnv,
+        project: () => by.project,
+        // An older release's digest doesn't say.
+        card: typeof ask.card === "boolean" ? ask.card : null,
+        answer: resolveReply(ask.options, reply.trim()),
+      });
+    } catch (e) {
+      if (e instanceof AwayRefusal) throw new FleetError(`not filed: ${e.message}`);
+      throw e;
+    }
   let n: number | null = null;
   if (liveBackend(store, "answers") === "hub")
-    n = answerOnHub({ store, env, project, digest, id, kind, reply, by });
+    n = answerOnHub({ store, env, project, digest, id, kind, reply, by, marks });
   else
     try {
       store.write(
@@ -152,6 +170,7 @@ export function answer({ main, args, env }: Ctx) {
             by,
             project,
             now: Date.now(),
+            ...marks,
           });
           n = next.seq;
           return renderAnswers(next);
@@ -163,7 +182,6 @@ export function answer({ main, args, env }: Ctx) {
       if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
-  const ask = digest?.asks?.find((a: any) => a.id === id);
   const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
   console.log(
     `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
@@ -184,6 +202,7 @@ function answerOnHub({
   kind,
   reply,
   by,
+  marks,
 }: {
   store: ReturnType<typeof storeFor>;
   env: Env;
@@ -193,13 +212,14 @@ function answerOnHub({
   kind: "answer" | "done";
   reply: string;
   by: By;
+  marks: AwayMarks;
 }) {
   const opts = { env: env as NodeJS.ProcessEnv, log: hubLog };
   try {
     const listed = onHubAnswers("answers.list", { project }, opts)[project] ?? parseAnswers(null);
     let next;
     try {
-      next = addAnswer(listed, digest, { id, kind, reply, by, project, now: Date.now() });
+      next = addAnswer(listed, digest, { id, kind, reply, by, project, now: Date.now(), ...marks });
     } catch (e) {
       if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
       throw e;

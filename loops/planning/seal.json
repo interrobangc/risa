@@ -16,6 +16,7 @@
     "NO_CARD_WAIT",
     "PLAN_KINDS",
     "PlanError",
+    "acceptorText",
     "anchorsRun",
     "builderDefault",
     "builderTopic",

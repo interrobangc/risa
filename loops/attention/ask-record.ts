@@ -15,6 +15,7 @@
 //   (blocksOf). `relayedAt`: null until a go-between relays it. A report has neither.
 // - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (reach.ts).
 // - `ended`: a report its filer ended (endReport), as `expired` marks one the tidy did.
+// - `acceptedBy`, `awayBy`: the session that answered while away mode was on, a card and any other question.
 // - `machine`: on a hub folder, the machine that filed it (fromHere).
 import { thisMachine } from "../store/live-backend.ts";
 
@@ -60,6 +61,9 @@ export const DISPATCHER_SESSIONS = [
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
 
+/** A session that answered an ask in away mode. */
+export type Answerer = { project: string; session: string };
+
 /** An ask as stored: one JSON document (the store's own type for it is `any`). */
 export interface Ask {
   id: string;
@@ -69,6 +73,10 @@ export interface Ask {
   askedAt: string;
   /** The machine that filed it, on a hub folder (fromHere). */
   machine?: string | null;
+  /** The session that accepted it, a card, in the user's place while away mode was on (RISA-5788). */
+  acceptedBy?: Answerer;
+  /** The session that answered it, no card, while away mode was on. */
+  awayBy?: Answerer;
   /** A report ended by whoever filed it, what it told of being over (endReport); the tidy's end is `expired`, and neither is a dismissal. */
   ended?: boolean;
   [field: string]: any;

@@ -8,11 +8,11 @@ The page rewrite-review accepted on 2026-12-23 under the user's delegation (the 
 
 The only thing other code may use. The code moves in by parts (RISA-4986); `seal.json` lists the names it exports so far.
 
-- **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark).
+- **An ask:** file one (a question with its options, recommendation and default; a report; a card), read, list, rank, answer, settle a due default, dismiss, and what stands of it as a value (awaiting, answered, decided for you, dismissed, its `blocks` mark). An answer a session gave while away mode was on names it: `acceptedBy` on a card, `awayBy` on any other question, which is no go of the user's (RISA-5788); who may give one is sessions' rule, asked by the commands.
 - **A report its filer keeps true:** every report of one asker, the archive's too (`reportsOf`), and its end once what it tells of is over (`endReport`): marked `ended`, where the tidy's end is marked `expired` and the user's dismissal is neither. Those on standing sessions have a topic of their own (`KEPT_TOPIC`), retired by age only; one the user dismissed is archived only once its filer ended it.
 - **Reaching the user:** from handed-in facts of who is live and who waits, who tells the user of an ask as it is filed, which asks are pushed, which are relayed and by whom, which are held for the tender or the coordinator, what is overdue; the marks of each; the push's words. For a console, which pushes by itself: the claim that lets one alone push a question, and its mark once sent (`asks.claimPush`, `asks.pushSent`); it touches none of the marks above.
 - **The wait:** wait for one ask's answer, watch for new ones.
-- **Answers from elsewhere:** an answer given on another machine or in the console, applied here.
+- **Answers from elsewhere:** an answer given on another machine or in the console, applied here. One a session filed in away mode is judged again by the ask itself: a card takes only its `acceptedBy`.
 - **Reports:** send a report, file one (the backlog is called to file it, messaging to tell of it), the hold of a report for the tender, the signal. Handed in, as ports: the send, the run log, the backlog's notices, whether a commit is in a release.
 - **The notice board:** raise, list, withdraw, the gate's lines for a session and for status.
 - **The tidy:** expire, archive, mark overdue, given which topics are done and which commits landed.
