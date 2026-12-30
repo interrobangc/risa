@@ -16,13 +16,19 @@ type Env = NodeJS.ProcessEnv;
 
 /**
  * Closes the lead whose session is NAME, as it signs off; whether it was still open. REQUEST opened it (null: its record
- * doesn't say): a later lead of the area, opened by another, stays. Throws when the hub can't say.
+ * doesn't say): a later lead of the area, opened by another, stays, and with none known an open one does too, as it may
+ * be a later one. Throws then, and when the hub can't say.
  */
 export function signedOff(name: string, request: string | null, env: Env): boolean {
   const area = areaOf(name);
   if (area === null) return false;
   if (!hasHub(env)) throw new Error("no hub is set here (RISA_HUB_URL), and its row is on one");
-  return closeLead(leadsProject(env), area, { ...(request === null ? {} : { request }), env });
+  const project = leadsProject(env);
+  if (request !== null) return closeLead(project, area, { request, env });
+  if (!leadOf(project, area, { env })) return false;
+  throw new Error(
+    `its record doesn't say which lead it is; on the user's word, \`${toolCmd.prd} session close ${name} --by "<their words>"\` closes the one open now`,
+  );
 }
 
 /** What `end` says of the session NAME when it is an open lead's, which comes back; else null. */
@@ -71,7 +77,7 @@ export async function closeByWord(
     addToNote(record, `The lead opened ${lead.openedAt} was ${why}.`, env);
   } catch (e) {
     console.error(
-      `${name} is closed, but ${record} doesn't say so: ${e instanceof Error ? e.message : String(e)}`,
+      `${name} is closed, but ${record} doesn't say so (${e instanceof Error ? e.message : String(e)}): add it with \`${toolCmd.prd} research append ${record} "<text>"\`: The lead opened ${lead.openedAt} was ${why}.`,
     );
   }
   console.log(`${name} is closed: it isn't opened again. A live one signs off once it has read the message.`);

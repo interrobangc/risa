@@ -129,13 +129,20 @@ describe("the start watch's act", () => {
 
   it("takes back the row of a lead given up, keeps one opened again, and puts one that came up after all (RISA-1427)", () => {
     const own = { role: "lead" };
-    const { calls } = act({
-      up: [request("r1", "lead-ebb", { ...own, from: "coordinator", state: "refused" })],
+    const up = { ...own, from: "coordinator", state: "refused" };
+    const plan = {
+      up: [request("r1", "lead-ebb", up), request("r9", "lead-tide", up)],
       due: [
         { action: "retry", request: request("r2", "lead-flow", own), why: "no session" },
         { action: "fail", request: request("r3", "lead-neap", own), why: "twice" },
       ],
+    };
+    // The second's session was opened since by another request.
+    const records = /** @type {any} */ ({
+      "lead-ebb": { leadRequest: "r1" },
+      "lead-tide": { leadRequest: "r10" },
     });
+    const { calls } = act(plan, { answers: { records } });
     const rows = calls.filter(([name]) => name === "putLead" || name === "dropLead");
     expect(rows).toEqual([
       ["putLead", "r1"],

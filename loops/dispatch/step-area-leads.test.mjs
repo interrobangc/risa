@@ -110,6 +110,11 @@ describe("the open leads a tick reads", () => {
     // This machine's own is its watch's however late: after a long outage the watch settles it, not the keep-alive.
     expect([kept(16, here), kept(600, { ...here, state: "pending" })]).toEqual([0, 0]);
     expect(kept(600, { ...here, state: "failed" })).toBe(0);
+    // Refused but up after all: until that is said, only the machine that asked may take the row for one left behind.
+    const refused = (/** @type {object} */ r) =>
+      standingOf(/** @type {any} */ ({ ...r, state: "refused" }), { here: "galley", late: true });
+    expect([refused(here), refused(away)]).toEqual(["none", "starting"]);
+    expect(refused({ ...away, liveToldAt: confirmedAt })).toBe("kept");
     expect([kept(5, undefined), kept(600, undefined)]).toEqual([0, 1]);
   });
 
@@ -122,7 +127,7 @@ describe("the open leads a tick reads", () => {
     const requests = [
       { id: "r1", name: "tides", session: "lead-tides", role: "lead", state: "failed" },
       {
-        id: "r-piers",
+        id: "r2",
         name: "piers",
         session: "lead-piers",
         role: "lead",

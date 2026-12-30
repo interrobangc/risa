@@ -50,6 +50,23 @@ describe("a reply", () => {
     expect(c.open()).toEqual([]);
   });
 
+  it("to a lead closed since it wrote is refused and its message kept (RISA-1427)", async () => {
+    for (const project of ["mill", "faraway"]) {
+      const c = caller();
+      const id = c.given({ from: { ...from, project, session: "lead-tides" } });
+      const answer = (/** @type {boolean} */ closed) =>
+        reply(
+          { id, text: "Proofed", session: "tender", ...c.opts },
+          { dir: c.who.dir, folder: null },
+          factsOf({ closedLead: (_project, name) => closed && name === "lead-tides" }),
+        );
+      await expect(answer(true)).rejects.toThrow(/no open lead/);
+      expect([c.sent(), c.open()]).toEqual([[], [id]]);
+      await answer(false);
+      expect(c.sent()).toHaveLength(1);
+    }
+  });
+
   it("to a session of this machine that goes by a new name is refused and its message kept, one of another's sent (RISA-5749)", async () => {
     const c = caller();
     const facts = factsOf({ renamed: () => "researcher-rye" });

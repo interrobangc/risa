@@ -16,21 +16,27 @@ const YES = "yes, that is it";
 /** @type {any[]} */ let sent = [];
 /** Whose messages fail. */
 let failing = "";
+/** What happens as a message is sent. */
+let meanwhile = () => {};
 
 /** The hub's part in it: a message sent again under its id is the same one. */
 const send = (/** @type {any} */ m) => {
   if (m.to === failing) throw new Error("no room in the outbox");
+  meanwhile();
   if (!m.storeId || !sent.some((s) => s.storeId === m.storeId)) sent.push(m);
   return `sent to ${m.to}`;
 };
 const row = () => leadOf(HARBOUR, "tides", { env: made.env });
 const as = (/** @type {string} */ session) => ({ ...made.env, RISA_SESSION_NAME: session });
 /** The lead's charter TEXT saved; BY another session, or in a project whose backlog chat is CHAT's. */
-const charter = (text = TEXT, { by = "lead-tides", chat = /** @type {string | null} */ (null) } = {}) => {
+const charter = (
+  text = TEXT,
+  { by = "lead-tides", words = YES, chat = /** @type {string | null} */ (null) } = {},
+) => {
   const file = join(made.root, "charter.md");
   writeFileSync(file, text);
   const given = { main: made.main, env: as(by), send: () => send, chat: () => chat };
-  return saveCharter(["--from", file, "--okayed", YES], given);
+  return saveCharter(["--from", file, "--okayed", words], given);
 };
 const close = (/** @type {string} */ by, /** @type {string[]} */ ...args) =>
   closeByWord(["lead-tides", ...args], { main: made.main, env: as(by), send: () => send });
@@ -45,12 +51,16 @@ beforeAll(async () => {
     ["researcher-gulls", "researcher"],
     ["backlog", ""],
   ])
-    writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "backlog", ...(role ? { role } : {}) }));
+    writeFileSync(
+      join(dir, `${name}.json`),
+      JSON.stringify({ kind: "backlog", ...(role ? { role, leadRequest: "r1" } : {}) }),
+    );
 });
 afterAll(() => made.remove());
 beforeEach(() => {
   sent = [];
   failing = "";
+  meanwhile = () => {};
   closeLead(HARBOUR, "tides", { env: made.env });
   putLead(leadRow(HARBOUR, "tides"), { env: made.env });
 });
@@ -113,10 +123,42 @@ describe("a charter", () => {
     expect(listed()).not.toContain("cut off");
     const read = /** @type {any} */ (row());
     // Another charter of the lead's, marked on the row and cut off before its note.
-    markChartered(read, "another", Date.now(), { env: made.env });
+    markChartered(read, { hash: "another", words: "no" }, Date.now(), { env: made.env });
     expect(listed()).toContain("cut off");
     await charter();
     expect(listed()).not.toContain("cut off");
+  });
+
+  it("saved but told to one alone is said in the list, and the same command tells the other with the first words", async () => {
+    failing = "backlog";
+    await expect(charter()).rejects.toThrow(/backlog/);
+    const listed = () => listLeads({ main: made.main, env: made.env });
+    expect(listed()).toMatch(/backlog session has not been told/);
+    failing = "";
+    // From another machine the send's id is another: the row alone says who has it.
+    sent = [];
+    await charter(TEXT, { words: "yes, as before" });
+    expect(reached()).toEqual([`${HARBOUR}: backlog`]);
+    expect(sent[0].text).toContain(YES);
+    expect(listed()).not.toContain("told");
+  });
+
+  it("changed again while it is told is told no further", async () => {
+    meanwhile = () => {
+      meanwhile = () => {};
+      const words = { hash: "newer", words: "that instead" };
+      markChartered(/** @type {any} */ (row()), words, Date.now(), { env: made.env });
+    };
+    await expect(charter()).rejects.toThrow(/meanwhile/);
+    expect(reached()).toEqual([`${HARBOUR}: coordinator`]);
+    expect(row()?.told).toEqual([]);
+  });
+
+  it("is no earlier lead's to save once another of the area is open", async () => {
+    closeLead(HARBOUR, "tides", { env: made.env });
+    putLead(leadRow(HARBOUR, "tides", { request: "r2" }), { env: made.env });
+    await expect(charter()).rejects.toThrow(RequestError);
+    expect([sent, row()?.charteredAt]).toEqual([[], null]);
   });
 
   it("is no other project's lead's to save, of the same name", async () => {
@@ -162,9 +204,11 @@ describe("a lead closed", () => {
   it("signing off closes the one its request opened, never a later lead of the area, nor with no hub", () => {
     expect(signedOff("lead-tides", "r0", made.env)).toBe(false);
     expect(row()).not.toBeNull();
+    expect(() => signedOff("lead-tides", null, made.env)).toThrow(/session close/);
+    expect(row()).not.toBeNull();
     expect(() => signedOff("lead-tides", "r1", { ...made.env, RISA_HUB_URL: "" })).toThrow(/hub/);
     expect(signedOff("lead-tides", "r1", made.env)).toBe(true);
-    expect(row()).toBeNull();
+    expect([row(), signedOff("lead-tides", null, made.env)]).toEqual([null, false]);
   });
 
   it("is said to come back after a plain end only while it is open", () => {

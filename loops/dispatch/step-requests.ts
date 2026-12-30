@@ -8,6 +8,7 @@ import {
   readRequests,
   requestDecision,
   isLead,
+  LEAD_ROLE,
   isRequestError,
   requestNotice,
 } from "../sessions/door.ts";
@@ -51,6 +52,7 @@ type Door = Pick<
   | "tell"
   | "notice"
   | "writeRecord"
+  | "recordOf"
   | keyof LeadDoor
 >;
 type Facts = Pick<StepFacts, "p" | "g" | "env">;
@@ -103,17 +105,19 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
 
 /** Why the lead R asks for isn't served by the live session of its name; null: it is, or R asks for no lead. */
 const notServed = (r: Request, door: Door): string | null =>
-  isLead(r) && !door.ownsLead(r)
+  isLead(r) && !(door.ownsLead(r) && door.recordOf(r.session)?.leadRequest === r.id)
     ? `\`${r.remote}\` is still up and was closed, or was never opened as a lead: ask again once it has ended`
     : null;
 
 /** Opens R's session by OPEN, a lead's row put first; null when it is up, else why not. */
 function openedBy(open: () => string | null, r: Request, now: number, door: Door): string | null {
   if (!isLead(r)) return open();
-  const why = door.putLead(r, now) ?? open();
-  // Its own `bye` closes this request's row alone, never a later lead's of the area.
-  if (why === null) door.writeRecord(r.session, { leadRequest: r.id });
-  return why;
+  const why = door.putLead(r, now);
+  if (why !== null) return why;
+  // Before the open, so however that is cut off its session is known for this request's: its own `bye` and charter
+  // change this request's row alone, never a later lead's of the area.
+  door.writeRecord(r.session, { kind: "backlog", role: LEAD_ROLE, leadRequest: r.id });
+  return open();
 }
 
 /**

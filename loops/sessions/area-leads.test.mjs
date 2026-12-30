@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HARBOUR, leadProject, leadRow } from "../test-support/lead-fixture.ts";
 import { recordsHub } from "../test-support/test-hub.ts";
-import { closeLead, leadNotes, leadOf, markChartered, openLeads, putLead } from "./area-leads.ts";
+import { closeLead, leadNotes, leadOf, markChartered, markTold, openLeads, putLead } from "./area-leads.ts";
 import { listLeads, prepareLead, unopened } from "./lead-request.ts";
 
 const NOW = Date.parse("2027-01-15T12:00:00Z");
@@ -48,14 +48,31 @@ describe("the open leads", () => {
   it("a change made on a row read before another loses; the same charter again changes nothing", () => {
     putLead(leadRow("cove", "piers"), { hub });
     const read = /** @type {any} */ (leadOf("cove", "piers", { hub }));
-    const first = /** @type {any} */ (markChartered(read, "h1", NOW, { hub }));
+    const first = /** @type {any} */ (markChartered(read, { hash: "h1", words: "yes" }, NOW, { hub }));
     expect(first).toMatchObject({ revision: 1, charterHash: "h1" });
-    expect(markChartered(read, "h2", NOW, { hub })).toBeNull();
-    expect(markChartered(first, "h1", NOW + 1000, { hub })).toEqual(first);
-    expect(markChartered(first, "h2", NOW, { hub })).toMatchObject({ revision: 2 });
+    expect(markChartered(read, { hash: "h2", words: "yes" }, NOW, { hub })).toBeNull();
+    expect(markChartered(first, { hash: "h1", words: "yes" }, NOW + 1000, { hub })).toEqual(first);
+    expect(markChartered(first, { hash: "h2", words: "yes" }, NOW, { hub })).toMatchObject({ revision: 2 });
     closeLead("cove", "piers", { hub });
-    expect(markChartered(first, "h3", NOW, { hub })).toBeNull();
+    expect(markChartered(first, { hash: "h3", words: "yes" }, NOW, { hub })).toBeNull();
     expect(leadOf("cove", "piers", { hub })).toBeNull();
+  });
+
+  it("the same charter again is refused once the row has another; who was told goes with the text", () => {
+    const store = recordsHub();
+    putLead(leadRow("cove", "weirs"), store);
+    const read = () => /** @type {any} */ (leadOf("cove", "weirs", store));
+    const mark = (/** @type {any} */ row, /** @type {string} */ hash) =>
+      /** @type {any} */ (markChartered(row, { hash, words: `yes to ${hash}` }, NOW, store));
+    const first = mark(read(), "h1");
+    markTold(first, "coordinator", store);
+    expect(mark(read(), "h1")).toMatchObject({ told: ["coordinator"], charterWords: "yes to h1" });
+    const second = mark(read(), "h2");
+    expect(second).toMatchObject({ told: [], charterWords: "yes to h2" });
+    expect(mark(first, "h1")).toBeNull();
+    // Late news of the first says nothing of the second.
+    markTold(first, "backlog", store);
+    expect(read().told).toEqual([]);
   });
 
   it("one changed between its read and its closing is read again, and closed all the same", () => {
@@ -65,7 +82,12 @@ describe("the open leads", () => {
     const racing = (/** @type {string} */ op, /** @type {any} */ args) => {
       if (op === "records.delete" && !raced) {
         raced = true;
-        markChartered(/** @type {any} */ (leadOf("cove", "locks", store)), "h1", NOW, store);
+        markChartered(
+          /** @type {any} */ (leadOf("cove", "locks", store)),
+          { hash: "h1", words: "yes" },
+          NOW,
+          store,
+        );
       }
       return store.hub(op, args);
     };
@@ -89,8 +111,8 @@ describe("the open leads", () => {
     expect(putLead(leadRow("cove", "buoys"), { env })).toBe(true);
     expect(putLead(leadRow("cove", "buoys", { request: "r2" }), { env })).toBe(false);
     const read = /** @type {any} */ (leadOf("cove", "buoys", { env }));
-    expect(markChartered(read, "h1", NOW, { env })).toMatchObject({ revision: 1 });
-    expect(markChartered(read, "h2", NOW, { env })).toBeNull();
+    expect(markChartered(read, { hash: "h1", words: "yes" }, NOW, { env })).toMatchObject({ revision: 1 });
+    expect(markChartered(read, { hash: "h2", words: "yes" }, NOW, { env })).toBeNull();
   });
 
   it("never share a note", () => {

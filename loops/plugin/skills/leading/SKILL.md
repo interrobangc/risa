@@ -18,7 +18,7 @@ For a lead `risa session leads` calls not chartered. The user opens your chat fo
    - _Decides alone_: what you may settle without the user.
    - _Brings to the user_: what goes to them first.
    - _Done when_: the finish line, so anyone could tell it is met.
-4. **Only on their yes** to that text, save it: `risa session charter --from <file> --okayed "<their words>"`. It keeps the note and tells the coordinator and the backlog session, so tell neither yourself. It names one it couldn't tell: run it again with the same file.
+4. **Only on their yes** to that text, save it: `risa session charter --from <file> --okayed "<their words>"`. It keeps the note and tells the coordinator and the backlog session, so tell neither yourself. It names one it couldn't tell: run it again with the same file. Where `risa session leads` says a save of yours was cut off, do what it says there first.
 
 ## Working
 

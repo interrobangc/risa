@@ -107,6 +107,7 @@ function bye(extra = {}, via = null) {
       pid: child.pid,
       kind: extra.STUB_KIND,
       ...(extra.STUB_ROLE ? { role: extra.STUB_ROLE } : {}),
+      ...(extra.STUB_LEAD_REQUEST ? { leadRequest: extra.STUB_LEAD_REQUEST } : {}),
       topic: extra.STUB_TOPIC ?? "",
       started: new Date().toISOString(),
       dir: extra.STUB_CWD ?? main,
@@ -229,7 +230,10 @@ describe("pnpm prd bye", () => {
     try {
       const at = { env: { ...env, RISA_HUB_URL: hub.url } };
       expect(putLead(leadRow("fixture", "tides"), at)).toBe(true);
-      const lead = { STUB_NAME: "lead-tides", STUB_KIND: "backlog", STUB_ROLE: "lead" };
+      const lead = {
+        ...{ STUB_NAME: "lead-tides", STUB_KIND: "backlog", STUB_ROLE: "lead" },
+        STUB_LEAD_REQUEST: "r1",
+      };
       // In a home of its own, where the outage is remembered.
       const gone = { HOME: join(root, "down-home"), RISA_HUB_URL: "postgres://u:p@127.0.0.1:1/none" };
       const down = await bye({ ...lead, ...gone });

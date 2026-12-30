@@ -45,7 +45,7 @@ A project whose key `backlog.shared` counts keeps no backlog session (RISA-1426)
 
 ## The leads of areas
 
-`step-area-leads.ts` reads the project's open leads once a tick, and the keep-alive takes each as one more name to keep (RISA-1427): the same grace, question and holds, under the kind `backlog`. One live on another machine is left there, and with the leads or that unread none is opened. A request for a lead puts its row before its session starts and takes it back when that comes to nothing (`lead-door.ts`). Until its request is confirmed a lead is its start watch's, on the machine that asked; a keep-alive that opens it ends that watch first (`takeLead`), so no row is taken back under a live session. A request tried again needs its row still there: a lead closed meanwhile stays closed. A live lead whose usage limit has reset is sent one message.
+`step-area-leads.ts` reads the project's open leads once a tick, and the keep-alive takes each as one more name to keep (RISA-1427): the same grace, question and holds, under the kind `backlog`. One live on another machine is left there, and with the leads or that unread none is opened. A request for a lead puts its row before its session starts and takes it back when that comes to nothing (`lead-door.ts`). Until its request is confirmed a lead is its start watch's, on the machine that asked; a keep-alive that opens it elsewhere takes the request over first (`takeLead`), so its own watch confirms it or gives it up, and no other's takes the row back under a live session. A request tried again needs its row still there: a lead closed meanwhile stays closed. A live lead whose usage limit has reset is sent one message.
 
 ## Others must never
 

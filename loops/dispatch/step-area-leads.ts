@@ -33,9 +33,11 @@ export function standingOf(
 ): "kept" | "starting" | "none" {
   if (request?.confirmedAt) return "kept";
   if (request && ["failed", "cancelled"].includes(request.state)) return "none";
-  // Refused, but its session came up after all, which put its row again (step-watch.ts).
-  if (request?.state === "refused") return request.liveToldAt ? "kept" : "none";
-  if (request && (request.machine ?? here) === here) return "starting";
+  const own = !!request && (request.machine ?? here) === here;
+  // Refused, but its session came up after all: the machine that asked puts its row again, then says so (step-watch.ts).
+  // Between the two only that machine can tell the row from one left behind.
+  if (request?.state === "refused") return request.liveToldAt ? "kept" : own ? "none" : "starting";
+  if (own) return "starting";
   return late ? "kept" : "starting";
 }
 

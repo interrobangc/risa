@@ -70,12 +70,13 @@ describe("a session request", () => {
 
     it("has its row put before its session opens, and taken back when it doesn't", () => {
       const { names, calls } = act({ own });
-      expect(names).toEqual(["stampRequest", "putLead", "open", "writeRecord", "settleRequest", "notice"]);
-      expect(calls[3]).toEqual(["writeRecord", "lead-tides", { leadRequest: "r1" }]);
+      expect(names).toEqual(["stampRequest", "putLead", "writeRecord", "open", "settleRequest", "notice"]);
+      expect(calls[2]).toMatchObject(["writeRecord", "lead-tides", { leadRequest: "r1" }]);
       const failed = act({ own, answers: { unopened: "no wrapper" } });
       expect(failed.names).toEqual([
         "stampRequest",
         "putLead",
+        "writeRecord",
         "open",
         "dropLead",
         "settleRequest",
@@ -92,11 +93,12 @@ describe("a session request", () => {
     });
 
     it("is served only by the session of its own open lead", () => {
-      expect(act({ own, action: "serve" }).calls[0]?.[2]).toMatchObject({ state: "opened" });
-      const others = act({ own, action: "serve", answers: { othersLead: true } });
-      expect(others.calls.find(([name]) => name === "settleRequest")?.[2]).toMatchObject({
-        state: "refused",
-      });
+      const served = (/** @type {string} */ leadRequest, othersLead = false) => {
+        const records = { "lead-tides": /** @type {any} */ ({ leadRequest }) };
+        const { calls } = act({ own, action: "serve", answers: { othersLead, records } });
+        return /** @type {any} */ (calls.find(([name]) => name === "settleRequest"))[2].state;
+      };
+      expect([served("r1"), served("r1", true), served("r0")]).toEqual(["opened", "refused", "refused"]);
     });
   });
 

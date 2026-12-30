@@ -188,8 +188,9 @@ function sendWork(
     throw new MessageError(
       `not sent: no session ${to} is up here, and ${goesBy} is, which had that name if it is the same researcher: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\``,
     );
-  // Resolved nowhere there, but a closed lead is known by the hub: its mail would wait for a later lead of the area.
-  if (resolve && to != null && route.kind === "store")
+  // A reply, or a name in a project with no checkout here, is resolved nowhere, but a closed lead is known by the hub: its
+  // mail would wait for a later lead of the area.
+  if (to != null && (!resolve || route.kind === "store"))
     refuseClosedLead(to, (name) => facts.closedLead(project, name));
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {

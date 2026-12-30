@@ -16,7 +16,7 @@ import type { StepDoor, WatchDue } from "./step-door.ts";
 type Request = WatchDue["request"];
 
 export interface LeadDoor {
-  /** Puts the row of the lead R asks for, unless its own is there; null when it is open, else why not. */
+  /** Puts the row of the lead R asks for, unless its own is there (tried before, it must be); null when it is open, else why not. */
   putLead(r: Request, now: number): string | null;
   /** Takes back the row R's lead was opened with; null when there is none now, else why it may still be there. */
   dropLead(r: Request): string | null;
@@ -31,13 +31,13 @@ const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** The door's part, on the hub ENV names, with the requests in the folder REQUESTS. */
 export function leadDoor(env: NodeJS.ProcessEnv, requests: string): Pick<StepDoor, keyof LeadDoor> {
   return {
-    putLead({ id, name, session, model, retried }, now) {
+    putLead({ id, name, session, model, retried, openingAt }, now) {
       try {
-        // Opened again by the start watch it has its row already; without one it was closed meanwhile.
-        if (retried)
+        // Tried before, it has its row already: without one it was closed meanwhile, or a stop came before it was put.
+        if (retried || openingAt)
           return leadOf(leadsProject(env), name, { env })?.request === id
             ? null
-            : `${name}'s lead was closed`;
+            : `${name}'s lead was closed since it was asked for, or its first start was cut off: ask again if it is still wanted`;
         const openedAt = new Date(now).toISOString();
         const lead = { project: leadsProject(env), area: name, session, model, request: id, openedAt };
         return putLead(lead, { env }) ? null : `${name} has another open lead`;

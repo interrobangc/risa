@@ -9,6 +9,7 @@ import {
   createRequest,
   leadOf,
   stampRequest,
+  watchDecision,
   settleRequest,
 } from "../sessions/door.ts";
 import { readRequest } from "../sessions/request-store.ts";
@@ -34,7 +35,7 @@ afterEach(() => vi.unstubAllEnvs());
 const opened = (/** @type {string} */ area) => {
   const r = createRequest(dir, { name: area, role: "lead", model: "opus", from: "backlog", now: NOW });
   stampRequest(dir, r.id, NOW);
-  expect(door().putLead(r, NOW)).toBeNull();
+  expect(door().putLead(/** @type {any} */ (r), NOW)).toBeNull();
   settleRequest(dir, r.id, { state: "opened", now: NOW });
   return readRequest(dir, r.id);
 };
@@ -48,17 +49,37 @@ describe("a lead closed before it was confirmed", () => {
     closeLead(HARBOUR, "tides", { env: made.env });
     expect(door().putLead({ ...r, retried: 1 }, NOW)).toEqual(expect.any(String));
     expect(row("tides")).toBeNull();
+    // A start cut off before its request was settled is no first one either.
+    expect(door().putLead({ ...r, retried: undefined }, NOW)).toEqual(expect.any(String));
+    expect(row("tides")).toBeNull();
   });
 });
 
 describe("the keep-alive's opening of a lead", () => {
-  it("ends its request's start watch, whichever machine asked, so nothing gives the lead up later", () => {
+  it("takes its request's start watch to this machine, which alone confirms it or gives it up", () => {
     const r = opened("piers");
     vi.stubEnv("RISA_MACHINE_NAME", "skiff");
-    expect(door().takeLead(/** @type {any} */ (row("piers")), NOW)).toBeNull();
-    expect(readRequest(dir, r.id)).toMatchObject({ machine: "skiff", confirmedAt: expect.any(String) });
-    applyWatch(dir, [{ action: "fail", request: r, why: "late" }], NOW);
+    const later = NOW + 20 * 60_000;
+    expect(door().takeLead(/** @type {any} */ (row("piers")), later)).toBeNull();
+    const taken = /** @type {any} */ (readRequest(dir, r.id));
+    expect(taken).toMatchObject({ machine: "skiff", state: "opened" });
+    // Not confirmed by the take-over: its launch may still fail.
+    expect(taken.confirmedAt).toBeUndefined();
+    vi.stubEnv("RISA_MACHINE_NAME", "galley");
+    try {
+      applyWatch(dir, [{ action: "fail", request: r, why: "late" }], later);
+    } catch {
+      // The row is no longer the old machine's to change.
+    }
     expect(readRequest(dir, r.id)?.state).toBe("opened");
+    vi.stubEnv("RISA_MACHINE_NAME", "skiff");
+    const at = (/** @type {number} */ min, /** @type {any[]} */ sessions) =>
+      watchDecision({ requests: [taken], sessions, claims: [], now: later + min * 60_000 })[0];
+    const up = { started: new Date(later + 1000).toISOString() };
+    const live = [{ name: "lead-piers", live: true, record: up }];
+    expect([at(2, live)?.action, at(4, [])?.action]).toEqual(["confirm", "retry"]);
+    applyWatch(dir, [/** @type {any} */ (at(2, live))], later);
+    expect(readRequest(dir, r.id)?.confirmedAt).toBeTruthy();
   });
 
   it("isn't taken once its request failed, or it was closed since it was read", () => {

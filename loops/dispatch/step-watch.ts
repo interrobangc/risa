@@ -112,6 +112,12 @@ function sayFailed({ request, why }: WatchDue, now: number, door: StepDoor, say:
   }
 }
 
+/** Puts again the row of the lead R was refused, its session up after all; null when it is open, else why not. */
+const restored = (r: Request, now: number, door: StepDoor): string | null =>
+  door.recordOf(r.session)?.leadRequest === r.id
+    ? door.putLead({ ...r, retried: undefined, openingAt: undefined }, now)
+    : "that session is another request's";
+
 type Facts = Pick<WatchFacts, "inspected" | "now"> & Pick<Mode, "dryRun">;
 
 /** Applies the plan through DOOR, or says what it would on a dry run. Returns whether it wrote anything. */
@@ -128,9 +134,8 @@ export function actOnWatch(
     }
     say(`session watch ${r.id}: refused, but ${r.session} came up after all`);
     // A lead's row was taken back with its refusal, and nothing would keep it.
-    const unkept = isLead(r) ? door.putLead({ ...r, retried: undefined }, now) : null;
+    const unkept = isLead(r) ? restored(r, now, door) : null;
     if (unkept !== null) say(`  ${r.session} is up with no open lead of its own: ${unkept}`);
-    else if (isLead(r)) door.writeRecord(r.session, { leadRequest: r.id });
     // Stamped even when the send fails (tellFailed says so): told once.
     door.markRequest(r.id, { liveToldAt: new Date(now).toISOString() });
     door.tell(r, askerText(r, { outcome: "up" }), say);

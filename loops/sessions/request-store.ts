@@ -520,28 +520,24 @@ export function openRequest(dir: string, id: string): SessionRequest {
 }
 
 /**
- * Takes the request ID of a session this machine is about to open again, whichever machine's it was, as confirmed: its
- * start watch is over, so nothing gives it up later. Why it can't be: it was given up or withdrawn meanwhile; else null.
+ * Takes the unconfirmed request ID, whichever machine's it was, as this machine opens its session again: opened here
+ * from NOW, so this machine's start watch confirms it, tells of it or gives it up, and no other's does. Why it can't be:
+ * it was given up or withdrawn meanwhile; else null.
  */
 export function takeOver(dir: string, id: string, now: number): string | null {
   const hub = hubOf(dir);
   if (!hub) return null;
   let state: SessionRequest["state"] | null = null;
   const at = new Date(now).toISOString();
+  const next = (current: any) => {
+    ({ state } = current);
+    if ((state !== "opened" && state !== "pending") || current.confirmedAt) return null;
+    // A first start here, whatever was tried there.
+    const { retried: _retried, why: _why, ...rest } = current;
+    return { ...rest, state: "opened", openingAt: at, doneAt: at };
+  };
   try {
-    changeRow(
-      hub,
-      dir,
-      id,
-      (current) => {
-        ({ state } = current);
-        const starting = (state === "opened" || state === "pending") && !current.confirmedAt;
-        return starting
-          ? { ...current, state: "opened", doneAt: current.doneAt ?? at, confirmedAt: at }
-          : null;
-      },
-      { own: false, take: true },
-    );
+    changeRow(hub, dir, id, next, { own: false, take: true });
   } catch (e) {
     // Dropped a day after it was settled: there is nothing left to watch.
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
