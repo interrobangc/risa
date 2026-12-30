@@ -21,7 +21,8 @@
 //     hard its kind's under the project's config; size, over and note null with no
 //     size record of its pid's), transcript (its own heartbeat record's transcript file,
 //     or null), and from the session's record its cli, sessionId, model and configDir (each
-//     null when absent). A heartbeat record under another pid is an earlier session's: none.
+//     null when absent). A heartbeat record under another pid is an earlier session's: none. With
+//     none, state is the session's driver's own word where its program has one (toldState), since null.
 //
 // CLI (RISA_SESSIONS_DIR: the records' folder, as sessions.ts; RISA_JOBS_DIR as
 // jobs/door.ts):
@@ -30,7 +31,7 @@
 //     it isn't live); without it, one line a session: `<name> <state> <since>`
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context-size.ts";
+import { codexSize, contextDirOf, recordLimits, sizeNote, sizeRecord } from "./context-size.ts";
 import { jobState, readRecords as readJobs } from "../jobs/door.ts";
 import type { Jobs } from "../jobs/door.ts";
 import { mainCheckout } from "../shared/checkout.ts";
@@ -38,7 +39,9 @@ import { CAPTAIN_SESSION, listingAhead, listingOf, machineFlavor, userFacing } f
 import type { Listing } from "./captain.ts";
 import { roleOfSession } from "../roles/door.ts";
 import { sessionLabel } from "./session-names.ts";
-import { defaultDir } from "./record.ts";
+import { defaultDir, launchFolder } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
+import { adapterFor, can, unknownProgram } from "../providers/door.ts";
 import { passProbe, recordLive } from "./liveness.ts";
 
 const USAGE = "usage: risa activity [--json] [--session <name>]";
@@ -120,15 +123,41 @@ export function activityOf(
   return out("idle", record.stoppedAt ?? record.firstAt ?? null);
 }
 
+/** What a driver's own word of its session is in activityOf's; any other word is unknown. */
+const DRIVEN: Record<string, "working" | "idle"> = { starting: "working", running: "working", idle: "idle" };
+
 /**
- * A live session's context use: its size record (one of its own pid's, else none) and its
- * kind's limits (none for a builder's). No size: size, over and note null, never a guess.
+ * What NAME of SESSIONS does by its program's own word, for one with no heartbeat (RISA-6029): only of a program
+ * with no service, whose driver keeps it in a file; asking a service of each session would cost too much here.
+ */
+export function toldState(
+  sessions: string,
+  name: string,
+  record: SessionRecord,
+): "working" | "idle" | "unknown" {
+  if (unknownProgram(record) || can(record, "hosted")) return "unknown";
+  try {
+    const now = adapterFor(record).state({ ...record, name, files: launchFolder(sessions) });
+    return (now.state === "live" && DRIVEN[now.status ?? ""]) || "unknown";
+  } catch (e) {
+    console.error(`activity: what ${name} does can't be read: ${e instanceof Error ? e.message : String(e)}`);
+    return "unknown";
+  }
+}
+
+/**
+ * A live session's context use: its size record (one of its own pid's, else none), or its driver's live size where
+ * it has one, and its kind's limits (none for a builder's). No size: size, over and note null, never a guess.
  */
 function contextOf(
   dir: string,
   name: string,
   record: any,
-  { config, now }: { config: Record<string, any> | null | undefined; now: number },
+  {
+    config,
+    now,
+    sessions,
+  }: { config: Record<string, any> | null | undefined; now: number; sessions: string },
 ): {
   size: number | null;
   limit: number | null;
@@ -137,7 +166,9 @@ function contextOf(
   note: string | null;
 } {
   const { soft: limit, hard } = recordLimits(record, config === undefined ? {} : { config });
-  const size = sizeRecord(dir, name, record.pid ?? 0);
+  const pid = record.pid ?? 0;
+  const live = can(record, "companion") ? codexSize(sessions, name, pid) : null;
+  const size = live === null ? sizeRecord(dir, name, pid) : { ...sizeRecord(dir, name, pid), size: live };
   if (typeof size?.size !== "number") return { size: null, limit, hard, over: null, note: null };
   return {
     size: size.size,
@@ -213,7 +244,8 @@ export function activityRows(
     }
   return live.map(({ name, record }: { name: string; record: any }) => {
     const beat = beats.get(name) ?? null;
-    const { state, since, commands, subagents } = activityOf(beat, { now });
+    const { state: beaten, since, commands, subagents } = activityOf(beat, { now });
+    const state = beat ? beaten : toldState(sessions, name, record);
     return {
       name,
       pid: record.pid,
@@ -226,7 +258,7 @@ export function activityRows(
       commands,
       subagents,
       jobs: jobs.filter((j) => j.owner === name).map(({ owner: _owner, ...j }) => j),
-      context: contextOf(contextDir, name, record, { config, now }),
+      context: contextOf(contextDir, name, record, { config, now, sessions }),
       transcript: typeof beat?.transcript === "string" ? beat.transcript : null,
       cli: textOr(record.cli),
       sessionId: textOr(record.sessionId),
