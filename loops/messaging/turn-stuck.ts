@@ -11,13 +11,13 @@ export const STUCK_MS = 10 * 60_000;
 export type Stuck = { since: number; last: number; toldAt?: number };
 /**
  * Whose turns a failure keeps from the hub, and the FILE in the way. KIND: a file of turns kept for Risa, of a session
- * that runs (`live`) or set `aside` after one; the program's own `log`; or the `folder` of a project's such files.
+ * that runs (`live`), of one that `ended` and that can't be set aside, or set `aside` after one; the program's own `log`; or the `folder` of a project's such files.
  */
 export type Held = {
   project: string;
   session?: string;
   file: string;
-  kind: "live" | "aside" | "log" | "folder";
+  kind: "live" | "ended" | "aside" | "log" | "folder";
 };
 /** One stuck, as it is told. */
 export type StuckTurns = Held & { why: string; since: number };

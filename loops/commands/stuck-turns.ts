@@ -6,9 +6,11 @@ import { projectEnv, reportOnce } from "./report-once.ts";
 /** What to do about each kind of file in the way. A live one isn't moved: the place read to in it would be taken for one in the next. */
 const WAYS: Record<StuckTurns["kind"], string> = {
   live: "Leave the file where it is while the session runs. Once it has ended or started again the file is set aside, and if it still fails then, a second report says how to go on without it.",
+  ended:
+    "The session that wrote the file has ended, and the file can't be renamed: give this user write access to its folder.",
   aside:
     "The session that wrote the file has ended. Moving it out of its folder lets the later turns through; those in it then stay out of Risa Console.",
-  log: "The file is the program's own: leave it where it is. If the reason is that it can't be read, give this user access to it again.",
+  log: "The file is the program's own: leave it where it is. If the reason is that it can't be read, give this user access to it again. If the hub refuses a turn in it, that is a fault of Risa's: send it with `risa report`; the file keeps what was said.",
   folder:
     "If the reason is that the folder can't be read, give this user access to it again. Every Codex session of the project waits for it.",
 };
