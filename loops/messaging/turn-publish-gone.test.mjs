@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubOld, connect } from "../store/hub-db.ts";
+import { HubDown, HubOld, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { publishTurns } from "./turn-publish.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -140,6 +140,49 @@ describe("publishTurns' gone rule", () => {
     expect(await pr.scan(pr.rows, { call: once })).toMatchObject({ sent: 2, failed: 0 });
     expect(await pr.stored()).toHaveLength(2);
     expect(pr.asides()).toEqual([]);
+  });
+
+  it("tells once of a file whose send fails for ten minutes for a reason of its own, not of a hub that is out (RISA-6070)", async () => {
+    const pr = project();
+    // The hub keeps a turn's number in 31 bits.
+    writeFileSync(pr.turns, pr.line("thr-1", 2 ** 31, "Racked."));
+    const stuck = new Map();
+    /** @type {any[]} */
+    const told = [];
+    let tells = false;
+    const start = Date.now() + 60_000;
+    const scanAt = (/** @type {number} */ minute, /** @type {any} */ opts = {}) =>
+      pr.scan(pr.rows, {
+        at: start + minute * 60_000,
+        stuck,
+        tellStuck: async (/** @type {any} */ what) => {
+          told.push(what);
+          return tells;
+        },
+        ...opts,
+      });
+    const scans = async (/** @type {number[]} */ minutes, /** @type {any} */ opts = {}) => {
+      for (const m of minutes) expect(await scanAt(m, opts)).toMatchObject({ sent: 0, failed: 1 });
+    };
+    const out = async () => {
+      throw new HubDown("the hub is out");
+    };
+    await scans([0, 5, 10, 15], { call: out });
+    expect([told, stuck.size]).toEqual([[], 0]);
+    await scans([20, 25]);
+    expect(told).toEqual([]);
+    // A telling that failed is tried again ten minutes on, one that went well never.
+    await scans([30, 35]);
+    expect(told).toMatchObject([
+      { session: "cellar-cask", file: pr.turns, own: true, since: start + 20 * 60_000 },
+    ]);
+    tells = true;
+    await scans([40, 45, 50, 55]);
+    expect(told).toHaveLength(2);
+    // Sent at last, it is forgotten: the next failure counts from its own start.
+    writeFileSync(pr.turns, pr.line("thr-2", 0, "Corked."));
+    expect(await scanAt(56)).toMatchObject({ sent: 1, failed: 0 });
+    expect(stuck.size).toBe(0);
   });
 
   it("starts a new session of the same name from offset 0 and keeps its own draft when the old one's aside is sent", async () => {
