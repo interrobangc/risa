@@ -271,9 +271,10 @@ describe("the coordinator, the tender, a researcher and a task", () => {
     }
   });
 
-  it("a coordinator is given no persona's log to write, even where the machine has a flavor (RISA-6018)", () => {
-    const persona = { persona: { rank: "Lieutenant", name: "Tilly" }, flavor: "starfleet" };
-    expect(coordinator({ persona }).sections).not.toContain("flavor");
+  it("a coordinator is told to say nothing in its own chat unless the user writes there, never to keep a log (RISA-6018)", () => {
+    const { text } = LEAST.coordinator();
+    expect(text).toMatch(/unless the user is writing to you in this chat, no commentary/);
+    expect(text).not.toMatch(/captain's log|narration of your own work|follow this tab/);
   });
 
   it("a coordinator is told whose chat its project shares, and only then", () => {
