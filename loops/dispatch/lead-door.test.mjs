@@ -1,6 +1,6 @@
 // What the tick does to the open leads of areas (lead-door.ts) on a migrated hub: a request opened again after its
 // lead was closed, and a lead's opening taken over from its request's start watch; and a lead asked of the coordinator
-// taken through the tick's own steps, only the launch of its session stood in for. Fictional areas.
+// taken through the tick's own steps, its session opened by the real launcher, a stand-in for the provider. Fictional areas.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,19 +11,20 @@ import {
   leadOf,
   openLeads,
   readAllRequests,
-  readRecord,
-  readRecords,
   sessionCommand,
   settleRequest,
   stampRequest,
   writeRecord,
 } from "../sessions/door.ts";
 import { readRequest } from "../sessions/request-store.ts";
+import { bgClaudeStub, forgetBgCalls } from "../test-support/bg-claude-stub.ts";
 import { HARBOUR, leadProject } from "../test-support/lead-fixture.ts";
 import { entries, listMessages, outboxDir, sessionMailbox } from "../messaging/door.ts";
 import { createMessage } from "../messaging/messages.ts";
 import { onHeldHub } from "../test-support/held-calls.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { recordsNow } from "./facts-sessions.ts";
+import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import { leadDoor } from "./lead-door.ts";
 import { pathsOf } from "./state.ts";
 import { areaLeadsStep } from "./step-area-leads.ts";
@@ -32,14 +33,19 @@ import { requestsStep } from "./step-requests.ts";
 import { watchStep } from "./step-watch.ts";
 import { takeStep } from "./step.ts";
 
-/** A command the steps run: only the launch of a session is, here. */
-const launch = vi.hoisted(() =>
-  vi.fn((/** @type {string} */ _cmd, /** @type {string[]} */ _args) => /** @type {any} */ (null)),
-);
+/** The commands the steps run, only launches of a session here: each is REAL's, run and noted. */
+const { launch, real } = vi.hoisted(() => ({
+  launch: vi.fn((/** @type {any[]} */ ..._ask) => /** @type {any} */ (null)),
+  real: { run: /** @type {any} */ (null) },
+}));
 vi.mock("../store/tick-hub.ts", async (/** @type {() => Promise<any>} */ real) =>
   (await import("../test-support/held-calls.ts")).heldCalls(await real()),
 );
-vi.mock("./run.ts", async (/** @type {() => Promise<any>} */ real) => ({ ...(await real()), run: launch }));
+vi.mock("./run.ts", async (/** @type {() => Promise<any>} */ own) => {
+  const module = await own();
+  real.run = module.run;
+  return { ...module, run: launch };
+});
 
 const NOW = Date.now();
 /** @type {Awaited<ReturnType<typeof leadProject>>} */ let made;
@@ -47,6 +53,8 @@ let dir = "";
 
 beforeAll(async () => {
   made = await leadProject();
+  // The launcher asks git for its main checkout.
+  runGroup("git", ["init", "-q", "-b", "main", made.main]);
   dir = join(made.main, ".loops", ".requests");
   mkdirSync(dir, { recursive: true });
 });
@@ -162,62 +170,63 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
 
   /** The records of MACHINE's sessions: each machine has its own. */
   const recordsOf = (/** @type {string} */ machine) => join(made.root, machine, ".sessions");
-  /** One tick's lead steps on MACHINE at the time AT, in the tick's order, each session there up until its record ends: the launches made. */
+  /** The process behind the provider's next session, and those before it. @type {ReturnType<typeof spawnGroup>[]} */
+  let processes = [];
+  /** Whether MACHINE goes down as it launches: the launch is never seen to end or to have started anything. */
+  let lost = false;
+  /** One tick's lead steps on MACHINE at the time AT, in the tick's order, over the sessions its records say are live: the launches made. */
   const tick = (/** @type {string} */ machine, /** @type {number} */ at) =>
     onHeldHub(() => steps(machine, at));
   const steps = (/** @type {string} */ machine, /** @type {number} */ at) => {
     vi.stubEnv("RISA_MACHINE_NAME", machine);
-    const sessions = recordsOf(machine);
-    mkdirSync(sessions, { recursive: true });
-    launch.mockImplementation((_cmd, args) => started(sessions, at, args));
+    vi.stubEnv("RISA_SESSIONS_DIR", recordsOf(machine));
+    launch.mockImplementation((...ask) => {
+      if (lost) return { ok: true, code: 0, out: "", err: "" };
+      return real.run(...ask);
+    });
+    processes.push(spawnGroup("sleep", ["600"], { stdio: "ignore" }));
+    vi.stubEnv("STUB_PID", String(processes.at(-1)?.pid));
     const env = { ...process.env };
-    const p = { ...pathsOf(made.main, env), sessions, state: join(made.root, machine, "state.json") };
+    const p = { ...pathsOf(made.main, env), state: join(made.root, machine, "state.json") };
     const up = ["backlog", "inbox", "tender", "coordinator"].map((name) => ({ name, live: true }));
-    const read = () => {
-      const records = readRecords(sessions).map((r) => ({ ...r, live: !!r.record.pid && !r.record.ended }));
-      return {
-        records,
-        processes: Object.assign(() => new Map(), { stale() {} }),
-        facts: {
-          now: at,
-          sessions: [...up, ...records.map(({ name, live }) => ({ name, live }))],
-          work: { on: true },
-        },
-      };
+    const records = recordsNow(p.sessions);
+    const g = {
+      records,
+      processes: Object.assign(() => new Map(), { stale() {} }),
+      facts: {
+        now: at,
+        sessions: [...up, ...records.map(({ name, live }) => ({ name, live }))],
+        work: { on: true },
+      },
     };
     const facts = /** @type {any} */ ({
-      ...{ p, g: read(), env, handed: { sessionsLiveOnHub: () => new Set() } },
+      ...{ p, g, env, handed: { sessionsLiveOnHub: () => new Set() } },
       mode: { dryRun: false, notLead: null, limited: false, workOff: null, paused: false, hubDown: false },
       tell: (/** @type {string} */ text, /** @type {string} */ to) => void told.push({ text, to }),
     });
-    const leads = takeStep(areaLeadsStep, facts, { hub: null }).result?.kept ?? [];
+    /** STEP's result: a step that threw said so and gave none. @type {(step: any, earlier: any) => any} */
+    const took = (step, earlier) => {
+      const { result, lines } = takeStep(step, facts, earlier);
+      expect(result, `${step.name}: ${lines.join("; ")}`).not.toBeNull();
+      return result;
+    };
+    const { kept: leads } = took(areaLeadsStep, { hub: null });
     const none = { logins: null, inboxHeld: null, away: false, vacant: false, shared: false };
-    const drain = /** @type {any} */ ({ state: "normal", why: "" });
-    const kept = takeStep(keepAliveStep, facts, { drain, tick: { accountAt: null }, ...none, leads });
-    takeStep(watchStep, facts, {});
-    takeStep(requestsStep, facts, { opening: kept.result?.opening ?? [] });
+    const drain = { state: "normal", why: "" };
+    const { opening } = took(keepAliveStep, { drain, tick: { accountAt: null }, ...none, leads });
+    took(watchStep, {});
+    took(requestsStep, { opening });
     return launch.mock.calls.splice(0).map(([, args]) => args.join(" "));
   };
-  /** How the next launches go: "up", its record written as session.sh does; "lost", nothing seen of it; else why it fails. */
-  let goes = "up";
-  const started = (
-    /** @type {string} */ sessions,
-    /** @type {number} */ at,
-    /** @type {string[]} */ args,
-  ) => {
-    const line = args.join(" ");
-    const name = /\blead-[a-z]+(?= )/.exec(line)?.[0] ?? "";
-    if (!["up", "lost"].includes(goes)) return { ok: false, code: 1, out: "", err: goes };
-    const role = /--role (\w+)/.exec(line)?.[1];
-    if (goes === "up")
-      writeRecord(sessions, name, {
-        ...(role ? { kind: "backlog", role } : {}),
-        ...{ pid: process.pid, started: new Date(at).toISOString(), ended: undefined, exit: undefined },
-      });
-    return { ok: true, code: 0, out: "listed", err: "" };
-  };
+  /** The session MACHINE's record of NAME says it opened, as the dispatcher reads it. */
+  const up = (/** @type {string} */ machine, /** @type {string} */ name) =>
+    recordsNow(recordsOf(machine)).find((x) => x.name === name);
+  afterEach(() => {
+    for (const p of processes.splice(0)) p.kill("SIGKILL");
+  });
   beforeEach(() => {
-    goes = "up";
+    lost = false;
+    vi.stubEnv("RISA_CLAUDE_BIN", bgClaudeStub(made.root));
     // The other cases' leads and requests: none is this one's to open or watch.
     for (const { area } of openLeads(HARBOUR, { env: made.env })) closeLead(HARBOUR, area, { env: made.env });
     onHeldHub(() => {
@@ -233,20 +242,22 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
     long,
     async () => {
       const [first, second] = [await asked("moles"), await asked("quays")];
-      goes = "no wrapper";
-      expect(tick("galley", NOW)).toHaveLength(1);
-      expect(readRequest(dir, first)).toMatchObject({ state: "refused", why: "no wrapper" });
+      const now = Date.now();
+      vi.stubEnv("STUB_BG_FAIL", "moles");
+      expect(tick("galley", now)).toHaveLength(1);
+      const refused = readRequest(dir, first);
+      expect(refused).toMatchObject({ state: "refused", why: expect.stringContaining("refused for moles") });
       expect(row("moles")).toBeNull();
-      expect(told).toEqual([{ text: expect.stringContaining("no wrapper"), to: "backlog" }]);
+      expect(told).toEqual([{ text: expect.stringContaining("refused for moles"), to: "backlog" }]);
 
-      goes = "up";
-      expect(tick("galley", NOW + MIN)).toEqual([expect.stringMatching(/ lead-quays .*--role lead /)]);
+      expect(tick("galley", now + 1000)).toEqual([expect.stringMatching(/ lead-quays .*--role lead /)]);
       expect(row("quays")).toMatchObject({ session: "lead-quays", request: second, charteredAt: null });
-      expect(readRecord(recordsOf("galley"), "lead-quays")).toMatchObject({
-        ...{ kind: "backlog", role: "lead", leadRequest: second },
+      expect(up("galley", "lead-quays")).toMatchObject({
+        live: true,
+        record: { kind: "backlog", role: "lead", leadRequest: second, pid: processes.at(-1)?.pid },
       });
       expect(told).toHaveLength(1);
-      expect(tick("galley", NOW + 3 * MIN)).toEqual([]);
+      expect(tick("galley", now + 2 * MIN)).toEqual([]);
       expect(readRequest(dir, second)?.confirmedAt).toBeTruthy();
       expect(told.slice(1)).toEqual([{ text: expect.stringContaining("lead-quays is up"), to: "backlog" }]);
     },
@@ -257,34 +268,44 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
     long,
     async () => {
       const id = await asked("berths");
-      goes = "lost";
-      expect(tick("galley", NOW)).toHaveLength(1);
+      const now = Date.now();
+      lost = true;
+      expect(tick("galley", now - 20 * MIN)).toHaveLength(1);
       const left = /** @type {any} */ (readRequest(dir, id));
       expect(left).toMatchObject({ machine: "galley", state: "opened", askedAt: expect.any(String) });
 
       // Taken by the keep-alive once any watch of galley's would have given it up.
-      goes = "up";
-      const later = NOW + 20 * MIN;
-      expect(tick("skiff", later)).toEqual([
+      lost = false;
+      expect(tick("skiff", now)).toEqual([
         expect.stringMatching(/open-session\.sh lead-berths --main-checkout$/),
       ]);
+      const lead = { kind: "backlog", role: "lead", leadRequest: id };
+      expect(up("skiff", "lead-berths")).toMatchObject({ live: true, record: lead });
       const taken = readRequest(dir, id);
       expect(taken).toMatchObject({ machine: "skiff", state: "opened" });
       expect(taken?.confirmedAt).toBeUndefined();
       // Galley, back, no longer settles it.
       vi.stubEnv("RISA_MACHINE_NAME", "galley");
-      expect(applyWatch(dir, [{ action: "fail", request: left, why: "late" }], later)).toEqual([]);
+      expect(applyWatch(dir, [{ action: "fail", request: left, why: "late" }], now)).toEqual([]);
       expect(readRequest(dir, id)?.state).toBe("opened");
 
       // Dead within its first minute: opened once more, by its request.
-      const ended = new Date(later + MIN / 2).toISOString();
-      writeRecord(recordsOf("skiff"), "lead-berths", { ended, exit: 1 });
-      expect(tick("skiff", later + MIN)).toEqual([expect.stringMatching(/ lead-berths .*--role lead /)]);
+      const died = processes.at(-1);
+      died?.kill("SIGKILL");
+      await new Promise((gone) => died?.once("exit", gone));
+      forgetBgCalls(made.root);
+      expect(up("skiff", "lead-berths")).toMatchObject({ live: false });
+      const again = Date.now();
+      expect(tick("skiff", again)).toEqual([expect.stringMatching(/ lead-berths .*--role lead /)]);
       expect(readRequest(dir, id)).toMatchObject({ state: "opened", retried: 1, machine: "skiff" });
+      expect(up("skiff", "lead-berths")).toMatchObject({
+        live: true,
+        record: { ...lead, pid: processes.at(-1)?.pid },
+      });
       expect(row("berths")?.request).toBe(id);
       expect(told).toEqual([]);
 
-      expect(tick("skiff", later + 3 * MIN)).toEqual([]);
+      expect(tick("skiff", again + 2 * MIN)).toEqual([]);
       expect(readRequest(dir, id)?.confirmedAt).toBeTruthy();
       expect(told).toEqual([{ text: expect.stringContaining("lead-berths is up"), to: "backlog" }]);
     },
