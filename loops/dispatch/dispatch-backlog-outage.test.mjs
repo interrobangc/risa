@@ -204,14 +204,19 @@ describe("a private store on a machine with no hub set (RISA-1827)", () => {
     "starts nothing, says once that no hub is set, and reports it once it has lasted, naming hub.url",
     async () => {
       const { loadHome } = await import(scripts("dispatch/project-load.ts"));
-      const config = String(fixtureEnv.RISA_CONFIG);
-      const plain = readFileSync(config, "utf8");
+      // A config of its own: the fixture's is shared with every test beside this one (RISA-6102).
+      const config = join(root, "config-no-hub.json");
+      const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
       const remote = join(root, "no-hub-store.git");
       expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
-      writeFileSync(config, JSON.stringify({ ...JSON.parse(plain), inbox: { repo: remote, file: "x.md" } }));
-      const extra = { RISA_HUB_URL: "", RISA_INBOX_STORE: join(root, "no-hub-clones") };
+      writeFileSync(config, JSON.stringify({ ...fixture, inbox: { repo: remote, file: "x.md" } }));
+      const extra = {
+        RISA_CONFIG: config,
+        RISA_HUB_URL: "",
+        RISA_INBOX_STORE: join(root, "no-hub-clones"),
+      };
       try {
-        await loadHome({ ...process.env });
+        await loadHome({ ...process.env, RISA_CONFIG: config });
         setRows([{ topic: "a", state: "planned" }]);
         const own = { backlogHub: () => false, home: undefined, fleet: undefined };
         const first = await tick(own, extra);
@@ -228,8 +233,7 @@ describe("a private store on a machine with no hub set (RISA-1827)", () => {
         expect(openCalls()).toEqual([]);
         expect(calls("new")).toEqual([]);
       } finally {
-        writeFileSync(config, plain);
-        await loadHome({ ...process.env });
+        await loadHome({ ...process.env, RISA_CONFIG: FIXTURE_CONFIG });
       }
     },
     scaledWait(60_000),

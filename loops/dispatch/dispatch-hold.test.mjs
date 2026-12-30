@@ -541,7 +541,7 @@ describe("in the dispatcher's repo", () => {
         const project = storeNameOf(
           JSON.parse(readFileSync(/** @type {string} */ (env.RISA_CONFIG), "utf8")),
         );
-        const extra = { ...ledgerStore(testTempDir("hold-order-"), project), RISA_SESSION_NAME: "backlog" };
+        const extra = { ...ledgerStore(testTempDir("hold-order-"), project).env, RISA_SESSION_NAME: "backlog" };
         const pause = (/** @type {string} */ id) => dispatch(["--pause", "--order", id], extra);
         const no = pause(ORDERS.dropped);
         expect([no.status, no.stderr]).toEqual([1, expect.stringContaining("dropped")]);

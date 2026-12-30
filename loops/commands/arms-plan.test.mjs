@@ -325,6 +325,13 @@ const PLAN = [
     env: machine((f) => [{ path: f.repo, work: false }]),
   },
   {
+    // The model's own refusal, 1, never the switch's 3: it is looked at first (RISA-6095).
+    name: "the work switch off, with a model no program runs",
+    want: { code: 1, ran: [] },
+    args: ["plan", "p", "--model", "warble-3"],
+    env: machine((f) => [{ path: f.repo, work: false }]),
+  },
+  {
     name: "--model= before the topic, in a topic's worktree",
     want: {
       code: 0,

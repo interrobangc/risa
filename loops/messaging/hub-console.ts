@@ -454,9 +454,10 @@ async function switchTo(db: Db, a: any): Promise<Switched> {
     // way is missed below, and one that comes later finds the project as it is by then.
     await t.exec(`set local lock_timeout = ${SWITCH_WAIT_MS}`);
     await t.exec("lock table console_projects in access exclusive mode");
+    // Since now, not since the transaction began: what was said while it waited was said with the project off (RISA-6080).
     const rows = await t.query(
       on
-        ? "insert into console_projects (project) values ($1) on conflict (project) do nothing returning project"
+        ? "insert into console_projects (project, switched_at) values ($1, clock_timestamp()) on conflict (project) do nothing returning project"
         : "delete from console_projects where project = $1 returning project",
       [a.project],
     );

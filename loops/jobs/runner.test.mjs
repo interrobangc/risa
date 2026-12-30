@@ -186,16 +186,10 @@ describe("ownerOf and newId", () => {
 describe("risa job", () => {
   it("starts at once, and wait prints the log and exits with the job's code", () => {
     // The job ends only on the go file: start returning while it runs is starting at once.
-    const go = join(dir, "go");
-    const id = startJob([
-      "--",
-      "bash",
-      "-c",
-      `echo hi; until [ -e "${go}" ] || [ ! -d "${dir}" ]; do sleep 0.05; done; exit 3`,
-    ]);
+    const id = startJob(["--", "bash", "-c", `echo hi; ${held()}; exit 3`]);
     expect(id).toMatch(/-\d{8}-\d{6}-[0-9a-f]{4}$/);
     expect(readRecord(dir, id).state).toBe("running");
-    writeFileSync(go, "");
+    letGo();
     const w = cli(["wait", id]);
     expect(w.out).toBe("hi\n");
     expect(w.status).toBe(3);
@@ -319,17 +313,11 @@ describe("risa job", () => {
     async (_, answer) => {
       const bin = join(dir, "bin");
       const calls = join(dir, "ps.calls");
-      const go = join(dir, "go");
       mkdirSync(bin);
       writeFileSync(join(bin, "ps"), `#!/bin/sh\necho x >> "${calls}"\n${answer}\n`);
       chmodSync(join(bin, "ps"), 0o755);
       const PATH = `${bin}:${process.env.PATH}`;
-      const id = startJob([
-        "--",
-        "bash",
-        "-c",
-        `until [ -e "${go}" ] || [ ! -d "${dir}" ]; do sleep 0.05; done; exit 3`,
-      ]);
+      const id = startJob(["--", "bash", "-c", `${held()}; exit 3`]);
       const jobs = JSON.parse(cli(["list", "--json"], { PATH }).out);
       expect(jobs.find((/** @type {any} */ j) => j.id === id).state).toBe("running");
       rmSync(calls);
@@ -339,7 +327,7 @@ describe("risa job", () => {
       await until(
         () => w.exitCode !== null || (existsSync(calls) && readFileSync(calls, "utf8").length >= 4),
       );
-      writeFileSync(go, "");
+      letGo();
       expect(await code).toBe(3);
     },
   );

@@ -58,6 +58,22 @@ describe("the lock, pause and resume", () => {
     expect(existsSync(join(loops, ".dispatch.lock"))).toBe(false);
   });
 
+  it("the fixture's run as the command tells one that crashed, with its stderr, from one out of time (RISA-6092)", () => {
+    const first = join(state, "first.cjs");
+    const ran = { NODE_OPTIONS: `--require "${first}"` };
+    writeFileSync(
+      first,
+      'require("node:fs").writeSync(2, "# Fatal error\\n"); process.kill(process.pid, "SIGTRAP");',
+    );
+    expect(() => okRun(["--dry-run"], ran)).toThrow(
+      /^dispatch --dry-run died of SIGTRAP, not of its time limit; its stderr: # Fatal error/,
+    );
+    writeFileSync(first, "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);");
+    expect(() => okRun(["--dry-run"], ran, 200)).toThrow(
+      /^dispatch --dry-run didn't exit in its limit of 0\.2 s; /,
+    );
+  });
+
   it("--pause stops actions and --resume restores them", () => {
     setRows([{ topic: "a", state: "planned" }]);
     expect(ok(["--pause", "usage limit"])).toContain("Dispatcher paused: usage limit (none is running)");
