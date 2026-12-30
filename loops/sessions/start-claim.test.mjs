@@ -5,13 +5,27 @@ import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { isLive } from "./liveness.ts";
 import { writeRecord } from "./record.ts";
-import { claimPending, pendingPid, readPending, releasePending } from "./start-claim.ts";
+import { claimPending as claim, pendingPid, readPending, releasePending } from "./start-claim.ts";
 
 describe("the start claim (RISA-1961)", () => {
   const now = Date.parse("2026-12-03T19:10:00Z");
   /** A process table: pid → its start (ISO), else none. */
   const procs = (/** @type {Record<number, string>} */ t) => (/** @type {number} */ pid) =>
     t[pid] ? { startedMs: Date.parse(t[pid]) } : null;
+  /**
+   * claimPending with a holder's state read from the case's own process table PS too: the default asks the
+   * machine's, where a real process may have the pid (RISA-5803). STATEOF: a case's own answer.
+   * @param {string} dir @param {string} name @param {number} pid @param {ReturnType<typeof procs>} ps
+   * @param {number} at @param {{ begun?: number, stateOf?: (pid: number) => any }} [more]
+   */
+  const claimPending = (dir, name, pid, ps, at, { begun, stateOf } = {}) => {
+    const inTable = (/** @type {number} */ p) => {
+      const proc = ps(p);
+      return proc ? { state: "running", proc } : { state: "gone" };
+    };
+    const state = /** @type {any} */ (stateOf ?? inTable);
+    return claim(dir, name, pid, ps, at, undefined, begun, undefined, state);
+  };
 
   it("one wrapper holds it; a second gets the holder's pid until it is released", () => {
     const dir = testTempDir("sessions-claim-");
@@ -47,17 +61,7 @@ describe("the start claim (RISA-1961)", () => {
     const ps = procs({ 100: "2026-12-03T19:00:00Z" });
     expect(claimPending(dir, "prd-hold", 100, ps, now)).toEqual({ ok: true });
     const take = (/** @type {any} */ state) =>
-      claimPending(
-        dir,
-        "prd-hold",
-        200,
-        () => null,
-        now,
-        undefined,
-        undefined,
-        undefined,
-        () => state,
-      );
+      claimPending(dir, "prd-hold", 200, () => null, now, { stateOf: () => state });
     expect(take({ state: "unknown", cause: "ps failed" })).toEqual({ held: 100 });
     const proc = { startedMs: Date.parse("2026-12-03T19:00:00Z") };
     expect(take({ state: "running", proc })).toEqual({ held: 100 });
@@ -101,12 +105,12 @@ describe("the start claim (RISA-1961)", () => {
     const ps = procs({ 200: "2026-12-03T19:15:29Z", 300: "2026-12-03T19:15:29Z" });
     const at = Date.parse("2026-12-03T19:15:30Z");
     const begun = (/** @type {string} */ iso) => Date.parse(`2026-12-03T${iso}Z`);
-    expect(claimPending(dir, "coordinator", 200, ps, at, undefined, begun("19:15:28.200"))).toEqual({
+    expect(claimPending(dir, "coordinator", 200, ps, at, { begun: begun("19:15:28.200") })).toEqual({
       held: 300,
     });
     expect(readPending(dir, "coordinator")).toBeNull();
     // The record began before this wrapper did: no bar.
-    expect(claimPending(dir, "coordinator", 200, ps, at, undefined, begun("19:15:28.900"))).toEqual({
+    expect(claimPending(dir, "coordinator", 200, ps, at, { begun: begun("19:15:28.900") })).toEqual({
       ok: true,
     });
   });

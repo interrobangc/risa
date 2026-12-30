@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { feedStdin, runAsync } from "./run-async.ts";
@@ -19,6 +20,16 @@ it("a child that reads its input gets all of it", async () => {
 it("a command that can't be started rejects", async () => {
   const cwd = join(testTempDir("run-async-"), "gone");
   await expect(runAsync("true", [], { cwd, input: "x" })).rejects.toThrow("ENOENT");
+});
+
+it("a missing or non-executable command rejects, and a command's own 126 or 127 is its status", async () => {
+  const dir = testTempDir("run-async-");
+  const plain = join(dir, "plain");
+  writeFileSync(plain, "no program\n");
+  for (const cmd of [join(dir, "gone"), "risa-no-such-command", plain])
+    await expect(runAsync(cmd, [], { input: "x" }), cmd).rejects.toThrow(`${cmd} can't be started`);
+  for (const status of [126, 127])
+    expect((await runAsync("bash", ["-c", `exit ${status}`])).status).toBe(status);
 });
 
 it("any other error on a child's stdin fails the run", () => {

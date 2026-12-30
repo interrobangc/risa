@@ -331,13 +331,16 @@ const killGroup = (pgid) => {
 // look like the command: it runs in / and execs a bash of its own, whose arguments are
 // just the limit and the group (a forked subshell keeps the wrapper's, the command's
 // paths, which a ps reader such as tidy's took for a process running from them). Its
-// stdio is closed so spawnSync never waits on it.
+// stdio is closed so spawnSync never waits on it. Given a file ($2), a command that can't be
+// started has its exit (126 or 127) written there: by the exit alone it reads as a command that
+// ran and ended so (RISA-5773).
 const WATCH =
   "end=$((SECONDS + $1)); while kill -0 -- -$2; do " +
   "if ((SECONDS >= end)); then kill -KILL -- -$2; exit; fi; sleep 1; done";
 const WRAP =
   `set -m; ( cd / && exec "$BASH" --norc --noprofile -c '${WATCH}' risa-test-watchdog "$1" $$ & ) ` +
-  '</dev/null >/dev/null 2>&1; set +m; shift; exec "$@"';
+  '</dev/null >/dev/null 2>&1; set +m; told=$2; shift 2; [[ -z $told ]] || shopt -s execfail; exec "$@"; ' +
+  'c=$?; echo "$c" >"$told"; exit "$c"';
 
 /**
  * ENV with SHLVL=1 unless its own is a whole number of 1 or more, so a bash -c run with it
@@ -360,7 +363,7 @@ export function runGroup(cmd, args = [], opts = {}) {
   const { limit = 120, hold = false, env = process.env, ...rest } = opts;
   const r = spawnSync(
     "bash",
-    ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit + 5), cmd, ...args],
+    ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit + 5), "", cmd, ...args],
     {
       ...rest,
       env: nestedShellEnv(env),
@@ -407,16 +410,17 @@ export function runShort(cmd, args = [], opts = {}) {
 /**
  * spawn CMD ARGS detached in a process group of its own; returns the child. The
  * group is killed at opts.limit seconds by a watchdog outside it, when the running
- * test finishes, at this process's exit, or by child.stopGroup().
+ * test finishes, at this process's exit, or by child.stopGroup(). A command that can't be started
+ * ends as a shell's does, 126 or 127; opts.unstarted, a path, then holds that exit, and else isn't made.
  * @param {string} cmd
  * @param {string[]} args
- * @param {import("node:child_process").SpawnOptions & { limit?: number, onFinished?: (fn: () => void) => void }} [opts]
+ * @param {import("node:child_process").SpawnOptions & { limit?: number, unstarted?: string, onFinished?: (fn: () => void) => void }} [opts]
  */
 export function spawnGroup(cmd, args = [], opts = {}) {
-  const { limit = 120, env = process.env, onFinished = onTestFinished, ...rest } = opts;
+  const { limit = 120, env = process.env, unstarted = "", onFinished = onTestFinished, ...rest } = opts;
   const child = spawn(
     "bash",
-    ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit), cmd, ...args],
+    ["--norc", "--noprofile", "-c", WRAP, "risa-test-group", String(limit), unstarted, cmd, ...args],
     {
       ...rest,
       env: nestedShellEnv(env),

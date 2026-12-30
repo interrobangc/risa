@@ -7,7 +7,8 @@
 //       the wait's own command: checks every POLL_MS (RISA_WATCH_POLL_MS in tests), prints
 //       `wait met: <result>` once met, in the wait's log for its follow-up to read, and exits 0. A check
 //       still running after CHECK_LIMIT_MS is ended with its process group, and not met; one that has
-//       exited is read at once, whatever it left running. What a check says on stderr, or why it
+//       exited is read at once, whatever it left running. Once the jobs folder (RISA_JOBS_DIR) is gone, the
+//       record with it, nobody can hear of the wait: it ends, exit 1 (RISA-5870). What a check says on stderr, or why it
 //       couldn't start or was ended, is logged when it changes, `check: ` before each line
 //
 // The record's `watch` holds the condition in the caller's words, and jobs' own stamps. A wait
@@ -28,6 +29,7 @@ import {
   jobsDir,
   newId,
   newRecord,
+  noFolder,
   patchRecord,
   readRecord,
   runnerAlive,
@@ -182,21 +184,26 @@ const passed = (
     });
   });
 
-/** Checks CHECK every INTERVALMS until it is met, then prints the result's line. ONCHECK is handed each check's end. */
+/**
+ * Checks CHECK every INTERVALMS until it is met, then prints the result's line: true. False, and no line, once
+ * HEARD says that nobody can hear of it. ONCHECK is handed each check's end.
+ */
 export async function poll(
   check: { at: string } | { cmd: string[]; cwd?: string },
   {
     intervalMs = POLL_MS,
     limitMs = CHECK_LIMIT_MS,
     onCheck = () => {},
+    heard = () => true,
     out = (s: string) => void process.stdout.write(s),
   }: {
     intervalMs?: number;
     limitMs?: number;
     onCheck?: (end: () => void) => void;
+    heard?: () => boolean;
     out?: (s: string) => void;
   } = {},
-): Promise<void> {
+): Promise<boolean> {
   let told = "";
   const said = (lines: string) => {
     if (lines !== told) out(lines);
@@ -209,12 +216,33 @@ export async function poll(
         : null
       : passed(check.cmd, check.cwd ?? process.cwd(), limitMs, onCheck, said);
   let result = await look();
-  for (; result === null; result = await look()) await new Promise((r) => setTimeout(r, intervalMs));
+  for (; result === null; result = await look()) {
+    await new Promise((r) => setTimeout(r, intervalMs));
+    if (!heard()) return false;
+  }
   out(`${MET}${result.replace(/\s+/g, " ").trim()}\n`);
+  return true;
 }
 
-/** `poll`, as a process: a signal ends the running check's group, then this. */
-export async function pollCommand(args: string[], env: Place["env"] = process.env): Promise<void> {
+/** Tells whether no folder is at PATH now: nothing, or something else in its place. A look that fails for another reason says it isn't so, and why on stderr, once until that changes. */
+function absence(path: string): () => boolean {
+  let told = "";
+  return () => {
+    try {
+      const gone = noFolder(path);
+      told = "";
+      return gone;
+    } catch (e) {
+      const { message } = e as Error;
+      if (message !== told) console.error(`job: a wait can't look at its jobs folder: ${message}`);
+      told = message;
+      return false;
+    }
+  };
+}
+
+/** `poll`, as a process: a signal ends the running check's group, then this. Its exit code. */
+export async function pollCommand(args: string[], env: Place["env"] = process.env): Promise<number> {
   const usage = "usage: job.ts poll --at <ISO time> | poll [--cwd <dir>] -- <cmd…>";
   const [cwd, rest] = args[0] === "--cwd" ? [args[1], args.slice(2)] : [undefined, args];
   const [word, ...cmd] = rest;
@@ -226,10 +254,13 @@ export async function pollCommand(args: string[], env: Place["env"] = process.en
       process.kill(process.pid, sig);
     });
   const every = Number(env.RISA_WATCH_POLL_MS);
-  await poll(word === "--at" ? { at: cmd[0] } : { cmd, cwd }, {
+  const gone = env.RISA_JOBS_DIR ? absence(env.RISA_JOBS_DIR) : () => false;
+  const met = await poll(word === "--at" ? { at: cmd[0] } : { cmd, cwd }, {
     onCheck: (e) => (end = e),
+    heard: () => !gone(),
     ...(every > 0 ? { intervalMs: every } : {}),
   });
+  return met ? 0 : 1;
 }
 
 // ---- the stop --------------------------------------------------------------------

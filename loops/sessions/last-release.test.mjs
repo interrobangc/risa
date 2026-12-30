@@ -64,19 +64,26 @@ describe(`beside ${OLD}`, () => {
       rows.map((r) => r.told.map((/** @type {any} */ t) => [t.to, t.kind, t.spoke]));
     const fields = (/** @type {any[]} */ rows) =>
       rows.map((r) => Object.entries(r.kept).map(([f, text]) => [f, Object.keys(JSON.parse(text)).sort()]));
-    // A coordinator has had no hard limit since RISA-5877: its steps are the same up to where that one stood.
+    // A coordinator has had no hard limit since RISA-5877: past where that one stood it is told what it is past its
+    // urgent limit, each time, and its record is the same but for when it passed the hard one.
     const at = "coordinator";
     const own = (/** @type {any[]} */ rows) => rows.filter((r) => !r.agent && !r.name.startsWith(at));
     expect(own(now)).toEqual(own(before));
-    const coordinator = (/** @type {any[]} */ rows) => steps(rows.filter((r) => r.name.startsWith(at)))[0];
+    const its = (/** @type {any[]} */ rows) => rows.filter((r) => r.name.startsWith(at));
+    const coordinator = (/** @type {any[]} */ rows) => steps(its(rows))[0];
+    const records = (/** @type {any[]} */ rows) =>
+      its(rows).map((r) =>
+        Object.entries(r.kept).map(([f, text]) => {
+          const { hardOverAt: _, ...kept } = JSON.parse(text);
+          return [f, kept];
+        }),
+      );
     const hard = coordinator(before).findIndex((/** @type {any[]} */ [, kind]) => kind === "hard");
     expect(hard).toBeGreaterThan(0);
     expect(coordinator(now).slice(0, hard)).toEqual(coordinator(before).slice(0, hard));
-    expect(
-      coordinator(now)
-        .slice(hard)
-        .map((/** @type {any[]} */ [, kind]) => kind),
-    ).not.toContain("hard");
+    const past = coordinator(now).slice(hard);
+    expect(past).toEqual(past.map(() => [at, "urgent", true]));
+    expect(records(now)).toEqual(records(before));
     expect(steps(agents(now))).toEqual(steps(agents(before)));
     expect(fields(agents(now))).toEqual(fields(agents(before)));
     // Every kind spoke, and so did the builder and the subagent: the rows compare steps, not silence.

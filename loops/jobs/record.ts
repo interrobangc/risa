@@ -423,6 +423,9 @@ export function patchRecord(dir: string, id: string, fields: Partial<OwnRecord>)
   return record;
 }
 
+/** Whether no folder is at PATH: nothing, or something else in its place. Throws when it can't be looked at. */
+export const noFolder = (path: string): boolean => !statSync(path, { throwIfNoEntry: false })?.isDirectory();
+
 /**
  * Every record in the folder, oldest first: a file whose `id` isn't its name (a caller's own) is none. UNREAD hears
  * the id of each file that is there and gives no record.

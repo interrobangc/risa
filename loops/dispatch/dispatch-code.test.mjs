@@ -2,7 +2,17 @@
 // (B-809): the loop's pure parts, and dispatch.mjs on dispatch-fixture.mjs's
 // throwaway repo.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { codeHash, mainCheckout, lockHolder, runLoop, staleCode } from "../dispatch.mjs";
@@ -19,7 +29,8 @@ import {
   until,
   useDispatchRepo,
 } from "./dispatch-fixture.mjs";
-import { tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { createHash } from "node:crypto";
 import { copyLoopsFolders } from "../test-support/test-loops-files.mjs";
 
@@ -27,6 +38,14 @@ useDispatchRepo();
 
 /** The log for a wait: empty until the dispatcher has written it (its state file can come first: RISA-1105). */
 const logSoFar = () => (existsSync(join(loops, ".dispatch.log")) ? logText() : "");
+/** What READ gives for a failure's message, or why it can't: a read that fails there would hide the failure itself. */
+const orWhy = (/** @type {() => string} */ read) => {
+  try {
+    return read();
+  } catch (e) {
+    return `(unread: ${e})`;
+  }
+};
 
 describe("the code check between ticks (B-809)", () => {
   const STOP = new Error("stop");
@@ -122,36 +141,74 @@ describe("the code check between ticks (B-809)", () => {
 });
 
 describe("re-exec on new code (B-809)", () => {
-  it("a landing on the main checkout re-execs the running dispatcher between ticks: same pid and lock, new code", async () => {
-    setRows([]);
-    const file = scripts("scheduling/drain-rules.ts");
-    const before = readFileSync(file, "utf8");
-    const child = spawn("node", [scripts("dispatch.mjs"), "--every", "1"], {
-      cwd: main,
-      env,
-      stdio: "ignore",
-    });
-    const exited = new Promise((r) => child.on("exit", (code) => r(code)));
-    try {
-      await until(() => existsSync(join(loops, ".dispatch.json")) && /started \(pid/.test(logSoFar()));
-      const old = dstate().code;
-      expect(old).toMatchObject({ hash: codeHash(main), pid: child.pid });
-      expect(logText()).not.toContain("re-exec");
-      writeFileSync(file, `${before}\n// a landing\n`);
-      await until(() => logSoFar().includes("re-exec'd on new code"));
-      const now = dstate().code;
-      expect(now).toMatchObject({ hash: codeHash(main), pid: child.pid });
-      expect(now.hash).not.toBe(old.hash);
-      expect(logText()).toContain(`re-exec: the tool's code changed (${old.hash} -> ${now.hash})`);
-      expect(logText()).toContain(`re-exec'd on new code ${now.hash} (was ${old.hash}; pid ${child.pid}`);
-      expect(lockHolder(join(loops, ".dispatch.lock"))).toBe(child.pid);
-      expect(ok(["--stop"])).toContain(`Stopped the dispatcher (pid ${child.pid})`);
-      expect(await exited).toBe(0);
-    } finally {
-      writeFileSync(file, before);
-      child.kill("SIGTERM");
-    }
-  });
+  it(
+    "a landing on the main checkout re-execs the running dispatcher between ticks: same pid and lock, new code",
+    async () => {
+      setRows([]);
+      const file = scripts("scheduling/drain-rules.ts");
+      const before = readFileSync(file, "utf8");
+      // Swapped in whole: a dispatcher that hashed a file written in place, emptied first, would start on half of it.
+      const put = (/** @type {string} */ text) => {
+        writeFileSync(`${file}.next`, text);
+        renameSync(`${file}.next`, file);
+      };
+      const said = join(testTempDir("dispatch-code-"), "said");
+      const fd = openSync(said, "a");
+      const child = spawn("node", [scripts("dispatch.mjs"), "--every", "1"], {
+        cwd: main,
+        env,
+        stdio: ["ignore", fd, fd],
+      });
+      closeSync(fd);
+      /** @type {string | null} */
+      let ended = null;
+      const exited = new Promise((r) =>
+        child.on("exit", (code, signal) => {
+          ended = `${signal ?? code}`;
+          r(code);
+        }),
+      );
+      // A dispatcher's start takes seconds on a busy runner; one that ended never gets there (RISA-5775).
+      const reached = async (/** @type {string} */ what, /** @type {() => boolean} */ there) => {
+        let ok = false;
+        /** @type {unknown} */
+        let cause;
+        try {
+          await until(() => (ok = there()) || ended !== null, 60_000);
+        } catch (e) {
+          cause = e;
+        }
+        if (!ok)
+          throw new Error(
+            `the dispatcher ${ended === null ? "runs" : `ended (${ended})`} but never ${what}${cause ? ` (${cause})` : ""}:\n${orWhy(() => readFileSync(said, "utf8"))}\n${orWhy(logSoFar)}`,
+            { cause },
+          );
+      };
+      try {
+        await reached(
+          "started",
+          () => existsSync(join(loops, ".dispatch.json")) && /started \(pid/.test(logSoFar()),
+        );
+        const old = dstate().code;
+        expect(old).toMatchObject({ hash: codeHash(main), pid: child.pid });
+        expect(logText()).not.toContain("re-exec");
+        put(`${before}\n// a landing\n`);
+        await reached("re-exec'd", () => logSoFar().includes("re-exec'd on new code"));
+        const now = dstate().code;
+        expect(now).toMatchObject({ hash: codeHash(main), pid: child.pid });
+        expect(now.hash).not.toBe(old.hash);
+        expect(logText()).toContain(`re-exec: the tool's code changed (${old.hash} -> ${now.hash})`);
+        expect(logText()).toContain(`re-exec'd on new code ${now.hash} (was ${old.hash}; pid ${child.pid}`);
+        expect(lockHolder(join(loops, ".dispatch.lock"))).toBe(child.pid);
+        expect(ok(["--stop"])).toContain(`Stopped the dispatcher (pid ${child.pid})`);
+        expect(await exited).toBe(0);
+      } finally {
+        put(before);
+        child.kill("SIGTERM");
+      }
+    },
+    scaledWait(180_000),
+  );
 });
 
 describe("the code hash reads the code folders (ddd-dispatch-context-2)", () => {

@@ -5,8 +5,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { asksDirOf, createAsk, getAsk } from "../attention/door.ts";
+import { ON_HUB } from "../attention/asks-store.ts";
 import { AS_CARDED } from "../planning/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { nextAway, setAway } from "../sessions/door.ts";
 import { hubCall } from "../store/hub.ts";
 import { GIT_IDENTITY } from "../test-support/git-init.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
@@ -14,6 +16,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { awayCommand } from "./away.ts";
 
+const ATTENTION = new URL("../attention/door.ts", import.meta.url).href;
 const FLEET = new URL("./fleet-front.ts", import.meta.url).pathname;
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const root = tempDir("away-hub-");
@@ -45,6 +48,20 @@ const card = (/** @type {string} */ project) =>
   }).id;
 const fleet = (/** @type {string[]} */ ...args) =>
   runGroup("node", [FLEET, "--main", main, ...args], { encoding: "utf8", env });
+
+/** The answers waiting for PROJECT applied to its asks, all on the hub, as its dispatcher's tick does. */
+function applyIn(/** @type {string} */ project) {
+  const asksDir = join(root, project, ".loops", ".asks");
+  mkdirSync(asksDir, { recursive: true });
+  writeFileSync(join(asksDir, ON_HUB), "");
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  writeFileSync(join(root, project, "risa.json"), JSON.stringify({ ...sample, name: project }));
+  const code = `const { answersStep } = await import(${JSON.stringify(ATTENTION)});
+    console.log(JSON.stringify(answersStep(${JSON.stringify({ project, asksDir })})));`;
+  const r = runGroup("node", ["--input-type=module", "-e", code], { encoding: "utf8", env });
+  expect(r.status, r.stderr).toBe(0);
+  expect(JSON.parse(r.stdout), r.stdout).toMatchObject({ applied: 1 });
+}
 
 /** Away mode on, its cards given to bakery's backlog session. */
 function awayOn() {
@@ -119,7 +136,12 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
   expect(taken.status, taken.stderr).toBe(0);
   const { answers } = hub("answers.list", { project: "orchard" }).orchard;
   expect(answers).toHaveLength(1);
-  expect(answers[0]).toMatchObject({ id, acceptedBy: { project: "bakery", session: "backlog" } });
+  const acceptedBy = { project: "bakery", session: "backlog" };
+  expect(answers[0]).toMatchObject({ id, acceptedBy });
+
+  // Applied by orchard's own dispatcher, the ask itself says both.
+  applyIn("orchard");
+  expect(hub("asks.get", { project: "orchard", id }).ask).toMatchObject({ answer: AS_CARDED, acceptedBy });
 });
 
 it("leaves a card the user has answered, not applied yet, to the user's answer", () => {
@@ -238,6 +260,45 @@ it("answers another project's asks from the main chat by the same rules, in that
   } finally {
     writeFileSync(file, before);
   }
+});
+
+it("goes on, on again, off and off again on the hub's one row, each seen by the view, and never over another's", async () => {
+  const run = async (/** @type {string[]} */ ...args) => {
+    /** @type {string[]} */
+    const said = [];
+    const say = (/** @type {string} */ l) => void said.push(l);
+    const given = { machines: () => [], sleep: async () => {} };
+    expect(
+      await awayCommand(args, { main, env, cwd: main, out: say, err: say, given }),
+      said.join("\n"),
+    ).toBe(0);
+    return said.join("\n");
+  };
+  const view = async () => JSON.parse(await run("--json"));
+  /** The row after an off, and after an off again: written anew, off since the first. */
+  const twiceOff = async () => {
+    await run("off");
+    const once = await view();
+    expect(once).toMatchObject({ on: false, unread: null });
+    await run("off");
+    const twice = await view();
+    expect(twice).toEqual({ ...once, at: expect.any(String) });
+    expect(Date.parse(twice.at)).toBeGreaterThan(Date.parse(once.at));
+  };
+  await twiceOff();
+
+  await run("on", "--why", "to the market");
+  const { unread, ...first } = await view();
+  expect([unread, first.on, first.why]).toEqual([null, true, "to the market"]);
+  await run("on", "--why", "still there");
+  const second = await view();
+  expect(second).toMatchObject({ on: true, why: "still there", since: first.since });
+  expect(Date.parse(second.at)).toBeGreaterThan(Date.parse(first.at));
+
+  // Made from the row before: another has come between, and stays.
+  expect(setAway(nextAway(first, { on: false, by: first.by }), first, { env })).toBe(false);
+  expect(await view()).toEqual(second);
+  await twiceOff();
 });
 
 it("queues the acceptor's build of a card of its own, and nothing for its settle (RISA-5823)", () => {
