@@ -5,6 +5,7 @@
 // answers `--bg` and `agents --json` for a headless start. Nothing reads ~/.claude,
 // ~/.risa or this checkout's store.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "./test-support/line-with.ts";
 import {
   chmodSync,
   copyFileSync,
@@ -284,7 +285,7 @@ setInterval(() => {}, 1 << 30);
       });
       /** @type {number[]} */ let both = [];
       try {
-        expect(r.stderr).toContain(`start step memory gave no answer in ${bound}s`);
+        expect(r.stderr).toEqual(lineWith(/\bstart step memory\b/, `${bound}s`));
         expect(r.status).toBe(0);
         if (!existsSync(pids))
           throw new Error(`the fixture recorded no pids before the ${bound} s bound: ${pids} is missing`);

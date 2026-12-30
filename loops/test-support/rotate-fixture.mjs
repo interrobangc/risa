@@ -596,5 +596,13 @@ export const promptOf = (args) => {
   const at = args.indexOf("--remote-control") + 2;
   return args.slice(args[at] === "--name" ? at + 2 : at).join("\n");
 };
+/** The rotate events of the run log FILE: each one's outcome and line (RISA-1168). */
+export const rotateEvents = (/** @type {string} */ file) =>
+  (existsSync(file) ? readFileSync(file, "utf8") : "")
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .filter((e) => e.kind === "rotate")
+    .map((e) => [e.outcome, e.line ?? null]);
 /** A launch's settings: the file its --settings names, read. */
 export const settingsOf = (args) => JSON.parse(readFileSync(args[args.indexOf("--settings") + 1], "utf8"));

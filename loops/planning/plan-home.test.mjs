@@ -2,6 +2,7 @@
 // folder is the test's own (RISA_INBOX_STORE), the configs are temp files and the
 // main checkout a temp repo, so nothing reads ~/.risa.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -102,7 +103,7 @@ describe("planHome", () => {
     const config = configWith({ repo: gone, planning: true });
     expect(() => planHome(config, "t", { env })).toThrow(gone);
     expect(() => planHome(config, "t", { env })).toThrow(
-      /couldn't read the store.*does not appear to be a git repository/,
+      lineWith(/\bstore\b.*does not appear to be a git repository/),
     );
     expect(() => storeTopics(config, { env })).toThrow(gone);
     // No fetch: no network, and nothing fetched to read.
@@ -183,7 +184,7 @@ it("a git that hangs on a plan is a plan unread at its limit, never one that isn
   process.env.PATH = `${bin}:${saved.PATH}`;
   try {
     expect(() => planText(config, main, "lamp", "plan", { env, strict: true, gitMs: 300 })).toThrow(
-      /lamp-plan\.md .*no answer in 0\.3 s/,
+      lineWith(/lamp-plan\.md .*\b0\.3 s\b/),
     );
     // Its probe too: a show that fails, the next read hung, and no such ref.
     const real = String(
@@ -194,7 +195,7 @@ it("a git that hangs on a plan is a plan unread at its limit, never one that isn
       `#!/bin/sh\ncase " $* " in *" ls-tree "*) exec sleep 60 ;; esac\nexec '${real.trim()}' "$@"\n`,
     );
     const probe = () =>
-      planText(config, main, "lamp", "plan", { env, strict: true, ref: "gone", gitMs: 3000 });
+      planText(config, main, "lamp", "plan", { env, strict: true, ref: "gone", gitMs: scaledWait(1_000) });
     expect(probe).toThrow(/lamp-plan\.md/);
   } finally {
     process.env.PATH = saved.PATH;
@@ -273,11 +274,12 @@ describe("a read bounded by fetchMs", () => {
     store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
     expect(planHome(planned(), "t", { env })).toBe("store");
     const log = hangingGit();
+    const fetchMs = scaledWait(700);
     const start = Date.now();
-    expect(planText(planned(), main, "t", "plan", { env, fetchMs: 2000 })).toBe("store plan\n");
+    expect(planText(planned(), main, "t", "plan", { env, fetchMs })).toBe("store plan\n");
     const never = { ...env, RISA_INBOX_STORE: join(root, "never") };
-    expect(() => planText(planned(), main, "t", "plan", { env: never, fetchMs: 2000 })).toThrow(
-      /couldn't read the store/,
+    expect(() => planText(planned(), main, "t", "plan", { env: never, fetchMs })).toThrow(
+      lineWith(/\bcouldn't\b.*\bstore\b/),
     );
     // One bound over every network command, the ls-remote after a failed fetch too.
     expect(Date.now() - start).toBeLessThan(scaledWait(10_000));
@@ -347,7 +349,7 @@ describe("writePlans", () => {
         lockWaitMs: 300,
       });
     expect(blocked).toThrow(`the inbox store is locked (${lock})`);
-    expect(logged).toEqual([expect.stringContaining(`waiting on the inbox store's write lock (${lock})`)]);
+    expect(logged).toEqual([expect.stringContaining(`write lock (${lock})`)]);
     expect(commits()).toBe(before);
   });
 

@@ -1,5 +1,5 @@
 // Asking and waiting through a hub outage (fleet-state-3-2 slice 4, RISA-1826): `ask`, `asks`,
-// `answer` and `watch --mark` run as children on an asks folder marked `.on-hub` with the
+// `answer` run as children on an asks folder marked `.on-hub` with the
 // dead hub; the wait through the hub's return runs in-process (waitAsk) on one hub (freshHub: a
 // test Postgres database or a `pglite:` folder), so no child holds the folder while the test writes. All projects, machines and asks are
 // fictional.
@@ -12,6 +12,7 @@ import { ON_HUB, storeFor } from "../attention/asks-store.ts";
 import { drainQueue, answerAsk, createAsk, waitAsk } from "../attention/door.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { markSlice } from "../build/door.ts";
 import { recordVerdict } from "../review/door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -20,7 +21,6 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
-const WATCH = new URL("./watch-front.ts", import.meta.url).pathname;
 const MIN = 60_000;
 // Each hub call is a child (the PGlite one opens the folder: about a second, more under load).
 // Its slowest case took 6.4 s beside nine such files at a load near 8 (RISA-3982).
@@ -166,7 +166,7 @@ describe("ask with the hub down", () => {
 
   it(
     "asks and answer end in one line, asks naming the one queued; watch's stall mark takes a q<n>",
-    () => {
+    async () => {
       const c = checkout();
       createAsk(c.dir, { kind: "report", topic: "pantry", text: "Oven hot.", queue: true });
       const asks = run(c, ASK, ["asks"]);
@@ -177,9 +177,11 @@ describe("ask with the hub down", () => {
       expect(answer.status).toBe(1);
       oneLine(answer);
 
-      const watchEnv = { RISA_WATCH_DIR: join(c.main, ".watch") };
-      expect(run(c, WATCH, ["pantry", "--mark", "1", "asked", "--ask", "q1"], watchEnv).status).toBe(0);
-      expect(run(c, WATCH, ["pantry", "--mark", "1", "asked", "--ask", "x1"], watchEnv).status).toBe(2);
+      const mark = (/** @type {string} */ ask) =>
+        markSlice("pantry", ["1", "asked"], { ask }, { ...c.env, RISA_WATCH_DIR: join(c.main, ".watch") });
+      const marked = await mark("q1");
+      expect([marked.exit, marked.refused]).toEqual([0, undefined]);
+      expect((await mark("x1")).refused).toContain("x1");
     },
     CASE_MS,
   );
@@ -204,7 +206,8 @@ describe("ask --wait on a queued id", () => {
         queue: true,
         now: Date.now() - 60 * MIN,
       });
-      const r = run(c, ASK, ["ask", "--wait", "q1", "--timeout", "1"], { RISA_ASK_RELAY_MIN: "0" });
+      // One look; that it goes on looking is the next case's.
+      const r = run(c, ASK, ["ask", "--wait", "q1", "--timeout", "0"], { RISA_ASK_RELAY_MIN: "0" });
       expect(r.status, r.stderr).toBe(75);
       expect(r.stdout).toBe("");
       expect(entries(c.dir)[0]).toMatchObject({ id: "q1" });
@@ -246,6 +249,7 @@ describe("ask --wait on a queued id", () => {
         close: async () => {},
       };
       let done = false;
+      let reads = 0;
       vi.stubEnv("RISA_ASKS_DIR", c.dir);
       const waiting = waitAsk(c.dir, "q1", {
         fail: (msg) => {
@@ -257,8 +261,10 @@ describe("ask --wait on a queued id", () => {
         waitLine: (a) => askWaitCommand(a),
         poll: 50,
         waiter,
+        // Read once as the wait starts, then once in each look that finds it still queued.
+        now: () => (reads++, Date.now()),
       }).finally(() => (done = true));
-      await new Promise((r) => setTimeout(r, 1500));
+      await vi.waitFor(() => expect(reads).toBeGreaterThan(1), { timeout: CASE_MS / 2, interval: 10 });
       expect(done).toBe(false);
       expect(entries(c.dir)[0].hubId).toBeUndefined();
 

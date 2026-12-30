@@ -91,7 +91,8 @@ export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string 
   if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
     lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;
   if (awaitsAnswer(a) && a.defaults) lines[0] += `, ${countdown(a, now)}`;
-  if (owed(a)) lines[0] += `, late answer: "${shorten(a.answer ?? "", 80)}"`;
+  if (owed(a))
+    lines[0] += `, late answer: "${shorten(a.answer ?? "", Infinity)}"${a.said && a.said !== a.answer ? ` (said: "${shorten(a.said, Infinity)}")` : ""}`;
   for (const l of a.text.trim().split("\n")) lines.push(`    ${l}`);
   (a.options ?? []).forEach((o: string, i: number) =>
     lines.push(`    ${i + 1}. ${o}${o === a.recommended ? "  (recommended)" : ""}`),
@@ -185,8 +186,11 @@ export function formatReview(
     const body =
       key === "routine"
         ? these
-            .map(
-              (a) => `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago: ${a.text.replace(/\s+/g, " ").trim()}`,
+            .map((a) =>
+              // One owed a look is dismissed by the line below: what was answered is shown first.
+              owed(a)
+                ? formatAsk(a, owed, now)
+                : `${a.id}  ${a.topic}  ${age(a.askedAt, now)} ago: ${a.text.replace(/\s+/g, " ").trim()}`,
             )
             .join("\n")
         : these.map((a) => formatAsk(a, owed, now)).join("\n\n");

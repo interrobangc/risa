@@ -274,6 +274,14 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     for (const a of [a1, a3]) expect(getAsk(dir, a.id).doneAt).not.toBeNull();
   });
 
+  it("formatReview shows what a late card was answered before it offers to dismiss it (RISA-6111)", () => {
+    const at = "2026-12-01T09:00:00Z";
+    const late = { id: "a1", kind: "question", topic: "demo", text: "The card.", card: true, askedAt: at };
+    const answered = { answeredAt: at, answer: "Build it as carded", said: "yes, but smaller" };
+    const ask = /** @type {any} */ ({ ...late, ...answered, planned: { at } });
+    expect(formatReview([ask], isLateCard, Date.parse(at))).toContain("yes, but smaller");
+  });
+
   it("formatReview with nothing open still says how many it left out", () => {
     expect(formatReview([], isLateCard, Date.now(), { left: 2 })).toMatch(/\b2 reports left out\b/);
   });

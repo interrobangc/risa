@@ -206,7 +206,7 @@ const dispatcherHere = () =>
  * What the command does round a tick (its lock, its start and end) isn't run: that is okRun()'s and dispatch()'s.
  * Fleet's door isn't handed in, as main loads none: the fixture project has no inbox.
  */
-const tickHere = (args, extra) => {
+export const tickHere = (args, extra) => {
   const json = args.includes("--json");
   const { out, leave } = actAs({ env: { ...env, ...extra }, cwd: main });
   try {

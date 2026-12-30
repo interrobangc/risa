@@ -238,7 +238,8 @@ const add = (/** @type {Case} */ c) => {
   if (!same) seen.set(key, c);
 };
 
-// Every command, in the main checkout and a topic's worktree.
+// Every command, in the main checkout; in a topic's worktree those that name where they were asked from, the
+// other rules there below (RISA-6004: a rule is asked of one command, not of each that shares it).
 const EVERY = [
   ["ask", "x"],
   ["asks", "x"],
@@ -255,15 +256,25 @@ const EVERY = [
   ["queue", "x"],
   ["slice", "x"],
 ];
-for (const place of ["main", "topic"])
-  for (const args of EVERY) add({ fx: "base", args, place, both: place === "main" });
+for (const args of EVERY) add({ fx: "base", args, place: "main", both: true });
+for (const args of [
+  ["skeptic", "record", "x"],
+  ["skeptic", "show", "x"],
+  ["notice", "x"],
+])
+  add({ fx: "base", args, place: "topic" });
 
 // One command per shared rule in every other place: ask (the worktree's session and topic), watch
 // with no topic (the topic argument), metrics (a plain Node start), slice (a script start).
 const RULES = [["ask", "x"], ["watch"], ["metrics", "x"], ["slice", "x"]];
 for (const place of ["main", "plan", "topic", "slice", "sub", "outside", "installed"])
   // bin/risa hands every command on alike (EVERY, above): in each other place one is enough for it.
-  for (const args of RULES) add({ fx: "base", args, place, both: args[0] === "ask" });
+  for (const args of RULES) {
+    // A worktree's own topic is ask's and watch's; from outside it, what is found is the project.
+    if (["plan", "slice", "sub"].includes(place) && !["ask", "watch"].includes(args[0])) continue;
+    if (["outside", "installed"].includes(place) && !["ask", "slice"].includes(args[0])) continue;
+    add({ fx: "base", args, place, both: args[0] === "ask" });
+  }
 // The gone folder (one case: its folder is the fixture's), for the rule command the route table marks gone (ask).
 add({ fx: "base", args: ["ask", "x"], place: "gone", both: true });
 
@@ -286,11 +297,11 @@ for (const cmd of ["ask", "wait", "metrics", "slice"])
 add({ fx: "base", args: ["watch", "", "x"], place: "topic" });
 
 // The topic argument: a flag first, and neither topic nor flag.
-for (const cmd of ["watch", "status-trim", "anchors"])
-  for (const place of ["main", "topic"]) {
-    add({ fx: "base", args: [cmd, "--json"], place });
-    add({ fx: "base", args: [cmd], place });
-  }
+for (const cmd of ["watch", "status-trim", "anchors"]) {
+  add({ fx: "base", args: [cmd, "--json"], place: "topic" });
+  add({ fx: "base", args: [cmd], place: "main" });
+}
+add({ fx: "base", args: ["watch", "--json"], place: "main" });
 add({ fx: "base", args: ["anchors", "x"], place: "main", env: { TRUNK: "other" }, note: "TRUNK=other" });
 add({ fx: "noplans", args: ["anchors", "x"], place: "main", note: "no paths.plans in the config" });
 
@@ -311,7 +322,7 @@ for (const [cmd, place] of [
     ["work on", { RISA_MACHINE_CONFIG: "{root}/machine/on.json" }],
     ["work off, RISA_WORK_SELF=1", { RISA_MACHINE_CONFIG: "{root}/machine/off.json", RISA_WORK_SELF: "1" }],
   ])
-    add({ fx: "base", args: [cmd, "x"], place, env, note });
+    if (place === "main" || note === "work off") add({ fx: "base", args: [cmd, "x"], place, env, note });
   add({
     fx: "self",
     args: [cmd, "x"],
@@ -326,7 +337,14 @@ for (const [note, env] of [
   [`.nvmrc 23, nvm holds ${NVM_VERSION}`, {}],
   [".nvmrc 23, not installed", { NVM_DIR: "{root}/nvm-none" }],
 ]) {
-  for (const args of RULES) add({ fx: "nvm", args, place: "main", env, note, both: args[0] === "ask" });
+  add({ fx: "nvm", args: ["ask", "x"], place: "main", env, note, both: true });
+  // Held, it goes to every kind of start.
+  if ("NVM_DIR" in env) continue;
+  for (const args of [
+    ["metrics", "x"],
+    ["slice", "x"],
+  ])
+    add({ fx: "nvm", args, place: "main", env, note });
   add({ fx: "nvm", args: ["watch"], place: "topic", env, note });
 }
 

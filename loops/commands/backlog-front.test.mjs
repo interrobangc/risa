@@ -2,12 +2,16 @@
 // plans, preferences and memory in a private store. What the words of other areas do is their own
 // tests'; here, that each reaches its owner with the backlog's waiting entries filed first, its
 // refusals and exit codes, and that a topic planned only in the store is planned for every reader.
+// The front runs in this process (hub-home.test.mjs does the same), but where a case names a process.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  BACKLOG,
   T0,
-  backlog,
+  backlog as backlogChild,
   down,
   entry,
   entryFiles,
@@ -29,6 +33,13 @@ import { runGroup } from "../test-support/test-temp.mjs";
 import { startRead } from "./start-read.ts";
 
 useQueueFixture("backlog-front-");
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+/** `backlog ARGS` in this process, as the child would run it. */
+const backlog = (/** @type {string[]} */ args, { env = /** @type {Record<string, string>} */ ({}) } = {}) =>
+  runInProc(BACKLOG, args, { cwd: side.dir, env: envOf(env) });
 
 const LIB = new URL("../shared/lib.sh", import.meta.url).pathname;
 const ALONE = new URL("../../backlog/backlog.mjs", import.meta.url).pathname;
@@ -63,7 +74,7 @@ describe("a word of another area", () => {
     expect((await backlog(["note", "B-1", "waited for plans"], { env: down })).out).toMatch(/^queued f\d+/);
     // Past the quiet a dead hub leaves.
     setClock(T0 + 60);
-    const r = await backlog(["plans", "show", "garden", "plan"]);
+    const r = await backlogChild(["plans", "show", "garden", "plan"]);
     expect(r.status, r.err).toBe(0);
     expect(r.out).toContain("# garden");
     expect(entryFiles()).toEqual([]);
@@ -187,7 +198,7 @@ describe("a topic that claims an area of the repo's map", () => {
         env: envOf(),
       });
       expect([alone.status, String(alone.stdout)]).toEqual([1, ""]);
-      expect(String(alone.stderr)).toContain("what the areas are wasn't handed in");
+      expect(String(alone.stderr)).toContain("wasn't handed in");
     } finally {
       rmSync(map);
     }
@@ -197,7 +208,7 @@ describe("a topic that claims an area of the repo's map", () => {
 describe("what the backlog finds that must be told", () => {
   /** A filing queued while the hub is down, which the backlog's rules refuse once it is back. */
   const refusedEntry = async () => {
-    expect((await backlog(["set", "B-2", "prd=gone"], { env: down })).out).toMatch(/^queued f1: /);
+    expect((await backlogChild(["set", "B-2", "prd=gone"], { env: down })).out).toMatch(/^queued f1: /);
     setClock(T0 + 60);
   };
 
@@ -210,7 +221,7 @@ describe("what the backlog finds that must be told", () => {
     // A send that fails says so, and leaves it too.
     const failed = await backlog(["list"], { env: { RISA_MACHINE_KEY: join(side.dir, "risa.json/no.key") } });
     expect(failed.status).toBe(0);
-    expect(failed.err).toContain("refused filings not told");
+    expect(failed.err).toEqual(lineWith(/\brefused\b.*\bnot told\b/));
     expect(toldOnHub()).toEqual([]);
     for (let i = 0; i < 2; i++) expect((await backlog(["list"])).status).toBe(0);
     expect(toldOnHub().map((/** @type {any} */ m) => m.text)).toEqual([

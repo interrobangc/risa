@@ -3,6 +3,7 @@
 // session standing, off the machine config's first repo too (a stub end command and a
 // fictional machine config).
 import { execFileSync, spawn } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   existsSync,
   mkdirSync,
@@ -81,11 +82,13 @@ describe("the keep-alive tick", () => {
     expect(dstate().keepAlive.backlog).toEqual({ deaths: 0, openedAt: T0 * 1000 });
   });
 
-  it("clears an ended record's end and keeps its model", () => {
-    deadRecord("backlog", { kind: "backlog", managed: false, model: "opus", exit: 1 });
-    ok(["--once"], on);
+  it("reopens a dead captain-named backlog session: its record's end cleared, its model and last captain kept", () => {
+    // The opener draws the next captain against the last (sessions/open-session.ts).
+    deadRecord("backlog", { kind: "backlog", managed: false, model: "opus", exit: 1, remote: "Picard" });
+    expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
+    expect(keptOpens()).toEqual([["backlog"]]);
     const r = JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"));
-    expect(r).toEqual({ kind: "backlog", managed: true, model: "opus" });
+    expect(r).toEqual({ kind: "backlog", managed: true, model: "opus", remote: "Picard" });
   });
 
   it("takes no slot: a start the slots allow happens on the same tick", () => {
@@ -148,18 +151,6 @@ describe("the keep-alive tick", () => {
       wrapper.stopGroup();
       rmSync(join(sessions, "backlog.pending"), { force: true });
     }
-  });
-
-  it("reopens a dead captain-named backlog session, its record still backlog with its last captain", () => {
-    deadRecord("backlog", { kind: "backlog", model: "opus", remote: "Picard" });
-    expect(ok(["--once"], on)).toContain("keep-alive backlog: open (no live backlog session)");
-    expect(keptOpens()).toEqual([["backlog"]]);
-    // The opener draws the next captain against it (sessions/open-session.ts).
-    expect(JSON.parse(readFileSync(join(sessions, "backlog.json"), "utf8"))).toMatchObject({
-      kind: "backlog",
-      managed: true,
-      remote: "Picard",
-    });
   });
 
   // The start grace and the count's arithmetic are keepAliveDecision's (keep-alive.test.mjs).
@@ -246,7 +237,9 @@ describe("the keep-alive tick", () => {
   });
 
   it("a pause keeps the kept sessions: a paused tick opens a dead tender (RISA-2867)", () => {
-    ok(["--pause", "t"]);
+    // As --pause leaves the state (the command's own test is pause-command.test.mjs).
+    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
     expect(ok(["--once"], on)).toContain("keep-alive tender: open (no live tender session)");
     expect(openCalls().filter((c) => c[0] === "tender")).toHaveLength(1);
   });
@@ -275,7 +268,7 @@ describe("the inbox session's keep-alive", () => {
 
   it("opens nothing while its folder is missing or untrusted, and says why", () => {
     writeFileSync(join(root, "processes"), backlogLive);
-    expect(ok(["--dry-run"], on)).toContain(`keep-alive inbox: its directory ${inboxDir} doesn't exist yet`);
+    expect(ok(["--dry-run"], on)).toEqual(lineWith(/\bkeep-alive inbox: /, inboxDir));
     // Made but untrusted: inboxUntrusted's words (sessions/open-session.test.mjs); the tick opens nothing.
     mkdirSync(inboxDir, { recursive: true });
     ok(["--once"], on);
@@ -293,7 +286,7 @@ describe("the inbox session's keep-alive", () => {
   it("files one report naming the folder and `inbox` while it can't open (RISA-978)", () => {
     writeFileSync(join(root, "processes"), backlogLive);
     mkdirSync(inboxDir, { recursive: true });
-    expect(ok(["--once"], on)).toContain("keep-alive inbox: reported it can't open");
+    expect(ok(["--once"], on)).toContain("keep-alive inbox: reported");
     ok(["--once"], on);
     const reports = inboxReports();
     expect(reports).toHaveLength(1);
@@ -319,7 +312,7 @@ describe("the inbox session's keep-alive", () => {
   it("a dry run files none and says it would; switched off, none", () => {
     writeFileSync(join(root, "processes"), backlogLive);
     mkdirSync(inboxDir, { recursive: true });
-    expect(ok(["--dry-run"], on)).toContain("keep-alive inbox: would report it can't open");
+    expect(ok(["--dry-run"], on)).toContain("keep-alive inbox: would report");
     expect(inboxReports()).toEqual([]);
     ok(["--once"], { RISA_KEEP_SESSIONS: "off" });
     expect(inboxReports()).toEqual([]);

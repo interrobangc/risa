@@ -206,25 +206,22 @@ describe("connect", () => {
     await expect(connect("mysql://fleet@127.0.0.1/fleet")).rejects.toBeInstanceOf(HubDown);
   });
 
-  it("imports with no node_modules, and connect there rejects with HubDown naming the install", () => {
+  it("with no postgres package HubDown names the install; with one that fails to load, its real error (RISA-3731)", () => {
     const dir = testTempDir("hub-db-bare-");
     copyLoops(dir, { roots: ["loops/store/hub-db.ts"] });
     const script = `import("./loops/store/hub-db.ts").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
       () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
-    const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
-      cwd: dir,
-      encoding: "utf8",
-      limit: 30,
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(
-      /^HubDown: the postgres package isn't installed: run `npm install --prefix loops .* postgres`/,
-    );
-  });
+    const said = () => {
+      const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
+        cwd: dir,
+        encoding: "utf8",
+        limit: 30,
+      });
+      expect(r.status).toBe(0);
+      return r.stdout;
+    };
+    expect(said()).toMatch(/^HubDown: .*`npm install --prefix loops .* postgres`/);
 
-  it("a package there that fails to load: HubDown names its real error, not a missing install (RISA-3731)", () => {
-    const dir = testTempDir("hub-db-broken-");
-    copyLoops(dir, { roots: ["loops/store/hub-db.ts"] });
     const pkg = join(dir, "node_modules", "postgres");
     mkdirSync(pkg, { recursive: true });
     writeFileSync(
@@ -232,16 +229,9 @@ describe("connect", () => {
       JSON.stringify({ name: "postgres", type: "module", main: "index.js" }),
     );
     writeFileSync(join(pkg, "index.js"), "export default function (\n");
-    const script = `import("./loops/store/hub-db.ts").then((m) => m.connect(${JSON.stringify(DEAD)})).then(
-      () => console.log("connected"), (e) => console.log(e.name + ": " + e.message))`;
-    const r = runGroup(process.execPath, ["--input-type=module", "-e", script], {
-      cwd: dir,
-      encoding: "utf8",
-      limit: 30,
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^HubDown: .*postgres.*(SyntaxError|Unexpected)/);
-    expect(r.stdout).not.toContain("isn't installed");
+    const broken = said();
+    expect(broken).toMatch(/^HubDown: .*postgres.*(SyntaxError|Unexpected)/);
+    expect(broken).not.toContain("isn't installed");
   });
 
   it("rejects with HubDown naming PGlite on a pglite folder that can't be opened", async () => {
@@ -251,35 +241,12 @@ describe("connect", () => {
     expect(e).toBeInstanceOf(HubDown);
     expect(e.message).toContain("PGlite can't open");
   });
-
-  // Two PGlite boots in one case, a hook's work: a hook's limit, scaled for the load (RISA-4362:
-  // 19.8 s alone at a load of 21.5 against the 20 s test limit).
-  it(
-    "keeps a pglite folder's rows across a close and a second connect",
-    { timeout: scaledWait(60_000) },
-    async () => {
-      const folder = join(testTempDir("hub-db-pglite-"), "db");
-      const first = await connect(`pglite:${folder}`);
-      await migrate(first, {
-        dir: migrationsDir({ "002-crews.sql": "create table crews (name text primary key);" }),
-      });
-      await first.tx(async (t) => t.query("insert into crews (name) values ($1)", ["Rincewind"]));
-      await first.end();
-      const second = await connect(`pglite:${folder}`);
-      try {
-        expect(await second.query("select name from crews")).toEqual([{ name: "Rincewind" }]);
-        expect(await schemaOf(second)).toBe(2);
-      } finally {
-        await second.end();
-      }
-    },
-  );
 });
 
-// A load into a folder and a build (a boot and a load): twice a hook's limit, scaled for the load.
+// A load into a folder, its reopening and a build (a boot and a load): twice a hook's limit, scaled for the load.
 describe("connect's PGlite cache (RISA-4398)", () => {
   it(
-    "a second connect loads the dump, migrated, into an empty folder and writes nothing back; a changed migration set builds a new one",
+    "a connect loads the dump, migrated, into an empty folder alone, whose rows the next one keeps; a changed migration set builds a new one, a dead builder's lock taken over (RISA-4424)",
     { timeout: scaledWait(120_000) },
     async () => {
       const dir = testTempDir("hub-db-cache-");
@@ -299,38 +266,29 @@ describe("connect's PGlite cache (RISA-4398)", () => {
       } finally {
         await second.end();
       }
+      const reopened = await connect(`pglite:${folder}`, { cache: { dir, migrations: berths } });
+      try {
+        expect(await reopened.query("select name from crews")).toEqual([{ name: "Rincewind" }]);
+        expect(await schemaOf(reopened)).toBe(migrationFiles().at(-1).n);
+      } finally {
+        await reopened.end();
+      }
       expect(readFileSync(planted).equals(dump)).toBe(true);
       expect(readFileSync(built).equals(dump)).toBe(true);
 
       const crews = migrationsDir({ "002-crews.sql": "create table crews (name text primary key);" });
-      const third = await connect("pglite:", { cache: { dir, migrations: crews } });
+      // No process runs as this pid: the builder that wrote the lock is gone.
+      const lock = `${pgliteCacheFile(dir, crews)}.lock`;
+      writeFileSync(lock, "99999999");
+      const third = await connect("pglite:", { cache: { dir, migrations: crews, waitMs: 1_000_000 } });
       try {
         expect(await tables(third)).toEqual(["crews", "schema_migrations"]);
       } finally {
         await third.end();
       }
       expect(existsSync(pgliteCacheFile(dir, crews))).toBe(true);
-      expect(readFileSync(planted).equals(dump)).toBe(true);
-    },
-  );
-
-  it(
-    "a lock left by a dead builder is taken over: the connect builds the dump and drops the lock (RISA-4424)",
-    { timeout: scaledWait(120_000) },
-    async () => {
-      const dir = testTempDir("hub-db-cache-lock-");
-      const docks = migrationsDir({ "002-docks.sql": "create table docks (id int);" });
-      const lock = `${pgliteCacheFile(dir, docks)}.lock`;
-      // No process runs as this pid: the builder that wrote it is gone.
-      writeFileSync(lock, "99999999");
-      const db = await connect("pglite:", { cache: { dir, migrations: docks, waitMs: 1_000_000 } });
-      try {
-        expect(await tables(db)).toEqual(["docks", "schema_migrations"]);
-      } finally {
-        await db.end();
-      }
-      expect(existsSync(pgliteCacheFile(dir, docks))).toBe(true);
       expect(existsSync(lock)).toBe(false);
+      expect(readFileSync(planted).equals(dump)).toBe(true);
     },
   );
 });
@@ -355,7 +313,7 @@ describe("a postgres hub's connect wait (RISA-4997)", () => {
     try {
       const { port } = /** @type {import("node:net").AddressInfo} */ (server.address());
       const failed = await connect(`postgres://baker@127.0.0.1:${port}/loaves`, {
-        env: { ...process.env, RISA_HUB_CONNECT_SECS: "1" },
+        env: { ...process.env, RISA_HUB_CONNECT_SECS: "0.2" },
         staged: false,
       }).catch((e) => e);
       expect(failed).toBeInstanceOf(HubDown);

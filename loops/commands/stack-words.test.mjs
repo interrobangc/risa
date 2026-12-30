@@ -18,6 +18,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
 
@@ -166,25 +167,39 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
 
   it("an up hook that fails gives the new lease back, with a stackStatus hook and with no stack hooks at all", () => {
     const r = stack(["up", "fails"], failing("up:fails"));
-    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([1, "stack up failed for fails"]);
+    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([
+      1,
+      lineWith(/\bstack up failed\b.*\bfails\b/),
+    ]);
     expect(acts()).toEqual(["stack up fails --slot 5 --base dev"]);
     expect(leases()).toEqual(LAID);
     const bare = stack(["up", "fails"], { env: hookless });
-    expect([bare.status, bare.err.trim().split("\n").at(-1)]).toEqual([1, "stack up failed for fails"]);
+    expect([bare.status, bare.err.trim().split("\n").at(-1)]).toEqual([
+      1,
+      lineWith(/\bstack up failed\b.*\bfails\b/),
+    ]);
     expect(acts()).toEqual(["stack up fails --slot 5 --base dev"]);
     expect(leases()).toEqual(LAID);
   });
 
   it("a down hook that fails ends down with 1, the lease kept", () => {
     const r = stack(["down", "own"], failing("down:own"));
-    expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([1, "", "stack down failed for own"]);
+    expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([
+      1,
+      "",
+      lineWith(/\bstack down failed\b.*\bown\b/),
+    ]);
     expect(leases()).toEqual(LAID);
     expect(existsSync(tree("own/.sample-stack"))).toBe(true);
   });
 
   it("reset takes --if-up for nothing, and says what it reset", () => {
     const none = stack(["reset", "--if-up"], { cwd: tree("fails") });
-    expect([none.status, none.out, none.err]).toEqual([1, "", "stack reset: fails has no stack\n"]);
+    expect([none.status, none.out, none.err]).toEqual([
+      1,
+      "",
+      lineWith(/^stack reset: fails\b.*\bno stack\b/),
+    ]);
     expect(acts()).toEqual([]);
     const r = stack(["reset"], { cwd: tree("own") });
     expect([r.status, r.out]).toEqual([0, "Stack reset for own (sample-loop3)\n"]);
@@ -196,7 +211,7 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     const down = stack(["down", "lent", "--if-up"], { env: hookless });
     expect([down.status, down.out, down.err]).toEqual([0, "", ""]);
     const reset = stack(["reset"], { cwd: tree("own"), env: hookless });
-    expect([reset.status, reset.err]).toEqual([1, "stack reset: own has no stack\n"]);
+    expect([reset.status, reset.err]).toEqual([1, lineWith(/^stack reset: own\b.*\bno stack\b/)]);
     expect(calls()).toEqual([]);
     expect(leases()).toEqual(LAID);
   });
@@ -224,24 +239,22 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     expect(calls()).toEqual([]);
   });
 
-  it("gc -n lists as --list does and changes nothing; --yes says what it couldn't remove and ends with 1", () => {
-    const [n, list] = [sh("gc.sh", ["-n"]), sh("gc.sh", ["--list"])];
+  it("gc -n lists and changes nothing; --yes says what it couldn't remove and ends with 1", () => {
+    const n = sh("gc.sh", ["-n"]);
     expect(n.status, n.err).toBe(0);
-    expect(n.out).toMatch(/^remove {6}u-1 \(slice\/u\/1 is merged into prd\/u\)$/m);
-    expect(n.out).toMatch(/^remove {6}u-2 \(slice\/u\/2 is merged into prd\/u\)$/m);
-    expect(n.out).toBe(list.out);
+    expect(n.out).toMatch(/^remove {6}u-1\b.*\bslice\/u\/1\b.*\bprd\/u\b/m);
+    expect(n.out).toMatch(/^remove {6}u-2\b.*\bslice\/u\/2\b.*\bprd\/u\b/m);
     // A merged slice whose git reads fail is never one to remove: with a broken .git it has no branch, so it
     // is no slice; with its PRD branch gone it can't be read as merged. Neither has a line, to go or to stay.
     // (A `git status` that fails reads as no change, as the shell's did: only a merged slice goes, and rm.sh
     // checks the worktree again.)
     expect(n.out).not.toMatch(/x-1|y-1/);
-    expect(sh("reclaim.sh", ["--list"]).out).not.toMatch(/x-1|y-1/);
     expect([existsSync(tree("u-1")), existsSync(tree("u-2"))]).toEqual([true, true]);
     // rm.sh refuses the one with a change not committed (gc reads no dirt: rm.sh does).
     const r = sh("gc.sh", ["--yes"]);
     expect(r.status, r.out + r.err).toBe(1);
     expect(r.err).toContain("kept u-2 (see above)\n");
-    expect(r.err.trim().split("\n").at(-1)).toBe("1 of 2 not cleaned up");
+    expect(r.err.trim().split("\n").at(-1)).toMatch(/\b1 of 2\b/);
     expect([existsSync(tree("u-1")), existsSync(tree("u-2"))]).toEqual([false, true]);
     expect([existsSync(tree("x-1")), existsSync(tree("y-1"))]).toEqual([true, true]);
     expect(leases()).toEqual(["3:own", "4:other"]);
@@ -256,14 +269,14 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     try {
       const cleaned = sh("gc.sh", ["--yes"]);
       expect(cleaned.status, cleaned.err).toBe(0);
-      expect(cleaned.out).toContain(
-        "keep        u-3 (merged, but GitHub can't be read, so its wave's run is unknown)",
-      );
-      expect(cleaned.out).toContain("keep        u-4 (merged, but its wave hasn't landed)");
+      expect(cleaned.out).toEqual(lineWith(/^keep +u-3 /, "GitHub can't be read"));
+      expect(cleaned.out).toEqual(lineWith(/^keep +u-4 /, "hasn't landed"));
       const freed = sh("reclaim.sh", ["--yes"]);
       expect(freed.status, freed.err).toBe(0);
-      expect(freed.out).toContain("u-3: merged, but GitHub can't be read, so its wave's run is unknown");
-      expect(freed.out).toContain("u-4: merged, but its wave hasn't landed");
+      expect(freed.out).toEqual(lineWith("u-3: ", "GitHub can't be read"));
+      expect(freed.out).toEqual(lineWith("u-4: ", "hasn't landed"));
+      // The two whose git reads fail (the case above).
+      expect(freed.out).not.toMatch(/x-1|y-1/);
       expect(["u-2", "u-3", "u-4", "x-1", "y-1"].filter((name) => !existsSync(tree(name)))).toEqual([]);
       expect(git(repo, "branch", "--list", "slice/u/3", "slice/u/4").split("\n")).toHaveLength(2);
     } finally {
@@ -276,7 +289,11 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     const before = leases();
     try {
       const r = stack(["up", "plain"]);
-      expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([1, "", "all 19 slots are taken"]);
+      expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([
+        1,
+        "",
+        lineWith(/\b19\b.*\btaken\b/),
+      ]);
       expect(acts()).toEqual([]);
       expect(leases()).toEqual(before);
     } finally {

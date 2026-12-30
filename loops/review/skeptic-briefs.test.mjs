@@ -227,6 +227,9 @@ describe("the brief", () => {
     const prd = `# t PRD\n\nPRD-LINE\n\n${CARD}`;
     const card = (prdText) => partOf("plan", { plan: { topic: "t", text: null, prd: prdText } }, "card");
     expect(card(prd).card).toBe("answered");
+    // The user's own words beside the option reach the reviewer (RISA-6111).
+    const own = prd.replace('as carded"', 'as carded" · own words, "yes, but smaller", read as a go');
+    expect(card(own).text).toContain("yes, but smaller");
     expect(names("plan", { plan: { topic: "t", text: null, prd } }).slice(-2)).toEqual(["card", "answer"]);
     expect(card(prd.replace(/answered: .*/, "not waited (no-card-wait)")).card).toBe("not waited");
     expect(card("# t PRD\n").card).toBe("none");

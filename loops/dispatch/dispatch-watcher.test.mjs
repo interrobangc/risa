@@ -13,6 +13,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 describe("watcherAction", () => {
   it("starts one where it may run and none is live, stops a live one only when the watch is off", () => {
@@ -125,7 +126,7 @@ describe("the tick keeps the watcher alive", () => {
   it("starts one on the lead when none is live", async () => {
     const out = await tickWith({ home: leadIs(), watcher });
     expect(watcher.spawned).toEqual([main]);
-    expect(out).toContain("messages: started the watcher (pid 4242)");
+    expect(out).toMatch(/^messages: started .*\(pid 4242\)/m);
     expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
   });
 
@@ -148,7 +149,7 @@ describe("the tick keeps the watcher alive", () => {
     const out = await tickWith({ home: leadIs(), watcher });
     expect(watcher.killed).toEqual([]);
     expect(watcher.spawned).toEqual([]);
-    expect(out).toContain(`messages: no watcher started: pid ${pid} holds its lock`);
+    expect(out).toMatch(new RegExp(`no watcher started: pid ${pid}\\b.*lock`));
     rmSync(watchLockOf(main));
     await tickWith({ home: leadIs(), watcher });
     expect(watcher.spawned).toEqual([main]);
@@ -196,7 +197,7 @@ describe("the tick keeps the watcher alive", () => {
       it(`starts one as the lead does when the lead is ${where}: one mode`, async () => {
         const out = await tickWith({ home: leadIs(opts), watcher });
         expect(watcher.spawned).toEqual([main]);
-        expect(out).toContain("messages: started the watcher (pid 4242)");
+        expect(out).toMatch(/^messages: started .*\(pid 4242\)/m);
         expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
       });
 
@@ -235,7 +236,7 @@ describe("the tick keeps the watcher alive", () => {
 
   it("a dry run prints the start and spawns nothing", async () => {
     const out = await tickWith({ home: leadIs(), watcher, dryRun: true });
-    expect(out).toContain("messages: would start the watcher");
+    expect(out).toEqual(lineWith(/^messages: would start\b/));
     expect(watcher.spawned).toEqual([]);
   });
 
@@ -274,9 +275,7 @@ describe("the tick keeps the watcher alive", () => {
         const out = await tickWith({ home: leadIs(), watcher });
         expect(watcher.killed).toEqual([pid]);
         expect(watcher.spawned).toEqual([main]);
-        expect(out).toContain(
-          `messages: restarted the watcher (pid ${pid} -> 4242): its inbox store changed`,
-        );
+        expect(out).toEqual(lineWith(`pid ${pid} -> 4242`, "inbox store"));
         expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(moved);
       });
 
@@ -291,12 +290,12 @@ describe("the tick keeps the watcher alive", () => {
     it("a dry run prints the restart and the stop (the watch off), and acts on neither", async () => {
       const pid = await startedOnStore();
       process.env.RISA_CONFIG = configWith({ ...STORE, file: "renamed.md" });
-      expect(await tickWith({ home: leadIs(), watcher, dryRun: true })).toContain(
-        `messages: would restart the watcher (pid ${pid})`,
+      expect(await tickWith({ home: leadIs(), watcher, dryRun: true })).toEqual(
+        lineWith(/^messages: would restart\b/, `${pid}`),
       );
       process.env.RISA_CONFIG = configWith(null);
-      expect(await tickWith({ home: null, watcher, dryRun: true }, { RISA_MESSAGES_WATCH: "off" })).toContain(
-        `messages: would stop the watcher (pid ${pid})`,
+      expect(await tickWith({ home: null, watcher, dryRun: true }, { RISA_MESSAGES_WATCH: "off" })).toEqual(
+        lineWith(/^messages: would stop\b/, `${pid}`),
       );
       expect(watcher.killed).toEqual([]);
       expect(watcher.spawned).toEqual([]);

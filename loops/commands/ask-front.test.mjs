@@ -245,7 +245,7 @@ describe("pnpm prd ask", () => {
     const r = await askQuestion({ RISA_ASK_NOTIFY: hook("notify-fail", "exit 3") });
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^a1\n/);
-    expect(r.stderr).toMatch(/RISA_ASK_NOTIFY exit 3 \(ignored\)/);
+    expect(r.stderr).toEqual(lineWith("RISA_ASK_NOTIFY", /\bexit 3\b/));
   });
 
   it("bounds a hanging hook's time, killing it", async () => {
@@ -255,7 +255,7 @@ describe("pnpm prd ask", () => {
       RISA_ASK_NOTIFY_TIMEOUT: "1",
     });
     expect(r.status).toBe(0);
-    expect(r.stderr).toMatch(/RISA_ASK_NOTIFY timed out \(ignored\)/);
+    expect(r.stderr).toEqual(lineWith("RISA_ASK_NOTIFY", /\btimed out\b/));
     const pid = Number(readFileSync(pidFile, "utf8"));
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), {
       timeout: scaledWait(5_000),

@@ -4,6 +4,7 @@
 // backlog. Another clone of the store stands in for an older release that still writes the
 // frozen backlog file.
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
@@ -13,7 +14,6 @@ import { hubCall } from "../../loops/store/hub.ts";
 import { MAX_TEXT } from "../../loops/messaging/messages.ts";
 import { freshHub } from "../../loops/test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../../loops/test-support/test-temp.mjs";
-import { hubInProcEnv } from "../test-hub-hook.mjs";
 import { inProcHub } from "../test-hub-inproc.mjs";
 import { frozenDrift, hashOf } from "./frozen.ts";
 import { ON_HUB } from "./store-home.ts";
@@ -46,8 +46,7 @@ Which PRDs exist.
 - commit:
 `;
 const T0 = Date.parse("2026-11-20T10:00:00Z") / 1000;
-const LINE =
-  /^backlog: the frozen git copy changed after the move \(an older release wrote it\); see .* doctor$/m;
+const LINE = /^backlog: .*\bfrozen\b.* doctor$/m;
 
 /** @param {string} cwd @param {string[]} args */
 function git(cwd, ...args) {
@@ -80,7 +79,6 @@ function envOf(/** @type {Record<string, string>} */ over = {}) {
     RISA_MESSAGES_DIR: side.box,
     RISA_CLOCK_FILE: side.clock,
     RISA_HUB_URL: hubUrl,
-    ...hubInProcEnv(),
     // A send's outbox and machine key are the test's, never ~/.risa.
     HOME: join(root, "home"),
     RISA_MACHINE_KEY: join(root, "shed-mac.key"),
@@ -88,11 +86,12 @@ function envOf(/** @type {Record<string, string>} */ over = {}) {
   };
 }
 
-/** `backlog …` as a child in the project's checkout. */
-function backlog(/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) {
-  const r = runGroup("node", [BACKLOG, ...args], { cwd: side.dir, encoding: "utf8", env: envOf(env) });
-  return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
-}
+// Node's own require: the runner must load the command outside Vitest's module runner.
+/** @type {typeof import("../test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../test-backlog-inproc.mjs");
+/** `backlog …` in the project's checkout, in this process. */
+const backlog = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ env = {}) =>
+  runInProc(BACKLOG, args, { cwd: side.dir, env: envOf(env) });
 
 /** The messages to sample on the hub its pickup hasn't taken: every send goes through the hub. */
 const told = () =>
@@ -130,36 +129,27 @@ const olderWrite = (/** @type {string} */ line) =>
   );
 
 /**
- * N writes to the frozen backlog file, as an older release makes them, pushed at once from a
- * plain clone of the store; their commits, oldest first.
+ * N writes to the frozen backlog file, as an older release makes them, put into the store at once;
+ * their commits, oldest first.
  * @param {number} n
  */
 function olderWrites(n) {
-  const work = join(side.base, "older");
-  git(side.base, "clone", "-q", "-b", BRANCH, side.remote, work);
-  const file = join(work, "sample", "backlog.md");
-  const shas = [];
+  let text = git(side.remote, "show", `${BRANCH}:sample/backlog.md`);
+  let stream = "";
   for (let i = 1; i <= n; i++) {
     const line = `an older release's write number ${i}`;
-    writeFileSync(file, `${readFileSync(file, "utf8")}\n<!-- ${line} -->\n`);
-    git(
-      work,
-      "-c",
-      "user.name=T",
-      "-c",
-      "user.email=t@example.com",
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "-qam",
-      `backlog: ${line}`,
-    );
-    shas.push(git(work, "rev-parse", "HEAD"));
+    text += `\n<!-- ${line} -->\n`;
+    const data = (/** @type {string} */ s) => `data ${Buffer.byteLength(s)}\n${s}\n`;
+    stream += `commit refs/heads/${BRANCH}\ncommitter T <t@example.com> ${T0 + i} +0000\n${data(`backlog: ${line}`)}`;
+    if (i === 1) stream += `from refs/heads/${BRANCH}^0\n`;
+    stream += `M 100644 inline sample/backlog.md\n${data(text)}\n`;
   }
-  git(work, "push", "-q", "origin", BRANCH);
-  return shas;
+  const r = runGroup("git", ["-C", side.remote, "fast-import", "--quiet"], {
+    input: stream,
+    encoding: "utf8",
+  });
+  expect(r.status, String(r.stderr)).toBe(0);
+  return git(side.remote, "rev-list", "--reverse", `-${n}`, BRANCH).split("\n");
 }
 
 /** @type {() => void} */ let ownHub;
@@ -241,19 +231,19 @@ describe("a moved project's frozen files", () => {
 
   it(
     "an older release's writes are named, told once per hash, listed by doctor, and quiet after a re-freeze",
-    () => {
-      const before = backlog(["prd", "list", "--fetch", "--json"]);
+    async () => {
+      const before = await backlog(["prd", "list", "--fetch", "--json"]);
       expect(before.status, before.err).toBe(0);
       const first = olderWrite("filed by an older release");
       // A command that doesn't fetch makes no check, and no fetch.
       const tip = git(ours().dir, "rev-parse", TRACKING);
-      const listed = backlog(["list"]);
+      const listed = await backlog(["list"]);
       expect(listed.status, listed.err).toBe(0);
       expect(listed.err).not.toMatch(LINE);
       expect(git(ours().dir, "rev-parse", TRACKING)).toBe(tip);
       expect(told()).toEqual([]);
 
-      const r = backlog(["prd", "list", "--fetch", "--json"]);
+      const r = await backlog(["prd", "list", "--fetch", "--json"]);
       expect(r.status, r.err).toBe(0);
       expect(r.err).toMatch(LINE);
       expect(r.out).toBe(before.out);
@@ -262,27 +252,27 @@ describe("a moved project's frozen files", () => {
       expect(said).toHaveLength(1);
       expect(said[0].text).toContain(first.slice(0, 7));
       // The next fetching commands: the line again, nobody told again.
-      expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
-      expect(backlog(["ingest"]).err).toMatch(LINE);
-      const doc = backlog(["doctor"]);
+      expect((await backlog(["prd", "list", "--fetch", "--json"])).err).toMatch(LINE);
+      expect((await backlog(["ingest"])).err).toMatch(LINE);
+      const doc = await backlog(["doctor"]);
       expect(doc.status).toBe(1);
       expect(doc.out).toMatch(new RegExp(`^${first.slice(0, 7)} .*filed by an older release`, "m"));
       expect(told()).toHaveLength(1);
 
       // A second write: a new hash, one more message, naming both commits.
       const second = olderWrite("and again");
-      expect(backlog(["prd", "list", "--fetch", "--json"]).err).toMatch(LINE);
+      expect((await backlog(["prd", "list", "--fetch", "--json"])).err).toMatch(LINE);
       said = told();
       expect(said).toHaveLength(2);
       expect(said[1].text).toContain(second.slice(0, 7));
-      expect(backlog(["doctor"]).out).toMatch(new RegExp(`^${second.slice(0, 7)} `, "m"));
+      expect((await backlog(["doctor"])).out).toMatch(new RegExp(`^${second.slice(0, 7)} `, "m"));
 
       // The re-freeze records the new hashes: quiet again.
       freeze();
-      const after = backlog(["prd", "list", "--fetch", "--json"]);
+      const after = await backlog(["prd", "list", "--fetch", "--json"]);
       expect(after.err).not.toMatch(LINE);
       expect(drift()).toBeNull();
-      const clean = backlog(["doctor"]);
+      const clean = await backlog(["doctor"]);
       expect({ out: clean.out, line: LINE.test(clean.err) }).toEqual({ out: "backlog ok", line: false });
       expect(told()).toHaveLength(2);
     },
@@ -293,17 +283,17 @@ describe("a moved project's frozen files", () => {
 describe("a drift of many commits", () => {
   it(
     "is told in a message under MAX_TEXT naming the count and the doctor, which lists them all (RISA-1919)",
-    () => {
+    async () => {
       freeze();
       expect(ours().read(`sample/${ON_HUB}`)).not.toBeNull();
       const shas = olderWrites(40);
-      const r = backlog(["prd", "list", "--fetch", "--json"]);
+      const r = await backlog(["prd", "list", "--fetch", "--json"]);
       expect(r.status, r.err).toBe(0);
       const [one, ...more] = told();
       expect(more).toEqual([]);
       expect(one.text.length).toBeLessThan(MAX_TEXT);
       expect(one.text).toMatch(/40 store commits .*; see .*backlog doctor/);
-      const doc = backlog(["doctor"]);
+      const doc = await backlog(["doctor"]);
       for (const sha of shas) expect(doc.out).toMatch(new RegExp(`^${sha.slice(0, 7)} `, "m"));
     },
     scaledWait(180_000),
@@ -313,10 +303,10 @@ describe("a drift of many commits", () => {
 describe("a project with no switch file", () => {
   it(
     "makes no check; a write from a clone that hasn't fetched a later switch queues with the hub down (RISA-1900)",
-    () => {
+    async () => {
       expect(ours().read("sample/backlog.md")).toBe(texts);
       olderWrite("a git-form write");
-      const r = backlog(["prd", "list", "--fetch", "--json"]);
+      const r = await backlog(["prd", "list", "--fetch", "--json"]);
       expect(r.status, r.err).toBe(0);
       expect(r.err).not.toMatch(LINE);
       expect(drift()).toBeNull();
@@ -325,7 +315,7 @@ describe("a project with no switch file", () => {
       // The project moves elsewhere; this clone hasn't fetched the switch.
       freeze();
       expect(ours().read(`sample/${ON_HUB}`, { fetch: false })).toBeNull();
-      const add = backlog(["add", "feature", "Trellis for the beans", "--prd", "garden"], {
+      const add = await backlog(["add", "feature", "Trellis for the beans", "--prd", "garden"], {
         RISA_HUB_URL: DEAD_HUB,
       });
       expect({ status: add.status, out: add.out }, add.err).toEqual({
@@ -334,7 +324,7 @@ describe("a project with no switch file", () => {
       });
       // Past the quiet period after the hub was found down, the next command files it.
       writeFileSync(side.clock, String(T0 + 60));
-      const list = backlog(["list"]);
+      const list = await backlog(["list"]);
       expect(list.status, list.err).toBe(0);
       expect(list.err).toMatch(/filed 1 queued \(f1 as B-2\)/);
       const items = hubCall(

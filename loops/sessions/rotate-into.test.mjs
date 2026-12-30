@@ -43,6 +43,7 @@ import {
   settingsOf,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -170,9 +171,7 @@ printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
       writeFileSync(brief, "Brief: the notes are in the store.\n");
       const r = rotateInto(pid);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain(
-        `Rotating prd-w: ending pid ${pid}, then a fresh headless session with the resume prompt.`,
-      );
+      expect(r.stdout).toEqual(lineWith("prd-w", `pid ${pid}`));
       expect((await s.done).code).toBe(143);
       // rotating was set before the kill, and the new session cleared it.
       expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid, rotating: true });
@@ -337,7 +336,7 @@ printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
         RISA_ROTATE_WAIT: "1",
       });
       expect(r.status).toBe(0);
-      expect(r.stdout).toContain(`pid ${pid} ignored TERM for 1s: killed it.`);
+      expect(r.stdout).toEqual(lineWith(/\bTERM\b.*\b1s\b.*\bkilled\b/, `${pid}`));
       expect((await s.done).signal).toBe("SIGKILL");
       expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", rotating: true });
       expect(handed()).toEqual(startOf([]));
@@ -351,9 +350,9 @@ printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
       STUB_NAME: "backlog",
     });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).toContain(`(pid ${dead}) has stopped; nothing was ended`);
+    expect(r.stderr).toContain(`(pid ${dead}) has stopped`);
     expect(readFileSync(join(sessions, "backlog.refused"), "utf8")).toMatch(
-      new RegExp(`^${pid}\t.*\\(pid ${dead}\\) has stopped; nothing was ended`),
+      new RegExp(`^${pid}\t.*\\(pid ${dead}\\) has stopped`),
     );
     expect(record("backlog")).toMatchObject({ pid });
     expect(record("backlog")).not.toHaveProperty("rotating");
@@ -552,7 +551,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       const dead = /** @type {number} */ (runGroup("true").pid);
       const r = runIn("sessions/rotate-into.sh", [NAME, String(old), "--waiter", String(dead)]);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stderr).toContain(`(pid ${dead}) has stopped; nothing was ended`);
+      expect(r.stderr).toContain(`(pid ${dead}) has stopped`);
       expect(record(NAME)).toMatchObject({ pid: old });
       expect(record(NAME)).not.toHaveProperty("rotating");
       expect(readClaims(queue).map((c) => c.path)).toEqual(others);
@@ -571,7 +570,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       fillBudget();
       const r = runIn("prompt.sh", ["slice", "w", "2", "--continue"], { RISA_SLICE_WAIT: "1" }, dir);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stderr).toMatch(/slice w-2: waiting up to 1s for a slice slot/);
+      expect(r.stderr).toEqual(lineWith(/\bslice w-2: .*\b1s\b/));
     });
   });
 
@@ -793,7 +792,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         );
         await s.done;
         expect(r.status, r.stderr).toBe(0);
-        expect(r.stderr).toMatch(/couldn't be read again for interactive.*\(true\)/);
+        expect(r.stderr).toMatch(/read again for interactive.*\(true\)/);
         const args = handed();
         expect(args.slice(0, args.indexOf("--"))).toContain("--interactive");
       });

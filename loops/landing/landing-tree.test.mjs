@@ -1,12 +1,29 @@
 // The landing's own worktree (landing-tree.ts) on real git repos in temp folders: a builder's worktree,
 // what a killed landing left, and an owner that lives.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { nameWriter } from "../shared/processes.ts";
-import { alive, runGroup, runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import {
+  alive,
+  copyFixture,
+  removeTemp,
+  runGroup,
+  runShort,
+  spawnGroup,
+  tempDir,
+} from "../test-support/test-temp.mjs";
 import { Groups } from "./check-groups.ts";
 import {
   TreeRefused,
@@ -65,9 +82,12 @@ const refusal = async (more = {}) => {
   return /** @type {Error} */ (e).message;
 };
 
-beforeEach(() => {
-  at = testTempDir("landing-tree-");
-  main = join(at, "repo");
+/** The repo with the builder's worktree, made once and copied for each case. */
+let template = "";
+beforeAll(() => {
+  // Resolved, as git writes its paths: copyFixture finds them by this name.
+  template = realpathSync(tempDir("landing-tree-repo-"));
+  main = join(template, "repo");
   home = join(main, ".loops/t");
   mkdirSync(main);
   git(main, "init", "-q", "-b", "dev");
@@ -77,11 +97,18 @@ beforeEach(() => {
   git(main, "commit", "-q", "-m", "ignore");
   git(main, "worktree", "add", "-q", "-b", BRANCH, home, "dev");
   commit(home, "two.txt", "two\n");
+});
+
+beforeEach(() => {
+  at = copyFixture(template, "landing-tree-", ["repo"]);
+  main = join(at, "repo");
+  home = join(main, ".loops/t");
   env = { ...process.env, RISA_CONFIG: join(at, "risa.json"), RISA_MAIN: main };
   env.RISA_LEASE_ROOT = join(at, "leases");
   hooks({});
   said = [];
 });
+afterEach(() => removeTemp(at));
 
 /** The fixture's config with HOOKS alone, its packages installed by INSTALL. */
 const configText = (/** @type {Record<string, string>} */ named, install = "true") => {
@@ -353,7 +380,7 @@ describe("a config found in the checkouts", () => {
     const t = await open();
     write(t.dir, "risa.json", "{");
     await t.close();
-    expect(said.join("\n")).toContain("its config doesn't load");
+    expect(said.join("\n")).toEqual(lineWith(/\bconfig\b.*\bload\b/));
     expect(existsSync(t.dir)).toBe(false);
   });
 });

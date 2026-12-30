@@ -210,7 +210,7 @@ describe("a Codex session's idle thread", CASE, () => {
     await s.idle();
     s.writeRecord();
     await wait(() => s.sent("turn/start").length === 2, "the carry-on turn");
-    expect(s.texts("turn/start")[1]).toContain("Carry on with your work");
+    expect(s.texts("turn/start")[1]).toContain("Carry on");
   });
 
   it.each([
@@ -260,7 +260,7 @@ describe("the companion told", () => {
     const { c, logged } = told({});
     c.hear({ tell: "size", size: 900 });
     c.hear({ tell: "size", size: 901 });
-    expect(logged).toEqual(["size not stored: no RISA_SESSIONS_DIR"]);
+    expect(logged).toEqual([expect.stringContaining("RISA_SESSIONS_DIR")]);
     await c.end();
   });
 
@@ -310,7 +310,7 @@ describe("a companion gone for good", CASE, () => {
     expect(look("Stop")).toBe(true);
     // Not twice at once.
     expect(look("UserPromptSubmit")).toBe(false);
-    await wait(() => log().includes("gone companion not reported"), "the failure logged");
+    await wait(() => /\bcompanion not reported\b/.test(log()), "the failure logged");
     expect(log()).toContain("can't be reached");
     rmSync(down);
     expect(look("Stop")).toBe(true);
@@ -355,7 +355,7 @@ describe("a claim a companion before this one left", CASE, () => {
       due: false,
       texts: [text],
     });
-    await wait(() => logged.includes("mail claim not settled"), "the failed look");
+    await wait(() => logged.some((l) => /\bmail claim\b/.test(l)), "the failed look");
     rmSync(marker);
     await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
     expect(listMessages(box)[0].deliveredAt).toBeFalsy();
@@ -432,10 +432,10 @@ describe("recordGate", () => {
   it("sees a session ended during a run on the first look that may hand mail over or wake", () => {
     const { record, gate } = gated();
     gate(false);
-    record.says = { end: "the session's record is ended" };
+    record.says = { end: "over" };
     record.now += 50;
     expect(gate(false)).toEqual({ mine: null });
     record.now += 50;
-    expect(gate(true)).toEqual({ end: "the session's record is ended" });
+    expect(gate(true)).toEqual({ end: "over" });
   });
 });

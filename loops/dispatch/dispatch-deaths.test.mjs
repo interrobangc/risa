@@ -187,13 +187,16 @@ describe("deaths and the reopen ask", () => {
     const first = ok();
     expect(first).toMatch(/\ba: .*\brm\b.*\brm a\b/);
     expect(first).toEqual(lineWith("reopen prd-b: ", "1 of 2"));
-    ok();
-    expect(ok()).toContain("filed ask a1");
-    expect(openCalls().slice(0, 2)).toEqual([["b"], ["b"]]);
+    expect(openCalls()).toEqual([["b"]]);
+    // Its second reopen, written.
+    updateReopens({ "prd-b": 2 });
+    const second = ok();
+    expect(second).toContain("filed ask a1");
+    expect(second).toMatch(/\ba: .*\brm\b/);
+    expect(openCalls()).toEqual([["b"]]);
     expect(askFile("a1")).toMatchObject({ topic: "b" });
     expect(readdirSync(asks).filter((f) => f.endsWith(".json"))).toEqual(["a1.json"]);
     expect(dstate().reopens).toEqual({ "prd-b": 2 });
-    expect(ok()).toMatch(/\ba: .*\brm\b/);
   });
   // RISA-3188: a standing orchestrator that ended itself with nothing sliceable was counted as a death.
   it("a self-ended standing orchestrator is neither reopened nor counted until a new item; a crash is both", () => {
@@ -210,9 +213,8 @@ describe("deaths and the reopen ask", () => {
     });
     setRows([standing("fx", ["X-1"]), standing("fy", ["Y-1"])]);
     expect(ok()).toMatch(/\bfx: .*\bended\b/);
-    ok();
-    expect(openCalls().map(([wt]) => wt)).toEqual(["fy", "fy"]);
-    expect(dstate().reopens).toEqual({ "prd-fy": 2 });
+    expect(openCalls().map(([wt]) => wt)).toEqual(["fy"]);
+    expect(dstate().reopens).toEqual({ "prd-fy": 1 });
     expect(dstate().selfEnds).toEqual({
       "prd-fx": { at: "2026-01-01T00:59:00Z", items: ["X-1"], by: [], waited: [] },
     });
@@ -327,9 +329,11 @@ describe("the pickup", () => {
     ok(["--once"], { RISA_PICKUP_EVERY: "" });
     expect(pickups()).toHaveLength(1);
     rmSync(join(loops, ".dispatch.json"), { force: true });
-    ok(["--pause", "t"]);
-    ok(["--once"], every);
-    ok(["--resume"]);
+    // As --pause leaves the state (the command's own test is pause-command.test.mjs).
+    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+    expect(ok(["--once"], every)).toContain("paused");
+    rmSync(join(loops, ".dispatch.json"), { force: true });
     ok(["--once"]);
     expect(pickups()).toHaveLength(1);
     expect(ok(["--dry-run"], every)).toEqual(lineWith("pickup: ", "pnpm prd dev-sync"));

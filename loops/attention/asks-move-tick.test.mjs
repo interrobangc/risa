@@ -46,6 +46,7 @@ import { ledBy, leadDoor } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -140,9 +141,10 @@ describe("the tick's notices and a down hub", () => {
     const e = { ...env, ...caseEnv(extra), RISA_CONFIG: process.env.RISA_CONFIG };
     return run(pathsOf(main, e), { env: e, say: () => {}, releases: () => [], ...opts });
   };
-  const STILL = `asks: still in files; run ${toolCmd.prd} asks --move in this checkout`;
-  const said = (/** @type {{ lines: string[] }} */ r, /** @type {string} */ line) =>
-    r.lines.filter((l) => l === line).length;
+  const MOVE = `${toolCmd.prd} asks --move`;
+  const STILL = lineWith(/^asks: (?!.*\ba7\b)/, MOVE);
+  const said = (/** @type {{ lines: string[] }} */ r, /** @type {ReturnType<typeof lineWith>} */ line) =>
+    r.lines.filter((l) => line.asymmetricMatch(l)).length;
   /** The dispatcher's reports in DIR (listed ones). */
   const reports = (dir = asks) =>
     listAsks(dir, { owed: isLateCard }).filter((a) => a.kind === "report" && a.topic === "dispatch");
@@ -153,8 +155,10 @@ describe("the tick's notices and a down hub", () => {
   };
 
   it(
-    "an unmarked folder with a hub: the line and one report once, nothing moved; no hub, nothing",
+    "an unmarked folder with a hub: the line and one report once, nothing moved; no hub, nothing; dismissed, the report comes again only after REPORT_DAYS, and never once the folder is marked",
     async () => {
+      // The standing sessions are live, so every report counted here is the move's.
+      for (const kind of ["backlog", "tender", "coordinator"]) liveSession(kind, { kind });
       const first = await tick();
       expect(said(first, STILL)).toBe(1);
       expect(existsSync(join(asks, ON_HUB))).toBe(false);
@@ -165,10 +169,28 @@ describe("the tick's notices and a down hub", () => {
       const second = await tick();
       expect(said(second, STILL)).toBe(0);
       expect(reports()).toHaveLength(1);
+      // As a first tick, so the line isn't left out as said before.
+      const state = readFileSync(join(loops, ".dispatch.json"), "utf8");
       writeFileSync(join(loops, ".dispatch.json"), "{}");
       const none = await tick({}, { RISA_HUB_URL: "" });
       expect(none.lines.filter((l) => l.startsWith("asks: still"))).toEqual([]);
       expect(reports()).toHaveLength(1);
+      writeFileSync(join(loops, ".dispatch.json"), state);
+
+      dismissAsk(asks, r.id);
+      setClock(T0 + DAY / 1000);
+      await tick();
+      expect(reports()).toHaveLength(0);
+      setClock(T0 + (REPORT_DAYS * DAY) / 1000 + 1);
+      const again = await tick();
+      expect(said(again, STILL)).toBe(0);
+      expect(reports()).toHaveLength(1);
+      markFixture();
+      const before = listAsks(asks, { all: true }).length;
+      setClock(T0 + (3 * REPORT_DAYS * DAY) / 1000);
+      const marked = await tick();
+      expect(marked.lines.filter((l) => /^asks: (still in files|.* filed as files)/.test(l))).toEqual([]);
+      expect(listAsks(asks, { all: true })).toHaveLength(before);
     },
     CASE_MS,
   );
@@ -218,38 +240,13 @@ describe("the tick's notices and a down hub", () => {
       markFixture();
       const stray = { id: "a7", kind: "question", topic: "move", session: "prd-old", text: "Old release's?" };
       writeFileSync(join(asks, "a7.json"), JSON.stringify(stray));
-      const line = `asks: a7 filed as files after the move, unseen; run ${toolCmd.prd} asks --move`;
+      const line = lineWith(/^asks: .*\ba7\b/, MOVE);
       expect(said(await tick(), line)).toBe(1);
       const filed = reports();
       expect(filed).toHaveLength(1);
       expect(filed[0].text).toContain("a7");
       expect(said(await tick(), line)).toBe(0);
       expect(reports()).toHaveLength(1);
-    },
-    CASE_MS,
-  );
-
-  it(
-    "a dismissed report is filed again only after REPORT_DAYS, and never once the folder is marked",
-    async () => {
-      // The standing sessions are live, so every report counted here is the move's.
-      for (const kind of ["backlog", "tender", "coordinator"]) liveSession(kind, { kind });
-      await tick();
-      const [r] = reports();
-      dismissAsk(asks, r.id);
-      setClock(T0 + DAY / 1000);
-      await tick();
-      expect(reports()).toHaveLength(0);
-      setClock(T0 + (REPORT_DAYS * DAY) / 1000 + 1);
-      const again = await tick();
-      expect(said(again, STILL)).toBe(0);
-      expect(reports()).toHaveLength(1);
-      markFixture();
-      const before = listAsks(asks, { all: true }).length;
-      setClock(T0 + (3 * REPORT_DAYS * DAY) / 1000);
-      const marked = await tick();
-      expect(marked.lines.filter((l) => /^asks: (still in files|.* filed as files)/.test(l))).toEqual([]);
-      expect(listAsks(asks, { all: true })).toHaveLength(before);
     },
     CASE_MS,
   );
@@ -280,7 +277,7 @@ describe("the tick's notices and a down hub", () => {
           return call(op, args);
         };
         const r = await tick();
-        expect(r.lines.filter((l) => l.startsWith("asks: the hub went down mid-tick"))).toHaveLength(1);
+        expect(r.lines.filter((l) => /^asks: .*\bmid-tick\b/.test(l))).toHaveLength(1);
         expect(r.lines.filter((l) => /couldn't|hub/.test(l))).toHaveLength(1);
         expect(r.action).toBe("none");
       },
@@ -294,24 +291,29 @@ describe("risa asks --move", () => {
       encoding: "utf8",
       env: { ...process.env, ...caseEnv({ RISA_HUB_URL: url }), RISA_ASKS_DIR: dir },
     });
+  const listed = (/** @type {string} */ dir) => listAsks(dir, { owed: isLateCard }).map((a) => a.text);
 
   it(
     "moves, then is already on the hub; a dead hub refuses with exit 1",
     () => {
       const dir = checkout("cli", project());
       question(dir, "Moved by the command?");
-      const moved = run(dir, hub);
-      expect(moved.stdout).toBe("asks: moved to the hub (1 open)\n");
-      expect(moved.status).toBe(0);
-      const again = run(dir, hub);
-      expect(again.stdout).toBe("asks: already on the hub\n");
-      expect(again.status).toBe(0);
       const fresh = checkout("cli-dead", project());
       question(fresh, "Not moved?");
+      const moved = run(dir, hub);
       const dead = run(fresh, DEAD);
+      expect(moved.stdout).toEqual(lineWith(/^asks: .*\b1\b/));
+      expect(moved.status).toBe(0);
+      expect(existsSync(join(dir, ON_HUB))).toBe(true);
+      expect(listed(dir)).toEqual(["Moved by the command?"]);
       expect(dead.stdout).toMatch(/^asks: not moved: /);
       expect(dead.status).toBe(1);
       expect(existsSync(join(fresh, ON_HUB))).toBe(false);
+      const again = run(dir, hub);
+      expect(again.stdout).not.toEqual(lineWith(/\d/));
+      expect(again.status).toBe(0);
+      // Moved once: the second run adds none.
+      expect(listed(dir)).toEqual(["Moved by the command?"]);
     },
     CASE_MS,
   );

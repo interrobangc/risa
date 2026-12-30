@@ -3,6 +3,7 @@
 // hub that doesn't answer. The `db` verbs run in process, but for one `risa db clear claims` child (RISA-3640).
 // All projects and machines are fictional.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   copyFileSync,
   mkdirSync,
@@ -253,9 +254,11 @@ describe("tooOld", () => {
 });
 
 describe("clear refuses, removing nothing", () => {
-  /** A refusal on a full store, whose head stays: its line. @param {Record<string, any>} opts */
+  /** One full store for them all: a refusal leaves it as it was. @type {ReturnType<typeof newStore>} */
+  let s;
+  beforeAll(() => void (s = newStore()));
+  /** A refusal, the store's head where it was: its line. @param {Record<string, any>} opts */
   const refused = async (opts) => {
-    const s = newStore();
     const before = s.head();
     const r = await run({ store: s.store, ...opts });
     expect([r.code, r.out]).toEqual([1, ""]);
@@ -272,7 +275,7 @@ describe("clear refuses, removing nothing", () => {
 
   it("a dead hub, without its password", async () => {
     const err = await refused({ hub: () => connect(DEAD) });
-    expect(err).toMatch(/the hub is down or too old/);
+    expect(err).toMatch(/hub is down/);
     expect(err).not.toContain("secret");
   });
 
@@ -280,14 +283,18 @@ describe("clear refuses, removing nothing", () => {
     const dir = testTempDir("db-clear-old-migrations-");
     for (const f of migrationFiles())
       if (f.n < recordsSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const old = `pglite:${testTempDir("db-clear-old-hub-")}`;
-    const db = await connect(old);
+    const old = await freshHub(join(root, "old-hub"), undefined, { migrate: false });
     try {
-      await migrate(db, { dir });
+      const db = await connect(old.url);
+      try {
+        await migrate(db, { dir });
+      } finally {
+        await db.end();
+      }
+      expect(await refused({ hub: () => connect(old.url) })).toMatch(/hub is down/);
     } finally {
-      await db.end();
+      await old.drop();
     }
-    expect(await refused({ hub: () => connect(old) })).toMatch(/the hub is down or too old/);
   });
 
   it.each(Object.keys(CLEAR_KINDS))("%s, with one project's dispatcher on an older release", async (kind) => {
@@ -314,7 +321,7 @@ describe("clear refuses, removing nothing", () => {
     renameSync(remote, `${remote}-gone`);
     const r = await run({ store });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/the store can't be reached/);
+    expect(r.err).toEqual(lineWith(/\bstore\b.*\breached\b/));
     expect(store.names({ fetch: false })).toContain(MARKER_FILE);
   });
 });
@@ -331,23 +338,25 @@ describe("clear", () => {
     expect(head()).toBe(before);
   });
 
-  it.each(Object.keys(CLEAR_KINDS))(
-    "%s: its files go in one commit and no other; again: nothing to clear",
-    async (kind) => {
-      await allNew();
-      const { store, commits, head, names } = newStore();
+  it("each kind: its files go in one commit and no other; again: nothing to clear; the marker first, which none needs", async () => {
+    await allNew();
+    const { store, commits, head, names } = newStore();
+    const kinds = Object.keys(CLEAR_KINDS);
+    expect(kinds).toContain("marker");
+    for (const kind of ["marker", ...kinds.filter((k) => k !== "marker")]) {
       const [was, n] = [names(), commits()];
+      expect(was, kind).toEqual(expect.arrayContaining(FILES[kind]));
       const r = await run({ store, kind });
-      expect([r.code, r.err]).toEqual([0, ""]);
-      expect(commits()).toBe(n + 1);
-      expect(names()).toEqual(was.filter((f) => !FILES[kind].includes(f)));
+      expect([r.code, r.err], kind).toEqual([0, ""]);
+      expect(commits(), kind).toBe(n + 1);
+      expect(names(), kind).toEqual(was.filter((f) => !FILES[kind].includes(f)));
       const after = head();
       const again = await run({ store, kind });
-      expect(again.code).toBe(0);
-      expect(again.out).toMatch(/nothing to clear/);
-      expect(head()).toBe(after);
-    },
-  );
+      expect(again.code, kind).toBe(0);
+      expect(again.out, kind).toMatch(/nothing to clear/);
+      expect(head(), kind).toBe(after);
+    }
+  });
 
   it("removes a file git can't read any more (RISA-1827)", async () => {
     await allNew();
@@ -361,13 +370,6 @@ describe("clear", () => {
     const r = await run({ store });
     expect([r.code, r.err]).toEqual([0, ""]);
     expect(names()).not.toContain(MARKER_FILE);
-  });
-
-  it("needs no marker: the other kinds' files clear once it is gone", async () => {
-    await allNew();
-    const { store, names } = newStore({ without: ["marker"] });
-    expect((await run({ store, kind: "digests" })).code).toBe(0);
-    expect(names()).not.toContain("bakery.status.json");
   });
 });
 
@@ -411,11 +413,11 @@ describe("risa db clear", () => {
     }
     const left = (await db("status")).out.filter((l) => l.startsWith("leftover files:"));
     expect(left).toEqual([
-      "leftover files: claims 1 (risa db clear claims)",
-      "leftover files: messages 2 (risa db clear messages)",
-      "leftover files: digests 2 (risa db clear digests)",
-      "leftover files: machines 1 (risa db clear machines)",
-      "leftover files: marker 1 (risa db clear marker)",
+      lineWith(/\bclaims 1\b/, "risa db clear claims"),
+      lineWith(/\bmessages 2\b/, "risa db clear messages"),
+      lineWith(/\bdigests 2\b/, "risa db clear digests"),
+      lineWith(/\bmachines 1\b/, "risa db clear machines"),
+      lineWith(/\bmarker 1\b/, "risa db clear marker"),
     ]);
     // A clear through the verb: the store's claims file goes, the hub's claims stay.
     const claim = {

@@ -16,6 +16,7 @@ import {
   openCalls,
   ok,
   dispatch,
+  tickHere,
   dstate,
   setRows,
   setClock,
@@ -371,7 +372,7 @@ describe("the drain", () => {
       accountReading("other", 10, backupDir());
       const due = accountsEnv({ account: "main" });
       expect(ok(["--dry-run"], due)).toEqual(lineWith("account swap: ", "backup"));
-      const dry = cut(["--dry-run"], due);
+      const dry = tickHere(["--dry-run"], { ...due, ...hub }).stdout;
       expect(dry).not.toContain("would swap");
       expect(dry).toContain("account swap: none");
       // Under way, past its grace: the lane on the old account keeps its place and its swap.

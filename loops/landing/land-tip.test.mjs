@@ -159,7 +159,7 @@ describe("a stage that ends with no answer", () => {
     const r = land({ BROKE: join(root, "broke") });
     expect(r.status, r.stdout + r.stderr).toBe(1);
     expect(existsSync(join(root, "broke"))).toBe(true);
-    expect(r.stderr).toContain("tip-acts.ts ended (exit 1) with no answer land can read");
+    expect(r.stderr).toMatch(/tip-acts\.ts ended \(exit 1\).*no answer/);
     leftClean("other");
   });
 

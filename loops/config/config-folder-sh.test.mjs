@@ -48,13 +48,14 @@ const FORMS = /** @type {const} */ ([
   { form: "risa.json", folder: false, rel: CONFIG_NAME },
 ]);
 
+const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts) =>
+  spawnSync(cmd, args, { encoding: "utf8", ...opts });
+
 describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) => {
   const main = mkdtempSync(join(tmp, "repo-"));
   makeRepo(main, { folder, files: files("First") });
   const machine = join(tmp, `machine-${folder}.json`);
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts) =>
-    spawnSync(cmd, args, { encoding: "utf8", ...opts });
 
   it("risa backlog list reads the main checkout's backlog, from it and from a worktree", () => {
     const wt = `${main}-wt`;
@@ -71,32 +72,55 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
     }
   });
 
+  it("stack_hook runs the hook from the repo root when the config is in no checkout", () => {
+    const top = mkdtempSync(join(tmp, "no-checkout-"));
+    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    raw.hooks = { stackStatus: 'echo "top=$PWD"' };
+    mkdirSync(join(top, folder ? CONFIG_DIR : ""), { recursive: true });
+    writeFileSync(join(top, rel), JSON.stringify(raw));
+    const r = run(
+      "bash",
+      ["-c", `set -euo pipefail; source "${join(HERE, "shared/lib.sh")}"; stack_hook stackStatus`],
+      {
+        cwd: tmp,
+        env: { ...env, RISA_MACHINE_CONFIG: "", RISA_CONFIG: join(top, rel) },
+      },
+    );
+    expect(r.stderr).toBe("");
+    expect(r.stdout).toBe(`top=${top}\n`);
+  });
+});
+
+describe("a repo whose config changes form, or is pinned in a worktree", () => {
+  const folderForm = join(CONFIG_DIR, CONFIG_FILE);
+
   // Whether the repo is listed comes from lib.sh's cache on every call but the first (RISA-5671).
   it("the shell's backlog calls each read the config as it is then: moved to the other form, in both, in none", () => {
     const repo = mkdtempSync(join(tmp, "moved-"));
-    makeRepo(repo, { folder, files: files("First") });
-    const listing = join(tmp, `machine-moved-${folder}.json`);
+    makeRepo(repo, { files: files("First") });
+    const listing = join(tmp, "machine-moved.json");
     writeFileSync(listing, JSON.stringify({ repos: [{ path: repo }] }));
-    const other = join(repo, folder ? CONFIG_NAME : join(CONFIG_DIR, CONFIG_FILE));
+    const [file, folder] = [join(repo, CONFIG_NAME), join(repo, folderForm)];
     const script = `source "${HERE}shared/lib.sh"; source "${HERE}backlog-config.sh"; backlog_config "${HERE}.." || exit; echo "$RISA_CONFIG"`;
     const chosen = () =>
       run("bash", ["-c", script], { cwd: repo, env: { ...env, RISA_MACHINE_CONFIG: listing, TMPDIR: tmp } });
-    expect(chosen().stdout).toBe(`${join(repo, rel)}\n`);
-    mkdirSync(dirname(other), { recursive: true });
-    renameSync(join(repo, rel), other);
-    expect(chosen().stdout).toBe(`${other}\n`);
+    expect(chosen().stdout).toBe(`${file}\n`);
+    mkdirSync(dirname(folder));
+    renameSync(file, folder);
+    expect(chosen().stdout).toBe(`${folder}\n`);
+    renameSync(folder, file);
+    expect(chosen().stdout).toBe(`${file}\n`);
     // lib.sh's find_repo stops on both forms before a script's first call, so they turn up after it.
     const later = (/** @type {string} */ change) =>
       run("bash", ["-c", script.replace("; source", `; ${change}; source`)], {
         cwd: repo,
         env: { ...env, RISA_MACHINE_CONFIG: listing, TMPDIR: tmp },
       });
-    mkdirSync(dirname(join(repo, rel)), { recursive: true });
-    const both = later(`cp "${other}" "${join(repo, rel)}"`);
+    const both = later(`cp "${file}" "${folder}"`);
     expect(both.status).toBe(2);
     expect(both.stderr).toContain(CONFIG_NAME);
-    rmSync(join(repo, rel));
-    const none = later(`rm "${other}"`);
+    rmSync(folder);
+    const none = later(`rm "${file}"`);
     expect(none.status).toBe(2);
     expect(none.stderr).toContain(repo);
   });
@@ -104,9 +128,10 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
   // With no machine config, the backlog step after the removal (the repo's own copy of
   // the tool: makeRepo's loops/, and backlog/ beside it) takes RISA_CONFIG as commands/rm.sh
   // left it: the hot files clear only when it names the main checkout's config.
+  // In the .risa folder form, whose folder is one below the worktree; a risa.json at its top is rm-rules.test.mjs's.
   it("commands/rm.sh re-points a pinned config inside the worktree it removes to the main checkout's", () => {
     const repo = mkdtempSync(join(tmp, "rm-"));
-    makeRepo(repo, { folder, files: files("First") });
+    makeRepo(repo, { folder: true, files: files("First") });
     cpSync(join(HERE, "../backlog"), join(repo, "backlog"), {
       recursive: true,
       filter: (src) => !src.endsWith(".test.mjs"),
@@ -114,7 +139,7 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
     const dir = join(repo, ".loops/fixes-x");
     mkdirSync(join(repo, ".loops"), { recursive: true });
     git(repo, "worktree", "add", "-q", "-b", "topic/fixes-x", dir);
-    const own = join(dir, rel);
+    const own = join(dir, folderForm);
     const who = {
       GIT_AUTHOR_NAME: "t",
       GIT_AUTHOR_EMAIL: "t@t",
@@ -138,23 +163,5 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
     expect(readFileSync(join(repo, "work/backlog.md"), "utf8")).toMatch(
       /\| `fixes-x` \| standing \| — \| — \|/,
     );
-  });
-
-  it("stack_hook runs the hook from the repo root when the config is in no checkout", () => {
-    const top = mkdtempSync(join(tmp, "no-checkout-"));
-    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-    raw.hooks = { stackStatus: 'echo "top=$PWD"' };
-    mkdirSync(join(top, folder ? CONFIG_DIR : ""), { recursive: true });
-    writeFileSync(join(top, rel), JSON.stringify(raw));
-    const r = run(
-      "bash",
-      ["-c", `set -euo pipefail; source "${join(HERE, "shared/lib.sh")}"; stack_hook stackStatus`],
-      {
-        cwd: tmp,
-        env: { ...env, RISA_MACHINE_CONFIG: "", RISA_CONFIG: join(top, rel) },
-      },
-    );
-    expect(r.stderr).toBe("");
-    expect(r.stdout).toBe(`top=${top}\n`);
   });
 });

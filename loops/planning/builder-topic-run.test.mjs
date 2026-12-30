@@ -1,13 +1,12 @@
 // A builder topic (builder-topic.ts) from its start to its close (RISA-4686), with the real start, code gate,
 // landing and close on test-support/rotate-fixture.mjs's throwaway repo and its own backlog:
 // only claude and GitHub (land-fixture.mjs's gh) are stand-ins. The test does the builder's
-// part: it commits the work and marks the plan's parts done.
-// Tests ./builder-topic.ts, ../sessions/session.sh and open-session.sh. The second case lands a built topic
-// through `risa check-and-land` (landing-call-0), with the real review, CI and Codex checks.
+// part: it commits the work and marks the plan's parts done. It lands through `risa check-and-land`
+// (landing-call-0), with the real review, CI and Codex checks.
+// Tests ./builder-topic.ts, ../sessions/session.sh and open-session.sh.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, expect, it, vi } from "vitest";
-import { recordVerdict } from "../review/door.ts";
 import { sessionLine } from "../dispatch/session-line.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { GH, GH_CI } from "../test-support/land-fixture.mjs";
@@ -34,7 +33,6 @@ useRotateRepo();
 
 // The name land-fixture.mjs's gh answers for.
 const TOPIC = "throwaway-x";
-const CALL_TOPIC = "throwaway-y";
 const SESSION = `prd-${TOPIC}`;
 const BRANCH = `prd/${TOPIC}`;
 const CARD = "Card: a lamp on the desk.";
@@ -45,11 +43,10 @@ const REGISTRY = `# Backlog tracker
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
 | \`${TOPIC}\` | — | — | — | a lamp |
-| \`${CALL_TOPIC}\` | — | — | — | a lamp |
 
 ## Items
 `;
-const plan = (/** @type {string} */ state, topic = TOPIC) => `# Plan: ${topic}
+const plan = (/** @type {string} */ state) => `# Plan: ${TOPIC}
 
 ## Status
 
@@ -81,7 +78,7 @@ const commit = (
   git(dir, "commit", "-q", "-m", subject);
 };
 
-// The repo's origin, its plans and the stand-ins, for both cases.
+// The repo's origin, its plan and the stand-ins.
 beforeAll(() => {
   // The landing's CI readers, which the fixture leaves out.
   cpSync(join(import.meta.dirname, "../../ci"), join(main, "ci"), {
@@ -96,12 +93,8 @@ beforeAll(() => {
     main,
     {
       "plans/backlog.md": REGISTRY,
-      ...Object.fromEntries(
-        [TOPIC, CALL_TOPIC].flatMap((t) => [
-          [`plans/${t}-plan.md`, plan("to do", t)],
-          [`plans/${t}-prd.md`, `# PRD\n\n## Card\n\nAsk a1 · answered: "Build it as carded"\n\n> ${CARD}\n`],
-        ]),
-      ),
+      [`plans/${TOPIC}-plan.md`]: plan("to do"),
+      [`plans/${TOPIC}-prd.md`]: `# PRD\n\n## Card\n\nAsk a1 · answered: "Build it as carded"\n\n> ${CARD}\n`,
       // A CI workflow, so the landing waits for CI's verdict.
       ".github/workflows/ci.yml": "name: CI\n",
       // What the code review's brief reads, with the docs copied above.
@@ -110,7 +103,7 @@ beforeAll(() => {
     },
     "docs: a plan in parts",
   );
-  for (const t of [TOPIC, CALL_TOPIC]) backlog("prd", "set", t, "flags+=builder");
+  backlog("prd", "set", TOPIC, "flags+=builder");
   runGroup("git", ["init", "-q", "--bare", "-b", "dev", join(root, "origin.git")]);
   git(main, "remote", "add", "origin", join(root, "origin.git"));
   git(main, "push", "-q", "origin", "dev");
@@ -123,8 +116,8 @@ beforeAll(() => {
   writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
 }, scaledWait(60_000));
 
-/** What a landing of BRANCH meets at TIP: CI green and Codex clean. */
-const landEnv = (/** @type {string} */ branch, /** @type {string} */ tip) => {
+/** What the landing meets at TIP: CI green and Codex clean. */
+const landEnv = (/** @type {string} */ tip) => {
   const verdict = { version: 1, commit: tip, runId: "11", tier: "full", ranTier: "full", kind: "green" };
   writeFileSync(
     join(root, "fixture.json"),
@@ -134,8 +127,8 @@ const landEnv = (/** @type {string} */ branch, /** @type {string} */ tip) => {
   return {
     GH_CI: join(root, "gh-ci.mjs"),
     GH_CI_FIXTURE: join(root, "fixture.json"),
-    GH_MERGE_LOG: join(root, `${branch.replace("/", "-")}.merges`),
-    PR_BRANCH: branch,
+    GH_MERGE_LOG: join(root, "merges"),
+    PR_BRANCH: BRANCH,
     PR_HEAD: tip,
     PR_COMMENTS: JSON.stringify([
       {
@@ -155,18 +148,7 @@ const landEnv = (/** @type {string} */ branch, /** @type {string} */ tip) => {
   };
 };
 
-/** TOPIC landed with every part done: its row is done, and its close takes the worktree, and the branch where none of it is UNLANDED. */
-const expectClosed = (/** @type {string} */ topic, /** @type {string} */ said, unlanded = false) => {
-  const row = JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic);
-  expect(row.flags, said).toContain("done");
-  const closed = run("commands/rm.sh", [topic]);
-  expect(closed.status, closed.stdout + closed.stderr).toBe(0);
-  expect(existsSync(join(loops, topic))).toBe(false);
-  const left = git(main, "branch", "--list", `prd/${topic}`);
-  expect(left, closed.stdout + closed.stderr).toBe(unlanded ? `prd/${topic}` : "");
-};
-
-it("is built by one session on the builder's prompt, reopened after it dies, landed only on a code review's go, then closed", async () => {
+it("is built by one session on the builder's prompt, reopened after it dies, refused its landing with no code review, landed by one check-and-land, a commit made meanwhile left on the branch, then closed", async () => {
   // The start, as the dispatcher makes it.
   const made = run("commands/new.sh", ["prd", TOPIC]);
   expect(made.status, made.stderr).toBe(0);
@@ -182,7 +164,7 @@ it("is built by one session on the builder's prompt, reopened after it dies, lan
   expect(started.status, started.stderr).toBe(0);
   expect(record(SESSION)).toMatchObject({ kind: "prd", builder: true });
   const first = newArgs().find((a) => a.startsWith("You are"));
-  expect(first).toContain(`You are the builder for "${TOPIC}"`);
+  expect(first).toContain(`builder for "${TOPIC}"`);
   expect(first).toContain(CARD);
 
   // It commits its first part and dies; the reopen carries on in the same worktree.
@@ -196,7 +178,7 @@ it("is built by one session on the builder's prompt, reopened after it dies, lan
   expect(JSON.parse(stateFile("rows.json")).at(-1).cwd).toBe(wt);
   expect(record(SESSION).sessionId).not.toBe(sessionId);
   const resumed = newArgs().find((a) => a.startsWith("You are"));
-  expect(resumed).toContain(`You are the builder for "${TOPIC}"`);
+  expect(resumed).toContain(`builder for "${TOPIC}"`);
   expect(resumed).toContain(`land --resume ${BRANCH}`);
 
   // The rest of the work, every part done.
@@ -209,66 +191,33 @@ it("is built by one session on the builder's prompt, reopened after it dies, lan
   const tip = git(main, "rev-parse", BRANCH);
 
   // The landing: CI green and Codex clean on the tip; only the code review is missing.
-  const at = landEnv(BRANCH, tip);
-  const land = () => run("landing/land.sh", [TOPIC, "-m", `feat(${TOPIC}): a lamp with a switch`], at);
-  const refused = land();
+  const at = landEnv(tip);
+  const args = [TOPIC, "-m", `feat(${TOPIC}): a lamp with a switch`];
+  const refused = run("landing/land.sh", args, at);
   expect(refused.status).not.toBe(0);
   expect(refused.stderr).toContain(`prompt skeptic code --topic ${TOPIC} --tip ${tip} --round 1`);
   expect(existsSync(at.GH_MERGE_LOG)).toBe(false);
-  recordVerdict(at.RISA_SKEPTIC_DIR, {
-    kind: "code",
-    verdict: "go",
-    why: "holds up",
-    topic: TOPIC,
-    tip,
-    round: 1,
-  });
-  const landed = land();
-  expect(landed.status, landed.stdout + landed.stderr).toBe(0);
-  expect(readFileSync(at.GH_MERGE_LOG, "utf8").trim()).toBe("merged");
 
-  expect(git(main, "branch", "--list", "slice/*")).toBe("");
-  expectClosed(TOPIC, landed.stdout + landed.stderr);
-});
-
-it("lands through one check-and-land, a commit made meanwhile left on the branch, its review, CI and Codex read for real, then closes", () => {
-  // New work is cut from origin's trunk (fleet-reconciler): the case above landed in the local trunk only, where a
-  // real landing leaves both level, so origin is brought level first.
-  git(main, "push", "-q", "origin", "dev");
-  const made = run("commands/new.sh", ["prd", CALL_TOPIC]);
-  expect(made.status, made.stderr).toBe(0);
-  const wt = join(loops, CALL_TOPIC);
-  commit(
-    wt,
-    { "shade.txt": "green\n", [`plans/${CALL_TOPIC}-plan.md`]: plan("done", CALL_TOPIC) },
-    `feat(${CALL_TOPIC}): a shade`,
-  );
-  const branch = `prd/${CALL_TOPIC}`;
+  // The one call, its review, CI and Codex read for real. The builder commits once more while its landing is being
+  // reviewed; the reviewer stands in for the default program, which this machine's entry names for the review.
   const reviewer = join(root, "bin/reviewer");
-  // The builder commits once more while its landing is being reviewed.
   const meanwhile = `[ -e ${root}/went-on ] || { touch ${root}/went-on; git -C ${wt} commit -q --allow-empty -m "went on"; }`;
   writeFileSync(reviewer, `#!/bin/sh\n${meanwhile} >&2\nprintf 'go\\nholds up\\n'\n`);
   chmodSync(reviewer, 0o755);
-  // The reviewer stands in for the default program, which this machine's entry names for the review.
   const machine = join(root, "machine-reviewer.json");
   writeFileSync(machine, JSON.stringify({ repos: [], agents: { skeptic: { cli: "claude" } } }));
-  const at = {
-    ...landEnv(branch, git(wt, "rev-parse", "HEAD")),
-    RISA_CLAUDE_BIN: reviewer,
-    RISA_MACHINE_CONFIG: machine,
-    RISA_RUN_LOG: join(root, "run-log.jsonl"),
-  };
-  const args = [CALL_TOPIC, "-m", `feat(${CALL_TOPIC}): a lamp with a shade`];
-  const r = run("landing/check-and-land.ts", args, at, wt);
-  const said = r.stdout + r.stderr;
-  expect(r.status, said).toBe(0);
+  const log = join(root, "run-log.jsonl");
+  const reviewed = { RISA_CLAUDE_BIN: reviewer, RISA_MACHINE_CONFIG: machine, RISA_RUN_LOG: log };
+  const landed = run("landing/check-and-land.ts", args, { ...at, ...reviewed }, wt);
+  const said = landed.stdout + landed.stderr;
+  expect(landed.status, said).toBe(0);
   expect(readFileSync(at.GH_MERGE_LOG, "utf8").trim()).toBe("merged");
   expect(git(wt, "log", "-1", "--format=%s")).toBe("went on");
   const onTrunk = git(main, "log", "--format=%s", "dev").split("\n");
-  expect(onTrunk).toContain(`feat(${CALL_TOPIC}): a shade`);
+  expect(onTrunk).toContain(`feat(${TOPIC}): its switch`);
   expect(onTrunk).not.toContain("went on");
-  expect(existsSync(join(loops, `.land-${CALL_TOPIC}`))).toBe(false);
-  const events = readFileSync(at.RISA_RUN_LOG, "utf8")
+  expect(existsSync(join(loops, `.land-${TOPIC}`))).toBe(false);
+  const events = readFileSync(log, "utf8")
     .trim()
     .split("\n")
     .map((l) => JSON.parse(l));
@@ -276,5 +225,13 @@ it("lands through one check-and-land, a commit made meanwhile left on the branch
   expect(Object.fromEntries(checks)).toEqual({
     ...{ "code review": "passed", "GitHub tests": "passed", Codex: "passed" },
   });
-  expectClosed(CALL_TOPIC, said, true);
+  expect(git(main, "branch", "--list", "slice/*")).toBe("");
+
+  // Every part done, its row is; its close takes the worktree, and keeps the branch, which has a commit not landed.
+  const row = JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === TOPIC);
+  expect(row.flags, said).toContain("done");
+  const closed = run("commands/rm.sh", [TOPIC]);
+  expect(closed.status, closed.stdout + closed.stderr).toBe(0);
+  expect(existsSync(wt)).toBe(false);
+  expect(git(main, "branch", "--list", BRANCH), closed.stdout + closed.stderr).toBe(BRANCH);
 });

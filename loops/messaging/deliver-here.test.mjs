@@ -146,6 +146,15 @@ describe("dropDue", () => {
 });
 
 describe("deliverSteps", () => {
+  it("neither takes nor drops a row whose session can't be told live here (RISA-6127)", () => {
+    const live = { has: () => false, unsure: (/** @type {string} */ s) => s !== "prd-glaze" };
+    const where = { lead: true, holderOf: () => null, shared: false };
+    const sentAt = ago(SESSION_KEEP_MS + HOUR);
+    const rows = ["coordinator", "prd-kiln", "prd-glaze"].map((session) => ({ session, sentAt }));
+    const steps = deliverSteps(rows, { live, now: NOW, machine: "galley", where });
+    expect(steps).toEqual(["leave", "leave", "drop"]);
+  });
+
   it("leaves a backlog's row alone while whether the project shares the chat isn't known", () => {
     const where = { lead: true, holderOf: () => null, shared: null };
     const rows = [

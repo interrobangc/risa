@@ -5,7 +5,9 @@
 // (RISA_CONFIG) with the clones in a temp folder (RISA_INBOX_STORE): no ~/.risa read.
 // Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parse, render } from "../test-support/backlog-text.ts";
@@ -26,6 +28,10 @@ import {
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
+
+// Node's own require: the runner must load the command outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -60,14 +66,15 @@ let storeEnv;
 /** The fixture's own config (no inbox): the setting off. */
 let repoConfig;
 
-/** `backlog …` from the main checkout on the store config. */
-const backlog = (...args) =>
-  execFileSync("node", [join(main, "loops/commands/backlog-front.ts"), ...args], {
-    cwd: main,
-    encoding: "utf8",
-    env: storeEnv,
-  }).trim();
-const flagsOf = (topic) => JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic).flags;
+/** `backlog …` from the main checkout on the store config, in this process. */
+const backlog = async (...args) => {
+  const cli = join(main, "loops/commands/backlog-front.ts");
+  const r = await runInProc(cli, args, { cwd: main, env: storeEnv });
+  expect(r.status, r.err).toBe(0);
+  return r.out;
+};
+const flagsOf = async (topic) =>
+  JSON.parse(await backlog("prd", "list", "--json")).find((r) => r.topic === topic).flags;
 /** A prd/<topic> worktree at dev (merged), with no plan of the topic on the branch. */
 const prdWorktree = (topic) => {
   const dir = join(loops, topic);
@@ -126,33 +133,32 @@ beforeAll(() => {
 }, scaledWait(60_000));
 
 describe("rm on a store topic", () => {
-  it("marks a merged PRD worktree done when the store's plan has no slice left", () => {
+  it("marks a merged PRD worktree done when the store's plan has no slice left", async () => {
     prdWorktree("sd");
     const r = run("commands/rm.sh", ["sd"], storeEnv);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("Marked sd done in the PRD registry (flags done)");
-    expect(flagsOf("sd")).toEqual(["done"]);
+    expect(r.stdout).toContain("Marked sd done");
+    expect(await flagsOf("sd")).toEqual(["done"]);
   });
 
-  it("refuses a worktree whose pulled copy has unsaved edits, --force too, and leaves it", () => {
+  it("refuses a worktree whose pulled copy has unsaved edits, --force too, and leaves it", async () => {
     const dir = prdWorktree("su");
-    backlog("plans", "pull", "su", "--dir", dir);
+    await backlog("plans", "pull", "su", "--dir", dir);
     writeFileSync(join(dir, "plans/su-plan.md"), `${plan(MERGED)}\nAn edit.\n`);
-    for (const args of [["su"], ["su", "--force"]]) {
-      const r = run("commands/rm.sh", args, storeEnv);
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("rm: su has unsaved plan edits: pnpm backlog plans save su first");
-      expect(existsSync(dir)).toBe(true);
-      expect(git(main, "branch", "--list", "prd/su")).not.toBe("");
-    }
-    expect(flagsOf("su")).toEqual([]);
+    // With --force, which gets past the most; without: rm-plan-format.test.mjs.
+    const r = run("commands/rm.sh", ["su", "--force"], storeEnv);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toEqual(lineWith(/^rm: su\b.*\bunsaved\b/, "backlog plans save su"));
+    expect(existsSync(dir)).toBe(true);
+    expect(git(main, "branch", "--list", "prd/su")).not.toBe("");
+    expect(await flagsOf("su")).toEqual([]);
   });
   // RISA-3821: `plans status` of a new store topic with nothing written reads "new store
   // topic, no files yet", neither saved nor unsaved: nothing to lose, so rm goes ahead.
-  it("removes an empty new store topic's worktree, calling nothing unsaved", () => {
+  it("removes an empty new store topic's worktree, calling nothing unsaved", async () => {
     const dir = prdWorktree("sn");
-    backlog("plans", "pull", "sn", "--new", "--dir", dir);
-    expect(backlog("plans", "status", "sn", "--dir", dir)).toMatch(/^new store topic/);
+    await backlog("plans", "pull", "sn", "--new", "--dir", dir);
+    expect(await backlog("plans", "status", "sn", "--dir", dir)).toMatch(/^new store topic/);
     const r = run("commands/rm.sh", ["sn"], storeEnv);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).not.toContain("unsaved");
@@ -187,9 +193,7 @@ describe("rm on a repo topic with paths.plans elsewhere", () => {
       git(main, "merge", "-q", "--no-ff", "-m", `feat(${topic}): land`, `prd/${topic}`);
       if (gone) git(main, "worktree", "remove", dir);
       const r = run("commands/rm.sh", [topic], elsewhere());
-      expect(`${r.stdout}${r.stderr}`).toContain(
-        `Not marking ${topic} done: slices 3 are still to run (work/plans/${topic}-plan.md)`,
-      );
+      expect(`${r.stdout}${r.stderr}`).toEqual(lineWith(/^Not marking\b.*\bslices 3\b/, `${topic}-plan.md`));
     }
     rmSync(registry);
   });

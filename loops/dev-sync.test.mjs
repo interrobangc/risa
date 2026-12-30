@@ -258,7 +258,7 @@ describe("the push of dev", () => {
 describe("dev-sync's fetch of origin/dev (RISA-1934)", () => {
   const LOCK = "fatal: cannot lock ref 'refs/remotes/origin/dev': is at 1111111 but expected 2222222";
   const realGit = execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  /** dev_sync under a git shim whose first `fails` fetches print `err` and exit 1. */
+  /** dev_sync under a git shim whose first `fails` fetches print `err` and exit 1, its pauses between tries skipped. */
   const syncShimmed = (fails, err) => {
     const bin = join(root, "shim");
     mkdirSync(bin, { recursive: true });
@@ -277,6 +277,7 @@ exec "${realGit}" "$@"
 `,
     );
     chmodSync(join(bin, "git"), 0o755);
+    writeFileSync(join(bin, "sleep"), "#!/bin/sh\n", { mode: 0o755 });
     const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, SHIM_DIR: bin, SHIM_ERR: err };
     const r = run("dev_sync test", env);
     const fetches = readFileSync(join(bin, "log"), "utf8").trim().split("\n").length;

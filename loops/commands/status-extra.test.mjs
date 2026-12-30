@@ -60,6 +60,7 @@ import {
   workersPart,
   whoWaits,
 } from "./status-extra.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's own code hash: a running dispatcher that started on it is current.
@@ -1017,8 +1018,8 @@ describe("the bound on each part (RISA-1031)", () => {
     onTestFinished(() => closeSync(stdin));
     const begun = [];
     const texts = await boundedTexts({
-      bound: 1,
-      whole: 2,
+      bound: 0.5,
+      whole: 1,
       names: ["dispatcher", "workers"],
       late: ["workers"],
       stdin,
@@ -1166,12 +1167,12 @@ describe("status --short (RISA-1322)", () => {
         "\n",
       ),
     ).toEqual([
-      "PRD worktrees: 1 of 4 · slices in flight: 2 · sessions live: 2",
+      lineWith("1 of 4", /in flight: 2\b/, /live: 2\b/),
       "DISPATCHER: dead (pid 4242)",
       "stuck: prd-alpha for 45m (ask a7)",
       expect.stringMatching(/lease check 1 +alpha-2 +pnpm check \(slice\) +40m +usual 9m +held, slow$/),
       "RISA: v0.6.0 over v0.5.7",
-      "status: asks skipped after 15s",
+      lineWith(/^status: asks\b.*\b15s\b/),
       "",
     ]);
     // Nothing to flag: the counts and the dispatcher's line alone.
@@ -1496,8 +1497,8 @@ describe("the services part (services PRD, slice 5)", () => {
   });
 
   it("shares its health checks' bound: two slow ones still print, unhealthy", () => {
-    // Each check would pass after 1.5 s: within the whole 2 s, but not within its half of it.
-    const slow = { health: "sleep 1.5" };
+    // Each check would pass after 0.75 s: within the whole 1 s, but not within its half of it.
+    const slow = { health: "sleep 0.75" };
     const { main, head, env, state } = setup({
       services: { web: { command: "node web.mjs", ...slow }, beta: { command: "node beta.mjs", ...slow } },
       entries: { web: { port: 5175 }, beta: { port: 5176 } },
@@ -1505,7 +1506,7 @@ describe("the services part (services PRD, slice 5)", () => {
     });
     state("web", { startedAt: new Date(T0).toISOString(), sha: head });
     state("beta", { startedAt: new Date(T0).toISOString(), sha: head });
-    const read = serviceLines({ main, env: { ...process.env, ...env }, now: Date.now(), healthMs: 2000 });
+    const read = serviceLines({ main, env: { ...process.env, ...env }, now: Date.now(), healthMs: 1000 });
     expect(read.problems).toEqual([]);
     expect(read.lines).toEqual([
       expect.stringMatching(/^beta {2}:5176 {2}up \S+ {2}unhealthy {2}current$/),

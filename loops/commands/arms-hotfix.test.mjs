@@ -146,6 +146,7 @@ const CASES = [
     args: ["hotfix", "x", "--by=user", "--model", "sonnet"],
   },
   {
+    // With no --open, no start to give its words to: kept at once.
     name: "--model=sonnet",
     want: {
       code: 0,
@@ -153,6 +154,7 @@ const CASES = [
       prompt: P("Fix it"),
       made: true,
       sessions: BY_USER,
+      opening: "Fix it",
     },
     args: ["hotfix", "x", "--by", "user", "--model=sonnet", "Fix it"],
   },
@@ -236,35 +238,8 @@ const CASES = [
     env: { STUB_LIST: "filed" },
   },
   {
-    // The queue drained (RISA-3712): the item its claim note names is taken, as --item takes it.
-    name: "a recorded filing the queue has filed",
-    want: {
-      code: 0,
-      launch: [HINT],
-      prompt: P("SAM-90: Fix it"),
-      made: true,
-      items: [],
-      sessions: { "hotfix-x": { ...KINDS, by: "agent", item: "SAM-90" } },
-    },
-    args: ["hotfix", "x", "Fix it"],
-    setup: (f) => {
-      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
-      queueModule(f);
-    },
-    env: { STUB_LIST: "filed", STUB_ITEM: "mine" },
-  },
-  {
-    name: "a recorded filing the queue has filed, with no item of its",
-    want: { code: 1, sessions: { "hotfix-x": { by: "agent", filing: "f3" } } },
-    args: ["hotfix", "x", "Fix it"],
-    setup: (f) => {
-      records({ "hotfix-x": { by: "agent", filing: "f3" } })(f);
-      queueModule(f);
-    },
-    env: { STUB_LIST: "none" },
-  },
-  {
-    // A hotfix name reused (RISA-3769): the past hotfix's ready item carrying the same claim note
+    // The queue drained (RISA-3712): the item its claim note names is taken, as --item takes it. And
+    // a hotfix name reused (RISA-3769): the past hotfix's ready item carrying the same claim note
     // is passed over for the in-progress one.
     name: "a recorded filing the queue has filed, after an older item of the same name",
     want: {
@@ -354,20 +329,6 @@ const CASES = [
     args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
   },
   {
-    name: "--open with an item and no words: none go with it",
-    want: {
-      code: 0,
-      launch: [HEADLESS],
-      prompt: P(BRIEF),
-      made: true,
-      backlog: [SET("user")],
-      items: [],
-      sessions: TAKEN("user"),
-      opening: "",
-    },
-    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
-  },
-  {
     name: "a session that is open though its item can't be claimed",
     want: {
       code: 1,
@@ -382,11 +343,6 @@ const CASES = [
     },
     args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
     env: { STUB_SET: "1" },
-  },
-  {
-    name: "with no --open, no start to give them to: kept at once",
-    want: { code: 0, launch: [HINT], prompt: P("Fix it"), made: true, sessions: BY_USER, opening: "Fix it" },
-    args: ["hotfix", "x", "--by", "user", "Fix it"],
   },
   // The program follows the model: another program's runs in the background, named on its line; a
   // model no program runs is refused where it is named, before anything is made.
@@ -563,7 +519,7 @@ const CASES = [
 // The places its rules read: a topic's worktree, an installed copy. The item is taken from where the
 // command ran; the backlog command runs in the main checkout.
 for (const [where, place, more] of /** @type {[string, Partial<HotfixCase>, Partial<Want>][]} */ ([
-  ["a topic's worktree", { at: "wt" }, { at: "repo/.loops/t" }],
+  ["a topic's worktree", { at: "wt" }, { at: "repo/.loops/t", opening: "" }],
   ["an installed copy", { installed: true }, { tool: RELEASE }],
 ]))
   CASES.push({

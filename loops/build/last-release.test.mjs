@@ -84,16 +84,40 @@ describe(`beside ${OLD}`, () => {
     }
   });
 
+  /**
+   * What each release MAKES, and what each READS of it, in three starts: made[w] is release w's,
+   * read[w] the old release's reading of that, then this one's. MAKE starts afresh.
+   */
+  const crossed = (/** @type {string} */ setup, /** @type {string} */ make, /** @type {string} */ reads) => {
+    const own = `const made = await (async () => { ${make} })(); return { made, read: await (async () => { ${reads} })() };`;
+    const old = run(0, `${setup} ${own}`);
+    const now = run(
+      1,
+      `${setup} const other = await (async () => { ${reads} })(); return { other, ...(await (async () => { ${own} })()) };`,
+    );
+    const back = run(0, `${setup} ${reads}`);
+    return {
+      made: [old.made, now.made],
+      read: [
+        [old.read, now.other],
+        [back, now.read],
+      ],
+    };
+  };
+
   it("reads the hand-off the other release wrote", () => {
-    for (const writer of /** @type {const} */ ([0, 1]))
-      for (const stops of [STOPS.slice(0, 1), STOPS]) {
-        const write = `fresh(); for (const [i, text] of JSON.parse(rest[0]).entries()) await stop(text, i); return JSON.parse(fs.readFileSync(file, "utf8"));`;
-        const wrote = run(writer, write, JSON.stringify(stops));
-        const [theirs, ours] = both("return read();");
-        expect(ours).toEqual(theirs);
-        expect(ours.v).toEqual(wrote);
-        expect(ours.final).toBe(stops.length > 1);
-      }
+    const { made, read } = crossed(
+      `const first = join(base, "first.json"), full = join(base, "full.json"), stops = ${JSON.stringify(STOPS)};`,
+      `fresh();
+       for (const [i, text] of stops.entries()) { await stop(text, i); if (i === 0) fs.copyFileSync(file, first); }
+       fs.copyFileSync(file, full); return [first, full].map((f) => JSON.parse(fs.readFileSync(f, "utf8")));`,
+      `const out = []; for (const f of [first, full]) { fs.copyFileSync(f, file); out.push(await read()); } return out;`,
+    );
+    for (const [writer, [theirs, ours]] of read.entries()) {
+      expect(ours).toEqual(theirs);
+      expect(ours.map((/** @type {any} */ r) => r.v)).toEqual(made[writer]);
+      expect(ours.map((/** @type {any} */ r) => r.final)).toEqual([false, true]);
+    }
   });
 
   // Slice 2 went quiet and was nudged; slice 3's hand-off is to be raised. The old release has the watch
@@ -121,14 +145,15 @@ describe(`beside ${OLD}`, () => {
   `;
 
   it("writes the watch's state with the same bytes, and reads the other's marks and state alike", () => {
-    const write = `fresh(); ${WATCH} w.writeMark(dir, "shelf", { slice: "2", mark: "nudged", at: at(4), until: null, note: "by hand" });
-      fs.writeFileSync(join(dir, "shelf", "state.json"), JSON.stringify(pass(${NOW}).state, null, 2) + "\\n"); return files();`;
-    const wrote = both(write);
-    expect(wrote[1]).toEqual(wrote[0]);
-    expect(JSON.parse(wrote[0][0])).toMatchObject({ handoffs: { 3: "2026-12-23T11:57:00.000Z" } });
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      run(writer, write);
-      const [theirs, ours] = both(`${WATCH} return pass(${NOW} + 600000);`);
+    const { made, read } = crossed(
+      WATCH,
+      `fresh(); w.writeMark(dir, "shelf", { slice: "2", mark: "nudged", at: at(4), until: null, note: "by hand" });
+       fs.writeFileSync(join(dir, "shelf", "state.json"), JSON.stringify(pass(${NOW}).state, null, 2) + "\\n"); return files();`,
+      `return pass(${NOW} + 600000);`,
+    );
+    expect(made[1]).toEqual(made[0]);
+    expect(JSON.parse(made[0][0])).toMatchObject({ handoffs: { 3: "2026-12-23T11:57:00.000Z" } });
+    for (const [theirs, ours] of read) {
       expect(ours).toEqual(theirs);
       expect(ours.d.workers.map((/** @type {any} */ w) => w.action)).toEqual(["restart", "none"]);
     }
@@ -180,31 +205,32 @@ describe(`beside ${OLD}`, () => {
     const up = program("slice-step-up", "step-up", "the lock is a no-go area");
   `;
 
-  it("says a rerun is due, records it and steps a slice up with the same bytes, but for the time", () => {
+  it("says a rerun is due, records it and steps a slice up with the same bytes, but for the time, and acts on what the other release made due and recorded", () => {
     const untimed = (/** @type {string} */ text) => text.replace(/"at":"[^"]+"/g, '"at":"T"');
-    const act = `${REDO} ${FAIL} const due = before(); ${RECORD} return { said, due, up, after: before(), models: models(), files: files() };`;
-    const [theirs, ours] = both(act).map((r) => ({
-      ...r,
-      files: { ...r.files, "redo.jsonl": untimed(r.files["redo.jsonl"]) },
-    }));
+    const [theirs, ours] = /** @type {const} */ ([0, 1]).map((writer) => {
+      const other = writer === 0 ? 1 : 0;
+      const failed = run(writer, `${REDO} ${FAIL} return { said, due: before() };`);
+      expect(run(other, `${REDO} return before();`)).toEqual(failed.due);
+      const read = `[before(), models(), m.readRedos(base, "shelf", env)]`;
+      const { up, files, own } = run(
+        writer,
+        `${REDO} ${RECORD} const own = ${read}; return { up, own, files: files() };`,
+      );
+      expect(run(other, `${REDO} return ${read};`)).toEqual(own);
+      const [after, models] = own;
+      return {
+        ...failed,
+        up,
+        after,
+        models,
+        files: { ...files, "redo.jsonl": untimed(files["redo.jsonl"]) },
+      };
+    });
     expect(ours).toEqual(theirs);
     expect(Object.keys(ours.files)).toEqual(["brief-3.md", "redo.jsonl", "rerun-due-2"]);
     expect([ours.said[0][1], ours.due[0], ours.after[0]]).toEqual(["", 3, 0]);
     expect(ours.said[1][1]).toContain("rerun on opus");
     expect(ours.up[1]).toContain("rerun on opus");
     expect(ours.models.map((/** @type {any[]} */ r) => r[1].trim())).toEqual(["opus", ""]);
-  });
-
-  it("acts on the rerun the other release made due, and on the one it recorded", () => {
-    for (const writer of /** @type {const} */ ([0, 1])) {
-      run(writer, `${REDO} ${FAIL} return 0;`);
-      const [first, due] = both(`${REDO} return before();`);
-      expect(due).toEqual(first);
-      expect(due[0]).toBe(3);
-      run(writer, `${REDO} ${RECORD} return 0;`);
-      const [theirs, ours] = both(`${REDO} return [before(), models(), m.readRedos(base, "shelf", env)];`);
-      expect(ours).toEqual(theirs);
-      expect(ours[0][0]).toBe(0);
-    }
   });
 });

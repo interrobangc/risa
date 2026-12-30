@@ -11,6 +11,7 @@ import {
   formatted,
   isGo,
   isLateCard,
+  isUnread,
   secondCard,
   stampCard,
   verifyCard,
@@ -66,8 +67,8 @@ const format = (/** @type {string} */ md) => formatted(root, "plans/demo-prd.md"
 /** An answered card with TEXT, and a PRD quoting QUOTE, as Prettier formats it. */
 function saved(quote = TEXT) {
   const ask = card();
-  answer(ask.id, "Go");
-  const prd = format(PRD + cardSection({ id: ask.id, text: quote, answer: "Go" }));
+  answer(ask.id, AS_CARDED);
+  const prd = format(PRD + cardSection({ id: ask.id, text: quote, answer: AS_CARDED }));
   expect(prd).not.toBeNull();
   return /** @type {string} */ (prd);
 }
@@ -76,7 +77,7 @@ describe("the gate over each state of the card", () => {
   /** The PRD with ASK's section, as `risa card` writes it. */
   const attached = (/** @type {any} */ ask, unwaited = false) => PRD + cardSection(ask, { unwaited });
   const reason = (/** @type {any} */ v) => (v.ok ? "ok" : v.reason);
-  const said = { answer: "Go", answeredAt: iso(T0) };
+  const said = { answer: AS_CARDED, answeredAt: iso(T0) };
 
   it("refuses a section that doesn't name who accepted the card", () => {
     const ask = card({ ...said, acceptedBy: TASTER });
@@ -147,6 +148,63 @@ describe("the gate over each state of the card", () => {
     }
   });
 
+  const LESS = "yes, but smaller";
+  it.each([
+    ["on a card", { answer: LESS }],
+    ["beside a build option", { answer: `${AS_CARDED}, but smaller` }],
+    ["that a session gave with the option it took them for", { said: LESS }],
+    ["that name another option than the session gave", { said: "Build it without the added parts" }],
+    ["on a question that isn't marked a card", { card: false, answer: "please don't", options: ["Go"] }],
+    ["there, an option of its own too", { card: false, answer: "Wait", options: ["Release it", "Wait"] }],
+    ["whole, the number they gave it too", { answer: "only search", said: "2. Only search" }],
+  ])(
+    "takes the user's own words %s for no go until the planner has read them as one (RISA-6111)",
+    (_, extra) => {
+      const ask = card({ ...said, ...extra });
+      const own = ask.said ?? ask.answer;
+      expect([isGo(ask), isUnread(ask)]).toEqual([false, true]);
+      expect(whyNoGo(ask)).toContain(`words to be read, "${own}"`);
+      expect(reason(verifyCard(attached(ask), gate))).toMatch(/card demo --ask a1 --go .* a redraft/);
+      expect(verifyCard(PRD + cardSection(ask, { read: own }), gate).ok).toBe(true);
+      expect(verifyCard(PRD + cardSection(ask, { read: "yes" }), gate).ok).toBe(false);
+    },
+  );
+
+  it("reads own words back from a PRD that Prettier formatted", () => {
+    const own = "yes, but land-*, pr-* later";
+    const prd = format(PRD + cardSection(card({ ...said, said: own }), { read: own }));
+    expect(verifyCard(/** @type {string} */ (prd), { ...gate, format }).ok).toBe(true);
+  });
+
+  it("holds a finished plan on a late answer relayed with own words, and on no plain pick", () => {
+    const late = (/** @type {string} */ words) =>
+      isLateCard(card({ ...said, planned: { at: iso(T0) }, said: words }));
+    expect([late(LESS), late(AS_CARDED)]).toEqual([true, false]);
+  });
+
+  it("takes the card's own options for a go however they are given, on a question that is no card too", () => {
+    for (const words of ["1. Build it as carded", "build it as carded.", "Build it without the added parts"])
+      expect(isGo(card({ ...said, answer: words })), words).toBe(true);
+    const options = [AS_CARDED, "Build it without the added parts"];
+    for (const words of ["1", "build it as carded"])
+      expect(isGo(card({ ...said, options, said: words })), words).toBe(true);
+    expect(isGo(card({ ...said, options, said: "2" }))).toBe(false);
+    expect(isGo(card({ ...said, card: false, options }))).toBe(true);
+  });
+
+  it("never lets a reading turn a steer, a default or a session's answer into a go", () => {
+    for (const extra of [
+      { answer: "Steer: smaller" },
+      { said: "Stop here" },
+      { defaulted: true },
+      { awayBy: TASTER },
+    ]) {
+      const ask = card({ ...said, answer: "Go", ...extra });
+      expect(isUnread(ask)).toBe(false);
+      expect(verifyCard(PRD + cardSection(ask, { read: "Go" }), gate).ok).toBe(false);
+    }
+  });
+
   it("refuses a second card while the first waits or has a go, unless the row is replanned", () => {
     const rows = (/** @type {string[]} */ ...flags) => ({ rows: () => [{ topic: "demo", flags }], waitLine });
     expect(findCard(port, "demo")).toBeNull();
@@ -159,11 +217,13 @@ describe("the gate over each state of the card", () => {
     answer(ask.id, AS_CARDED);
     expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toMatch(/a1 isn't demo's waiting card/);
     expect(secondCard(port, "demo", rows())).not.toContain("--replaces");
-    // One in the user's own words may be no go: the refusal names the way past it (RISA-5253).
+    // One in the user's own words may be a go or none: the refusal names the way on for each (RISA-5253, RISA-6111).
     answer(ask.id, "hold this until spring");
-    expect(secondCard(port, "demo", rows())).toMatch(/'hold this until spring': plan to it .*--replaces a1/);
+    expect(secondCard(port, "demo", rows())).toMatch(/"hold this until spring".*--go .*--replaces a1/);
     expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toBeNull();
     expect(secondCard(port, "demo", rows("replan"))).toBeNull();
+    answer(ask.id, "Build it without the added parts");
+    expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toMatch(/a1 isn't demo's waiting card/);
     for (const steer of ["Steer: smaller", "3. Steer: smaller"]) {
       answer(ask.id, steer);
       expect(secondCard(port, "demo", rows())).toBeNull();

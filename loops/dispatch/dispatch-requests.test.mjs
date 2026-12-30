@@ -159,9 +159,7 @@ describe("the session-request tick", () => {
     // The prompt is the last word.
     const prompt = args.at(-1);
     expect(prompt).toMatch(/## Brief from the session before[\s\S]*Fictional task: sort the reminders/);
-    expect(prompt.indexOf("Fictional task")).toBeLessThan(
-      prompt.indexOf("You are the extra backlog session"),
-    );
+    expect(prompt.indexOf("Fictional task")).toBeLessThan(prompt.search(/\bextra backlog session\b/));
     expect(record("backlog-reminders")).toMatchObject({
       kind: "backlog",
       managed: true,
@@ -177,82 +175,14 @@ describe("the session-request tick", () => {
   });
 
   // RISA-5439: one stored by an older release stopped the queue: it was neither opened nor settled.
-  it("a request on a model no program runs is refused, and the next one opens on the next tick", () => {
+  it("a request on a model no program runs is refused, and the next tick opens the next one, with none named on opus, openingAt stamped before the launch ran", () => {
     const bad = file("odd");
     const at = join(requests(), `${bad.id}.json`);
     writeFileSync(at, JSON.stringify({ ...stored(bad.id), model: "warble-3" }));
-    const good = file("after-odd");
+    const r = file("real-up");
     expect(ok()).toContain(`session request ${bad.id}: refused (`);
     expect(stored(bad.id)).toMatchObject({ state: "refused", why: expect.stringContaining("warble-3") });
     expect(launchesOf("odd")).toEqual([]);
-    ok();
-    expect(stored(good.id).state).toBe("opened");
-  });
-
-  // RISA-4453: a request for a session already up was refused, and its wait exited 1.
-  it("serves a live name by its session, opening nothing, and never takes it again", () => {
-    writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
-    const r = file("busy");
-    ok();
-    expect(launchesOf("busy")).toEqual([]);
-    expect(stored(r.id)).toMatchObject({ state: "opened" });
-    expect(stored(r.id).confirmedAt).toBeTruthy();
-    ok();
-    expect(notices()).toHaveLength(1);
-  });
-
-  // RISA-2547: a pause held every request; a request is a session asked for by name, not topic work.
-  it("a paused dispatcher still opens a pending request; --dry-run says what it would do and writes nothing", () => {
-    const r = file("later");
-    expect(ok(["--dry-run"])).toContain(`session request ${r.id}: would open backlog-later`);
-    expect(stored(r.id).state).toBe("pending");
-    expect(launchesOf("later")).toEqual([]);
-    expect(notices()).toEqual([]);
-    // As --pause leaves the state (the command's own test is pause-command.test.mjs).
-    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
-    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
-    expect(ok()).toContain("paused");
-    expect(stored(r.id).state).toBe("opened");
-    expect(launchesOf("later")).toHaveLength(1);
-  });
-
-  it("takes one a tick, oldest first, and the first's session, up on the next, serves the second", () => {
-    const a = file("same");
-    const b = file("same");
-    ok();
-    expect(stored(a.id).state).toBe("opened");
-    expect(stored(b.id).state).toBe("pending");
-    ok();
-    expect(stored(b.id).state).toBe("opened");
-    expect(stored(b.id).confirmedAt).toBeTruthy();
-    expect(launchesOf("same")).toHaveLength(1);
-  });
-
-  it("a kept session opened on this tick counts toward the limit, and the keep-alive never reopens a named session", () => {
-    deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
-    file("one");
-    // The tender (queue-tender) is its own kept kind: off here, so every open counts. The kept
-    // backlog kind has no live record, so it opens under its own name; the named one never does.
-    const kept = { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off", RISA_MAX_BACKLOG_SESSIONS: "1" };
-    expect(ok(["--once"], kept)).toContain("1 backlog sessions are live, the limit is 1");
-    expect(openCalls()).toEqual([["backlog"]]);
-    for (const name of ["one", "gone"]) expect(launchesOf(name)).toEqual([]);
-  });
-
-  it("a launch that doesn't start is refused with its reason and a notice, and no record", () => {
-    const r = file("real-none");
-    expect(ok(["--once"], { STUB_BG_FAIL: "backlog - real-none" })).toContain(
-      `session request ${r.id}: refused (`,
-    );
-    const settled = stored(r.id);
-    expect(settled.state).toBe("refused");
-    expect(settled.why).toContain("stub: --bg refused for backlog - real-none");
-    expect(existsSync(join(sessions, "backlog-real-none.json"))).toBe(false);
-    expect(notices().some((t) => t.includes(r.id) && t.includes("not opened"))).toBe(true);
-  });
-
-  it("a request with no model is launched on opus, recorded as a background session, openingAt stamped before the launch ran", () => {
-    const r = createRequest(requests(), { name: "real-up", now: T0 * 1000 });
     // session.sh's stand-in keeps the request as the launch found it, then runs the real one.
     const real = scripts("sessions/session-real.sh");
     copyFileSync(scripts("sessions/session.sh"), real);
@@ -280,6 +210,61 @@ describe("the session-request tick", () => {
     });
     const atOpen = JSON.parse(readFileSync(join(state, "at-open.json"), "utf8"));
     expect(atOpen).toMatchObject({ state: "pending", openingAt: new Date(T0 * 1000).toISOString() });
+  });
+
+  // RISA-4453: a request for a session already up was refused, and its wait exited 1.
+  it("serves a live name by its session, opening nothing, and never takes it again", () => {
+    writeFileSync(join(root, "processes"), `${CLAUDE} --remote-control backlog - busy You are\n`);
+    const r = file("busy");
+    ok();
+    expect(launchesOf("busy")).toEqual([]);
+    expect(stored(r.id)).toMatchObject({ state: "opened" });
+    expect(stored(r.id).confirmedAt).toBeTruthy();
+    ok();
+    expect(notices()).toHaveLength(1);
+  });
+
+  // RISA-2547: a pause held every request; a request is a session asked for by name, not topic work.
+  it("a paused dispatcher still opens requests, one a tick, oldest first, and the first's session, up on the next, serves the second; --dry-run says what it would do and writes nothing", () => {
+    const r = file("later");
+    const b = file("later");
+    expect(ok(["--dry-run"])).toContain(`session request ${r.id}: would open backlog-later`);
+    expect(stored(r.id).state).toBe("pending");
+    expect(launchesOf("later")).toEqual([]);
+    expect(notices()).toEqual([]);
+    // As --pause leaves the state (the command's own test is pause-command.test.mjs).
+    const paused = { at: new Date(T0 * 1000).toISOString(), why: "t" };
+    writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ paused }));
+    expect(ok()).toContain("paused");
+    expect(stored(r.id).state).toBe("opened");
+    expect(stored(b.id).state).toBe("pending");
+    ok();
+    expect(stored(b.id).state).toBe("opened");
+    expect(stored(b.id).confirmedAt).toBeTruthy();
+    expect(launchesOf("later")).toHaveLength(1);
+  });
+
+  it("a kept session opened on this tick counts toward the limit, and the keep-alive never reopens a named session", () => {
+    deadRecord("backlog-gone", { kind: "backlog", remote: "backlog - gone" });
+    file("one");
+    // The tender (queue-tender) is its own kept kind: off here, so every open counts. The kept
+    // backlog kind has no live record, so it opens under its own name; the named one never does.
+    const kept = { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off", RISA_MAX_BACKLOG_SESSIONS: "1" };
+    expect(ok(["--once"], kept)).toMatch(/\b1 backlog sessions.*\blimit is 1\b/);
+    expect(openCalls()).toEqual([["backlog"]]);
+    for (const name of ["one", "gone"]) expect(launchesOf(name)).toEqual([]);
+  });
+
+  it("a launch that doesn't start is refused with its reason and a notice, and no record", () => {
+    const r = file("real-none");
+    expect(ok(["--once"], { STUB_BG_FAIL: "backlog - real-none" })).toContain(
+      `session request ${r.id}: refused (`,
+    );
+    const settled = stored(r.id);
+    expect(settled.state).toBe("refused");
+    expect(settled.why).toContain("stub: --bg refused for backlog - real-none");
+    expect(existsSync(join(sessions, "backlog-real-none.json"))).toBe(false);
+    expect(notices().some((t) => t.includes(r.id) && t.includes("not opened"))).toBe(true);
   });
 });
 

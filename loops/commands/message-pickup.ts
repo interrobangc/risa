@@ -11,7 +11,7 @@ import { dropEmptyMailbox, pickupPass, watch } from "../messaging/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { heldHub } from "../store/hub-worker.ts";
 import { holdHub } from "../store/tick-hub.ts";
-import { pickupFacts } from "./pickup-facts.ts";
+import { pickupFacts, watcherFacts } from "./pickup-facts.ts";
 
 if (isMain(import.meta.url)) {
   const [verb, ...rest] = process.argv.slice(2);
@@ -47,6 +47,8 @@ if (isMain(import.meta.url)) {
   }
   // Every hub call of its life over one connection: a Node for each took most of a pickup (RISA-5302).
   holdHub(heldHub);
-  await watch({ main, facts: pickupFacts, auto });
+  // Who runs is asked of the sessions' own program once in a while, not at each look: that took most of a live pickup
+  // (RISA-6127). A record that is new or changed, or whose process is gone, is asked about at once (steadyState).
+  await watch({ main, facts: watcherFacts(), auto });
   process.exit(0);
 }

@@ -3,6 +3,7 @@
 // against a throwaway repo with the stub stack hook and fake pnpm, lsof and nvm, and a stubbed
 // load (a file the tests write), so the real machine's load never matters.
 import { execFileSync, spawn } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   chmodSync,
   copyFileSync,
@@ -236,10 +237,10 @@ exec '${process.execPath}' "$@"
       const r = await run("commands/new.sh", ["slice", "t", "1"], {
         RISA_SLICE_LOAD_WAIT: "8",
         RISA_LOAD_WAIT: "8",
-        RISA_LOAD_TREND: "2",
+        RISA_LOAD_TREND: "1",
       });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/waiting up to 2s\b.*slice t-1\b/);
+      expect(r.out).toEqual(lineWith(/\bwaiting\b.*\b1s\b/, /\bslice t-1\b/));
       expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
@@ -257,7 +258,7 @@ exec '${process.execPath}' "$@"
         RISA_LOAD_WAIT: "1",
       });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/waiting up to 1s\b.*slice t-1\b/);
+      expect(r.out).toEqual(lineWith(/\bwaiting\b.*\b1s\b/, /\bslice t-1\b/));
       expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*still 9\b)(?=.*over 4\b)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
@@ -309,7 +310,7 @@ exec '${process.execPath}' "$@"
     };
     expect(wait({ [name]: "off" }).trim()).toBe("waited=0 gated=");
     // The same load, neither off: it waits.
-    expect(wait({})).toMatch(/waiting up to 1s\b.*slice t-1\b/);
+    expect(wait({})).toEqual(lineWith(/\bwaiting\b.*\b1s\b/, /\bslice t-1\b/));
   });
 
   it("is off in the tooling tests' shared env (vitest.config.ts), so their slice starts never poll", async () => {

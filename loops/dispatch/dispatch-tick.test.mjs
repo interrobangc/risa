@@ -39,6 +39,9 @@ import {
 
 useDispatchRepo();
 
+/** Node's own loader, as the fixture's ok(): Vitest's would transform the copy's six hundred modules first. */
+const load = createRequire(import.meta.url);
+
 /** Run SCRIPT under sh in a group of its own, its "$1" a file; resolves to the pid it writes there. */
 async function pidFrom(script) {
   const file = join(testTempDir("dispatch-tick-"), "pid");
@@ -414,7 +417,7 @@ describe("the read of a backlog on the hub (RISA-4562)", () => {
         expect.objectContaining({
           name: "HubDown",
           backlog: true,
-          message: `backlog: the hub is down (${child.message}); nothing was read or written`,
+          message: expect.stringContaining(child.message),
         }),
       );
     },
@@ -454,7 +457,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
     const log = join(root, "state", "backlog-reads.calls");
     rmSync(log, { force: true });
     setClock(T0 + secs);
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { pathsOf, tick } = load(scripts("dispatch.mjs"));
     tick(pathsOf(main, process.env), { env: process.env, say: () => {}, home: leadIs(away), fleet });
     return calls("backlog-reads");
   };
@@ -542,7 +545,7 @@ describe("a tick's shared git reads (RISA-4427)", () => {
     process.chdir(main);
     // An idle planned row: the finish reads its landing (landedTopics, then landedWithCode).
     setRows([{ topic: "a", state: "idle", flags: [] }]);
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { pathsOf, tick } = load(scripts("dispatch.mjs"));
     const reads = (secs) => {
       rmSync(join(root, "state", "git.calls"), { force: true });
       setClock(T0 + secs);

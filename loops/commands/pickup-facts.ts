@@ -4,11 +4,12 @@ import { dispatcherHere } from "../dispatch/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { leadsNow } from "../fleet/door.ts";
 import { sweepInboxes } from "../messaging/door.ts";
-import type { PickupFacts, Where } from "../messaging/door.ts";
+import type { LiveNow, PickupFacts, Where } from "../messaging/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
 import {
   areaOf,
   coordinatorLiveIn,
+  holdersWatch,
   inboxTargets,
   isLead,
   openLeads,
@@ -20,6 +21,7 @@ import {
 import type { Daemon, HoldersWatch, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
 import { processLive } from "../shared/live.ts";
+import { isSessionName } from "../shared/session-name.ts";
 import { unserved } from "../store/live-backend.ts";
 import { claimHolder } from "./claim-holder.ts";
 import { sharesNow } from "./shared-facts.ts";
@@ -34,14 +36,29 @@ export const liveSessions = (
   state?: HoldersWatch["state"],
 ): Set<string> =>
   new Set(
-    sessionFacts(sessionsDirOf(main), { now, state })
+    sessionFacts(sessionsDirOf(main), { now, state, unended: true })
       .seats.filter((s) => s.live)
       .map((s) => s.name),
   );
 
+/**
+ * Whether a session is live here now, for whom its mail is taken: the records read at the first name asked, by their
+ * exact names, and the sessions' service asked since then, once for all of an account's. STATE learns what it says.
+ * One that can't be told live, its process gone and the service's read failed, may live on another machine: `unsure`, never `has`.
+ */
+export function liveNow(main: string, state?: HoldersWatch["state"]): LiveNow {
+  let read: ReturnType<typeof sessionFacts> | null = null;
+  const facts = () => (read ??= sessionFacts(sessionsDirOf(main), { state, unended: true, fresh: true }));
+  return {
+    has: (name) => facts().liveOf(name).state === "live",
+    unsure: (name) => facts().liveOf(name).state === "unknown",
+    any: () => facts().seats.some((s) => s.live),
+  };
+}
+
 /** The request of the lead MAIN's record of SESSION is of; null: no lead's, or none that can be read; undefined: SESSION is no lead's name. */
 export function leadHere(main: string, session: string): string | null | undefined {
-  if (areaOf(session) === null) return undefined;
+  if (areaOf(session) === null || !isSessionName(session)) return undefined;
   const record = sessionFacts(sessionsDirOf(main), { names: [session] }).recordOf(session);
   return (isLead(record) && record?.leadRequest) || null;
 }
@@ -155,15 +172,20 @@ export const pickupFacts: PickupFacts = {
   where: whereOf,
   shared: sharesNow,
   liveSessions,
+  liveNow,
   leadHere,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,
 };
 
-/** pickupFacts for one wait's passes, which go on for as long as it runs: its HOLDERS judge who is live (RISA-5646). */
+/** pickupFacts for one that picks up on and on, a wait (RISA-5646) or the watcher (RISA-6127): its HOLDERS judge who is live, but where it is asked anew. */
 export const pickupFactsFor = (holders: HoldersWatch): PickupFacts => ({
   ...pickupFacts,
   liveSessions: (main, now) => liveSessions(main, now, holders.state),
+  liveNow: (main) => liveNow(main, holders.state),
   sweep: (args) => sweep({ ...args, holders }),
 });
+
+/** pickupFacts for one watcher's life. */
+export const watcherFacts = (): PickupFacts => pickupFactsFor(holdersWatch());

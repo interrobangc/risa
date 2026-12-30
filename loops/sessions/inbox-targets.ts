@@ -59,7 +59,7 @@ export function inboxTargets({
   state?: typeof liveState;
 }): SweepTarget[] {
   const sessions = sessionsDirOf(main);
-  const facts = sessionFacts(sessions, { now, daemon, state });
+  const facts = sessionFacts(sessions, { now, daemon, state, unended: true });
   return facts.seats
     .map(({ name }) => ({ name, record: facts.recordOf(name) as any }))
     .filter(({ record }) => record?.inboxSocket && !record.ended && record.started)

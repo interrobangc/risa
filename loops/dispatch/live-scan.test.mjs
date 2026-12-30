@@ -1,6 +1,7 @@
 // The providers' oursIn and cwdsOf on a stub lsof, and what finish and tidy keep when it can't read a
 // claude's folder (RISA-4588). Nothing here reads a real session.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processCwds, worktreeFacts } from "../commands/tidy-sources-work.ts";
@@ -195,7 +196,7 @@ describe("a claude whose folder can't be read", () => {
     // One that hangs ends the read within the tick's limit, and nothing is decided on it.
     stubGit("status", "exec sleep 60");
     vi.stubEnv("RISA_DISPATCH_RUN_SECS", "3");
-    expect(() => decide(none)).toThrow(/git status in .* gave no answer in 3 s/);
+    expect(() => decide(none)).toThrow(lineWith(/\bgit status\b.*\b3 s\b/));
   });
 
   it("takes no more than the time given for one topic, all its git calls together (RISA-5694)", () => {
@@ -218,7 +219,7 @@ describe("a claude whose folder can't be read", () => {
       failed = e;
     }
     expect(failed).toBeInstanceOf(GitUnread);
-    expect(String(failed)).toMatch(/git status in .* gave no answer in 0\.5 s/);
+    expect(String(failed)).toEqual(lineWith(/\bgit status\b.*\b0\.5 s\b/));
     expect(() => decide(none, 0)).toThrow(GitUnread);
   });
 

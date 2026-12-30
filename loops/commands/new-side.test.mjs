@@ -24,6 +24,7 @@ import {
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
 const PLAN_T = `# Plan: T
@@ -39,10 +40,6 @@ ${fields(" · Repo: nowhere")}
 ## Slice 4: Work off
 
 ${fields(" · Repo: offside")}
-
-## Slice 5: At home
-
-${fields("")}
 
 ## Slice 6: In the side, from a home that isn't Risa's
 
@@ -167,10 +164,8 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     const sliceDir = join(side, ".loops/home-t-1");
     expect(git(sliceDir, "branch", "--show-current")).toBe("slice/home-t/1");
     expect(git(side, "rev-parse", "slice/home-t/1")).toBe(git(side, "rev-parse", "prd/home-t"));
-    expect(r.out).toContain(`Worktree home-t-1 ready (no stack) at ${sliceDir} on slice/home-t/1`);
-    expect(r.out).toContain(
-      `  risa         ${join(home, ".loops/t")}/bin/risa (the topic's Risa; plain risa runs the pinned release)`,
-    );
+    expect(r.out).toEqual(lineWith(/\bhome-t-1\b.*\bno stack\b/, sliceDir, "slice/home-t/1"));
+    expect(r.out).toEqual(lineWith(/^ {2}risa /, `${join(home, ".loops/t")}/bin/risa`));
     // The side's topic worktree is the home orchestrator's: no orchestrator line.
     expect(r.out).not.toContain("Start its orchestrator");
     // Nothing in the home.
@@ -179,13 +174,19 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(claudeCalls(run).filter((c) => c.args[0] === "--bg")).toEqual([]);
   });
 
-  it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, making nothing", () => {
+  it("refuses an unlisted side, a side with work off, and a home that isn't Risa's, with one line, or by the side's PRD cap, making nothing", () => {
+    sideTopic();
+    // Its topic worktree counts toward the cap.
+    writeFileSync(join(side, ".loops/.prd-cap"), "1\n");
     const before = state();
     const one = (r, text) => {
       expect(r.status, r.out).toBe(1);
       expect(r.err.trim().split("\n"), r.out).toHaveLength(1);
       expect(r.err).toContain(text);
     };
+    const capped = newSh("slice", "u", "1");
+    expect(capped.status, capped.out).toBe(1);
+    expect(capped.out).toContain("already 1 PRD worktrees (cap 1;");
     one(newSh("slice", "t", "3"), 'lists no repo named "nowhere"');
     one(newSh("slice", "t", "4"), "slice: the work switch is off");
     const cfg = join(home, "risa.json");
@@ -193,16 +194,6 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     delete raw.tool.self;
     writeFileSync(cfg, JSON.stringify(raw));
     one(newSh("slice", "t", "6"), "refused: slice t-6: Repo: side is another project");
-    expect(state()).toEqual(before);
-  });
-
-  it("counts the side's topic worktree toward the side's PRD cap", () => {
-    sideTopic();
-    writeFileSync(join(side, ".loops/.prd-cap"), "1\n");
-    const before = state();
-    const r = newSh("slice", "u", "1");
-    expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain("already 1 PRD worktrees (cap 1;");
     expect(state()).toEqual(before);
   });
 
@@ -226,18 +217,27 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
       expect(git(join(side, ".loops/home-t-7"), "branch", "--show-current")).toBe("slice/home-t/7");
       // The kept worktree's ready lines (RISA-3444): the agent is spawned on the rerun's model.
       const wt = join(side, ".loops/home-t-7");
-      expect(r.out).toContain(
-        `Worktree home-t-7 ready (kept from its sonnet attempt, tag sonnet-attempt/home-t/7) at ${wt}`,
-      );
+      expect(r.out).toEqual(lineWith("home-t-7", "sonnet-attempt/home-t/7", wt));
       expect(r.out).toContain("spawn its agent on opus");
       expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
     },
     SEVEN_STARTS,
   );
 
-  it("reruns a home Sonnet slice on its kept worktree: on opus, its attempt tagged, no second worktree (RISA-3444)", () => {
+  it("makes a slice with no other Repo in the home, its headless session on the stub claude (RISA-4095); --redo reruns it on its kept worktree: on opus, its attempt tagged, no second worktree (RISA-3444)", () => {
+    buildablePrompt(home);
     let r = newSh("slice", "t", "8");
     expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("started headless: slice-t-8");
+    // Its launch: the plan's model, the slice's own prompt.
+    const launches = claudeLaunches(run, "slice-t-8");
+    expect(launches).toHaveLength(1);
+    const { args } = launches[0];
+    expect(args[args.indexOf("--model") + 1]).toBe("sonnet");
+    expect(args.some((a) => a.includes("slice prompt for t-8"))).toBe(true);
+    expect(git(join(home, ".loops/t-8"), "branch", "--show-current")).toBe("slice/t/8");
+    expect(r.out).not.toContain("bin/risa");
+    expect(dirs(side)).not.toContain("home-t-8");
     const wt = join(home, ".loops/t-8");
     const attempt = git(home, "rev-parse", "slice/t/8");
     const worktrees = () => git(home, "worktree", "list", "--porcelain");
@@ -245,30 +245,12 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     r = newSh("slice", "t", "8", "--redo", "check-failed-twice");
     expect(r.status, r.out).toBe(0);
     // Every slice starts headless now: the rerun line names its model and its attempt's tag.
-    expect(r.out).toContain(
-      "slice 8 of t reruns on opus (check-failed-twice); its sonnet attempt is tag sonnet-attempt/t/8",
-    );
+    expect(r.out).toEqual(lineWith("slice 8 of t", "opus", "check-failed-twice", "sonnet-attempt/t/8"));
     expect(git(wt, "branch", "--show-current")).toBe("slice/t/8");
     // At home: no side's Risa line.
     expect(r.out).not.toContain("bin/risa");
     expect(worktrees()).toBe(before);
     expect(git(home, "rev-parse", "slice/t/8")).toBe(attempt);
     expect(redoModel(home, "t", 8, {})).toBe("opus");
-  });
-
-  it("makes a slice with no Repo in the home, as before, its headless session on the stub claude (RISA-4095)", () => {
-    buildablePrompt(home);
-    const r = newSh("slice", "t", "5");
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("started headless: slice-t-5");
-    // Its launch: the plan's default model, the slice's own prompt.
-    const launches = claudeLaunches(run, "slice-t-5");
-    expect(launches).toHaveLength(1);
-    const { args } = launches[0];
-    expect(args[args.indexOf("--model") + 1]).toBe("opus");
-    expect(args.some((a) => a.includes("slice prompt for t-5"))).toBe(true);
-    expect(git(join(home, ".loops/t-5"), "branch", "--show-current")).toBe("slice/t/5");
-    expect(r.out).not.toContain("bin/risa");
-    expect(dirs(side)).not.toContain("home-t-5");
   });
 });

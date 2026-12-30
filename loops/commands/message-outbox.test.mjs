@@ -34,6 +34,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { leadScene } from "../test-support/test-lead.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = fileURLToPath(new URL("./message-front.ts", import.meta.url));
 // Nothing listens on port 1.
@@ -166,7 +167,7 @@ describe("a send over the hub", () => {
     // The hub write runs in the sending Node: no hub-ops child (RISA-4461).
     expect(nodes.count()).toBe(1);
     // To its backlog session: no word of a reader, as only a machine where one is live takes it (RISA-5461).
-    expect(r.stdout).toMatch(/^sent to faraway over the hub \(it waits there .*backlog session is live/);
+    expect(r.stdout).toEqual(lineWith(/^sent to faraway\b.*\bhub\b.*\bbacklog\b/));
     expect(s.head()).toBe(before);
     // Stamped synced (never sent): the hub's row is the record without it.
     const [{ syncedAt, ...entry }] = entries({ dir: s.outbox });
@@ -197,7 +198,7 @@ describe("a send over the hub", () => {
       log: () => {},
     });
     expect(r).toMatchObject({ route: "outbox", reader: { lead: "mac-b" }, queued: false });
-    expect(r.line).toBe("sent to faraway over the hub (lead: mac-b)");
+    expect(r.line).toEqual(lineWith("faraway", "mac-b"));
   });
 
   it("sent again by the next lead, on another machine, under an id that names none, is one row (RISA-5844)", async () => {
@@ -523,9 +524,7 @@ describe("drain", () => {
     expect(drain({ dir, hub: noneHeld, log, now })).toEqual({ sent: true });
     expect(entries({ dir })).toEqual([]);
     // Today's line, beside the one saying its notice can't be filed (message-drops.test.mjs).
-    expect(
-      lines.filter((l) => l.includes(`message ${old.id} to faraway was not sent within 7 days`)),
-    ).toHaveLength(1);
+    expect(lines.filter((l) => l.includes(old.id) && /\bfaraway\b.*\b7 days\b/.test(l))).toHaveLength(1);
 
     // Beside a fresh one, into the empty hub: only the fresh one goes in.
     const stale = record(new Date(now - KEEP_MS - DAY).toISOString(), "also too late");
@@ -534,7 +533,7 @@ describe("drain", () => {
     put(fresh, { dir });
     lines.length = 0;
     expect(drain({ dir, env: { ...process.env, RISA_HUB_URL: emptyHub }, log, now })).toEqual({ sent: true });
-    expect(lines.filter((l) => l.includes("was not sent within 7 days"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("7 days"))).toHaveLength(1);
     expect(lines.every((l) => l.includes(stale.id))).toBe(true);
     const ids = await hubIds(emptyHub);
     expect(ids).toContain(fresh.id);

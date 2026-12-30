@@ -35,7 +35,7 @@ Send it as one `{{prd}} ask --card --waits` by the `risa:asking` skill (`{{prd}}
 - _Steer_ (the user's words, via the backlog session): redraft the card with them and send it once more; a second _Steer_ goes to the backlog session.
 - _Don't build it_: add `hold` to the row with the reason (the user, the date, the ask's id), leave the items to the backlog session and `{{prd}} rm` your worktree.
 
-An answer in the user's own words that names added parts by number builds with them; any other wording is _Steer_.
+Own words are _Steer_ unless they approve it (with the parts they number): attach with `--go "<all their words>"`.
 
 Answered, `{{prd}} card <topic>` attaches it to the PRD before saving (`--ask <id>`: one answered before this release, or a checkpoint's answer), and files its later parts in the held row (added if missing; a cited item moved in, any other part a new item); a part it couldn't file exits 1: file it, then run it again. Answered cards stay readable: `{{prd}} asks --archived --cards`, `asks --show <id>`. A `no-card-wait` row: `--card --no-wait`, attach, don't wait.
 

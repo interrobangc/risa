@@ -1,28 +1,32 @@
 // `risa tidy` and old releases (RISA-2112): the pure release rule, then tidy-cli.ts
 // against a throwaway repo with a temp releases folder, link, machine config and
-// watchdog job (a stub lsof and launchctl; no session, stack or GitHub is touched).
+// watchdog job (a stub lsof and launchctl; no session, stack or GitHub is touched). What keeps a
+// release is asked of its collector in this process, on the one fixture, each case putting back what
+// it changed; the command itself is run where it removes, and where it must not.
 import {
   chmodSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { RELEASE_KEEP } from "../build/tidy-facts.ts";
 import { tidy } from "../build/tidy.ts";
 import { removeRelease } from "./tidy-acts.ts";
+import { collectReleases } from "./tidy-sources-machine.ts";
 import { processOf } from "../shared/processes.ts";
 import { jobLabel, plist } from "../fleet/autostart.ts";
 import { COURIER_LABEL, render as courierPlist } from "../fleet/courier-unit.ts";
 import { execWord } from "../fleet/unit-words.ts";
 import { fixtureTierData, stubHookConfig } from "../test-support/config-fixture.mjs";
 import { IDLE_LSOF } from "../test-support/idle-lsof.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 
@@ -70,7 +74,7 @@ describe("the release rule", () => {
     const r = sort([folder("v0.2.0")], { unknown: "the live session backlog records no release" });
     expect(names(r.safe)).toEqual([]);
     expect(r.kept.filter((f) => f.kind === "release").map((f) => f.why)).toEqual([
-      "not checked: the live session backlog records no release",
+      lineWith(/^not checked: .*\bbacklog\b/),
     ]);
   });
 
@@ -137,13 +141,15 @@ describe("tidy-cli.ts and old releases", () => {
     if (r.status !== 0) throw new Error(`tidy ${args.join(" ")} failed:\n${r.stdout}\n${r.stderr}`);
     return r.stdout;
   };
-  /** @param {"safe" | "kept"} list */
-  const listed = (list) => {
-    const lists = JSON.parse(String(run(["--json"])));
-    return lists[list]
-      .filter((/** @type {{ kind: string }} */ f) => f.kind === "release")
-      .map((/** @type {{ target: string, why: string }} */ f) => `${f.target}: ${f.why}`);
+  /** The release findings as the collector and the rule give them, in this process; EXTRA: over the environment. */
+  const judged = (extra = {}) => {
+    const releases = collectReleases({ main, env: { ...env, ...extra }, cwds: [], procs: new Map() });
+    const { safe, kept } = tidy({ releases });
+    const of = (/** @type {{ kind: string, target: string, why: string }[]} */ list) =>
+      list.filter((f) => f.kind === "release").map((f) => `${f.target}: ${f.why}`);
+    return { unknown: releases?.unknown, safe: of(safe), kept: of(kept).join("\n") };
   };
+  const targets = (/** @type {string[]} */ list) => list.map((l) => l.split(":")[0]).sort();
   /** Runs git, throwing on a failure. */
   const gitAt = (/** @type {string[]} */ a) => {
     const r = runGroup("git", a, { encoding: "utf8" });
@@ -154,8 +160,8 @@ describe("tidy-cli.ts and old releases", () => {
   const v = (/** @type {number} */ n) => `v0.${n}.0`;
   const there = (/** @type {number} */ n) => existsSync(join(releases, v(n)));
 
-  beforeEach(() => {
-    root = realpathSync(testTempDir("tidy-releases-"));
+  beforeAll(() => {
+    root = realpathSync(tempDir("tidy-releases-"));
     main = join(root, "repo");
     app = join(root, "app");
     releases = join(root, "releases");
@@ -234,88 +240,97 @@ describe("tidy-cli.ts and old releases", () => {
     );
   });
 
-  it("lists the unused ones, removes nothing without --yes, and --yes removes only them", () => {
-    expect(
-      listed("safe")
-        .map((l) => l.split(":")[0])
-        .sort(),
-    ).toEqual([v(1), v(2)]);
-    const kept = listed("kept").join("\n");
-    expect(kept).toMatch(/^v0\.0\.9: unused, but it has no \.git/m);
-    for (const n of [3, 4, 5, 6]) expect(kept).toMatch(new RegExp(`^v0\\.${n}\\.0: in use: `, "m"));
-    run([]);
-    for (let n = 1; n <= 14; n++) expect(there(n), v(n)).toBe(true);
-    const out = run(["--yes"]);
-    expect(out).toMatch(/^removed release v0\.1\.0$/m);
-    expect(out).toMatch(/^removed release v0\.2\.0$/m);
-    expect([there(1), there(2)]).toEqual([false, false]);
-    for (let n = 3; n <= 14; n++) expect(there(n), v(n)).toBe(true);
-    for (const d of ["notes", "v0.1", "v0.0.9"]) expect(existsSync(join(releases, d)), d).toBe(true);
-    const worktrees = gitIn(main, ["worktree", "list", "--porcelain"]);
-    expect(worktrees).not.toContain(join(releases, v(1)));
-    expect(worktrees).toContain(join(releases, v(3)));
-  });
+  afterAll(() => removeTemp(root));
 
   it("keeps a release any project's job names, a service's too (RISA-5316, RISA-5274)", () => {
+    const made = [join(root, "agents", "com.aaa.plist")];
     const job = (/** @type {string} */ dir, /** @type {string} */ label, /** @type {string} */ program) => {
       mkdirSync(join(root, dir), { recursive: true });
+      made.push(join(root, dir, `${label}.plist`));
       writeFileSync(join(root, dir, `${label}.plist`), `<array>\n  <string>${program}</string>\n</array>\n`);
     };
     // A job file gone since the listing hides none after it.
-    symlinkSync(join(root, "gone.plist"), join(root, "agents", "com.aaa.plist"));
+    symlinkSync(join(root, "gone.plist"), made[0]);
     job("agents", "com.pond.dispatcher", join(releases, v(1), "bin", "risa"));
     job("services", "com.pond.service-web", join(releases, v(2), "loops", "service-run.sh"));
-    const out = run(["--yes"]);
-    expect(out).not.toMatch(/^removed release/m);
-    expect([there(1), there(2)]).toEqual([true, true]);
+    const { unknown, safe, kept } = judged();
+    for (const f of made) rmSync(f);
+    expect([unknown, safe]).toEqual([undefined, []]);
+    for (const n of [1, 2]) expect(kept).toMatch(new RegExp(`^v0\\.${n}\\.0: in use: `, "m"));
   });
 
   it("keeps the release the machine's courier runs (RISA-5548)", () => {
     const unit = { home: root, path: "/usr/bin", release: "0.2.0", tool: join(releases, v(2), "loops") };
-    writeFileSync(join(root, "agents", `${COURIER_LABEL}.plist`), courierPlist("launchd", unit));
-    run(["--yes"]);
-    expect([there(1), there(2)]).toEqual([false, true]);
+    const file = join(root, "agents", `${COURIER_LABEL}.plist`);
+    writeFileSync(file, courierPlist("launchd", unit));
+    const { unknown, safe } = judged();
+    rmSync(file);
+    expect([unknown, targets(safe)]).toEqual([undefined, [v(1)]]);
   });
 
   it("reads a systemd unit's command, its path escaped as systemd wants (RISA-5316)", () => {
     const odd = join(root, "50% $of");
-    mkdirSync(odd);
-    renameSync(releases, join(odd, "releases"));
-    gitIn(main, ["worktree", "repair", ...[1, 3].map((n) => join(odd, "releases", v(n)))]);
+    symlinkSync(releases, odd);
     const units = join(root, "units");
     mkdirSync(units);
-    const entry = execWord(join(odd, "releases", v(1), "bin", "risa"));
+    const entry = execWord(join(odd, v(1), "bin", "risa"));
     writeFileSync(join(units, "com.pond.dispatcher.service"), `[Service]\nExecStart=${entry} dispatch\n`);
-    Object.assign(env, {
-      RISA_RELEASES_DIR: join(odd, "releases"),
+    const { unknown, safe, kept } = judged({
+      RISA_RELEASES_DIR: odd,
       RISA_HOST_AUTOSTART: "systemd",
       RISA_SYSTEMD_USER_DIR: units,
       RISA_SYSTEMCTL: join(root, "bin", "launchctl"),
     });
-    expect(listed("kept").join("\n")).toMatch(/^v0\.1\.0: in use: the job /m);
+    expect(unknown).toBeUndefined();
+    expect(targets(safe)).not.toContain(v(1));
+    expect(kept).toMatch(/^v0\.1\.0: in use: the job /m);
   });
 
+  /** FILE holding TEXT for RUN, then as it was. */
+  const swapped = (/** @type {string} */ file, /** @type {string} */ text, /** @type {() => void} */ run) => {
+    const was = readFileSync(file, "utf8");
+    writeFileSync(file, text);
+    try {
+      run();
+    } finally {
+      writeFileSync(file, was);
+    }
+  };
+
+  // Any one reading that fails leaves what is in use unknown, and then no release is unused (the rule's case above).
   it.each([
-    ["a broken machine config", () => writeFileSync(join(root, "machine.json"), "{")],
     [
       "a project config pinIn can't read",
-      () => writeFileSync(join(app, "risa.json"), '{ "risaVersion": 5 }'),
+      /'s pin can't be read/,
+      (/** @type {() => void} */ run) => swapped(join(app, "risa.json"), '{ "risaVersion": 5 }', run),
     ],
     [
       "an unreadable watchdog job file",
-      () => {
+      /job/,
+      (/** @type {() => void} */ run) => {
         const job = join(root, "agents", `${jobLabel()}.plist`);
+        const was = readFileSync(job, "utf8");
         rmSync(job);
         mkdirSync(job);
+        run();
+        rmSync(job, { recursive: true });
+        writeFileSync(job, was);
       },
     ],
     [
       "another project's unreadable job file",
-      () => mkdirSync(join(root, "agents", "com.pond.dispatcher.plist")),
+      /com\.pond\.dispatcher/,
+      (/** @type {() => void} */ run) => {
+        const job = join(root, "agents", "com.pond.dispatcher.plist");
+        mkdirSync(job);
+        run();
+        rmSync(job, { recursive: true });
+      },
     ],
     [
       "a live session record with no release",
-      () => {
+      /backlog/,
+      (/** @type {() => void} */ run) => {
         const self = processOf(process.pid);
         mkdirSync(join(root, "sessions"), { recursive: true });
         writeFileSync(
@@ -327,12 +342,45 @@ describe("tidy-cli.ts and old releases", () => {
             started: new Date(self?.startedMs ?? 0).toISOString(),
           }),
         );
+        run();
+        rmSync(join(root, "sessions"), { recursive: true });
       },
     ],
-  ])("%s removes nothing", (_what, make) => {
-    make();
-    const out = run(["--yes"]);
-    expect(out).toMatch(/^ {2}release +15 releases in .*\(not checked: /m);
+  ])("%s leaves none to remove", (_what, why, during) => {
+    expect(targets(judged().safe)).toEqual([v(1), v(2)]);
+    /** @type {ReturnType<typeof judged> | undefined} */
+    let got;
+    during(() => (got = judged()));
+    expect(got?.unknown).toMatch(why);
+    expect(got?.safe).toEqual([]);
+  });
+
+  it("a broken machine config removes nothing", () => {
+    swapped(join(root, "machine.json"), "{", () => {
+      expect(run(["--yes"])).toMatch(/^ {2}release +15 releases in .*\(not checked: /m);
+    });
     for (let n = 1; n <= 14; n++) expect(there(n), v(n)).toBe(true);
+  });
+
+  it("lists the unused ones, and --yes removes only them", () => {
+    const lists = JSON.parse(String(run(["--json"])));
+    const of = (/** @type {"safe" | "kept"} */ list) =>
+      lists[list]
+        .filter((/** @type {{ kind: string }} */ f) => f.kind === "release")
+        .map((/** @type {{ target: string, why: string }} */ f) => `${f.target}: ${f.why}`);
+    expect(targets(of("safe"))).toEqual([v(1), v(2)]);
+    const kept = of("kept").join("\n");
+    expect(kept).toMatch(/^v0\.0\.9: unused, but it has no \.git/m);
+    for (const n of [3, 4, 5, 6]) expect(kept).toMatch(new RegExp(`^v0\\.${n}\\.0: in use: `, "m"));
+    for (let n = 1; n <= 14; n++) expect(there(n), v(n)).toBe(true);
+    const out = run(["--yes"]);
+    expect(out).toMatch(/^removed release v0\.1\.0$/m);
+    expect(out).toMatch(/^removed release v0\.2\.0$/m);
+    expect([there(1), there(2)]).toEqual([false, false]);
+    for (let n = 3; n <= 14; n++) expect(there(n), v(n)).toBe(true);
+    for (const d of ["notes", "v0.1", "v0.0.9"]) expect(existsSync(join(releases, d)), d).toBe(true);
+    const worktrees = gitIn(main, ["worktree", "list", "--porcelain"]);
+    expect(worktrees).not.toContain(join(releases, v(1)));
+    expect(worktrees).toContain(join(releases, v(3)));
   });
 });

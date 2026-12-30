@@ -98,37 +98,30 @@ describe("commands/new.sh slice and the committed plan", () => {
 
   it("refuses a topic that starts with a dash, making no worktree and no branch (RISA-1070)", () => {
     const before = { heads: heads(), dirs: loopsDirs() };
-    for (const [kind, topic] of [
-      ["plan", "--help"],
-      ["plan", "-x"],
-      ["prd", "-a"],
-    ]) {
-      const r = newSh(kind, topic);
-      expect(r.status, r.out).not.toBe(0);
-      expect(r.out).toContain(`refused: topic "${topic}"`);
-    }
+    // The names refused, whatever the kind: build/new-rules.test.mjs.
+    const r = newSh("plan", "--help");
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toContain('refused: topic "--help"');
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
   });
 
-  it("runs no plan pull for a prd or plan worktree without inbox.planning, risa plan <topic> starting one", () => {
-    for (const [kind, topic, dir] of [
-      ["plan", "y-1", "plan-y-1"],
-      ["prd", "fixes-z", "fixes-z"],
-    ]) {
-      const r = kind === "plan" ? prdSh(kind, topic) : newSh("--no-stack", kind, topic);
-      expect(r.status, r.out).toBe(0);
-      if (kind === "plan") {
-        expect(r.out).toContain("planning session");
-        expect(branch(`plan/${topic}`)).not.toBe("");
-      }
-      expect(r.out).not.toMatch(/pull|new store topic/);
-      const gitDir = git(join(loops, dir), "rev-parse", "--absolute-git-dir");
-      expect(existsSync(join(gitDir, "risa-plans"))).toBe(false);
-    }
+  /** Worktree NAME had no plan pull, by its start's words OUT and its git folder. */
+  const pulledNothing = (name, out) => {
+    expect(out).not.toMatch(/pull|new store topic/);
+    const gitDir = git(join(loops, name), "rev-parse", "--absolute-git-dir");
+    expect(existsSync(join(gitDir, "risa-plans"))).toBe(false);
+  };
+
+  it("runs no plan pull for a plan worktree without inbox.planning, risa plan <topic> starting one", () => {
+    const r = prdSh("plan", "y-1");
+    expect(r.status, r.out).toBe(0);
+    expect(r.out).toContain("planning session");
+    expect(branch("plan/y-1")).not.toBe("");
+    pulledNothing("plan-y-1", r.out);
   });
 
-  it("starts a new fixes topic's builder on a plan of its own, committed on its branch, without inbox.planning (RISA-6003)", () => {
+  it("starts a new fixes topic's builder on a plan of its own, committed on its branch and pulled from nowhere, without inbox.planning (RISA-6003)", () => {
     const file = join(main, "plans/backlog.md");
     const row = "| `fixes-y` | standing | — | — | standing fixes |";
     const head = "| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |";
@@ -146,6 +139,7 @@ describe("commands/new.sh slice and the committed plan", () => {
       expect(plan).toMatch(/^# Plan: fixes-y\n[\s\S]*\n## Status\n/);
       expect(plan).not.toContain("plans save");
       expect(git(wt, "status", "--porcelain")).toBe("");
+      pulledNothing("fixes-y", r.out);
     } finally {
       git(main, "reset", "-q", "--hard", dev);
       rmSync(file, { force: true });
@@ -200,41 +194,6 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(r.out).toContain("--bogus");
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
-  });
-
-  it("still checks out a slice branch behind its prd branch unmoved (RISA-2197)", () => {
-    const wt = join(loops, "t-1");
-    // The slice's branch as an earlier start left it, its worktree gone since.
-    git(main, "branch", "slice/t/1", "prd/t");
-    const tip = git(main, "rev-parse", "slice/t/1");
-    git(main, "commit", "-q", "--allow-empty", "-m", "docs: prd/t moves on");
-    expect(git(main, "rev-parse", "prd/t")).not.toBe(tip);
-    const r = newSlice("t", 1);
-    expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("branch slice/t/1 exists");
-    expect(r.out).not.toContain("moved to");
-    expect(git(main, "rev-parse", "slice/t/1")).toBe(tip);
-    expect(git(wt, "rev-parse", "HEAD")).toBe(tip);
-  });
-
-  it("says a slice whose merge git couldn't read with the slot wait's lines, once, not on stderr (RISA-2795)", () => {
-    git(main, "branch", "prd/m", "dev");
-    git(main, "branch", "prd/w", "dev");
-    git(main, "worktree", "add", "-q", "-b", "slice/m/1", join(loops, "m-1"), "prd/m");
-    // Its prd branch gone, git can't read whether slice m-1 is merged.
-    git(main, "branch", "-D", "prd/m");
-    const machine = join(root, "machine-2795.json");
-    writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: true }] }));
-    try {
-      const extra = { RISA_MACHINE_CONFIG: machine, RISA_SLICE_QUEUE: join(root, "queue-2795") };
-      const r = runNewSh(main, { ...env, ...extra }, ["slice", "w", "1"]);
-      expect(r.status, r.err).toBe(0);
-      const naming = (text) => text.split("\n").filter((l) => /\bm-1\b/.test(l));
-      expect(naming(r.stdout)).toHaveLength(1);
-      expect(naming(r.err)).toEqual([]);
-    } finally {
-      git(main, "worktree", "remove", "--force", join(loops, "m-1"));
-    }
   });
 
   // RISA-4052: a wave of eight starts on a busy load waited up to 150 s each at the load gate,
@@ -392,14 +351,9 @@ Intro.
     it("refuses a new slice, making no worktree or branch and taking no slot", () => {
       putRegistry("replan");
       const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
-      for (const args of [
-        ["slice", "r", "1"],
-        ["--stack", "slice", "r", "1"],
-      ]) {
-        const r = newSh(...args);
-        expect(r.status, r.out).toBe(1);
-        expect(r.out).toContain(REFUSED);
-      }
+      const r = newSh("--stack", "slice", "r", "1");
+      expect(r.status, r.out).toBe(1);
+      expect(r.out).toContain(REFUSED);
       expect(heads()).toBe(before.heads);
       expect(loopsDirs()).toEqual(before.dirs);
       expect(leases()).toEqual(before.leases);
@@ -423,22 +377,41 @@ Intro.
       }
     });
 
-    it("resumes an existing slice branch of a flagged topic, as before", () => {
+    it("resumes an existing slice branch of a flagged topic, unmoved though its prd branch has gone on (RISA-2197)", () => {
       putRegistry("replan");
       git(main, "branch", "slice/r/2", "prd/r");
+      const tip = git(main, "rev-parse", "slice/r/2");
+      const on = git(main, "commit-tree", "prd/r^{tree}", "-p", "prd/r", "-m", "docs: prd/r moves on");
+      git(main, "update-ref", "refs/heads/prd/r", on);
       const r = newSlice("r", 2);
       expect(r.status, r.out).toBe(0);
       expect(r.out).not.toContain("refused");
       expect(r.out).toContain("branch slice/r/2 exists");
-      expect(existsSync(join(loops, "r-2"))).toBe(true);
+      expect(r.out).not.toContain("moved to");
+      expect(git(main, "rev-parse", "slice/r/2")).toBe(tip);
+      expect(git(join(loops, "r-2"), "rev-parse", "HEAD")).toBe(tip);
     });
 
-    it("starts a slice of an unflagged topic, as before", () => {
+    it("starts a slice of an unflagged topic beside a flagged one, and says a slice whose merge git couldn't read with the slot wait's lines, once, not on stderr (RISA-2795)", () => {
       putRegistry("replan");
-      const r = newSlice("q", 1);
-      expect(r.status, r.out).toBe(0);
-      expect(r.out).not.toContain("refused");
-      expect(existsSync(join(loops, "q-1"))).toBe(true);
+      git(main, "branch", "prd/m", "dev");
+      git(main, "worktree", "add", "-q", "-b", "slice/m/1", join(loops, "m-1"), "prd/m");
+      // Its prd branch gone, git can't read whether slice m-1 is merged.
+      git(main, "branch", "-D", "prd/m");
+      const machine = join(root, "machine-2795.json");
+      writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: true }] }));
+      try {
+        const extra = { RISA_MACHINE_CONFIG: machine, RISA_SLICE_QUEUE: join(root, "queue-2795") };
+        const r = runNewSh(main, { ...env, ...extra }, ["slice", "q", "1"]);
+        expect(r.status, r.err).toBe(0);
+        expect(r.out).not.toContain("refused");
+        expect(existsSync(join(loops, "q-1"))).toBe(true);
+        const naming = (text) => text.split("\n").filter((l) => /\bm-1\b/.test(l));
+        expect(naming(r.stdout)).toHaveLength(1);
+        expect(naming(r.err)).toEqual([]);
+      } finally {
+        git(main, "worktree", "remove", "--force", join(loops, "m-1"));
+      }
     });
   });
 });

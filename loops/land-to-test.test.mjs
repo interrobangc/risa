@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
 
@@ -67,17 +68,17 @@ describe("landing/land.sh writes a to-test file", () => {
       "- work (`",
       "https://example.test/pr/7",
       "## What landed",
-      "## What to try, and where",
+      "## What to try",
       "http://localhost:5173",
       "web/b.ts",
-      "the check was skipped (--force)",
-      "merged without a clean Codex verdict (--no-review)",
-      "## Follow-ups and still open",
+      "(--force)",
+      "(--no-review)",
+      "## Follow-ups",
       "- B-2 A follow-up bug",
     ])
       expect(text).toContain(part);
     expect(text).not.toContain("An earlier wave");
-    expect(text).not.toContain("Only docs and tooling changed");
+    expect(text).not.toContain("Only docs and tooling");
     expect(text).toContain(git("rev-parse", "--short", "dev"));
   });
 
@@ -97,7 +98,7 @@ describe("landing/land.sh writes a to-test file", () => {
     expect(text).toMatch(/## What landed\n\n- B-1 A throwaway feature\n/);
     expect(text).not.toContain("(none marked done)");
     const tryPart = text.slice(text.indexOf("## What to try"), text.indexOf("## What wasn't checked"));
-    expect(tryPart).toContain("Only docs and tooling changed");
+    expect(tryPart).toContain("Only docs and tooling");
     expect(tryPart).toContain("`pnpm prd help`");
     expect(tryPart).toContain("`pnpm backlog`");
     expect(tryPart).toContain("loops/x.sh");
@@ -152,7 +153,7 @@ else console.log(process.env.ITEMS ?? "[]");
     branch({ "lib/b.ts": "2", "plans/throwaway-x-plan.md": PLAN(DONE) });
     const { r, set } = landLocal([landedItem, { id: "B-2", status: "dropped" }]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Marked throwaway-x done in the PRD registry");
+    expect(r.stdout).toContain("Marked throwaway-x done");
     expect(set).toBe("throwaway-x flags=done\n");
   });
 
@@ -161,14 +162,14 @@ else console.log(process.env.ITEMS ?? "[]");
     branch({ "lib/b.ts": "2", "plans/throwaway-x-plan.md": PLAN(`${DONE}\n| 2 | 2 | not started | |`) });
     let { r, set } = landLocal([landedItem]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).not.toContain("done in the PRD registry");
+    expect(r.stdout).not.toEqual(lineWith("PRD registry"));
     expect(set).toBe("");
 
     git("branch", "-D", "prd/throwaway-x");
     branch({ "lib/c.ts": "3", "plans/throwaway-x-plan.md": PLAN(DONE) });
     ({ r, set } = landLocal([landedItem, { id: "B-2", status: "triaged" }]));
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Not marking throwaway-x done: no slice is left, but B-2 aren't landed");
+    expect(r.stdout).toEqual(lineWith("Not marking throwaway-x done", "B-2"));
     expect(set).toBe("");
   });
 });

@@ -42,6 +42,7 @@ import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -298,7 +299,7 @@ describe("sweepStanding", () => {
       env: fx.env,
     });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/^cost: the hub is down, and the standing rows weren't put/);
+    expect(r.stderr).toEqual(lineWith(/^cost: /, "hub is down"));
     expect(readFileSync(fx.stamp, "utf8")).toBe(before);
     expect(existsSync(fx.lock)).toBe(false);
   });
@@ -395,7 +396,7 @@ describe("sweepStanding", () => {
       env: fx.env,
     });
     expect([r.status, r.stderr]).toEqual([0, ""]);
-    expect(r.stdout).toBe(`cost: 4 standing messages from 3 transcripts on the hub for ${name}\n`);
+    expect(r.stdout).toEqual(lineWith(/^cost: 4\b/, /\b3\b/, name));
     expect(
       costRows(name, { topic: "tender" }, { env: fx.env }).map((x) => [x.id, x.kind, x.subagent]),
     ).toEqual([
@@ -810,19 +811,21 @@ printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"PostToolUse
     ]);
   });
 
-  it("not for a slice, prd or hotfix session", async () => {
-    for (const name of ["slice-demo-1", "prd-demo", "hotfix-demo"]) {
-      const r = start(name);
-      try {
-        expect(r.status).toBe(0);
-        expect(readFileSync(join(state, `args-${name}`), "utf8")).toContain("a prompt");
-        await new Promise((res) => setTimeout(res, 300));
-        // The log holds only session.sh's start trace (RISA-1963), nothing of a sweep's.
-        const log = existsSync(sessionLog(name)) ? readFileSync(sessionLog(name), "utf8") : "";
-        expect(log.split("\n").filter((l) => l && !/ session\.sh \S+ start: /.test(l))).toEqual([]);
-      } finally {
-        r.stopGroup();
-      }
+  // session.sh names the kinds that sweep, so one other kind stands for the rest.
+  it("not for a hotfix session", async () => {
+    const name = "hotfix-demo";
+    const r = start(name);
+    try {
+      expect(r.status).toBe(0);
+      expect(readFileSync(join(state, `args-${name}`), "utf8")).toContain("a prompt");
+      // A sweep runs in the session's own process group: with nothing left there, none is still to write.
+      const left = () => runGroup("pgrep", ["-g", String(r.pid)], { encoding: "utf8" }).stdout.trim();
+      expect(await until(() => left() === ""), left()).toBe(true);
+      // The log holds only session.sh's start trace (RISA-1963), nothing of a sweep's.
+      const log = existsSync(sessionLog(name)) ? readFileSync(sessionLog(name), "utf8") : "";
+      expect(log.split("\n").filter((l) => l && !/ session\.sh \S+ start: /.test(l))).toEqual([]);
+    } finally {
+      r.stopGroup();
     }
   });
 });

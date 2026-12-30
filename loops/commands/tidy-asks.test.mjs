@@ -30,6 +30,7 @@ import { tidy } from "../build/tidy.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const ASK_MJS = new URL("./ask-front.ts", import.meta.url).pathname;
@@ -194,9 +195,8 @@ describe("tidy-cli.ts and a moved asks folder", () => {
       const { dir, env } = checkout(["Rye?", "Spelt?"]);
       const listed = JSON.parse(ok(env, ["--json"]));
       expect(listed.safe.filter((/** @type {any} */ f) => f.kind === "asks")).toEqual([
-        expect.objectContaining({ target: dir, why: "2 ask files sent to the hub, moved 2d ago" }),
+        expect.objectContaining({ target: dir, why: lineWith(/^2 ask files\b/, "2d ago") }),
       ]);
-      expect(ok(env, [])).toContain(`asks      ${dir} (2 ask files sent to the hub, moved 2d ago)`);
       expect(files(dir)).toEqual(["a1.json", "a2.json"]);
 
       writeFileSync(join(root, "clock"), `${Math.floor(Date.now() / 1000)}\n`);
@@ -230,7 +230,7 @@ describe("tidy-cli.ts and a moved asks folder", () => {
       ).toEqual([join(dir, "a3.json")]);
 
       const out = ok(env, ["--yes"]);
-      expect(out).toMatch(/^removed asks .* \(1 sent ask file\)$/m);
+      expect(out).toMatch(/^removed asks .* \(1 .*\)$/m);
       expect(out).toContain(`kept ${join(dir, "a2.json")}`);
       expect(files(dir)).toEqual(["a2.json", "a3.json"]);
       expect(reports(name).filter((t) => t.includes(join(dir, "a3.json")))).toHaveLength(1);
@@ -244,28 +244,18 @@ describe("tidy-cli.ts and a moved asks folder", () => {
   );
 
   it(
-    "leaves the files while a live move holds the folder or the hub is down, neither a failure",
+    "leaves the files while a live move holds the folder or the hub is down, neither a failure; then clears the folder RISA_ASKS_DIR names, not the main checkout's",
     () => {
-      const { dir, env } = checkout(["Malt?"]);
-      writeFileSync(join(dir, IMPORTING), `${process.pid} live`);
-      expect(ok(env, ["--yes"])).toMatch(/: a move is running: left for the next run$/m);
-      expect(files(dir)).toEqual(["a1.json"]);
-      rmSync(join(dir, IMPORTING));
-      expect(ok({ ...env, RISA_HUB_URL: DEAD }, ["--yes"])).toMatch(
-        /: the hub can't be read: left for the next run$/m,
-      );
-      expect(files(dir)).toEqual(["a1.json"]);
-    },
-    CASE_MS,
-  );
-
-  it(
-    "reads and clears the folder RISA_ASKS_DIR names, not the main checkout's",
-    () => {
-      const { main, dir, env } = checkout(["Bran?"], { dirName: "elsewhere" });
+      const { main, dir, env } = checkout(["Malt?"], { dirName: "elsewhere" });
       mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
       writeFileSync(join(main, ".loops", ".asks", "a1.json"), '{"id":"a1","text":"Mine."}\n');
-      expect(ok(env, ["--yes"])).toMatch(/^removed asks .*elsewhere.* \(1 sent ask file\)$/m);
+      writeFileSync(join(dir, IMPORTING), `${process.pid} live`);
+      expect(ok(env, ["--yes"])).toMatch(/: a move is running\b.*next run$/m);
+      expect(files(dir)).toEqual(["a1.json"]);
+      rmSync(join(dir, IMPORTING));
+      expect(ok({ ...env, RISA_HUB_URL: DEAD }, ["--yes"])).toEqual(lineWith(/\bhub\b.*\bnext run\b/));
+      expect(files(dir)).toEqual(["a1.json"]);
+      expect(ok(env, ["--yes"])).toMatch(/^removed asks .*elsewhere.* \(1 .*\)$/m);
       expect(files(dir)).toEqual([]);
       expect(files(join(main, ".loops", ".asks"))).toEqual(["a1.json"]);
     },

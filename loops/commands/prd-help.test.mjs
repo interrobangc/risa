@@ -3,14 +3,15 @@
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { routes } from "./routes.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { commandUsage, shortList, summaries, usage } from "./usage.ts";
 import { JOB_USAGE } from "../jobs/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 // `<command> --help` and an unknown command (RISA-1902), in a temp copy of this checkout
 // whose account, lease and doc files are stubs that log their arguments to $STUB_LOG.
@@ -27,7 +28,7 @@ const STUBS = {
  * place; its paths.
  */
 function stubbed() {
-  const root = realpathSync(testTempDir("prd-help-"));
+  const root = realpathSync(tempDir("prd-help-"));
   const repo = join(root, "repo");
   makeRepo(repo);
   mkdirSync(join(repo, "bin"));
@@ -39,7 +40,7 @@ function stubbed() {
   mkdirSync(home);
   const log = join(root, "stub.log");
   writeFileSync(log, "");
-  return { repo, home, log };
+  return { root, repo, home, log };
 }
 
 /** FILE (repo-relative; a .ts file on this Node, else bash) run with ARGS in F's repo: its code, stdout and stderr. */
@@ -60,17 +61,23 @@ function run(
 }
 
 describe("the front door's <command> --help and an unknown command", () => {
+  /** One repo for the cases, which only read it; its log is the second's. @type {ReturnType<typeof stubbed>} */
+  let f;
+  beforeAll(() => {
+    f = stubbed();
+  });
+  afterAll(() => removeTemp(f.root));
+
   it("runs on a copy of the modules it reaches, never a whole tree with its tests (RISA-1978)", () => {
-    const { repo } = stubbed();
+    const { repo } = f;
     const files = readdirSync(repo, { recursive: true, encoding: "utf8" }).filter(
-      (f) => !f.startsWith(".git"),
+      (file) => !file.startsWith(".git"),
     );
-    expect(files.filter((f) => f.includes(".test."))).toEqual([]);
+    expect(files.filter((file) => file.includes(".test."))).toEqual([]);
     expect(files).toEqual(expect.arrayContaining(["bin/risa", "loops/commands/backlog-front.ts"]));
   });
 
   it("account --help and lease --help print their usage lines and start nothing; doc gets --help itself", () => {
-    const f = stubbed();
     const account = run(f, "loops/commands/cli.ts", ["account", "--help"]);
     expect(account.status, account.err).toBe(0);
     expect(account.out).toBe(commandUsage(SAMPLE_NAMES, "account"));
@@ -84,17 +91,15 @@ describe("the front door's <command> --help and an unknown command", () => {
   });
 
   it("an unknown command gets one line naming the nearest, through the front door and bin/risa", () => {
-    const f = stubbed();
     for (const file of ["loops/commands/cli.ts", "bin/risa"]) {
       const r = run(f, file, ["dco"]);
       expect(r.status).toBe(1);
       expect(r.out).toBe("");
-      expect(r.err).toBe("risa: unknown command 'dco' (nearest: doc); risa help lists them\n");
+      expect(r.err.trim().split("\n")).toEqual([lineWith("'dco'", /\bdoc\b/)]);
     }
   });
 
   it("no word prints the usage, as help does", () => {
-    const f = stubbed();
     const none = run(f, "loops/commands/cli.ts", []);
     expect(none.status).toBe(0);
     expect(none.out).toBe(run(f, "loops/commands/cli.ts", ["help"]).out);
@@ -174,53 +179,19 @@ const SAMPLE_NAMES = {
   trunk: "main",
 };
 
-/** `node loops/commands/cli.ts <word> --help` for each of WORDS in S's repo, eight at once; each one's code, stdout and stderr. */
-function helpAll(/** @type {ReturnType<typeof sample>} */ s, /** @type {string[]} */ words) {
-  const outs = join(s.root, "outs");
-  mkdirSync(outs, { recursive: true });
-  const front = join(s.repo, "loops/commands/cli.ts");
-  const at = (/** @type {string} */ file) => readFileSync(join(outs, file), "utf8");
-  const results = [];
-  for (let i = 0; i < words.length; i += 8) {
-    const lines = words
-      .slice(i, i + 8)
-      .map(
-        (w, j) =>
-          `('${process.execPath}' '${front}' '${w}' --help >${outs}/${i + j}.out 2>${outs}/${i + j}.err </dev/null; echo $? >${outs}/${i + j}.rc) &`,
-      );
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(([k]) => !k.startsWith("RISA_") && k !== "TRUNK"),
-    );
-    const r = runGroup("bash", ["--norc", "--noprofile", "-c", `${lines.join("\n")}\nwait`], {
-      cwd: s.repo,
-      encoding: "utf8",
-      env: { ...env, HOME: s.home, RISA_MACHINE_CONFIG: "", RISA_NO_PIN: "1" },
-      limit: 60,
-    });
-    expect(r.status, String(r.stderr)).toBe(0);
-    for (let j = i; j < Math.min(i + 8, words.length); j++)
-      results.push({ status: Number(at(`${j}.rc`)), out: at(`${j}.out`), err: at(`${j}.err`) });
-  }
-  return results;
-}
-
-describe("<command> --help, by the help-text module", () => {
-  it("prints commandUsage's lines for every lines entry, ls status's and testdb test-db's", () => {
+// That each word's --help prints them through the front door is help-every.test.mjs's.
+describe("commandUsage", () => {
+  it("has lines of its own for every lines entry, ls status's and testdb test-db's", () => {
     const words = routes.filter((r) => r.help === "lines").map((r) => r.name);
     expect(words.length).toBeGreaterThan(0);
     const all = usage(SAMPLE_NAMES);
-    const got = helpAll(sample(), [...words, "ls", "testdb"]);
-    const problems = [];
-    words.forEach((w, i) => {
-      const r = got[i];
-      const want = commandUsage(SAMPLE_NAMES, w);
-      if (r?.status !== 0 || r.out !== want) problems.push(`${w}: exit ${r?.status}, ${r?.err}`);
-      if (!want.trim() || want === all) problems.push(`${w}: commandUsage gives no lines of its own`);
+    const without = words.filter((w) => {
+      const lines = commandUsage(SAMPLE_NAMES, w);
+      return !lines.trim() || lines === all;
     });
-    expect(problems).toEqual([]);
-    const [ls, testdb] = got.slice(words.length);
-    expect(ls?.out).toBe(commandUsage(SAMPLE_NAMES, "status"));
-    expect(testdb?.out).toBe(commandUsage(SAMPLE_NAMES, "test-db"));
+    expect(without).toEqual([]);
+    expect(commandUsage(SAMPLE_NAMES, "ls")).toBe(commandUsage(SAMPLE_NAMES, "status"));
+    expect(commandUsage(SAMPLE_NAMES, "testdb")).toBe(commandUsage(SAMPLE_NAMES, "test-db"));
   });
 });
 

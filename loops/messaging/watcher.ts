@@ -50,6 +50,17 @@ export const BACKOFF_MAX_SEC = 60;
 /** While the dispatcher is gone: seconds between the watcher's reads of the live sessions. */
 export const SESSIONS_SEC = 30;
 
+/** A turn that takes this long says in the log what each of its steps took. */
+export const SLOW_TURN_MS = 1000;
+
+/** What a turn that took SLOW_TURN_MS or more says of its STEPS (each one's end, in ms since START); null: it was quicker. */
+export function slowTurn(start: number, steps: readonly (readonly [string, number])[]): string | null {
+  const end = steps.at(-1)?.[1] ?? start;
+  if (end - start < SLOW_TURN_MS) return null;
+  const each = steps.map(([name, at], i) => `${name} ${Math.round(at - (steps[i - 1]?.[1] ?? start))}`);
+  return `a slow turn, ${Math.round(end - start)} ms: ${each.join(", ")}`;
+}
+
 /**
  * The poll interval in seconds: RISA_MESSAGES_WATCH_SEC (a number above 0, fractions
  * allowed), else WATCH_SEC.
@@ -192,7 +203,8 @@ export async function watch({
     const now = Date.now();
     if (now - sessionsAt < sessionsSec * 1000) return true;
     sessionsAt = now;
-    if (facts.liveSessions(main, now).size) return true;
+    // None by an answer that may be a while old: asked anew before the watcher ends on it.
+    if (facts.liveSessions(main, now).size || facts.liveNow?.(main).any()) return true;
     log(
       `the dispatcher's lock is gone or names a dead pid, and no session here is live: stopping, pid ${process.pid}`,
     );
@@ -362,6 +374,9 @@ export async function watch({
       };
       moved = false;
       if (listening === "new") listening = "up";
+      const start = performance.now();
+      const steps: [string, number][] = [];
+      const did = (name: string) => void steps.push([name, performance.now()]);
       const step = hubWatchStep(hubState, seen);
       hubState = step.state;
       if (step.line) log(why ? `${step.line}: ${why}` : step.line);
@@ -374,20 +389,26 @@ export async function watch({
             env,
             hub: call,
             liveSessions: facts.liveSessions,
+            liveNow: facts.liveNow,
             where: whereNow,
           });
         } catch (e) {
           log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);
         }
+        did("pickup");
         try {
           await drain({ hub: call, log, env: procEnv });
         } catch (e) {
           log(`the outbox's drain failed: ${e instanceof Error ? e.message : String(e)}`);
         }
+        did("drain");
       }
       // The inbox sweep after each pickup, and on files at every turn (a moved checkout's lists
       // are hub calls: its mail comes by a pickup).
-      if (step.pickup || !onHub()) await facts.sweep({ main, env, out: log, hub: call, backoff });
+      if (step.pickup || !onHub()) {
+        await facts.sweep({ main, env, out: log, hub: call, backoff });
+        did("sweep");
+      }
       // Last, as it takes a second and the mail above needs none of it (RISA-5302).
       if (step.head) {
         let failed: string | null = null;
@@ -400,7 +421,10 @@ export async function watch({
           log(`the store couldn't be fetched, tried again at the next pickup: ${failed}`);
           hubState.fetched = false;
         }
+        did("store");
       }
+      const slow = slowTurn(start, steps);
+      if (slow) log(slow);
       if (step.connect && !listener) {
         await open();
         if (listener) continue;
