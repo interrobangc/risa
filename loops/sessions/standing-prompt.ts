@@ -55,6 +55,10 @@ export type StandingGiven = {
   dispatcherPid: (main: string) => string | null;
   /** The other projects a backlog session of MAIN can reach (RISA-984). */
   peers: (main: string, env: Env) => PromptFacts["backlog"]["peers"];
+  /** The projects that share the backlog chat of the project ENV's config is (agent-roles-2). */
+  sharing: (env: Env) => string[];
+  /** The project whose backlog chat MAIN's shares; null: it has its own. */
+  chat: (main: string, env: Env) => string | null;
 };
 
 /** The fleet's rule and this project's ranks, from the store's last fetched copy (RISA-794). */
@@ -123,10 +127,13 @@ async function backlogPrompt(all: string[], g: Gathering, given: StandingGiven):
   const [fleet, memory] = await Promise.all([fleetLine(g), memoryLine(g)]);
   // The main one's persona is the admiral drawn at its start; an extra one's its name gives, when interactive.
   const wears = extra === null ? g.env.RISA_CAPTAIN : interactive ? nameOf("backlog", extra) : null;
+  const sharing = given.sharing(g.env);
   return prompt("backlog", {
     ...common,
     brief,
-    peers: given.peers(g.main, g.env),
+    // One that shares this chat has no backlog session to be a peer.
+    peers: given.peers(g.main, g.env).filter((p) => !sharing.includes(p.name)),
+    sharing,
     fleetLine: fleet,
     memoryLine: memory,
     waits: waitsFor(extra === null ? "backlog" : nameOf("backlog", extra), g),
@@ -244,7 +251,11 @@ export async function standingPrompt(
     }
     case "coordinator":
       takesNone(kind, args);
-      return prompt("coordinator", { ...commonFacts(g), waits: waitsFor("backlog", g) });
+      return prompt("coordinator", {
+        ...commonFacts(g),
+        waits: waitsFor("backlog", g),
+        chat: given.chat(g.main, g.env),
+      });
     case "tender":
       takesNone(kind, args);
       return prompt("tender", commonFacts(g));

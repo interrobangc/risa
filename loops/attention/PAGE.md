@@ -43,6 +43,10 @@ A listing is handed `owed`, whether an answered ask is still owed a look by whoe
 
 Attention keeps the ask and decides how it reaches the user. Everything it needs to know about the world arrives as a value (the sessions, the done topics, the landed commits, a skeptic's verdict); a fact that is slow to read or can fail is a function, called only where it is needed. Everything an answer causes is the asker's, who reads the answer as a value. A new kind of thing to show the user is a kind of ask with a port, never a branch on who asked.
 
+## Another project's asks
+
+The main project's backlog session relays the questions of each project that shares it (RISA-1426). So where asks are kept is a value, `AsksAt`: a folder, or `{ project }`, that project's rows on the hub. Those are listed, read, answered, marked and dismissed from there, never filed. Which projects share and who may name one is commands' to say (`shared-asks.ts`), and who is live is handed in. Ids repeat across projects, so every list or file of ids holds the project too: `<project>/<id>`.
+
 ## Receiving from backlog
 
 Filing a report and telling of it is one act, and attention's: it calls backlog to file and messaging to tell (RISA-4693). With unblock comes the reading of an ask's state, answered or dismissed, as a value (RISA-4799): dispatch gathers the states, and backlog judges what waits on them.
@@ -56,7 +60,7 @@ Each stays where it is, imports only the door, and waits:
 - Whether an ask holds its topic (`holdsTopic`): scheduling's round.
 - `asks-import.ts`, the one-time move of a folder's asks to the hub: carried as it is, taken by its path, never through the door. It keeps imports from above (fleet, sessions and a store write).
 
-Held, not built here: one front door relaying every project's questions (RISA-1426), the restore drill and the pruning of archived asks (RISA-1540, RISA-1591), retiring the git fallback (RISA-1827), retiring the backlog session's relaying and pushing (RISA-3041), retracting an answer recorded in error (RISA-3955), an item waiting on a report (RISA-3215). The door must not block them.
+Held, not built here: the restore drill and the pruning of archived asks (RISA-1540, RISA-1591), retiring the git fallback (RISA-1827), retiring the backlog session's relaying and pushing (RISA-3041), retracting an answer recorded in error (RISA-3955), an item waiting on a report (RISA-3215). The door must not block them.
 
 ## Imports
 

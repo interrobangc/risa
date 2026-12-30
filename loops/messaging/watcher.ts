@@ -245,19 +245,36 @@ export async function watch({
   if (auto) recordWatchedInbox({ loops }, inboxKey(where));
   /** Whether the last read of where the mail goes failed, so its line is said once an outage. */
   let whereFailed = false;
+  let sharedFailed = false;
+  /** Whether the project shares the main backlog chat; null: not known now, whatever the last read said (it may have changed). */
+  const sharedNow = (): boolean | null => {
+    try {
+      const shared = facts.shared(main, env);
+      sharedFailed = false;
+      return shared;
+    } catch (e) {
+      if (!sharedFailed)
+        log(
+          `whether ${project} shares the main backlog chat can't be read (${e instanceof Error ? e.message : String(e)}): leaving its backlog's mail on the hub`,
+        );
+      sharedFailed = true;
+      return null;
+    }
+  };
   /** Which rows are this machine's now; unread: only its live sessions', and nothing dropped. */
   const whereNow = (): Where => {
+    const shared = sharedNow();
     try {
       const w = facts.where(store, project, env);
       whereFailed = false;
-      return w;
+      return { ...w, shared };
     } catch (e) {
       if (!whereFailed)
         log(
           `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
         );
       whereFailed = true;
-      return { lead: false, holderOf: () => null };
+      return { lead: false, holderOf: () => null, shared };
     }
   };
   log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
@@ -394,7 +411,7 @@ export async function watch({
             env,
             hub: call,
             liveSessions: facts.liveSessions,
-            where: whereNow(),
+            where: whereNow,
           });
         } catch (e) {
           log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);

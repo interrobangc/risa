@@ -7,7 +7,7 @@ import type { send } from "../messaging/door.ts";
 
 type Without<A, K extends PropertyKey> = A extends unknown ? Omit<A, K> : never;
 
-/** The four facts of others the dispatcher acts by. */
+/** The facts of others the dispatcher acts by. */
 export interface Handed {
   /** One message sent for MAIN's project; the line saying where it went. Throws when refused. */
   send(message: Parameters<typeof send>[0] & { main: string }): string;
@@ -20,4 +20,6 @@ export interface Handed {
   ): ReturnType<typeof signalReport>;
   /** The `risa` command a process's LINE runs, `"<name> <rest>"`, or null. */
   commandLineArgs(line: string): string | null;
+  /** Whether the main backlog chat of the project with the store name MAIN is live, by the hub. Never throws. */
+  mainChatLive(main: string, how: { env: NodeJS.ProcessEnv }): boolean;
 }

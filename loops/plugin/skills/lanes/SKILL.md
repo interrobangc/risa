@@ -24,7 +24,7 @@ Report the act as any other.
 
 A stalled lane, a landing wait, or a dead or stuck piece of tooling, whether you find it (`risa status --short`, the tender's and the dispatcher's reports, the tender's hand-overs) or the backlog session passes it on.
 
-1. **Check that none is open on the same fault.** On one you found yourself, tell the backlog session in a line first (`risa message <project> --to backlog`).
+1. **Check that none is open on the same fault.** On one you found yourself, tell the backlog session in a line first (`risa message <project> --to backlog`; `<project>` is the main project when yours shares its backlog session, as your prompt says).
 2. **Answer a stalled lane's question yourself,** `rotate it now` included.
 3. **Code must change:** a hotfix session you open (`risa:sessions`), never your own edit.
 4. **Never tell a lane to wait with nothing to do:** name the blocked step and the work it does meanwhile.

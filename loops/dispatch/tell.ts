@@ -10,28 +10,30 @@ import type { pathsOf } from "./state.ts";
 /** Sends TEXT to this project's own mailbox, the one the coordinator reads, or to its session TO. */
 export type Tell = (text: string, to?: string) => void;
 
+/**
+ * A SEND by the dispatcher under P.main's config: MESSAGE's project, words and address, and its own id where it
+ * may be sent again.
+ */
+export const dispatcherSend =
+  (p: Pick<ReturnType<typeof pathsOf>, "main">, env: NodeJS.ProcessEnv, send: Handed["send"]) =>
+  (message: { project?: string; text: string; to?: string; storeId?: string }): void => {
+    const file = env.RISA_CONFIG || configIn(p.main);
+    if (!file) throw new Error(`no project config in ${p.main}`);
+    // The dispatcher's own send: never the coordinator's or a job's (send's backlog-folder routing).
+    const { RISA_JOB_ID: _job, ...rest } = env;
+    const sendEnv = { ...rest, RISA_CONFIG: file, RISA_SESSION_NAME: DISPATCH_SESSION };
+    const project = message.project ?? storeNameOf(loadConfig({ path: file, env: sendEnv }).config);
+    send({ main: p.main, session: DISPATCH_SESSION, env: sendEnv, ...message, project });
+  };
+
 /** The default Tell: a SEND to the own project, from the dispatcher, under P.main's config. */
 export function mailboxTell(
   p: ReturnType<typeof pathsOf>,
   env: NodeJS.ProcessEnv,
   send: Handed["send"],
 ): Tell {
-  return (text, to) => {
-    const file = env.RISA_CONFIG || configIn(p.main);
-    if (!file) throw new Error(`no project config in ${p.main}`);
-    // The dispatcher's own send: never the coordinator's or a job's (send's backlog-folder routing).
-    const { RISA_JOB_ID: _job, ...rest } = env;
-    const sendEnv = { ...rest, RISA_CONFIG: file, RISA_SESSION_NAME: DISPATCH_SESSION };
-    const { config } = loadConfig({ path: file, env: sendEnv });
-    send({
-      main: p.main,
-      project: storeNameOf(config),
-      text,
-      session: DISPATCH_SESSION,
-      env: sendEnv,
-      ...(to ? { to } : {}),
-    });
-  };
+  const out = dispatcherSend(p, env, send);
+  return (text, to) => out({ text, ...(to ? { to } : {}) });
 }
 
 /**

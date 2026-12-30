@@ -21,10 +21,14 @@ type Env = Record<string, string | undefined>;
 export const sessionsKept = (env: Env): boolean => env.RISA_KEEP_SESSIONS !== "off";
 /**
  * The kinds this environment keeps alive: KEPT_KINDS, plus the tender unless RISA_TENDER is `off`,
- * plus the coordinator when opts.hub (a hub URL is configured).
+ * plus the coordinator when opts.hub (a hub URL is configured), less the backlog when opts.shared (the project
+ * shares the main backlog chat: a live one of its own is left to its user, and none is opened).
  */
-export const keptKinds = (env: Env = process.env, { hub = false }: { hub?: boolean } = {}): string[] => [
-  ...KEPT_KINDS,
+export const keptKinds = (
+  env: Env = process.env,
+  { hub = false, shared = false }: { hub?: boolean; shared?: boolean } = {},
+): string[] => [
+  ...KEPT_KINDS.filter((kind) => !(shared && kind === "backlog")),
   ...(env.RISA_TENDER === "off" ? [] : [TENDER_KIND]),
   ...(hub ? [COORDINATOR_KIND] : []),
 ];

@@ -30,7 +30,7 @@ With no coordinator live, the dispatcher opens the task itself.
 ## While it runs
 
 - **One at a time:** start none while `.loops/.ships/.lock` stands in the main checkout.
-- **Nothing is pushed to the trunk** until it ends: a landing, a hot one too, waits for it in the landing line, and the ship waits for the one under way. The coordinator tells the backlog session when its ship starts and when it ends (`risa message <project> --to backlog "<text>"`).
+- **Nothing is pushed to the trunk** until it ends: a landing, a hot one too, waits for it in the landing line, and the ship waits for the one under way. The coordinator tells the backlog session when its ship starts and when it ends (`risa message <project> --to backlog "<text>"`; `<project>` is the main project when yours shares its backlog session, as your prompt says).
 - Run it as a job (`risa job start --label ship -- risa ship …`): your one wait (`risa wait any`) ends with it.
 
 ## After it

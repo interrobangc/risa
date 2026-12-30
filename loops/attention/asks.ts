@@ -20,7 +20,8 @@ import {
 } from "./ask-record.ts";
 import type { Answerer, Ask, AskInput, StandingReport } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
-import { storeFor } from "./asks-store.ts";
+import { askNamed, storeFor } from "./asks-store.ts";
+import type { AsksAt } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
 import { coordinatorsOwn } from "./reach.ts";
 
@@ -122,8 +123,8 @@ export function createAsk(
  * The ask from the folder, else from its archive (returned with `archived: true`); null when
  * there's none.
  */
-export function getAsk(dir: string, id: string): Ask | null {
-  const got = storeFor(dir).read(id);
+export function getAsk(at: AsksAt, id: string): Ask | null {
+  const got = storeFor(at).read(id);
   return got ? asRead(got) : null;
 }
 
@@ -151,7 +152,7 @@ const relayStep = (id: string, by: string | null | undefined) => {
  * session that answers a card, or another question, while away mode is on; the caller judged it may.
  */
 export function answerAsk(
-  dir: string,
+  at: AsksAt,
   id: string,
   reply: string,
   {
@@ -171,21 +172,22 @@ export function answerAsk(
   } = {},
 ): Ask {
   const text = String(reply ?? "").trim();
-  return storeFor(dir).change(
+  const name = askNamed(at, id);
+  return storeFor(at).change(
     id,
     (ask: Ask) => {
       if (ask.kind !== "question")
-        throw new AskError(`${id} is a report: it can't be answered (dismiss it with --done)`);
+        throw new AskError(`${name} is a report: it can't be answered (dismiss it with --done)`);
       if (ask.defaulted && ask.skeptic?.verdict === "decide")
         throw new AskError(
-          `${id} was decided by a skeptic: it took "${ask.answer}" (${ask.skeptic.why}), and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${id}`,
+          `${name} was decided by a skeptic: it took "${ask.answer}" (${ask.skeptic.why}), and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${name}`,
         );
       if (ask.defaulted)
         throw new AskError(
-          `${id} was decided for you: it took "${ask.answer}" at ${clock(ask.answeredAt)} after no answer, and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${id}`,
+          `${name} was decided for you: it took "${ask.answer}" at ${clock(ask.answeredAt)} after no answer, and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${name}`,
         );
-      if (ask.answeredAt) throw new AskError(`${id} is already answered: ${ask.answer}`);
-      if (ask.doneAt) throw new AskError(`${id} was dismissed`);
+      if (ask.answeredAt) throw new AskError(`${name} is already answered: ${ask.answer}`);
+      if (ask.doneAt) throw new AskError(`${name} was dismissed`);
       if (!text) throw new AskError("an answer needs a number or some text");
       const answer =
         /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
@@ -258,22 +260,22 @@ export const standingReportIn = (dir: string, report: StandingReport) =>
  * leave it. Returns { written, ask }: the ask written, else the one read.
  */
 export const changeAsk = (
-  dir: string,
+  at: AsksAt,
   id: string,
   write: (ask: Ask) => Ask | null,
   lockWaitMs?: number,
 ): { written: boolean; ask: Ask } => {
   let read: Ask | undefined;
-  const written = storeFor(dir).change(id, (a: Ask) => ((read = a), write(a)), { lockWaitMs });
+  const written = storeFor(at).change(id, (a: Ask) => ((read = a), write(a)), { lockWaitMs });
   return { written: written != null, ask: written ?? read };
 };
 
 /** Dismiss an ask (a read report, a question no longer needed); returns the ask. */
-export function dismissAsk(dir: string, id: string, { now, lockWaitMs }: WriteOpts = {}): Ask {
-  return storeFor(dir).change(
+export function dismissAsk(at: AsksAt, id: string, { now, lockWaitMs }: WriteOpts = {}): Ask {
+  return storeFor(at).change(
     id,
     (ask: Ask) => {
-      if (ask.doneAt) throw new AskError(`${id} was already dismissed`);
+      if (ask.doneAt) throw new AskError(`${askNamed(at, id)} was already dismissed`);
       return dismissed(ask, now);
     },
     { lockWaitMs },
@@ -316,27 +318,28 @@ export function endReport(
  * `<id> not dismissed: <why>` for a missing or already-dismissed one, and the rest go on.
  */
 export function dismissAsks(
-  dir: string,
+  at: AsksAt,
   ids: string[],
   { now, lockWaitMs }: WriteOpts = {},
 ): { lines: string[]; dismissed: string[] } {
   const lines: string[] = [];
   const dismissed: string[] = [];
   for (const id of ids) {
+    const name = askNamed(at, id);
     try {
-      dismissAsk(dir, id, { now, lockWaitMs });
+      dismissAsk(at, id, { now, lockWaitMs });
       dismissed.push(id);
-      lines.push(`${id} dismissed`);
+      lines.push(`${name} dismissed`);
     } catch (e) {
       if (!(e instanceof AskError)) throw e;
-      lines.push(`${id} not dismissed: ${e.message}`);
+      lines.push(`${name} not dismissed: ${e.message}`);
     }
   }
   return { lines, dismissed };
 }
 
-/** The questions awaiting an answer in DIR, oldest first. */
-export const awaitingAsks = (dir: string): Ask[] => storeFor(dir).list().map(asRead).filter(awaitsAnswer);
+/** The questions awaiting an answer at AT, oldest first. */
+export const awaitingAsks = (at: AsksAt): Ask[] => storeFor(at).list().map(asRead).filter(awaitsAnswer);
 
 /** Settle every due ask in dir; returns the asks it defaulted. A busy one is left for next time. */
 export function settleDue(dir: string, { now }: { now?: number } = {}): Ask[] {

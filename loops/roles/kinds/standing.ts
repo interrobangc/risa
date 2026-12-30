@@ -13,7 +13,11 @@ const TASK = new URL("../words/task.md", import.meta.url);
 const TENDER = new URL("../words/tender.md", import.meta.url);
 const TIDY = new URL("../words/tidy.md", import.meta.url);
 
-export type CoordinatorFacts = CommonFacts & { waits: readonly Wait[] };
+export type CoordinatorFacts = CommonFacts & {
+  waits: readonly Wait[];
+  /** The project whose backlog chat this one shares, keeping none of its own; null: it has its own. */
+  chat: string | null;
+};
 /** BRIEF: what the session that asked for this one wrote; null: none. */
 export type ResearcherFacts = CommonFacts & {
   name: string;
@@ -35,6 +39,10 @@ export function coordinator(c: Composer, facts: CoordinatorFacts): Prompt {
   if (additions) {
     c.choose("additions");
     c.fill({ additions_file: additions });
+  }
+  if (facts.chat !== null) {
+    c.choose("shares-chat");
+    c.fill({ chat_project: facts.chat });
   }
   c.prefsRead();
   return c.print(COORDINATOR, { waits: facts.waits });

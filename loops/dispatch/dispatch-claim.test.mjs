@@ -110,7 +110,8 @@ describe("fleet's door between ticks (RISA-1083)", () => {
     await loadHome(env);
     const steps = await loaded();
     const named = [
-      ...["digestOf", "digestStep", "charterOf", "targetOf", "digestBuilds", "digestsNow", "answersStep"],
+      ...["digestOf", "digestStep", "charterOf", "targetOf", "digestBuilds", "digestsNow", "publishedDigest"],
+      ...["answersStep"],
       ...["machineStep", "machineRecordOf", "machinesNow", "readyAll", "readinessOf"],
       ...["applyRanks", "ranksNow", "applyBudget", "budgetsNow"],
       ...["applyClaims", "claimsNow", "claimIn", "renewIn", "landIn", "dropIn"],

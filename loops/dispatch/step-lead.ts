@@ -32,6 +32,8 @@ export type LeadNow = {
   inboxWhy: string | null;
   /** Whether this machine leads the project; null: no lease in use (no inbox store, or claims not on the hub). */
   holds: boolean | null;
+  /** Since when this machine has held the lease, which names its term; null: it doesn't, or none is in use. */
+  since: string | null;
   /** Whether another machine was read as the project's lead: `notLead` says more than that. */
   away: boolean;
   /** Whether the lease was read and nobody holds it. */
@@ -120,6 +122,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       workOff: null,
       inboxWhy: null,
       holds: null,
+      since: null,
       away: false,
       vacant: false,
       target: null,
@@ -154,6 +157,7 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       // The answer stands from here: the lease is taken or renewed, so nothing after it that fails makes this
       // machine another than the lead the hub names (RISA-5483).
       now.holds = answer === null ? null : "holds" in answer && answer.holds;
+      now.since = answer !== null && "since" in answer && answer.since ? answer.since : null;
       now.away = answer !== null && "machine" in answer && answer.machine !== null;
       now.vacant = answer !== null && "machine" in answer && answer.machine === null;
       now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);

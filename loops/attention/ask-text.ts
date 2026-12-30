@@ -4,7 +4,7 @@ import { toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { span } from "../shared/span.ts";
-import { awaitsAnswer, decidedForYou } from "./ask-record.ts";
+import { awaitsAnswer, decidedForYou, inProject } from "./ask-record.ts";
 import type { Answerer, Ask, Owed } from "./ask-record.ts";
 
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */
@@ -32,6 +32,9 @@ export function countdown(ask: Ask, now: number = Date.now()): string {
     : `takes "${ask.recommended}": due (still answerable)`;
 }
 
+/** An ask as a reader here names it: one of another project's, which carries its `project`, as `<project>/<id>`. */
+export const nameOfAsk = (ask: Ask): string => (ask.project ? inProject(ask.project, ask.id) : ask.id);
+
 /** One line on what waits on the user (`asks --short`): open questions oldest first, then counts. */
 export function formatAsksShort(asks: Ask[], now: number = Date.now()): string {
   if (!asks.length) return "No open asks.";
@@ -40,7 +43,7 @@ export function formatAsksShort(asks: Ask[], now: number = Date.now()): string {
   const questions = asks
     .filter((a) => !decidedForYou(a) && a.kind !== "report")
     .sort((x, y) => Date.parse(x.askedAt) - Date.parse(y.askedAt))
-    .map((a) => `${a.id} ${a.topic} ${age(a.askedAt, now)}`);
+    .map((a) => `${nameOfAsk(a)} ${a.topic} ${age(a.askedAt, now)}`);
   const open = questions.length
     ? `${questions.length} open question${questions.length === 1 ? "" : "s"} (${questions.join(", ")})`
     : "No open questions";
@@ -80,7 +83,7 @@ export const answeredLine = (ask: Ask, now: number = Date.now()): string =>
  */
 export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string {
   const who = a.session ? `, ${a.session}` : "";
-  const lines = [`${a.id}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
+  const lines = [`${nameOfAsk(a)}  ${a.kind}  ${a.topic}  ${age(a.askedAt, now)} ago${who}`];
   // A plain `now` (the default, nothing said of it) reads as before.
   if (a.urgency && (a.urgency !== "now" || a.reasons?.length))
     lines[0] += `, blocks ${a.urgency}${a.reasons?.length ? ` (${a.reasons.join("; ")})` : ""}`;

@@ -34,7 +34,7 @@ type Own<K extends PromptKind> = Omit<PromptFacts[K], keyof CommonFacts>;
 
 const BACKLOG: Own<"backlog"> = {
   ...{ brief: null, peers: [], fleetLine: "", memoryLine: "", waits: [], persona: null },
-  ...{ extra: null, interactive: true, hub: true },
+  ...{ extra: null, interactive: true, hub: true, sharing: [] },
 };
 const HOTFIX: Own<"hotfix"> = { name: "trim", by: null, item: null, fix: null, persona: null, hub: true };
 const TRUNK_INBOX: Own<"inbox"> = {
@@ -116,7 +116,7 @@ export const researcher: Maker<"researcher"> = (extra, common) =>
 export const task: Maker<"task"> = (extra, common) =>
   prompt("task", { ...COMMON, ...common, name: "ship-v1", brief: "Ship it.", ...extra });
 export const coordinator: Maker<"coordinator"> = (extra, common) =>
-  prompt("coordinator", { ...COMMON, ...common, waits: [], ...extra });
+  prompt("coordinator", { ...COMMON, ...common, waits: [], chat: null, ...extra });
 
 /** Each kind with the least its facts may hold. */
 export const LEAST: Record<PromptKind, (common?: Partial<CommonFacts>) => Prompt> = {

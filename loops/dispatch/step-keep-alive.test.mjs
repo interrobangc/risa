@@ -338,6 +338,39 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
   });
 });
 
+describe("a project that shares the main backlog chat (RISA-1426)", () => {
+  /** What a dry tick decides of the backlog session, SHARED or not, with SESSIONS up. */
+  const decided = (/** @type {boolean} */ shared, /** @type {any[]} */ sessions = []) => {
+    const dir = testTempDir("kept-shared-");
+    const facts = /** @type {any} */ ({
+      p: { state: join(dir, "state"), sessions: dir },
+      g: { records: [], facts: { now: NOW, sessions, work: { on: true } } },
+      env: { RISA_MACHINE_CONFIG: "", RISA_HUB_URL: "", RISA_KEEP_SESSIONS: "on" },
+      mode: { dryRun: true, notLead: null },
+    });
+    const drain = { state: "normal", why: "" };
+    const more = { logins: null, inboxHeld: null, tick, away: false, vacant: false };
+    const { opening, decisions } = keepAliveStep.step(
+      facts,
+      /** @type {any} */ ({ drain, ...more, shared }),
+      () => {},
+    );
+    return { opening, kinds: decisions.map((d) => d.kind) };
+  };
+
+  it("has no backlog session opened or minded, live or not, and its other ones kept", () => {
+    for (const sessions of [[], [{ name: "backlog", kind: "backlog", live: true }]]) {
+      const { opening, kinds } = decided(true, sessions);
+      expect(kinds).not.toContain("backlog");
+      expect(opening).toContain("tender");
+    }
+  });
+
+  it("has one opened on the first tick it no longer shares it", () => {
+    expect(decided(false).opening).toContain("backlog");
+  });
+});
+
 describe("a throw once the lease has its answer (RISA-5483)", () => {
   it("leaves this machine the lead it is: the notice, the inbox's lease and the state each fail alone", () => {
     const dir = testTempDir("lead-throw-");

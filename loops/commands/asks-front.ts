@@ -2,9 +2,12 @@
 // tidy, the watch, the hand-overs and the move to the hub. Who relays, pushes or holds an ask is attention's.
 import type { MoveResult } from "../attention/asks-import.ts";
 import {
+  ALL_THERE,
   ARCHIVE_DAYS,
   REPORT_DAYS,
+  AskError,
   answeredLine,
+  askNamed,
   awaitsAnswer,
   clearShown,
   clock,
@@ -19,6 +22,7 @@ import {
   getAsk,
   handToCoordinator,
   handToUser,
+  joinPlans,
   lastShown,
   listAsks,
   markRelayed,
@@ -29,6 +33,7 @@ import {
   tidyAsks,
   watchAsks,
 } from "../attention/door.ts";
+import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { isLateCard } from "../planning/door.ts";
 import { awayNow, coordinatorLiveIn, factsPaths, fromOrchestrator } from "../sessions/door.ts";
@@ -38,13 +43,23 @@ import {
   askerLabel,
   askersBeside,
   gatherFacts,
-  goBetweenAttending,
+  goBetweenWord,
   relayFacts,
   relayTimes,
   whoIsLiveIn,
   windowsOf,
 } from "./ask-facts.ts";
 import { onHeldHub } from "./held-hub.ts";
+import {
+  askAt,
+  chatOf,
+  dismissAt,
+  markAt,
+  ownBeside,
+  sharedAsks,
+  sharingNow,
+  unreadLine,
+} from "./shared-asks.ts";
 
 /** What the tidy retires a report on. Landing loads here, on a tidy or a review: a list or a watch needs none of it. */
 const retiredBy = async (dir: string) => (await import("../landing/door.ts")).tidyFacts(factsPaths(dir).main);
@@ -98,22 +113,33 @@ export async function asks(argv: string[]) {
     return;
   }
   if (opts.done != null && opts.done.includes(",")) {
-    const ids = opts.done
+    const words: string[] = opts.done
       .split(",")
       .map((x: string) => x.trim())
       .filter(Boolean);
-    console.log(dismissAsks(dir, ids, { now: nowOf() }).lines.join("\n"));
+    const lines = words.flatMap((word) => {
+      try {
+        const { at, id } = dismissAt(word, { dir });
+        return dismissAsks(at, [id], { now: nowOf() }).lines;
+      } catch (e) {
+        if (!(e instanceof AskError)) throw e;
+        return [`${word} not dismissed: ${e.message}`];
+      }
+    });
+    console.log(lines.join("\n"));
     return;
   }
   if (opts.done != null) {
-    const a = dismissAsk(dir, opts.done, { now: nowOf() });
-    console.log(`${a.id} dismissed`);
+    const { at, id } = dismissAt(opts.done, { dir });
+    const a = dismissAsk(at, id, { now: nowOf() });
+    console.log(`${askNamed(at, a.id)} dismissed`);
     return;
   }
   if (opts.full || opts.show != null) return review(dir, opts.show);
   if (opts.relayed != null) {
-    const a = markRelayed(dir, opts.relayed, { pushed: Boolean(opts.pushed) });
-    console.log(`${a.id} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
+    const { at, id } = markAt(opts.relayed, { dir });
+    const a = markRelayed(at, id, { pushed: Boolean(opts.pushed) });
+    console.log(`${askNamed(at, a.id)} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
     return;
   }
   if (opts["to-user"] != null) {
@@ -127,7 +153,7 @@ export async function asks(argv: string[]) {
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
-    console.log(goBetweenAttending(dir) ? "live" : "none");
+    console.log(goBetweenWord(dir));
     return;
   }
   if (opts.watch) return watch(dir);
@@ -155,18 +181,35 @@ export async function asks(argv: string[]) {
     // The facts first: they take a while, and an ask answered meanwhile must not be listed.
     const facts = await relayFacts(dir);
     const now = nowOf();
-    const plan = relayPlan(listAsks(dir, { owed: isLateCard }), facts, now, {
+    const shared = await sharedHere(dir);
+    const ours = ownBeside(() => listAsks(dir, { owed: isLateCard }), shared);
+    const own = relayPlan(ours.asks, facts, now, {
       ...relayTimes(),
       label: (a) => askerLabel(dir, a.session),
     });
     if (!opts.json) sayAway();
-    console.log(
-      opts.json ? JSON.stringify(plan, null, 2) : formatRelay(plan, now, { reports: Boolean(opts.reports) }),
-    );
+    // Ranked by what each ask itself says: no session or row of another project is read.
+    const theirs = shared.flatMap((s) => {
+      if ("unread" in s) return [];
+      const there = { sessions: [], rows: [], live: ALL_THERE, promptAt: facts.promptAt };
+      return [relayPlan(s.asks, there, now, { ...relayTimes(), label: () => `${s.project} · ` })];
+    });
+    const plan = joinPlans([own, ...theirs]);
+    const unread = unreadOf(ours, shared);
+    if (opts.json) console.log(JSON.stringify(unread.length ? { ...plan, unread } : plan, null, 2));
+    else
+      console.log(
+        [formatRelay(plan, now, { reports: Boolean(opts.reports) }), ...unread.map(unreadLine)].join("\n\n"),
+      );
     return;
   }
   if (opts.short) {
-    console.log(formatAsksShort(listAsks(dir, { owed: isLateCard }), nowOf()));
+    // Those of the projects that share the chat too, relayed or not: a chat since closed may have shown one.
+    const shared = await sharedHere(dir);
+    const theirs = shared.flatMap((s) => ("unread" in s ? [] : s.asks));
+    const ours = ownBeside(() => listAsks(dir, { owed: isLateCard }), shared);
+    const line = formatAsksShort([...ours.asks, ...theirs], nowOf());
+    console.log([line, ...unreadOf(ours, shared).map(unreadLine)].join("\n"));
     return;
   }
   // The asks and the topics on one connection: a Node a call was half the listing (RISA-5323).
@@ -191,6 +234,20 @@ export async function asks(argv: string[]) {
   } else console.log(formatAsks(ranked, isLateCard, now));
 }
 
+/** Every shared project's asks, on one connection; none, and nothing read, for any but the main backlog chat. */
+const sharedHere = async (dir: string) =>
+  chatOf({ dir }) === "main" ? onHeldHub(async (hub) => sharedAsks({ dir, hub })) : [];
+
+/** What of the list couldn't be read. This project's own missing makes the command fail, once it has printed the rest. */
+function unreadOf(ours: ReturnType<typeof ownBeside>, shared: Awaited<ReturnType<typeof sharedHere>>) {
+  if (ours.unread.length) process.exitCode = 1;
+  return [...ours.unread, ...shared.flatMap((s) => ("unread" in s ? [s] : []))];
+}
+
+/** One ask in full, with its answer or its end. */
+const wholeAsk = (a: Ask, now: number): string =>
+  `${formatAsk(a, isLateCard, now)}${answeredLine(a, now)}${a.doneAt && !a.answeredAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}${a.archived ? "\n    (archived)" : ""}`;
+
 /** The relay's first line while away mode is on; a switch that can't be read is said, and the relay goes on. */
 function sayAway() {
   try {
@@ -210,8 +267,16 @@ function sayAway() {
  * say how many; --full shows the rest grouped (formatReview) and records their ids for
  * `asks --done --shown`, --show prints the one ask in full.
  */
-async function review(dir: string, id: string | undefined) {
+async function review(dir: string, word: string | undefined) {
   const now = nowOf();
+  const { at, id } = word == null ? { at: dir, id: word } : askAt(word, { dir });
+  // Whether the state has moved past it is judged by this project's registry and trunk: never another project's.
+  if (typeof at !== "string" && id != null) {
+    const a = getAsk(at, id);
+    if (!a) fail(`no ask ${word}`);
+    console.log(wholeAsk({ ...a, project: at.project }, now));
+    return;
+  }
   const all = listAsks(dir, { all: true });
   const past = {
     now,
@@ -224,9 +289,7 @@ async function review(dir: string, id: string | undefined) {
     if (!a) fail(`no ask ${id}`);
     const why = movedPastWhy(a, all, past);
     console.log(
-      why
-        ? `${a.id} left out (1 left out): the state has moved past it (${why}).`
-        : `${formatAsk(a, isLateCard, now)}${answeredLine(a, now)}${a.doneAt && !a.answeredAt ? `\n    (dismissed ${age(a.doneAt, now)} ago)` : ""}${a.archived ? "\n    (archived)" : ""}`,
+      why ? `${a.id} left out (1 left out): the state has moved past it (${why}).` : wholeAsk(a, now),
     );
     return;
   }
@@ -250,6 +313,8 @@ async function watch(dir: string) {
     print: console.log,
     live: whoIsLiveIn,
     windows: windowsOf(),
+    // Asked on each pass: the wait of a session that has just started may begin before its record is written.
+    shared: () => (chatOf({ dir }) === "main" ? sharingNow() : []),
   });
 }
 

@@ -62,6 +62,7 @@ describe("how long it stays up", () => {
       sessionsSec: 0,
       facts: {
         where: () => ({ lead: true, holderOf: () => null }),
+        shared: () => false,
         dispatcherLive: dispatcher,
         liveSessions: () => new Set(sessions()),
         sweep: async () => swept(),

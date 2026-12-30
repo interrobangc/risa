@@ -12,6 +12,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint or formatting, a type check, a build or the project's own check commands, and for a `--then` follow-up; tests, lint and formatting on named files start at once, and `RISA_LEASES=off` turns it off. One command mixing a heavy check with one that takes its own lease (`risa check`, `risa lease run`) is refused, naming the way. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
+- **One backlog session can serve several projects:** with `"shared": true` under `backlog` in its config, a project keeps no backlog session of its own, and the main project's (the one that sets `tool.self`) serves it. Its backlog mail goes to its coordinator, its questions reach you through the main session as `<project>/<id>`, and one is pushed to you when that session isn't open or hasn't relayed it in 10 minutes. `risa asks --go-between` has a third word for it, `away`. It is off by default. It needs the hub and an inbox store: without either it counts as off, and the dispatcher says why. Keep a coordinator with it, since backlog mail waits until one is open. A project does nothing; to turn it on, see `risa doc desk`, _Close a project's own chat_ (RISA-1426)
 
 ## v0.59.0
 

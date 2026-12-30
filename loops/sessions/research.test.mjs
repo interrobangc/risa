@@ -86,6 +86,22 @@ describe("edit, show and list", () => {
     expect(cli(["list", "--no-fetch"]).status).toBe(0);
   });
 
+  it("--over saves only over the text it was merged from", () => {
+    const was = join(root, "was.md");
+    writeFileSync(was, "");
+    expect(cli(["edit", "t", "--over", was], { input: "# T\n" }).status).toBe(0);
+    writeFileSync(was, cli(["show", "t"]).out);
+    cli(["append", "t", "another session's"]);
+    const between = onStore("research/t.md");
+    const late = cli(["edit", "t", "--over", was], { input: "# Merged\n" });
+    expect(late.status).toBe(1);
+    expect(late.err).toContain("changed since");
+    expect(onStore("research/t.md")).toBe(between);
+    writeFileSync(was, cli(["show", "t"]).out);
+    expect(cli(["edit", "t", "--over", was], { input: "# Merged\n" }).status).toBe(0);
+    expect(onStore("research/t.md")).toBe("# Merged");
+  });
+
   it("writes no commit for an edit with the note's own text", () => {
     cli(["edit", "t"], { input: "# T\n" });
     const before = commits();
