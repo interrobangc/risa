@@ -158,7 +158,8 @@ if (isMain(import.meta.url)) {
         if (rest.at(-2) === "--in") [, within] = rest.splice(-2);
         // The write that ends a start is when its session came up (removal-hold.ts).
         const opened = claimPid === undefined ? {} : { opened: true };
-        if (!writeRecord(dir, name, { ...parseFields(rest), ...opened }, { ifPid })) {
+        const written = writeRecord(dir, name, { ...parseFields(rest), ...opened }, { ifPid });
+        if (!written) {
           const pid = readRecord(dir, name)?.pid;
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);
         }
@@ -170,7 +171,7 @@ if (isMain(import.meta.url)) {
         // record's failure.
         if (claimPid !== undefined)
           try {
-            launchRecorded(dir, name);
+            launchRecorded(dir, name, written.dir);
             releasePending(dir, name, claimPid);
           } catch (e) {
             console.error(

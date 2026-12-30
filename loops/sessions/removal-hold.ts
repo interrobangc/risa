@@ -9,12 +9,13 @@
 //   - a removal takes its hold (holdFolder), then looks for both, and for sessions up there (lookIn).
 // The hold is of rm's own process: a killed one holds nothing. What a program's service brings back under
 // another pid asks nobody, so rm looks again just before the folder goes.
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { findUnhosted } from "../providers/door.ts";
 import { START_ROUNDING_MS, processOf, processTable } from "../shared/processes.ts";
 import { isHosted, liveState, rotatingNow } from "./liveness.ts";
 import {
+  isThere,
   launchFolder,
   liveDirRefusal,
   processIdOf,
@@ -46,11 +47,17 @@ function resolved(dir: string): string {
 }
 const within = (dir: string, folder: string) => dir === folder || dir.startsWith(folder + sep);
 
-/** The claims in SESSIONS whose files end in END, by the name before it, and whether the process of each may run. */
-function allClaims(sessions: string, end: string) {
+/** The claims in SESSIONS whose files end in END, by the name before it, and whether the process of each may run. ONLY: that session's alone, no other's file read. */
+function allClaims(sessions: string, end: string, only?: string) {
+  const nameOf = (f: string) => {
+    const name = f.slice(0, -end.length);
+    return end === LAUNCHING ? name.replace(LAUNCH, "") : name;
+  };
   let files: string[];
   try {
-    files = readdirSync(sessions).filter((f: string) => f.endsWith(end));
+    files = readdirSync(sessions).filter(
+      (f: string) => f.endsWith(end) && (only === undefined || nameOf(f) === only),
+    );
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return []; // no records folder yet
@@ -59,17 +66,7 @@ function allClaims(sessions: string, end: string) {
     const { claim, unread } = claimFile(join(sessions, f));
     // No word of what it holds is no word that it holds nothing.
     if (unread) throw new Error(`the claim ${f} can't be read (${unread})`);
-    const name = f.slice(0, -end.length);
-    return claim
-      ? [
-          {
-            name: end === LAUNCHING ? name.replace(LAUNCH, "") : name,
-            file: join(sessions, f),
-            claim,
-            runs: claimRuns(claim),
-          },
-        ]
-      : [];
+    return claim ? [{ name: nameOf(f), file: join(sessions, f), claim, runs: claimRuns(claim) }] : [];
   });
 }
 /** Those whose process may run. */
@@ -156,7 +153,8 @@ export function whileLaunching<T>(sessions: string, name: string, dir: string, r
   const file = join(sessions, `${name}.${process.pid}-${startedMs}${LAUNCHING}`);
   takeClaim(file, { pid: process.pid, startedMs, dir });
   // Each writes first and looks after, so of two launches at once neither misses the other.
-  const other = launchesOf(sessions, name).find(({ runs, claim }) => runs && claim.pid !== process.pid);
+  const others = allClaims(sessions, LAUNCHING, name).filter((c) => c.file !== file);
+  const other = others.find(({ runs, claim }) => runs && claim.pid !== process.pid);
   const why = other
     ? `${name} is already being launched (pid ${other.claim.pid})`
     : removalBars(sessions, name, dir, process.env.RISA_ROTATES);
@@ -164,22 +162,23 @@ export function whileLaunching<T>(sessions: string, name: string, dir: string, r
     rmSync(file, { force: true });
     throw new Error(why);
   }
+  // This one's claim says all that a dead launch's of the same folder did: so failed ones don't pile up.
+  for (const { file: former, claim } of others) if (isOf(claim, dir)) rmSync(former, { force: true });
   return run();
 }
 
-const launchesOf = (sessions: string, name: string) =>
-  allClaims(sessions, LAUNCHING).filter((c) => c.name === name);
+/** Whether CLAIM names the folder DIR; one that names none is of no known folder. */
+const isOf = (claim: { dir?: string }, dir: string) => !!claim.dir && resolved(claim.dir) === resolved(dir);
 
 /**
- * NAME's record is written: its launch's claim goes, and each of the name whose folder has. A former one's in another
- * folder stays, as the record says nothing of a session there.
+ * NAME's record is written, its folder DIR as that write gave it: its launch's claim goes, and each of the name whose
+ * folder has gone. A former one's in another folder stays, as the record says nothing of a session there; and all
+ * stay where the record names no folder.
  */
-export function launchRecorded(sessions: string, name: string): void {
-  const dir = readRecord(sessions, name)?.dir;
-  for (const { file, claim } of launchesOf(sessions, name)) {
-    const apart = dir && claim.dir && resolved(claim.dir) !== resolved(String(dir));
-    if (!apart || !existsSync(claim.dir ?? "")) rmSync(file, { force: true });
-  }
+export function launchRecorded(sessions: string, name: string, dir: unknown): void {
+  if (typeof dir !== "string" || !dir) return;
+  for (const { file, claim } of allClaims(sessions, LAUNCHING, name))
+    if (isOf(claim, dir) || (claim.dir && !isThere(claim.dir))) rmSync(file, { force: true });
 }
 
 /**
