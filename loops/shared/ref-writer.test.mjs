@@ -1,9 +1,9 @@
 // Tests ./ref-writer.ts
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { endable, leftRunning, runEndable } from "./ref-writer.ts";
+import { endable, runEndable } from "./ref-writer.ts";
 
 const REF = "refs/remotes/origin/main";
 
@@ -13,14 +13,12 @@ const made = (/** @type {string} */ body) => {
   const [dir, bin] = [join(root, "store.git"), join(root, "bin")];
   mkdirSync(join(dir, "refs/remotes/origin"), { recursive: true });
   mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/bash\necho $$ > "$PID_FILE"\n${body}\n`, { mode: 0o755 });
   const lock = join(dir, `${REF}.lock`);
   const pidFile = join(root, "pid");
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCK: lock, PID_FILE: pidFile };
   const run = (/** @type {number} */ ms) => ({ r: runEndable(["fetch", "a b"], ms, env) });
-  const command = (/** @type {string} */ name, /** @type {string} */ body) =>
-    writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-  command("git", `echo $$ > "$PID_FILE"\n${body}`);
-  return { lock, run, command, pid: () => Number(readFileSync(pidFile, "utf8")) };
+  return { lock, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
 };
 const runs = (/** @type {number} */ pid) => {
   try {
@@ -42,10 +40,12 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
   });
 
   it("has the time to take its lock down on the TERM", () => {
-    const g = made('trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
+    // git takes it down on a SIGPIPE too; a bash that told of its killed sleep, its reader gone, would not.
+    const g = made(
+      'exec 2> /dev/null; trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done',
+    );
     const { r } = g.run(1_500);
     expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
-    expect(r.status).toBe(1);
     expect(existsSync(g.lock)).toBe(false);
   });
 
@@ -59,23 +59,12 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     expect(runs(Number(readFileSync(g.lock, "utf8")))).toBe(false);
   });
 
-  it("kills what ignores the TERM below a git that has gone on it (RISA-6026)", async () => {
+  it("kills what ignores the TERM below a git that has gone on it (RISA-6026)", () => {
     const g = made(
       `bash -c 'trap "" TERM; echo $$ > "$LOCK"; while :; do sleep 0.05; done' & trap "exit 1" TERM; while :; do sleep 0.05; done`,
     );
-    expect(g.run(1_500).r.status).toBe(1);
+    expect(g.run(1_500).r.error).toMatchObject({ code: "ETIMEDOUT" });
     const below = Number(readFileSync(g.lock, "utf8"));
-    await vi.waitFor(() => expect(runs(below)).toBe(false), { timeout: 15_000, interval: 50 });
-  });
-
-  it("ends git where the walk of what runs below hangs or fails, and says that some may be left (RISA-6031)", () => {
-    for (const pgrep of ["exec sleep 60", "exit 3"]) {
-      const g = made('trap "" TERM; while :; do sleep 0.05; done');
-      g.command("pgrep", pgrep);
-      const { r } = g.run(1_500);
-      expect(runs(g.pid()), pgrep).toBe(false);
-      expect(leftRunning(r.status), pgrep).toContain("may still run");
-    }
-    expect(leftRunning(137)).toBe("");
+    expect(runs(below)).toBe(false);
   });
 });

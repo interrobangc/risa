@@ -43,7 +43,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { limitOf, msLeft } from "../shared/deadline.ts";
 import { tickRead } from "../shared/tick-memo.ts";
-import { endable, leftRunning } from "../shared/ref-writer.ts";
+import { endable } from "../shared/ref-writer.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -207,7 +207,7 @@ export const gitError = (e: unknown): string => {
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
-  return (lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "") + leftRunning(err?.status);
+  return lines.find((l) => /^(fatal|error):/.test(l)) ?? lines[0] ?? "";
 };
 
 /**

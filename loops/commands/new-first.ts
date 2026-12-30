@@ -21,7 +21,7 @@ import type {
 } from "../build/door.ts";
 import { newRules } from "../build/door.ts";
 import { idleDownTopics, sessionsDirFor } from "../sessions/door.ts";
-import { leftRunning, runEndable } from "../shared/ref-writer.ts";
+import { runEndable } from "../shared/ref-writer.ts";
 import { sh } from "../shared/shell-word.ts";
 import { type Asked, Ended, captured } from "./rm-read.ts";
 
@@ -338,7 +338,7 @@ export function fetchBranch(
     // Each try starts the fetch over, so one that is only slow never gets there by trying again (RISA-5586).
     const byHand = `git -C ${sh(main)} fetch origin ${sh(spec)}`;
     return {
-      unread: `its fetch took over ${ms / 1000} s${leftRunning(got.status)}; where origin answers, but slowly, let this end first: ${byHand}`,
+      unread: `its fetch took over ${ms / 1000} s; where origin answers, but slowly, let this end first: ${byHand}`,
     };
   }
   if (got.signal) return killed(got);
