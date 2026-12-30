@@ -1,89 +1,43 @@
 // The open leads of areas on a migrated hub (area-leads.ts), and what the request for one is refused for before
 // anything is filed (lead-request.ts), its brief kept in a real private store. Fictional projects and areas.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { childEnv } from "../test-support/test-env.mjs";
-import { freshHub, recordsHub } from "../test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { HARBOUR, leadProject, leadRow } from "../test-support/lead-fixture.ts";
+import { recordsHub } from "../test-support/test-hub.ts";
 import { closeLead, leadNotes, leadOf, markChartered, openLeads, putLead } from "./area-leads.ts";
 import { listLeads, prepareLead, unopened } from "./lead-request.ts";
-import { research } from "./research.ts";
 
-const PROJECT = "harbour";
 const NOW = Date.parse("2027-01-15T12:00:00Z");
 let root = "";
 let main = "";
 let brief = "";
 /** @type {NodeJS.ProcessEnv} */ let env = {};
-let drop = async () => {};
+let note = (/** @type {string} */ _name) => "";
+let remove = async () => {};
 
 beforeAll(async () => {
-  root = tempDir("area-leads-");
-  const hub = await freshHub(join(root, "hub"));
-  drop = hub.drop;
-  const store = join(root, "store.git");
-  runGroup("git", ["init", "-q", "--bare", "-b", "main", store]);
-  const clones = join(root, "clones");
-  storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
-    ["README.md"],
-    () => ({ "README.md": "the fixture store\n" }),
-    "fixture",
-    { log: () => {} },
-  );
-  main = join(root, "main");
-  mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
-  const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-  const config = join(main, "risa.json");
-  writeFileSync(
-    config,
-    JSON.stringify({ ...fixture, name: PROJECT, inbox: { repo: store, file: `${PROJECT}.md` } }),
-  );
+  ({ root, main, env, note, remove } = await leadProject());
   brief = join(root, "brief.md");
   writeFileSync(brief, "## From the user\n\n- keep the tide tables right\n");
-  env = childEnv({
-    HOME: root,
-    RISA_CONFIG: config,
-    RISA_HUB_URL: hub.url,
-    RISA_INBOX_STORE: clones,
-    RISA_MACHINE_CONFIG: "",
-    RISA_SESSIONS_DIR: join(main, ".loops", ".sessions"),
-  });
 });
-afterAll(async () => {
-  await drop();
-  removeTemp(root);
-});
-
-/** @returns {any} */
-const lead = (project, area, extra = {}) => ({
-  ...{ project, area, session: `lead-${area}`, model: "opus", request: "r1" },
-  openedAt: new Date(NOW).toISOString(),
-  ...extra,
-});
-const note = (/** @type {string} */ name) => {
-  /** @type {string[]} */ const out = [];
-  research(["show", name], { env, out: (l) => void out.push(l) });
-  return out.join("\n");
-};
+afterAll(() => remove());
 
 describe("the open leads", () => {
   const { hub } = recordsHub();
 
   it("are listed by project, one whose name starts another's kept apart", () => {
-    putLead(lead("bay", "ferries"), { hub });
-    putLead(lead("bay-north", "buoys"), { hub });
+    putLead(leadRow("bay", "ferries"), { hub });
+    putLead(leadRow("bay-north", "buoys"), { hub });
     expect(openLeads("bay", { hub }).map((l) => l.area)).toEqual(["ferries"]);
     expect(leadOf("bay", "buoys", { hub })).toBeNull();
     expect(leadOf("bay-north", "buoys", { hub })).toMatchObject({ session: "lead-buoys", charteredAt: null });
   });
 
   it("a second lead of an area loses, the same request's stays, and only its own request takes it back", () => {
-    expect(putLead(lead("cove", "tides"), { hub })).toBe(true);
-    expect(putLead(lead("cove", "tides", { request: "r2" }), { hub })).toBe(false);
-    expect(putLead(lead("cove", "tides"), { hub })).toBe(true);
+    expect(putLead(leadRow("cove", "tides"), { hub })).toBe(true);
+    expect(putLead(leadRow("cove", "tides", { request: "r2" }), { hub })).toBe(false);
+    expect(putLead(leadRow("cove", "tides"), { hub })).toBe(true);
     expect(closeLead("cove", "tides", { request: "r2", hub })).toBe(false);
     expect(leadOf("cove", "tides", { hub })?.request).toBe("r1");
     expect(closeLead("cove", "tides", { request: "r1", hub })).toBe(true);
@@ -91,7 +45,7 @@ describe("the open leads", () => {
   });
 
   it("a change made on a row read before another loses; the same charter again changes nothing", () => {
-    putLead(lead("cove", "piers"), { hub });
+    putLead(leadRow("cove", "piers"), { hub });
     const read = /** @type {any} */ (leadOf("cove", "piers", { hub }));
     const first = /** @type {any} */ (markChartered(read, "h1", NOW, { hub }));
     expect(first).toMatchObject({ revision: 1, charterHash: "h1" });
@@ -104,8 +58,8 @@ describe("the open leads", () => {
   });
 
   it("the hub itself keeps the first lead of an area, and the last charter written on it", () => {
-    expect(putLead(lead("cove", "buoys"), { env })).toBe(true);
-    expect(putLead(lead("cove", "buoys", { request: "r2" }), { env })).toBe(false);
+    expect(putLead(leadRow("cove", "buoys"), { env })).toBe(true);
+    expect(putLead(leadRow("cove", "buoys", { request: "r2" }), { env })).toBe(false);
     const read = /** @type {any} */ (leadOf("cove", "buoys", { env }));
     expect(markChartered(read, "h1", NOW, { env })).toMatchObject({ revision: 1 });
     expect(markChartered(read, "h2", NOW, { env })).toBeNull();
@@ -138,7 +92,7 @@ describe("a lead asked for", () => {
 
   it("has its brief in the area's record first", () => {
     ask("tides");
-    expect(note(leadNotes(PROJECT, "tides").record)).toContain("keep the tide tables right");
+    expect(note(leadNotes(HARBOUR, "tides").record)).toContain("keep the tide tables right");
   });
 
   it("is refused with no brief, no hub, no store, too long a name, a topic of its session's name", () => {
@@ -150,11 +104,11 @@ describe("a lead asked for", () => {
     mkdirSync(join(main, ".loops", "lead-reefs"));
     expect(() => ask("reefs")).toThrow(/topic/);
     expect(() => ask("gulls", { over: { RISA_INBOX_STORE: join(root, "none") } })).toThrow(/private store/);
-    expect(() => note(leadNotes(PROJECT, "gulls").record)).toThrow();
+    expect(() => note(leadNotes(HARBOUR, "gulls").record)).toThrow();
   });
 
   it("is refused while the area's lead is open, or a session of its name is still up", () => {
-    putLead(lead(PROJECT, "locks", { request: "r4" }), { env });
+    putLead(leadRow(HARBOUR, "locks", { request: "r4" }), { env });
     expect(() => ask("locks")).toThrow(/open lead/);
     const record = join(String(env.RISA_SESSIONS_DIR), "lead-locks.json");
     writeFileSync(

@@ -37,11 +37,17 @@ async function report(session: string, text: string): Promise<void> {
   createAsk(dir, { kind: "report", topic: "backlog", session, text });
 }
 
+/** The project whose backlog chat MAIN's shares; null: it has its own. Throws when it can't be told. */
+async function chat(main: string, env: NodeJS.ProcessEnv): Promise<string | null> {
+  const shared = (await import("./shared-facts.ts")).sharedOf(main, env);
+  return shared.on ? shared.main : null;
+}
+
 /** The names of the project's topics, in its registry. */
 const topics = () => prdRows(process.env.RISA_MAIN || process.cwd()).map((row) => row.topic);
 
 if (isMain(import.meta.url)) {
-  sessionCommand(process.argv.slice(2), { plans, send, report, topics }).catch((e) => {
+  sessionCommand(process.argv.slice(2), { plans, send, report, topics, chat }).catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(isRequestError(e) ? 2 : 1);
   });

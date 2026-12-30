@@ -49,6 +49,8 @@
 // Notices for its topic from other sessions are listed to read, never blocking
 // (not for a slice: its orchestrator reads them).
 //
+// A lead (RISA-1427) that is clean is closed first, its row on the hub removed, or it would be opened again; a hub
+// that is down ends nothing.
 // Clean: it prints the hand-off line, releases the leases the session itself
 // holds (its claude's pid, or a holder that is gone), marks its record `bye`
 // (the keep-alive reads that end as clean) and ends the session through
@@ -76,6 +78,7 @@ import { nameOf, topicOfName } from "../roles/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { OPEN, byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye-verdict.ts";
 import type { Facts, Lease } from "./bye-verdict.ts";
+import { isLead } from "./lead-name.ts";
 import { recordOfClaude } from "./record-target.ts";
 import { defaultDir, readRecords, takenBy, writeRecord } from "./record.ts";
 
@@ -99,6 +102,8 @@ export type ByeGiven<L extends Lease = Lease> = {
   release: (lease: L) => string;
   /** The questions session NAME filed from this machine that still await an answer. */
   asks: (main: string, name: string, env: Env) => Facts["asks"];
+  /** Closes the lead whose session is NAME for good; whether it was still open. Throws when that can't be told. */
+  closeLead: (name: string, env: Env) => boolean;
   /** TOPIC's notices from other sessions than NAME. */
   notices: (main: string, topic: string, name: string, env: Env) => Facts["notices"];
 };
@@ -170,7 +175,7 @@ export function goneBranch(name: string, has: (b: string) => boolean) {
 async function gather<L extends Lease>(
   given: ByeGiven<L>,
   { cwd = process.cwd(), env = process.env, handed = [] as string[] } = {},
-): Promise<Omit<Facts, "leases"> & { leases: L[] }> {
+): Promise<Omit<Facts, "leases"> & { leases: L[]; lead: boolean }> {
   const main = mainCheckout();
   const loops = join(main, ".loops");
   const trunk = env.TRUNK || "dev";
@@ -313,6 +318,7 @@ async function gather<L extends Lease>(
 
   return {
     role,
+    lead: role !== "slice" && isLead(rec?.record),
     name,
     topic,
     sessionPid,
@@ -443,6 +449,16 @@ export async function byeCommand<L extends Lease>(argv: string[], given: ByeGive
   else for (const line of byeLines(facts, verdict, { dryRun })) console.log(line);
   if (!verdict.clean) process.exit(OPEN);
   if (dryRun || json || facts.role === "slice") process.exit(0);
+  // Before anything is let go: a lead whose row stays is opened again.
+  if (facts.lead)
+    try {
+      if (given.closeLead(facts.name, process.env)) console.log(`${facts.name} is closed for good.`);
+    } catch (e) {
+      console.error(
+        `bye: ${facts.name} couldn't be closed, and would be opened again, so nothing was ended; run it again once the hub answers: ${e instanceof Error ? e.message : e}`,
+      );
+      process.exit(1);
+    }
   for (const l of released) {
     const went = given.release(l);
     if (went === "handed") console.log(`bye: a live taker that had joined it has the lease ${l.path} now.`);

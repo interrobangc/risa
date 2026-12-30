@@ -13,7 +13,7 @@ For a lead `risa session leads` calls not chartered. The user opens your chat fo
 
 1. **Read the record,** which opens with the brief you were asked for with, and the research topic it names, if any (`risa research show <topic>`, its `<topic>-outputs` first).
 2. **Say in a few lines what you take your job to be,** then ask what you can't tell: one thing at a time, in plain text, never in a dialog. Keep it short.
-3. **Draft the charter** in a file under `$TMPDIR` and show it to the user: four `##` headings, each with a few plain lines.
+3. **Draft the charter** in a file under `$TMPDIR` and show it to the user: four `##` headings, each with a few plain lines, 1,500 characters in all at most.
    - _Owns_: the area, and where it ends.
    - _Decides alone_: what you may settle without the user.
    - _Brings to the user_: what goes to them first.

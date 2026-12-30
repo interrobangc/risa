@@ -7,6 +7,8 @@
 //                                 it is kept as `asked`, and a message brings the asker what came of it
 //                                 a lead's (<name>: its area) is checked first and its brief kept (lead-request.ts)
 //   session leads                 the open leads
+//   session charter --from <file> --okayed "<words>"   a lead's own charter, saved and told (lead-charter.ts)
+//   session close lead-<area> --by "<words>"   a lead ended for good, on the user's word (lead-close.ts)
 //   session open <rN>             opens an asked one: the coordinator's, or the user's own terminal's
 //   session requests [--json]     pending ones, then those settled in the last day
 //   session wait <rN> [--timeout s]   until the start watch confirms the request's
@@ -23,6 +25,7 @@ import { callerIdentity, sessionAbove } from "./caller-identity.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { handOverTo, nowRefusal, toCoordinator } from "./hand-over.ts";
 import type { HandsOver, Send } from "./hand-over.ts";
+import type { LeadGiven } from "./lead-charter.ts";
 import { isLead } from "./lead-name.ts";
 import { recordLive } from "./liveness.ts";
 import { readRecord } from "./record.ts";
@@ -148,7 +151,7 @@ async function waitFor(dir: string, args: string[]) {
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
  * send when the coordinator is told, REPORT for the report filed where there is no hub, TOPICS for the names of
- * the project's topics when a lead is. Throws a RequestError on a bad call.
+ * the project's topics when a lead is, CHAT for the project whose backlog chat a charter is told in. Throws a RequestError on a bad call.
  */
 export async function sessionCommand(
   argv: string[],
@@ -157,17 +160,23 @@ export async function sessionCommand(
     send,
     report,
     topics,
+    chat,
   }: {
     plans: () => PlanReader | Promise<PlanReader>;
     send: () => Send | Promise<Send>;
     report: Report;
     topics: () => string[];
+    chat: LeadGiven["chat"];
   },
 ) {
   const main = process.env.RISA_MAIN || process.cwd();
   const [cmd, ...rest] = argv;
   if (cmd === "mark") return markSession(rest, { main, env: process.env, send });
   if (cmd === "unmarked") return tellUnmarked(rest, { main, env: process.env, send, report });
+  if (cmd === "charter")
+    return (await import("./lead-charter.ts")).saveCharter(rest, { main, env: process.env, send, chat });
+  if (cmd === "close")
+    return (await import("./lead-close.ts")).closeByWord(rest, { main, env: process.env, send });
   const dir = process.env.RISA_REQUESTS_DIR;
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   if (cmd === "start") {

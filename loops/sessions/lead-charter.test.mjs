@@ -1,0 +1,145 @@
+// A lead's charter saved and told (lead-charter.ts), and a lead closed on the user's word (lead-close.ts), on a
+// migrated hub and a real private store; the messages are caught at the send. Fictional areas.
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { HARBOUR, leadProject, leadRow } from "../test-support/lead-fixture.ts";
+import { closeLead, leadNotes, leadOf, putLead } from "./area-leads.ts";
+import { HEADINGS, charterProblem, saveCharter } from "./lead-charter.ts";
+import { closeByWord, comesBack } from "./lead-close.ts";
+import { RequestError } from "./request-error.ts";
+
+const TEXT = HEADINGS.map((h) => `## ${h}\n\nThe tide tables: ${h.toLowerCase()}.`).join("\n\n");
+const YES = "yes, that is it";
+/** @type {Awaited<ReturnType<typeof leadProject>>} */ let made;
+/** @type {any[]} */ let sent = [];
+/** Whose messages fail. */
+let failing = "";
+
+/** The hub's part in it: a message sent again under its id is the same one. */
+const send = (/** @type {any} */ m) => {
+  if (m.to === failing) throw new Error("no room in the outbox");
+  if (!m.storeId || !sent.some((s) => s.storeId === m.storeId)) sent.push(m);
+  return `sent to ${m.to}`;
+};
+const row = () => leadOf(HARBOUR, "tides", { env: made.env });
+const as = (/** @type {string} */ session) => ({ ...made.env, RISA_SESSION_NAME: session });
+/** The lead's charter TEXT saved; BY another session, or in a project whose backlog chat is CHAT's. */
+const charter = (text = TEXT, { by = "lead-tides", chat = /** @type {string | null} */ (null) } = {}) => {
+  const file = join(made.root, "charter.md");
+  writeFileSync(file, text);
+  const given = { main: made.main, env: as(by), send: () => send, chat: () => chat };
+  return saveCharter(["--from", file, "--okayed", YES], given);
+};
+const close = (/** @type {string} */ by, /** @type {string[]} */ ...args) =>
+  closeByWord(["lead-tides", ...args], { main: made.main, env: as(by), send: () => send });
+/** @returns {string[]} */
+const reached = () => sent.map((m) => `${m.project}: ${m.to}`);
+
+beforeAll(async () => {
+  made = await leadProject();
+  const dir = String(made.env.RISA_SESSIONS_DIR);
+  for (const [name, role] of [
+    ["lead-tides", "lead"],
+    ["researcher-gulls", "researcher"],
+    ["backlog", ""],
+  ])
+    writeFileSync(join(dir, `${name}.json`), JSON.stringify({ kind: "backlog", ...(role ? { role } : {}) }));
+});
+afterAll(() => made.remove());
+beforeEach(() => {
+  sent = [];
+  failing = "";
+  closeLead(HARBOUR, "tides", { env: made.env });
+  putLead(leadRow(HARBOUR, "tides"), { env: made.env });
+});
+
+describe("a charter", () => {
+  it("has the four headings, each once with text under it, and is short enough to send whole", () => {
+    expect(charterProblem(TEXT)).toBeNull();
+    for (const h of HEADINGS) {
+      expect(charterProblem(TEXT.replace(`## ${h}`, "## Other"))).toContain(h);
+      expect(charterProblem(`${TEXT}\n\n## ${h}\n\nAgain.`)).toContain(h);
+      expect(charterProblem(TEXT.replace(`The tide tables: ${h.toLowerCase()}.`, "### Later"))).toContain(h);
+    }
+    expect(charterProblem(`${TEXT}\n${"The long tide. ".repeat(100)}`)).toContain("shorten");
+  });
+
+  it("lacking a heading saves and sends nothing", async () => {
+    await expect(charter("## Owns\n\nThe tides.")).rejects.toThrow(RequestError);
+    expect(sent).toEqual([]);
+    expect(row()?.charteredAt).toBeNull();
+    expect(() => made.note(leadNotes(HARBOUR, "tides").charter)).toThrow();
+  });
+
+  it("is kept with the user's words, dated on the row, and told to both; a correction too", async () => {
+    await charter();
+    expect(made.note(leadNotes(HARBOUR, "tides").charter)).toContain(YES);
+    expect(row()?.charteredAt).toBeTruthy();
+    expect(reached()).toEqual([`${HARBOUR}: coordinator`, `${HARBOUR}: backlog`]);
+    for (const { text, session } of sent) {
+      expect(session).toBe("lead-tides");
+      expect(text).toContain(TEXT);
+      expect(text).toContain(YES);
+    }
+    const changed = TEXT.replace("The tide tables", "The tide tables and the locks");
+    await charter(changed);
+    expect(made.note(leadNotes(HARBOUR, "tides").charter)).toContain("and the locks");
+    expect(sent).toHaveLength(4);
+    // Back to the first text: news again.
+    await charter();
+    expect(sent).toHaveLength(6);
+  });
+
+  it("said again reaches only who was left out", async () => {
+    failing = "backlog";
+    await expect(charter()).rejects.toThrow(/backlog/);
+    expect(row()?.charteredAt).toBeTruthy();
+    failing = "";
+    await charter();
+    await charter();
+    expect(reached()).toEqual([`${HARBOUR}: coordinator`, `${HARBOUR}: backlog`]);
+  });
+
+  it("in a project that shares the main backlog chat reaches that chat, and its own coordinator once", async () => {
+    await charter(TEXT, { chat: "bay" });
+    expect(reached()).toEqual([`${HARBOUR}: coordinator`, "bay: backlog"]);
+  });
+
+  it("is only an open lead's to save", async () => {
+    await expect(charter(TEXT, { by: "researcher-gulls" })).rejects.toThrow(RequestError);
+    closeLead(HARBOUR, "tides", { env: made.env });
+    await expect(charter()).rejects.toThrow(RequestError);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("a lead closed", () => {
+  it("on the user's words has its row removed and is told, the words in its record", async () => {
+    await close("backlog", "--by", "the tides are done");
+    expect(row()).toBeNull();
+    expect(reached()).toEqual([`${HARBOUR}: lead-tides`]);
+    expect(made.note(leadNotes(HARBOUR, "tides").record)).toContain("the tides are done");
+    await expect(close("backlog", "--by", "again")).rejects.toThrow(/no open lead/);
+  });
+
+  it("needs the user's words from a session, and is no other session's to do", async () => {
+    await expect(close("backlog")).rejects.toThrow(RequestError);
+    await expect(close("researcher-gulls", "--by", "they said so")).rejects.toThrow(RequestError);
+    expect(row()).not.toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it("stays open when it can't be told", async () => {
+    failing = "lead-tides";
+    await expect(close("coordinator", "--by", "the tides are done")).rejects.toThrow(/outbox/);
+    expect(row()).not.toBeNull();
+  });
+
+  it("is said to come back after a plain end only while it is open", () => {
+    expect(comesBack("lead-tides", made.env)).toContain("session close lead-tides");
+    expect(comesBack("researcher-gulls", made.env)).toBeNull();
+    closeLead(HARBOUR, "tides", { env: made.env });
+    expect(comesBack("lead-tides", made.env)).toBeNull();
+  });
+});

@@ -195,6 +195,9 @@ export const leadsProject = onCall(areaLeadsModule, "leadsProject");
 export const openLeads = onCall(areaLeadsModule, "openLeads");
 export const putLead = onCall(areaLeadsModule, "putLead");
 export type { AreaLead } from "./area-leads.ts";
+const leadCloseModule = (): typeof import("./lead-close.ts") => require("./lead-close.ts");
+export const signedOff = onCall(leadCloseModule, "signedOff");
+export const comesBack = onCall(leadCloseModule, "comesBack");
 
 const requestTextModule = (): typeof import("./request-text.ts") => require("./request-text.ts");
 export const askerText = onCall(requestTextModule, "askerText");

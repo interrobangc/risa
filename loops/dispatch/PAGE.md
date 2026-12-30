@@ -43,6 +43,10 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 A project whose key `backlog.shared` counts keeps no backlog session (RISA-1426). `step-shared.ts` reads that once a tick, and the keep-alive, the drain, the digest and the asks' fallback are handed the answer; a tick that can't read it goes by the last one told. A change, either way, is told the tick it is seen: the digest, the project's coordinator, then the main project's backlog session, each once. One told to only some of them is told again, or taken back when the key went back. A machine that has just taken the lead goes by the project's published digest, not its own state: another machine may have told a change meanwhile, or died with one half told (the digest's `sharing`). While it can't read that, it writes no digest over it. Whether the main one is live is the hub's to say, handed in (`mainChatLive`).
 
+## The leads of areas
+
+`step-area-leads.ts` reads the project's open leads once a tick, and the keep-alive takes each as one more name to keep (RISA-1427): the same grace, question and holds, under the kind `backlog`. One live on another machine is left there, and with the leads or that unread none is opened. A request for a lead puts its row before its session starts and takes it back when that comes to nothing (`lead-door.ts`). A live lead whose usage limit has reset is sent one message.
+
 ## Others must never
 
 - Read or write `.dispatch.json`, `.dispatch.lock`, `.dispatch.log`, `.watchdog.json`, `.dispatch-intent.json` or the incident file by path, or build those paths. _Mistake: fourteen files did._
