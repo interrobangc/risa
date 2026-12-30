@@ -4,7 +4,7 @@ The session reads `{{prd}} prompt coordinator` instead.
 
 ## What it is
 
-The project's standing session for the backlog session's work that isn't the user's: the mailbox, the reports the tender leaves, healing stalled lanes and tooling (an urgent code fix is a hotfix it opens), releases, and row moves on priorities the user stated. Each act gets a one-line report the user can veto after; nobody answers in its tab.
+The project's standing session for the backlog session's work that isn't the user's: the mailbox, the reports the tender leaves, healing stalled lanes and tooling (an urgent code fix is a hotfix it opens), releases, and row moves on priorities the user stated. Each act gets a one-line report the user can veto after; nobody reads its chat but while they write in it, so it narrates nothing there.
 
 ## Starting it
 

@@ -15,6 +15,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A removal keeps the worktree of a Codex session that runs with no record,** its start cut off before that was written, and names its process: `risa rm` and a finish removed the folder under it. A project does nothing (RISA-5990)
 - **A git fetch that ignores its stop no longer holds the dispatcher's tick or a start:** it is killed two seconds later. A new worktree refused because its fetch took over 60 s now gives the command that lets the fetch end first (RISA-5692, RISA-5586)
 - **A hand-over that can't read the session's record again says so,** and which value it goes by; and a start given `--came-unmarked` with no hand-over behind it goes on without it, saying so (RISA-6007, RISA-6006)
+- **A Codex session shows what it does and how full it is:** the hub's session list says working or idle and gives its context size by its driver's own files, where it said unknown and none, and the machine's session scan lists it. A project does nothing (RISA-6029)
+- **A message reaches a hotfix that runs on another machine:** `risa message <project> --to hotfix-<slug>`, or any session whose name holds no topic, finds it in the hub's session list, where it was refused as not live. A project does nothing (RISA-6036)
+- **The coordinator no longer narrates in its own chat:** unless the user writes to it there, it gives no commentary and no summary, and sends the backlog session what the user would want to know (RISA-6018)
+- **What a hung git fetch had started is killed with it,** also where git itself had gone, and a list of it that hangs no longer holds the fetch; the failure says when something may still run (RISA-6026, RISA-6031, RISA-6032)
+- **A launch refused because its worktree is being removed leaves no claim behind** (RISA-6028), and a store whose remote was emptied says when its old copy is read still (RISA-6033)
 
 ## v0.61.0
 

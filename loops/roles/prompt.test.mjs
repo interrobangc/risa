@@ -271,6 +271,11 @@ describe("the coordinator, the tender, a researcher and a task", () => {
     }
   });
 
+  it("a coordinator is given no persona's log to write, even where the machine has a flavor (RISA-6018)", () => {
+    const persona = { persona: { rank: "Lieutenant", name: "Tilly" }, flavor: "starfleet" };
+    expect(coordinator({ persona }).sections).not.toContain("flavor");
+  });
+
   it("a coordinator is told whose chat its project shares, and only then", () => {
     expect(coordinator({ chat: "oven-works" }).sections).toEqual(["coordinator", "shares-chat"]);
     expect(LEAST.coordinator().sections).not.toContain("shares-chat");
