@@ -99,6 +99,7 @@ function currentGateStatus(/** @type {Io} */ io, /** @type {string} */ sha) {
     if (!Array.isArray(list)) return undefined;
     return list.find((s) => s?.context === GATE_CONTEXT) ?? null;
   } catch {
+    // fallback: undefined is "can't be read", which the callers handle
     return undefined;
   }
 }

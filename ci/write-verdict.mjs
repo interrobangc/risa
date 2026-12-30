@@ -428,7 +428,8 @@ const readJson = (/** @type {string | undefined} */ file) => {
   if (!file || !existsSync(file)) return null;
   try {
     return JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    console.error(`write-verdict: ${file} can't be read: ${/** @type {Error} */ (e).message}`);
     return null;
   }
 };

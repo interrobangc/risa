@@ -13,7 +13,7 @@ import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { hermeticEnv } from "../loops/test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict, verdictLines } from "./ci-runs.mjs";
@@ -658,6 +658,20 @@ describe("a verdict the workflow writes", () => {
     expect(verdict?.kind).toBe("file");
     expect(verdict?.failed.tests).toEqual([]);
     expect(verdict?.failed.jobs.length).toBeGreaterThan(0);
+  });
+
+  it("says a report that won't parse, and still writes the verdict (RISA-2819)", async () => {
+    const report = join(temp(), "vitest.json");
+    writeFileSync(report, "{ cut short");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { verdict } = readBack(await write({ CHECK_OUTCOME: "failure", VERDICT_REPORT: report }));
+      expect(verdict?.kind).toBe("file");
+      const lines = error.mock.calls.map(([l]) => String(l));
+      expect(lines.filter((l) => l.startsWith("write-verdict:") && l.includes(report))).toHaveLength(1);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("reads back infra when the check never ran", async () => {

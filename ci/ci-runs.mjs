@@ -55,6 +55,7 @@ export function listRuns(/** @type {Io} */ io, /** @type {string[]} */ filter) {
   try {
     return JSON.parse(r.out || "[]").filter((/** @type {Run} */ run) => run.workflowName === WORKFLOW_NAME);
   } catch {
+    // fallback: null is "GitHub can't be read", which the callers handle
     return null;
   }
 }
@@ -125,7 +126,8 @@ export function readVerdict(
     if (!r.ok) return null;
     const verdict = JSON.parse(readFileSync(join(dir, VERDICT_FILE), "utf8"));
     return isVerdict(verdict) ? verdict : null;
-  } catch {
+  } catch (e) {
+    console.error(`ci-runs: run ${runId}'s verdict can't be read: ${/** @type {Error} */ (e).message}`);
     return null;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -352,6 +354,7 @@ async function followRun(
       try {
         state = JSON.parse(r.out);
       } catch {
+        // fallback: counted as a failed poll, below
         state = null;
       }
     }

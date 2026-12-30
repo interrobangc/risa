@@ -364,6 +364,7 @@ function ranAndPassed(v, fails, target, key) {
   try {
     tier = tiers.fileTier(file);
   } catch {
+    // fallback: a file in no tier ran in none
     return false;
   }
   const ran = v.narrowed

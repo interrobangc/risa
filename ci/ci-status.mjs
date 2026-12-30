@@ -26,6 +26,7 @@ function cachedJson(/** @type {Cache | undefined} */ cache, /** @type {string} *
   try {
     return JSON.parse(cache?.read(name) ?? "null");
   } catch {
+    // fallback: a broken cache entry is no entry: GitHub is asked again
     return null;
   }
 }

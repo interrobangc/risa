@@ -29,6 +29,7 @@ function backlogJson(args, opts) {
   try {
     return JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
   } catch {
+    // fallback: null is "can't be read", which the callers handle
     return null;
   }
 }
