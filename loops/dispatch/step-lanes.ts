@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { downTopics, laneAccounts } from "../scheduling/door.ts";
-import type { Claims } from "../scheduling/door.ts";
+import { laneAccounts, lanesNow } from "../scheduling/door.ts";
+import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { FleetDigest } from "./project-load.ts";
@@ -79,6 +79,8 @@ type Earlier = {
   machine: string;
   lead: boolean;
   rows: { topic: string; state: string }[];
+  /** The pick's facts: which lanes are parked is judged on them. */
+  read: PickFacts;
   claimed: string | null;
   worktrees?: { name: string; branch: string; dir: string }[];
   account?: (topic: string) => string | null;
@@ -90,14 +92,14 @@ type Earlier = {
  * goes once its row reads done. The re-claim
  * (fleet-state-2-3): a topic this machine runs (runningHere over WORKTREES, the tick's list) with no claim row
  * for the project is claimed again as a start claims. No write on a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
- * tick is renewed onto the new account now, due or not. A down topic's names no account (RISA-5570).
+ * tick is renewed onto the new account now, due or not. A parked topic's names no account (RISA-5570).
  */
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
   name: "fleet: the lane step",
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode: { dryRun } }, earlier, say) {
-    const { fleet, target, claims, machine, lead, rows, claimed, worktrees = [], account } = earlier;
+    const { fleet, target, claims, machine, lead, rows, claimed, worktrees = [], account, read } = earlier;
     if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return;
     const { renewIn, landIn, dropIn, claimIn, runningHere } = fleet;
     const now = g.facts.now;
@@ -130,14 +132,14 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
         return null;
       }
     };
-    const down = [...downTopics(g.facts)];
+    const parked = [...lanesNow(read).parked];
     const { lines } = fleet.laneStep({
       project,
       machine,
       lanes,
       claims,
       accountOf,
-      down,
+      down: parked,
       renew: (c, on) =>
         dryRun ||
         renewIn(target.store, {
@@ -159,7 +161,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
           project,
           topic,
           machine,
-          account: down.includes(topic) ? null : (account?.(topic) ?? null),
+          account: parked.includes(topic) ? null : (account?.(topic) ?? null),
           at,
         }),
     });

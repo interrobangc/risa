@@ -159,7 +159,7 @@ export function runningHere({
  * worktree is here) is renewed once RENEW_MS has passed since its last renewal, or at once when ACCOUNTOF
  * (the account the topic's lane runs on now, null: not known) names another account than the claim's, and
  * RENEW is handed that account (RISA-1782: the fleet's count follows the lane), undefined where it isn't known. The
- * claim of a topic in DOWN (no lane: scheduling's downTopics) is renewed with null, at once and then as any: it stays
+ * claim of a topic in DOWN (it holds no lane: lanesNow's parked) is renewed with null, at once and then as any: it stays
  * this machine's and counts in no account's budget, so the topic it waits on can start (RISA-5570). One whose
  * topic isn't in LANES (the worktree went) is landed when MERGED says its prd/ branch is in
  * origin's trunk, else dropped. A landed claim (any machine's) on a topic in DONE (the
@@ -219,7 +219,7 @@ export function laneStep({
         const last = Date.parse(c.renewedAt ?? c.at ?? "");
         const account = down.includes(c.topic) ? null : (accountOf?.(c.topic) ?? undefined);
         if (account === null && c.account)
-          act(`renewed ${name}: it is down, and counts on no account`, () => renew(c, null));
+          act(`renewed ${name}: it is parked, and counts on no account`, () => renew(c, null));
         else if (account && account !== c.account)
           act(`renewed ${name}: its lane is on ${account} now`, () => renew(c, account));
         else if (!Number.isFinite(last) || now - last >= RENEW_MS)

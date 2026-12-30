@@ -742,6 +742,7 @@ describe("a checkout that takes no new work", () => {
         machine: "galley",
         lead: true,
         rows: [{ topic: "dough-log", state: "running" }],
+        read: { rows: [] },
         claimed: null,
       }),
       (l) => said.push(l),
