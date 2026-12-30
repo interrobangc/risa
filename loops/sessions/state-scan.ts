@@ -130,7 +130,11 @@ export function accountOf(dir: string | undefined, accounts: MachineAccount[], h
   return accounts.find((a) => real(expand(a.dir, home)) === folder)?.name ?? folder;
 }
 
-const STATES = { working: "busy", "waiting-on-user": "busy", idle: "idle" } as const;
+const STATES: Record<string, "busy" | "idle" | undefined> = {
+  working: "busy",
+  "waiting-on-user": "busy",
+  idle: "idle",
+};
 
 /** One session fact per claude process with no claude ancestor, and per live driver. */
 export function scanSessions({
@@ -232,7 +236,7 @@ export function scanSessions({
     // A heartbeat that shows no question settles what the run file can't tell.
     const asked = byRun.asking === null && beat ? { asking: false, askingSince: null } : byRun;
     const does = act?.state ?? (match ? toldState(match.sessions, match.name, match.record) : "unknown");
-    const state: ScannedSession["state"] = STATES[does as keyof typeof STATES] ?? "unknown";
+    const state = STATES[does] ?? "unknown";
     const own = match?.record.configDir;
     return {
       pid,
