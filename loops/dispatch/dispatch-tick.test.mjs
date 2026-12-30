@@ -69,23 +69,23 @@ describe("pidAlive", () => {
       syncBuiltinESMExports();
       vi.restoreAllMocks();
     });
+    const pid = 900000001; // past every system's highest
     let reaped = false;
     /** @type {string[]} */ const asked = [];
-    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-      asked.push(`kill ${pid} ${signal}`);
+    vi.spyOn(process, "kill").mockImplementation((to, signal) => {
+      asked.push(`kill ${signal} ${to}`);
       if (reaped) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
       return true;
     });
     // The zombie goes as ps looks, which finds no process: exit 1, nothing printed.
     cp.spawnSync = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
-      asked.push([cmd, ...args].join(" "));
+      asked.push(`${cmd} ${args.find((a) => a === String(pid))}`);
       reaped = true;
       return { status: 1, stdout: "", stderr: "" };
     };
     syncBuiltinESMExports();
-    const pid = 900000001;
     expect(pidAlive(pid)).toBe(false);
-    expect(asked).toEqual([`kill ${pid} 0`, expect.stringMatching(/^ps .*900000001$/), `kill ${pid} 0`]);
+    expect(asked).toEqual([`kill 0 ${pid}`, `ps ${pid}`, `kill 0 ${pid}`]);
   });
 });
 
