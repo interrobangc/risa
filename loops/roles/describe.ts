@@ -22,16 +22,19 @@ import type {
 
 export type { AgentName, Limits, Occasion, Reviewer, RoleName, SettingsName };
 
+/** Who chose a model: a person or a program that named it, or the topic's row (a flag, the lander's setting). */
+export type ModelBy = "asked" | "row";
+
 export type RoleFacts = {
   when: Occasion;
-  /** The topic row's flags, as the registry holds them. */
-  flags?: readonly string[];
+  /** The topic row's flags, as the registry holds them; null: the row wasn't read, so nothing was taken off it. */
+  flags?: readonly string[] | null;
   /** The model named for this one start. */
   asked?: string | null;
   /** The setting that names this role's model: the inbox's, the tender's, a lander topic's orchestrator's. */
   configured?: string | null;
-  /** The model the session last ran on, and its provider. */
-  recorded?: { provider: AgentCli; model?: string | null } | null;
+  /** The model the session last ran on, its provider, and who chose it (none: nobody, or not known). */
+  recorded?: { provider: AgentCli; model?: string | null; by?: ModelBy | null } | null;
   /** The machine's `agents` entry for the role. */
   machine?: { cli: AgentCli; model?: string } | null;
   /** The setting that names the only tools this role has: the tender's, comma-separated. */
@@ -50,6 +53,8 @@ export type WantedModels = Partial<Record<AgentCli, string>>;
 /** What a role gets. A session's settings depend on where it runs: a tab or the background. */
 export type RoleGets = {
   model: WantedModels;
+  /** Who chose each, for the caller to keep with the session; none: its usual one, the machine's, or one carried over unmarked. */
+  modelBy: Partial<Record<AgentCli, ModelBy>>;
   /** The session kind it runs as, or null: it is no session. */
   kind: string | null;
   as: As;
@@ -71,13 +76,18 @@ const roleOf = (name: string): Role => {
   return ROLES[name as RoleName];
 };
 
+/** The model FACTS' session last ran on, on PROVIDER. */
+const ranOn = (f: RoleFacts, provider: string) =>
+  f.recorded?.provider === provider ? f.recorded.model : undefined;
+
 /** What each source answers for PROVIDER under RULE; undefined or empty: nothing, so the next is asked. */
 const ANSWERS: Record<
   Source,
   (facts: RoleFacts, rule: ModelRule, provider: string) => string | null | undefined
 > = {
   machine: (f, _rule, provider) => (f.machine?.cli === provider ? f.machine.model : undefined),
-  asked: (f) => f.asked,
+  // One asked for lasts through every later start of the session, whatever its row says.
+  asked: (f, _rule, provider) => f.asked || (f.recorded?.by === "asked" ? ranOn(f, provider) : undefined),
   flags: (f, rule) => {
     const flag = f.flags?.find((name) => Object.hasOwn(rule.flags ?? {}, name));
     return flag === undefined ? undefined : rule.flags?.[flag];
@@ -86,12 +96,18 @@ const ANSWERS: Record<
   // A row's flag may carry words after its name.
   flagged: (f, rule) =>
     f.flags?.some((flag) => flag.split(/\W/, 1)[0] === rule.flag) ? f.configured || rule.usual : undefined,
-  recorded: (f, _rule, provider) => (f.recorded?.provider === provider ? f.recorded.model : undefined),
+  // One the row chose counts no longer once the row, read, chooses it no more.
+  recorded: (f, _rule, provider) =>
+    f.recorded?.by === "row" && f.flags !== null ? undefined : ranOn(f, provider),
 };
 
-/** The model wanted of each provider for ROLE, given FACTS. */
-function modelsOf(role: Role, facts: RoleFacts): WantedModels {
+/** Whose choice a model is, by the source that named it; `recorded` keeps its mark. */
+const CHOSE: Partial<Record<Source, ModelBy>> = { asked: "asked", flags: "row", flagged: "row" };
+
+/** The model wanted of each provider for ROLE, given FACTS, and who chose it. */
+function modelsOf(role: Role, facts: RoleFacts): Pick<RoleGets, "model" | "modelBy"> {
   const model: WantedModels = {};
+  const modelBy: RoleGets["modelBy"] = {};
   // One the table names no models for is asked of only where a fact names it.
   const others = [facts.machine?.cli, facts.recorded?.provider]
     .filter((p): p is string => !!p && !Object.hasOwn(role.models, p))
@@ -104,11 +120,13 @@ function modelsOf(role: Role, facts: RoleFacts): WantedModels {
       const answer = ANSWERS[source](facts, rule, provider);
       if (!answer) continue;
       wanted = answer;
+      const by = source === "recorded" ? facts.recorded?.by : CHOSE[source];
+      if (by) modelBy[provider as AgentCli] = by;
       break;
     }
     if (wanted) model[provider as AgentCli] = wanted;
   }
-  return model;
+  return { model, modelBy };
 }
 
 /** ROLE's tools per provider; SETTING: the only ones it has, where its entry leaves that to a setting. */
@@ -126,7 +144,7 @@ export function describe(role: string, facts: RoleFacts): RoleGets {
   const { kind = null, as, limits, limitsSet, settings, attended, handsOff } = entry;
   const kept = facts.roles?.[as.project]?.session?.keep;
   return {
-    model: modelsOf(entry, facts),
+    ...modelsOf(entry, facts),
     kind,
     as,
     limits,

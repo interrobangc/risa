@@ -2,7 +2,7 @@
 // (ddd-command-router-1-3-3), each a function of the command map's shape (commands.ts). Their
 // own steps are TypeScript; the bash library's functions they call (work_switch,
 // backlog_id_normalize) run through the library runner (commands/arms-checkout.ts), never copied. The
-// helpers whose answer they read (the planner's model, the captain, the prompt, the inbox
+// helpers whose answer they read (the captain, the prompt, the inbox
 // keeper's home) run as children, as the arms ran them.
 //
 // loops/commands/arms-plan.test.mjs holds what each starts (the session, its folder and model, the
@@ -19,6 +19,7 @@ import { codeOf, libChild } from "./arms-checkout.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 import { inboxModel } from "../sessions/door.ts";
+import { startOf } from "./start-facts.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
 export function shellWord(text: string): string {
@@ -93,26 +94,22 @@ const plan: Command = (_word, args, h, start) => {
   const env = handedOn(h);
   const opt = modelOpt("plan", args);
   if ("refused" in opt) return refuse(opt.refused);
-  let { model } = opt;
   const rest = opt.rest;
   const first = rest[0] ?? "";
   const topicless = first === "" || first === "--open";
-  // The program follows the model named here, else the machine's entry for a topic's planner; a model no
-  // program runs is refused before anything is made.
+  // The model named here, else what the planner's own record, if it has one, and its topic's row say; its program
+  // follows. A model no program runs is refused before anything is made.
   const program = programStart("plan", {
     kind: topicless ? "backlog" : "plan",
     role: topicless ? null : "topic-planner",
-    asked: model,
+    asked: opt.model,
     env,
+    ...(topicless || opt.model ? {} : { choose: () => startOf("plan", first, h.main, { env }) }),
   });
   if ("refused" in program) return refuse(program.refused);
-  if (program.other) model = program.model ?? "";
-  else if (model === "" && !topicless) {
-    const planner = nodeChild("planning/planner-model.ts", [first, h.main], h.dir, env, "ignore");
-    model = planner.status === 0 ? planner.out : "";
-  }
-  // A row that can't be read has no flags; with no topic it is the backlog session's.
-  if (!program.other) model ||= describe(topicless ? "backlog" : "plan", { when: "open" }).model.claude ?? "";
+  // With no topic it is the backlog session's own, unless one is named.
+  const model =
+    program.model || opt.model || (program.other ? "" : describe("backlog", { when: "open" }).model.claude);
   if (first === "" || first === "--open") {
     if (rest.length > 1) return refuse("plan: give a topic before other arguments");
     // Its display name is a captain's (captain.ts), unlike the last; the record stays backlog.
@@ -130,7 +127,16 @@ const plan: Command = (_word, args, h, start) => {
     }).out;
     const words = program.words({ model, remote: captain.out });
     if (program.other) put(2, backgroundLine("plan", "backlog", program));
-    const sessionArgs = ["backlog", "--kind", "backlog", ...program.flags, "--", ...words, prompt];
+    const sessionArgs = [
+      "backlog",
+      "--kind",
+      "backlog",
+      ...program.by,
+      ...program.flags,
+      "--",
+      ...words,
+      prompt,
+    ];
     return startIn(start, h.main, "sessions/session.sh", sessionArgs, env);
   }
   const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
@@ -167,6 +173,7 @@ const plan: Command = (_word, args, h, start) => {
       "plan",
       "--topic",
       topic,
+      ...program.by,
       ...(program.other ? program.flags : background ? ["--headless"] : []),
       "--",
       ...words,
@@ -174,7 +181,7 @@ const plan: Command = (_word, args, h, start) => {
     return startIn(start, dir, "sessions/session.sh", [...sessionArgs, prompt], env);
   }
   // On another program than the default one the line names it, and whose prompt it renders.
-  const flags = program.flags.map((f) => `${f} `).join("");
+  const flags = [...program.by, ...program.flags].map((f) => `${f} `).join("");
   const promptVars = Object.entries(program.promptEnv)
     .map(([k, v]) => `${k}=${v} `)
     .join("");

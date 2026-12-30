@@ -33,11 +33,8 @@ describe("a role's model", () => {
     expect([claude("side", "job"), claude("backlog", "reopen")]).toEqual(["sonnet", "opus"]);
     // A role with no job model of its own is a plain job.
     expect([claude("slice", "job"), claude("orchestrator", "job")]).toEqual(["sonnet", "sonnet"]);
-    // A task, started and opened again.
-    expect([claude("task", "request"), claude("task", "reopen")]).toEqual(["sonnet", "opus"]);
     expect([claude("backlog", "request"), claude("researcher", "request")]).toEqual(["opus", "opus"]);
-    // A backlog session with none recorded, opened again and rotated; a recovery session.
-    expect([claude("backlog", "reopen"), claude("backlog", "rotate")]).toEqual(["opus", undefined]);
+    // A recovery session with none recorded.
     expect(claude("recovery", "reopen")).toBeUndefined();
   });
 
@@ -53,8 +50,8 @@ describe("a role's model", () => {
       expect(claude(role, "reopen", { recorded }), role).toBe("fable");
     for (const role of ["prd", "backlog", "plan"])
       expect(claude(role, "rotate", { recorded }), role).toBe("fable");
-    for (const role of ["plan", "coordinator"])
-      expect(claude(role, "reopen", { recorded }), role).toBe("opus");
+    expect(claude("plan", "reopen", { recorded })).toBe("fable");
+    expect(claude("coordinator", "reopen", { recorded })).toBe("opus");
     for (const role of ["tender", "inbox"]) expect(claude(role, "reopen", { recorded }), role).toBe("sonnet");
     // Another provider's model is none of this one's.
     expect(claude("prd", "rotate", { recorded: { provider: "codex", model: "gpt-test" } })).toBe("opus");
@@ -72,7 +69,7 @@ describe("a role's model", () => {
       expect(describeRole(role, { when: "job" }).reviewers).toEqual([]);
   });
 
-  it("takes the row's flags: each review its own, the planner's behind its recorded model on a rotation", () => {
+  it("takes the row's flags: each review its own, the planner's over its recorded model", () => {
     const by = (/** @type {string} */ flag) => ({ flags: ["builder", flag] });
     const all = (/** @type {string} */ flag) => [
       claude("plan", "open", by(flag)),
@@ -86,7 +83,7 @@ describe("a role's model", () => {
     expect(all("code-skeptic-fable")).toEqual(["opus", undefined, "fable"]);
     expect(all("design")).toEqual(["opus", undefined, undefined]);
     expect(claude("plan", "rotate", by("design-fable"))).toBe("fable");
-    expect(claude("plan", "rotate", { ...by("design-fable"), recorded: ran("sonnet") })).toBe("sonnet");
+    expect(claude("plan", "rotate", { ...by("design-fable"), recorded: ran("sonnet") })).toBe("fable");
     expect(["design-fable", "code-skeptic-fable", "standing"].map((f) => flagsChangeModel([f]))).toEqual([
       true,
       true,
@@ -114,9 +111,8 @@ describe("a role's model", () => {
     const plain = { flags: ["builder"] };
     const whens = /** @type {const} */ (["open", "reopen", "rotate"]);
     expect(whens.map((when) => claude("prd", when, plain))).toEqual(["opus", "opus", "opus"]);
-    // A start reads no recorded model; a reopen and a rotation keep it.
     expect(whens.map((when) => claude("prd", when, { ...plain, recorded: ran("sonnet") }))).toEqual([
-      "opus",
+      "sonnet",
       "sonnet",
       "sonnet",
     ]);
@@ -164,6 +160,62 @@ describe("a role's model", () => {
     const recorded = /** @type {const} */ ({ provider: "codex", model: "gpt-old" });
     expect(codex("prd", "reopen", { recorded })).toBe("gpt-old");
     expect(codex("prd", "reopen", { recorded, machine: other })).toBe("gpt-test");
+  });
+
+  it("follows one rule at a start, a restart and a hand-over, and says who chose (model-override)", () => {
+    const whens = /** @type {const} */ (["open", "reopen", "rotate"]);
+    const recorded = (
+      /** @type {string} */ model,
+      /** @type {"asked" | "row" | undefined} */ by = undefined,
+    ) => /** @type {const} */ ({ provider: "claude", model, by });
+    for (const [role, flag] of [
+      ["plan", "design-fable"],
+      ["prd", "builder-fable"],
+    ])
+      for (const when of whens) {
+        /** @type {(facts: Omit<Facts, "when">) => unknown[]} */
+        const got = (facts) => {
+          const { model, modelBy } = describeRole(role, { when, ...facts });
+          return [model.claude, modelBy.claude];
+        };
+        const flags = [flag];
+        const at = `${role} ${when}`;
+        // Asked for: now, over one asked for before; and before, over the row.
+        expect(got({ asked: "sonnet", flags, recorded: recorded("haiku", "asked") }), at).toEqual([
+          "sonnet",
+          "asked",
+        ]);
+        expect(got({ flags, recorded: recorded("haiku", "asked") }), at).toEqual(["haiku", "asked"]);
+        expect(got({ flags, recorded: recorded("haiku") }), at).toEqual(["fable", "row"]);
+        // The one it ran on, but not one a flag since taken off had chosen.
+        expect(got({ flags: [], recorded: recorded("haiku") }), at).toEqual(["haiku", undefined]);
+        expect(got({ flags: [], recorded: recorded("fable", "row") }), at).toEqual(["opus", undefined]);
+        // A row that didn't read takes nothing off.
+        expect(got({ flags: null, recorded: recorded("fable", "row") }), at).toEqual(["fable", "row"]);
+        expect(got({ flags: [] }), at).toEqual(["opus", undefined]);
+      }
+    for (const when of whens) {
+      expect(claude("task", when)).toBe("sonnet");
+      expect(claude("backlog", when)).toBe("opus");
+      for (const role of ["task", "backlog", "researcher", "hotfix"])
+        expect(claude(role, when, { asked: "fable" }), role).toBe("fable");
+      for (const role of ["tender", "coordinator", "inbox"])
+        expect(claude(role, when, { asked: "fable", recorded: recorded("fable", "asked") }), role).toBe(
+          claude(role, when),
+        );
+      const lander = { flags: ["lander"], configured: "haiku", recorded: ran("sonnet") };
+      expect(claude("prd", when, lander)).toBe("haiku");
+      expect(describeRole("prd", { when, ...lander }).modelBy.claude).toBe("row");
+    }
+  });
+
+  it("puts a model asked for over another program's machine entry, and that over a merely recorded one", () => {
+    const machine = /** @type {const} */ ({ cli: "codex", model: "gpt-own" });
+    const ranThere = (/** @type {"asked" | undefined} */ by) =>
+      /** @type {const} */ ({ provider: "codex", model: "gpt-old", by });
+    expect(codex("prd", "reopen", { machine, recorded: ranThere("asked") })).toBe("gpt-old");
+    expect(codex("prd", "reopen", { machine, recorded: ranThere(undefined) })).toBe("gpt-own");
+    expect(codex("skeptic", "job", { machine, asked: "gpt-asked" })).toBe("gpt-own");
   });
 
   it("throws on a role it doesn't know", () => {
@@ -307,6 +359,11 @@ describe("role.ts, for shell callers", () => {
       model_codex: "gpt-test",
       drops: "connectors,plugins",
       hands_off: "status",
+    });
+    const asked = ["--recorded", "claude:haiku", "--recorded-by", "asked", "--flags", '["builder-fable"]'];
+    expect(lines("prd", "--when", "rotate", ...asked)).toMatchObject({
+      model_claude: "haiku",
+      model_by_claude: "asked",
     });
     for (const bad of [["nobody", "--when", "open"], ["prd"], ["prd", "--when", "open", "--flags", "x"]]) {
       const r = role(...bad);

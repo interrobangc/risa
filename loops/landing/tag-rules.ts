@@ -10,6 +10,7 @@
 //                         the newest landed at least an hour ago and no proposal is OPEN;
 //                         else null (no tag yet: null)
 import { versionParts } from "../shared/versions.ts";
+import { isLanded } from "./ship-starter.ts";
 
 /** The proposal's asks topic. */
 export const TAG_TOPIC = "risa-tag";
@@ -42,17 +43,36 @@ export const breakingSince = (messages: string[]) =>
     );
   });
 
+/** The fewest characters git shortens a commit's id to. */
+export const SHORTEST = 4;
+
+/** The commits ITEM names in the backlog: it may name several, each maybe short. */
+export const commitsOf = (item: { commit?: string }): string[] =>
+  (item.commit ?? "").split(/[\s,]+/).filter((id) => /^[0-9a-f]+$/i.test(id) && id.length >= SHORTEST);
+
+/** Whether ITEM landed as one of COMMITS (full ids). */
+export const landedAs = (item: { commit?: string }, commits: string[]): boolean =>
+  commitsOf(item).some((id) => commits.some((c) => c.startsWith(id.toLowerCase())));
+
 /**
- * The topics of DONE finished since the tag: an item of theirs landed as one of COMMITS (full ids), since a
- * landing's subject may name a module, not the topic. An item may name several, each maybe short. Pure.
+ * Whether ITEM, which a commit after the tag names, is one the work since carries: it has landed, or is ready with its
+ * own commit among COMMITS (else it is still to land), or a LANDING names it. Pure.
+ */
+export const carriedItem = (
+  item: { status?: string; commit?: string; archived?: boolean },
+  { commits, landing = false }: { commits: string[]; landing?: boolean },
+): boolean => landing || isLanded(item) || (item.status === "ready" && landedAs(item, commits));
+
+/**
+ * The topics of DONE finished since the tag: an item of theirs landed as one of COMMITS, since a landing's
+ * subject may name a module, not the topic. Pure.
  */
 export const closedSince = (
   done: string[],
   items: { prd?: string; commit?: string }[],
   commits: string[],
 ): string[] => {
-  const isIn = (id: string) => id !== "" && commits.some((c) => c.startsWith(id));
-  const landed = new Set(items.filter((i) => (i.commit ?? "").split(/[\s,]+/).some(isIn)).map((i) => i.prd));
+  const landed = new Set(items.filter((i) => landedAs(i, commits)).map((i) => i.prd));
   return done.filter((t) => landed.has(t));
 };
 
@@ -86,26 +106,30 @@ export function proposalDue({
   };
 }
 
-/** The question's text. */
+/** The question's text; FEATURES: those landed since that are no fix, named by title (RISA-5673). */
 export function proposalText({
   version,
   lastTag,
   breaking,
   closed = [],
   fixes,
+  features = [],
 }: {
   version: string;
   lastTag: string;
   breaking: boolean;
   closed?: string[];
   fixes: { id: string; title?: string }[];
+  features?: { id: string; title?: string }[];
 }) {
-  const list = fixes.map((f) => (f.title ? `${f.id} (${f.title})` : f.id)).join(", ");
+  const list = (of: { id: string; title?: string }[]) =>
+    of.map((f) => (f.title ? `${f.id} (${f.title})` : f.id)).join(", ");
+  const also = features.length ? ` The features: ${list(features)}.` : "";
   const major = ((versionParts(lastTag)?.[0] as number | undefined) ?? 0) >= 1;
   const why = !breaking
     ? closed.length
       ? `a minor: ${closed.join(", ")} closed since ${lastTag}`
       : `a patch: nothing since ${lastTag} is breaking, and no topic closed`
     : `a ${major ? "major" : "minor"}: a commit since ${lastTag} is breaking`;
-  return `Tag Risa v${version}? The fixes landed since ${lastTag}: ${list}. It is ${why}.`;
+  return `Tag Risa v${version}? The fixes landed since ${lastTag}: ${list(fixes)}.${also} It is ${why}.`;
 }

@@ -324,7 +324,9 @@ describe("an agent-started hotfix with no item (RISA-2156)", () => {
   /** The hotfix's branch with one commit naming no item, landed as land.sh merges it. */
   const land = (/** @type {string} */ name) => {
     git("switch", "-q", "-c", `hotfix/${name}`);
-    git("commit", "-q", "--allow-empty", "-m", `fix(checks): ${name}'s fix, naming no item`);
+    writeFileSync(join(main, `${name}.txt`), "fixed\n");
+    git("add", `${name}.txt`);
+    git("commit", "-q", "-m", `fix(checks): ${name}'s fix, naming no item`);
     const tip = git("rev-parse", "HEAD");
     git("switch", "-q", "dev");
     const msg = subject(`hotfix/${name}`);

@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ModelBy } from "../roles/door.ts";
 import { processOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { PAST_STALE_MS, underLock } from "../shared/update-record.ts";
@@ -31,6 +32,8 @@ export type SessionRecord = {
   lastUp?: string;
   command?: string;
   model?: string;
+  /** Who chose `model` (roles/describe.ts judges it): a person or a program that named it, or its topic's row; none: neither, or a session from before the mark. */
+  modelBy?: ModelBy;
   remote?: string;
   dir?: string;
   auto?: boolean;
@@ -334,12 +337,25 @@ export function liveDirRefusal(
   env: NodeJS.ProcessEnv = process.env,
   tmp: string = env.RISA_TEST_TEMP || tmpdir(),
 ): string | null {
-  if (!env.VITEST) return null;
+  const real = env.VITEST ? realRecords(dir, tmp) : null;
+  return (
+    real &&
+    `sessions.ts: refusing to write session records into ${real} under Vitest: a test names a records' folder in a temp dir (B-871)`
+  );
+}
+
+/** DIR's real path where it is a checkout's `.loops/.sessions` outside the temp folder TMP, else null. */
+function realRecords(dir: string, tmp: string): string | null {
   const real = realish(dir);
   if (!real.endsWith(`${sep}.loops${sep}.sessions`)) return null;
   const t = realish(tmp);
-  if (real.startsWith(t.endsWith(sep) ? t : t + sep)) return null;
-  return `sessions.ts: refusing to write session records into ${real} under Vitest: a test names a records' folder in a temp dir (B-871)`;
+  return real.startsWith(t.endsWith(sep) ? t : t + sep) ? null : real;
+}
+
+/** Why session.sh would refuse to start anything on DIR's records under ENV, or null: its stand-in guard (RISA-2310), asked before a session is ended. */
+export function standInRefusal(dir: string, env: NodeJS.ProcessEnv): string | null {
+  const real = env.RISA_CLAUDE_BIN ? realRecords(dir, env.RISA_TEST_TEMP || env.TMPDIR || "/tmp") : null;
+  return real && `RISA_CLAUDE_BIN names a stand-in claude, and ${real} is a real checkout's records folder`;
 }
 
 /** What a write goes by, else it writes nothing (writeRecord). */

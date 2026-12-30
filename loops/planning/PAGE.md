@@ -12,7 +12,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 - **Its _Status_:** the rows of its slice or part tables, each with its state and wave (`statusRows`), what is left to run (`slicesLeft`), the landing mode (`runsThrough`), the section without its landed rows and with the open ones (`openRows`), the user's lines (`fromUserLines`), and the writes of rows (`writeRows`) and a wave's line (`writeWaveLine`).
 - **The one-time move to the store:** `checkPlans`, `movePlans`, and which topics are too busy to move (`busyTopics`, `busyBranches`).
 - **The check of a plan before it is built:** `planCli`, the whole of `check-plan.mjs --plan`, told which topics run and what they hold (`RunningRead`), and `anchorsRun`, the files and names a plan gives against a base.
-- **How a topic is built:** the model its planner opens on (`plannerModelFor`, by its row's flags, `plannerFlags`), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
+- **How a topic is built:** its row's flags, which may name its sessions' model (`flagsOrNull`, null when it didn't read), whether one builder session builds it whole (`builderTopic`, with its flags `topicFlags`, `rowFlags`), and whether a start gives it one (`markBuilder`, by the setting `builderDefault` reads).
 
 - **The card's text:** the PRD's _Card_ section written (`cardSection`, `acceptorText`), found (`cardIn`, its lines by `cardAt`), read back (`readCard`) and replaced (`withCard`), an answer as one line (`oneLine`), the row flag that lets a plan go on without the answer (`NO_CARD_WAIT`), where a field ends (`opensField`) and splits (`splitOutside`), and the later parts read (`laterOf`) and filed through the backlog command the caller hands in (`fileLater`).
 - **The card's gate**, over the asks a caller hands in (`AskPort`) and the words that wait on one (`WaitLine`): the topic's card (`findCard`), why a second is refused (`secondCard`), whether an answer is the user's go (`isGo`, `whyNoGo` in words), the PRD's section checked against its ask (`verifyCard`) and the finished plan stamped on it (`stampCard`).
@@ -21,7 +21,7 @@ The page accepted by rewrite-review on 2026-12-22 under the user's delegation (R
 
 Other code gets parsed parts and rows, never a path built by hand or a pattern over the plan's text.
 
-**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`), `status-trim.ts`, `anchors.ts` (`risa anchors`), `planner-model.ts` and `builder-topic.ts` (a session's start).
+**Run by path** (`entries` in `seal.json`): `plan-sync.ts`, `slice-fields.ts` (`--get`, from `loops/check-hook.sh`), `status-trim.ts`, `anchors.ts` (`risa anchors`) and `builder-topic.ts` (a session's start).
 
 ## What it must never know
 
@@ -52,7 +52,7 @@ A fact of another area is a value the caller hands in: whether the branch holds 
 - `status-trim.ts`: the trim of a plan's _Status_ into its history.
 - `plan-check.ts`: a slice's or part's budget and the rules beside it, and `--plan`'s run over a file; `loops/check-plan.ts` hands it the running topics, hot files spelled out as path prefixes.
 - `anchors.ts`: a plan's file and symbol names against a base.
-- `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door, and what it says of the planner's model and the builder. As programs they end on a broken config with one line.
+- `planner-model.ts`, `builder-topic.ts`: the topic's row, read through backlog's door: its flags, and what it says of the builder. As a program `builder-topic.ts` ends on a broken config with one line.
 - `builder-default.ts`: the rule for a start's `builder` mark; `loops/commands/builder-default.ts` is the program round it, and asks landing whether the branch holds code.
 - `card-gate.ts`: the gate a finish and a second card pass. `hot-topics.ts`: the running topics' hot files.
 - `card-text.ts`: the card's section and its fields' marks. `card-later.ts`: its later parts, read and filed.

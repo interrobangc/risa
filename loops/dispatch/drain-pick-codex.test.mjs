@@ -35,7 +35,7 @@ describe("the pick's drain hold by CLI", () => {
     expect(JSON.stringify(p)).toContain("Codex usage is limited");
   });
   it("judges a topic whose setting names its model by that program, and one opened again by its record's (RISA-5425)", () => {
-    const codex = { ownDrains: { codex: normal }, ownTopics: { t: "codex" } };
+    const codex = { ownDrains: { codex: normal }, ownTopics: { "prd-t": "codex" } };
     const login = { prd: "logged out" };
     expect(startOf({ drain: limited, loginHeld: login, ownKinds: {}, ...codex }).action).toBe("start");
     // Whatever its name: `constructor` is every object's.
@@ -46,7 +46,7 @@ describe("the pick's drain hold by CLI", () => {
       ownTopics: {},
     };
     expect(startOf({ drain: normal, ...odd }).why).toContain("logged out");
-    const back = { ownDrains: { codex: normal }, ownKinds: { prd: "codex" }, ownTopics: { t: null } };
+    const back = { ownDrains: { codex: normal }, ownKinds: { prd: "codex" }, ownTopics: { "prd-t": null } };
     expect(startOf({ drain: limited, ...back }).why).toContain("usage is limited");
     const dead = (/** @type {string | null} */ own) =>
       startOf({

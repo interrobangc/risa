@@ -44,23 +44,30 @@ It came from backlog (`backlog/PAGE.md`, RISA-4799): its home in the private sto
 
 **Its orders** (`orders.ts`, RISA-5777): each bullet at the left edge is one, and ends in what carries it: `[risa: <id>]`, `[code: <file>]` or `[agents only: <why>]`. `ordersIn` reads them, `aboutRisa` tells those about how Risa works, `unmarked` gives one without its mark. A save refuses an order with no mark, and asks the caller (`known`) whether what a new or changed one names is there: this area reads no backlog.
 
+## The model of a session
+
+One rule for a start, a restart and a hand-over (model-override, the user, 2026-12-29); the first that names one wins:
+
+1. **The model asked for** at the start (`asked`), kept through every later start of the session.
+2. **The model its topic's row sets** (`flagged`, `flags`): a lander row's setting, `builder-fable`, `design-fable`.
+3. **The model it last ran on** (`recorded`), unless the row put it there and, read now, no longer does. A row that can't be read (`flags: null`) takes nothing off.
+4. **Its role's usual one.**
+
+The tender, the coordinator and the inbox have neither 1 nor 3, a slice only 4, a recovery session only 3. On a program Risa names no models for, the machine's entry comes before 3. The answer names who chose the model (`modelBy`: `asked`, `row` or none); the session's record keeps that and hands it back as `recorded.by`, and nothing but `describe` judges it. A conversation that is resumed keeps its own model.
+
 ## Where today's programs disagree
 
 Kept as they are, each answer in the table under the occasion that tells them apart. Settling one is RISA-4812's, held for the user's pick.
 
 - **A review's model:** Opus as an agent job; Sonnet for the lander's review.
 - **No role or recorded model:** an agent job gets Sonnet; a session opened again gets Opus.
-- **A task:** starts on Sonnet, reopens on Opus when its record names no model.
-- **A recorded model:** wins for an orchestrator, a backlog session and a hotfix opened again; a tender's, a coordinator's and an inbox's never count. An orchestrator's row flag `builder-fable` wins over its recorded one, started afresh or rotated; a resumed conversation keeps its model (RISA-5141).
-- **A planner's recorded model:** wins when it is rotated; opened again, its row's model wins.
-- **A backlog session with no recorded model:** Opus when opened again; the account's default when rotated. A recovery session's is the account's default too.
+- **A recovery session with no recorded model:** the account's default.
 - **A machine's `agents` entry for Claude:** its model counts for a one-shot job; a session opened, rotated or started by the dispatcher ignores it. A Codex entry's counts for both. A model named at a start (`--model`) wins over the entry for a job, and its program is the model's.
 - **The tender and the coordinator:** roles of their own for limits and drops; the backlog's for the login and for the account a start opens on. A running one whose account is looked up, or a closed one opened again, counts as its own role.
 - **A side session's settings:** headless, it gets the orchestrator's settings file, permissions included; in a tab, only that file's hooks and status line.
 - **A slice's, the tender's and the coordinator's settings:** a slice gets the settings file headless and none in a tab; the tender and the coordinator get it in a tab and none headless.
 - **A planner's role:** `planner` for limits, drops and the login; `topic-planner` in the machine's `agents`, where `planner` is the one-shot job.
 - **A session's kind from its name:** a start knows every kind; a rotation knows the planner, orchestrator, slice, inbox and backlog, and refuses the rest.
-- **A model the lander's row sets:** wins over the recorded one when an orchestrator is opened again; a rotation never reads it.
 
 ## Not agent roles'
 

@@ -1,5 +1,5 @@
 // A session's launch gathered from its role, the machine and the project (launch-facts.ts). Every config and folder is a temp one; nothing is started.
-import { readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adapterFor } from "../providers/door.ts";
@@ -10,7 +10,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { swapNotice } from "./context-hook.ts";
 import { hookDecision } from "./context-reminder.ts";
 import { inboxEvent } from "./inbox-socket.ts";
-import { launchOf } from "./launch-facts.ts";
+import { launchOf, launchRefusal } from "./launch-facts.ts";
 
 /** @type {string} */ let root;
 /** @type {Record<string, string | undefined>} */ let env;
@@ -228,6 +228,24 @@ describe("a session's launch", () => {
       expect(() => gather(kind, { env: unlisted }), kind).toThrow(/pantry.*doesn't list/);
     // A session whose record names a listed account stays on it.
     expect(gather("prd", { name: "quay", env: unlisted }).account?.dir).toBe("/acct/lantern");
+    // Said before the session it replaces is ended, on Codex too, whose start goes through the same account choice.
+    const refused = (/** @type {string} */ name, /** @type {any} */ on) =>
+      launchRefusal({
+        cli: "codex",
+        kind: "plan",
+        name,
+        main: root,
+        env: { ...on, RISA_LOGIN_CHECK: "off" },
+      });
+    const bin = join(root, "codex-bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
+    chmodSync(join(bin, "codex"), 0o755);
+    expect(refused("plan-cove", { ...unlisted, PATH: bin })).toMatch(/pantry.*doesn't list/);
+    expect(refused("plan-cove", { ...listed, PATH: bin })).toBeNull();
+    // Nor under a stand-in claude on a real checkout's records, which session.sh refuses.
+    const real = { RISA_SESSIONS_DIR: "/checkout/.loops/.sessions", RISA_CLAUDE_BIN: "/x/stub" };
+    expect(refused("plan-cove", { ...listed, PATH: bin, ...real })).toMatch(/stand-in/);
   });
 
   it("one of the machine's errands gets no skills, tools or trust of a session's, and no start gets agent definitions", () => {

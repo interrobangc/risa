@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replace an orchestrator's session with a fresh one. (prd rotate)
 #
-#   rotate.sh [<topic>] [--mid-wave] [--reason <text>]
+#   rotate.sh [<topic>] [--mid-wave] [--reason <text>] [--model <model>]
 #
 # The topic defaults to the PRD worktree the shell is in. The session to end is
 # prd-<topic>'s live record, else (called from that worktree) the calling
@@ -20,6 +20,12 @@
 # session and outlives this one: it counts for none of these (a plain rotate
 # goes ahead with only such slices, saying it leaves them running), and the
 # landing closes below wait while one exists (RISA-912).
+#
+# --model (with --self too) starts the fresh session on that model, whatever the old one ran on, and it
+# keeps it at every later start and hand-over until another is named or its topic closes. The name may then be
+# prd-<topic> as well, or plan-<topic>, its planner's live session (as --self does in it, with no brief).
+# A model no program runs, a slice and the inbox are refused, ending nothing. A hand-over that closes its
+# topic instead (below) says the model was not used.
 #
 # After a landing (not --mid-wave, no slice worktree, nothing but docs past
 # the branch's last landing, none of its items still claimed in-progress), a
@@ -57,7 +63,7 @@
 # fresh one headless (a Claude Code background session, reached from Remote Control) under
 # the same name.
 #
-#   rotate.sh --self [--brief <file>] [--reason <text>]
+#   rotate.sh --self [--brief <file>] [--reason <text>] [--model <model>]
 #   rotate.sh --self --brief-path
 #
 # --self rotates the calling session, found by its ancestor claude pid among the
@@ -248,7 +254,7 @@ slice_caller() {
   (cd "$main" && node "$bin/commands/slice-front.ts" live "$t" "$n") >/dev/null 2>&1
 }
 
-topic="" mid_wave="" reason="" self="" brief="" brief_path=""
+topic="" mid_wave="" reason="" self="" brief="" brief_path="" model=""
 while (($#)); do
   case $1 in
     --mid-wave) mid_wave=1 ;;
@@ -256,12 +262,28 @@ while (($#)); do
     --self) self=1 ;;
     --brief) brief=${2:?--brief <file>}; shift ;;
     --brief-path) brief_path=1 ;;
-    -h | --help) sed -n '2,80p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path)" ;;
+    --model) model=${2:?--model <model>}; shift ;;
+    --model=?*) model=${1#--model=} ;;
+    -h | --help) sed -n '2,86p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "rotate: unknown option $1 (--mid-wave, --reason <text>, --self, --brief <file>, --brief-path, --model <model>)" ;;
     *) [[ -z $topic ]] || die "rotate: one topic at a time"; topic=$1 ;;
   esac
   shift
 done
+
+# check_model KIND → refuses the model named for a session of KIND that can't start on it (sessions/named-model.ts),
+# before anything ends; model_line then holds the words that hand it to rotate-into.sh.
+model_line=""
+check_model() {
+  [[ -n $model ]] || return 0
+  local why
+  why=$(node "$bin/sessions/named-model.ts" "$1" "$model" 2>&1) || refuse "rotate: $why; nothing was ended"
+  model_line=" --model $(printf %q "$model")"
+}
+# model_unused → says, for a hand-over that closes its topic instead, that the model named went unused.
+model_unused() {
+  [[ -z $model ]] || echo "The model $model was not used: $topic closes, so there is no fresh session to run on it."
+}
 
 [[ -n $self || (-z $brief && -z $brief_path) ]] || die "rotate: --brief and --brief-path go with --self"
 [[ -z $brief || -z $brief_path ]] || die "rotate: --brief or --brief-path, not both"
@@ -283,6 +305,7 @@ if [[ -n $self ]]; then
   case $self_kind in
     slice)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a slice"
+      [[ -z $model ]] || refuse "rotate --self: a slice's model is its launcher's, so none can be named for $self_name; nothing was ended"
       if [[ -n $brief_path ]]; then
         mkdir -p "$loops/.briefs"
         echo "$loops/.briefs/$self_name.md"
@@ -305,12 +328,13 @@ if [[ -n $self ]]; then
       self_role=$(node "$bin/sessions/sessions.ts" get "$self_name" role 2>/dev/null) || self_role=""
       [[ $self_role != task ]] ||
         refuse "rotate --self: $self_name is a task session, which never rotates (one short known run, like a hotfix): finish the step in flight, tell the coordinator what is left (with none live, $prd_cmd ask --report), and end with $prd_cmd bye; nothing was ended"
+      check_model backlog
       if [[ -n $brief_path ]]; then
         mkdir -p "$loops/.briefs"
         echo "$loops/.briefs/$self_name.md"
         exit 0
       fi
-      line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
+      line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid$model_line"
       if [[ -n $brief ]]; then
         why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
@@ -339,6 +363,7 @@ if [[ -n $self ]]; then
     inbox)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is the inbox session"
       [[ -z $brief && -z $brief_path ]] || refuse "rotate --self: the inbox session hands off with no brief (its lines are in its inbox: the inbox store, else the trunk)"
+      check_model inbox
       line="cd $(printf %q "$main") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
       [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
       remote=$(record_remote "$self_name")
@@ -357,7 +382,8 @@ if [[ -n $self ]]; then
       pdir=$loops/$self_name
       [[ -n $self_topic && $self_name == "plan-$self_topic" && -d $pdir ]] ||
         refuse "rotate --self: no plan worktree $self_name in $loops; nothing was ended"
-      line="cd $(printf %q "$pdir") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid"
+      check_model plan
+      line="cd $(printf %q "$pdir") && $(printf %q "$bin/sessions/rotate-into.sh") $self_name $self_pid$model_line"
       if [[ -n $brief ]]; then
         why=$(node "$bin/sessions/rotate.ts" brief-check "$brief") || refuse "rotate --self: $why; nothing was ended"
         brief=$(cd "$(dirname "$brief")" && pwd)/$(basename "$brief")
@@ -379,6 +405,23 @@ if [[ -n $self ]]; then
   esac
 fi
 
+# With --model a session may go by its own name: a planner's (its folder on no orchestrator's branch), else prd-<topic>.
+if [[ -n $model && $topic == plan-?* && $(git -C "$loops/$topic" branch --show-current 2>/dev/null) != "$prd_prefix$topic" ]]; then
+  log_name=$topic log_topic=${topic#plan-}
+  [[ -z $mid_wave ]] || refuse "rotate: --mid-wave is for an orchestrator; $topic is a planner"
+  [[ -d $loops/$topic ]] || refuse "rotate: no plan worktree $topic in $loops; nothing was ended"
+  check_model plan
+  pid=$(node "$bin/sessions/sessions.ts" live "$topic" 2>/dev/null) && [[ $pid =~ ^[0-9]+$ ]] ||
+    refuse "rotate: no session to end: no live record $topic ($prd_cmd open $topic --model $model starts it on that model)"
+  line="cd $(printf %q "$loops/$topic") && $(printf %q "$bin/sessions/rotate-into.sh") $topic $pid$model_line"
+  [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
+  echo "Rotating $topic: pid $pid (from its record): a new planner of ${topic#plan-} opens on $model (a fresh session, not a resume)."
+  start_into "$line" "$topic"
+  rotate_log opened
+  exit 0
+fi
+[[ -z $model || $topic != prd-?* || -d $loops/$topic ]] || topic=${topic#prd-}
+
 here=$(here_name)
 here_topic=""
 [[ -n $here && $(git -C "$loops/$here" branch --show-current 2>/dev/null) == "$prd_prefix"* ]] && here_topic=$(topic_of "$here")
@@ -396,6 +439,7 @@ fi
 [[ $(git -C "$dir" branch --show-current 2>/dev/null) == "$prd_prefix$topic" ]] || die "rotate: no PRD worktree for $topic ($dir on $prd_prefix$topic)"
 name=prd-$topic
 log_name=$name log_topic=$topic
+check_model prd
 
 plan=plans/$topic-plan.md
 [[ -z $(git -C "$dir" status --porcelain -- "$plan" 2>/dev/null) ]] ||
@@ -538,6 +582,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
     fi
     [[ -z $out ]] || echo "$out"
     ((rc == 0)) || refuse "rotate: closing $topic for a replan failed (above); $name was left running"
+    model_unused
     echo "Ending $name (pid $pid): its worktree is gone."
     # Logged before the end: ending the caller's own session may take this script with it.
     rotate_log replan
@@ -549,6 +594,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
       hold_ending
       (cd "$main" && "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
+      model_unused
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.
       rotate_log closed
@@ -569,12 +615,12 @@ if [[ -n $mid_wave && $reason == context && -n $slices ]]; then
   ((rc != 1)) || refuse "rotate: a context rotation under the hard limit waits for the slices still at work ($held): each would come back as a --continue agent that reloads its base and reruns its check. Drain first: merge their hand-offs, then plain rotate (past the hard limit it goes ahead; on the user's word, --reason user)"
 fi
 
-line="cd $(printf %q "$dir") && $(printf %q "$bin/sessions/rotate-into.sh") $name $pid"
+line="cd $(printf %q "$dir") && $(printf %q "$bin/sessions/rotate-into.sh") $name $pid$model_line"
 [[ -z $reason ]] || line+=" --reason $(printf %q "$reason")"
 # rotate-into.sh opens an orchestrator under its own name (the facts' shown, as shown phrases it).
 as=""
 [[ -z $f_shown ]] || as=$(printf ' as "%s" on Remote Control' "$f_shown")
-echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${as:+: the fresh session opens$as}."
+echo "Rotating $name: pid $pid (from $how)${slices:+, mid-wave (the agents of $slices end too)}${headless:+, leaving $headless running headless}${kept:+, leaving $kept held unmerged}${model:+, on $model}${as:+: the fresh session opens$as}."
 [[ -z $self ]] || handoff "$line" "$name" "$pid" "$as"
 start_into "$line" "$name"
 rotate_log opened
