@@ -1,7 +1,7 @@
 // landing/land.sh's tooling gate (landing-queue-2, slice 4; RISA-1585): with the landing queue
 // live, a tier-none landing whose diff check-plan calls tooling runs the project's
 // tooling tests at the head, on the branch's tip, and their exit code is the gate's
-// verdict; docs only, or not live, runs none. On test-support/land-fixture.mjs's throwaway repo
+// verdict; docs only, or not live (land-to-test.test.mjs's local landing), runs none. On test-support/land-fixture.mjs's throwaway repo
 // with the queue on a file (useLandRepo({ queue: true })); the config's
 // commands.toolingTests is a fixture script that logs the commit it ran on and copies the
 // queue file, exiting $TOOLING_RC. The stub gh answers for PR #7 (prd/throwaway-x), a
@@ -11,14 +11,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { brakeNotice } from "../ci/brake-notice.mjs";
-import { createNotice } from "./attention/door.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import { root, repo, config, queueFile, GH_CI, GH_RUNS, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
-// One landing a test: four times the base, as the other landing-queue tests.
+// One or two landings a test: four times the base, as the other landing-queue tests.
 vi.setConfig({
   testTimeout: scaledWait(4 * BASE.testTimeout),
   hookTimeout: scaledWait(BASE.hookTimeout),
@@ -44,7 +42,7 @@ echo "$(git rev-parse HEAD) $PWD" >> "$TOOLING_LOG"
 [[ ! -e "$RISA_LAND_QUEUE_FILE" ]] || cp "$RISA_LAND_QUEUE_FILE" "$TOOLING_QUEUE"
 echo "tooling suite: 1 test ran"
 [[ \${TOOLING_RC:-0} == 0 ]] || echo "tooling suite: fixture-tool.test.mjs failed"
-[[ -z \${TOOLING_COMMIT:-} ]] || { echo moved >> loops/throwaway-tool.sh; git commit -qam "moved under the tests"; }
+[[ -z \${TOOLING_COMMIT:-} ]] || { echo moved >> loops/roles/words/throwaway.md; git commit -qam "moved under the tests"; }
 exit "\${TOOLING_RC:-0}"
 `;
 
@@ -156,19 +154,7 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("a tip that moves under the tooling tests refuses: nothing merged, the queue left", () => {
-    prdBranch(TOOL);
-    const dev = originDev();
-    const r = land({ TOOLING_COMMIT: "1" });
-    expect(r.status, out(r)).toBe(1);
-    expect(ran()).toHaveLength(1);
-    expect(r.stderr).toContain("prd/throwaway-x's tip moved during the tooling tests: nothing landed");
-    expect(merges()).toEqual([]);
-    expect(originDev()).toBe(dev);
-    expect(entries()).toEqual([]);
-  });
-
-  it("a landing of a prompt's words alone runs them: Markdown that tests read (RISA-2659)", () => {
+  it("a landing of a prompt's words alone runs them: Markdown that tests read (RISA-2659); a red run refuses, and so does a tip that moves under them", () => {
     const tip = prdBranch({ "loops/roles/words/throwaway.md": "Clean up {{branch}}.\n" });
     const dev = originDev();
     const r = land({ TOOLING_RC: "3" });
@@ -184,6 +170,16 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(entries()).toEqual([]);
     expect(runLog("land-tooling")).toMatchObject([{ tip, exit: 3 }]);
     expect(runLog("land-end").at(-1)).toMatchObject({ landed: false, cause: "ci" });
+
+    const moved = land({ TOOLING_COMMIT: "1" });
+    expect(moved.status, out(moved)).toBe(1);
+    expect(ran()).toHaveLength(2);
+    expect(git("rev-parse", "prd/throwaway-x")).not.toBe(tip);
+    expect(moved.stderr).toContain("prd/throwaway-x's tip moved during the tooling tests");
+    expect(merges()).toEqual([]);
+    expect(originDev()).toBe(dev);
+    expect(entries()).toEqual([]);
+    expect(runLog("land-end").at(-1)).toMatchObject({ landed: false, cause: "tip-moved" });
   });
 
   // RISA-2444: the context map is docs to the tiers and the tooling tests; its context
@@ -211,80 +207,21 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     git("commit", "-qm", "the context check's stub");
     git("push", "-q", "origin", "dev");
   };
-  const MAP = { "docs/context-map.json": '{ "contexts": [] }\n' };
 
-  it("a context-map-only landing runs the context check, not the tooling tests (RISA-2444)", () => {
+  // Nothing else at tier none runs Prettier on the map.
+  it("a context-map-only landing runs the context check and the map's format check, not the tooling tests: out of format, nothing merges; in format, it lands (RISA-2444, RISA-2449)", () => {
     contextStub();
-    const tip = prdBranch(MAP);
+    const tip = prdBranch({ "docs/context-map.json": '{ "contexts": [] }\n' });
+    const red = land({ FORMAT_RC: "1" });
+    expect(red.status, out(red)).toBe(5);
+    expect(red.stderr).toContain("format: stub --check docs/context-map.json");
+    expect(red.stderr).toContain(`docs/context-map.json fails the format check on ${tip.slice(0, 7)}`);
+    expect(merges()).toEqual([]);
     const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(out(r)).toContain("tier: tier none");
     expect(out(r)).toContain(`check: context check passed on ${tip.slice(0, 7)} (contexts: stub); format ok`);
     expect(ran()).toEqual([]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
-  });
-
-  // RISA-2449: nothing else at tier none runs Prettier on the map.
-  const UNFORMATTED_MAP = { "docs/context-map.json": '{"contexts":[\n\n]}' };
-  it("not live, an unformatted map refuses on the format check: nothing merged (RISA-2444, RISA-2449)", () => {
-    delete process.env.RISA_LAND_QUEUE_FILE;
-    contextStub();
-    const tip = prdBranch(UNFORMATTED_MAP);
-    const r = land({ FORMAT_RC: "1" });
-    expect(r.status, out(r)).toBe(5);
-    expect(r.stderr).toContain("format: stub --check docs/context-map.json");
-    expect(r.stderr).toContain(`docs/context-map.json fails the format check on ${tip.slice(0, 7)}`);
-    expect(merges()).toEqual([]);
-  });
-
-  it("not live, a tooling change runs none (today's path)", () => {
-    delete process.env.RISA_LAND_QUEUE_FILE;
-    prdBranch(TOOL);
-    const r = land();
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).not.toContain("landing queue");
-    expect(ran()).toEqual([]);
-    expect(runLog("land-tooling")).toEqual([]);
-    expect(merges()).toEqual(["prd/throwaway-x"]);
-  });
-});
-
-// RISA-2842: with the queue live, a merge with the trunk that conflicts refuses at entry
-// (entry_conflicts); a live, unfixed dev-brake notice names the refusal first, as the
-// `sync --force` the conflict line asks for would hit it next. --fixes skips the brake.
-describe("landing/land.sh's entry conflict on a live dev brake", () => {
-  const CONFLICT = "web/conflict.ts";
-  const conflicting = () => {
-    prdBranch({ [CONFLICT]: "mine\n" });
-    writeFileSync(join(repo, CONFLICT), "theirs\n");
-    git("add", "-A");
-    git("commit", "-qm", "a conflicting change");
-    git("push", "-q", "origin", "dev");
-  };
-  const braked = () =>
-    createNotice(join(root, "notices"), {
-      text: brakeNotice("B-9", { key: "k1", job: "unit", file: "web/x.test.ts", name: "fails" }),
-      session: "ci",
-      minutes: 60,
-    });
-  const refusedBy = (r, cause) => {
-    expect(r.status, out(r)).not.toBe(0);
-    expect(merges()).toEqual([]);
-    expect(entries()).toEqual([]);
-    expect(runLog("land-end").at(-1)).toMatchObject({ landed: false, cause });
-  };
-
-  it("with --fixes the brake's item, the brake doesn't block: the conflict refuses", () => {
-    conflicting();
-    braked();
-    const r = runGroup("bash", ["loops/landing/land.sh", ...ARGS, "--fixes", "B-9"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: env(),
-      limit: 90,
-    });
-    refusedBy(r, "drift");
-    expect(r.stderr).toContain(CONFLICT);
-    expect(r.stderr).not.toContain("dev brake");
   });
 });

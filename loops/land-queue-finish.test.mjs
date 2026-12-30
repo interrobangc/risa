@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConfig, storeNameOf } from "./config/config.ts";
+import { recordStep } from "./landing/journal-files.ts";
 import { lineInFile } from "./landing/land-line.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
@@ -142,24 +143,12 @@ const said = (k) => (existsSync(join(root, `${k}.out`)) ? readFileSync(join(root
 const rc = (k) => Number(readFileSync(join(root, `${k}.rc`), "utf8").trim());
 const until = (cond) => `for _ in $(seq 1 ${tries(50)}); do ${cond} && break; sleep 0.05; done`;
 
-const inDev = (ref, at = "dev") => {
-  try {
-    git("merge-base", "--is-ancestor", ref, at);
-    return true;
-  } catch {
-    return false;
-  }
-};
 /** A local branch (plan/ or hotfix/) with FILES. */
 const localBranch = (name, files) => {
   git("checkout", "-qb", name);
   commit(files, `work on ${name}`);
   git("checkout", "-q", "dev");
 };
-const plan = () => localBranch("plan/throwaway-p", { "plans/throwaway-p-plan.md": "# Plan: p\n" });
-const landPlan = (extra = {}, ...args) =>
-  land(["plan/throwaway-p", "-m", "docs(throwaway-p): t", ...args], extra);
-
 /** prd/throwaway-x, its worktree at .loops/throwaway-x, pushed (its PR's head). */
 const prdBranch = () => {
   git("checkout", "-qb", "prd/throwaway-x");
@@ -245,16 +234,17 @@ wait`,
 
 describe("landing/land.sh's local landing resume in the landing queue", () => {
   it("--resume of a landing cut off after its merge makes no queue call, while another entry is the head", () => {
-    plan();
-    const cut = landPlan({ RISA_LAND_KILL_AT: "push" });
-    expect(cut.status).not.toBe(0);
-    expect(inDev("plan/throwaway-p")).toBe(true);
-    emptyQueue();
+    localBranch("plan/throwaway-p", { "plans/throwaway-p-plan.md": "# Plan: p\n" });
+    git("merge", "-q", "--no-ff", "-m", "docs(throwaway-p): t", "plan/throwaway-p");
+    const tip = git("rev-parse", "plan/throwaway-p");
+    const file = join(root, "landing", "plan-throwaway-p.json");
+    recordStep(file, "merge", { branch: "plan/throwaway-p", path: "local", tip, pid: "1" });
     joinAs("prd/throwaway-other");
     const held = readFileSync(queueFile, "utf8");
     const r = land(["--resume", "plan/throwaway-p"]);
     expect(r.status, out(r)).toBe(0);
     expect(r.stdout).toContain("finish");
     expect(readFileSync(queueFile, "utf8")).toBe(held);
+    expect(originDev()).toBe(git("rev-parse", "dev"));
   });
 });

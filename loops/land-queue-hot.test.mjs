@@ -3,8 +3,8 @@
 // goes back to the queue, by the watcher's tick or at `commit`; `--hot` with `--by-user`
 // or `--by-coordinator` joins ahead of every entry but a head that has begun its merge.
 // On test-support/land-fixture.mjs's throwaway repo with the queue on a file (useLandRepo({ queue:
-// true })). The stub gh answers for three PRs (#7 prd/throwaway-x, #8 prd/throwaway-y,
-// #9 prd/throwaway-z), a merge pushing the branch to origin's dev and logging it; with
+// true })). The stub gh answers for two PRs (#7 prd/throwaway-x,
+// #9 prd/throwaway-z; prd/throwaway-y is an entry alone), a merge pushing the branch to origin's dev and logging it; with
 // MERGE_HOLD set, a merge waits for that file. Landings that run together go through one
 // runGroup'd driver script, each with its own env prefix.
 import { spawnSync } from "node:child_process";
@@ -27,7 +27,7 @@ import {
 } from "./test-support/land-fixture.mjs";
 
 useLandRepo({ queue: true });
-// Three landings a test, one after another behind the queue: six times the base.
+// Two landings a test, one of them gated twice: six times the base.
 vi.setConfig({
   testTimeout: scaledWait(6 * BASE.testTimeout),
   hookTimeout: scaledWait(BASE.hookTimeout),
@@ -36,11 +36,11 @@ vi.setConfig({
 // With GATE_HOLD set, every CI call waits for that file; with DROP_AT_READ set, the first read of the
 // requested run's verdict (run 902) drops that branch's entry from the queue (once: the file DROP_MARK).
 const GH = `#!/usr/bin/env bash
-${GH_RUNS}branch_of() { case $1 in 7) echo prd/throwaway-x ;; 8) echo prd/throwaway-y ;; 9) echo prd/throwaway-z ;; esac; }
+${GH_RUNS}branch_of() { case $1 in 7) echo prd/throwaway-x ;; 9) echo prd/throwaway-z ;; esac; }
 case "$1 $2" in
   "repo view") echo o/r ;;
   "pr list") while (($#)); do [[ $1 != --head ]] || h=$2; shift; done
-    case $h in prd/throwaway-x) echo 7 ;; prd/throwaway-y) echo 8 ;; prd/throwaway-z) echo 9 ;; esac ;;
+    case $h in prd/throwaway-x) echo 7 ;; prd/throwaway-z) echo 9 ;; esac ;;
   "pr merge") b=$(branch_of "$3")
     if [[ -n \${MERGE_HOLD:-} ]]; then for _ in $(seq 1 600); do [[ -e $MERGE_HOLD ]] && break; sleep 0.1; done; fi
     git push -q origin "$b:dev" || exit 1; echo "$b" >> "$GH_MERGE_LOG" ;;
@@ -67,6 +67,15 @@ for (;;) { try { mkdirSync(file + ".lock"); break; } catch { pause(10); } }
 const q = JSON.parse(readFileSync(file, "utf8"));
 writeFileSync(file, JSON.stringify({ ...q, entries: q.entries.filter((e) => e.branch !== branch) }));
 rmSync(file + ".lock", { recursive: true, force: true });
+`;
+
+// Another landing's entry, joined from another machine; prints its id: node join.mjs <branch>, from the repo.
+const JOIN = `const at = (f) => import(process.cwd() + "/loops/" + f);
+const { lineInFile } = await at("landing/land-line.ts");
+const { loadConfig, storeNameOf } = await at("config/config.ts");
+const entry = { branch: process.argv[2], kind: "land", machine: "other-machine", session: null, hot: false, hotBy: null };
+const project = storeNameOf(loadConfig({ env: process.env }).config);
+console.log(lineInFile(process.env.RISA_LAND_QUEUE_FILE)("landing.edit", { project, edit: "join", args: entry }).id);
 `;
 
 const SHARED = "web/s.ts";
@@ -97,6 +106,7 @@ const env = (extra = {}) => ({
   GH_CANCEL_LOG: join(root, "cancels.log"),
   CI_FILE_LOG: join(root, "ci-file.log"),
   DROP_JS: join(root, "drop.mjs"),
+  JOIN_JS: join(root, "join.mjs"),
   DROP_MARK: join(root, "dropped"),
   RISA_CI_POLL: "0.2",
   RISA_LAND_WATCH: "1",
@@ -144,10 +154,9 @@ const prdBranch = (topic, files) => {
   git("push", "-q", "origin", `prd/${topic}`);
   return git("rev-parse", `prd/${topic}`);
 };
-/** Three branches, each changing its own line of one shared file: each lands only synced. */
-const three = () => {
+/** Two branches, each changing its own line of one shared file: the second lands only synced. */
+const two = () => {
   prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
-  prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
   prdBranch("throwaway-z", { [SHARED]: LINES.replace("d\n", "z\n") });
 };
 
@@ -156,6 +165,7 @@ beforeEach(() => {
   chmodSync(join(root, "bin", "gh"), 0o755);
   writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
   writeFileSync(join(root, "drop.mjs"), DROP);
+  writeFileSync(join(root, "join.mjs"), JOIN);
   writeFileSync(join(root, "fixture.json"), JSON.stringify({ byCommit: {}, requested: green }));
   writeFileSync(join(repo, ".git", "info", "exclude"), ".loops/\nto-test/\n");
   commit({ [SHARED]: LINES }, "a shared file");
@@ -163,27 +173,26 @@ beforeEach(() => {
 });
 
 describe("landing/land.sh's hot lane", () => {
-  it("a hot landing passes the head mid-gate: the head cancels its run, waits second and lands after one sync; the waiting one lands last", () => {
-    three();
+  it("a hot landing passes the head mid-gate: the head cancels its run, waits second, ahead of one that waited already, and lands after one sync", () => {
+    two();
     // x's run stays in progress (its own GH_RUN_PENDING) until its cancel; z's CI waits
     // until x has gone back to the queue, so x's cancel finds its own run.
     writeFileSync(join(root, "pending"), "");
     const r = drive(
       `(${prd("throwaway-x", `GH_RUN_PENDING="$R/pending"`)}) &
 ${until(`grep -q "is the head" "$R/x.out" 2>/dev/null && [[ -e "$R/fixture.json.902" ]]`)}
-(${prd("throwaway-y")}) &
-${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
+node "$JOIN_JS" prd/throwaway-y > "$R/y.id"
 (${prd("throwaway-z", `GATE_HOLD="$R/z-gate"`, "--hot")}) &
 ${until(`grep -q "at place 1 (head: prd/throwaway-z)" "$R/x.out" 2>/dev/null`)}
 bash loops/landing/land.sh --queue > "$R/queue.out" 2>&1
+node loops/landing/land-queue-cli.ts leave --id "$(<"$R/y.id")"
 touch "$R/z-gate"
 wait`,
     );
     expect(r.status, out(r)).toBe(0);
     expect(rc("z"), said("z")).toBe(0);
     expect(rc("x"), said("x")).toBe(0);
-    expect(rc("y"), said("y")).toBe(0);
-    expect(merges()).toEqual(["prd/throwaway-z", "prd/throwaway-x", "prd/throwaway-y"]);
+    expect(merges()).toEqual(["prd/throwaway-z", "prd/throwaway-x"]);
     expect(said("z")).toContain("prd/throwaway-z joined fixture's landing queue at place 0 (the head)");
     expect(said("z")).toContain("hot lane: by the user");
     expect(said("x")).toContain(
@@ -242,24 +251,23 @@ describe("landing/land.sh's lost lock", () => {
   // RISA-1583: hot is the first admission's alone.
   it("with the watcher off, a hot landing's refused commit goes back to the queue without hot, and pushes nothing before it holds the lock again", () => {
     prdBranch("throwaway-x", { [SHARED]: LINES.replace("a\n", "x\n") });
-    prdBranch("throwaway-y", { [SHARED]: LINES.replace("h\n", "y\n") });
-    // x's first read of its verdict drops its entry; its CI waits until y has joined, and y's until x is back.
+    // x's first read of its verdict drops its entry; its CI waits until y has joined, and y leaves once x is back.
     const r = drive(
       `(${prd("throwaway-x", `GATE_HOLD="$R/x-gate" DROP_AT_READ=prd/throwaway-x`, "--hot")}) &
 ${until(`grep -q "is the head" "$R/x.out" 2>/dev/null`)}
-(${prd("throwaway-y", `GATE_HOLD="$R/y-gate"`)}) &
-${until(`grep -q "at place 1" "$R/y.out" 2>/dev/null`)}
+node "$JOIN_JS" prd/throwaway-y > "$R/y.id"
 touch "$R/x-gate"
 ${until(`grep -q "at place 1 (head: prd/throwaway-y)" "$R/x.out" 2>/dev/null`)}
 cp "$RISA_LAND_QUEUE_FILE" "$R/rejoined.json"
-touch "$R/y-gate"
+sleep 0.5
+[[ -e "$GH_MERGE_LOG" ]] && echo "merged too soon"
+node loops/landing/land-queue-cli.ts leave --id "$(<"$R/y.id")"
 wait`,
       { RISA_LAND_WATCH: "off" },
     );
     expect(r.status, out(r)).toBe(0);
     expect(existsSync(join(root, "dropped"))).toBe(true);
     expect(rc("x"), said("x")).toBe(0);
-    expect(rc("y"), said("y")).toBe(0);
     expect(said("x")).toContain(
       "prd/throwaway-x lost the landing queue's lock before its merge: back to the landing queue",
     );
@@ -267,9 +275,8 @@ wait`,
     const rejoined = JSON.parse(readFileSync(join(root, "rejoined.json"), "utf8")).entries;
     expect(rejoined.map((e) => e.branch)).toEqual(["prd/throwaway-y", "prd/throwaway-x"]);
     expect(rejoined[1]).toMatchObject({ hot: false, hotBy: null });
-    // y landed while x waited behind it, and x's tip holds y's: nothing of x went first.
-    expect(merges()).toEqual(["prd/throwaway-y", "prd/throwaway-x"]);
-    expect(inDev(git("rev-parse", "prd/throwaway-y"), "prd/throwaway-x")).toBe(true);
+    expect(r.stdout).not.toContain("merged too soon");
+    expect(merges()).toEqual(["prd/throwaway-x"]);
     expect(entries()).toEqual([]);
   });
 });

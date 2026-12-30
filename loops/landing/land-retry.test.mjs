@@ -156,11 +156,16 @@ describe("the command line", () => {
   });
 
   it("rescue land-resume logs a rescue each time and a signal on the third", () => {
-    for (let i = 1; i <= 4; i++) {
-      const r = run(["rescue", "land-resume", "--evidence", `land --resume ${BRANCH}`]);
+    const rescue = () => run(["rescue", "land-resume", "--evidence", `land --resume ${BRANCH}`]);
+    expect(rescue().status).toBe(0);
+    const [first] = events("rescue");
+    expect(events("signal")).toEqual([]);
+    log([first, first]);
+    for (const n of [3, 4]) {
+      const r = rescue();
       expect(r.status, r.stderr).toBe(0);
-      expect(events("rescue")).toHaveLength(i);
-      expect(events("signal")).toHaveLength(i >= 3 ? 1 : 0);
+      expect(events("rescue")).toHaveLength(n);
+      expect(events("signal")).toHaveLength(1);
     }
     expect(events("rescue")[0]).toMatchObject({
       command: "land-resume",
