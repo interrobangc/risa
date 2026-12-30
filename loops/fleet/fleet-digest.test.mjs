@@ -388,6 +388,13 @@ describe("digestDue", () => {
     expect(digestDue(written, askChanged, later(URGENT_MS - 1))).toBeNull();
   });
 
+  it("says a project shares the main backlog chat only when it does, and a change of it is urgent", () => {
+    const shared = digestOf(input({ shared: true }));
+    expect([shared.shared, "shared" in d]).toEqual([true, false]);
+    expect(digestDue(written, shared, later(URGENT_MS))).toBe("urgent");
+    expect(digestDue({ at: NOW, ...digestHashes(shared) }, d, later(URGENT_MS))).toBe("urgent");
+  });
+
   it("changed: anything but `at` changed and 5 minutes passed", () => {
     expect(digestDue(written, itemsChanged, later(CHANGED_MS - 1))).toBeNull();
     expect(digestDue(written, itemsChanged, later(CHANGED_MS))).toBe("changed");

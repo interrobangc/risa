@@ -1,0 +1,26 @@
+// Whether a checkout's project shares the main backlog chat (fleet's shared-backlog.ts), its facts read here for
+// the commands. The dispatcher reads the same ones once a tick (dispatch's step-shared.ts).
+import { asksDirOf, onHub } from "../attention/door.ts";
+import { configIn, loadConfig } from "../config/config.ts";
+import { configuredRepos } from "../config/tool-repo.ts";
+import { sharedBacklog, wantsShared } from "../fleet/door.ts";
+import type { SharedBacklog } from "../fleet/door.ts";
+import { mailMoved } from "../messaging/door.ts";
+import { hubConfigured } from "../store/hub-outage.ts";
+
+type Env = Record<string, string | undefined>;
+
+/** Whether the project whose main checkout is MAIN is shared, by that checkout's config as it is now. */
+export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
+  const path = configIn(main);
+  if (!path) return { on: false };
+  const { config } = loadConfig({ path, env });
+  // The key off, as in most projects: nothing else is read.
+  if (!wantsShared(config)) return { on: false };
+  return sharedBacklog({
+    config,
+    hub: hubConfigured(env as NodeJS.ProcessEnv),
+    onHub: onHub(asksDirOf(main, env)) && mailMoved(main),
+    repos: configuredRepos(env),
+  });
+}

@@ -97,6 +97,8 @@ type Earlier = {
   away: boolean;
   /** The lease was read and nobody holds it. */
   vacant: boolean;
+  /** The project shares the main backlog chat, so none of its own is kept. */
+  shared: boolean;
 };
 /** What the keep-alive did: the kinds it opens this tick, for the session requests, and what it decided of each. */
 export type Kept = { acted: boolean; opening: string[]; decisions: KeepDecision[] };
@@ -131,7 +133,7 @@ function recordUnread(dir: string, kind: string) {
 /** What the decision is made from. */
 function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<typeof keepAliveDecision>[0] {
   const { drain } = earlier;
-  const kinds = keptKinds(env, { hub: hubConfigured(env) });
+  const kinds = keptKinds(env, { hub: hubConfigured(env), shared: earlier.shared });
   return {
     kinds,
     ...unreadyOf(kinds, mode.notLead, earlier),

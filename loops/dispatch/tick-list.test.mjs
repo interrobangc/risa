@@ -29,6 +29,8 @@ const stoppedBy = (/** @type {object} */ more) =>
 const NOT_DRY = [
   // each would write the state, so the next real tick would take for done what never was;
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push"],
+  // it tells other sessions of the change;
+  "shared backlog",
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
@@ -39,6 +41,7 @@ const NOT_DRY = [
  * readings, or decide from what was read. Anything else starts, plans, asks or writes to the store.
  */
 const HUB_DOWN = [
+  "shared backlog read",
   ...["memory", "limits", "lead", "watcher", "claims", "resume", "resuming", "pick", "pick words"],
   ...["lane accounts", "lane claims", "branch push", "pickup", "drain", "jobs", "resume acts"],
   "idle marks",

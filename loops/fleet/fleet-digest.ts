@@ -7,7 +7,10 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, rows, asks, items, charter, cut }
+//     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, cut }
+//
+// `shared` (agent-roles-2): true while the project shares the main backlog chat (shared-backlog.ts), else
+// absent: the one fact by which that chat knows its projects.
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
 // (`SAMPLE`, no dash; null when unknown) and `max` the highest id number among the items
@@ -35,7 +38,7 @@
 // `cut` names each part the cut shortened.
 //
 // digestStep writes it when one is due (digestDue, pure): the urgent parts (asks, each
-// row's state and flags, lanes, the drain state, paused) differ from the last written
+// row's state and flags, lanes, the drain state, paused, shared) differ from the last written
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (its `fleet`). A dry run prints
@@ -143,6 +146,8 @@ export type Digest = {
     list: Record<string, any>[];
   };
   charter: { text: string; cut: boolean } | null;
+  /** The project shares the main backlog chat (shared-backlog.ts); no field when it doesn't. */
+  shared?: true;
   cut: string[];
 };
 
@@ -168,6 +173,7 @@ export function digestOf({
   prefix = null,
   all = null,
   down = [],
+  shared = false,
 }: {
   project: string;
   machine: string;
@@ -184,6 +190,8 @@ export function digestOf({
   /** the topics whose session was ended idle: running rows that hold no lane */
   down?: string[];
   all?: Record<string, any>[] | null;
+  /** the project shares the main backlog chat */
+  shared?: boolean;
 }): Digest {
   const rows = (facts.rows ?? [])
     .filter((r: any) => r.state !== "done")
@@ -264,6 +272,7 @@ export function digestOf({
       typeof charter === "string"
         ? { text: charter.slice(0, CHARTER_CAP), cut: charter.length > CHARTER_CAP }
         : null,
+    ...(shared ? { shared } : {}),
     cut: [],
   };
   return fit(d);
@@ -405,6 +414,7 @@ export function digestHashes(d: Digest) {
       lanes: d.lanes,
       drain: d.dispatcher.drain,
       paused: d.dispatcher.paused,
+      shared: d.shared,
     }),
     all: hash(rest),
   };

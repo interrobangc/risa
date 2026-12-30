@@ -9,9 +9,10 @@ import { accountNameOf, downTopics } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
+import type { DigestState, SharedBacklog } from "../fleet/door.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { updateState } from "./state.ts";
-import type { Mode, Step, StepFacts } from "./step.ts";
+import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
 /**
@@ -19,8 +20,10 @@ type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: Pick<Mode, 
  * is the digest's `running`. CAPS: the caps the pick used (a project rank's lanes and the account budget lower
  * them), so the digest's cap is the effective one, not the dispatcher's stored one (RISA-2040).
  */
-type Earlier = {
+export type DigestEarlier = {
   fleet: FleetDigest;
+  /** Whether the project shares the main backlog chat; null: not read this tick. */
+  shared?: SharedBacklog | null;
   machine: string;
   choice: DispatchPick;
   account: string | null;
@@ -54,8 +57,8 @@ const idPrefixOf = (config: Record<string, any>) => {
 };
 
 /** The digest as it is now: the account, the release, the usage reading, the open items and the charter. */
-function digestNow({ p, g, env, handed }: Facts, earlier: Earlier, project: string) {
-  const { fleet, machine, choice, account, toolRoot, caps } = earlier;
+function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project: string) {
+  const { fleet, machine, choice, account, toolRoot, caps, shared } = earlier;
   const now = g.facts.now;
   const config = loadConfig({ env }).config;
   // The gather's one backlog read has the digest's items when it knew the step would build
@@ -80,30 +83,40 @@ function digestNow({ p, g, env, handed }: Facts, earlier: Earlier, project: stri
     charter: fleet.charterOf(p.main, config),
     prefix: idPrefixOf(config),
     down: [...downTopics(g.facts)],
+    shared: shared?.on === true,
   });
 }
 
-export const digestStep: Step<Earlier, void, Facts> = {
+/** The digest written where one is due by STATE, the last write's. Returns whether it was written. */
+function write(facts: Facts, earlier: DigestEarlier, state: DigestState | undefined, say: Say): boolean {
+  const { p, g, env, mode } = facts;
+  const { fleet } = earlier;
+  const target = fleet.targetOf(loadConfig({ env }).config, env);
+  if (!target) return false;
+  const r = fleet.digestStep({
+    store: target.store,
+    project: target.project,
+    state,
+    build: () => digestNow(facts, earlier, target.project),
+    now: g.facts.now,
+    dryRun: mode.dryRun,
+    // Before the digests cutover, the row goes on the hub too, for the console (RISA-2933).
+    env,
+    mirror: true,
+  });
+  const wrote = !mode.dryRun && r.state !== state;
+  if (wrote) updateState(p.state, (s) => void (s.fleet = r.state));
+  r.lines.forEach(say);
+  return wrote;
+}
+
+export const digestStep: Step<DigestEarlier, void, Facts> = {
   name: "fleet",
   runs: ({ hubDown }) => !hubDown,
   fails: "said",
-  step(facts, earlier, say) {
-    const { p, g, env, mode } = facts;
-    const { fleet } = earlier;
-    const target = fleet.targetOf(loadConfig({ env }).config, env);
-    if (!target) return;
-    const r = fleet.digestStep({
-      store: target.store,
-      project: target.project,
-      state: g.state.fleet,
-      build: () => digestNow(facts, earlier, target.project),
-      now: g.facts.now,
-      dryRun: mode.dryRun,
-      // Before the digests cutover, the row goes on the hub too, for the console (RISA-2933).
-      env,
-      mirror: true,
-    });
-    if (!mode.dryRun && r.state !== g.state.fleet) updateState(p.state, (s) => void (s.fleet = r.state));
-    r.lines.forEach(say);
-  },
+  step: (facts, earlier, say) => void write(facts, earlier, facts.g.state.fleet, say),
 };
+
+/** The digest written now, whenever the last one was: with no last write one is always due. Returns whether it was. */
+export const writeDigestNow = (facts: Facts, earlier: DigestEarlier, say: Say): boolean =>
+  write(facts, earlier, {}, say);

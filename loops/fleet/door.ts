@@ -47,6 +47,8 @@ export {
   targetOf,
 } from "./fleet-digest.ts";
 export type { Digest, DigestState } from "./fleet-digest.ts";
+export { sharedBacklog, wantsShared } from "./shared-backlog.ts";
+export type { SharedBacklog } from "./shared-backlog.ts";
 export { TTL_SEC, factOps } from "./state-facts.ts";
 export type { Peer } from "./peers.ts";
 export type { Fit } from "./ready.ts";
