@@ -161,7 +161,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const own = await g.land(g.on(g.verdict("file", { failed: fails("web/b.ts") })));
     expect(own.status, out(own)).toBe(2);
     expect(out(own)).toContain("web/b.ts: fails");
-    expect(out(own)).not.toContain("fresh run");
+    expect(out(own)).not.toContain("requesting");
     expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
     expect(g.merged()).toBe(false);
 
