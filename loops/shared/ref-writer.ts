@@ -1,6 +1,7 @@
 // A git command that writes refs, ended at its time limit whatever it does (RISA-5692). git takes its ref locks down
 // on a TERM, which a KILL gives it no time for: so a TERM first, a KILL once ENDS_IN_S has passed, and then the lock
 // it left is cleared, as that would fail every later fetch.
+import { spawnSync } from "node:child_process";
 import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { sleep as pause } from "./processes.ts";
@@ -44,6 +45,10 @@ export const endable = (args: string[]): [string, string[]] => [
   "bash",
   ["-c", SHELL, "ref-writer", "git", ...args],
 ];
+
+/** One such run of at most MS. */
+export const runEndable = (args: string[], ms: number, env: NodeJS.ProcessEnv = process.env) =>
+  spawnSync(...endable(args), { encoding: "utf8", timeout: ms, env });
 
 /** After a failure E of one run from BEGAN (ms) in the repo whose git folder is DIR: the locks of REF it left are cleared, where it was ended by the KILL. */
 export function clearLocks(

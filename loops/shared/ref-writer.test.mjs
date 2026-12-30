@@ -1,10 +1,9 @@
 // Tests ./ref-writer.ts
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
-import { clearLocks, endable } from "./ref-writer.ts";
+import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { clearLocks, endable, runEndable } from "./ref-writer.ts";
 
 const REF = "refs/remotes/origin/main";
 
@@ -20,12 +19,8 @@ const made = (/** @type {string} */ body) => {
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCK: lock, PID_FILE: pidFile };
   const run = (/** @type {number} */ ms) => {
     const began = Date.now();
-    const [cmd, args] = endable(["fetch", "a b"]);
-    try {
-      return { out: execFileSync(cmd, args, { env, encoding: "utf8", timeout: ms, stdio: "pipe" }) };
-    } catch (e) {
-      return { e: /** @type {any} */ (e), began, ms: Date.now() - began };
-    }
+    const r = runEndable(["fetch", "a b"], ms, env);
+    return { r, began, ms: Date.now() - began };
   };
   return { dir, lock, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
 };
@@ -40,9 +35,9 @@ const runs = (/** @type {number} */ pid) => {
 describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
   it("is git's own run, its words, input, output and exit untouched", () => {
     const [cmd, args] = endable(["hash-object", "--stdin"]);
-    expect(execFileSync(cmd, args, { input: "x", encoding: "utf8" })).toMatch(/^[0-9a-f]{40}\n$/);
-    expect(made('echo "$#:$2"').run(20_000).out).toBe("2:a b\n");
-    expect(made("echo fatal: no >&2; exit 128").run(20_000).e).toMatchObject({
+    expect(runGroup(cmd, args, { input: "x", encoding: "utf8" }).stdout).toMatch(/^[0-9a-f]{40}\n$/);
+    expect(made('echo "$#:$2"').run(20_000).r.stdout).toBe("2:a b\n");
+    expect(made("echo fatal: no >&2; exit 128").run(20_000).r).toMatchObject({
       status: 128,
       stderr: "fatal: no\n",
     });
@@ -50,9 +45,9 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
 
   it("has the time to take its lock down on the TERM", () => {
     const g = made('trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
-    const r = g.run(1_500);
-    expect(r.e.code).toBe("ETIMEDOUT");
-    expect(r.e.status).toBe(1);
+    const { r } = g.run(1_500);
+    expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
+    expect(r.status).toBe(1);
     expect(existsSync(g.lock)).toBe(false);
   });
 
@@ -60,18 +55,18 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     const g = made('trap "" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
     const old = join(g.dir, "packed-refs.lock");
     writeFileSync(old, "");
-    execFileSync("touch", ["-t", "202001010000", old]);
-    const r = g.run(1_500);
-    expect(r.e.status).toBe(137);
-    expect(r.ms).toBeLessThan(20_000);
+    utimesSync(old, 1, 1);
+    const { r, began, ms } = g.run(1_500);
+    expect(r.status).toBe(137);
+    expect(ms).toBeLessThan(20_000);
     expect(runs(g.pid())).toBe(false);
-    const at = { dir: g.dir, ref: REF, began: r.began ?? 0 };
+    const at = { dir: g.dir, ref: REF, began };
     // Another command took it meanwhile: its own.
-    clearLocks(r.e, { ...at, sleep: () => writeFileSync(g.lock, "theirs") });
+    clearLocks(r, { ...at, sleep: () => writeFileSync(g.lock, "theirs") });
     expect(existsSync(g.lock)).toBe(true);
     clearLocks({ status: 1 }, { ...at, sleep: () => {} });
     expect(existsSync(g.lock)).toBe(true);
-    clearLocks(r.e, { ...at, sleep: () => {} });
+    clearLocks(r, { ...at, sleep: () => {} });
     expect(existsSync(g.lock)).toBe(false);
     expect(existsSync(old)).toBe(true);
   });

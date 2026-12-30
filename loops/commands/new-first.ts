@@ -21,7 +21,7 @@ import type {
 } from "../build/door.ts";
 import { newRules } from "../build/door.ts";
 import { idleDownTopics, sessionsDirFor } from "../sessions/door.ts";
-import { clearLocks, endable } from "../shared/ref-writer.ts";
+import { clearLocks, runEndable } from "../shared/ref-writer.ts";
 import { sh } from "../shared/shell-word.ts";
 import { type Asked, Ended, captured } from "./rm-read.ts";
 
@@ -334,8 +334,7 @@ export function fetchBranch(
   const ref = `refs/remotes/origin/${branch}`;
   const spec = `+refs/heads/${branch}:${ref}`;
   const began = Date.now();
-  const [cmd, words] = endable(["-C", main, "fetch", "--quiet", "origin", spec]);
-  const got = spawnSync(cmd, words, { encoding: "utf8", timeout: ms });
+  const got = runEndable(["-C", main, "fetch", "--quiet", "origin", spec], ms);
   if (got.status === 0) return true;
   if ((got.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
     clearLocks(got, { dir: join(main, ".git"), ref, began });
