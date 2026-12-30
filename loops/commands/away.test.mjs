@@ -37,7 +37,7 @@ const fact = (/** @type {string} */ machine, /** @type {string} */ name, more = 
 function bakery({
   asks = /** @type {Record<string, any[]>} */ ({}),
   facts = /** @type {any[]} */ ([]),
-  /** The machines that publish nothing new. */
+  /** The machines that publish on, but whose scans fail: their facts stay the last scan's. */
   stuck = /** @type {string[]} */ ([]),
 } = {}) {
   const root = testTempDir("away-command-");
@@ -71,9 +71,11 @@ function bakery({
       return Object.entries(asks).flatMap(([project, list]) => list.map((ask) => ({ project, ask })));
     if (op === "facts.list" && !w.factsFail && a.kind === "tender")
       return {
+        at: new Date(T0 + w.slept).toISOString(),
         rows: [...new Set(facts.map((f) => f.machine))].map((machine) => ({
           machine,
-          seenAt: new Date(T0 + (stuck.includes(machine) ? 0 : w.slept)).toISOString(),
+          seenAt: new Date(T0 + w.slept).toISOString(),
+          fact: { scanAgeMs: stuck.includes(machine) ? w.slept + 1000 : 100 },
         })),
       };
     if (op === "facts.list" && !w.factsFail) return { rows: facts };
@@ -192,7 +194,7 @@ describe("the cards as it goes on", () => {
 });
 
 describe("the dialogs already open", () => {
-  it("are listed from every machine, and a machine not heard from since the switch is named", async () => {
+  it("are listed from every machine, and a machine whose sessions weren't looked at since the switch is named", async () => {
     const { run } = bakery({
       stuck: ["larder"],
       facts: [

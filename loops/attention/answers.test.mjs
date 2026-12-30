@@ -189,7 +189,6 @@ describe("applying what waits (applyAnswers)", () => {
 });
 
 describe("what a session answered in away mode", () => {
-  const taster = { project: "orchard", session: "taster" };
   const planner = { project: "orchard", session: "plan-row" };
 
   /** One entry with MARKS applied to an ask, a card or not: the ask, and its mark. */
@@ -210,15 +209,9 @@ describe("what a session answered in away mode", () => {
     return { ask: getAsk(dir, a.id), ok: got[0].ok };
   }
 
-  it("keeps a card's acceptor, and refuses a card any other session answered", () => {
-    const own = { by: { ...BY, ...taster }, acceptedBy: taster };
-    expect(applied(true, own)).toMatchObject({ ok: true, ask: { acceptedBy: taster } });
-    // One written in another session's name.
-    expect(applied(true, { by: { ...BY, ...planner }, acceptedBy: taster }).ok).toBe(false);
+  it("is refused on a card: an acceptance is never filed so", () => {
     const no = applied(true, { awayBy: planner });
     expect([no.ok, no.ask?.answeredAt]).toEqual([false, null]);
-    const broken = applied(true, { awayBy: planner, acceptedBy: { project: "orchard" } });
-    expect([broken.ok, broken.ask?.answeredAt]).toEqual([false, null]);
   });
 
   it("marks any other question's, and applies the user's own and an older release's as before", () => {
@@ -351,7 +344,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(fleet(["answer", "pantry", "a1", "rye"]).stderr).toContain("not filed: no digest for pantry");
   });
 
-  it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", () => {
+  it("in away mode files no session's answer to a card, the named one's neither with the hub down", () => {
     // The row is this machine's copy: the hub is down.
     const { RISA_HUB_URL } = awayEnv(envB.HOME, null, null);
     const copy = join(envB.HOME, ".risa", "away.json");
@@ -362,11 +355,13 @@ describe("an answer through the store, from mac-b to mac-a", () => {
       publish();
       const as = (/** @type {string} */ RISA_SESSION_NAME) =>
         fleet(["answer", "bakery", a.id, "1"], { RISA_HUB_URL, RISA_SESSION_NAME });
-      expect(as("plan-row").status).toBe(1);
-      expect(entryFor(a.id)).toBeUndefined();
-      expect(as("taster").stderr).toBe("");
+      for (const session of ["plan-row", "taster"]) {
+        expect(as(session).status).toBe(1);
+        expect(entryFor(a.id)).toBeUndefined();
+      }
+      expect(as("taster").stderr).toMatch(/hub is down.*the card waits/);
       step();
-      expect(getAsk(asksDir, a.id)).toMatchObject({ answer: AS_CARDED, acceptedBy: cards });
+      expect(getAsk(asksDir, a.id)?.answeredAt).toBeNull();
     } finally {
       rmSync(copy);
     }

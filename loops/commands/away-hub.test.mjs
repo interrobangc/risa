@@ -23,7 +23,7 @@ const main = join(root, "bakery");
 const hub = (/** @type {string} */ op, /** @type {any} */ args = {}) =>
   hubCall(op, args, { env: { ...process.env, ...env } });
 const at = new Date().toISOString();
-const digest = (/** @type {string} */ project, more = {}) =>
+const digest = (/** @type {string} */ project, /** @type {Record<string, any>} */ more = {}) =>
   hub("records.put", {
     kind: "digest",
     key: project,
@@ -109,15 +109,33 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
   expect(err.join("\n")).toMatch(/on the hub yet: bakery/);
   expect(sent.join("\n")).toContain(`fleet answer orchard ${id} "${AS_CARDED}"`);
 
-  // An older release's dispatcher would drop who accepted it: nothing is filed.
-  digest("orchard");
-  expect(fleet("answer", "orchard", id, AS_CARDED).status).toBe(1);
-  digest("orchard", { judgesCards: true });
   const steer = fleet("answer", "orchard", id, "Steer");
   expect(steer.status, steer.stderr).toBe(1);
+  expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
   const taken = fleet("answer", "orchard", id, AS_CARDED);
   expect(taken.status, taken.stderr).toBe(0);
-  const { answers } = hub("answers.list", { project: "orchard" }).orchard;
-  expect(answers).toHaveLength(1);
-  expect(answers[0]).toMatchObject({ id, acceptedBy: { project: "bakery", session: "backlog" } });
+  expect(hub("asks.get", { project: "orchard", id }).ask).toMatchObject({
+    answer: AS_CARDED,
+    acceptedBy: { project: "bakery", session: "backlog" },
+  });
+  // Nothing goes through a dispatcher, which may be an older release's.
+  expect(hub("answers.list", { project: "orchard" }).orchard?.answers ?? []).toEqual([]);
+});
+
+it("leaves a card the user has answered, not applied yet, to the user's answer", () => {
+  const id = card("orchard");
+  digest("orchard", {
+    asks: [{ id, kind: "question", card: true, askedAt: at, options: [AS_CARDED, "Steer"] }],
+  });
+  // No session: the user's own terminal.
+  const own = { ...env };
+  for (const k of ["RISA_SESSION_NAME", "RISA_SESSION_PID"]) delete own[k];
+  const said = runGroup("node", [FLEET, "--main", main, "answer", "orchard", id, "Steer"], {
+    encoding: "utf8",
+    env: { ...own, RISA_NO_SESSION: "1", RISA_SESSIONS_DIR: join(root, "none") },
+  });
+  expect(said.status, said.stderr).toBe(0);
+  const late = fleet("answer", "orchard", id, AS_CARDED);
+  expect(late.stderr).toMatch(/already waits to be applied/);
+  expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
 });

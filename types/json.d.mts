@@ -154,8 +154,6 @@ export interface FleetDigest {
       why: string | null;
     };
   }[];
-  /** The project's dispatcher judges a session's answer to a card in away mode; absent from an older release's digest. */
-  judgesCards?: true;
   asks?: {
     id: string;
     kind: "question" | "report";

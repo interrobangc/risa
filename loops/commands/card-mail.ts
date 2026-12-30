@@ -33,7 +33,9 @@ function pieces(text: string, room: number): string[] {
 export function cardMessages(ask: Pick<Ask, "id" | "topic" | "text">, project: string, to: ProjectSession) {
   const accept = CARD_BUILDS.map((b) => answerWith(to, project, ask.id, b)).join(" or ");
   const head = `Away mode: you accept cards for the user. ${project}'s card ${ask.id} (${ask.topic.slice(0, 80)}) is below. Read it whole; to accept it, run ${accept}. Anything else, a steer or a stop, waits for the user: leave the card, as you do when it needs what always waits for them (a release, going live, money, data, a hold).`;
-  const parts = pieces(ask.text, MAX_TEXT - head.length - 40);
+  const room = MAX_TEXT - head.length - 40;
+  if (room < 100) throw new Error("its message has no room for the card");
+  const parts = pieces(ask.text, room);
   return parts.map((part, i) =>
     i === 0
       ? `${head}${parts.length > 1 ? ` (1 of ${parts.length})` : ""}\n\n${part}`

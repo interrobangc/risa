@@ -15,7 +15,9 @@
 import { BacklogError } from "../../backlog/door.ts";
 import {
   AnswerError,
+  AskError,
   KEEP_MS,
+  acceptCard,
   addAnswer,
   answersFileFor,
   onHubAnswers,
@@ -23,7 +25,7 @@ import {
   renderAnswers,
   resolveReply,
 } from "../attention/door.ts";
-import type { Entry } from "../attention/door.ts";
+import type { Answers, Entry } from "../attention/door.ts";
 import { ConfigError, storeNameOf, toolCmd } from "../config/config.ts";
 import {
   DigestError,
@@ -47,6 +49,7 @@ import {
   queueNow,
 } from "../scheduling/door.ts";
 import { byHere } from "../sessions/door.ts";
+import type { ProjectSession } from "../sessions/door.ts";
 import { span } from "../shared/span.ts";
 import type { By } from "../shared/written-by.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -142,10 +145,10 @@ export function answer({ main, args, env }: Ctx) {
   const kind = done ? "done" : ("answer" as "answer" | "done");
   const reply = words.join(" ");
   let ask = digest?.asks?.find((a: any) => a.id === id);
-  // A digest is up to a tick old: an ask filed since is on the hub alone.
-  if (!ask && digest) {
+  // A digest is up to a tick old, and a new project has none: the ask may be on the hub alone.
+  if (!ask) {
     ask = askOnHub(project, id, env);
-    if (ask) digest = { ...digest, asks: [...(digest.asks ?? []), ask] };
+    if (ask && digest) digest = { ...digest, asks: [...(digest.asks ?? []), ask] };
   }
   let marks: AwayMarks = {};
   if (!done && ask)
@@ -157,21 +160,25 @@ export function answer({ main, args, env }: Ctx) {
         card: typeof ask.card === "boolean" ? ask.card : null,
         answer: resolveReply(ask.options, reply.trim()),
       });
-      // An older dispatcher drops the mark, and the card would read as the user's own go.
-      if (marks.acceptedBy && digest?.judgesCards !== true)
-        throw new AwayRefusal(
-          `${project}'s dispatcher runs a release that doesn't know away mode: the card waits for the user`,
-        );
     } catch (e) {
       if (e instanceof AwayRefusal) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
+  const answersOnHub = liveBackend(store, "answers") === "hub";
+  if (marks.acceptedBy) {
+    const listed = () => (answersOnHub ? answersListed(project, env) : parseAnswers(store.read(file), file));
+    const said = acceptNow(
+      { env, project, id, answer: resolveReply(ask?.options, reply.trim()) },
+      marks.acceptedBy,
+      listed,
+    );
+    console.log(`${project} ${id} accepted: ${said}`);
+    return;
+  }
   // The session's own project, whichever checkout it ran this in.
-  const session = marks.acceptedBy ?? marks.awayBy;
-  if (session) by = { ...by, ...session };
+  if (marks.awayBy) by = { ...by, ...marks.awayBy };
   let n: number | null = null;
-  if (liveBackend(store, "answers") === "hub")
-    n = answerOnHub({ store, env, project, digest, id, kind, reply, by, marks });
+  if (answersOnHub) n = answerOnHub({ store, env, project, digest, id, kind, reply, by, marks });
   else
     try {
       store.write(
@@ -184,7 +191,7 @@ export function answer({ main, args, env }: Ctx) {
             by,
             project,
             now: Date.now(),
-            ...marks,
+            awayBy: marks.awayBy,
           });
           n = next.seq;
           return renderAnswers(next);
@@ -212,6 +219,35 @@ function askOnHub(project: string, id: string, env: Env): Record<string, any> | 
     if (!unserved(e)) throw e;
     console.error(`${project}'s asks can't be read on the hub (${hubWhy(e)}): only its digest is looked at`);
     return undefined;
+  }
+}
+
+/** PROJECT's answers as the hub lists them. */
+const answersListed = (project: string, env: Env): Answers =>
+  onHubAnswers("answers.list", { project }, { env: env as NodeJS.ProcessEnv, log: hubLog })[project] ??
+  parseAnswers(null);
+
+/**
+ * PROJECT's card ID accepted with ANSWER by the session named for it, on the hub's ask itself. An answer among LISTED
+ * that waits to be applied is the user's, and comes first. Returns the answer; a FleetError says why nothing was written.
+ */
+function acceptNow(
+  { env, project, id, answer }: { env: Env; project: string; id: string; answer: string },
+  acceptedBy: ProjectSession,
+  listed: () => Answers,
+): string | null {
+  try {
+    if (listed().answers.some((e) => e.id === id && !e.applied))
+      throw new FleetError(`not filed: an answer for ${project} ${id} already waits to be applied`);
+    return (
+      acceptCard(defaultHub(env as NodeJS.ProcessEnv), { project, id, answer, acceptedBy }).answer ?? null
+    );
+  } catch (e) {
+    if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+    if (e instanceof AskError) throw new FleetError(`not filed: ${e.message}: the card waits for the user`);
+    if (unserved(e))
+      throw new FleetError(`the hub is down, and nothing was filed: the card waits (${hubWhy(e)})`);
+    throw e;
   }
 }
 
@@ -243,10 +279,18 @@ function answerOnHub({
 }) {
   const opts = { env: env as NodeJS.ProcessEnv, log: hubLog };
   try {
-    const listed = onHubAnswers("answers.list", { project }, opts)[project] ?? parseAnswers(null);
+    const listed = answersListed(project, env);
     let next;
     try {
-      next = addAnswer(listed, digest, { id, kind, reply, by, project, now: Date.now(), ...marks });
+      next = addAnswer(listed, digest, {
+        id,
+        kind,
+        reply,
+        by,
+        project,
+        now: Date.now(),
+        awayBy: marks.awayBy,
+      });
     } catch (e) {
       if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
       throw e;

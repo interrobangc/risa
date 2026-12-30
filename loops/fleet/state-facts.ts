@@ -8,10 +8,10 @@
 //   { written }, the count of facts upserted; it notifies channel `sessions` with MACHINE when any
 //   of MACHINE's `presence` rows was added, changed or removed. An empty MACHINE, a fact with a missing or empty
 //   kind or key, or a TTLSEC that isn't a positive number throws before anything is written.
-// - listFacts(db, { kind?, machine?, now? }): { ready, rows }: the rows unexpired at NOW
-//   ({ machine, kind, key, fact, seenAt, expiresAt }, times as ISO strings), ordered by
+// - listFacts(db, { kind?, machine?, now? }): { ready, rows, at }: AT the hub's time of the read (null with no
+//   rows), the rows unexpired at NOW ({ machine, kind, key, fact, seenAt, expiresAt }, times as ISO strings), ordered by
 //   machine, kind and key, narrowed to KIND and MACHINE when given. On a hub whose schema is
-//   below FACTS_SCHEMA it is { ready: false, rows: [] } and queries nothing more.
+//   below FACTS_SCHEMA it is { ready: false, rows: [], at: null } and queries nothing more.
 //
 // NOW (an ISO time) is for tests; absent, it is the hub's now(), so machines' clocks never
 // matter.
@@ -103,15 +103,15 @@ const toFact = (r: any) => ({
 
 /** The unexpired facts, narrowed to KIND and MACHINE when given. */
 export async function listFacts(db: FactsDb, args?: { kind?: string; machine?: string; now?: string }) {
-  if ((await schemaOf(db)) < FACTS_SCHEMA) return { ready: false, rows: [] };
+  if ((await schemaOf(db)) < FACTS_SCHEMA) return { ready: false, rows: [], at: null };
   const { kind = null, machine = null, now } = args ?? {};
   const rows = await db.query(
-    `select machine, kind, key, fact, seen_at, expires_at from machine_facts
+    `select machine, kind, key, fact, seen_at, expires_at, ${NOW} as read_at from machine_facts
      where expires_at > ${NOW} and ($2::text is null or kind = $2) and ($3::text is null or machine = $3)
      order by machine, kind, key`,
     [nowArg(now), kind, machine],
   );
-  return { ready: true, rows: rows.map(toFact) };
+  return { ready: true, rows: rows.map(toFact), at: rows.length ? iso(rows[0].read_at) : null };
 }
 
 /** The operations the hub serves (its hub-ops.ts), by name. */

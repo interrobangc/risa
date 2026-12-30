@@ -135,8 +135,6 @@ export type Digest = {
   lanes: { running: string[]; cap: number | null };
   next: { action: string; topic: string | null; why: string | null } | null;
   rows: Record<string, any>[];
-  /** Its dispatcher keeps who accepted a card, and refuses a session's answer to one in away mode (RISA-5788). */
-  judgesCards: true;
   asks: Record<string, any>[];
   items: {
     prefix: string | null;
@@ -253,7 +251,6 @@ export function digestOf({
     },
     next: choice ? { action: choice.action, topic: choice.topic ?? null, why } : null,
     rows,
-    judgesCards: true,
     asks,
     items: {
       prefix: prefix || null,

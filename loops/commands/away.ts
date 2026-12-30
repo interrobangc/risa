@@ -134,32 +134,33 @@ export function openDialogs(facts: SessionFact[], unseen: string[]): string[] {
         ]
       : []),
     ...(unseen.length
-      ? [`Not checked: ${unseen.join(", ")} (nothing on the hub from there since the switch).`]
+      ? [`Not checked: ${unseen.join(", ")} (no look at its sessions since the switch).`]
       : []),
   ];
 }
 
 /**
- * The MACHINES that published nothing new after one more scan, waiting for all of them at most WAIT_SEC. One scan is
- * let pass first: what a machine published just after the switch it may have looked at before it.
+ * The MACHINES with no scan begun since the switch, waiting for all of them at most WAIT_SEC. By the hub's clock: a
+ * scan began its age before it was published. One scan's time is let pass first, for a dialog the guard let through
+ * just before the switch to show. A machine whose facts don't tell their age (an older release's) stays unseen.
  */
 async function unseenOf(hub: HubCall, machines: string[], sleep: AwayGiven["sleep"]): Promise<string[]> {
   const step = tenderScanSec() * 1000;
-  const published = (): Map<string, string> => {
-    const { rows } = hub("facts.list", { kind: "tender" });
-    return new Map(rows.map((r: { machine: string; seenAt: string }) => [r.machine, r.seenAt]));
-  };
+  type Listed = { at: string | null; rows: { machine: string; seenAt: string; fact: Record<string, any> }[] };
+  const listed = (): Listed => hub("facts.list", { kind: "tender" });
   await sleep(step);
-  const before = published();
+  const first = listed();
+  const since = Date.parse(first.at ?? "");
+  const seen = new Set<string>();
   // A machine with no facts at all isn't waited for: its tender isn't running.
-  const gone = machines.filter((m) => !before.has(m));
-  let waiting = [...before.keys()];
-  for (let waited = step; waiting.length && waited < WAIT_SEC * 1000; waited += step) {
+  const here = new Set(first.rows.map((r) => r.machine));
+  for (let waited = step; seen.size < here.size && waited < WAIT_SEC * 1000; waited += step) {
     await sleep(step);
-    const now = published();
-    waiting = waiting.filter((m) => (now.get(m) ?? "") <= before.get(m)!);
+    for (const { machine, seenAt, fact } of listed().rows)
+      if (here.has(machine) && Date.parse(seenAt) - Number(fact?.scanAgeMs ?? NaN) >= since)
+        seen.add(machine);
   }
-  return [...new Set([...gone, ...waiting])].sort();
+  return [...new Set([...machines, ...here])].filter((m) => !seen.has(m)).sort();
 }
 
 /** Every project's open cards, from the hub. */

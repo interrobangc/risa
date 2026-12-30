@@ -186,7 +186,7 @@ describe("facts on PGlite", () => {
     const old = await connect("pglite:");
     try {
       await migrate(old, { dir });
-      expect(await list(old, {})).toEqual({ ready: false, rows: [] });
+      expect(await list(old, {})).toEqual({ ready: false, rows: [], at: null });
     } finally {
       await old.end();
     }

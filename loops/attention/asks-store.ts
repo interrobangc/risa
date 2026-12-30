@@ -601,6 +601,38 @@ const storedRow = (row: any): Stored => ({
 
 const toIso = (at: number | undefined) => (at === undefined ? undefined : new Date(at).toISOString());
 
+/** The document a row keeps: the ask without the machine (its own column). */
+const docOf = (ask: any) => {
+  const { machine: _m, archived: _a, ...doc } = ask;
+  return doc;
+};
+
+/**
+ * The hub store's change of PROJECT's ask ID, by HUB: FN's answer written at the revision it was read at, tried
+ * again from the read while another write moves it, up to LOCKWAITMS. For a project with no folder here too.
+ */
+export function changeOnHub(
+  hub: HubCall,
+  project: string,
+  id: string,
+  fn: (ask: any) => any,
+  lockWaitMs = LOCK_WAIT_MS,
+): any {
+  const end = Date.now() + lockWaitMs;
+  for (;;) {
+    const row = hub("asks.get", { project, id });
+    if (!row) throw new AskError(`no ask ${id}`);
+    if (row.archived) throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+    const next = fn(storedRow(row).ask);
+    if (next == null) return null;
+    const doc = { ...docOf(next), id };
+    if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
+      return { ...doc, machine: row.machine };
+    if (Date.now() >= end) throw new AskError(askBusy(id));
+    pause(20);
+  }
+}
+
 /**
  * The hub form of the store for the asks folder DIR. LIMITED is the hub call a queue drain
  * makes, with a time limit.
@@ -620,11 +652,6 @@ function hubStore(
     return entry;
   };
   const stored = storedRow;
-  /** The document a row keeps: the ask without the machine (its own column). */
-  const docOf = (ask: any) => {
-    const { machine: _m, archived: _a, ...doc } = ask;
-    return doc;
-  };
   /** Refuse ID when the marker names it renumbered, for a day after the move. */
   const notRenumbered = (id: string) => {
     const to = renumberedTo(dir, id);
@@ -694,23 +721,9 @@ function hubStore(
         if (!entry.hubId) throw new AskError(`${id} is queued here, not filed yet`);
         return store.change(entry.hubId, fn, opts);
       }
-      const { lockWaitMs = LOCK_WAIT_MS } = opts;
       if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
       notRenumbered(id);
-      const end = Date.now() + lockWaitMs;
-      for (;;) {
-        const row = hub("asks.get", { project, id });
-        if (!row) throw new AskError(`no ask ${id}`);
-        if (row.archived) throw new AskError(`${id} is archived (answered or dismissed): read-only`);
-        const next = fn(stored(row).ask);
-        if (next == null) return null;
-        const doc = { ...docOf(next), id };
-        if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
-          return { ...doc, machine: row.machine };
-        if (Date.now() >= end)
-          throw new AskError(`${id} is busy: another answer or default holds it (try again)`);
-        pause(20);
-      }
+      return changeOnHub(hub, project, id, fn, opts.lockWaitMs);
     },
     // The ids still unarchived and `still` due, read in one list, archived in one call.
     archive(ids, at, { still = () => true } = {}) {

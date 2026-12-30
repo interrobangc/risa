@@ -35,6 +35,7 @@
     "TENDER_ASKER",
     "TENDER_LINE",
     "TENDER_MIN",
+    "acceptCard",
     "addAnswer",
     "answerAsk",
     "answeredLine",
