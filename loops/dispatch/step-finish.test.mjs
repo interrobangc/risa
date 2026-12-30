@@ -82,7 +82,9 @@ describe("the finish step", () => {
   });
 
   it("finishes the picked topic by its worktree's name and says each line of its report", () => {
-    const answers = { finished: { ok: true, ended: ["prd-a"], filed: true, report: "done\nrm: gone" } };
+    const answers = {
+      finished: { ok: true, ended: ["prd-a"], filed: true, kept: false, report: "done\nrm: gone" },
+    };
     const { acted, lines, calls, reported } = finish(act, { answers });
     expect([acted, calls, reported]).toEqual([true, [["finish", "act", "a-tree"]], []]);
     expect(lines).toEqual(["finish: done", "  rm: gone"]);
@@ -90,8 +92,14 @@ describe("the finish step", () => {
 
   it("keeps the key of a report filed, and of an act that failed", () => {
     expect(finish(report).reported).toEqual([report.key]);
-    const failed = { finished: { ok: false, ended: [], filed: true, report: "rm failed" } };
+    const failed = { finished: { ok: false, ended: [], filed: true, kept: false, report: "rm failed" } };
     expect(finish(act, { answers: failed }).reported).toEqual([failedKey("a", "abc")]);
+  });
+
+  it("files nothing for a topic kept as a session opened there: the next tick looks again (RISA-5882)", () => {
+    const kept = { ok: true, ended: [], filed: false, kept: true, report: "kept it: prd-a is starting" };
+    const { lines, reported } = finish(act, { answers: { finished: kept } });
+    expect([lines, reported]).toEqual([["finish: kept it: prd-a is starting"], []]);
   });
 
   it("goes on to the next topic past a report that couldn't be filed, and keeps it for the next tick (RISA-5585)", () => {

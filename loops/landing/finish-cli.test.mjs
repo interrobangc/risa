@@ -2,7 +2,7 @@
 // The cases run in turn on one checkout. Every node start is seconds on a busy Mac, so only what a
 // case tests is one: the backlog's rows are read and seeded in-process, and the starts share a
 // compile cache (RISA-4580).
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { add, addRow, parse, render, rowsOf, withRows } from "../test-support/backlog-text.ts";
@@ -25,7 +25,7 @@ import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const compileCache = useCompileCache();
 
-const TOPICS = ["doc", "code", "dirty"];
+const TOPICS = ["doc", "code", "dirty", "late"];
 
 let root, main, loops, state, env;
 /** @type {(() => void)[]} */
@@ -102,6 +102,19 @@ describe("prd finish", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout)).toMatchObject({ decision: { kind: "wait", topic: "doc" } });
     expect(existsSync(join(loops, "doc"))).toBe(true);
+  });
+
+  it("keeps a topic whose session is starting as its worktree would go, and files no report (RISA-5882)", () => {
+    landedTopic("late", { "docs/late.md": "# Late\n" });
+    const claim = join(loops, ".sessions", "prd-late.pending");
+    writeFileSync(claim, JSON.stringify({ pid: process.pid, started: new Date().toISOString() }));
+    const r = finish(["late"]);
+    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect(r.stdout).toMatch(/finish late: kept it: .*prd-late is starting, or/);
+    expect(existsSync(join(loops, "late"))).toBe(true);
+    expect(filedFor("late")).toEqual([]);
+    rmSync(claim);
+    expect(rm("late").status).toBe(0);
   });
 
   it("ends an idle session of a topic landed with a docs tail, removes its worktree and slot, marks it done, files one report", () => {

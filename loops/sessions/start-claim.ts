@@ -234,6 +234,24 @@ function takeClaim(
   throw new Error(`couldn't take ${name}'s start claim: ${guard} stays held`);
 }
 
+/**
+ * NAME's start held by PID, a removal of its worktree, so that none opens there till PID ends or lets go
+ * (releasePending): null, or why it can't be. A session on its way up refuses it, and one that came up since PID
+ * began; with ANYLIVE any live one, or a rotation under way. HELDBY: who may hold it already, PID's caller.
+ * ENDING: the session that asked for the removal, which never holds it.
+ */
+export function holdStart(
+  dir: string,
+  name: string,
+  pid: number,
+  { anyLive = false, heldBy, ending }: { anyLive?: boolean; heldBy?: number; ending?: number } = {},
+): string | null {
+  const alone = anyLive ? "start" : undefined;
+  const got = claimPending(dir, name, pid, processOf, Date.now(), alone, undefined, ending);
+  if (!("held" in got) || (!got.why && got.held === heldBy)) return null;
+  return got.why ?? `${name} is starting, or its worktree is being removed (pid ${got.held})`;
+}
+
 /** Drops NAME's claim while PID holds it; true when it did. */
 export function releasePending(dir: string, name: string, pid: number): boolean {
   if (readPending(dir, name)?.pid !== pid) return false;

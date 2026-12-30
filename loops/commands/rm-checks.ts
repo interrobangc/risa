@@ -15,6 +15,8 @@
 //    tail, the close-out sweep of its in-progress items, --replan's tail, a held topic's way out
 //    and the refusals for work left. rm.sh's header says what each means.
 // 5. Whether git's admin folder for the worktree can be written (RISA-4378).
+// 6. Last, the start of its session held for rm (--hold its pid; RISA-5882): from there to rm's end none opens in
+//    a worktree that is going. One that is starting, or with --no-session one that is live, refuses with exit 3.
 //
 // The lines for the user go to stdout and stderr as they come; the facts rm.sh goes on with are
 // `key=value` lines on fd 3, written only when every check passed. Exit 1: refused (said on
@@ -38,7 +40,7 @@
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-checks.ts --main <main> --loops <its .loops> --dir <worktree> --name <name>
 //     --project <name> --trunk <trunk> --sessions <dir> --prefixes "<prd> <slice> <plan> <hotfix>"
-//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
+//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1] [--hold <rm's pid>] [--no-session 1]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
 //   node rm-checks.ts landing-tree <main> <worktree> <branch> <rm's pid>
@@ -243,6 +245,28 @@ async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise
   return lands || existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
 }
 
+/** The exit of a removal refused for its session, which is starting or live: another try finds it gone or at work. */
+const SESSION_HELD = 3;
+
+/**
+ * RECORD's start claimed for the rm that asked, until its end, unless that rm's caller holds it already
+ * (RISA_RM_HELD_BY: rotate.sh's close). A session on its way up, or one that came up since rm began, refuses;
+ * with --no-session any live one does, however long it has been up: its caller found none (dispatch's finish).
+ */
+async function holdSession(a: Asked, record: string, endSelf: string): Promise<void> {
+  const pid = Number(a.hold);
+  if (!pid || !record) return;
+  const { holdStart } = await import("../sessions/door.ts");
+  const why = holdStart(a.sessions ?? "", record, pid, {
+    anyLive: !!a["no-session"],
+    heldBy: Number(process.env.RISA_RM_HELD_BY) || undefined,
+    ending: Number(endSelf) || undefined,
+  });
+  if (!why) return;
+  console.error(`rm: ${why}; nothing was removed`);
+  throw new Ended(SESSION_HELD);
+}
+
 /** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
 class Left extends Error {}
 
@@ -298,6 +322,8 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
   if (!gone) adminWritable(a);
   const state = !gone && record ? await recordState(sessions, record) : "none";
   const tail = facts.find((f) => f.startsWith("tail="))?.slice(5) ?? "";
+  const repoint = await repointOf(env, main, first.realDir);
+  await holdSession(a, record, String(first.endSelf ?? ""));
   return [
     ...facts,
     ...(gone ? ["gone=1"] : []),
@@ -313,7 +339,7 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
     ...(branch.startsWith(slice) ? [`slice_record=${recordOf(a.name ?? "")}`] : []),
     `tail_act=${rules.tailAct(tail)}`,
     ...(rules.marksRemoving({ gone, record, state: () => state }) ? ["mark=1"] : []),
-    ...(await repointOf(env, main, first.realDir)),
+    ...repoint,
     "checked=1",
   ];
 }

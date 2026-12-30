@@ -574,7 +574,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   if ((rc == 4)); then
     rc=0
     hold_ending
-    out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
+    out=$(cd "$main" && RISA_RM_HELD_BY=$$ "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
     if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
       echo "Replan dropped: $topic is done."
     elif ((rc == 0)); then
@@ -593,7 +593,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
       hold_ending
-      (cd "$main" && "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
+      (cd "$main" && RISA_RM_HELD_BY=$$ "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
       model_unused
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.

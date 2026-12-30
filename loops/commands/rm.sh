@@ -96,7 +96,11 @@
 # Several names (RISA-4360) are removed one after another, each by its own run with the
 # same flags, past any one's refusal: non-zero when any was refused.
 #
-#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--replan]
+# No session of the worktree's name starts from the end of the checks on (RISA-5882): this rm holds its start claim.
+# One on its way up refuses the removal, exit 3; with --no-session (the dispatcher's finish, which found none) so does
+# a live one. A caller that holds the claim itself names its pid in RISA_RM_HELD_BY (rotate.sh's close).
+#
+#   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--no-session] [--replan]
 set -euo pipefail
 names=() opts=()
 for a in "$@"; do if [[ $a == -* ]]; then opts+=("$a"); else names+=("$a"); fi; done
@@ -111,13 +115,14 @@ source "$(dirname "$0")/stack-lib.sh"
 source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1 replan=""
+force="" keep="" registry=1 replan="" no_session=""
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
     --replan) replan=1 ;;
     --keep-branch) keep=1 ;;
     --no-registry) registry="" ;;
+    --no-session) no_session=1 ;;
     *) echo "unknown option $a" >&2; exit 1 ;;
   esac
 done
@@ -154,6 +159,9 @@ stop_worktree_listeners() {
   done <<<"$found"
 }
 
+# The checks end by holding the start of its session for this rm (RISA-5882), so none opens in a worktree that is
+# going: let go at the end, whatever it is. One a killed rm left is dead with it, and the next start takes it over.
+trap '[[ -z ${record:-} || ! -e $loops/.sessions/$record.pending ]] || session_record release "$record" $$ || true' EXIT
 # Every refusal, in one Node (commands/rm-checks.ts, RISA-4577), in the order they have always been
 # checked and while nothing is removed: where the name's work is, a removal cut off earlier, --replan's
 # combinations, uncommitted changes, an unsaved plan copy, live slice worktrees, a caller inside the
@@ -172,6 +180,7 @@ checks_rc=0
   --project "$project_name" --trunk "$trunk" --sessions "$loops/.sessions" \
   --prefixes "$prd_prefix $slice_prefix $plan_prefix $hotfix_prefix" \
   ${force:+--force 1} ${keep:+--keep 1} ${registry:+--registry 1} ${replan:+--replan 1} ${planning:+--planning 1} \
+  --hold $$ ${no_session:+--no-session 1} \
   3>&1 >&4 4>&-); } 4>&1 || checks_rc=$?
 while IFS= read -r fact; do
   case $fact in

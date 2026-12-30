@@ -1,7 +1,7 @@
 // `pnpm prd rm` and the sessions of the worktree it removes, against
 // test-support/rotate-fixture.mjs's throwaway repo.
 // Tests ./rm.sh
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -186,6 +186,69 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(r.stderr).not.toContain("--force");
     expect(existsSync(dir)).toBe(true);
     expect(flagsOf("inl")).not.toContain("done");
+  });
+});
+
+// RISA-5882: a finish removed a topic's worktree while a session that had just started worked in it.
+describe("rm holds the start of the worktree's session", () => {
+  /** A hotfix's worktree, merged, its session's record and start claim by path. */
+  const made = (/** @type {string} */ name) => {
+    git(main, "worktree", "add", "-q", "-b", `hotfix/${name}`, join(loops, `hotfix-${name}`), "dev");
+    mkdirSync(sessions, { recursive: true });
+    const at = (/** @type {string} */ end) => join(sessions, `hotfix-${name}.${end}`);
+    return {
+      name: `hotfix-${name}`,
+      dir: join(loops, `hotfix-${name}`),
+      claim: at("pending"),
+      record: at("json"),
+    };
+  };
+  const rm = (/** @type {string[]} */ args, extra = {}) =>
+    runGroup("bash", [join(main, "loops/commands/rm.sh"), ...args], {
+      ...{ cwd: main, encoding: "utf8", env: { ...env, ...extra } },
+    });
+  /** A process that runs, as a claim or a record names it. */
+  const running = () => ({
+    pid: spawnGroup("sleep", ["600"], { stdio: "ignore" }).pid,
+    started: new Date().toISOString(),
+  });
+
+  it("from its checks to its end, and lets go", () => {
+    const t = made("held");
+    // Asked while the worktree goes: git runs the main checkout's hooks at a branch's deletion.
+    const seen = join(root, "claim-seen");
+    const hook = join(main, ".git/hooks/reference-transaction");
+    mkdirSync(join(main, ".git/hooks"), { recursive: true });
+    writeFileSync(hook, `#!/bin/sh\ncat "${t.claim}" >> "${seen}" 2>/dev/null || true\n`, { mode: 0o755 });
+    const r = rm([t.name]);
+    rmSync(hook);
+    expect(r.status, r.stderr).toBe(0);
+    expect(readFileSync(seen, "utf8")).toMatch(/^\{"pid":\d+,/);
+    expect([existsSync(t.dir), existsSync(t.claim)]).toEqual([false, false]);
+  });
+
+  it("refuses beside one on its way up, forced too, and removes nothing; its caller's own hold is none", () => {
+    const t = made("starting");
+    const start = running();
+    writeFileSync(t.claim, JSON.stringify(start));
+    const r = rm([t.name, "--force"]);
+    expect([r.status, existsSync(t.dir)]).toEqual([3, true]);
+    expect(r.stderr).toContain(
+      `${t.name} is starting, or its worktree is being removed (pid ${start.pid}); nothing was removed`,
+    );
+    const own = rm([t.name], { RISA_RM_HELD_BY: String(start.pid) });
+    expect(own.status, own.stderr).toBe(0);
+    // The caller's to let go.
+    expect([existsSync(t.dir), JSON.parse(readFileSync(t.claim, "utf8")).pid]).toEqual([false, start.pid]);
+  });
+
+  it("with --no-session refuses beside a live one, and never leaves the claim behind", () => {
+    const t = made("up");
+    writeFileSync(t.record, JSON.stringify({ kind: "hotfix", ...running() }));
+    const r = rm([t.name, "--no-session"]);
+    expect([r.status, existsSync(t.dir), existsSync(t.claim)]).toEqual([3, true, false]);
+    expect(r.stderr).toContain(`${t.name} is already live`);
+    expect(rm([t.name]).status).toBe(0);
   });
 });
 
