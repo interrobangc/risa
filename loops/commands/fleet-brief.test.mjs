@@ -13,6 +13,7 @@ import {
   BRIEF_FILE,
   LEDGER_FILE,
   PROMPT_ITEMS,
+  LEDGER_MAX_BYTES,
   PROMPT_MAX_BYTES,
   RANKS_FILE,
   basisOf,
@@ -80,6 +81,12 @@ const digest = (
     })),
     charter: project === "bakery" ? "Bread before the holidays." : null,
   });
+
+/** PREFS as the ledger's file. */
+const ledgerOf = (/** @type {any[]} */ prefs) => JSON.stringify({ v: 1, seq: prefs.length, prefs });
+/** The ledger's JSON in PROMPT, which must hold it whole. */
+const ledgerIn = (/** @type {string} */ prompt) => /^\{"prefs":\[[^]*?\]\}$/m.exec(prompt)?.[0] ?? "{}";
+const prefsIn = (/** @type {string} */ prompt) => JSON.parse(ledgerIn(prompt)).prefs;
 
 describe("basisOf", () => {
   const base = { bakery: digest("bakery"), orchard: digest("orchard") };
@@ -183,6 +190,33 @@ describe("briefPrompt", () => {
     expect(prompt).toContain(`the item lists of orchard, to their first ${PROMPT_ITEMS} titles`);
   });
 
+  it("gives a long ledger's newest entries still in force, whole, and says how many it left out (RISA-5884)", () => {
+    const at = "2026-12-01T09:00:00.000Z";
+    const prefs = Array.from({ length: 400 }, (_, i) => ({
+      ...{ id: `p${i + 1}`, text: `Order ${i + 1}: ${"flour ".repeat(100)}end`, scope: "all", at },
+      droppedAt: i === 398 ? at : null,
+    }));
+    const ledgerText = ledgerOf(prefs);
+    const long = briefPrompt({ digests, ledgerText, now: NOW });
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    const given = prefsIn(long);
+    const inForce = prefs.filter((p) => !p.droppedAt).reverse();
+    const row = (/** @type {any} */ { id, scope, at: asked, text }) => ({ id, scope, at: asked, text });
+    expect(given).toEqual(inForce.slice(0, given.length).map(row));
+    // As many as its share holds: the next one, on a line of its own, would pass it.
+    const next = Buffer.byteLength(`,\n${JSON.stringify(row(inForce[given.length]))}`);
+    expect(Buffer.byteLength(ledgerIn(long))).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
+    expect(Buffer.byteLength(ledgerIn(long)) + next).toBeGreaterThan(LEDGER_MAX_BYTES);
+    expect(long).toContain(`${inForce.length - given.length} older ones still in force`);
+    // One too long by itself is cut, and says so.
+    const huge = [prefs[0], { ...prefs[1], text: '"é'.repeat(PROMPT_MAX_BYTES) }];
+    const one = briefPrompt({ digests, ledgerText: ledgerOf(huge), now: NOW });
+    expect(prefsIn(one)).toEqual([expect.objectContaining({ id: "p2", cut: true })]);
+    expect(Buffer.byteLength(ledgerIn(one))).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
+    // It no longer costs the projects their item lists.
+    expect(long).toContain("Sweep shelf 40");
+  });
+
   it("past the cap, drops the item lists first, saying so", () => {
     const many = Object.fromEntries(
       Array.from({ length: 30 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 40 })]),
@@ -192,6 +226,19 @@ describe("briefPrompt", () => {
     expect(big).toContain("every project's item list (the counts stay)");
     expect(big).not.toContain("Sweep shelf");
     expect(big).toContain("## Project farm29");
+  });
+
+  it("cuts the projects' data, never the ledger, when all else is as short as it gets (RISA-5884)", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 400 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 1 })]),
+    );
+    const at = "2026-12-01T09:00:00.000Z";
+    const prefs = [1, 2, 3].map((i) => ({ id: `p${i}`, text: "é".repeat(3000), scope: "all", at }));
+    const big = briefPrompt({ digests: many, ledgerText: ledgerOf(prefs), now: NOW });
+    expect(Buffer.byteLength(big)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    expect(big).not.toContain("## Project farm99\n");
+    expect(prefsIn(big)).toEqual([expect.objectContaining({ id: "p3", text: prefs[2].text })]);
+    expect(big).toContain("2 older ones still in force");
   });
 
   it("says there is no previous brief", () => {

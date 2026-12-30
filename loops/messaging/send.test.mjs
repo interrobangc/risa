@@ -208,6 +208,22 @@ describe("a send's address", () => {
     expect(s.sent().map((m) => m.session ?? null)).toEqual(["backlog", null, null]);
   });
 
+  it("backlog, from the coordinator of a project that shares another's chat, is refused, naming that one (RISA-5878)", () => {
+    const facts = (/** @type {string | null} */ chat) =>
+      factsOf({ chatOf: () => chat, defaultTo: () => "backlog" });
+    const from = { project: "bakery", text: TEXT, session: "coordinator" };
+    const s = sender();
+    for (const to of ["backlog", null])
+      expect(() => send({ ...from, to, ...s.opts }, facts("mill"))).toThrow(/message mill --to backlog/);
+    expect([s.sent(), s.waiting()]).toEqual([[], []]);
+    send({ ...from, to: "backlog", ...s.opts }, facts(null));
+    // Another session's reaches the coordinator, and another project's backlog is asked nothing of.
+    const unasked = factsOf({ chatOf: never("the shared chat") });
+    send({ ...from, session: "prd-rye", to: "backlog", ...s.opts }, unasked);
+    send({ ...from, project: "mill", to: "backlog", ...s.opts }, unasked);
+    expect(s.sent()).toHaveLength(3);
+  });
+
   it("of a topic's session that isn't live is sent to, with a warning naming the live one (RISA-3289)", () => {
     const facts = (/** @type {object} */ given) =>
       addressed({ live: new Set(["plan-rye"]), topics: () => new Set(["rye"]), ...given });

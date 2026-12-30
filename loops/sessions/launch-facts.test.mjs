@@ -3,10 +3,11 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adapterFor } from "../providers/door.ts";
+import { launchSettings } from "../providers/claude/settings.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { swapNotice } from "./context-hook.ts";
 import { hookDecision } from "./context-reminder.ts";
 import { inboxEvent } from "./inbox-socket.ts";
@@ -101,6 +102,49 @@ describe("a session's launch", () => {
     expect(hook(gather("hotfix"))).toBe("inbox-record.ts");
     expect(hook(gather("hotfix", { background: true }))).toBe("context.ts");
     expect(hook(gather("slice", { background: true }))).toBe("slice-context.ts");
+  });
+
+  it("runs a coordinator's and a tender's context watch in the background too, on every event it reads (RISA-4767)", () => {
+    for (const kind of ["coordinator", "tender"]) {
+      const launch = gather(kind, { background: true });
+      expect(launch.env.RISA_CONTEXT_HOOK, kind).toMatch(/\/sessions\/context\.ts$/);
+      const file = JSON.parse(readFileSync(String(launch.hooks?.file), "utf8"));
+      for (const event of ["PreToolUse", "PostToolUse", "Stop", "UserPromptSubmit"])
+        expect(
+          commands(file, event).some((/** @type {string} */ c) => c.includes("RISA_CONTEXT_HOOK")),
+          `${kind} ${event}`,
+        ).toBe(true);
+    }
+  });
+
+  it("tells a background coordinator past its limit, by the settings it is started with (RISA-4767)", () => {
+    const sessions = join(root, "watched", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const launch = gather("coordinator", { background: true, sessions });
+    const s = launchSettings(launch, /** @type {any} */ (env), { background: true });
+    // The record a background launch leaves: the hook knows its session by the launch's id, as it has no pid.
+    const at = new Date().toISOString();
+    writeFileSync(
+      join(sessions, "coordinator.json"),
+      JSON.stringify({
+        ...{ pid: 99_999_999, kind: "coordinator", started: at },
+        ...{ headless: true, launchId: "l1", sessionId: "s1" },
+      }),
+    );
+    const transcript = join(root, "watched", "coordinator.jsonl");
+    const usage = { input_tokens: 900_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const message = { model: "claude-opus-5-6", usage };
+    writeFileSync(transcript, `${JSON.stringify({ type: "assistant", message })}\n`);
+    const event = { hook_event_name: "PostToolUse", session_id: "s1", transcript_path: transcript };
+    const said = commands(s, "PostToolUse").map(
+      (/** @type {string} */ command) =>
+        runGroup("sh", ["-c", command], {
+          encoding: "utf8",
+          input: JSON.stringify(event),
+          env: { ...launch.env, ...s.env, PATH: process.env.PATH },
+        }).stdout,
+    );
+    expect(said.join("\n")).toMatch(/additionalContext/);
   });
 
   it("where it has no hooks of its own, each it is given notes the session's socket", () => {

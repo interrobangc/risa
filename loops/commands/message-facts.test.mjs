@@ -8,7 +8,13 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { sharedOf } from "./shared-facts.ts";
 import { addressFacts, callerOf, cliTo, consoleFacts, holderOf, sendFacts } from "./message-facts.ts";
+
+vi.mock("./shared-facts.ts", async (real) => {
+  const own = /** @type {typeof import("./shared-facts.ts")} */ (await real());
+  return { ...own, sharedOf: vi.fn(own.sharedOf) };
+});
 
 const AT = "2026-12-01T09:00:00.000Z";
 /** @type {string} */ let main;
@@ -244,6 +250,16 @@ describe("a send with no address, to the own project", () => {
     session("backlog", { kind: "backlog", ended: AT });
     expect(to({ RISA_SESSION_NAME: "coordinator" })).toBeNull();
   });
+});
+
+it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {
+  const chatOf = () => sendFacts(main, { env }).chatOf();
+  expect(chatOf()).toBeNull();
+  vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
+  onTestFinished(() => void vi.mocked(sharedOf).mockReset());
+  expect(chatOf()).toBe("mill");
+  session("backlog", { kind: "backlog" });
+  expect(chatOf()).toBe("mill");
 });
 
 describe("the command's --to", () => {

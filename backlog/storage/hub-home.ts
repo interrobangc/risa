@@ -74,8 +74,14 @@ export function hubOf(config: Config, env: Env, hub?: Hub, run: typeof hubCallNo
   if (hub) return hub;
   const withUrl = hubEnv(env as NodeJS.ProcessEnv);
   if (!withUrl[HUB_VAR]) throw new NoHub(storeNameOf(config));
-  return (op, args) => run(op, args, { env: withUrl, timeoutMs: callLimit(HUB_LIMIT_MS, withUrl) });
+  return callBy(withUrl, run);
 }
+
+/** The hub call by RUN under WITHURL, an env that has the hub's URL. */
+const callBy =
+  (withUrl: NodeJS.ProcessEnv, run: typeof hubCallNow): Hub =>
+  (op, args) =>
+    run(op, args, { env: withUrl, timeoutMs: callLimit(HUB_LIMIT_MS, withUrl) });
 
 /**
  * Which items a read wants: every one, those not archived, one topic's that aren't archived, or none (the
@@ -113,6 +119,22 @@ function hubRead(
   if (!r)
     throw new BacklogError(`the hub holds no backlog for ${project}, though its switch file says it moved`);
   return r;
+}
+
+/**
+ * The statuses on the hub of PROJECT's items by their numbers NS, the archived ones too (RISA-5754): any project's,
+ * by its store name, with no config of its own here. An item that isn't there has none; null: no hub is configured
+ * on this machine, or the project's backlog isn't on it. A hub that can't answer throws HubDown or HubOld.
+ */
+export function hubStatuses(
+  project: string,
+  ns: number[],
+  { env = process.env, hub }: { env?: Env; hub?: Hub } = {},
+): Map<number, string> | null {
+  if (!hub && !hubConfigured(env)) return null;
+  const call = hub ?? callBy(hubEnv(env as NodeJS.ProcessEnv), hubCallNow);
+  const rows: { n: number; status: string }[] | null = call("backlog.statuses", { project, ns });
+  return rows && new Map(rows.map((r) => [r.n, r.status]));
 }
 
 /** The project's texts from one hub read, one state; the archive's null unless ARCHIVED asked for it; they hold the items WANTED. */
