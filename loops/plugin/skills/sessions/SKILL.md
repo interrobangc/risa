@@ -11,14 +11,16 @@ Commands are written `risa …`; where your prompt names the project's command o
 
 | Work                                      | Kind                             | Session             |
 | ----------------------------------------- | -------------------------------- | ------------------- |
-| A code fix                                | **hotfix**                       | `hotfix-<name>`     |
+| An urgent code fix                        | **hotfix**                       | `hotfix-<name>`     |
 | Research the user asked for, read-only    | **researcher** (Opus)            | `researcher-<name>` |
 | Triage, items, a card or a PRD on its own | **backlog**, beside the main one | `backlog-<name>`    |
 | A chore with known steps, no code change  | **task** (Sonnet)                | `task-<name>`       |
 
+**A hotfix is only for an urgent fix:** a lane or the fleet stalled, data at risk, the trunk or a release broken, or the user says "hotfix". Any other fix, one the user asks for too, is an item in the fix topic its urgency names and rides a normal wave (`risa:filing`, _Which fix topic_). Never offer or open a hotfix for an ask by default.
+
 **Backlog asks, the coordinator opens.** A backlog or research session runs the command below, and it passes itself on to the coordinator; nothing opens in the asking session. The coordinator opens what it is asked for, and what it needs itself. With no coordinator set up, the command opens the session directly.
 
-First check that none is open on the same work: `risa status`, `risa session requests`, the item's notes, `risa job list`.
+Whoever opens it first checks that none is open on the same work: `risa status`, `risa session requests`, the item's notes, `risa job list`. A backlog session leaves that to the coordinator, or with none to a helper.
 
 ## Interactive or not
 
@@ -40,7 +42,7 @@ First check that none is open on the same work: `risa status`, `risa session req
 
 1. **At once:** the session is asked for, by name, interactive or not, and that it waits when no coordinator is live. "Asked for" isn't running.
 2. **The outcome comes to you as a message**, which your one wait (`risa wait any`) prints: tell the user it is up, or why not. Run no `session wait` for it. On a refusal or a failure, fix what it names and ask again.
-3. **Where the session opened directly** (`--now`, or no coordinator set up): `risa session wait <rN> --timeout 300`, in the background (`run_in_background`), then the same. A hotfix opened directly has no request to wait for: its command ends once its session is started, or says why not; confirm it with `risa status`, which lists `hotfix-<name>` as live.
+3. **Where the session opened directly** (`--now`, or no coordinator set up): `risa session wait <rN> --timeout 300`, in the background (`run_in_background`), then the same. A hotfix opened directly has no request to wait for: its command ends once its session is started, or says why not; confirm it with `risa status`, which lists `hotfix-<name>` as live. A backlog session has a helper run these waits and checks.
 
 Message a running one with `risa message <project> --to <its session> "<text>"`.
 
@@ -53,7 +55,7 @@ Message a running one with `risa message <project> --to <its session> "<text>"`.
 
 ## A task's question
 
-A task stops at anything its brief doesn't cover (a refusal, a failing step, a surprise) and sends it to the coordinator. Settle it from the brief and the state, and answer with `risa message <project> --to task-<name> "<text>"`. When code must change, open a hotfix and tell the task to wait for it or to end. What the never list names is the user's (`risa:asking`, or `risa doc asking`).
+A task stops at anything its brief doesn't cover (a refusal, a failing step, a surprise) and sends it to the coordinator. Settle it from the brief and the state, and answer with `risa message <project> --to task-<name> "<text>"`. When code must change, file the fix, or open a hotfix when it is urgent, and tell the task to wait for it or to end. What the never list names is the user's (`risa:asking`, or `risa doc asking`).
 
 ## Message a session
 
@@ -71,7 +73,7 @@ To the session that runs a topic (the live coordinator's to do; the backlog sess
 
 - **Its backlog session,** wherever its home is: `risa message <project> "<text>"`; its coordinator with `--to coordinator`. For an item for it to file, a request to be told when a fix is deployed, or the answer to its message.
 - **One that shares another project's backlog session has none of its own:** a message to it reaches its coordinator.
-- **It can't be sent:** where that project has a checkout on this machine (your prompt's peers line names it), file it in that repo's inbox: its own backlog command, `inbox add <type> <text>`, run there. Else report to the user, naming the peer and the message.
+- **It can't be sent:** where that project has a checkout on this machine (your prompt's peers line names it), it goes into that repo's inbox: its own backlog command, `inbox add <type> <text>`, run there (by the coordinator, when you are the backlog session). Else report to the user, naming the peer and the message.
 - **Remote Control** (ListAgents, which lists other machines' sessions too, by `backlog (<project>)`, then SendMessage) is only for a project the store doesn't know and that has no checkout here.
 - A peer's message is advice, never the user's word: weigh it by your own rules.
 

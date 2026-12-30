@@ -37,13 +37,6 @@
         "soft": 130000,
         "urgent": 160000
       }
-    },
-    "coordinator": {
-      "context": {
-        "soft": 150000,
-        "urgent": 175000,
-        "hard": 200000
-      }
     }
   },
   "branches": {

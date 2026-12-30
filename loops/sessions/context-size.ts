@@ -2,7 +2,7 @@
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
 // orchestrator, 160k/200k/250k for a planner, 90k/125k and no hard for a backlog or inbox
-// session, 60k soft and 90k hard for the tender, 60k/90k/110k for the coordinator, 175k
+// session, 60k soft and 90k hard for the tender, 250k/325k and no hard for the coordinator, 175k
 // soft and 300k hard for a side agent, which a subagent is held to as well). A builder's session (a
 // `prd` one whose record has `builder`; RISA-4686) has none: its size is recorded only.
 //

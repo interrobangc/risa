@@ -24,6 +24,8 @@ You are the planning agent for "{{topic}}": you write its plan, have it judged o
 {{^no-agent-tool}}
 {{> one-wait}}
 {{/no-agent-tool}}
+{{> push-back}}
+{{> skim}}
 {{> report}}
 {{> temp-files}}
 {{> bye}}

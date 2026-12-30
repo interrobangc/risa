@@ -307,7 +307,7 @@ describe("the hook as a command", () => {
       JSON.stringify({ pid: PID, kind: "coordinator", started: new Date().toISOString() }),
     );
     const asCoordinator = { RISA_SESSION_NAME: "coordinator" };
-    writeFileSync(transcript, assistant(1, 70_000));
+    writeFileSync(transcript, assistant(1, 260_000));
     mkdirSync(join(root, "s1", "subagents"), { recursive: true });
     writeFileSync(
       join(root, "s1", "subagents", "agent-a3.jsonl"),
@@ -318,9 +318,9 @@ describe("the hook as a command", () => {
     expect(turn({ transcript_path: transcript }, asCoordinator).told).toEqual({
       kind: "soft",
       to: "coordinator",
-      size: 70_001,
-      limit: 60_000,
-      hard: 110_000,
+      size: 260_001,
+      limit: 250_000,
+      hard: null,
     });
   });
 

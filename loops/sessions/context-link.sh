@@ -59,7 +59,7 @@ if (lost) note = "risa: the context hook ran with its stderr uncaptured (no temp
 else {
   const l = fs.readFileSync(file, "utf8").trim().split("\n");
   const line = l.find((x) => /^context:/.test(x)) ?? l.find((x) => /\bError\b/.test(x));
-  if (line) note = `risa: the context hook failed open: ${line}`;
+  if (line) note = `risa: the context hook ${/dialog is refused/.test(line) ? "refused a call" : "failed open"}: ${line}`;
 }
 let obj = {};
 let bad = "";

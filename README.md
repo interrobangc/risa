@@ -289,8 +289,8 @@ wait too, unless `--cards` names a session, which may accept them and nothing el
 accepted it. Turning it on lists the sessions already stopped on an open dialog, which it can't close. By day the
 hook still refuses a dialog from a subagent and from a session nobody watches. It never turns itself on or off,
 and it changes nothing about what always waits for you (releases, going live, money, data, holds). It doesn't
-cover a Claude you open outside Risa, or a dialog whose hook failed, which opens and says so; a machine that can't
-reach the hub goes by the last setting it saw.
+cover a Claude you open outside Risa; a machine that can't reach the hub goes by the last setting it saw, and
+one that has none opens no dialog until it can. Tell the backlog session that you go or are back: the coordinator turns it on and off.
 
 The account mode says how a start's account is chosen. `risa fleet account-mode <mode> --why "<text>"`
 sets it for the whole fleet (one row on the hub; every machine follows it from its next start), and the

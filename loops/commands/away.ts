@@ -8,7 +8,7 @@
 // `on` while on replaces the row and keeps its start. Cards wait for the user unless --cards names the session that
 // accepts them: that one is sent every open card, and warned of when no machine has it live. Once it is on, the
 // sessions already stopped on an open question dialog are listed, as the guard can't close one, and so is each
-// machine that couldn't be asked: every machine is waited for, up to WAIT_SEC, until it has looked since the switch. Only a main backlog session, the inbox and the user's own terminal turn it on or off.
+// machine that couldn't be asked: every machine is waited for, up to WAIT_SEC, until it has looked since the switch. Only a coordinator, a main backlog session, the inbox and the user's own terminal turn it on or off.
 import { realpathSync } from "node:fs";
 import { awaitsAnswer } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
@@ -17,6 +17,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { machinesNow, tenderScanSec } from "../fleet/door.ts";
 import { awayNow, byHere, callingSession, mayFlip, nextAway, setAway } from "../sessions/door.ts";
 import type { AwayMode, AwayRead, ProjectSession } from "../sessions/door.ts";
+import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { mainOrHere } from "../shared/checkout.ts";
 import { isSessionName } from "../shared/session-name.ts";
@@ -250,12 +251,14 @@ export async function awayCommand(
     const caller = callingSession(main, env);
     if (!mayFlip(caller))
       throw new Refusal(
-        `away mode is turned on and off by a project's backlog session, the inbox or the user's own terminal, not by ${caller?.name}: tell your project's backlog session by message`,
+        `away mode is turned on and off by a project's coordinator or backlog session, the inbox or the user's own terminal, not by ${caller?.name}: tell your project's backlog session by message`,
       );
     const own = caller ? caller.main : realpathSync(mainOrHere(cwd)) === realpathSync(main) ? main : null;
     const project = own && projectOf(own, env);
     const by = byHere(env, project);
     const on = asked.verb === "on";
+    // A coordinator never talks to the user: what they must hear goes through its backlog session.
+    const relays = caller?.kind === COORDINATOR_KIND;
     const cards = on && asked.cards ? namedIn(asked.cards, project) : null;
     let row: AwayMode | null = null;
     let was: AwayMode | null = null;
@@ -270,14 +273,14 @@ export async function awayCommand(
       if (!was?.on) out("Away mode was off already.");
       else
         out(
-          `Away mode is off: question dialogs open again. Now show the user what waited (\`${toolCmd.prd} asks\`).`,
+          `Away mode is off: question dialogs open again. ${relays ? "Tell the backlog session, which shows the user what waited" : "Now show the user what waited"} (\`${toolCmd.prd} asks\`).`,
         );
       return 0;
     }
     out(awayText({ row, unread: null }, now));
     if (!cards)
       out(
-        "If the user didn't say what happens to cards, ask them in plain text; to have a session accept them, run it again with --cards <project>/<session>.",
+        `If the user didn't say what happens to cards, ${relays ? "have the backlog session ask them" : "ask them"} in plain text; to have a session accept them, run it again with --cards <project>/<session>.`,
       );
     await afterOn(
       row,
