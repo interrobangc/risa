@@ -102,7 +102,7 @@
 # came up since rm began keeps the worktree: exit 3, --force too. Looked for again just before the folder goes.
 # --held-by=<pid>: that process, which waits for this rm, closes the session and holds its start (rotate.sh's close).
 # --from=<pid>: the home's rm, which held this side and hands it over.
-# --judged=<session>[:<process>:<pid>], one a session: the finish of a landed topic (dispatch/finish-act.ts) names each
+# --judged=<session>[:<process>:<pid>:<opened, ms>], one a session: the finish of a landed topic (dispatch/finish-act.ts) names each
 # session it found idle, or found none of. This rm ends them once every check has passed, that very process alone;
 # one that isn't it any more keeps the worktree, as above, and so does a live one of a side, which it judged none of.
 # --end-within=<seconds>: how long each of those ends may take.
@@ -122,7 +122,7 @@ source "$(dirname "$0")/stack-lib.sh"
 source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1 replan="" held_by="" from="" end_within="" judged=() judges=""
+force="" keep="" registry=1 replan="" held_by="" from="" end_within="" judged=() judges="" ended=()
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
@@ -201,6 +201,7 @@ end_judged() {
   wait "$watch" 2>/dev/null || true
   ((rc != 3)) || { echo "rm: $who was started again since it was judged idle; nothing was removed" >&2; exit "$kept_code"; }
   ((rc == 0)) || die "rm: couldn't end $who; nothing was removed"
+  ended+=("$who")
   echo "rm: ended $who, judged idle"
 }
 # Every refusal, in one Node (commands/rm-checks.ts, RISA-4577), in the order they have always been
@@ -394,7 +395,7 @@ slot=()
 if [[ -n $look ]]; then
   # A session its program's service brought back asked nobody: looked for once more, just before the folder goes.
   look_rc=0
-  node "$loops_lib_dir/commands/rm-checks.ts" look "$records" "$dir" $$ "$held_by" "$end_self" "$record $slice_record" "${up[*]-}" "$judges" || look_rc=$?
+  node "$loops_lib_dir/commands/rm-checks.ts" look "$records" "$dir" $$ "$held_by" "$end_self" "$record $slice_record" "${up[*]-}" "$judges" "${ended[*]-}" || look_rc=$?
   if ((look_rc != 0)); then
     [[ -z $mark ]] || session_record set "$record" removing= || true
     exit "$look_rc"

@@ -145,7 +145,7 @@ drop_mailbox() {
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
   local rc=0
-  node "$bin/sessions/headless.ts" stop "$1" --if-live ${turn_over:+"$turn_over" "$turn_pid"} || rc=$?
+  node "$bin/sessions/headless.ts" stop "$1" --if-live ${turn_over:+"$turn_over" "$turn_pid"} ${judged:+--judged} || rc=$?
   ((rc != 4)) || {
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"

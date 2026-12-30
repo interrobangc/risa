@@ -235,6 +235,10 @@ function idleHeartbeat(root: string, topic: string, pid: number) {
 export async function startSession(root: string, topic: string, env: Env, onFinished: OnFinished) {
   const script = join(root, "repo/loops/sessions/session.sh");
   const pid = await stubIn(root, topic, env, ["bash", script, `prd-${topic}`, "--", "x"], onFinished);
+  // Opened before it fell idle, as nothing heard before that is its own (RISA-5882).
+  const file = join(env.RISA_SESSIONS_DIR, `prd-${topic}.json`);
+  const opened = new Date(Date.now() - 30 * 60_000).toISOString();
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), opened }));
   idleHeartbeat(root, topic, pid);
 }
 

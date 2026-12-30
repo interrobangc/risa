@@ -333,6 +333,9 @@ export const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArray
 //   - a pid means its process only in the writer's pid namespace: a file read from another (a
 //     folder a container shares with its host) names nobody there, or somebody else. Not guarded.
 
+/** How far before a process began, as ps tells it, what it did first may be dated: ps gives the start to the second, rounded late. */
+export const START_ROUNDING_MS = 2_000;
+
 /** ps gives a process's age in whole seconds: one this much younger than its file is still its writer. */
 const START_SLACK_MS = 5_000;
 

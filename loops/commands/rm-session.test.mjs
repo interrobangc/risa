@@ -223,9 +223,9 @@ describe("rm holds the worktree it removes", () => {
 
   it("by its own process from its checks on, though its caller is killed, and lets go at its end", async () => {
     const t = made("held");
-    const [seen, go, pid] = ["seen", "go", "pid"].map((n) => join(root, `hold-${n}`));
+    const [seen, go, pid, code] = ["seen", "go", "pid", "code"].map((n) => join(root, `hold-${n}`));
     const wait = `echo > "${seen}"; while [ ! -e "${go}" ]; do sleep 0.1; done`;
-    const caller = `bash "$@" & echo $! > "${pid}"; wait`;
+    const caller = `(bash -c 'echo $$ > "${pid}"; exec bash "$@"' _ "$@"; echo $? > "${code}") & wait`;
     const child = spawnGroup("bash", ["-c", caller, "_", ...rmArgs([t.name])], {
       ...{ cwd: main, stdio: "ignore", env: { ...env, ...atStatus(wait) } },
     });
@@ -235,10 +235,9 @@ describe("rm holds the worktree it removes", () => {
     await gone;
     expect(removalOf(sessions, t.dir)).toContain(`(pid ${readFileSync(pid, "utf8").trim()})`);
     writeFileSync(go, "");
-    await vi.waitFor(
-      () => expect([existsSync(t.dir), existsSync(t.hold)]).toEqual([false, false]),
-      scaledWait(60_000),
-    );
+    const ended = () => existsSync(code) && readFileSync(code, "utf8").trim();
+    await vi.waitFor(() => expect(ended()).toBe("0"), scaledWait(60_000));
+    expect([existsSync(t.dir), existsSync(t.hold)]).toEqual([false, false]);
   });
 
   it("keeps it beside a start of any name in it, --force too, and lets go of nothing of that one's", () => {
@@ -302,7 +301,7 @@ describe("rm holds the worktree it removes", () => {
       "claude-stub",
       `[ "$1" != agents ] || echo '${row}'\n[ "$1" != stop ] || exec sleep 600`,
     );
-    const judged = `--judged=${t.name}:job.${s.pid}:${s.pid}`;
+    const judged = `--judged=${t.name}:job.${s.pid}:${s.pid}:0`;
     const r = rm([t.name, judged, "--end-within=5"], { RISA_CLAUDE_BIN: stub.path });
     expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([1, true, false]);
     expect(r.stderr).toContain(`couldn't end ${t.name}; nothing was removed`);
@@ -313,7 +312,7 @@ describe("rm holds the worktree it removes", () => {
     const [was, other] = [running(true), running(true)];
     writeFileSync(t.record, JSON.stringify({ kind: "hotfix", dir: t.dir, ...other }));
     writeFileSync(join(t.dir, "wip.txt"), "a takeover's edit\n");
-    const judged = (/** @type {{ pid: number }} */ s) => `--judged=${t.name}:${s.pid}.${s.pid}:${s.pid}`;
+    const judged = (/** @type {{ pid: number }} */ s) => `--judged=${t.name}:${s.pid}.${s.pid}:${s.pid}:0`;
     // Its edits are no failure of the finish's: the session is asked about first.
     for (const arg of [judged(was), `--judged=${t.name}`]) {
       const r = rm([t.name, arg]);

@@ -10,9 +10,16 @@
 // another pid asks nobody, so rm looks again just before the folder goes.
 import { mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { processOf } from "../shared/processes.ts";
-import { isHosted, liveState, rotatingNow } from "./liveness.ts";
-import { liveDirRefusal, processIdOf, readRecordStrict, readRecords } from "./record.ts";
+import { START_ROUNDING_MS, processOf } from "../shared/processes.ts";
+import { liveState, rotatingNow } from "./liveness.ts";
+import {
+  liveDirRefusal,
+  processIdOf,
+  readRecord,
+  readRecordStrict,
+  readRecords,
+  writeRecord,
+} from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { claimFile, claimRuns, takeClaim } from "./start-claim.ts";
 
@@ -84,11 +91,38 @@ export function holdFolder(
   };
 }
 
-/** How far before a process began, as ps tells it, a session may have begun: ps gives the start to the second, rounded late. */
-const START_ROUNDING_MS = 2_000;
+/** How long a rotation's start waits for a removal to give way to it: that one's first look comes seconds after its hold. */
+const GIVES_WAY_MS = 20_000;
 
-/** A session as its caller judged it: its very process (record.ts processIdOf), and the pid it runs under, which its program's service may have moved. */
-export type Judged = { process: string; pid: number };
+/**
+ * removalOf for NAME's start in DIR, whose claim is held. A rotation marks its record, finds no removal, and only
+ * then ends its session: one that holds the worktree since then finds the mark or this claim and gives way, so its
+ * fresh session waits for that, and is never lost to it (RISA-5882). Any other start is told at once.
+ */
+export async function removalBars(
+  sessions: string,
+  name: string,
+  dir: string,
+  ms = GIVES_WAY_MS,
+): Promise<string | null> {
+  const until = Date.now() + ms;
+  let going = removalOf(sessions, dir);
+  while (going && Date.now() < until && readRecord(sessions, name)?.rotating) {
+    await new Promise((done) => setTimeout(done, 200));
+    going = removalOf(sessions, dir);
+  }
+  return going;
+}
+
+/**
+ * A session as its caller judged it: its very process (record.ts processIdOf), the pid it runs under, which its
+ * program's service may have moved, and when it was last opened (openedMs): a live one given a new prompt keeps
+ * its process, and is another's to judge anew.
+ */
+export type Judged = { process: string; pid: number; opened: number };
+
+/** When RECORD's session was last opened, ms; 0: its record doesn't say. */
+export const openedMs = (record: SessionRecord) => msOf(record.opened);
 
 export type Look = {
   folder: string;
@@ -144,20 +178,19 @@ export function lookIn(
   const up: string[] = [];
   for (const { name, record } of records) {
     const was = judged?.get(name);
-    const spared = (first && !judged) || was?.process === processIdOf(record) || closing.includes(name);
+    const same = !!was && was.process === processIdOf(record) && was.opened === openedMs(record);
+    const spared = (first && !judged) || same || closing.includes(name);
     // Its record just written, it may not be in its service's list yet: that is no death.
-    if (!spared && !record.ended && record.pid !== own && msOf(record.opened) > since)
+    if (!spared && !record.ended && record.pid !== own && openedMs(record) > since)
       return { why: `${name} has just started (pid ${record.pid})` };
-    const now = liveState(endedSince(record, since) ? { ...record, ended: undefined } : record);
+    const now = liveState(record);
     if (now.state === "dead") continue;
     if (now.state === "unknown") {
       if (sure) return { why: `whether ${name} is live can't be told (${now.cause})` };
       continue;
     }
     const is = `${name}:${processIdOf(record)}:${now.pid}`;
-    const expected = known
-      ? known.includes(is)
-      : !judged || (!!was && is === `${name}:${was.process}:${was.pid}`);
+    const expected = known ? known.includes(is) : !judged || (same && now.pid === was.pid);
     if (!expected) return { why: `${name} has another session since (pid ${now.pid})` };
     if (!spared && now.pid !== own && msOf(record.started) > since)
       return { why: `${name} has just started (pid ${now.pid})` };
@@ -168,5 +201,20 @@ export function lookIn(
 
 const msOf = (time: string | undefined) => Date.parse(time ?? "") || 0;
 
-/** Whether RECORD's session, one its program's service runs, was ended since SINCE: a service that didn't list it then was asked for no stop, and may bring it back. */
-const endedSince = (record: SessionRecord, since: number) => isHosted(record) && msOf(record.ended) > since;
+/**
+ * Records in SESSIONS the ends of NAMES, the judged ones a removal ended, once its last look found none back. Not
+ * before: a program's service may have dropped one for a moment only, and a session that goes on under an ended
+ * record is stood down as another's leftover (stand-down.ts).
+ */
+export function recordEnds(sessions: string, names: string[]): void {
+  for (const name of names) {
+    const record = readRecord(sessions, name);
+    if (!record?.pid || record.ended) continue;
+    try {
+      writeRecord(sessions, name, { ended: new Date().toISOString() }, { ifPid: record.pid });
+    } catch (e) {
+      // It has ended all the same: the removal goes on.
+      console.error(`warning: couldn't record ${name}'s end: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+}

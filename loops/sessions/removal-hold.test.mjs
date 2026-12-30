@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { processIdOf, writeRecord } from "./record.ts";
-import { holdFolder, lookIn, removalOf } from "./removal-hold.ts";
+import { processIdOf, readRecord, writeRecord } from "./record.ts";
+import { holdFolder, lookIn, recordEnds, removalBars, removalOf } from "./removal-hold.ts";
 import { claimPending } from "./start-claim.ts";
 
 afterEach(() => void vi.unstubAllEnvs());
@@ -33,6 +33,7 @@ const starting = (/** @type {string} */ sessions, /** @type {string} */ name, /*
 const judgedAs = (/** @type {{ pid: number, started: string }} */ r) => ({
   process: processIdOf(r),
   pid: r.pid,
+  opened: 0,
 });
 
 describe("the hold on a worktree that is removed (RISA-5882)", () => {
@@ -62,6 +63,22 @@ describe("the hold on a worktree that is removed (RISA-5882)", () => {
     expect(holdFolder(sessions, folder, side, stranger)).toHaveProperty("why");
     expect(holdFolder(sessions, folder, side, rm)).toEqual(got);
     expect(removalOf(sessions, folder)).toContain(`(pid ${side})`);
+  });
+
+  it("is waited out by a rotation's fresh session, whose old one has ended, and by no other start", async () => {
+    const { sessions, folder, rm } = made();
+    const got = /** @type {{ file: string }} */ (holdFolder(sessions, folder, rm));
+    writeRecord(sessions, "prd-t", { ...up(true), dir: folder });
+    expect(await removalBars(sessions, "prd-t", folder)).toContain(`(pid ${rm})`);
+    writeRecord(sessions, "prd-t", { rotating: "true" });
+    // The removal finds the mark and gives way.
+    expect(lookIn(sessions, { folder, began: rm, first: true })).toEqual({ why: "prd-t is being rotated" });
+    const waits = removalBars(sessions, "prd-t", folder, 60_000);
+    expect(existsSync(got.file)).toBe(true);
+    rmSync(got.file);
+    expect(await waits).toBeNull();
+    holdFolder(sessions, folder, rm);
+    expect(await removalBars(sessions, "prd-t", folder, 0)).toContain(`(pid ${rm})`);
   });
 });
 
@@ -102,7 +119,7 @@ describe("what stands in a worktree held for its removal", () => {
     expect(lookIn(sessions, { folder, began: rm })).toHaveProperty("why");
     expect(lookIn(sessions, { folder, began: rm, known: [] })).toHaveProperty("why");
     // Nor for the one judged, whose name it took.
-    const judged = new Map([["slice-t-1", { process: "before.1", pid: 1 }]]);
+    const judged = new Map([["slice-t-1", { process: "before.1", pid: 1, opened: 0 }]]);
     expect(lookIn(sessions, { folder, began: rm, first: true, judged })).toHaveProperty("why");
   });
 
@@ -116,10 +133,39 @@ describe("what stands in a worktree held for its removal", () => {
     });
     vi.stubEnv("RISA_CLAUDE_BIN", stub);
     const was = { headless: true, bgId: row.id, pid: 999_999, started: back.started, dir: folder };
-    writeRecord(sessions, "prd-t", { ...was, ended: new Date().toISOString() });
+    writeRecord(sessions, "prd-t", was);
     expect(lookIn(sessions, { folder, began: rm, known: [], sure: true })).toEqual({
       why: `prd-t has another session since (pid ${back.pid})`,
     });
+  });
+
+  it("keeps it for the one judged where a prompt has opened it again since, its process the same", () => {
+    const { sessions, folder, rm } = made();
+    const s = up(true);
+    const at = (/** @type {number} */ ago) => new Date(Date.now() - ago).toISOString();
+    const file = join(sessions, "prd-t.json");
+    const opened = (/** @type {string} */ time) =>
+      writeFileSync(file, JSON.stringify({ ...s, dir: folder, opened: time }));
+    const was = at(40_000);
+    const judged = new Map([["prd-t", { ...judgedAs(s), opened: Date.parse(was) }]]);
+    opened(was);
+    expect(lookIn(sessions, { folder, began: rm, judged })).toMatchObject({ up: [expect.any(String)] });
+    // Before the removal began, and since.
+    for (const time of [at(30_000), at(0)]) {
+      opened(time);
+      expect(lookIn(sessions, { folder, began: rm, judged })).toHaveProperty("why");
+    }
+  });
+
+  it("records the ends of those it ended, and none over one that has ended", () => {
+    const { sessions, folder } = made();
+    const ended = new Date(0).toISOString();
+    writeRecord(sessions, "prd-t", { ...up(true), dir: folder });
+    writeRecord(sessions, "prd-u", { ...up(true), dir: folder, ended });
+    recordEnds(sessions, ["prd-t", "prd-u", "prd-none"]);
+    expect(readRecord(sessions, "prd-t")?.ended).toBeTruthy();
+    expect(readRecord(sessions, "prd-u")?.ended).toBe(ended);
+    expect(readRecord(sessions, "prd-none")).toBeNull();
   });
 
   it("lets go only the very process that was judged, however old another is", () => {

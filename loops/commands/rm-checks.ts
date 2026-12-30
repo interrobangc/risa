@@ -46,11 +46,11 @@
 //   node rm-checks.ts --main <main> --loops <its .loops> --dir <worktree> --name <name>
 //     --project <name> --trunk <trunk> --sessions <dir> --prefixes "<prd> <slice> <plan> <hotfix>"
 //     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1] [--hold <rm's pid>] [--held-by <pid>] [--from <pid>]
-//     [--judged "<session>[:<process>:<pid>] …"]
+//     [--judged "<session>[:<process>:<pid>:<opened, ms>] …"]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
-//   node rm-checks.ts look <records> <worktree> <rm's pid> <--held-by's> <end_self> "<session names>" "<the up= ones>" <1: judged>
-//     exit 3 where another session stands in the worktree by now
+//   node rm-checks.ts look <records> <worktree> <rm's pid> <--held-by's> <end_self> "<session names>" "<the up= ones>" <1: judged> "<those ended>"
+//     exit 3 where another session stands in the worktree by now; else the ends of those it ended are recorded
 //   node rm-checks.ts landing-tree <main> <worktree> <branch> <rm's pid>
 //     the worktree a killed landing left, removed (landing's dropLeftover)
 import { spawnSync } from "node:child_process";
@@ -264,8 +264,9 @@ type Held = { tell: (line: string) => void; judged: Map<string, Judged | null> |
 export const judgedOf = (words: string): Map<string, Judged | null> =>
   new Map(
     words.split(" ").flatMap((word) => {
-      const [name = "", process, pid] = word.split(":");
-      return name ? [[name, process ? { process, pid: Number(pid) } : null] as const] : [];
+      const [name = "", process, pid, opened] = word.split(":");
+      const as = process ? { process, pid: Number(pid), opened: Number(opened) || 0 } : null;
+      return name ? [[name, as] as const] : [];
     }),
   );
 
@@ -441,6 +442,7 @@ if (isMain(import.meta.url)) {
         names = "",
         known = "",
         sure = "",
+        ended = "",
       ] = rest;
       const words = (s: string) => s.split(" ").filter(Boolean);
       const at = {
@@ -448,6 +450,7 @@ if (isMain(import.meta.url)) {
         ...{ closer: Number(closer) || undefined, own: Number(own) || undefined },
       };
       await look({ hold }, sessions, at, `${folder} stays`);
+      if (ended) (await import("../sessions/door.ts")).recordEnds(sessions, words(ended));
     } else if (word === "side-dirs") for (const d of await sideDirsOf(rest)) console.log(d);
     else if (word === "landing-tree") {
       const [main = "", home = "", branch = "", rm = ""] = rest;

@@ -113,8 +113,8 @@ function stepsOf({ opts, pid: p, words: given }: ReturnType<typeof parseArgs>): 
             out: alone ? (got.why ?? `${name} is already starting (pid ${got.held})`) : String(got.held),
           };
         // Asked with the claim held, which that removal looks for (removal-hold.ts).
-        const { removalOf } = await import("./removal-hold.ts");
-        const going = removalOf(defaultDir(), process.cwd());
+        const { removalBars } = await import("./removal-hold.ts");
+        const going = await removalBars(defaultDir(), name, process.cwd());
         if (going) releasePending(defaultDir(), name, pid);
         return going ? { code: alone ? 3 : 1, out: going } : { code: 0 };
       } catch (e) {

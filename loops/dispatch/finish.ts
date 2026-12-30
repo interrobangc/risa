@@ -90,7 +90,7 @@ export type FinishFacts = {
   itemsBlocked?: string[];
   /** those of them triaged (RISA-4392): follow-ups awaiting rehome, read as the blocked ones are; left out: none */
   itemsTriaged?: string[];
-  /** the recorded live ones; runs: the process each is, `<process>:<pid>`; unheard: its program's service restarted it, and no heartbeat is that process's yet */
+  /** the recorded live ones; runs: the process each is and when it was opened, `<process>:<pid>:<ms>`; unheard: it was restarted or opened anew, and nothing is heard from it since */
   sessions?: { name: string; pid: number; runs: string; unheard?: boolean; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];

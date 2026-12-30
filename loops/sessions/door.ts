@@ -30,7 +30,7 @@ export { keepOpening, openingIn } from "./hotfix-opening.ts";
 export { ROTATING_GRACE_MS, liveState, passProbe, recordLive, rotatingNow, wrappedAs } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
 export { pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";
-export { holdFolder, lookIn } from "./removal-hold.ts";
+export { holdFolder, lookIn, openedMs, recordEnds } from "./removal-hold.ts";
 export type { Judged, Look } from "./removal-hold.ts";
 export { sessionFacts } from "./session-facts.ts";
 export type { Seat, SessionFacts } from "./session-facts.ts";

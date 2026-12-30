@@ -29,6 +29,7 @@ import {
   heartbeatDirOf,
   isHeadless,
   liveState,
+  openedMs,
   processIdOf,
   readHeartbeats,
   readRecords,
@@ -37,7 +38,7 @@ import {
 } from "../sessions/door.ts";
 import type { SessionRecord } from "../sessions/door.ts";
 import { msLeft, withDeadline } from "../shared/deadline.ts";
-import { type CwdsRead, processTable } from "../shared/processes.ts";
+import { type CwdsRead, START_ROUNDING_MS, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { IDLE_MIN, lastEvent } from "./finish.ts";
 import type { FinishFacts, Heartbeat, FinishWait } from "./finish.ts";
@@ -216,9 +217,6 @@ function workFacts(
   };
 }
 
-/** ps gives a process's start to the second. */
-const START_ROUNDING_MS = 2_000;
-
 /** Which process RECORD's live session NAME is, for the act to end that one alone, and what was heard from it. */
 function processNow(name: string, record: SessionRecord, live: LiveOf, heartbeatDir: string) {
   const now = liveState(record, live);
@@ -226,11 +224,14 @@ function processNow(name: string, record: SessionRecord, live: LiveOf, heartbeat
   const read: Heartbeat[] = readHeartbeats(heartbeatDir, (_, p) => p === pid, {
     sessions: (s) => s === name,
   });
-  // A service restarts its sessions, and a pid comes round again: what the process before it left says nothing of this one.
-  const since = isHeadless(record) && now.state === "live" ? now.startedMs - START_ROUNDING_MS : 0;
+  // A service restarts its sessions, a pid comes round again, and a live one is opened anew with a prompt: what was
+  // heard before that says nothing of what runs now.
+  const began = isHeadless(record) && now.state === "live" ? now.startedMs : 0;
+  const opened = openedMs(record);
+  const since = Math.max(began, opened) - START_ROUNDING_MS;
   const heartbeats = read.filter((hb) => lastEvent([hb]) >= since);
   const unheard = !heartbeats.length && (pid !== record.pid || read.length > 0);
-  return { name, pid, runs: `${processIdOf(record)}:${pid}`, unheard, heartbeats };
+  return { name, pid, runs: `${processIdOf(record)}:${pid}:${opened}`, unheard, heartbeats };
 }
 type LiveOf = Parameters<typeof liveState>[1];
 

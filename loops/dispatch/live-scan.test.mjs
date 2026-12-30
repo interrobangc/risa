@@ -128,8 +128,33 @@ describe("a claude whose folder can't be read", () => {
     beat(process.pid);
     expect(now()).toMatchObject({ kind: "wait", why: expect.stringContaining("was restarted") });
     startedMs = Date.parse(long) - 1_000;
-    expect(now()).toMatchObject({ kind: "act", judged: [`prd-sample:job.${A}:${process.pid}`] });
+    expect(now()).toMatchObject({ kind: "act", judged: [`prd-sample:job.${A}:${process.pid}:0`] });
   });
+
+  it.each([true, undefined])(
+    "never judges a session by what was heard before it was last opened (headless: %s, RISA-5882)",
+    (headless) => {
+      const decide = landed();
+      const at = (/** @type {number} */ mins) => new Date(Date.now() - mins * 60_000).toISOString();
+      const beats = join(heartbeatDirOf(decide.sessions), "prd-sample");
+      mkdirSync(beats, { recursive: true });
+      const beat = { pid: A, firstAt: at(60), lastEnd: at(50) };
+      writeFileSync(join(beats, "a.json"), JSON.stringify(beat));
+      const startedMs = Date.parse(at(60));
+      const live = {
+        probe: () => ({ state: "running", proc: { startedMs } }),
+        daemon: () => ({ state: "live", pid: A, startedMs }),
+      };
+      const fields = { kind: "prd", topic: "sample", pid: A, started: at(60), headless, bgId: "ab12cd34" };
+      const opened = (/** @type {string} */ time) => {
+        const text = JSON.stringify({ ...fields, opened: time });
+        writeFileSync(join(decide.sessions, "prd-sample.json"), text);
+        return decide(() => new Map(), undefined, undefined, live);
+      };
+      expect(opened(at(1))).toMatchObject({ kind: "wait" });
+      expect(opened(at(55))).toMatchObject({ kind: "act" });
+    },
+  );
 
   it("leaves finish removing nothing when lsof times out or omits it, and acts once it is read", () => {
     const decide = landed();
