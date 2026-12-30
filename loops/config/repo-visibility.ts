@@ -19,7 +19,7 @@ export function notPrivate(repo: string, what: string): string | null {
   try {
     visibility = String(JSON.parse(view.out).visibility ?? "");
   } catch {
-    // an answer gh never gives: not private
+    // fallback: an answer gh never gives: not private, as the line returned says
   }
   return visibility.toUpperCase() === "PRIVATE"
     ? null

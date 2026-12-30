@@ -742,6 +742,7 @@ export function mainOf(dir: string): string | null {
     });
     return out.split("\n")[0]?.replace(/^worktree /, "") || null;
   } catch {
+    // fallback: outside a repo: null says so
     return null;
   }
 }
@@ -779,6 +780,7 @@ function topOf(dir: string): string | null {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
+    // fallback: outside a checkout: null says so
     return null;
   }
 }
@@ -808,6 +810,7 @@ const isMain = (): boolean => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };

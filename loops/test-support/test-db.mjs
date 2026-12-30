@@ -460,7 +460,14 @@ export async function localTestPgUrl({ env = process.env, root, client = pgClien
       await ensureDatabase(deps, port, name);
       return serverUrl(port, name);
     } catch (e) {
-      if (!onlySlow(e, dir, alive)) return null;
+      if (!onlySlow(e, dir, alive)) {
+        // A refused connection: no test Postgres runs here, and the real-Postgres tests skip.
+        if (/** @type {any} */ (e)?.code !== "ECONNREFUSED")
+          console.error(
+            `test-db: no test database, the real-Postgres tests skip: ${/** @type {Error} */ (e).message}`,
+          );
+        return null;
+      }
       if (left) continue;
       throw new Error(
         `the test Postgres on 127.0.0.1:${port} runs but didn't answer in ${TRIES} tries (${/** @type {Error} */ (e).message}), so no test was run: run again once the machine is quieter, or with RISA_TEST_PG_URL= to do without it`,
@@ -512,6 +519,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };

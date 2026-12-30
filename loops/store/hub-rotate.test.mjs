@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HubDown, connect } from "./hub-db.ts";
 import {
   NEXT_URL_FILE,
@@ -83,6 +83,24 @@ describe("staging", () => {
     writeFileSync(join(h.dir, NEXT_URL_FILE), "");
     expect(stagedUrl({ env: h.env })).toBeNull();
     expect(stagedBase({ env: h.env })).toBeNull();
+  });
+
+  it("says a staged file that won't parse by its name alone, never its text (RISA-3653)", () => {
+    const h = home();
+    const file = join(h.dir, NEXT_URL_FILE);
+    writeFileSync(file, NEW_PASS);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(stagedUrl({ env: h.env })).toBeNull();
+      const lines = error.mock.calls.map((call) => call.join(" "));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/^hub-rotate: /);
+      expect(lines[0]).toContain(file);
+      // JSON.parse's own message quotes the text's start.
+      expect(lines[0]).not.toContain(NEW_PASS.slice(0, 3));
+    } finally {
+      error.mockRestore();
+    }
   });
 
   it("swaps the password and nothing else", () => {

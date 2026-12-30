@@ -91,7 +91,8 @@ function older(path: string, ms: number, probeAt = path): boolean {
   try {
     mtime = statSync(path).mtimeMs;
   } catch {
-    return false; // gone: released meanwhile
+    // fallback: gone: released meanwhile
+    return false;
   }
   return fsNow(probeAt) - mtime > ms;
 }
@@ -124,12 +125,13 @@ function dropGuard(guard: string, owner: string): void {
   try {
     unlinkSync(`${guard}/${owner}`);
   } catch {
-    return; // not ours (any more): leave whatever stands
+    // fallback: not ours (any more): leave whatever stands
+    return;
   }
   try {
     rmdirSync(guard);
   } catch {
-    // gone, or a new taker's guard was renamed onto the empty one meanwhile
+    // fallback: gone, or a new taker's guard was renamed onto the empty one meanwhile
   }
 }
 
@@ -158,7 +160,8 @@ function clearStaleGuard(guard: string, onGuardStale?: () => void): void {
   try {
     names = readdirSync(guard);
   } catch {
-    return; // gone: released meanwhile
+    // fallback: gone: released meanwhile
+    return;
   }
   for (const name of names.filter((n) => n.startsWith(OWNER))) {
     if (!older(`${guard}/${name}`, GUARD_STALE_MS, guard) || ownerAlive(name)) continue;

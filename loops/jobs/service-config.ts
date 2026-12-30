@@ -74,6 +74,7 @@ const isOrigin = (v: unknown) => {
   try {
     return ["http:", "https:"].includes(new URL(v as string).protocol);
   } catch {
+    // fallback: not a URL: no origin
     return false;
   }
 };

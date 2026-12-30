@@ -38,6 +38,7 @@ function parsed(stdout: unknown) {
     const v = line ? JSON.parse(line) : null;
     return v && typeof v === "object" && "ok" in v ? v : null;
   } catch {
+    // fallback: the caller throws on null, with the child's stderr
     return null;
   }
 }

@@ -142,7 +142,10 @@ export function readBase(dir: string): Base | null {
   try {
     const raw = JSON.parse(readFileSync(basePath(dir), "utf8"));
     return { read: typeof raw.read === "string" ? raw.read : null, files: raw.files ?? {} };
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`memory-copy: reading ${basePath(dir)} failed: ${message}`);
     return null;
   }
 }
@@ -299,6 +302,7 @@ export function parseStore(text: string | null): Files {
   try {
     raw = JSON.parse(text);
   } catch {
+    // fallback: the refusal below says it
     raw = null;
   }
   if (!raw || typeof raw !== "object" || (raw.files && typeof raw.files !== "object"))
@@ -333,12 +337,20 @@ const alive = (pid: number) => {
     return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 };
+/** The locks whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /** The pid a lock file names: null when there is no file, 0 when it names none (empty, malformed). */
 const holder = (path: string) => {
   try {
     const pid = Number(readFileSync(path, "utf8").trim());
     return Number.isInteger(pid) && pid > 0 ? pid : 0;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(path)) {
+      said.add(path);
+      console.error(`memory-copy: reading the lock ${path} failed: ${message}`);
+    }
     return null;
   }
 };
@@ -351,6 +363,7 @@ const stale = (path: string, pid: number | null) => {
   try {
     return Date.now() - statSync(path).mtimeMs > EMPTY_LOCK_GRACE_MS;
   } catch {
+    // fallback: gone: released meanwhile
     return false;
   }
 };

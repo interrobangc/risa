@@ -43,7 +43,7 @@ export const killGroupNow = (pgid: number) => {
   try {
     process.kill(-pgid, "SIGKILL");
   } catch {
-    /* already gone */
+    // fallback: already gone
   }
 };
 

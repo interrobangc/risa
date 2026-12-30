@@ -6,8 +6,9 @@
 // is made up.
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { costFacts } from "./cost-facts.ts";
+import { checkoutOf } from "./cost-front.ts";
 import { loadConfig } from "../config/config.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { jsonl, reply, user } from "../usage/transcript-fixture.ts";
@@ -488,6 +489,19 @@ describe("report import and a broken machine config", () => {
       const r = cli(args, { RISA_MACHINE_CONFIG: broken, RISA_CLAUDE_PROJECTS: "", RISA_HUB_URL: DEAD });
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(broken);
+    }
+  });
+
+  it("checkoutOf finds none under a broken machine config, and says which file (RISA-3653)", () => {
+    const broken = join(root, "broken-machine.json");
+    writeFileSync(broken, "{ not json");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(checkoutOf("sample", { RISA_MACHINE_CONFIG: broken })).toBeNull();
+      const lines = error.mock.calls.map(([l]) => String(l));
+      expect(lines.filter((l) => l.startsWith("cost-front:") && l.includes(broken))).toHaveLength(1);
+    } finally {
+      error.mockRestore();
     }
   });
 });

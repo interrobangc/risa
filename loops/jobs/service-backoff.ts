@@ -65,12 +65,20 @@ export function recordStart(state: Record<string, unknown>, now: number, policy:
   return { ...state, starts: [...starts, now] };
 }
 
+/** The files whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /** The state file's object, or {} when it is missing or unreadable. */
 function readState(file: string) {
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
+      said.add(file);
+      console.error(`service-backoff: reading ${file} failed: ${message}`);
+    }
     return {};
   }
 }
@@ -94,6 +102,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };

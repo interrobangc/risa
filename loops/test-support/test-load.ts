@@ -55,7 +55,10 @@ export function testLoad(env: NodeJS.ProcessEnv = process.env): number | null {
   if (env.RISA_LOAD_FILE) {
     try {
       return peakLoad(readFileSync(env.RISA_LOAD_FILE, "utf8"));
-    } catch {
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR")
+        console.error(`test-load: reading ${env.RISA_LOAD_FILE} failed: ${message}`);
       return null;
     }
   }

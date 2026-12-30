@@ -94,6 +94,7 @@ function shellDir(): string {
   try {
     real = pwd ? fs.realpathSync(pwd) : null;
   } catch {
+    // fallback: a PWD that is gone doesn't name Node's folder
     real = null;
   }
   return pwd && real === cwd ? pwd : cwd;
@@ -263,8 +264,9 @@ if (route.notices && !listsOnly(word, rest)) {
         tool: h.config.tool?.prd,
       }),
     );
-  } catch {
-    /* advisory only */
+  } catch (e) {
+    // Advisory only.
+    put(2, `cli: the notices couldn't be read: ${(e as Error).message}\n`);
   }
 }
 

@@ -45,6 +45,7 @@ function readMerge(/** @type {Io} */ io, /** @type {number} */ number) {
       JSON.parse(r.out)
     );
   } catch {
+    // fallback: null is "can't be read", which the callers handle
     return null;
   }
 }

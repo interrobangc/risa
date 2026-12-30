@@ -28,7 +28,9 @@ const gone = (file: string): void => {
 const readLegacySeq = (dir: string): number => {
   try {
     return Number(readFileSync(join(dir, LEGACY_SEQ), "utf8").trim()) || 0;
-  } catch {
+  } catch (e) {
+    if (errCode(e) !== "ENOENT" && errCode(e) !== "ENOTDIR")
+      console.error(`folder-seq: reading ${join(dir, LEGACY_SEQ)} failed: ${(e as Error).message}`);
     return 0;
   }
 };

@@ -34,6 +34,7 @@ import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { notPrivate } from "../config/repo-visibility.ts";
+import { gitMissingPath } from "../shared/is-main.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 import { PlanError } from "./plan-copy.ts";
 import { PLAN_KINDS, type PlanKind } from "./plan-home.ts";
@@ -209,14 +210,19 @@ function mover(o: Move) {
   const tryGit = (args: string[]) => {
     try {
       return git(args).trim();
-    } catch {
+    } catch (e) {
+      // fallback: callers say or settle a refused fetch, push or rev-parse; these two would read as nothing there
+      if (["ls-tree", "rev-list"].includes(args[0] ?? ""))
+        log(`plans-move: git ${args[0]} failed: ${(e as Error).message.trim().split("\n").at(-1)}`);
       return null;
     }
   };
   const show = (rev: string, rel: string) => {
     try {
-      return git(["show", `${rev}:${rel}`]);
-    } catch {
+      return git(["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
+    } catch (e) {
+      const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+      if (!gitMissingPath(why)) log(`plans-move: reading ${rel} at ${rev} failed: ${why.split("\n").at(-1)}`);
       return null;
     }
   };
@@ -305,7 +311,7 @@ function mover(o: Move) {
           pin = raw && typeof raw === "object" && raw.risaVersion != null ? String(raw.risaVersion) : null;
           self = !!(raw && typeof raw === "object" && raw.tool?.self);
         } catch {
-          // no pin to read: held below
+          // fallback: no pin to read: held below
         }
         let ran = pin === null ? null : `pins ${pin}`;
         let release = pin;
@@ -314,7 +320,7 @@ function mover(o: Move) {
             const pkg = JSON.parse(show(rev, "package.json") ?? "null");
             release = pkg && typeof pkg === "object" && pkg.version != null ? String(pkg.version) : null;
           } catch {
-            // no version to read: held below
+            // fallback: no version to read: held below
           }
           if (release !== null) ran = `runs ${release} by its package.json`;
         }
@@ -356,8 +362,11 @@ export function checkPlans(o: Move): { tip: string } {
   let status = "";
   try {
     status = m.git(["status", "--porcelain", "--", ...files]);
-  } catch {
-    // no status to read: the commits' check below still runs
+  } catch (e) {
+    // The commits' check below still runs.
+    m.log(
+      `plans-move: unsaved changes unchecked, git status failed: ${(e as Error).message.trim().split("\n").at(-1)}`,
+    );
   }
   const dirty = dirtyFiles(status);
   if (dirty.length)

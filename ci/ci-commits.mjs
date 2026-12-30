@@ -97,7 +97,7 @@ function printWidth(io, sha) {
       const width = JSON.parse(r.out)?.printWidth;
       if (typeof width === "number" && width > 0) return width;
     } catch {
-      // not JSON (a YAML .prettierrc): the default
+      // fallback: not JSON (a YAML .prettierrc): the default
     }
     return 80;
   }

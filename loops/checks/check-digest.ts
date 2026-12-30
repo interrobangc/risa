@@ -266,7 +266,10 @@ if (isMain(import.meta.url)) {
   let output: string;
   try {
     output = readFileSync(opt.out, "utf8");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`check-digest: reading ${opt.out} failed: ${message}`);
     output = "";
   }
   if (only >= 0) process.exit(formatOnly(output) ? 0 : 1);
