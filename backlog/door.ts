@@ -5,7 +5,7 @@
 import { createRequire } from "node:module";
 import type { Given } from "./command.ts";
 
-export { backlogFiles } from "./storage/amend.ts";
+export { backlogFiles, isBacklogMessage, isBacklogSubject } from "./storage/amend.ts";
 export { checkpointWhy, heldText, isCheckpoint, isFinished, waitsOnHold } from "./questions.ts";
 export {
   newInboxLines,
