@@ -291,12 +291,13 @@ async function look(a: Asked, sessions: string, at: Omit<Look, "began">, so = "n
 /** The worktrees of the cross-repo SIDES (sidesOf's), each held in its own project before anything ends: a session on its way up in one keeps them all, and so does a live one where only judged ones may be ended: the finish judges none of theirs. */
 async function holdSides(a: Asked, held: Held, homeTopic: string, sides: string[]): Promise<void> {
   if (!a.hold) return;
+  const { sessionsDirOf } = await import("../sessions/door.ts");
   for (const side of sides) {
     const [, main = "", topic = "", worktree = ""] = side.split("\t");
     const dirs = await sideDirsOf([a.project ?? "", homeTopic, topic, main]);
     for (const folder of [...dirs.map((d) => join(main, ".loops", d)), worktree]) {
       if (!existsSync(folder)) continue;
-      const sessions = join(main, ".loops", ".sessions");
+      const sessions = sessionsDirOf(main);
       await hold(a, held, sessions, folder);
       await look(a, sessions, { folder, judged: held.judged && new Map(), sure: !!held.judged });
     }

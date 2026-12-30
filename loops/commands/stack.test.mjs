@@ -91,13 +91,14 @@ const fixture = (root) => {
   for (const f of ["pnpm", "lsof"]) chmodSync(join(bin, f), 0o755);
   writeFileSync(join(nvm, "nvm.sh"), "nvm() { :; }\n");
   // The stub claude, the nearest one rm.sh finds above it: with STUB_RECORD, it
-  // holds that live session record (as session.sh writes it); then it runs
+  // holds that live session record (as session.sh writes it, up a while: one that came up as rm began
+  // keeps the worktree, RISA-5882); then it runs
   // rm.sh from STUB_CWD. Its records are the default folder's, the repo's.
   writeFileSync(
     join(bin, "claude"),
     `#!/usr/bin/env bash
 echo "$$" > "$STUB_STATE/pid"
-[[ -z \${STUB_RECORD:-} ]] || node "$SESSIONS_MJS" set "$STUB_RECORD" "pid=$$" kind=prd "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+[[ -z \${STUB_RECORD:-} ]] || node "$SESSIONS_MJS" set "$STUB_RECORD" "pid=$$" kind=prd "started=$(node -p 'new Date(Date.now() - 30_000).toISOString()')"
 cd "$STUB_CWD" && bash "$RM_SH" "$@" > "$STUB_STATE/out" 2>&1
 echo "$?" > "$STUB_STATE/code"
 `,
