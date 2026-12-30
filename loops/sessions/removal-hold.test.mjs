@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
 import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { processIdOf, readRecord, writeRecord } from "./record.ts";
-import { holdFolder, lookIn, recordEnds, removalBars, removalOf } from "./removal-hold.ts";
+import { holdFolder, lookIn, recordEnds, removalBars, removalOf, whileLaunching } from "./removal-hold.ts";
 import { claimPending } from "./start-claim.ts";
 
 afterEach(() => void vi.unstubAllEnvs());
@@ -121,7 +121,11 @@ describe("what stands in a worktree held for its removal", () => {
     // A former session's record isn't its; its own is.
     writeRecord(sessions, "side-job", { pid: 999_999, started: new Date(0).toISOString(), dir: folder });
     expect(lookIn(sessions, { folder, began: rm })).toEqual({ why });
+    // Nor one of a session that had the pid before it.
     writeRecord(sessions, "side-job", { pid });
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({ why });
+    const started = new Date(processOf(pid)?.startedMs ?? 0).toISOString();
+    writeRecord(sessions, "side-job", { started });
     expect(lookIn(sessions, { folder, began: rm })).not.toEqual({ why });
     // The worktree's own session is known by its name alone, its claim let go.
     const own = driver("prd-t");
@@ -129,6 +133,17 @@ describe("what stands in a worktree held for its removal", () => {
     expect(lookIn(sessions, { folder, names: ["prd-t"], began: rm })).toEqual({
       why: `prd-t runs with no record of it, its start cut off (pid ${own})`,
     });
+  });
+
+  it("keeps it for a launch that outlives its start, which gives way to a removal already there (RISA-5990)", () => {
+    const { sessions, folder, rm } = made();
+    const found = whileLaunching(sessions, "prd-t", folder, () => lookIn(sessions, { folder, began: rm }));
+    expect(found).toEqual({ why: `prd-t is starting (pid ${process.pid})` });
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({ up: [], recorded: false });
+    holdFolder(sessions, folder, rm);
+    const run = vi.fn();
+    expect(() => whileLaunching(sessions, "prd-t", folder, run)).toThrow(`(pid ${rm})`);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("keeps it for a session being rotated, whoever asks", () => {

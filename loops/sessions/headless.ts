@@ -57,6 +57,7 @@ import { companionOf, launchOf } from "./launch-facts.ts";
 import { keepInboxJob } from "./ended-jobs.ts";
 import { dropRun, processIdOf, reserveRun } from "./chat-run.ts";
 import { takesPosts } from "./posts.ts";
+import { whileLaunching } from "./removal-hold.ts";
 import { START_ROUNDING_MS, processProbe, sleep, terminateTree } from "../shared/processes.ts";
 
 /** The kinds that run headless: every kind Risa opens. */
@@ -84,10 +85,7 @@ function launch(
 ) {
   if (!HEADLESS_KINDS.includes(kind))
     throw new Refusal(`only ${kindsWords()} sessions run headless, not ${kind}`);
-  if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
   const dir = defaultDir();
-  const refusal = liveDirRefusal(dir);
-  if (refusal) throw new Error(refusal);
   // The launch's own id, the env's RISA_SESSION_ID (RISA-2577; heartbeat.ts sessionPidFor): the program picks the session's (RISA-3012).
   const launchId = randomUUID();
   const cwd = process.cwd();
@@ -397,8 +395,12 @@ if (isMain(import.meta.url)) {
       const dash = rest.indexOf("--");
       const opts = dash < 0 ? rest : rest.slice(0, dash);
       const claudeArgs = dash < 0 ? [] : rest.slice(dash + 1);
-      let fields;
-      if (opts[0] === "--resume" && opts.length === 1) fields = resume(name, claudeArgs);
+      let fields: Record<string, unknown>;
+      if (!isSessionName(name)) throw new Error(`not a session name: ${name}`);
+      const refusal = liveDirRefusal(defaultDir());
+      if (refusal) throw new Error(refusal);
+      const held = <T>(run: () => T) => whileLaunching(defaultDir(), name, process.cwd(), run);
+      if (opts[0] === "--resume" && opts.length === 1) fields = held(() => resume(name, claudeArgs));
       else {
         const [kind = "", ...flags] = opts;
         const given = Object.fromEntries(
@@ -412,7 +414,9 @@ if (isMain(import.meta.url)) {
           ...unknown
         } = given;
         if (!kind || !display || cli === "" || Object.keys(unknown).length) throw new Refusal(usage);
-        fields = launch(name, kind, { display, role, interactive: mark === "true", cli }, claudeArgs);
+        fields = held(() =>
+          launch(name, kind, { display, role, interactive: mark === "true", cli }, claudeArgs),
+        );
       }
       for (const [k, v] of Object.entries(fields))
         if (v !== undefined && v !== null) console.log(`${k}=${v}`);

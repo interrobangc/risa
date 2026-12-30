@@ -43,7 +43,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { limitOf, msLeft } from "../shared/deadline.ts";
 import { tickRead } from "../shared/tick-memo.ts";
-import { clearLocks, endable } from "../shared/ref-writer.ts";
+import { endable } from "../shared/ref-writer.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -229,7 +229,7 @@ export function checkFile(file: string): void {
     throw new StoreError(`${file}: not a store file (a name like risa.md, or research/topic.md)`);
 }
 
-/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance, WITHINMS: a NETWORK one's own bound. */
+/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance, WITHINMS: its own bound, at which it ends whatever it does. */
 export interface RunOpts {
   input?: string;
   extraEnv?: Record<string, string>;
@@ -294,18 +294,17 @@ export function cloneOf(
    */
   const git = (
     args: string[],
-    { input, extraEnv, quiet = false, withinMs = GIT_TIMEOUT_MS }: RunOpts,
+    { input, extraEnv, quiet = false, withinMs }: RunOpts,
     raw: boolean,
   ): string | InstanceType<typeof Buffer> => {
     state.step = args[0];
-    const limit = NETWORK.has(args[0]) ? Math.min(withinMs, GIT_TIMEOUT_MS) : LOCAL_TIMEOUT_MS;
+    const limit = Math.min(withinMs ?? Infinity, NETWORK.has(args[0]) ? GIT_TIMEOUT_MS : LOCAL_TIMEOUT_MS);
     const inFile =
       input === undefined ? null : join(tmpdir(), `inbox-store-input-${process.pid}-${++inputs}`);
     let fd: number | null = null;
-    const sure = bounded();
+    const sure = withinMs !== undefined || bounded();
     const words = ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args];
     const gently = sure && writesRefs(args[0]);
-    const began = Date.now();
     try {
       if (inFile) {
         writeFileSync(inFile, input as string);
@@ -319,9 +318,6 @@ export function cloneOf(
         timeout: within(limit),
         killSignal: sure && !gently ? "SIGKILL" : "SIGTERM",
       });
-    } catch (e) {
-      if (gently) clearLocks(e, { dir, ref: TRACKING, began });
-      throw e;
     } finally {
       if (fd !== null) closeSync(fd);
       if (inFile) rmSync(inFile, { force: true });
@@ -415,7 +411,7 @@ export function cloneOf(
       }
     }
     if (heads !== "") return false;
-    tryRun(["update-ref", "-d", TRACKING]);
+    tryRun(["update-ref", "-d", TRACKING], bound());
     return true;
   };
   const cached = exec === execFileSync;

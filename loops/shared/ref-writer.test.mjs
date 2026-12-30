@@ -1,9 +1,9 @@
 // Tests ./ref-writer.ts
-import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { clearLocks, endable, runEndable } from "./ref-writer.ts";
+import { endable, runEndable } from "./ref-writer.ts";
 
 const REF = "refs/remotes/origin/main";
 
@@ -17,12 +17,8 @@ const made = (/** @type {string} */ body) => {
   const lock = join(dir, `${REF}.lock`);
   const pidFile = join(root, "pid");
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOCK: lock, PID_FILE: pidFile };
-  const run = (/** @type {number} */ ms) => {
-    const began = Date.now();
-    const r = runEndable(["fetch", "a b"], ms, env);
-    return { r, began, ms: Date.now() - began };
-  };
-  return { dir, lock, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
+  const run = (/** @type {number} */ ms) => ({ r: runEndable(["fetch", "a b"], ms, env) });
+  return { lock, run, pid: () => Number(readFileSync(pidFile, "utf8")) };
 };
 const runs = (/** @type {number} */ pid) => {
   try {
@@ -51,23 +47,11 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     expect(existsSync(g.lock)).toBe(false);
   });
 
-  it("is killed where it ignores the TERM, and the lock it left cleared, no other's", () => {
-    const g = made('trap "" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
-    const old = join(g.dir, "packed-refs.lock");
-    writeFileSync(old, "");
-    utimesSync(old, 1, 1);
-    const { r, began, ms } = g.run(1_500);
+  it("is killed where it ignores the TERM", () => {
+    const g = made('trap "" TERM; while :; do sleep 0.05; done');
+    const { r } = g.run(1_500);
+    expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
     expect(r.status).toBe(137);
-    expect(ms).toBeLessThan(20_000);
     expect(runs(g.pid())).toBe(false);
-    const at = { dir: g.dir, ref: REF, began };
-    // Another command took it meanwhile: its own.
-    clearLocks(r, { ...at, sleep: () => writeFileSync(g.lock, "theirs") });
-    expect(existsSync(g.lock)).toBe(true);
-    clearLocks({ status: 1 }, { ...at, sleep: () => {} });
-    expect(existsSync(g.lock)).toBe(true);
-    clearLocks(r, { ...at, sleep: () => {} });
-    expect(existsSync(g.lock)).toBe(false);
-    expect(existsSync(old)).toBe(true);
   });
 });

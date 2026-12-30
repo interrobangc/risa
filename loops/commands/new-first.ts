@@ -21,7 +21,7 @@ import type {
 } from "../build/door.ts";
 import { newRules } from "../build/door.ts";
 import { idleDownTopics, sessionsDirFor } from "../sessions/door.ts";
-import { clearLocks, runEndable } from "../shared/ref-writer.ts";
+import { runEndable } from "../shared/ref-writer.ts";
 import { sh } from "../shared/shell-word.ts";
 import { type Asked, Ended, captured } from "./rm-read.ts";
 
@@ -331,13 +331,10 @@ export function fetchBranch(
   if (url.status === 2) return false;
   if (url.signal) return killed(url);
   if (url.status !== 0) return failed(url);
-  const ref = `refs/remotes/origin/${branch}`;
-  const spec = `+refs/heads/${branch}:${ref}`;
-  const began = Date.now();
+  const spec = `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
   const got = runEndable(["-C", main, "fetch", "--quiet", "origin", spec], ms);
   if (got.status === 0) return true;
   if ((got.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
-    clearLocks(got, { dir: join(main, ".git"), ref, began });
     // Each try starts the fetch over, so one that is only slow never gets there by trying again (RISA-5586).
     const byHand = `git -C ${sh(main)} fetch origin ${sh(spec)}`;
     return {
