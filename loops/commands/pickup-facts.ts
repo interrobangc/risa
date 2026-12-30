@@ -4,7 +4,7 @@ import { dispatcherHere } from "../dispatch/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { leadsNow } from "../fleet/door.ts";
 import { sweepInboxes } from "../messaging/door.ts";
-import type { PickupFacts, Where } from "../messaging/door.ts";
+import type { LiveNow, PickupFacts, Where } from "../messaging/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
 import {
   areaOf,
@@ -27,19 +27,31 @@ import { sharesNow } from "./shared-facts.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
- * runs, started when the record says); NAMES: of these alone.
+ * runs, started when the record says).
  */
 export const liveSessions = (
   main: string,
   now: number = Date.now(),
-  names?: string[] | null,
   state?: HoldersWatch["state"],
 ): Set<string> =>
   new Set(
-    sessionFacts(sessionsDirOf(main), { now, state, ...(names ? { names } : { unended: true }) })
+    sessionFacts(sessionsDirOf(main), { now, state, unended: true })
       .seats.filter((s) => s.live)
       .map((s) => s.name),
   );
+
+/**
+ * Whether a session is live here now, for whom its mail is taken: the records read at the first name asked, by their
+ * exact names, and the sessions' service asked since then, once for all of an account's. STATE learns what it says.
+ */
+export function liveNow(main: string, state?: HoldersWatch["state"]): LiveNow {
+  let read: ReturnType<typeof sessionFacts> | null = null;
+  const facts = () => (read ??= sessionFacts(sessionsDirOf(main), { state, unended: true, fresh: true }));
+  return {
+    has: (name) => facts().seats.some((s) => s.name === name && s.live),
+    any: () => facts().seats.some((s) => s.live),
+  };
+}
 
 /** The request of the lead MAIN's record of SESSION is of; null: no lead's, or none that can be read; undefined: SESSION is no lead's name. */
 export function leadHere(main: string, session: string): string | null | undefined {
@@ -157,6 +169,7 @@ export const pickupFacts: PickupFacts = {
   where: whereOf,
   shared: sharesNow,
   liveSessions,
+  liveNow,
   leadHere,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
@@ -166,8 +179,8 @@ export const pickupFacts: PickupFacts = {
 /** pickupFacts for one that picks up on and on, a wait (RISA-5646) or the watcher (RISA-6127): its HOLDERS judge who is live, but where it is asked anew. */
 export const pickupFactsFor = (holders: HoldersWatch): PickupFacts => ({
   ...pickupFacts,
-  liveSessions: (main, now, anew) =>
-    liveSessions(main, now, anew, anew === undefined ? holders.state : undefined),
+  liveSessions: (main, now) => liveSessions(main, now, holders.state),
+  liveNow: (main) => liveNow(main, holders.state),
   sweep: (args) => sweep({ ...args, holders }),
 });
 

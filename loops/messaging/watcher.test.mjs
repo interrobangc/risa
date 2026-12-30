@@ -89,8 +89,7 @@ describe("how long it stays up", () => {
       () => (asked++, []),
       () => void turns++,
     );
-    // Once more anew, before it ends on none.
-    expect([turns, asked]).toEqual([3, 2]);
+    expect([turns, asked]).toEqual([3, 1]);
   });
 });
 

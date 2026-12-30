@@ -204,7 +204,7 @@ export async function watch({
     if (now - sessionsAt < sessionsSec * 1000) return true;
     sessionsAt = now;
     // None by an answer that may be a while old: asked anew before the watcher ends on it.
-    if (facts.liveSessions(main, now).size || facts.liveSessions(main, now, null).size) return true;
+    if (facts.liveSessions(main, now).size || facts.liveNow?.(main).any()) return true;
     log(
       `the dispatcher's lock is gone or names a dead pid, and no session here is live: stopping, pid ${process.pid}`,
     );
@@ -389,6 +389,7 @@ export async function watch({
             env,
             hub: call,
             liveSessions: facts.liveSessions,
+            liveNow: facts.liveNow,
             where: whereNow,
           });
         } catch (e) {

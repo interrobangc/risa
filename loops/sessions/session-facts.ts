@@ -39,6 +39,8 @@ export type SessionFacts = {
 };
 
 export type FactsOpts = Pick<LiveOpts, "daemon"> & {
+  /** Who runs is asked now, no kept answer taken (liveness.ts LiveOpts). */
+  fresh?: boolean;
   /** Only the sessions not ended, the others' files not opened: for a listing of who runs (record.ts readUnended). */
   unended?: boolean;
   /** Only these sessions: the other records aren't read. */
@@ -87,7 +89,7 @@ export function sessionFacts(dir: string, opts: FactsOpts = {}): SessionFacts {
       // An ended record is never probed, so a folder of them starts no ps.
       state =
         record && !record.ended && record.pid
-          ? judge(record, { now, probe: probe(), daemon })
+          ? judge(record, { now, probe: probe(), daemon, fresh: opts.fresh })
           : { state: "dead" };
       states.set(name, state);
     }

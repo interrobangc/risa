@@ -1,8 +1,8 @@
 // The sweep as the pickup runs it (pickup-facts.ts): messaging's, over the sessions' records and with
 // the reports the tender holds kept from the coordinator. Sessions are fictional.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessage, ownMailbox } from "../messaging/messages.ts";
 import { putLead } from "../sessions/area-leads.ts";
 import { recordsHub } from "../test-support/test-hub.ts";
@@ -85,26 +85,58 @@ describe("who runs, for a watcher that looks on and on (RISA-6127)", () => {
     expect(asked).toBe(1);
   });
 
-  it("asks anew about whom mail is for: one the service dropped, its pid running on, isn't live", () => {
-    const [bin, list] = [join(main, "claude"), join(main, "list.json")];
-    writeFileSync(bin, `#!/bin/sh\ncat '${list}'\n`, { mode: 0o755 });
-    const row = { id: "prd-tarts", kind: "background", pid: process.pid, startedAt: Date.parse(started) };
-    writeFileSync(list, JSON.stringify([row]));
-    vi.stubEnv("RISA_CLAUDE_BIN", bin);
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      const { liveSessions } = watcherFacts();
-      expect([...liveSessions(main)]).toEqual(["prd-tarts"]);
-      writeFileSync(list, "[]");
-      // Past what the service's one answer serves by itself.
-      vi.setSystemTime(Date.now() + 5000);
-      expect([...liveSessions(main)]).toEqual(["prd-tarts"]);
-      expect([...liveSessions(main, undefined, ["prd-tarts"])]).toEqual([]);
-      expect([...liveSessions(main, undefined, null)]).toEqual([]);
-    } finally {
-      vi.useRealTimers();
-      vi.unstubAllEnvs();
-    }
+  describe("asked now, for whom mail is taken", () => {
+    let list;
+    const row = (/** @type {string} */ id) => ({
+      ...{ id, kind: "background", pid: process.pid, startedAt: Date.parse(started) },
+    });
+    /** How often the service was asked. */
+    const reads = () => readFileSync(join(main, "asked"), "utf8").length;
+    const lists = (/** @type {string[]} */ ...ids) => writeFileSync(list, JSON.stringify(ids.map(row)));
+    beforeEach(() => {
+      const bin = join(main, "claude");
+      list = join(main, "list.json");
+      writeFileSync(bin, `#!/bin/sh\nprintf x >> '${join(main, "asked")}'\ncat '${list}'\n`, { mode: 0o755 });
+      vi.stubEnv("RISA_CLAUDE_BIN", bin);
+      lists("prd-tarts", "coordinator");
+      put("coordinator", { kind: "coordinator" });
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("one the service dropped a moment ago, its process running on, isn't live", () => {
+      const { liveSessions, liveNow } = watcherFacts();
+      expect([...liveSessions(main)].toSorted()).toEqual(["coordinator", "prd-tarts"]);
+      lists("coordinator");
+      expect(liveNow?.(main).has("prd-tarts")).toBe(false);
+      lists();
+      expect(liveNow?.(main).any()).toBe(false);
+    });
+
+    it("asks once for all of a pickup, and nothing where no name is asked", () => {
+      const { liveNow } = watcherFacts();
+      const now = liveNow?.(main);
+      expect(existsSync(join(main, "asked"))).toBe(false);
+      expect(["prd-tarts", "coordinator"].map((n) => now?.has(n))).toEqual([true, true]);
+      expect(reads()).toBe(1);
+    });
+
+    it("knows a session by its exact name, and takes one no session can have for none", () => {
+      const now = watcherFacts().liveNow?.(main);
+      expect(["Coordinator", "../coordinator", ""].map((n) => now?.has(n))).toEqual([false, false, false]);
+    });
+
+    it("teaches the later looks: one missing a moment, then listed again, is live for the sweep too", () => {
+      const { liveSessions, liveNow } = watcherFacts();
+      expect([...liveSessions(main)]).toHaveLength(2);
+      lists();
+      expect(liveNow?.(main).any()).toBe(false);
+      lists("prd-tarts", "coordinator");
+      expect(liveNow?.(main).any()).toBe(true);
+      expect(liveNow?.(main).has("coordinator")).toBe(true);
+      const asked = reads();
+      expect([...liveSessions(main)]).toContain("coordinator");
+      expect(reads()).toBeLessThanOrEqual(asked + 1);
+    });
   });
 
   it("finds a session that is new, or started again under its name, at the next look", () => {
@@ -131,6 +163,14 @@ describe("who runs, for a watcher that looks on and on (RISA-6127)", () => {
     put("prd-jam", { pid: 99_998 });
     listed.delete("prd-jam");
     expect(live()).toEqual([]);
+  });
+  it("asks no more at each look of one whose process and row are both gone, its record never ended", () => {
+    const live = looks();
+    put("prd-old", { pid: 99_998, started: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(live()).toEqual(["prd-tarts"]);
+    const before = asked;
+    expect(live()).toEqual(["prd-tarts"]);
+    expect(asked).toBe(before);
   });
 });
 
