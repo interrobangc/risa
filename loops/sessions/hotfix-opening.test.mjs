@@ -1,10 +1,10 @@
 // The words a hotfix was opened with (hotfix-opening.ts), in the git folder of a real worktree of a temp repo.
 // That the start which holds the claim writes them before it launches: session-headless-resume.test.mjs.
-import { mkdirSync, renameSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, expect, it } from "vitest";
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { keepOpening, openingIn } from "./hotfix-opening.ts";
+import { keepOpening, openingIn, takeBackOpening } from "./hotfix-opening.ts";
 
 /** @type {string} */ let root;
 const git = (/** @type {string} */ at, /** @type {string[]} */ ...a) => {
@@ -25,6 +25,22 @@ it("are kept as given; other ones go below them, the same ones once", () => {
   for (const words of ["", "Fix the lamp\nnot the legal pages", "And the shade", "And the shade"])
     keepOpening(lamp(), words);
   expect(openingIn(lamp())).toBe("Fix the lamp\nnot the legal pages\n\nOpened again with:\n\nAnd the shade");
+});
+
+it("are taken back, those before them left; ones that aren't the last stay", () => {
+  keepOpening(lamp(), "Only the lamp");
+  expect(keepOpening(lamp(), "And the shade")).toBe(true);
+  expect(keepOpening(lamp(), "Only the lamp")).toBe(false);
+  takeBackOpening(lamp(), "Only the lamp");
+  takeBackOpening(lamp(), "And the shade");
+  expect(openingIn(lamp())).toBe("Only the lamp");
+  takeBackOpening(lamp(), "Only the lamp");
+  expect(openingIn(lamp())).toBe("");
+});
+
+it("that git can't look up are a fault, never none", () => {
+  writeFileSync(join(lamp(), ".git"), "gitdir: /nowhere/at/all\n");
+  expect(() => openingIn(lamp())).toThrow(lamp());
 });
 
 it("stay when the checkout moves and its worktrees are repaired", () => {

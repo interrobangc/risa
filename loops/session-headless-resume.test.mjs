@@ -53,6 +53,7 @@ console.log("started=${STARTED}");
 console.log("sessionId=${SESSION_ID}");
 console.log("bgId=${SESSION_ID.slice(0, 8)}");
 console.log("configDir=/acct/project");
+if (process.env.STUB_ODD) console.log("a line that is no field");
 if (!resume) console.log("settingsFile=/fictional/plan-T.settings.json");
 `;
 
@@ -152,7 +153,7 @@ describe("session.sh --headless --resume (RISA-1313)", () => {
 });
 
 describe("the words a hotfix is opened with (RISA-4768)", () => {
-  it("are kept by the start that holds the claim, before its launch, which isn't given them; not by a refused one", () => {
+  it("are kept by the start that holds the claim, before its launch, which isn't given them; not by a refused one, nor by one whose launch fails", () => {
     const git = (/** @type {string[]} */ ...a) =>
       expect(
         runShort("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", ...a]).status,
@@ -168,9 +169,11 @@ describe("the words a hotfix is opened with (RISA-4768)", () => {
           more: { RISA_HOTFIX_OPENING: words, ...more },
         },
       );
-    // Whatever fails from the launch on, the words are there already.
-    expect(open("Not the legal pages", { STUB_FAILS: "1" }).status).toBe(1);
+    expect(open("The lamp alone", { STUB_FAILS: "1" }).status).toBe(1);
     expect(readFileSync(join(state, "saw"), "utf8")).toBe("undefined");
+    expect(openingIn(cwd)).toBe("");
+    // Launched, and then its record can't be written: it runs, so its words stay.
+    expect(open("Not the legal pages", { STUB_ODD: "1" }).status).toBe(1);
     expect(openingIn(cwd)).toBe("Not the legal pages");
 
     writeRecord(sessions, "hotfix-lamp", { kind: "hotfix", ...takenBy(process.pid) });

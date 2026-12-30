@@ -354,6 +354,22 @@ const CASES = [
     args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
   },
   {
+    name: "a session that is open though its item can't be claimed",
+    want: {
+      code: 1,
+      names: [ID],
+      launch: [HEADLESS],
+      prompt: P(`${ID}: Fix it`),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: "Fix it",
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
+    env: { STUB_SET: "1" },
+  },
+  {
     name: "with no --open, no start to give them to: kept at once",
     want: { code: 0, launch: [HINT], prompt: P("Fix it"), made: true, sessions: BY_USER, opening: "Fix it" },
     args: ["hotfix", "x", "--by", "user", "Fix it"],
