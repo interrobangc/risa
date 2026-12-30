@@ -29,7 +29,8 @@ export type Spent = { go: Go; line: string };
 
 /**
  * A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why. So is
- * that of a standing topic parked with nothing runnable (RISA-2630): kept, the go would start it again each time it closes. Pure.
+ * that of a standing topic parked with nothing runnable (RISA-2630): kept, the go would start it again each time
+ * it closes. Pure.
  */
 export function goSpent(facts: PickFacts, topic: string): Spent | null {
   const unparked = goUnparks(facts, topic);

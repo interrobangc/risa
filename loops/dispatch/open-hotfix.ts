@@ -9,9 +9,8 @@ import { tellOnce } from "./tell.ts";
 import type { Tell } from "./tell.ts";
 
 /**
- * Opens a hotfix of the dispatcher's own (a pin bump's, RISA-3587):
- * `hotfix <name> --by <who> --open <brief>` through the front door of
- * the release at BIN (launchBin's loops folder). It makes the worktree, starts its session in the
+ * Opens a hotfix of the dispatcher's own (a pin bump's, RISA-3587): `hotfix <name> --by <who> --open
+ * <brief>` through the front door of the release at BIN (launchBin's loops folder). It makes the worktree, starts its session in the
  * background (a start's open path) and files its item.
  * A failed one changes nothing here, so a later tick retries, and is told to the coordinator's
  * mailbox once per KEY (RISA-2257). WHAT names the work in the lines. Returns whether it opened.

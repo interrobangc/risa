@@ -9,9 +9,9 @@
 //     planned urgent row, whose waiting count has only triaged items (RISA-2175).
 //   - hotfixLanes(facts): the live hotfix-urgent-* worktrees whose session opened: with
 //     urgentItems given, only one an in-progress or done item's claim names (the claim follows
-//     the open), so a failed open's worktree holds no lane (RISA-1739). A done item's hotfix keeps its lane until `risa rm` removes its worktree (the
-//     checklist marks the item done first, RISA-1746); a done item never waits nor strands. The
-//     pick counts each as a running urgent session, in the lanes and in the fixes share.
+//     the open), so a failed open's worktree holds no lane (RISA-1739). A done item's hotfix
+//     keeps its lane until `risa rm` removes its worktree (the checklist marks the item done
+//     first, RISA-1746); a done item never waits nor strands. The pick counts each as a running urgent session, in the lanes and in the fixes share.
 
 import { topicOfName } from "../roles/door.ts";
 import { URGENT_TOPIC } from "./caps.ts";

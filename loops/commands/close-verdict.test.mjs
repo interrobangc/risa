@@ -3,7 +3,7 @@
 // rotate-standing's.
 import { describe, expect, it } from "vitest";
 import { pick } from "../scheduling/pick.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup } from "../test-support/test-temp.mjs";
 import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "../scheduling/close-rules.ts";
 
 describe("a hand-over's verdict", () => {
