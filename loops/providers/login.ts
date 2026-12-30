@@ -30,6 +30,18 @@ export type LoginRun = (opts: { env: Env; limitMs: number }) => { status: number
 export type LoginCache = Map<string, { login: Login; mtime: number | null; at: number }>;
 export type LoginAsk = { env?: Env; now?: number; cache?: LoginCache; run?: LoginRun };
 
+/** The limits a program's account may have, by the names the hub keeps them under. */
+export type LimitName = "five_hour" | "weekly" | "weekly:fable";
+/**
+ * What a program said of its account's limits: each one's percent and reset (ms, null when it gives none), or why
+ * there is none, in words that name nobody; and what asking cost in dollars, null when it doesn't say.
+ */
+export type LimitsAnswer = {
+  windows: Partial<Record<LimitName, { percent: number; resetsAt: number | null }>>;
+  problems: Partial<Record<LimitName, string>>;
+  cost: number | null;
+};
+
 /** What is asked of a program's accounts. DIR is an account's folder; null, the one a start with nothing chosen gets. */
 export type AccountFacts = {
   /** The folder an environment names; with none named, the program's own default. */
@@ -49,6 +61,8 @@ export type AccountFacts = {
   refusal(dir: string | null, ask?: LoginAsk): string | null;
   /** The plan's name as the program gives it; null when unknown. */
   plan(dir: string | null | undefined, env?: Env): string | null;
+  /** The account's limits, asked of the program with no session open: slow, and never rejects. Absent: it can't be asked so. */
+  limits?: (dir: string | null, opts?: { env?: Env }) => Promise<LimitsAnswer>;
 };
 
 /** Whether KEY (`AccountFacts.key`) is the one account of a program that has its own, never one a machine lists. */

@@ -59,7 +59,7 @@ export type { FleetMode, FleetModeName, FleetModeRead } from "./fleet-mode.ts";
 export { accountKey } from "./claude/home.ts";
 export { linkProblems, setUpAccount } from "./claude/links.ts";
 export { isOwnAccount, loginCheckOff } from "./login.ts";
-export type { AccountFacts, Login, LoginCache, LoginRun } from "./login.ts";
+export type { AccountFacts, LimitName, LimitsAnswer, Login, LoginCache, LoginRun } from "./login.ts";
 export { REFUSALS, noteLogin, refusalOf } from "./login-refusals.ts";
 export { hookInput, modelFamily } from "./hook-input.ts";
 export type { InputWindow } from "./hook-input.ts";
