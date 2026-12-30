@@ -5,13 +5,15 @@
 // provider_usage.put({ machine, accounts, now? }), in one transaction, for each limit of each account named:
 // - its row upserted (which makes a second writer wait), its problem as given. LOGIN null keeps the one stored; one
 //   that differs from a stored one starts a series of its own, and a figure that changed before that is the former
-//   login's, restated, and stores nothing. Figures stored while the login was unknown take the first one known.
+//   login's, restated, and stores nothing: a limit left with no figure by that has a problem that says so. LOGINAT
+//   (when its machine first saw the login) is that time, else now: a put that was late refuses no figure of the new one. Figures stored while the login was unknown take the first one known.
 // - its figure against the newest under its login: one that changed before it stores nothing; the same figure (its
 //   percent, and its reset within a minute) moves that row's read_at, never back; any other is a new row.
 // Then what is past KEEP_DAYS goes: figures by when they were read, limits by when their machine last named them.
 // An account of MACHINE not named is left alone. Everything is checked before anything is written. HubOld below the
 // migration, found by its name. Answers { added }: the new rows.
 import { HubOld, iso, migrationFiles, schemaOf } from "../store/hub-db.ts";
+import type { LimitName } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
 
 /** How long a figure is kept after it was last read, and a limit after its machine last named it. */
@@ -20,8 +22,11 @@ const KEEP_DAYS = 90;
 const SAME_RESET_MS = 60_000;
 
 /** The limits there are, and each one's window in minutes. */
-export const LIMIT_MINUTES = { five_hour: 300, weekly: 10_080, "weekly:fable": 10_080 } as const;
-export type LimitName = keyof typeof LIMIT_MINUTES;
+export const LIMIT_MINUTES: Readonly<Record<LimitName, number>> = {
+  five_hour: 300,
+  weekly: 10_080,
+  "weekly:fable": 10_080,
+};
 
 /** A limit's figure, its times as ISO strings. */
 export type LimitFigure = {
@@ -42,6 +47,8 @@ export type AccountLimits = {
   account: string;
   /** The login's fingerprint; null when unknown. */
   login: string | null;
+  /** When its machine first saw that login: a series of its own starts then, not at the put. */
+  loginAt?: string | null;
   limits: LimitTold[];
 };
 
@@ -70,6 +77,9 @@ function checkedFigure(figure: any, where: string): LimitFigure {
 
 type Row = Omit<AccountLimits, "limits"> & LimitTold;
 
+/** The problem of a limit whose only figure is a former login's. */
+const FORMER = "not read yet since the login changed";
+
 /** ACCOUNTS' limits, checked, one row each. */
 function checkedRows(accounts: unknown): Row[] {
   if (!Array.isArray(accounts)) return refuse("no accounts");
@@ -77,6 +87,7 @@ function checkedRows(accounts: unknown): Row[] {
     const provider = named(a?.provider, "provider");
     const account = named(a?.account, "account");
     const login = a.login == null ? null : named(a.login, "login");
+    const loginAt = a.loginAt == null ? null : timed(a.loginAt, "loginAt");
     if (!Array.isArray(a.limits)) return refuse(`${account} has no limits`);
     return a.limits.map((l: any): Row => {
       const where = `${provider} ${account} ${l?.name}`;
@@ -86,7 +97,7 @@ function checkedRows(accounts: unknown): Row[] {
       const problem = l.problem == null ? null : named(l.problem, `problem in words for ${where}`);
       const figure = l.figure == null ? null : checkedFigure(l.figure, where);
       if (!problem && !figure) return refuse(`${where} has neither a figure nor a problem`);
-      return { provider, account, login, name: l.name, minutes: l.minutes, problem, figure };
+      return { provider, account, login, loginAt, name: l.name, minutes: l.minutes, problem, figure };
     });
   });
 }
@@ -108,16 +119,18 @@ async function putLimit(t: any, machine: string, row: Row, now: string): Promise
   const [was] = await t.query(`select login, login_since from provider_limits where ${FOUR} for update`, key);
   const login = row.login ?? was.login;
   const another = was.login !== null && login !== was.login;
-  const since = another ? now : was.login_since;
+  // Never past now: a clock that ran ahead would refuse every figure until then.
+  const since = !another ? was.login_since : row.loginAt && ms(row.loginAt) < ms(now) ? row.loginAt : now;
+  const f = row.figure;
+  const former = f !== null && since !== null && ms(f.changedAt) < ms(since);
   await t.query(
     `update provider_limits set window_minutes = $5, login = $6, login_since = $7, problem = $8, seen_at = $9
      where ${FOUR}`,
-    [...key, row.minutes, login, since, row.problem, now],
+    [...key, row.minutes, login, since, row.problem ?? (former ? FORMER : null), now],
   );
   if (was.login === null && login !== null)
     await t.query(`update provider_usage set login = $5 where ${FOUR} and login is null`, [...key, login]);
-  const f = row.figure;
-  if (!f || (since !== null && ms(f.changedAt) < ms(since))) return false;
+  if (!f || former) return false;
   const [last] = await t.query(
     `select seq, percent, resets_at, changed_at from provider_usage
      where ${FOUR} and login is not distinct from $5 order by seq desc limit 1`,

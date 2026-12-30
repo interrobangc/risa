@@ -93,6 +93,16 @@ export type Scanners = AccountScanners & {
     call: (op: string, args: Record<string, unknown>) => Promise<any>;
     log: (line: string) => void;
   }) => Promise<Fact[]>;
+  /** Tells the hub of each account's limits, given the round's FACTS (null: none yet) and the machine's CONFIG. Fleet doesn't know what they mean. */
+  usage: (o: {
+    machine: string;
+    config: Machine | null;
+    facts: Fact[] | null;
+    now: number;
+    env: Env;
+    call: (op: string, args: Record<string, unknown>) => Promise<any>;
+    log: (line: string) => void;
+  }) => Promise<unknown>;
   /** The hub's operations. */
   call: HubCall;
   /** Asked each round: starts the nightly dump of the hub at URL when this machine holds it and it is due. */

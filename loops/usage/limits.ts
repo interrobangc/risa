@@ -305,13 +305,13 @@ export const stallHolds = (stalled: Stall | null | undefined, now: number) =>
 
 /**
  * The readings merged. Pure.
- * READINGS: every session's. In the result, known: a current reading of some window; overage:
+ * READINGS: every session's. OVER: a window past its reset counts too, while no later one is known. In the result, known: a current reading of some window; overage:
  * a plan window at 100% or more (extra usage, if it's on, is being spent); resetsAt: when the
  * binding limit resets (a stall's latest, else the most used window's).
  */
 export function mergeReadings(
   readings: readonly (Reading | null)[],
-  { now, staleMs }: { now: number; staleMs: number },
+  { now, staleMs, over = false }: { now: number; staleMs: number; over?: boolean },
 ): Merged {
   const merged: Record<WindowName, Window | null> = { fiveHour: null, sevenDay: null, spend: null };
   let newest = null;
@@ -325,7 +325,7 @@ export function mergeReadings(
       const percent = finite(w.percent);
       const resetsAt = w.resetsAt == null ? null : timeOf(w.resetsAt);
       if (at === null || percent === null || now - at > staleMs || at - now > staleMs) continue;
-      if (resetsAt !== null && resetsAt <= now) continue;
+      if (!over && resetsAt !== null && resetsAt <= now) continue;
       sessions.add(r?.session);
       if (newest === null || at > newest) newest = at;
       const cand = { ...w, percent, resetsAt, at } as Window;

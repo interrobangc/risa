@@ -35,7 +35,14 @@ const fig = (/** @type {any} */ percent, at = NOW, { read = at, reset = NOW + 3 
 const put = (
   /** @type {string} */ machine,
   /** @type {any} */ figure,
-  { name = "weekly", login = "crumb", problem = null, now = NOW, account = "crew" } = /** @type {any} */ ({}),
+  {
+    name = "weekly",
+    login = "crumb",
+    problem = null,
+    now = NOW,
+    account = "crew",
+    loginAt = null,
+  } = /** @type {any} */ ({}),
 ) =>
   OPS["provider_usage.put"](db, {
     machine,
@@ -44,6 +51,7 @@ const put = (
         provider: "claude",
         account,
         login,
+        loginAt,
         limits: [{ name, minutes: LIMIT_MINUTES[name] ?? 300, problem, figure }],
       },
     ],
@@ -104,7 +112,11 @@ describe("provider_usage.put", () => {
     await put("tray", fig(60, NOW - 3 * HOUR), { now: NOW - 3 * HOUR });
     // The first put under the new login carries what a session still says of the former one.
     await put("tray", fig(60, NOW - 3 * HOUR, { read: NOW - HOUR }), { login: "rye", now: NOW - HOUR });
-    expect((await current("tray"))[0]).toMatchObject({ login: "rye", percent: null });
+    expect((await current("tray"))[0]).toMatchObject({
+      login: "rye",
+      percent: null,
+      problem: /** @type {any} */ (expect.any(String)),
+    });
     await put("tray", fig(5, NOW - 30 * MIN), { login: "rye" });
     expect((await current("tray"))[0]).toMatchObject({ login: "rye", percent: 5 });
     await put("tray", fig(6, NOW), { login: null });
@@ -113,6 +125,12 @@ describe("provider_usage.put", () => {
       ["rye", 5],
       ["rye", 6],
     ]);
+  });
+
+  it("takes a new login's figure read before a put that was late, by when its machine saw the login", async () => {
+    await put("mitt", fig(60, NOW - 3 * HOUR), { now: NOW - 3 * HOUR });
+    await put("mitt", fig(5, NOW - HOUR), { login: "rye", loginAt: iso(NOW - HOUR) });
+    expect((await current("mitt"))[0]).toMatchObject({ login: "rye", percent: 5, problem: null });
   });
 
   it("gives the figures stored while the login was unknown to the first one known", async () => {

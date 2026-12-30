@@ -7,8 +7,16 @@
 // hub-ops.ts, which imports this door for costOps and providerUsageOps.
 import { createRequire } from "node:module";
 
-export { accountReading, readAccounts, usageFolder, usageFolderFor, usageFolders } from "./accounts.ts";
-export type { AccountUsage, LastUse } from "./accounts.ts";
+export {
+  accountReading,
+  lastLimits,
+  nextAsked,
+  readAccounts,
+  usageFolder,
+  usageFolderFor,
+  usageFolders,
+} from "./accounts.ts";
+export type { AccountUsage, Asked, LastFigure, LastUse } from "./accounts.ts";
 export {
   clearStalled,
   envAccount,
@@ -36,7 +44,7 @@ export type { LanesFacts } from "./lane-report.ts";
 export { costOps, costProjects, costRows, putCostRows } from "./hub-cost.ts";
 export type { HubFn } from "./hub-cost.ts";
 export { LIMIT_MINUTES, providerUsageOps } from "./hub-provider-usage.ts";
-export type { AccountLimits, LimitName, LimitTold } from "./hub-provider-usage.ts";
+export type { AccountLimits, LimitTold } from "./hub-provider-usage.ts";
 export {
   checkHub,
   hubConfigured,

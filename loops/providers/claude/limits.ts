@@ -118,11 +118,11 @@ export function askLimits(
       }, limitMs);
       let out = "";
       child.stdout.setEncoding("utf8").on("data", (text: string) => (out += text));
-      child.on("error", (e) => {
+      child.on("error", (e: Error) => {
         over();
         failed(e);
       });
-      child.on("close", (code, signal) => {
+      child.on("close", (code: number | null, signal: string | null) => {
         over();
         const answer = parseLimits(out);
         resolve(
