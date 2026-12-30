@@ -11,6 +11,7 @@ import { type Lease, listLeases } from "../queueing/door.ts";
 import { mainOrHere } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { leaseRoot } from "../shared/lease-root.ts";
+import { machineConfigPath } from "../shared/machine-path.ts";
 import { noted } from "../shared/noted-run.ts";
 import { processOf, startOf } from "../shared/processes.ts";
 import { shellWord } from "../shared/rerun-words.ts";
@@ -117,17 +118,22 @@ export function queued(cmd: string[], run: string[], env: Env, cwd: string, rear
   const under = ["bash", LEASE_RUN, "run", "--in-group"];
   const rest = ["--label", label, "--", ...noted(run)];
   if (!rearm) return [...under, ...(lease ? ["--borrow"] : []), ...rest];
+  // Whatever a start finds of a lease is another's: it goes, for what this caller has. Where the leases are
+  // is told as the caller has it: a folder named for one alone changes the slots there are (kinds.ts kindSlots).
+  const set = (name: string, value: string) => `export ${shellWord(`${name}=${value}`)}; `;
   const root = rootFor(env, cwd);
-  // Whatever a start finds of a lease is another's: it goes, for what this caller has.
-  const clear = `unset ${OF_LEASE.join(" ")}; export ${shellWord(`RISA_LEASE_ROOT=${root}`)}`;
-  const own = OF_LEASE.filter((name) => env[name] && name !== "RISA_LEASE_ROOT");
-  const keep = own.map((name) => `export ${shellWord(`${name}=${env[name]}`)}; `).join("");
+  const where =
+    set("RISA_MACHINE_CONFIG", machineConfigPath(env) ?? "") +
+    (env.RISA_LEASE_ROOT ? set("RISA_LEASE_ROOT", root) : "");
+  // Of a lease that is gone, its holder's name would keep the job's own from being seen.
+  const own = OF_LEASE.filter((name) => name !== "RISA_LEASE_ROOT" && (lease || !HELD.includes(name)));
+  const keep = own.map((name) => (env[name] ? set(name, env[name]) : "")).join("");
   const held = lease && [root, lease.pid, lease.started, process.pid, startOf(process.pid)];
   const self = [process.execPath, ...TS_HOOK_ARGS, fileURLToPath(import.meta.url), "held"];
   const look = held && [...self, ...held.map(String)].map(shellWord).join(" ");
   const either = look ? `if ${look}; then ${keep}borrow=--borrow; fi; ` : keep;
   // `exec`, so lease-run.sh is the job's own command, as its clean-up needs.
-  const script = `${clear}; borrow=; ${either}exec ${under.map(shellWord).join(" ")} $borrow "$@"`;
+  const script = `unset ${OF_LEASE.join(" ")}; ${where}borrow=; ${either}exec ${under.map(shellWord).join(" ")} $borrow "$@"`;
   return ["bash", "-c", script, "queued-job", ...rest];
 }
 
@@ -149,10 +155,11 @@ export function queuedThen(args: string[], env: Env, cwd: string, rearm = false)
 if (isMain(import.meta.url)) {
   const [root = "", pid, started, waiter, since] = process.argv.slice(3);
   const lease = heldNow(root, process.env).some((l) => `${l.pid}` === pid && `${l.started}` === started);
-  const at = lease && processOf(Number(waiter)) !== null ? startOf(Number(waiter)) : null;
-  if (lease && since === "null")
+  const there = lease && processOf(Number(waiter)) !== null;
+  const at = there ? startOf(Number(waiter)) : null;
+  if (there && (at === null || since === "null"))
     console.error(
-      `job: the start of its wait, pid ${waiter}, couldn't be read: a lease of its own, not its caller's`,
+      `job: the start of its wait, pid ${waiter}, can't be read: it takes a lease of its own, not its caller's`,
     );
   process.exit(at !== null && `${at}` === since ? 0 : 1);
 }

@@ -209,11 +209,11 @@ describe("a heavy command (RISA-5772)", () => {
     // It ends by itself, should this test be gone.
     writeFileSync(
       vitest,
-      `#!/bin/bash\necho "cores=$RISA_FREE_CORES quiet=$RISA_LEASE_QUIET_RUN/$RISA_QUIET_LOAD/$RISA_QUIET root=$RISA_LEASE_ROOT"; cat "${dir}"/leases/check/*/name\ntouch "${begun}"; until [[ -e "${go}" || ! -d "${dir}" ]]; do ((n++ < 2400)) || break; sleep 0.05; done\nexit 3\n`,
+      `#!/bin/bash\necho "cores=$RISA_FREE_CORES quiet=$RISA_LEASE_QUIET_RUN/$RISA_QUIET_LOAD/$RISA_QUIET root=$RISA_LEASE_ROOT config=$RISA_MACHINE_CONFIG"; cat "${dir}"/leases/check/*/name\ntouch "${begun}"; until [[ -e "${go}" || ! -d "${dir}" ]]; do ((n++ < 2400)) || break; sleep 0.05; done\nexit 3\n`,
     );
     // Its wait looks once a minute, so it hasn't seen the runner go. TMPDIR: what the killed one leaves goes with the test.
     const quiet = { RISA_LEASE_QUIET_RUN: "7", RISA_QUIET_LOAD: "12", RISA_QUIET: "" };
-    // Its leases are the machine's, `leases` beside this config, not a folder it names.
+    // Its leases are the machine's, `leases` beside this config, not a folder it names, which would take the extra slots away.
     const machine = { RISA_LEASE_ROOT: "", RISA_MACHINE_CONFIG: join(dir, "machine.json") };
     const under = {
       ...env,
@@ -253,7 +253,7 @@ describe("a heavy command (RISA-5772)", () => {
     // A tick whose leases are elsewhere, and which has a quiet run's mark of its own.
     const elsewhere = { RISA_LEASE_ROOT: join(dir, "others"), RISA_QUIET: "1" };
     expect(await again(elsewhere)).toEqual([
-      `cores=2 quiet=7/12/ root=${join(dir, "leases")}`,
+      `cores=2 quiet=7/12/ root= config=${machine.RISA_MACHINE_CONFIG}`,
       "check=pnpm check",
     ]);
 

@@ -109,8 +109,6 @@ export const CHECK_VARS = [
   "RISA_CHECK_STATE",
   "RISA_CHECK_COUNTS",
   "RISA_LEASE_HELD",
-  // Where its leases are (commands/queued-job.ts): the machine's own, for a test that names no other.
-  "RISA_LEASE_ROOT",
   "RISA_LEASE_RUN",
   "RISA_LEASE_QUEUED",
   "RISA_CHECK_STEPS",
