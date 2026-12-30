@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { awaitsAnswer, isUsers } from "../attention/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { runningRelease } from "../fleet/door.ts";
 import { accountNameOf, downTopics } from "../scheduling/door.ts";
@@ -67,6 +68,8 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
   // (RISA-3734); read here only when it didn't (the lead just taken by this machine).
   const read = g.closed ? g : readBacklogOf(p.main, { digest: true, ...handed });
   const items = read.items ?? [];
+  // Whose each open question is, for an answer given from elsewhere.
+  const asks = g.facts.asks?.map((a) => (awaitsAnswer(a) ? { ...a, users: isUsers(a) } : a));
   return fleet.digestOf({
     project,
     machine,
@@ -76,7 +79,7 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
     // checkout's version for a project with no pin (fleet-backlog's move reads this).
     running: runningRelease(toolRoot, env.HOME || homedir()),
     now,
-    facts: { ...g.facts, caps: caps ?? g.facts.caps },
+    facts: { ...g.facts, asks, caps: caps ?? g.facts.caps },
     choice,
     usage: p.usage ? readUsage(p.usage, { now, env, account }) : null,
     items,

@@ -457,6 +457,14 @@ describe("answerStep", () => {
     expect(readRequests(r.p.requests)).toEqual([]);
   });
 
+  it("a yes given on a standing order is none of the user's, and routes no ship", () => {
+    const r = proposed();
+    answerAsk(r.p.asks, r.id, "Tag v0.1.1", { session: "backlog", word: { order: "p7" } });
+    tick(r, T0);
+    expect(r.g().state.tagProposal).toEqual({ notYet: ["ACME-1", "ACME-2"] });
+    expect(readRequests(r.p.requests)).toEqual([]);
+  });
+
   it('"Not yet" records the ids, and only a new fix brings the proposal back', () => {
     const r = proposed();
     answerAsk(r.p.asks, r.id, "Not yet");

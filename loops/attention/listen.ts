@@ -308,6 +308,10 @@ export async function waitAsk(
             print(
               `(settled: a triager answered it at ${clock(a.answeredAt)}, not the user; the user sees it under "decided for you")`,
             );
+          else if (a.onOrder)
+            print(
+              `(answered on the user's order ${a.onOrder} at ${clock(a.answeredAt)}, not by the user; they see it under "decided for you")`,
+            );
           return 0;
         }
         if (a.doneAt) fail(`${id} was dismissed without an answer`);

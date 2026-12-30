@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { createAsk, getAsk, listAsks } from "./door.ts";
+import { createAsk, getAsk, isUsers, listAsks } from "./door.ts";
 import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "./answers.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
 import { fleetOf } from "../commands/fleet-view.ts";
@@ -171,12 +171,18 @@ function fixture(/** @type {string[] | null} */ kinds) {
     text: "Which flour for the loaf?",
     options: ["rye", "spelt"],
     recommended: "rye",
+    defaults: true,
+    // Not the user's: a session may answer it with no word of theirs.
+    push: "go-between",
   });
   const digest = digestOf({
     project,
     machine: "range",
     now: Date.now(),
-    facts: { rows: [], asks: listAsks(asksDir, { owed: isLateCard }) },
+    facts: {
+      rows: [],
+      asks: listAsks(asksDir, { owed: isLateCard }).map((a) => ({ ...a, users: isUsers(a) })),
+    },
   });
   store.write(statusFileFor(project), () => digestText(digest), "digest", { log: () => {} });
   const main = join(root, `orchard-${n}`);

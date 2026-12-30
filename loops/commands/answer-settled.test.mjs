@@ -1,10 +1,14 @@
 // `risa answer <id> <option> --settled` (asks-needs-user slice 4, RISA-2610): `ask-front.ts answer`
 // run as a child on a temp asks folder, and answerAsk's settle guard for asks filed before the
-// needs-you mark (a card, a question that won't default). Fictional data.
+// needs-you mark (a card, a question that won't default). And the user's word a session gives with an answer of
+// theirs, `--said` or `--order` (RISA-5747), by the same command in bakery, a fictional project.
 import { describe, expect, it } from "vitest";
-import { AskError, answerAsk, createAsk, getAsk, markRelayed } from "../attention/door.ts";
+import { AskError, answerAsk, createAsk, decidedForYou, getAsk, markRelayed } from "../attention/door.ts";
 import { storeFor } from "../attention/asks-store.ts";
 import { isGo } from "../planning/door.ts";
+import { awayEnv } from "../test-support/away-env.ts";
+import { ORDERS, ledgerStore } from "../test-support/ledger-store.ts";
+import { runAsync } from "../test-support/run-async.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
@@ -32,7 +36,14 @@ const unmark = (/** @type {string} */ dir, /** @type {string} */ id) =>
 
 const answer = (/** @type {string} */ dir, /** @type {string[]} */ args) => {
   const env = { ...process.env, RISA_ASKS_DIR: dir };
-  for (const k of ["RISA_SESSION", "RISA_SESSION_NAME", "RISA_ASK_NOTIFY", "RISA_CLOCK_FILE"]) delete env[k];
+  for (const k of [
+    "RISA_SESSION",
+    "RISA_SESSION_NAME",
+    "RISA_SESSIONS_DIR",
+    "RISA_ASK_NOTIFY",
+    "RISA_CLOCK_FILE",
+  ])
+    delete env[k];
   return runGroup(process.execPath, [ASK, "answer", ...args], { cwd: dir, env, encoding: "utf8", limit: 60 });
 };
 
@@ -91,5 +102,103 @@ describe("the settle guard", () => {
     };
     expect(isGo(answered)).toBe(true);
     expect(isGo({ ...answered, settled: true })).toBe(false);
+  });
+});
+
+describe("the user's word on a session's answer (RISA-5747)", () => {
+  /** bakery, with the asks folder DIR and the env of SESSION there (null: the user's own terminal), away mode off. */
+  const bakery = (
+    /** @type {string | null} */ session,
+    /** @type {{ ledger?: boolean }} */ { ledger = true } = {},
+  ) => {
+    const root = testTempDir("answer-word-");
+    const env = { ...process.env, ...awayEnv(root, session, null, false) };
+    if (ledger) Object.assign(env, ledgerStore(root, "bakery"));
+    const dir = /** @type {string} */ (env.RISA_ASKS_DIR);
+    const give = (/** @type {string} */ id, /** @type {string[]} */ ...args) =>
+      runAsync(process.execPath, [ASK, "answer", id, ...args], { cwd: root, env, limit: 60 });
+    return { dir, give, read: (/** @type {string} */ id) => getAsk(dir, id) };
+  };
+  /** The three that are the user's: a marked question, a card and one that won't default. */
+  const users = (/** @type {string} */ dir) => {
+    const marked = question(dir);
+    markRelayed(dir, marked.id, { now: T0 });
+    return [marked, question(dir, { defaults: false, card: true }), question(dir, { defaults: false })];
+  };
+
+  it("refuses a session that gives none, changing nothing, and keeps the words it gives", async () => {
+    const b = bakery("backlog", { ledger: false });
+    const asks = users(b.dir);
+    const before = asks.map((a) => b.read(a.id));
+    const none = await Promise.all(asks.map((a) => b.give(a.id, "1")));
+    expect(none.map((r) => r.status)).toEqual([1, 1, 1]);
+    for (const r of none) expect(r.stderr).toContain("--said");
+    expect(asks.map((a) => b.read(a.id))).toEqual(before);
+    const said = await Promise.all(asks.map((a) => b.give(a.id, "1", "--said", "north, please")));
+    expect(said.map((r) => r.status)).toEqual([0, 0, 0]);
+    for (const a of asks) expect(b.read(a.id)).toMatchObject({ answer: "north", said: "north, please" });
+  });
+
+  it("takes a standing order that holds here, marked for landings or not, and lists it as decided for the user", async () => {
+    const b = bakery("backlog");
+    const [marked, card] = users(b.dir);
+    const { live, dropped, elsewhere, unknown } = ORDERS;
+    const no = await Promise.all([
+      ...[dropped, elsewhere, unknown].map((p) => b.give(marked.id, "1", "--order", p)),
+      b.give(card.id, "1", "--order", live),
+    ]);
+    expect(no.map((r) => r.status)).toEqual([1, 1, 1, 1]);
+    expect([marked, card].map((a) => b.read(a.id)?.answeredAt)).toEqual([null, null]);
+    expect((await b.give(marked.id, "1", "--order", live)).stderr).toBe("");
+    const after = b.read(marked.id);
+    expect(after).toMatchObject({ answer: "north", onOrder: live });
+    expect([decidedForYou(after), isGo(/** @type {any} */ (after))]).toEqual([true, false]);
+  });
+
+  it("refuses an order where the ledger can't be read, one the user gives on a card, and an empty or a double word", async () => {
+    const b = bakery("backlog", { ledger: false });
+    const [marked, card] = users(b.dir);
+    const own = bakery(null, { ledger: false });
+    const [, ownCard] = users(own.dir);
+    const tried = await Promise.all([
+      b.give(marked.id, "1", "--order", "p1"),
+      own.give(ownCard.id, "1", "--order", "p1"),
+      b.give(card.id, "1", "--said", " "),
+      b.give(card.id, "1", "--said", "go", "--order", "p1"),
+      b.give(marked.id, "1", "--settled", "--said", "go"),
+    ]);
+    expect(tried.map((r) => r.status)).toEqual([1, 1, 1, 1, 1]);
+    expect([b.read(marked.id), b.read(card.id)].map((a) => a?.answeredAt)).toEqual([null, null]);
+  });
+
+  it("asks nothing of the user's own terminal, nor of a session on a question that isn't the user's", async () => {
+    const own = bakery(null, { ledger: false });
+    const asks = users(own.dir);
+    const given = await Promise.all(asks.map((a) => own.give(a.id, "1")));
+    expect(given.map((r) => r.status)).toEqual([0, 0, 0]);
+    const b = bakery("backlog", { ledger: false });
+    expect((await b.give(question(b.dir).id, "1")).status).toBe(0);
+  });
+
+  it("leaves the tender its close-out of an idle lane and the coordinator its settling, and no other session either", async () => {
+    const stuck = (/** @type {string} */ dir, extra = {}) =>
+      question(dir, {
+        session: "dispatch-stuck",
+        options: ["close it out", "leave it"],
+        recommended: null,
+        defaults: false,
+        ...extra,
+      }).id;
+    const [tender, coordinator, other] = ["tender", "coordinator", "backlog"].map((s) =>
+      bakery(s, { ledger: false }),
+    );
+    const got = await Promise.all([
+      tender.give(stuck(tender.dir), "close it out"),
+      coordinator.give(stuck(coordinator.dir), "1", "--settled"),
+      other.give(stuck(other.dir), "close it out"),
+      tender.give(stuck(tender.dir), "leave it"),
+      tender.give(stuck(tender.dir, { session: "prd-orchard" }), "close it out"),
+    ]);
+    expect(got.map((r) => r.status)).toEqual([0, 0, 1, 1, 1]);
   });
 });

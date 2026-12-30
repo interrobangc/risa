@@ -164,6 +164,8 @@ export const digestAsk = (a: any): Record<string, any> => ({
   kind: a.kind,
   // Whether it is a card, which `fleet answer` judges by in away mode.
   card: a.card === true,
+  // Whether a question is the user's to answer, as handed in: fleet reads no ask.
+  ...(typeof a.users === "boolean" ? { users: a.users } : {}),
   topic: a.topic ?? null,
   session: a.session ?? null,
   text: cap(a.text, ASK_TEXT_CAP),
@@ -177,6 +179,7 @@ export const digestAsk = (a: any): Record<string, any> => ({
         at: a.answeredAt,
         defaulted: a.defaulted === true,
         settled: a.settled === true,
+        ...(a.onOrder ? { onOrder: a.onOrder } : {}),
       }
     : null,
 });

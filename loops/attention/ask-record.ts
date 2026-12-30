@@ -16,6 +16,8 @@
 // - `push`, `pushedAt`, `for`, `handedAt`, `notice`: how it reaches the user (reach.ts).
 // - `ended`: a report its filer ended (endReport), as `expired` marks one the tidy did.
 // - `acceptedBy`, `awayBy`: the session that answered while away mode was on, a card and any other question.
+// - `said`, `onOrder`: what a session's answer to the user's question rests on: the user's words, or their standing
+//   order by its id in the ledger. One on an order was decided for them, not by them.
 // - `machine`: on a hub folder, the machine that filed it (fromHere).
 import { thisMachine } from "../store/live-backend.ts";
 
@@ -64,6 +66,9 @@ export const DISPATCHER_SESSIONS = [
 /** How blocking a question is, most first: what `ask --blocks` takes. */
 export const BLOCKS = ["now", "soon", "no"];
 
+/** What a session gives with an answer of the user's: what they said, or the id of a standing order of theirs. */
+export type Word = { said: string } | { order: string };
+
 /** A session that answered an ask in away mode. */
 export type Answerer = { project: string; session: string };
 
@@ -80,6 +85,10 @@ export interface Ask {
   acceptedBy?: Answerer;
   /** The session that answered it, no card, while away mode was on. */
   awayBy?: Answerer;
+  /** The user's words its answer was given on, by a session. */
+  said?: string;
+  /** The user's standing order its answer was given on, by a session. */
+  onOrder?: string;
   /** A report ended by whoever filed it, what it told of being over (endReport); the tidy's end is `expired`, and neither is a dismissal. */
   ended?: boolean;
   [field: string]: any;
@@ -214,8 +223,23 @@ export const inOneWait = (ask: Partial<Ask>, session: string): boolean =>
   fromHere(ask) &&
   ask.skeptic?.verdict !== "decide";
 
-/** Decided for the user, not by them: defaulted after no answer, or settled by a triager. */
-export const decidedForYou = (ask: Ask | null): boolean => ask?.defaulted === true || ask?.settled === true;
+/**
+ * Whether a question is the user's to answer: one marked, a card, or one that won't default. The last two are always
+ * theirs: one filed before the mark existed may carry none.
+ */
+export const isUsers = (ask: Ask): boolean => needsUser(ask) || ask.card === true || ask.defaults === false;
+
+/** Why a card takes no standing order, whoever answers it. */
+export const noOrderOnCard = (name: string): string =>
+  `${name} is a card: a standing order alone never approves one; it takes the user's own words (--said "<their words>")`;
+
+/** What a session is told that answers the user's question NAME with no word of theirs. */
+export const wordAsked = (name: string, card: boolean): string =>
+  `${name} is the user's to answer, and nothing was answered: add their words, --said "<what they said>"${card ? "" : ", or a standing order of theirs that covers it, --order <p-id>"}; with ${card ? "none" : "neither"}, relay the question to them`;
+
+/** Decided for the user, not by them: defaulted after no answer, settled by a triager, or answered on a standing order. */
+export const decidedForYou = (ask: Ask | null): boolean =>
+  ask?.defaulted === true || ask?.settled === true || !!ask?.onOrder;
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask: Ask): boolean => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;

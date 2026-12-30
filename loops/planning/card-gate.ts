@@ -10,7 +10,7 @@
 //     is flagged `replan`, or REPLACES names it, waiting or answered in the user's own words, and a redraft takes its place; no card yet or a non-go answer (a _Steer_'s redraft) allows it.
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager, its answer
 //     not starting _Steer_, _Don't build it_ or _Stop here_. One the named session accepted in away mode
-//     (`acceptedBy`) is a go; one a session answered then (`awayBy`) isn't. Whether words of the user's own are a go
+//     (`acceptedBy`) is a go; one a session answered then (`awayBy`), or on a standing order (`onOrder`), isn't. Whether words of the user's own are a go
 //     stays the planner's and its plan review's call. whyNoGo(ask): the same as words, null for a go.
 //   - verifyCard(prdText, { port, topic, waitLine, unwaitedOk, format }): the PRD's `## Card` section
 //     against the asks (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason naming
@@ -42,6 +42,8 @@ export interface CardAsk {
   acceptedBy?: Acceptor;
   /** The session that answered it, no card, while away mode was on: never the user's go. */
   awayBy?: Acceptor;
+  /** The user's standing order a session answered it on: never the user's go. */
+  onOrder?: string;
   doneAt?: string | null;
   card?: boolean;
   unwaited?: boolean;
@@ -83,6 +85,7 @@ export function isGo(ask: CardAsk): boolean {
     ask.defaulted !== true &&
     ask.settled !== true &&
     !ask.awayBy &&
+    !ask.onOrder &&
     typeof ask.answer === "string" &&
     !NO_GO.some((re) => re.test(unnumbered(ask.answer)))
   );
@@ -97,6 +100,7 @@ export function whyNoGo(ask: CardAsk): string | null {
     return `${ask.id} was defaulted ("${oneLine(ask.answer ?? "")}"), not answered by the user`;
   if (ask.awayBy)
     return `${ask.id} was answered by ${acceptorText(ask.awayBy)} while the user was away, not by the user`;
+  if (ask.onOrder) return `${ask.id} was answered on the user's order ${ask.onOrder}, not by the user`;
   if (!isGo(ask)) return `${ask.id} was answered "${oneLine(ask.answer ?? "")}", which is no go`;
   return null;
 }
@@ -240,7 +244,7 @@ export function verifyCard(
         "acceptor",
         `${topic}'s card doesn't name who accepted ${card.id} as the ask does (${acceptor(ask) || "the user"}): run ${again} again`,
       );
-    if (ask.awayBy) return no(`${topic}'s card: ${whyNoGo(ask)}: ${refile}`);
+    if (ask.awayBy || ask.onOrder) return no(`${topic}'s card: ${whyNoGo(ask)}: ${refile}`);
     if (ask.defaulted)
       return no(`${topic}'s card ${card.id} was defaulted, not answered by the user: ${refile}`);
     if (!isGo(ask))

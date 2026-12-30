@@ -58,30 +58,42 @@ export function speaker(): Speaker {
 
 type Order = Pick<Ledger["prefs"][number], "id" | "scope" | "droppedAt" | "pastRounds">;
 
-/** Why ORDER, the ledger's entry ID, is none that work of PROJECT's past its review rounds may land on now; null: it is one. */
-export function orderRefusal(order: Order | undefined, id: string, project: string): string | null {
+/** Why ORDER, the ledger's entry ID, is no standing order of the user's for PROJECT now; null: it is one. */
+export function standingRefusal(order: Order | undefined, id: string, project: string): string | null {
   if (!order) return `no order ${id} in the ledger (${toolCmd.prd} fleet prefs)`;
   const { scope, droppedAt } = order;
   if (droppedAt) return `the order ${id} was dropped at ${droppedAt}`;
-  if (scope !== "all" && scope !== project) return `the order ${id} is ${scope}'s, not ${project}'s`;
+  return scope !== "all" && scope !== project ? `the order ${id} is ${scope}'s, not ${project}'s` : null;
+}
+
+/** Why ORDER, the ledger's entry ID, is none that work of PROJECT's past its review rounds may land on now; null: it is one. */
+export function orderRefusal(order: Order | undefined, id: string, project: string): string | null {
+  const why = standingRefusal(order, id, project);
+  if (why) return why;
   // Its words are the user's own, so what it allows is what whoever recorded it marked (RISA-5766).
-  return order.pastRounds === true
+  return order?.pastRounds === true
     ? null
     : `the entry ${id} isn't marked as an order for landings past the review rounds: where its words are one, the backlog or coordinator session marks it (${toolCmd.prd} fleet prefer past-rounds ${id})`;
 }
 
-/** orderRefusal of ID in the ledger as the store has it now; an older copy says nothing of an order dropped since. */
-export async function orderRefused(id: string): Promise<string | null> {
+/**
+ * RULE's refusal of ID for PROJECT (this one by default) in the ledger as the store has it now; an older copy says
+ * nothing of an order dropped since.
+ */
+export async function orderRefused(
+  id: string,
+  { rule, project }: { rule: typeof orderRefusal; project?: string | null },
+): Promise<string | null> {
   try {
     // Loaded here: it brings the backlog, which the gate every start runs does without.
     const { recordsStore } = await import("./fleet-args.ts");
     const { store } = recordsStore(repoHere(), process.env);
     if (!store.renew()) return `the user's order ${id} can't be read: the store can't be fetched now`;
     const { prefs } = parseLedger(store.read(LEDGER_FILE, { fetch: false, strict: true }));
-    return orderRefusal(
+    return rule(
       prefs.find((p) => p.id === id),
       id,
-      storeNameOf(loadConfig().config),
+      project ?? storeNameOf(loadConfig().config),
     );
   } catch (e) {
     return `the user's order ${id} can't be read: ${(e as Error).message}`;

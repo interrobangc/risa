@@ -93,6 +93,7 @@
     "isDue",
     "isListed",
     "isReport",
+    "isUsers",
     "joinPlans",
     "lastShown",
     "leftToTender",
@@ -107,6 +108,7 @@
     "messagesById",
     "movedPastWhy",
     "needsUser",
+    "noOrderOnCard",
     "noticesDirOf",
     "nowIso",
     "onHub",
@@ -151,7 +153,8 @@
     "validateAsk",
     "waitAsk",
     "watchAsks",
-    "withdrawNotice"
+    "withdrawNotice",
+    "wordAsked"
   ],
   "temporary": {
     "holdsTopic": "scheduling's round"

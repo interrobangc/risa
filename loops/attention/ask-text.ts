@@ -50,18 +50,21 @@ export function formatAsksShort(asks: Ask[], now: number = Date.now()): string {
   return `${open}, ${reports} report${reports === 1 ? "" : "s"}, ${decided} decided for you.`;
 }
 
-/** Who decided a decided-for-you ask, from its record (RISA-3094): a skeptic, a triager, or no one. */
-export const decidedHow = (ask: Ask): "skeptic" | "triager" | "unanswered" =>
+/** Who decided a decided-for-you ask, from its record (RISA-3094): a skeptic, a triager, a session on the user's order, or no one. */
+export const decidedHow = (ask: Ask): "skeptic" | "triager" | "order" | "unanswered" =>
   ask.defaulted && ask.skeptic?.verdict === "decide"
     ? "skeptic"
     : ask.settled && !ask.defaulted
       ? "triager"
-      : "unanswered";
+      : ask.onOrder && !ask.defaulted
+        ? "order"
+        : "unanswered";
 
 /** The DECIDED FOR YOU header's reason for each decidedHow. */
 const DECIDED_WHY: Record<ReturnType<typeof decidedHow>, string> = {
   skeptic: "by a skeptic",
   triager: "settled by a triager",
+  order: "answered on a standing order of yours",
   unanswered: "no answer came",
 };
 
@@ -73,7 +76,7 @@ const byWhom = ({ project, session }: Answerer) => `${project}/${session}`;
  */
 export const answeredLine = (ask: Ask, now: number = Date.now()): string =>
   ask.answeredAt && !decidedForYou(ask)
-    ? `\n    → ${ask.acceptedBy ? `accepted by ${byWhom(ask.acceptedBy)} (away mode)` : `answered${ask.awayBy ? ` by ${byWhom(ask.awayBy)} (away mode)` : ""}`} "${ask.answer}" at ${clock(ask.answeredAt)}, ${age(ask.answeredAt, now)} ago`
+    ? `\n    → ${ask.acceptedBy ? `accepted by ${byWhom(ask.acceptedBy)} (away mode)` : `answered${ask.awayBy ? ` by ${byWhom(ask.awayBy)} (away mode)` : ""}`} "${ask.answer}" at ${clock(ask.answeredAt)}, ${age(ask.answeredAt, now)} ago${ask.said ? `, on the user's words: "${ask.said}"` : ""}`
     : "";
 
 /**
@@ -105,6 +108,10 @@ export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string 
     lines.push(
       `    → a triager settled it with "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago`,
     );
+  else if (a.onOrder && !a.defaulted)
+    lines.push(
+      `    → answered${a.awayBy ? ` by ${byWhom(a.awayBy)} (away mode)` : ""} on the user's order ${a.onOrder} with "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago`,
+    );
   else if (a.defaulted)
     lines.push(
       `    → took "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago, unanswered`,
@@ -125,7 +132,8 @@ export function formatArchived(asks: Ask[], now: number = Date.now()): string {
         ? `dismissed ${age(a.doneAt, now)} ago`
         : "open";
     const accepted = a.acceptedBy ? `, accepted by ${byWhom(a.acceptedBy)} (away mode)` : "";
-    return `${a.id}  ${a.kind}  ${a.topic}${a.card ? "  card" : ""}  ${end}${accepted}`;
+    const order = a.onOrder ? `, on the user's order ${a.onOrder}` : "";
+    return `${a.id}  ${a.kind}  ${a.topic}${a.card ? "  card" : ""}  ${end}${accepted}${order}`;
   });
   return [...lines, `(${toolCmd.prd} asks --show <id> prints one in full)`].join("\n");
 }

@@ -19,11 +19,14 @@ import {
   addAnswer,
   answersFileFor,
   onHubAnswers,
+  isUsers,
+  noOrderOnCard,
   parseAnswers,
   renderAnswers,
   resolveReply,
+  wordAsked,
 } from "../attention/door.ts";
-import type { Ask, Entry } from "../attention/door.ts";
+import type { Ask, Entry, Word } from "../attention/door.ts";
 import { ConfigError, storeNameOf, toolCmd } from "../config/config.ts";
 import {
   DigestError,
@@ -46,7 +49,7 @@ import {
   formatQueue,
   queueNow,
 } from "../scheduling/door.ts";
-import { byHere } from "../sessions/door.ts";
+import { byHere, callerIdentity } from "../sessions/door.ts";
 import type { ProjectSession } from "../sessions/door.ts";
 import { span } from "../shared/span.ts";
 import type { By } from "../shared/written-by.ts";
@@ -57,6 +60,7 @@ import { defaultHub, liveBackend } from "../store/live-backend.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
 import type { AwayMarks } from "./away-answer.ts";
+import { WordRefusal, checkOrder, wordIn } from "./answer-word.ts";
 import { UsageError, options, recordsStore, viewOptions, viewStore } from "./fleet-args.ts";
 import type { Ctx, Env } from "./fleet-args.ts";
 import { writeBrief } from "./fleet-brief.ts";
@@ -98,15 +102,18 @@ export function brief({ main, args, env }: Ctx) {
 }
 
 /**
- * The answer: `<project> <ask id> <option number or text…> | --done`. One store write
- * whose edit runs addAnswer on the tip's copy, with the project's digest read first.
+ * The answer: `<project> <ask id> <option number or text…> [--said "<words>" | --order <p-id>] | --done`. One store
+ * write whose edit runs addAnswer on the tip's copy, with the project's digest read first. A session's answer to the
+ * user's question needs their word (wordLacks).
  */
-export function answer({ main, args, env }: Ctx) {
+export async function answer({ main, args: argv, env }: Ctx) {
+  const { word, args } = wordOf(argv);
   const done = args.includes("--done");
   const bad = args.find((a) => a.startsWith("--") && a !== "--done");
   if (bad) throw new UsageError(`fleet answer: unknown option ${bad}`);
   const [project, id, ...words] = args.filter((a) => a !== "--done");
   if (!project || !id) throw new UsageError("fleet answer needs a project and an ask id");
+  if (done && word) throw new UsageError("fleet answer --done takes neither --said nor --order");
   if (done && words.length) throw new UsageError("fleet answer takes a reply or --done, not both");
   if (!done && !words.length) throw new UsageError("fleet answer needs an option number or text, or --done");
   let config: Record<string, any> | null = null;
@@ -138,12 +145,17 @@ export function answer({ main, args, env }: Ctx) {
       throw new FleetError(`not filed: ${project}'s digest can't be read: ${e.message}`);
     }
   }
-  let by = byHere(env, config ? storeNameOf(config) : null);
+  const caller = answering(main, env);
+  // By the name found: a session known only by its launch or its pid is named too.
+  const named = caller === null ? env : { ...env, RISA_SESSION_NAME: caller };
+  let by = byHere(named, config ? storeNameOf(config) : null);
   const kind = done ? "done" : ("answer" as "answer" | "done");
   const reply = words.join(" ");
   let ask = digest?.asks?.find((a: any) => a.id === id);
   // A digest is up to a tick old, a new project has none, and an older release's doesn't say what is a card: the hub does.
   const onlyHub = !digest;
+  // An older release's says of no question whose it is, and its dispatcher drops the word.
+  const keepsWord = Boolean(digest?.asks?.some((a: any) => typeof a.users === "boolean"));
   if (!ask || typeof ask.card !== "boolean") {
     const found = askOnHub(project, id, env);
     // Of another time, it is another ask under the same id: the digest's was renumbered as it moved to the hub.
@@ -166,16 +178,84 @@ export function answer({ main, args, env }: Ctx) {
       if (e instanceof AwayRefusal) throw new FleetError(`not filed: ${e.message}`);
       throw e;
     }
+  // A report, or a question answered already, is refused as what it is (addAnswer).
+  if (!done && ask && ask.kind !== "report" && !ask.answer) {
+    const why = wordLacks(`${project} ${id}`, ask, {
+      session: caller,
+      word,
+      accepted: !!marks.acceptedBy,
+      keepsWord,
+    });
+    if (why) throw new FleetError(`not filed: ${why}`);
+    await orderHolds(word, project);
+  }
   // With no digest only a card's acceptance is filed, for the dispatcher the project will have.
   if (onlyHub && !marks.acceptedBy) digest = null;
   // The session's own project, whichever checkout it ran this in.
   const session = marks.acceptedBy ?? marks.awayBy;
   if (session) by = { ...by, ...session };
-  const n = fileEntry({ store, env, project, digest, id, kind, reply, by, marks });
+  // Said of a session alone, or where one was given: an entry with none is the user's own.
+  const given = done || (caller === null && !word) ? {} : { word };
+  const n = fileEntry({ store, env, project, digest, id, kind, reply, by, marks: { ...marks, ...given } });
   const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
   console.log(
     `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
   );
+}
+
+/** ARGV's word and the rest; a misuse is the command's. */
+function wordOf(argv: string[]): { word: Word | null; args: string[] } {
+  try {
+    const { word, rest } = wordIn(argv);
+    return { word, args: rest };
+  } catch (e) {
+    if (e instanceof WordRefusal) throw new UsageError(`fleet answer: ${e.message}`);
+    throw e;
+  }
+}
+
+/** The session that answers, or null: the user's own terminal or the console. Not told, nothing is filed. */
+function answering(main: string, env: Env): string | null {
+  try {
+    return callerIdentity(main, env);
+  } catch (e) {
+    throw new FleetError(`not filed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** Refuses WORD, before anything is filed, when it is an order that doesn't hold for PROJECT now. */
+async function orderHolds(word: Word | null, project: string) {
+  try {
+    await checkOrder(word, project);
+  } catch (e) {
+    if (e instanceof WordRefusal) throw new FleetError(`not filed: ${e.message}`);
+    throw e;
+  }
+}
+
+/**
+ * Why an answer to ASK (NAME), as a digest holds it, lacks the user's word, or null. KEEPSWORD: whether its project's
+ * dispatcher is known to keep one; else an order would be recorded there as the user's own answer.
+ */
+function wordLacks(
+  name: string,
+  ask: Record<string, any>,
+  {
+    session,
+    word,
+    accepted,
+    keepsWord,
+  }: { session: string | null; word: Word | null; accepted: boolean; keepsWord: boolean },
+): string | null {
+  const order = word !== null && "order" in word;
+  if (order && ask.card === true) return noOrderOnCard(name);
+  const older = `${name}'s digest doesn't say whose its questions are, as its project's release is older or it listed none`;
+  if (order && !keepsWord)
+    return `${older}: an order isn't enough there; give the user's words, --said "<what they said>"`;
+  if (session === null || word || accepted || ask.users === false) return null;
+  return ask.users === true && keepsWord
+    ? wordAsked(name, ask.card === true)
+    : `${older}: give the user's words, --said "<what they said>", or relay the question to them`;
 }
 
 /** PROJECT's open ask ID as a digest holds it, from the hub; undefined: none there, or no hub that serves. */
@@ -183,7 +263,9 @@ function askOnHub(project: string, id: string, env: Env): Record<string, any> | 
   if (!hubConfigured(env as NodeJS.ProcessEnv)) return undefined;
   try {
     const row = defaultHub(env as NodeJS.ProcessEnv)("asks.get", { project, id });
-    return row && !row.archived && !row.ask.doneAt ? digestAsk(row.ask) : undefined;
+    return row && !row.archived && !row.ask.doneAt
+      ? digestAsk({ ...row.ask, users: isUsers(row.ask) })
+      : undefined;
   } catch (e) {
     if (!unserved(e)) throw e;
     console.error(`${project}'s asks can't be read on the hub (${hubWhy(e)}): only its digest is looked at`);
@@ -201,7 +283,7 @@ type Filing = {
   kind: "answer" | "done";
   reply: string;
   by: By;
-  marks: AwayMarks;
+  marks: AwayMarks & Pick<Entry, "word">;
 };
 
 /** Files one entry, on the hub or in the store as its marker says: its n. A FleetError says why it wasn't. */
@@ -232,14 +314,13 @@ function fileEntry(filing: Filing): number | null {
 /**
  * Card ASK, MAIN's own or that of OTHER, a project that shares its backlog chat, accepted by the session ACCEPTEDBY
  * with REPLY: filed as `fleet answer` files one, so that an answer the user filed first and no tick has applied yet
- * stands. The entry's n; null: no inbox store, so none can wait.
+ * stands. WORD: what of the user's was given with it, if any. The entry's n; null: no inbox store, so none can wait.
  */
 export function fileAcceptance(
   { main, env }: Pick<Ctx, "main" | "env">,
   ask: Ask,
   reply: string,
-  acceptedBy: ProjectSession,
-  other: string | null = null,
+  { acceptedBy, word, other }: { acceptedBy: ProjectSession; word: Word | null; other: string | null },
 ): number | null {
   const config = configAt(main, env);
   const repo = storeRepoFor(config, env);
@@ -260,7 +341,7 @@ export function fileAcceptance(
     kind: "answer",
     reply,
     by,
-    marks: { acceptedBy },
+    marks: { acceptedBy, word },
   });
 }
 

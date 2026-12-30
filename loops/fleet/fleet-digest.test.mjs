@@ -168,6 +168,10 @@ describe("digestOf", () => {
       defaulted: true,
       settled: false,
     });
+    // Whose a question is, as it is handed in; an older dispatcher's says nothing.
+    const whose = [true, false, undefined].map((users) => ({ ...facts().asks[0], users }));
+    const told = digestOf(input({ facts: facts({ asks: whose }) })).asks;
+    expect(told.map((a) => a.users)).toEqual([true, false, undefined]);
     expect(d.items.counts).toEqual({ triaged: 2, "in-progress": 1 });
     expect(d.items.list).toEqual([
       { id: "SAMPLE-1", type: "feature", status: "triaged", topic: "pantry", title: "Jars on the top shelf" },

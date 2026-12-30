@@ -4,8 +4,10 @@
 // `<project>.answers.json` (`<project>` the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
-//     at, applied, acceptedBy?, sessionAskedAt?, awayBy? }] }
+//     at, applied, acceptedBy?, sessionAskedAt?, awayBy?, word? }] }
 //
+// `word` (RISA-5747): what a session gave of the user's for it, `{ said }` or `{ order }`, or null for a session
+// that gave none; absent, the user's own answer, the console's or an older release's. It is judged again by the ask.
 // `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
 // that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
 // applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
@@ -33,7 +35,7 @@
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError } from "./ask-record.ts";
-import type { Answerer } from "./ask-record.ts";
+import type { Answerer, Word } from "./ask-record.ts";
 import { answerAsk, dismissAsk, getAsk } from "./asks.ts";
 import { span } from "../shared/span.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -69,6 +71,7 @@ export type Entry = {
   acceptedBy?: Answerer;
   sessionAskedAt?: string;
   awayBy?: Answerer;
+  word?: Word | null;
 };
 export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
@@ -130,7 +133,8 @@ export function addAnswer(
     project,
     acceptedBy,
     awayBy,
-  }: Pick<Entry, "id" | "kind" | "by" | "acceptedBy" | "awayBy"> & {
+    word,
+  }: Pick<Entry, "id" | "kind" | "by" | "acceptedBy" | "awayBy" | "word"> & {
     reply?: string | null;
     now?: number;
     project?: string;
@@ -188,6 +192,7 @@ export function addAnswer(
         applied: null,
         ...(acceptedBy ? { acceptedBy } : {}),
         ...(awayBy ? { awayBy } : {}),
+        ...(word !== undefined ? { word } : {}),
       },
     ],
   };
@@ -256,7 +261,13 @@ export function applyAnswers(
         );
         continue;
       }
-      const by = accepted ? { acceptedBy: accepted } : { awayBy: e.awayBy };
+      const by = {
+        ...(accepted ? { acceptedBy: accepted } : { awayBy: e.awayBy }),
+        // A session's own entry alone has the field: one that gave no word is judged as a session, named or not.
+        ...(e.word !== undefined
+          ? { word: e.word, session: e.by?.session ?? (e.word === null ? "?" : null) }
+          : {}),
+      };
       mark(
         true,
         `${e.id} answered: ${answerAsk(asksDir, e.id, e.reply ?? "", { now, lockWaitMs: 500, ...by }).answer}`,

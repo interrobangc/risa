@@ -36,12 +36,14 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
                                 ledger): written first when none is stored or something changed since
                                 (--force: write one anyway), else the stored one; refused while this
                                 account's usage is limited
-  fleet answer <project> <ask id> <option number or text…>
+  fleet answer <project> <ask id> <option number or text…> [--said "<the user's words>" | --order <p-id>]
   fleet answer <project> <ask id> --done
                                 answer (or, --done, dismiss) a project's ask from here: one entry in the
                                 store, applied by its home dispatcher within about a tick; refused when
                                 the digest lists no such ask, shows it answered or defaulted, for a reply
-                                to a report, or while another entry for it waits
+                                to a report, or while another entry for it waits; from a session, a question
+                                that is the user's needs what they said or a standing order of theirs (an
+                                entry of the ledger), never an order on a card
   fleet push <project> <ask id> [--sent]
                                 for a console, before it pushes a question to the phone: claim it on the
                                 hub, so that one console alone pushes it (--sent: a phone took it); prints
@@ -176,7 +178,10 @@ export const VERBS = {
     if (args.length) throw new UsageError(`fleet help takes no arguments`);
     console.log(USAGE);
   },
-} as Record<string, (ctx: { main: string; args: string[]; env: Record<string, string | undefined> }) => void>;
+} as Record<
+  string,
+  (ctx: { main: string; args: string[]; env: Record<string, string | undefined> }) => void | Promise<void>
+>;
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
@@ -190,7 +195,7 @@ if (isMain(import.meta.url)) {
   try {
     if (!main) throw new UsageError(`--main <main checkout> is required (run this through ${toolCmd.prd})`);
     const verb = args[0] !== undefined && Object.hasOwn(VERBS, args[0]) ? VERBS[args[0]] : null;
-    if (verb) verb({ main, args: args.slice(1), env: process.env });
+    if (verb) await verb({ main, args: args.slice(1), env: process.env });
     else view({ main, args, env: process.env });
   } catch (e) {
     if (e instanceof UsageError) {
