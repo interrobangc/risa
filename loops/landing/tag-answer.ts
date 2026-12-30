@@ -298,6 +298,12 @@ export function answerStep(
       out(`tag v${version}: the user said yes; ${routed(first)} (task ${shipRequestName(version)})`);
       return;
     }
+    // tagStep's own dismissal, cut off before the state was cleared: no word of the user's.
+    if (prior.withdrawing && ask?.doneAt && !ask.answeredAt) {
+      keep({});
+      out(`tag proposal ${id}: withdrawn, as its version no longer fits what landed`);
+      return;
+    }
     // "Not yet", a dismissal, any other answer or a vanished ask: no yes, so no tag.
     update((s) => void (s.tagProposal = { notYet: ids }));
     out(`tag proposal ${id}: ${ask?.answer ?? (ask ? "dismissed" : "gone")}; waiting for further fixes`);

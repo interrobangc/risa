@@ -18,7 +18,8 @@
 //                         didn't route) or origin holds a `v*` tag above `main`'s newest (a ship's
 //                         release branch not merged back yet; an unread origin doesn't wait). An open
 //                         question whose version no longer fits what landed since (a breaking change, a
-//                         topic closed) is withdrawn, and asked anew once due (RISA-5896). It
+//                         topic closed, a revert) is withdrawn, never while an answer given elsewhere may
+//                         wait unread, and asked anew once due (RISA-5896). It
 //                         catches its own errors (a down hub among them): one line, no state
 //                         changed, the next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
@@ -90,8 +91,11 @@ export function tagStep(
     done?: () => string[];
     sessions?: { name: string; kind?: string; live: boolean }[];
     createAsk?: typeof createAskDefault;
+    /** Whether the answers given elsewhere were read this tick: an open question is withdrawn only then (default: yes). */
+    answersRead?: boolean;
   },
 ) {
+  const { answersRead = true } = opts;
   const { env = process.env, asker, update, out, ref = "main", createAsk = createAskDefault } = opts;
   const now = opts.now ?? g.facts.now;
   const prior = g.state.tagProposal ?? null;
@@ -131,12 +135,23 @@ export function tagStep(
     const fixes = landed
       .filter((l) => isFix(l.item))
       .map(({ id, at, item }) => ({ id, title: item.title, at }));
-    if (!fixes.length) return;
     const breaking = breakingSince(messages);
     const closedNow = () => closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits);
     if (prior?.ask) {
-      const fits = nextVersion(lastTag, breaking, !breaking && closedNow().length > 0);
-      if (fits === prior.version) return;
+      // With every fix taken back there is nothing to ask for.
+      const fits = fixes.length ? nextVersion(lastTag, breaking, !breaking && closedNow().length > 0) : null;
+      if (fits === prior.version) {
+        if (prior.withdrawing) update((s) => void delete s.tagProposal?.withdrawing);
+        return;
+      }
+      if (!answersRead) {
+        out(
+          `tag proposal ${prior.ask}: no longer fits, but an answer to it may wait unread; looked at next tick`,
+        );
+        return;
+      }
+      // Kept first: cut off after the dismissal, the next tick's answer step knows it for ours, not the user's.
+      update((s) => void (s.tagProposal && (s.tagProposal.withdrawing = true)));
       // Answered meanwhile: the next tick's answer step takes it, and its ship derives the version anew.
       if (!dismissUnanswered(p.asks, prior.ask, { now }).written) return;
       update((s) => {
@@ -145,9 +160,12 @@ export function tagStep(
         else delete s.tagProposal;
       });
       out(
-        `tag proposal ${prior.ask}: withdrawn, as what landed since makes it v${fits}, not v${prior.version}`,
+        fits
+          ? `tag proposal ${prior.ask}: withdrawn, as what landed since makes it v${fits}, not v${prior.version}`
+          : `tag proposal ${prior.ask}: withdrawn, as every fix it was for was taken back`,
       );
     }
+    if (!fixes.length) return;
     // The topics are read only once a proposal is due, and may still make it a minor.
     const closed: string[] = [];
     const judge = () =>

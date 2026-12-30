@@ -505,6 +505,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
       lines: ["fleet: bakery.answers.json: version 9, and this release reads v: 1; no answer applied"],
       applied: 0,
       marks: [],
+      unread: true,
     });
   });
 });

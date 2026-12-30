@@ -82,6 +82,7 @@ const EVERY_MACHINE = [
 const ORDER = [
   ["hold", "pick", "a pause lifted this tick picks this tick"],
   ["answers", "pick", "an answered question holds its topic no more"],
+  ["other machines' answers", "tag proposal", "a yes that waits there is no question to withdraw"],
   ["claims", "pick", "a topic another machine runs is never picked here"],
   ["limits", "start account", "the account is chosen by the readings"],
   ["lead", "claims", "the claims are read for the machine the lead step named"],

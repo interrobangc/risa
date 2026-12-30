@@ -303,7 +303,7 @@ export function onHubAnswers(op: string, args: any, opts: HubOpts = {}): any {
  * One tick's answers step for PROJECT: reads its answers file's last fetched copy, applies
  * what waits, and marks what it tried in one store write (the edit sets `applied` by `n`
  * on the tip's copy). Nothing waiting writes nothing; a dry run prints what it would
- * apply; an unreadable file or a store failure is one line. `applied`: the entries it
+ * apply; an unreadable file (`unread`) or a store failure is one line. `applied`: the entries it
  * applied (the caller re-reads its asks when any).
  * With `answers` on the hub, OPTS's hub call, env, logger and hub state folder (callers
  * pass none).
@@ -332,7 +332,7 @@ export function answersStep({
   asksDir: string;
   now?: number;
   dryRun?: boolean;
-} & HubOpts): { lines: string[]; applied: number; marks: Mark[] } {
+} & HubOpts): { lines: string[]; applied: number; marks: Mark[]; unread?: true } {
   const file = answersFileFor(project);
   const onHub = liveBackend(store, "answers") === "hub";
   const hubOpts = { hub, env, log, dir, now };
@@ -346,6 +346,7 @@ export function answersStep({
       lines: [`fleet: ${e instanceof Error ? e.message : e}; no answer applied`],
       applied: 0,
       marks: [],
+      unread: true,
     };
   }
   const waiting = answers.answers.filter((e) => !e.applied);

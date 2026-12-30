@@ -457,6 +457,18 @@ describe("answerStep", () => {
     expect(readRequests(r.p.requests)).toEqual([]);
   });
 
+  it("a withdrawal cut off after the dismissal is no word of the user's (RISA-5896)", () => {
+    const r = proposed();
+    const state = r.g().state;
+    writeFileSync(
+      r.p.state,
+      JSON.stringify({ ...state, tagProposal: { ...state.tagProposal, withdrawing: true } }),
+    );
+    dismissAsk(r.p.asks, r.id);
+    tick(r, T0);
+    expect(r.g().state.tagProposal).toBeUndefined();
+  });
+
   it('"Not yet" records the ids, and only a new fix brings the proposal back', () => {
     const r = proposed();
     answerAsk(r.p.asks, r.id, "Not yet");

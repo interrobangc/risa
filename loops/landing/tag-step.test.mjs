@@ -184,6 +184,29 @@ describe("tagStep", () => {
       expect(g().state.tagProposal).toEqual({ notYet: ["ACME-1"] });
     });
 
+    it("withdraws it once the breaking change, or its every fix, is reverted", () => {
+      const { p, g, git, commit } = repo();
+      commit(T0 - 3 * HOUR, "fix(doses)!: the list's file moves (ACME-1)");
+      const sha = git(T0, ["rev-parse", "HEAD"]).trim();
+      tagStep(p, g(), opts());
+      const { ask, version } = g().state.tagProposal;
+      expect(version).toBe("0.2.0");
+      commit(T0 - 2 * HOUR, `revert(doses): the file stays\n\nThis reverts commit ${sha}.`);
+      tagStep(p, g(), opts());
+      expect(getAsk(p.asks, ask).doneAt).toBeTruthy();
+      expect(g().state.tagProposal).toBeUndefined();
+    });
+
+    it("leaves it while an answer given elsewhere may wait unread", () => {
+      const { p, g, commit } = landed();
+      tagStep(p, g(), opts());
+      const { ask } = g().state.tagProposal;
+      commit(T0 - HOUR / 4, "fix(doses)!: the list's file moves (ACME-1)");
+      tagStep(p, g(), { ...opts(), answersRead: false });
+      expect(getAsk(p.asks, ask).doneAt).toBeNull();
+      expect(g().state.tagProposal).toMatchObject({ ask });
+    });
+
     it("leaves one the user answered meanwhile, and one whose version still fits", () => {
       const { p, g, commit } = landed();
       tagStep(p, g(), opts());
