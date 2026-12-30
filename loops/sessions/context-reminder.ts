@@ -80,9 +80,9 @@ function sessionHandOff(inbox: string) {
   return `run \`${toolCmd.prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next (at most about 40 lines), tell the user in one line that a fresh backlog session takes over, then run \`${toolCmd.prd} rotate --self --brief <that file>\``;
 }
 
-/** What a session told to ask the user does when a dialog would sit unanswered (RISA-4949). */
+/** How a session told to ask the user asks, and what it does when nobody answers (RISA-4949). */
 const AWAY =
-  "Ask as the skill risa:asking says: in plain text while they talk with you. If they said to open no question dialog, or away mode is on, open none, as it blocks this session until they are back: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
+  "Ask as the skill risa:asking says: in plain text, never in a dialog. If away mode is on, or they are gone: say the size once in plain text, keep going, and answer the sessions that wait on you before anything else.";
 
 /** What a backlog or inbox session does past urgent: ask at each pause if talking with the user, else hand off unasked. */
 function urgentSteps(inbox: string) {

@@ -4,7 +4,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { accountReading, readAccounts, usageFolder, usageFolderFor, usageFolders } from "./accounts.ts";
+import {
+  accountReading,
+  lastLimits,
+  nextAsked,
+  readAccounts,
+  usageFolder,
+  usageFolderFor,
+  usageFolders,
+} from "./accounts.ts";
 import { markStalled, mergeReadings, modelLimit, readReadings, stallHolds, writeReading } from "./limits.ts";
 
 const NOW = Date.parse("2026-03-04T12:00:00Z");
@@ -169,6 +177,72 @@ describe("accountReading", () => {
   it("keeps its two times out of the merge, which goes on into stored facts", () => {
     const list = [reading("s1", 30)];
     expect(accountReading(list, null, opts).usage).toEqual(mergeReadings(list, opts));
+  });
+});
+
+describe("lastLimits", () => {
+  const CODEX = "codex:/acct/codex";
+  const last = (/** @type {any[]} */ list, asked = new Map()) =>
+    lastLimits({ folders: ["/a"], asked, read: () => list });
+
+  it("gives a program's own account its last figures, however old and past their reset, and readAccounts still none", () => {
+    const at = iso(NOW - 9 * HOUR);
+    const windows = {
+      fiveHour: { percent: 80, at, changedAt: at, resetsAt: iso(NOW - 5 * HOUR) },
+      sevenDay: { percent: 9, at, changedAt: at, resetsAt: iso(NOW + HOUR) },
+    };
+    const list = [{ session: "s1", account: CODEX, windows }];
+    const t = NOW - 9 * HOUR;
+    expect(last(list).get(CODEX)).toEqual({
+      five_hour: { percent: 80, resetsAt: NOW - 5 * HOUR, at: t, changedAt: t },
+      weekly: { percent: 9, resetsAt: NOW + HOUR, at: t, changedAt: t },
+    });
+    expect(accountsIn(list, [CODEX]).get(CODEX)?.usage.known).toBe(false);
+    expect(accountReading(list, CODEX, { now: NOW, staleMs: Infinity }).usage.fiveHour).toBeNull();
+  });
+
+  it("names an account only a session that left it knew", () => {
+    const { windows } = reading("s1", 30);
+    const list = [reading("s1", 5, { account: "/acct/quiet", left: [{ account: "/acct/ember", windows }] })];
+    expect(last(list).get("/acct/ember")?.five_hour?.percent).toBe(30);
+  });
+
+  it("dates an asked figure by when it changed, and one not given keeps its last", () => {
+    const resetsAt = NOW + HOUR;
+    const ask = (/** @type {any} */ before, /** @type {any} */ windows, /** @type {number} */ now) =>
+      nextAsked(before, windows, { account: "/acct/ember", now });
+    const both = { weekly: { percent: 45, resetsAt }, "weekly:fable": { percent: 7, resetsAt } };
+    const first = ask(null, both, NOW - 3 * MIN);
+    const again = ask(first, { weekly: { percent: 45, resetsAt } }, NOW - MIN);
+    expect(last([], new Map([["/acct/ember", again]])).get("/acct/ember")).toEqual({
+      weekly: { percent: 45, resetsAt, at: NOW - MIN, changedAt: NOW - 3 * MIN },
+      "weekly:fable": { percent: 7, resetsAt, at: NOW - 3 * MIN, changedAt: NOW - 3 * MIN },
+    });
+  });
+});
+
+describe("lastLimits, of several readings", () => {
+  const week = (/** @type {string} */ session, /** @type {any} */ w) => ({
+    session,
+    windows: {
+      sevenDay: { ...w, at: iso(w.at), changedAt: iso(w.changedAt), resetsAt: w.resetsAt && iso(w.resetsAt) },
+    },
+  });
+  const weekly = (/** @type {any[]} */ ...list) =>
+    lastLimits({ folders: ["/a"], asked: new Map(), read: () => list }).get(null)?.weekly;
+
+  it("takes the figure that changed last over one with a later reset, and one with no reset over an old dated one", () => {
+    const former = week("s1", { percent: 60, resetsAt: NOW + 9 * HOUR, at: NOW, changedAt: NOW - HOUR });
+    const now = { percent: 5, at: NOW - MIN, changedAt: NOW - MIN };
+    expect(weekly(former, week("s2", { ...now, resetsAt: NOW + HOUR }))?.percent).toBe(5);
+    expect(weekly(former, week("s2", { ...now, resetsAt: null }))?.percent).toBe(5);
+  });
+
+  it("dates a figure by the last reading that held it, whichever changed last", () => {
+    const resetsAt = NOW + HOUR;
+    const idle = week("s1", { percent: 31, resetsAt, at: NOW - HOUR, changedAt: NOW - HOUR });
+    const confirmed = week("s2", { percent: 31, resetsAt, at: NOW, changedAt: NOW - 2 * HOUR });
+    expect(weekly(idle, confirmed)).toMatchObject({ percent: 31, at: NOW, changedAt: NOW - HOUR });
   });
 });
 

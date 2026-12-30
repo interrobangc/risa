@@ -145,7 +145,7 @@ describe("backlog inbox with an inbox store", () => {
     const before = storeCommits();
     let r = backlog("inbox", "add", "bug", "Sign-in can be submitted twice");
     expect(r.status).toBe(3);
-    expect(r.err).toContain("B-1  triaged");
+    expect(r.err).toEqual(lineWith("B-1", "triaged"));
     r = backlog("inbox", "add", "feature", "Dark mode for the dashboard");
     expect(r.status).toBe(3);
     expect(r.err).toEqual(lineWith("unfiled", "Dark mode for the dashboard"));
@@ -189,8 +189,8 @@ describe("the store CLI", () => {
     expect(onStore("sample.md")).toContain("## Chores\n\n- Rotate the staging keys");
     const like = storeCli("add", "--project", "sample", "bug", "Sign-in can be submitted twice");
     expect(like.status).toBe(3);
-    expect(like.err).toContain("B-1  triaged");
-    expect(storeCli("list", "--project", "sample").out).toContain("chore     Rotate the staging keys");
+    expect(like.err).toEqual(lineWith("B-1", "triaged"));
+    expect(storeCli("list", "--project", "sample").out).toEqual(lineWith("chore", "Rotate the staging keys"));
     expect(storeCli("remove", "--project", "sample", "staging keys").status).toBe(0);
   });
 

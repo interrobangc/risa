@@ -273,7 +273,7 @@ export async function awayCommand(
       if (!was?.on) out("Away mode was off already.");
       else
         out(
-          `Away mode is off: question dialogs open again. ${relays ? "Tell the backlog session, which shows the user what waited" : "Now show the user what waited"} (\`${toolCmd.prd} asks\`).`,
+          `Away mode is off. ${relays ? "Tell the backlog session, which shows the user what waited" : "Now show the user what waited"} (\`${toolCmd.prd} asks\`).`,
         );
       return 0;
     }

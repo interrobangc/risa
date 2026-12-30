@@ -111,7 +111,7 @@ describe("the context watch on the facts it is handed", () => {
     }
   });
 
-  it("refuses a question dialog where nobody watches, and holds no call that never opened", () => {
+  it("refuses every question dialog, and holds no call that never opened", () => {
     const ask = { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_use_id: "q1" };
     const running = (/** @type {ReturnType<typeof turn>} */ t) =>
       readHeartbeats(join(t.root, ".heartbeat"), () => true).flatMap((h) => Object.keys(h.running ?? {}));
@@ -122,8 +122,11 @@ describe("the context watch on the facts it is handed", () => {
     });
     expect(running(planner)).toEqual([]);
     const backlog = turn("backlog", "backlog", 1000, ask);
-    expect(backlog.output).toBe("");
-    expect(running(backlog)).toEqual(["q1"]);
+    expect(JSON.parse(backlog.output).hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("Ask in plain text"),
+    });
+    expect(running(backlog)).toEqual([]);
   });
 
   it("loads no other area's jobs, plans, backlog or slices, at once or on a call", () => {

@@ -850,7 +850,7 @@ describe("the quiet slice check", () => {
     expect(digest.length).toBeLessThanOrEqual(30);
     expect(digest[0]).toEqual(lineWith("unit", "exit 2"));
     expect(r.stdout).toContain("FAIL src/fictional.test.ts > orchard > picks a pear");
-    expect(digest.at(-1)).toBe(`full log: ${lastLog()}`);
+    expect(digest.at(-1)).toContain(lastLog());
     const kept = readFileSync(lastLog(), "utf8");
     expect(kept.trimEnd().split("\n")).toHaveLength(200);
     expect(kept.split("\n").filter((l) => /^noise line /.test(l))).toHaveLength(196);

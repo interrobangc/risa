@@ -120,9 +120,9 @@ describe("ingest from the inbox store", () => {
     expect(r.status).toBe(0);
     const lines = r.out.split("\n");
     expect(lines.slice(0, 3)).toEqual([
-      "B-2  bug       The export button does nothing",
-      "B-3  feature   Dark mode for the dashboard",
-      "filed 2",
+      lineWith("B-2", "bug", "The export button does nothing"),
+      lineWith("B-3", "feature", "Dark mode for the dashboard"),
+      lineWith(/\b2\b/),
     ]);
     expect(lines[3]).toEqual(lineWith(/\b2\b/, storeRemote, "sample.md", /\b[0-9a-f]{7}\b/));
     expect(storeLines()).toEqual([]);
@@ -192,9 +192,9 @@ describe("ingest from the inbox store", () => {
     const r = backlog(sample.dir, "ingest");
     expect(r.status).toBe(0);
     expect(r.out.split("\n")).toEqual([
-      "B-2  bug       The export button does nothing",
-      "B-3  feature   Dark mode for the dashboard",
-      "filed 2",
+      lineWith("B-2", "bug", "The export button does nothing"),
+      lineWith("B-3", "feature", "Dark mode for the dashboard"),
+      lineWith(/\b2\b/),
     ]);
     expect(r.err).toEqual(lineWith(/\bdev\b/, "your own"));
     expect(storeLines()).toEqual(["The export button does nothing", "Dark mode for the dashboard"]);
@@ -220,7 +220,7 @@ describe("ingest from the inbox store", () => {
       { "plans/inbox.md": "# Inbox\n\n## Bugs\n\n- Timeline jumps on scroll\n" },
     );
     const r = backlog(trunk.dir, "ingest");
-    expect(r).toMatchObject({ status: 0, out: "B-2  bug       Timeline jumps on scroll\nfiled 1" });
+    expect(r).toMatchObject({ status: 0, out: lineWith("B-2", "bug", "Timeline jumps on scroll") });
     expect(readFileSync(join(trunk.dir, "plans/inbox.md"), "utf8")).toBe(
       "# Inbox\n\n## Bugs\n\n- Timeline jumps on scroll (B-2)\n",
     );

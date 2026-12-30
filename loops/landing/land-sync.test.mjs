@@ -5,14 +5,10 @@
 // The shared helpers are test-support/land-gate-fixture.mjs's.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 
 import { GATE_LANDING, out, useGateRepos } from "../test-support/land-gate-fixture.mjs";
 import { lineWith } from "../test-support/line-with.ts";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-
-// A landing's limit: a case that lands runs near the default even on an idle machine.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const gate = useGateRepos();
 

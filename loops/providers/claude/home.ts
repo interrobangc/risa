@@ -43,7 +43,7 @@ export interface ClaudeChoice {
 export const defaultHome = (env = process.env) => join(env.HOME || homedir(), ".claude");
 
 /** The config folder a claude with ENV uses. */
-export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || join(homedir(), ".claude");
+export const claudeHome = (env = process.env) => env[CLAUDE_DIR] || defaultHome(env);
 
 /** Where a claude with ENV keeps its project transcripts. */
 export const claudeProjects = (env: Env = process.env): string =>

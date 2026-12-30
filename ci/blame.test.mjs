@@ -27,6 +27,7 @@ import { tierData, tiersFrom } from "./tier-data.mjs";
 import { MAX_MESSAGE } from "./verdict-shape.mjs";
 import { buildVerdict, failureMessage, staticCrash } from "./write-verdict.mjs";
 import { backlogIds, sharedNames } from "../loops/config/config.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const SHA = "a".repeat(40);
 const DEV = "d".repeat(40);
@@ -1177,7 +1178,7 @@ describe("filing a dev failure", () => {
     const first = world({ ...braking, dev });
     await run(first);
     expect(first.board).toHaveLength(1);
-    expect(first.board[0].text).toBe(`dev brake B-900 ${keyMark(findingKey(test1))}: ${UNIT}: one`);
+    expect(first.board[0].text).toEqual(lineWith("dev", "B-900", keyMark(findingKey(test1)), UNIT, "one"));
 
     const again = world({ ...braking, dev, notices: first.board });
     await run(again);
@@ -1253,7 +1254,7 @@ describe("the trunk in blame's words", () => {
     const w = world({ ...braking, dev: devBrake() });
     await onMain(w);
     expect(w.board).toHaveLength(1);
-    expect(w.board[0].text).toBe(`main brake ${id} ${keyMark(placed.key)}: ${UNIT}: one`);
+    expect(w.board[0].text).toEqual(lineWith("main", id, keyMark(placed.key), UNIT, "one"));
     expect(noticeKey(w.board[0].text, "main")).toBe(placed.key);
     const [found] = w.filings[0].findings;
     for (const word of [`${UNIT}: one`, "main"]) expect(found.title).toContain(word);

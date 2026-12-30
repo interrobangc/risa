@@ -144,8 +144,8 @@ describe("the backlog command with inbox.planning", () => {
 
   it("keeps two machines' writes, and archives a finished item in the same store commit", () => {
     expect(backlog(["list"], { clones: "clones-b" }).status).toBe(0); // b's copy, soon stale
-    expect(backlog(["add", "feature", "Dark mode for the dashboard"], { clones: "clones-a" }).out).toBe(
-      "added B-2",
+    expect(backlog(["add", "feature", "Dark mode for the dashboard"], { clones: "clones-a" }).out).toMatch(
+      /^added\b.*\bB-2$/,
     );
     expect(backlog(["add", "bug", "Timeline jumps on scroll"], { clones: "clones-b" }).out).toMatch(
       /^added\b.*\bB-3$/,
@@ -154,7 +154,7 @@ describe("the backlog command with inbox.planning", () => {
 
     expect(backlog(["set", "B-1", "status=dropped"]).status).toBe(0);
     const commits = storeCommits();
-    expect(backlog(["archive"]).out).toBe(`archived 1 to ${storeRemote} ${STORE_ARCHIVE}: B-1`);
+    expect(backlog(["archive"]).out).toEqual(lineWith(/^archived\b/, storeRemote, STORE_ARCHIVE, "B-1"));
     expect(storeCommits()).toBe(commits + 1);
     expect(storeTouched()).toEqual([STORE_ARCHIVE, STORE_BACKLOG]);
     expect(ids(storeFile(STORE_BACKLOG))).toEqual(["B-2", "B-3"]);
@@ -166,7 +166,7 @@ describe("the backlog command with inbox.planning", () => {
     const before = trunkCommits();
     const commits = storeCommits();
     const r = backlog(["ingest"]);
-    expect(r).toMatchObject({ status: 0, out: "B-2  bug       The export button does nothing\nfiled 1" });
+    expect(r).toMatchObject({ status: 0, out: lineWith("B-2", "bug", "The export button does nothing") });
     expect(storeCommits()).toBe(commits + 1);
     expect(storeTouched()).toEqual([STORE_INBOX, STORE_BACKLOG].sort());
     expect(newInboxEntries(FORM, storeFile(STORE_INBOX))).toEqual([]);

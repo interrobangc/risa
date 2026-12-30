@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 
 import { brakeNotice } from "../../ci/brake-notice.mjs";
 import { createNotice } from "../attention/door.ts";
@@ -16,12 +16,9 @@ import {
   out,
   useGateRepos,
 } from "../test-support/land-gate-fixture.mjs";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { lineWith } from "../test-support/line-with.ts";
-
-// A landing's limit: a case that lands runs near the default even on an idle machine.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const gate = useGateRepos();
 const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
