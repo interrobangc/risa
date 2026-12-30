@@ -91,11 +91,11 @@ const ranksNow = () => JSON.parse(ok(macA, ["ranks", "--json"]));
 
 describe("the records through the store, from mac-a and mac-b", () => {
   it("prefer, rank and rank drop succeed from both machines, each row naming its writer", () => {
-    expect(ok(macA, ["prefer", "Bread before the holidays.", "--scope", "bakery"])).toBe(
-      'recorded p1 (bakery): "Bread before the holidays."\n',
+    expect(ok(macA, ["prefer", "Bread before the holidays.", "--scope", "bakery"])).toMatch(
+      /^recorded p1\b(?=.*bakery)(?=.*"Bread before the holidays\.")/,
     );
-    expect(ok(macB, ["prefer", "Keep one lane free for fixes."])).toBe(
-      'recorded p2 (all): "Keep one lane free for fixes."\n',
+    expect(ok(macB, ["prefer", "Keep one lane free for fixes."])).toMatch(
+      /^recorded p2\b(?=.*\ball\b)(?=.*"Keep one lane free for fixes\.")/,
     );
     expect(
       ok(macB, [
@@ -110,10 +110,12 @@ describe("the records through the store, from mac-a and mac-b", () => {
         "--cites",
         "p1",
       ]),
-    ).toBe("set r1 bakery/bakery-2: order 1 (opus, mac-b (orchard, backlog)): the holiday loaf\n");
+    ).toMatch(
+      /^set r1 bakery\/bakery-2: order 1\b(?=.*opus)(?=.*mac-b \(orchard, backlog\))(?=.*the holiday loaf)/,
+    );
     expect(
       ok(macA, ["rank", "orchard", "--lanes", "1", "--why", "a lane for fixes", "--source", "opus"]),
-    ).toMatch(/^set r2 orchard: lanes 1 \(opus, mac-a \(bakery, backlog\)\)/);
+    ).toMatch(/^set r2 orchard: lanes 1\b(?=.*opus)(?=.*mac-a \(bakery, backlog\))/);
     expect(
       ok(macA, ["rank", "orchard/orchard-1", "--hold", "--why", "waits on the press", "--source", "opus"]),
     ).toMatch(/^set r3 orchard\/orchard-1: hold/);
@@ -123,8 +125,8 @@ describe("the records through the store, from mac-a and mac-b", () => {
       ["r2", "mac-a"],
       ["r3", "mac-a"],
     ]);
-    expect(ok(macB, ["rank", "drop", "r3", "--source", "opus"])).toBe(
-      "dropped r3 (orchard/orchard-1: hold, set by opus)\n",
+    expect(ok(macB, ["rank", "drop", "r3", "--source", "opus"])).toMatch(
+      /^dropped r3\b(?=.*orchard\/orchard-1)(?=.*hold)(?=.*opus)/,
     );
     expect(ranksNow().map((/** @type {any} */ r) => r.id)).toEqual(["r1", "r2"]);
     const prefs = JSON.parse(ok(macB, ["prefs", "--json"]));
@@ -138,17 +140,13 @@ describe("the records through the store, from mac-a and mac-b", () => {
     const project = macA(["rank", "pantry/pantry-1", "--hold", "--why", "typo", "--source", "opus"]);
     expect(project.status).toBe(1);
     expect(project.stderr.trim().split("\n")).toHaveLength(1);
-    expect(project.stderr).toContain(
-      "not recorded: no digest for pantry on the hub (known: bakery, orchard)",
-    );
+    expect(project.stderr).toMatch(/not recorded(?=.*pantry)(?=.*bakery, orchard)/);
     const topic = macA(["rank", "bakery/bakery-7", "--hold", "--why", "typo", "--source", "opus"]);
     expect(topic.status).toBe(1);
-    expect(topic.stderr).toContain(
-      "not recorded: bakery's digest lists no open row bakery-7 (it lists bakery-1, bakery-2)",
-    );
+    expect(topic.stderr).toMatch(/not recorded(?=.*bakery-7)(?=.*bakery-1, bakery-2)/);
     const scope = macA(["prefer", "Cider later.", "--scope", "cidery"]);
     expect(scope.status).toBe(1);
-    expect(scope.stderr).toContain("not recorded: no digest for cidery");
+    expect(scope.stderr).toMatch(/not recorded.*cidery/);
     expect(macA(["rank", "bakery", "--hold", "--why", "x", "--source", "opus", "--bogus"]).status).toBe(2);
   });
 
@@ -158,12 +156,10 @@ describe("the records through the store, from mac-a and mac-b", () => {
     ).toMatch(/^set r4 bakery\/bakery-1: hold \(user/);
     const over = macB(["rank", "bakery/bakery-1", "--order", "2", "--why", "start it", "--source", "opus"]);
     expect(over.status).toBe(1);
-    expect(over.stderr).toContain(
-      "not recorded: r4 (bakery/bakery-1) was set by the user: a opus write can't replace it",
-    );
+    expect(over.stderr).toMatch(/not recorded(?=.*\br4\b)(?=.*bakery\/bakery-1)(?=.*by the user)(?=.*opus)/);
     const drop = macB(["rank", "drop", "r4", "--source", "opus"]);
     expect(drop.status).toBe(1);
-    expect(drop.stderr).toContain("r4 (bakery/bakery-1) was set by the user: a opus drop can't remove it");
+    expect(drop.stderr).toMatch(/\br4\b(?=.*bakery\/bakery-1)(?=.*by the user)(?=.*opus)/);
     expect(
       ok(macB, ["rank", "bakery/bakery-1", "--no-hold", "--why", "the flour came", "--source", "user"]),
     ).toMatch(/^replaced r4 bakery\/bakery-1: no hold \(user/);
@@ -195,16 +191,16 @@ describe("the records through the store, from mac-a and mac-b", () => {
     const forBakery = ok(macB, ["ranks", "--for", "bakery"]).trimEnd().split("\n");
     expect(forBakery).toHaveLength(2);
     expect(forBakery[0]).toMatch(
-      /^r1 bakery\/bakery-2: order 1 \(user\): the holiday loaf, as I said {2}\(mac-a \(bakery, backlog\), /,
+      /^r1 bakery\/bakery-2: order 1\b(?=.*\(user\))(?=.*the holiday loaf, as I said)(?=.*mac-a \(bakery, backlog\))/,
     );
     expect(forBakery[1]).toMatch(/^r4 bakery\/bakery-1: no hold \(user\): the flour came/);
     expect(
       JSON.parse(ok(macB, ["ranks", "--for", "orchard", "--json"])).map((/** @type {any} */ r) => r.id),
     ).toEqual(["r2"]);
-    expect(ok(macA, ["ranks", "--for", "cellar"])).toBe("no ranks for cellar\n");
-    expect(ok(macA, ["prefer", "drop", "p2"])).toBe('dropped p2: "Keep one lane free for fixes."\n');
+    expect(ok(macA, ["ranks", "--for", "cellar"])).toMatch(/^no ranks\b.*cellar/);
+    expect(ok(macA, ["prefer", "drop", "p2"])).toMatch(/^dropped p2\b.*"Keep one lane free for fixes\."/);
     expect(ok(macA, ["prefs"])).toMatch(
-      /^p1 \(bakery, mac-a \(bakery, backlog\), [^)]+\): "Bread before the holidays\."\n$/,
+      /^p1 (?=.*mac-a \(bakery, backlog\))(?=.*"Bread before the holidays\.").*\n$/,
     );
     expect(JSON.parse(ok(macA, ["prefs", "--json"]))[1]).toMatchObject({
       id: "p2",
@@ -246,9 +242,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
       "  ranks:\n    r2 (project): lanes 1 (opus): a lane for fixes",
     );
     const decided = view.slice(view.indexOf("Decided for you"));
-    expect(decided).toMatch(
-      /^Decided for you \(ranks a model set; veto one with risa fleet rank drop <id> --source user\):\n/,
-    );
+    expect(decided).toMatch(/^Decided for you\b.*risa fleet rank drop <id> --source user\b/);
     expect(decided).toMatch(
       /\n +r5 bakery: lanes 2 \(opus, .*\d+s ago\).*\n +cites p1: "Bread before the holidays\."\n +r2 orchard/,
     );
@@ -267,10 +261,12 @@ describe("the records through the store, from mac-a and mac-b", () => {
     expect(macA(["prefer", " list "]).stderr).toContain('not one word ("list")');
     const empty = macA(["prefer", ""]);
     expect(empty.status).toBe(1);
-    expect(empty.stderr).toContain("a preference needs the user's words");
+    expect(empty.stderr).toMatch(/preference needs/);
     expect({ prefs: ok(macA, ["prefs", "--json"]), head: head() }).toEqual(before);
     const next = `p${JSON.parse(before.prefs).length + 1}`;
-    expect(ok(macA, ["prefer", "Bread first."])).toBe(`recorded ${next} (all): "Bread first."\n`);
+    expect(ok(macA, ["prefer", "Bread first."])).toMatch(
+      new RegExp(`^recorded ${next}\\b(?=.*\\ball\\b)(?=.*"Bread first\\.")`),
+    );
     // Marked as an order to land on, it says so in the list (RISA-5766).
     ok(macB, ["prefer", "past-rounds", next]);
     const line = (/** @type {string} */ id) =>

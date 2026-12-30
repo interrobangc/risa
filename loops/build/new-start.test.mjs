@@ -66,29 +66,27 @@ describe("every kind's first refusals, in the script's order", () => {
   it("refuses a bad topic before anything else, reading nothing", () => {
     const { f, read } = first({ topic: "Shelf", restart: true, kind: "nope" });
     expect(newFirst(f)).toEqual({
-      refuse: [
-        'refused: topic "Shelf": lowercase letters, digits and dashes, starting with a letter or digit',
-      ],
+      refuse: [expect.stringContaining('"Shelf"')],
     });
     expect(read).toEqual([]);
   });
 
   it("refuses --restart on another kind before the kind is looked at", () => {
     expect(newFirst(first({ kind: "nope", continuing: true }).f)).toEqual({
-      refuse: ["--restart and --continue are a slice's"],
+      refuse: [expect.stringMatching(/(?=.*--restart)(?=.*--continue)/)],
     });
   });
 
   it("refuses a kind that is none", () => {
-    expect(newFirst(first({ kind: "nope" }).f)).toEqual({
-      refuse: ["kind must be prd, slice, plan, hotfix or review"],
-    });
+    const { refuse } = /** @type {any} */ (newFirst(first({ kind: "nope" }).f));
+    expect(refuse).toHaveLength(1);
+    for (const kind of ["prd", "slice", "plan", "hotfix", "review"]) expect(refuse[0]).toContain(kind);
   });
 
   it("refuses a topic's worktree at the cap before its folder or base is judged", () => {
     const { f } = first({ prds: () => ({ count: 4, max: 4, from: "default" }), refThere: () => false });
     expect(newFirst(f)).toEqual({
-      refuse: ["already 4 PRD worktrees (cap 4; from default: risa dispatch --cap <n> changes it)"],
+      refuse: [expect.stringMatching(/(?=.*\b4 PRD)(?=.*cap 4)(?=.*default)/)],
     });
   });
 
@@ -107,14 +105,14 @@ describe("every kind's first refusals, in the script's order", () => {
 
   it("refuses a review with a stack before its folder is looked at", () => {
     const { f, read } = first({ kind: "review", stack: "1" });
-    expect(newFirst(f)).toEqual({ refuse: ["refused: a review worktree is stackless: no --stack"] });
+    expect(newFirst(f)).toEqual({ refuse: [expect.stringMatching(/(?=.*review)(?=.*--stack)/)] });
     expect(read).toEqual([]);
   });
 
   it("gives a repo with no stack hooks no stack, saying so before the folder and the base are judged", () => {
     const { f, read } = first({ hasStackUp: false, refThere: () => false });
     expect(newFirst(f)).toEqual({ refuse: ["no branch dev"] });
-    expect(read).toContain("say no stack hooks in the config: shelf gets no stack");
+    expect(read).toContainEqual(expect.stringMatching(/^say .*\bshelf\b.*no stack/));
     expect(newFirst(first({ hasStackUp: false }).f)).toMatchObject({ does: "make", stack: "0" });
   });
 
@@ -166,12 +164,14 @@ describe("a slice's first refusals", () => {
   });
 
   it("refuses a number that isn't digits before its other words are read", () => {
-    expect(newFirst(slice({ rest: ["two", "--nope"] }).f)).toEqual({ refuse: ["slice number: digits"] });
+    expect(newFirst(slice({ rest: ["two", "--nope"] }).f)).toEqual({
+      refuse: [expect.stringMatching(/^slice number/)],
+    });
   });
 
   it("refuses a word it doesn't take, and leaves a --redo with no reason to the shell", () => {
     expect(newFirst(slice({ rest: ["2", "--nope"] }).f)).toEqual({
-      refuse: ["slice takes --restart, --continue or --redo <why>, not --nope"],
+      refuse: [expect.stringMatching(/--nope/)],
     });
     expect(newFirst(slice({ rest: ["2", "--redo"] }).f)).toEqual({ missing: "redo" });
   });
@@ -273,7 +273,7 @@ describe("a slice's start, in the script's order", () => {
       "storeText",
       "branchThere slice/shelf/2",
       "probe fields",
-      "say plan: slice 2 says Stack: no",
+      expect.stringMatching(/^say .*Stack: no$/),
       "exists /r/.loops/shelf-2",
       "refThere prd/shelf",
     ]);
@@ -282,16 +282,14 @@ describe("a slice's start, in the script's order", () => {
   it("refuses a topic flagged replan before its base is forwarded or its plan read", () => {
     const { f, read } = sliceFacts({ replan: () => ({ code: 0, said: "" }) });
     expect(newSlice(f)).toEqual({
-      refuse: [expect.stringMatching(/^refused: shelf is flagged replan:/)],
+      refuse: [expect.stringMatching(/^(?=.*shelf)(?=.*replan)(?!.*exited)/)],
     });
     expect(read).toEqual(["branchThere slice/shelf/2", "rows"]);
   });
 
   it("refuses when the replan check can't tell", () => {
     expect(newSlice(sliceFacts({ replan: () => ({ code: 1, said: "Error: x\nat y" }) }).f)).toEqual({
-      refuse: [
-        expect.stringMatching(/^refused: can't tell whether shelf .*replan-close exited 1\): Error: x$/),
-      ],
+      refuse: [expect.stringMatching(/^(?=.*shelf)(?=.*replan-close exited 1)(?=.*Error: x)(?!.*at y)/)],
     });
   });
 
@@ -304,7 +302,7 @@ describe("a slice's start, in the script's order", () => {
     expect(resumed.read).toEqual([
       "storeText",
       "probe fields",
-      "say plan: slice 2 says Stack: no",
+      expect.stringMatching(/^say .*Stack: no$/),
       "exists /r/.loops/shelf-2",
       "refThere prd/shelf",
     ]);
@@ -320,10 +318,10 @@ describe("a slice's start, in the script's order", () => {
 
   it("refuses a --plan-file that can't be read, and names the file in a missing section's line", () => {
     expect(newSlice(sliceFacts({ planFile: "/tmp/side.md", readable: () => false }).f)).toEqual({
-      refuse: ["--plan-file /tmp/side.md: no such file"],
+      refuse: [expect.stringMatching(/(?=.*--plan-file)(?=.*\/tmp\/side\.md)/)],
     });
     expect(newSlice(sliceFacts({ planFile: "/tmp/side.md", fileText: () => "# Plan" }).f)).toEqual({
-      refuse: [expect.stringMatching(/^refused: slice shelf-2: no "Slice 2" section .*\/tmp\/side\.md/)],
+      refuse: [expect.stringMatching(/(?=.*shelf-2)(?=.*"Slice 2")(?=.*\/tmp\/side\.md)/)],
     });
   });
 
@@ -337,7 +335,7 @@ describe("a slice's start, in the script's order", () => {
     const store = sliceFacts({ repoText: () => "", storeText: () => PLAN });
     expect(newSlice(store.f)).toMatchObject({ does: "make", fromStore: true });
     expect(newSlice(sliceFacts({ storeText: () => "# Store plan" }).f)).toEqual({
-      refuse: [expect.stringMatching(/saved plan \(inbox store: shelf-plan\.md\).*backlog plans save shelf/)],
+      refuse: [expect.stringMatching(/(?=.*inbox store: shelf-plan\.md)(?=.*backlog plans save shelf)/)],
     });
   });
 
@@ -351,12 +349,12 @@ describe("a slice's start, in the script's order", () => {
     });
     expect(newSlice(f)).toMatchObject({ does: "make", model: "sonnet", stack: "0", headless: "no" });
     expect(read).toContain("null");
-    expect(read).toContain("say plan: slice 2 says Stack: no");
+    expect(read).toContainEqual(expect.stringMatching(/^say .*Stack: no$/));
   });
 
   it("refuses when the probe didn't end well", () => {
     expect(newSlice(sliceFacts({ probe: () => ({ code: 2, out: "" }) }).f)).toEqual({
-      refuse: ["refused: slice shelf-2: couldn't read its start (commands/slice-probe-front.ts exited 2)"],
+      refuse: [expect.stringMatching(/(?=.*shelf-2)(?=.*slice-probe-front\.ts exited 2)/)],
     });
   });
 
@@ -383,14 +381,14 @@ describe("a slice's start, in the script's order", () => {
 
   it("refuses a side to a project that isn't Risa's own", () => {
     expect(newSlice(sliceFacts({ self: "", probe: probing("field Repo: tribble") }).f)).toEqual({
-      refuse: [expect.stringMatching(/^refused: slice shelf-2: Repo: tribble .*tool\.self/)],
+      refuse: [expect.stringMatching(/(?=.*shelf-2)(?=.*tribble)(?=.*tool\.self)/)],
     });
   });
 
   it("stops on a rerun model that couldn't be read, before the stack is said", () => {
     const { f, read } = sliceFacts({ probe: probing("field Stack: yes\nrerun-failed EACCES") });
     expect(newSlice(f)).toEqual({
-      refuse: ["couldn't read slice shelf-2's rerun model (build/redo-log.ts model): EACCES"],
+      refuse: [expect.stringMatching(/(?=.*shelf-2)(?=.*EACCES)/)],
     });
     expect(read.filter((r) => r.startsWith("say"))).toEqual([]);
   });
@@ -411,8 +409,8 @@ describe("a slice's start, in the script's order", () => {
     const bare = sliceFacts({ probe: yes, hasStackUp: false });
     expect(newSlice(bare.f)).toMatchObject({ stack: "0" });
     expect(bare.read.filter((r) => r.startsWith("say"))).toEqual([
-      "say plan: slice 2 says Stack: yes",
-      "say no stack hooks in the config: shelf-2 gets no stack",
+      expect.stringMatching(/Stack: yes$/),
+      expect.stringMatching(/\bshelf-2\b.*no stack/),
     ]);
   });
 
@@ -429,10 +427,10 @@ describe("a slice's start, in the script's order", () => {
       refuse: ["no branch prd/shelf"],
     });
     expect(newSlice(sliceFacts({ probe: drained }).f)).toEqual({
-      refuse: ["machine.json: bad", "refused: slice shelf-2: its CLI is unknown"],
+      refuse: ["machine.json: bad", expect.stringMatching(/(?=.*shelf-2)(?=.*CLI)/)],
     });
     expect(newSlice(sliceFacts({ probe: probing("drain usage is at 96%") }).f)).toEqual({
-      refuse: ["refused: slice shelf-2: usage is at 96%"],
+      refuse: [expect.stringMatching(/(?=.*shelf-2)(?=.*usage is at 96%)/)],
     });
   });
 

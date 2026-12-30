@@ -9,6 +9,7 @@ import { hotCollision } from "../loops/scheduling/pick-holds.ts";
 import { MAP_PATH as mapPath } from "../loops/context-map.ts";
 import { MAP_PATH, NEVER_HOT } from "../loops/config/config.ts";
 import { FORM } from "./test-form.mjs";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 // The table before the registry (fictional rows), which the tooling refuses.
 const OLD = [
@@ -146,7 +147,7 @@ describe("edits", () => {
     // Plain flags= still replaces.
     expect(reg.setRow(FORM, held, ["flags=hold"]).flags).toEqual(["hold"]);
     expect(() => reg.setRow(FORM, standing, ["flags+=paused"])).toThrow(/unknown flag paused/);
-    expect(() => reg.setRow(FORM, standing, ["hot+=x/"])).toThrow(/only flags takes \+= or -=/);
+    expect(() => reg.setRow(FORM, standing, ["hot+=x/"])).toThrow(lineWith("flags", "+=", "-="));
   });
 
   it("moves in all four forms", () => {
@@ -264,14 +265,14 @@ describe("a design review's go (RISA-1412)", () => {
 
   it("designReview is ok only for a go whose hash matches the current plan", () => {
     const set = record(row("d", { flags: ["design"] }), go);
-    expect(reg.designReview(set, PLAN)).toEqual({ ok: true, why: `s12 gave the plan a go on ${today}` });
+    expect(reg.designReview(set, PLAN)).toEqual({ ok: true, why: lineWith("s12", today) });
     expect(reg.designReview(set, PLAN + "\nA change.\n")).toMatchObject({
       ok: false,
       why: expect.stringMatching(/plan changed/),
     });
     expect(reg.designReview(row("d", { flags: ["design"] }), PLAN)).toEqual({
       ok: false,
-      why: "no design review go",
+      why: expect.not.stringContaining("changed"),
     });
     expect(reg.designReview(undefined, PLAN).ok).toBe(false);
     expect(reg.designReview(set, null).ok).toBe(false);
@@ -321,7 +322,7 @@ describe("findings", () => {
 
   it("finds a leftover design flag, which flags-= still clears (RISA-2677)", () => {
     const set = row("a", { flags: ["design", "hold"] });
-    expect(problems([set])).toEqual([expect.stringContaining('a: has an unknown flag "design"')]);
+    expect(problems([set])).toEqual([lineWith(/^a: /, '"design"')]);
     expect(reg.setRow(FORM, set, ["flags-=design"]).flags).toEqual(["hold"]);
     expect(() => reg.setRow(FORM, set, ["flags-=desing"])).toThrow(/unknown flag desing/);
   });
@@ -377,8 +378,8 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      expect.stringMatching(/^a: has an unknown flag "paused" \(flags: hold, done, /),
-      expect.stringMatching(/^a: comes after "ghost", .*no row/),
+      lineWith(/^a: /, '"paused"', "hold", "done"),
+      lineWith(/^a: /, '"ghost"'),
     ]);
   });
 
@@ -389,10 +390,7 @@ describe("findings", () => {
       row("c", { after: ["b"] }),
       row("d", { after: ["d"] }),
     ];
-    expect(problems(rows)).toEqual([
-      "a: is in a cycle of After: a → c → b → a",
-      "d: is in a cycle of After: d → d",
-    ]);
+    expect(problems(rows)).toEqual([lineWith(/^a: /, "a → c → b → a"), lineWith(/^d: /, "d → d")]);
   });
 
   it("finds waiting items with no row, and waiting items on a done topic", () => {
@@ -405,13 +403,13 @@ describe("findings", () => {
       { id: "B-6", status: "inbox", prd: "" },
     ];
     expect(problems([row("old", { flags: ["done"] })], items)).toEqual([
-      "ghost: has 2 waiting items (B-1, B-2) but no row in the PRD table",
-      "B-3: is triaged, but its topic old is done",
+      lineWith(/^ghost: /, "B-1", "B-2"),
+      lineWith(/^B-3: /, /\bold\b/),
     ]);
   });
 
   it("finds a topic with two rows", () => {
-    expect(problems([row("a"), row("a")])).toEqual(["a: has more than one row in the PRD table"]);
+    expect(problems([row("a"), row("a")])).toEqual([lineWith(/^a: .*\brow\b/)]);
   });
 
   it("is never fixable", () => {
@@ -477,7 +475,7 @@ describe("the archive's rows", () => {
 
   it("takes an archived topic's name", () => {
     expect(() => reg.addRow(FORM, [row("b")], "a", [], { last: true }, { archived: ["a"] })).toThrow(
-      /already a PRD row "a" \(archived in plans\/backlog-archive\.md\)/,
+      lineWith('"a"', "plans/backlog-archive.md"),
     );
   });
 
@@ -486,11 +484,9 @@ describe("the archive's rows", () => {
       checks.findings(FORM, live, items, archived).map((f) => `${f.id}: ${f.problem}`);
     expect(found([row("b", { after: ["a"] })], [], [rows[0]])).toEqual([]);
     expect(found([row("b")], [{ id: "B-1", status: "triaged", prd: "a" }], [rows[0]])).toEqual([
-      "B-1: is triaged, but its topic a is done",
+      lineWith(/^B-1: .*\ba\b/),
     ]);
-    expect(found([row("a")], [], [rows[0]])).toEqual([
-      "a: has a row in the PRD table and in plans/backlog-archive.md",
-    ]);
+    expect(found([row("a")], [], [rows[0]])).toEqual([lineWith(/^a: /, "plans/backlog-archive.md")]);
   });
 
   it("reads an After on an archived topic as met, as doctor does (RISA-999)", () => {

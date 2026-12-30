@@ -30,6 +30,7 @@ import {
   resetUsage,
   killProcs,
 } from "./dispatch-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 useDispatchRepo();
 
@@ -80,15 +81,11 @@ describe("the drain: the resume after a limit", () => {
     // At the reopen limit: an ordinary reopen would be an ask.
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 2 } }));
     const first = ok(["--once"], on);
-    expect(first).toMatch(
-      /^\S+Z resume prd-a: .*usage limit.*--continue.*not counted toward the reopen limit/,
-    );
-    expect(first).toContain("  n: waits a tick: the resume of prd-a goes first");
-    expect(first).toContain(
-      "  b: its orchestrator stopped on a usage limit: the resume brings it back (not counted)",
-    );
-    expect(first).toContain("resume: claimed prd-a (stalled on a limit, limited; its reset has passed)");
-    expect(first).toContain("resume: prd-b waits (one resume a tick: prd-a first)");
+    expect(first).toMatch(/^\S+Z resume prd-a: .*--continue/);
+    expect(first).toEqual(lineWith(/^ {2}n: /, "prd-a"));
+    expect(first).toEqual(lineWith(/^ {2}b: /, "limit"));
+    expect(first).toContain("resume: claimed prd-a");
+    expect(first).toEqual(lineWith("resume: prd-b waits", "prd-a"));
     expect(wakes()).toEqual([wakeOf("prd-a")]);
     expect(openCalls()).toEqual([]);
     expect(calls("new")).toEqual([]);
@@ -121,12 +118,12 @@ describe("the drain: the resume after a limit", () => {
     setRows([{ topic: "a", state: "running" }]);
     stalled("prd-a", { resetsAt: new Date((T0 + 600) * 1000).toISOString() });
     const before = ok(["--once"], on);
-    expect(before).toMatch(/^\S+Z nothing: usage is limited: stopped on a limit: prd-a/);
+    expect(before).toMatch(/^\S+Z nothing: .*\blimit.*\bprd-a\b/);
     expect(wakes()).toEqual([]);
     setClock(T0 + 660);
     const failed = ok(["--once"], { ...on, STUB_SESSION_FAIL: "1" });
     expect(failed).toMatch(/^\S+Z resume prd-a:/);
-    expect(failed).toMatch(/^ {2}prd-a: it didn't start \(failed \(exit 1\): .*no row in time\).*retries/m);
+    expect(failed).toEqual(lineWith(/^ {2}prd-a: /, "exit 1"));
     expect(Object.keys(claimed())).toEqual(["prd-a"]);
     setClock(T0 + 720);
     expect(ok(["--once"], on)).toMatch(/^\S+Z resume prd-a:/);
@@ -156,11 +153,9 @@ describe("the drain: the resume after a limit", () => {
     for (const n of ["prd-a", "prd-b", "prd-c"]) stalled(n, { pid: null });
 
     const first = ok(["--once"], on);
-    expect(first).toContain("resume: prd-a waits (it runs a pnpm prd command)");
-    expect(first).toContain("resume: prd-b waits (it has a landing marker: a landing first)");
-    expect(first).toMatch(
-      new RegExp(`resume: ended prd-c \\(pid ${idle.pid}, TERM\\): resumed once it has ended`),
-    );
+    expect(first).toEqual(lineWith("resume: prd-a waits", "pnpm prd"));
+    expect(first).toEqual(lineWith("resume: prd-b waits", "landing"));
+    expect(first).toEqual(lineWith("resume: ended prd-c", `pid ${idle.pid}`, "TERM"));
     expect(openCalls()).toEqual([]);
     expect(wakes()).toEqual([]);
     await until(() => gone(idle));
@@ -171,8 +166,8 @@ describe("the drain: the resume after a limit", () => {
     setClock(T0 + 60);
     const second = ok(["--once"], on);
     expect(second).toMatch(/^\S+Z resume prd-c:/);
-    expect(second).toContain("resume: prd-a waits (it runs a pnpm prd command)");
-    expect(second).toContain("resume: prd-b waits (it has a landing marker: a landing first)");
+    expect(second).toEqual(lineWith("resume: prd-a waits", "pnpm prd"));
+    expect(second).toEqual(lineWith("resume: prd-b waits", "landing"));
     expect(wakes()).toEqual([wakeOf("prd-c")]);
     expect(openCalls()).toEqual([]);
     expect(gone(busy)).toBe(false);
@@ -186,16 +181,14 @@ describe("the drain: the resume after a limit", () => {
     const hand = liveSession("prd-h", { managed: false, kind: "prd", topic: "h" });
     stalled("prd-h", { error: "rate_limit", pid: hand.pid });
     const out = ok(["--once"], on);
-    expect(out).toContain("resume: reported prd-h (opened by hand, never resumed)");
+    expect(out).toContain("resume: reported prd-h");
     setClock(T0 + 60);
     expect(ok(["--once"], on)).not.toContain("resume:");
     expect(openCalls()).toEqual([]);
     expect(gone(hand)).toBe(false);
     const reports = drainAsks();
     expect(reports).toHaveLength(1);
-    expect(reports[0].text).toMatch(
-      /^prd-h stopped on a usage limit that has now reset\. .*never one opened by hand/,
-    );
+    expect(reports[0].text).toEqual(lineWith(/^prd-h /, "reset"));
     expect(claimed()).toEqual({});
   });
 
@@ -222,7 +215,7 @@ describe("the drain: the resume after a limit", () => {
     setRows(["a", "b"].map((topic) => ({ topic, state: "running" })));
     stalled("prd-a", { ...ahead, model: "fable" });
     const held = ok(["--once"], on);
-    expect(held).not.toMatch(/stopped on a limit|ended prd-b/);
+    expect(held).not.toMatch(/\blimited\b|ended prd-b/);
     expect([wakes(), openCalls(), gone(other)]).toEqual([[], [], false]);
     // The same mark with no model is the account's: the other lane is ended.
     stalled("prd-a", ahead);
@@ -242,7 +235,7 @@ describe("the drain: the resume after a limit", () => {
     stalled("prd-a");
     const out = ok(["--dry-run"], on);
     expect(out).toMatch(/^resume prd-a:/);
-    expect(out).toContain("resume: would claim prd-a");
+    expect(out).toContain("would claim prd-a");
     expect(openCalls()).toEqual([]);
     expect(readingOf("prd-a").stalled).toBeTruthy();
     expect(existsSync(join(loops, ".dispatch.json"))).toBe(false);

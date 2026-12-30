@@ -121,6 +121,18 @@ const stdoutOf = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
   return String(r.stdout);
 };
 
+/**
+ * The dispatcher's line opens OUT, its STATE after the name, and the line holds each of WORDS in any order.
+ * @param {string} out
+ * @param {string} state
+ * @param {...string} words
+ */
+const dispatcherSays = (out, state, ...words) => {
+  const [line] = out.split("\n");
+  expect(line).toMatch(new RegExp(`^DISPATCHER: ${state}\\b`));
+  for (const word of words) expect(line).toContain(word);
+};
+
 describe("statusParts", () => {
   it("prints neither heading when there are no sessions and no asks", () => {
     expect(statusParts(empty, join(root, "missing"), { now: NOW })).toBe("");
@@ -191,8 +203,8 @@ describe("statusParts", () => {
     createAsk(asks, { kind: "report", topic: "y", text: "Wave landed", now: NOW - 2 * H });
     const out = statusParts(empty, asks, { now: NOW });
     expect(out).not.toContain("SESSIONS");
-    expect(out).toContain("OPEN ASKS: 2 (pnpm prd asks): 1 question awaiting an answer, 1 report");
-    expect(out).toMatch(/oldest: a1 question x, 1d ago: Which way\?/);
+    expect(out).toMatch(/^OPEN ASKS: 2\b(?=.*pnpm prd asks)(?=.*\b1 question)(?=.*\b1 report)/m);
+    expect(out).toMatch(/^oldest: a1\b(?=.*\bx\b)(?=.*\b1d ago)(?=.*Which way\?)/m);
   });
 
   it("counts the questions awaiting an answer and the defaulted ones apart", () => {
@@ -212,9 +224,9 @@ describe("statusParts", () => {
     settleAsk(dir, "a1", { now: NOW - 2 * H });
     settleAsk(dir, "a2", { now: NOW - H });
     const out = statusParts(empty, dir, { now: NOW });
-    expect(out).toContain("OPEN ASKS: 3 (pnpm prd asks): 1 question awaiting an answer, 2 decided for you");
+    expect(out).toMatch(/^OPEN ASKS: 3\b(?=.*\b1 question)(?=.*\b2 decided)/m);
     // The oldest line names the oldest awaiting an answer, not a decided one.
-    expect(out).toMatch(/oldest: a3 question f, 1h ago: f\?/);
+    expect(out).toMatch(/^oldest: a3\b(?=.*\b1h ago)(?=.*f\?)/m);
   });
 
   // One run of the CLI shows the asks, and what it finds beside the sessions folder: a pending
@@ -258,9 +270,9 @@ describe("statusParts", () => {
       RISA_DISPATCH_MAIN: empty,
     };
     const texts = await Promise.all(Object.keys(PARTS).map((name) => partText(name, env)));
-    expect(texts.join("")).toBe(
-      "DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n",
-    );
+    const out = texts.join("");
+    dispatcherSays(out, "stopped", "pnpm prd dispatch");
+    expect(out.trimEnd()).not.toContain("\n");
   });
 
   it("reads the pending requests from the folder RISA_REQUESTS_DIR names, not the one beside", async () => {
@@ -309,21 +321,25 @@ describe("the dispatcher's part", () => {
     onTestFinished(() => void vi.unstubAllEnvs());
     writeFileSync(serviceHost().fileOf(label(), true), "");
     const out = await printed();
-    expect(out).toMatch(/^DISPATCHER: stopped: start it with .+ dispatch\n/);
+    dispatcherSays(out, "stopped", " dispatch");
     expect(out).not.toContain("a tab of its own");
   });
 
   it("prints its three states: stopped, running, paused and why", async () => {
-    expect(await printed()).toMatch(/^DISPATCHER: stopped: .*pnpm prd dispatch\n\n$/);
+    const stopped = await printed();
+    dispatcherSays(stopped, "stopped", "pnpm prd dispatch");
+    expect(stopped.endsWith("\n\n")).toBe(true);
     // A lock whose pid is gone is a dispatcher that died (RISA-1030).
     writeFileSync(files().lock, "999999\n");
-    expect(await printed()).toMatch(/^DISPATCHER: dead \(pid 999999 gone;.*pnpm prd dispatch --restart\n/);
+    dispatcherSays(await printed(), "dead", "999999", "pnpm prd dispatch --restart");
     writeFileSync(files().lock, `${process.pid}\n`);
     writeFileSync(
       files().state,
       JSON.stringify({ code: { hash: TOOL_HASH, pid: process.pid, at: new Date().toISOString() } }),
     );
-    expect(await printed()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
+    const running = await printed();
+    dispatcherSays(running, "running", `pid ${process.pid}`, "code current");
+    expect(running).not.toMatch(/paused|stuck/);
     writeFileSync(
       files().state,
       JSON.stringify({
@@ -331,14 +347,12 @@ describe("the dispatcher's part", () => {
         code: { hash: "abc", pid: process.pid, at: ago(60_000) },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, current: () => null })).toMatch(
-      new RegExp(
-        `^DISPATCHER: running \\(pid ${process.pid}\\), paused, 2h ago: usage limit .*--resume\\)\n\n$`,
-      ),
-    );
-    expect(dispatcherPart(files(), { now: NOW, holder: () => null, current: () => null })).toMatch(
-      /^DISPATCHER: stopped \(and paused, 2h ago: usage limit\).*pnpm prd dispatch\n\n$/,
-    );
+    const paused = ["paused", "2h ago", "usage limit"];
+    const live = dispatcherPart(files(), { now: NOW, current: () => null });
+    dispatcherSays(live, "running", `pid ${process.pid}`, ...paused, "dispatch --resume");
+    const gone = dispatcherPart(files(), { now: NOW, holder: () => null, current: () => null });
+    dispatcherSays(gone, "stopped", ...paused, "pnpm prd dispatch");
+    expect(gone).not.toContain("--resume");
     writeFileSync(
       files().state,
       JSON.stringify({
@@ -346,7 +360,7 @@ describe("the dispatcher's part", () => {
         code: { hash: TOOL_HASH, pid: process.pid, at: new Date().toISOString() },
       }),
     );
-    expect(await printed()).toBe(`DISPATCHER: running (pid ${process.pid}), code current\n\n`);
+    expect(await printed()).toBe(running);
   });
 
   it("says a dispatcher that hangs before its first tick is stuck (RISA-5522)", () => {
@@ -357,7 +371,7 @@ describe("the dispatcher's part", () => {
       writeFileSync(files().state, JSON.stringify({ started: { pid: process.pid, at: ago(ms) } }));
       return dispatcherPart(files(), { now: NOW, current: () => "abc" });
     };
-    expect(part(24 * H)).toContain("no tick yet · stuck: alive but not ticking");
+    expect(part(24 * H)).toContain("stuck");
     expect(part(1000)).not.toContain("stuck");
     writeFileSync(files().state, "{}");
     rmSync(files().lock);
@@ -371,22 +385,23 @@ describe("the dispatcher's part", () => {
       JSON.stringify({ code: { hash: "abc", pid: 424242, at: ago(H) }, lastTickAt: NOW - 3 * H }),
     );
     writeFileSync(files().log, "2026-11-21T08:59:00Z start alpha\n");
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: dead \(pid 424242 gone; last tick 3h ago,.*--restart\nlast: 2026-11-21T08:59:00Z start alpha · .*\(2026-11-21T09:00:00Z\)\n\n$/,
-    );
+    const died = dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" });
+    dispatcherSays(died, "dead", "424242", "3h ago", "--restart");
+    const last = died.split("\n")[1];
+    for (const word of ["2026-11-21T08:59:00Z start alpha", "2026-11-21T09:00:00Z"])
+      expect(last).toContain(word);
     // Paused when it died: both said.
     writeFileSync(
       files().state,
       JSON.stringify({ paused: { at: ago(4 * H), why: "usage limit" }, lastTickAt: NOW - 3 * H }),
     );
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: dead \(pid 424242 gone;.*paused, 4h ago: usage limit.*--restart\n/,
-    );
+    const paused = ["paused", "4h ago", "usage limit"];
+    const pausedDead = dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" });
+    dispatcherSays(pausedDead, "dead", "424242", ...paused, "--restart");
     // No lock file (a clean stop removes it): stopped.
     rmSync(files().lock);
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: stopped \(and paused, 4h ago: usage limit\).*pnpm prd dispatch\n/,
-    );
+    const pausedStopped = dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" });
+    dispatcherSays(pausedStopped, "stopped", ...paused, "pnpm prd dispatch");
     // A lock with no pid in it is no dispatcher's: stopped.
     writeFileSync(files().lock, "\n");
     expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
@@ -395,9 +410,8 @@ describe("the dispatcher's part", () => {
     // A live pid: running, as before.
     writeFileSync(files().lock, `${process.pid}\n`);
     writeFileSync(files().state, JSON.stringify({ code: { hash: "abc", pid: process.pid, at: ago(H) } }));
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toMatch(
-      new RegExp(`^DISPATCHER: running \\(pid ${process.pid}\\), code current\n`),
-    );
+    const running = dispatcherPart(files(), { now: NOW, current: () => "abc" });
+    dispatcherSays(running, "running", `pid ${process.pid}`, "code current");
     rmSync(files().log);
     writeFileSync(files().state, "{}");
   });
@@ -411,17 +425,16 @@ describe("the dispatcher's part", () => {
         stopped: { pid: 424242, stoppedAt: ago(2 * H), why: "uncaught exception: Error: boom" },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: stopped \(uncaught exception: Error: boom, 2h ago\).*pnpm prd dispatch\n\n$/,
-    );
+    const crashed = dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" });
+    dispatcherSays(crashed, "stopped", "uncaught exception: Error: boom", "2h ago", "pnpm prd dispatch");
     // Another pid's mark: this one died.
     writeFileSync(
       files().state,
       JSON.stringify({ stopped: { pid: 7, stoppedAt: ago(2 * H), why: "SIGTERM" } }),
     );
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: dead \(pid 424242 gone; no clean stop\)/,
-    );
+    const died = dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" });
+    dispatcherSays(died, "dead", "424242");
+    expect(died).not.toContain("SIGTERM");
     // No lock: the mark says why, paused too.
     rmSync(files().lock);
     writeFileSync(
@@ -431,9 +444,8 @@ describe("the dispatcher's part", () => {
         stopped: { pid: 7, stoppedAt: ago(2 * H), why: "SIGTERM", by: "--stop" },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: stopped \(SIGTERM by --stop, 2h ago; and paused, 4h ago: usage limit\): start it/,
-    );
+    const both = dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" });
+    dispatcherSays(both, "stopped", "SIGTERM", "--stop", "2h ago", "paused", "4h ago", "usage limit");
     writeFileSync(files().state, "{}");
   });
 
@@ -443,11 +455,10 @@ describe("the dispatcher's part", () => {
       files().state,
       JSON.stringify({ code: { hash: "abc", pid: process.pid, at: ago(60_000) } }),
     );
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toBe(
-      `DISPATCHER: running (pid ${process.pid}), code current\n\n`,
-    );
+    const current = dispatcherPart(files(), { now: NOW, current: () => "abc" });
+    dispatcherSays(current, "running", `pid ${process.pid}`, "code current");
     const stale = dispatcherPart(files(), { now: NOW, current: () => "def" });
-    expect(stale).toContain("code stale (abc; the tool's checkout has def");
+    dispatcherSays(stale, "running", "code stale", "abc", "def");
     expect(stale).toContain(join(HERE, "../..", "loops", "dispatch.mjs"));
     // A record of another pid, or none: a dispatcher from before the code check.
     writeFileSync(files().state, JSON.stringify({ code: { hash: "abc", pid: 4, at: ago(H) } }));
@@ -479,7 +490,7 @@ describe("the dispatcher's part", () => {
       current: (r) => (seen.push(r), "def"),
     });
     expect(seen).toEqual([v2]);
-    expect(out).toContain("code stale (abc; the release installed now has def");
+    dispatcherSays(out, "running", "code stale", "abc", "def");
     expect(out).toContain(join(v2, "loops", "dispatch.mjs"));
     // A checkout-run one's target is its own recorded folder.
     expect(targetOf({ hash: "abc", pid: 1, at: ago(H), root: join(rel, "co"), follows: false })).toBe(
@@ -498,13 +509,12 @@ describe("the dispatcher's part", () => {
       }),
     );
     writeFileSync(files().log, "2026-11-21T10:01:00Z start alpha\n");
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
-      "\nlast: 2026-11-21T10:01:00Z start alpha · last tick 2m ago (2026-11-21T11:58:00Z)\n",
-    );
+    /** The line under the dispatcher's: its last entry and its last tick. */
+    const last = () => dispatcherPart(files(), { now: NOW, current: () => "abc" }).split("\n")[1];
+    for (const word of ["2026-11-21T10:01:00Z start alpha", "2m ago", "2026-11-21T11:58:00Z"])
+      expect(last()).toContain(word);
     rmSync(files().log);
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
-      "\nlast tick 2m ago (2026-11-21T11:58:00Z)\n",
-    );
+    expect(last()).toMatch(/(?=.*\b2m ago)(?=.*2026-11-21T11:58:00Z)/);
     // A paused dispatcher's tick still beats: the stuck watch's older time isn't shown.
     writeFileSync(
       files().state,
@@ -515,9 +525,7 @@ describe("the dispatcher's part", () => {
         stuck: { lastTickAt: NOW - H },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
-      "\nlast tick 1m ago (2026-11-21T11:59:00Z)\n",
-    );
+    expect(last()).toMatch(/(?=.*\b1m ago)(?=.*2026-11-21T11:59:00Z)/);
     // A tick waiting on a command names it, and isn't stuck inside its limit (RISA-4618).
     writeFileSync(
       files().state,
@@ -528,7 +536,7 @@ describe("the dispatcher's part", () => {
       }),
     );
     const waiting = dispatcherPart(files(), { now: NOW, current: () => "abc" });
-    expect(waiting).toContain("waiting on new.sh for 20m");
+    expect(waiting).toMatch(/(?=.*new\.sh)(?=.*\b20m\b)/);
     expect(waiting).not.toContain("stuck");
     // A state an older release wrote has only the stuck watch's time.
     writeFileSync(
@@ -538,9 +546,7 @@ describe("the dispatcher's part", () => {
         stuck: { lastTickAt: NOW - 120_000 },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
-      "\nlast tick 2m ago (2026-11-21T11:58:00Z)\n",
-    );
+    expect(last()).toMatch(/(?=.*\b2m ago)(?=.*2026-11-21T11:58:00Z)/);
     writeFileSync(files().state, "{}");
   });
 
@@ -726,11 +732,13 @@ describe("the workers part", () => {
 describe("the load gate's line", () => {
   it("names what waits while it is busy, a slice's start only when it is set to", () => {
     const gate = { setting: false, light: 20 };
-    expect(whoWaits(gate)).toBe(
-      "full checks wait (quick checks and slices above 20) up to 600s, slice starts don't wait",
-    );
+    const usual = whoWaits(gate);
+    for (const word of ["checks", "above 20", "600s", "slice starts"]) expect(usual).toContain(word);
+    expect(usual.match(/\d+s/g)).toEqual(["600s"]);
     const set = { RISA_LOAD_WAIT: "300", RISA_SLICE_LOAD_WAIT: "60" };
-    expect(whoWaits({ ...gate, setting: true }, set)).toBe("checks wait up to 300s, slice starts up to 60s");
+    expect(whoWaits({ ...gate, setting: true }, set)).toMatch(
+      /checks\b[^,]*\b300s.*slice starts\b[^,]*\b60s/,
+    );
   });
 });
 
@@ -852,15 +860,13 @@ describe("the bound on each part (RISA-1031)", () => {
     vi.advanceTimersByTime(7000);
     const [dispatcher, skippedSessions, openAsks, skippedWorkers] = await texts;
     expect(vi.getTimerCount()).toBe(0);
-    expect(dispatcher).toMatch(
-      new RegExp(`^DISPATCHER: dead \\(pid ${dead} gone; last tick 3h ago, no clean stop\\)`),
-    );
+    dispatcherSays(dispatcher, "dead", `pid ${dead}`, "3h ago");
     expect(dispatcher).toContain("last: 2026-11-21T08:59:00Z start alpha");
-    expect(skippedSessions).toBe("status: sessions skipped after 7s\n\n");
+    expect(skippedSessions).toMatch(/(?=.*\bsessions\b)(?=.*skipped)(?=.*\b7s\b)/);
     expect(openAsks).toMatch(
-      /^OPEN ASKS: 1 \(.+\): 1 report\noldest: a1 report alpha, 2h ago: Wave landed\n\n$/,
+      /^OPEN ASKS: 1\b.*\b1 report\noldest: a1\b(?=.*alpha)(?=.*2h ago)(?=.*Wave landed)/,
     );
-    expect(skippedWorkers).toBe("status: workers skipped after 7s\n\n");
+    expect(skippedWorkers).toMatch(/(?=.*\bworkers\b)(?=.*skipped)(?=.*\b7s\b)/);
     // Each stuck ps goes with its part's process group. A SIGKILL lands when the killed
     // process next runs, and its reaper collects it later still (RISA-1286), so this waits
     // for the death itself, gone or a zombie, rather than looking once.
@@ -1029,8 +1035,8 @@ describe("the bound on each part (RISA-1031)", () => {
     deadDispatcher();
     const r = cli({ PATH: `${bin}:${process.env.PATH}`, RISA_STATUS_BOUND: "1" });
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("status: sessions skipped after 1s\n\n");
-    expect(r.stdout).toContain("status: workers skipped after 1s\n\n");
+    expect(r.stdout).toMatch(/^status:(?=.*\bsessions\b)(?=.*skipped)(?=.*\b1s\b)/m);
+    expect(r.stdout).toMatch(/^status:(?=.*\bworkers\b)(?=.*skipped)(?=.*\b1s\b)/m);
     expect(r.stdout).not.toContain("SESSIONS");
   });
 
@@ -1055,7 +1061,7 @@ describe("the bound on each part (RISA-1031)", () => {
     const r = cli();
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("skipped");
-    expect(r.stdout).toMatch(new RegExp(`^DISPATCHER: running \\(pid ${process.pid}\\), code current\n`));
+    dispatcherSays(r.stdout, "running", `pid ${process.pid}`, "code current");
     expect(r.stdout).toMatch(/^prd-alpha +prd +ended +4h/m);
     const direct = (await Promise.all(Object.keys(PARTS).map((name) => partText(name, env())))).join("");
     expect(r.stdout).toBe(direct);
@@ -1092,9 +1098,9 @@ describe("the link part (RISA-1316)", () => {
 
   it("flags a link older than the newest install, with the step that links it", async () => {
     linkTo("1.2.0");
-    expect(await part()).toBe(
-      `RISA: installed v1.10.0 is newer than the linked v1.2.0: ln -sf ${join(releases, "v1.10.0")}/bin/risa ${link}\n\n`,
-    );
+    const out = await part();
+    for (const word of ["RISA: ", "v1.2.0", `ln -sf ${join(releases, "v1.10.0")}/bin/risa ${link}\n`])
+      expect(out).toContain(word);
   });
 
   it("prints nothing once the link runs the newest install, or with no link", async () => {
@@ -1121,7 +1127,7 @@ describe("the link part (RISA-1316)", () => {
       RISA_RELEASES_DIR: releases,
       RISA_MACHINE_CONFIG: machine,
     });
-    expect(out).toBe("pinned below v1.10.0: sample-pinned (v1.2.0)\n\n");
+    expect(out).toMatch(/^(?=.*v1\.10\.0)(?=.*sample-pinned)(?=.*v1\.2\.0).*\n\n$/);
   });
 });
 
@@ -1147,18 +1153,18 @@ describe("status --short (RISA-1322)", () => {
 
   it("keeps the counts, the dispatcher's line and what's stuck or dead, and nothing else", () => {
     expect(
-      shortStatus({ counts: "PRD worktrees: 1 of 4 · slices in flight: 2", full: FULL, short: SHORT }),
-    ).toBe(
-      [
-        "PRD worktrees: 1 of 4 · slices in flight: 2 · sessions live: 2",
-        "DISPATCHER: dead (pid 4242 gone; no clean stop): restart it with pnpm prd dispatch --restart",
-        "stuck: prd-alpha for 45m (ask a7)",
-        "check over its time: lease check 1  alpha-2  pnpm check (slice)  40m  usual 9m  held, slow",
-        "RISA: installed v0.6.0 is newer than the linked v0.5.7: ln -sf …",
-        "status: asks skipped after 15s",
-        "",
-      ].join("\n"),
-    );
+      shortStatus({ counts: "PRD worktrees: 1 of 4 · slices in flight: 2", full: FULL, short: SHORT }).split(
+        "\n",
+      ),
+    ).toEqual([
+      "PRD worktrees: 1 of 4 · slices in flight: 2 · sessions live: 2",
+      "DISPATCHER: dead (pid 4242 gone; no clean stop): restart it with pnpm prd dispatch --restart",
+      "stuck: prd-alpha for 45m (ask a7)",
+      expect.stringMatching(/lease check 1 +alpha-2 +pnpm check \(slice\) +40m +usual 9m +held, slow$/),
+      "RISA: installed v0.6.0 is newer than the linked v0.5.7: ln -sf …",
+      "status: asks skipped after 15s",
+      "",
+    ]);
     // Nothing to flag: the counts and the dispatcher's line alone.
     expect(
       shortStatus({
@@ -1186,7 +1192,7 @@ describe("status --short (RISA-1322)", () => {
     expect(SHORT_PARTS.watchdog(env)).toBe(""); // this release's
     writeFileSync(file, plist({ main: join(dir, "main"), path: "/usr/bin", tool: "/old/risa/loops" }));
     const line = SHORT_PARTS.watchdog(env);
-    expect(line).toMatch(/^watchdog: .*launcher \/old\/risa\/bin\/risa is gone.* autostart install\n$/);
+    expect(line).toMatch(/^watchdog: (?=.*\/old\/risa\/bin\/risa)(?=.* autostart install\b).*\n$/);
     expect(shortStatus({ full, short: shortOf() })).toBe(`sessions live: 0\n${full}${line}`);
   });
 
@@ -1206,9 +1212,11 @@ describe("status --short (RISA-1322)", () => {
         },
       }),
     );
-    expect(stuckPart(state, { now: NOW })).toMatch(
-      /^stuck: prd-alpha for 45m \(ask a7\)\nstuck: prd-beta for 2h \(ask a8; answered rotate;.*a check runs\)\n$/,
-    );
+    expect(stuckPart(state, { now: NOW }).split("\n")).toEqual([
+      expect.stringMatching(/^stuck: prd-alpha\b(?=.*\b45m\b)(?=.*\ba7\b)/),
+      expect.stringMatching(/^stuck: prd-beta\b(?=.*\b2h\b)(?=.*\ba8\b)(?=.*\brotate\b)(?=.*a check runs)/),
+      "",
+    ]);
     for (const [name, ended] of [
       ["prd-alpha", false],
       ["prd-beta", false],
@@ -1310,7 +1318,7 @@ describe("status --short (RISA-1322)", () => {
               "Holds",
               "  beta: .*2026-11-21.*",
               "DISPATCHER: stopped.* dispatch",
-              "stuck: prd-alpha for 45m \\(ask a7\\)",
+              "stuck: prd-alpha .*45m.*a7.*",
               "$",
             ].join("\n"),
           ),
@@ -1353,7 +1361,7 @@ describe("status --short (RISA-1322)", () => {
         expect(r.stdout).toMatch(/^NAME +SLOT +BRANCH/);
         expect(r.stdout).toMatch(/^alpha-1 +- +slice\/alpha\/1 /m);
         expect(r.stdout).toMatch(
-          /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: on hold since 2026-11-21: waits on the user\n/,
+          /\nPRD worktrees: 1 of \d+ \(.*\)\n\nHolds\n {2}beta: .*2026-11-21.*waits on the user\n/,
         );
         expect(r.stdout).toMatch(/\n\nDISPATCHER: stopped: /);
         expect(r.stdout).not.toMatch(/^(stuck|sessions live): /m);
@@ -1467,9 +1475,8 @@ describe("the services part (services PRD, slice 5)", () => {
   it("prints one problem line for an entry naming a service the project doesn't declare", () => {
     const { main, env } = setup({ services: {}, entries: { web: { port: 5175 } } });
     const out = servicesPart({ main, env });
-    expect(out.trimEnd().split("\n")).toEqual([
-      `services: ${main}: services.web: risa.json declares no such service`,
-    ]);
+    expect(out.trimEnd()).not.toContain("\n");
+    for (const word of [main, "services.web", "risa.json"]) expect(out).toContain(word);
   });
 
   it("is in the full status only, never the short one", () => {

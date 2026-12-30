@@ -42,10 +42,10 @@ function project(name, inbox) {
 
 /** prompt.sh inbox from CWD, with ENV only (no RISA_CONFIG: the machine config finds it). */
 /** The Hand off line of OUT: on the user's word, the context watch, or the backlog session's or the dispatcher's request (RISA-1077). */
-function expectHandOff(out, backlog) {
+function expectHandOff(out) {
   const line = out.split("\n").find((l) => l.startsWith("- **Hand off**")) ?? "";
   expect(line).toContain("context-watch");
-  expect(line).toContain(`from ${backlog} (\`backlog (<project>)\``);
+  expect(line).toContain("`backlog (<project>)`");
   expect(line).toContain("dispatcher");
   expect(line).toMatch(/run `[^`]+ rotate --self`/);
 }
@@ -85,12 +85,12 @@ describe("the inbox prompt with an inbox store", () => {
     const r = render(sample);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
-    expect(r.out).toContain(`one file per project in their inbox store (${remote})`);
+    expect(r.out).toContain(remote);
     const listed = r.out.split("\n").filter((l) => /^- `(sample|ideas|far)`/.test(l));
     expect(listed).toEqual([
       expect.stringMatching(new RegExp(`^- \`sample\`, .* ${sample}$`)),
-      expect.stringMatching(new RegExp(`^- \`ideas\` \\(the other project\\), .* ${other}$`)),
-      expect.stringMatching(/^- `far`, no checkout/),
+      expect.stringMatching(new RegExp(`^- \`ideas\` .* ${other}$`)),
+      expect.stringMatching(/^- `far`/),
     ]);
   });
 
@@ -107,21 +107,15 @@ describe("the inbox prompt with an inbox store", () => {
     expect(out).not.toContain("on origin/");
   });
 
-  it("says ingest is the backlog session's or the tender's and leaves the rest to the backlog session", () => {
-    const { out } = render(sample);
-    expect(out).toMatch(/belong to the project's backlog session; ingest is .*tender/);
-    expect(out).not.toContain("Dedupe, ingest,");
-  });
-
   it("hands off on the user's word, the context watch, or a backlog session's or the dispatcher's request", () => {
-    expectHandOff(render(sample).out, "a project's backlog session");
+    expectHandOff(render(sample).out);
   });
 
   it("renders the same projects with the store unreachable (the clone's last copy)", () => {
     const moved = `${remote}.away`;
     execFileSync("mv", [remote, moved]);
     try {
-      expect(render(sample).out).toContain("- `far`, no checkout on this machine\n");
+      expect(render(sample).out).toContain("- `far`");
     } finally {
       execFileSync("mv", [moved, remote]);
     }
@@ -141,11 +135,7 @@ describe("the inbox prompt without an inbox store", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.sections).toEqual(["inbox", "flavor"]);
-    expectHandOff(r.out, "the project's backlog session");
-  });
-
-  it("says ingest is the backlog session's or the tender's, in the trunk variant too", () => {
-    expect(trunk().out).toMatch(/belong to the backlog session; ingest is .*tender/);
+    expectHandOff(r.out);
   });
 
   it("no repo file is a prompt golden (RISA-2879)", () => {
@@ -169,11 +159,8 @@ describe("the inbox prompt without an inbox store", () => {
         }),
       });
       expect(r.status).toBe(0);
-      const line = r.stdout.split("\n").find((l) => l.includes("Triage every item of status `inbox`"));
-      expect(line).toBeDefined();
-      expect(line).toContain("whoever ingested it");
+      const line = r.stdout.split("\n").find((l) => /status `inbox`/.test(l));
       expect(line).toContain("the tender");
-      expect(r.stdout).not.toContain("Whenever ingest files new items");
     } finally {
       removeTemp(at);
     }

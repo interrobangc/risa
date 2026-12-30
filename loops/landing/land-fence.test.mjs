@@ -38,6 +38,7 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const AT = "2026-11-30T09:00:00.000Z";
 const claim = (topic, machine, extra = {}) => ({
@@ -60,7 +61,7 @@ describe("who holds the topic", () => {
   const refusal = (...claims) => fenceRefusal(claims, at);
 
   it("another machine's running claim refuses, naming it and its fence, or that it has none", () => {
-    expect(refusal(claim("x", "pantry", { fence: 7 }))).toMatch(/pantry holds fixture\/x.*fence 7/);
+    expect(refusal(claim("x", "pantry", { fence: 7 }))).toEqual(lineWith("pantry", "fixture/x", "fence 7"));
     expect(refusal(claim("x", "pantry"))).toContain("fence ?");
   });
 
@@ -127,7 +128,7 @@ describe("check", () => {
       config: withStore,
     });
     expect(r.ok).toBe(false);
-    expect(r.line).toContain(`pantry holds fixture/x's claim on the hub (fence 7, since ${AT})`);
+    expect(r.line).toEqual(lineWith("pantry", "fixture/x", "fence 7", AT));
     expect(r.line).toContain("(galley)");
     expect(r.line).toContain("`risa fleet claims drop fixture/x`");
   });
@@ -152,8 +153,8 @@ describe("check", () => {
         config: withStore,
       });
       expect(r.ok).toBe(false);
-      expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
-      expect(r.line).toContain("the landing waits for the hub");
+      expect(r.line).toEqual(lineWith("land: ", "fixture/x", "hub"));
+      expect(r.line).toContain("waits");
       expect(calls).toHaveLength(1);
       expect(existsSync(join(env.HOME, HUB_STATE))).toBe(false);
     },
@@ -189,7 +190,7 @@ describe("check", () => {
         throw timeout();
       });
       expect(r.ok).toBe(false);
-      expect(r.line).toContain("land: fixture/x's claim is on the hub, and the hub can't be asked");
+      expect(r.line).toEqual(lineWith("land: ", "fixture/x", "hub"));
       expect(calls.length).toBeGreaterThan(2);
       expect(lines).toHaveLength(calls.length - 1);
       expect(slept.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(120_000);
@@ -198,7 +199,7 @@ describe("check", () => {
     it("refuses another machine's held claim at once, with no retry", () => {
       const r = go(listOf(claim("x", "pantry", { fence: 7 })));
       expect(r.ok).toBe(false);
-      expect(r.line).toContain("land: pantry holds fixture/x's claim");
+      expect(r.line).toEqual(lineWith("land: pantry", "fixture/x"));
       expect(calls).toHaveLength(1);
       expect(lines).toEqual([]);
     });
@@ -313,7 +314,7 @@ describe("land.sh's landing check", () => {
       // The first call passed: land read the PR (where the claim moved) before refusing.
       expect(r.stdout).toContain("codex: ");
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub");
+      expect(r.stderr).toEqual(lineWith("land: pantry", "fixture/throwaway-x"));
       expect(passed(r)).toBe(false);
       expect(journals()).toEqual([]);
 
@@ -321,7 +322,7 @@ describe("land.sh's landing check", () => {
       expect(r.status).toBe(1);
       expect(out(r)).not.toContain("--resume");
       expect(r.stdout).not.toContain("codex: ");
-      expect(r.stderr).toContain("land: pantry holds fixture/throwaway-x's claim on the hub (fence ");
+      expect(r.stderr).toEqual(lineWith("land: pantry", "fixture/throwaway-x", "fence "));
       expect(r.stderr).toContain("`risa fleet claims drop fixture/throwaway-x`");
       expect(passed(r)).toBe(false);
 

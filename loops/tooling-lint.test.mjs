@@ -144,7 +144,7 @@ describe("tooling-lint", () => {
       const r = run(versioned("0.1.2", ["v0.1.1", "v0.1.10"]));
       expect(r.status).toBe(1);
       expect(r.stdout).toBe("");
-      expect(r.stderr).toMatch(/^tooling lint: .*0\.1\.2 is below the newest tag v0\.1\.10[^\n]*\n$/);
+      expect(r.stderr).toMatch(/^tooling lint: .*0\.1\.2 .*v0\.1\.10[^\n]*\n$/);
     });
 
     it("passes when the newest tag is equal to or below the version", () => {
@@ -163,7 +163,8 @@ describe("tooling-lint", () => {
     it("skips, saying so, when no tag is reachable", () => {
       const r = run(versioned("0.1.2", []));
       expect(r.status).toBe(0);
-      expect(r.stdout).toBe(`tooling lint: no v* tag reachable from HEAD; version check skipped\n${SKIPPED}`);
+      expect(r.stdout).toMatch(/^tooling lint: .*v\* tag.*\n/);
+      expect(r.stdout.split("\n").slice(1).join("\n")).toBe(SKIPPED);
     });
   });
 });

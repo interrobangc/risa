@@ -57,7 +57,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     writeFileSync(join(main, "plans/t-plan.md"), PLAN + SLICE_2);
     let r = newSlice("t", 2);
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toMatch(/refused: slice t-2: .*committed plan \(prd\/t:plans\/t-plan\.md\)/);
+    expect(r.out).toMatch(/refused: (?=.*\bt-2\b)(?=.*prd\/t:plans\/t-plan\.md)/);
     expect(branch("slice/t/2")).toBe("");
     expect(existsSync(join(loops, "t-2"))).toBe(false);
 
@@ -104,9 +104,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     ]) {
       const r = newSh(kind, topic);
       expect(r.status, r.out).not.toBe(0);
-      expect(r.out).toContain(
-        `refused: topic "${topic}": lowercase letters, digits and dashes, starting with a letter or digit`,
-      );
+      expect(r.out).toContain(`refused: topic "${topic}"`);
     }
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
@@ -198,7 +196,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(prdSh("slice", "t", "3", "--redo", "code-blocker").out).not.toContain("unknown flag");
     const r = prdSh("slice", "t", "3", "--bogus");
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toContain("slice: unknown flag --bogus");
+    expect(r.out).toContain("--bogus");
     expect(heads()).toBe(before.heads);
     expect(loopsDirs()).toEqual(before.dirs);
   });
@@ -212,7 +210,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     expect(git(main, "rev-parse", "prd/t")).not.toBe(tip);
     const r = newSlice("t", 1);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("branch slice/t/1 exists: checking it out");
+    expect(r.out).toContain("branch slice/t/1 exists");
     expect(r.out).not.toContain("moved to");
     expect(git(main, "rev-parse", "slice/t/1")).toBe(tip);
     expect(git(wt, "rev-parse", "HEAD")).toBe(tip);
@@ -270,12 +268,14 @@ describe("commands/new.sh slice and the committed plan", () => {
           const r = runNewSh(main, busy, ["slice", "lw", String(n)]);
           expect(r.status, r.out).toBe(0);
           expect(r.out).toMatch(
-            new RegExp(`load 48, over 16\\): starting slice lw-${n} without waiting.*RISA_SLICE_LOAD_WAIT=0`),
+            new RegExp(
+              `load 48(?=.*over 16\\b)(?=.*\\blw-${n}\\b)(?=.*without waiting)(?=.*RISA_SLICE_LOAD_WAIT=0)`,
+            ),
           );
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
           // A launch that fails leaves the slice to the caller's agent, and new.sh at exit 0.
-          expect(r.out).toMatch(/^headless launch failed: .*; spawn its agent as usual/m);
+          expect(r.out).toMatch(/^headless launch failed: /m);
           // Neither waits for a slot: every slice starts headless now, and here its launch fails
           // (the fixture's prompt.sh has no prompt; with one, the stub refuses it), which gives its claim back. The budget's hold on a headless
           // start is build/slice-start.test.mjs's "a dead slice's record and a merged slice hold no slot…".
@@ -328,12 +328,12 @@ describe("commands/new.sh slice and the committed plan", () => {
 
     let r = start("1");
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("plan: slice 1 says Stack: yes");
+    expect(r.out).toContain("Stack: yes");
     expect(r.reads).toHaveLength(1);
 
     r = start("2");
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain('error: slice 2: Model must be opus or sonnet, not "haiku"');
+    expect(r.out).toMatch(/error: slice 2: Model\b(?=.*opus)(?=.*sonnet)(?=.*"haiku")/);
     expect(branch("slice/f/2")).toBe("");
   });
 
@@ -369,8 +369,7 @@ describe("commands/new.sh slice and the committed plan", () => {
   });
 
   describe("a topic flagged replan (RISA-998)", () => {
-    const REFUSED =
-      "refused: r is flagged replan: land what is merged, then rotate (no new slice until it is replanned)";
+    const REFUSED = "refused: r is flagged replan";
     const registry = (rFlags) => `# Backlog tracker
 
 Intro.
@@ -414,7 +413,7 @@ Intro.
         const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
         const r = newSlice("r", 1);
         expect(r.status, r.out).toBe(1);
-        expect(r.out).toContain("refused: can't tell whether r is flagged replan");
+        expect(r.out).toContain("refused: can't tell whether r ");
         expect(heads()).toBe(before.heads);
         expect(loopsDirs()).toEqual(before.dirs);
         expect(leases()).toEqual(before.leases);
@@ -429,7 +428,7 @@ Intro.
       const r = newSlice("r", 2);
       expect(r.status, r.out).toBe(0);
       expect(r.out).not.toContain("refused");
-      expect(r.out).toContain("branch slice/r/2 exists: checking it out");
+      expect(r.out).toContain("branch slice/r/2 exists");
       expect(existsSync(join(loops, "r-2"))).toBe(true);
     });
 

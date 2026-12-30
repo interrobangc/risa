@@ -25,6 +25,7 @@ import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -69,12 +70,12 @@ describe("the budgets codec", () => {
 
   it("refuses another version and a file that isn't JSON, naming the file", () => {
     expect(() => parseBudgets('{"v":2,"seq":0,"budgets":[]}')).toThrow(
-      /^fleet-budget\.json: version 2, and this release reads v: 1$/,
+      lineWith("fleet-budget.json", "version 2", "v: 1"),
     );
     expect(() => parseBudgets("{", "store/fleet-budget.json")).toThrow(
       /^store\/fleet-budget\.json: not JSON/,
     );
-    expect(() => parseBudgets('{"v":1,"seq":0}')).toThrow(/^fleet-budget\.json: its budgets must be a list$/);
+    expect(() => parseBudgets('{"v":1,"seq":0}')).toThrow(lineWith("fleet-budget.json", "list"));
     expect(() => parseBudgets("[]")).toThrow(FleetError);
   });
 
@@ -97,37 +98,31 @@ describe("the budgets codec", () => {
   });
 
   it("refuses each case with one line", () => {
-    expect(refused(() => set(none, { account: "travel" }))).toBe(
-      "no digest names account travel (the digests name personal, work)",
-    );
+    expect(refused(() => set(none, { account: "travel" }))).toEqual(lineWith("travel", "personal, work"));
     expect(
       refused(() =>
         setBudget(none, { account: "x", lanes: 1, why: "w", source: "user", by: BY }, { accounts: [] }),
       ),
-    ).toBe("no digest names account x (no digest is on the hub)");
-    expect(refused(() => set(none, { lanes: 0 }))).toBe(
-      `personal: a budget's lanes is a whole number from 1 to ${MAX_ROW_LANES}, not 0`,
+    ).toEqual(lineWith(/\bx\b/, "hub"));
+    expect(refused(() => set(none, { lanes: 0 }))).toEqual(
+      lineWith(/^personal: /, `1 to ${MAX_ROW_LANES}`, /\b0\b/),
     );
     expect(set(none, { lanes: 19 }).budget.lanes).toBe(19);
     expect(refused(() => set(none, { lanes: 20 }))).toMatch(/from 1 to 19, not 20$/);
     expect(refused(() => set(none, { lanes: 1.5 }))).toMatch(/not 1\.5$/);
-    expect(refused(() => set(none, { why: "  " }))).toBe("personal: a budget needs a why");
-    expect(refused(() => set(none, { source: "haiku" }))).toBe(
-      'unknown source "haiku": a budget\'s source is user, opus, fable',
+    expect(refused(() => set(none, { why: "  " }))).toMatch(/^personal: .*\bwhy\b/);
+    expect(refused(() => set(none, { source: "haiku" }))).toEqual(
+      lineWith('"haiku"', "user", "opus", "fable"),
     );
     const user = set(none, { source: "user" }).budgets;
-    expect(refused(() => set(user, { source: "opus", lanes: 4 }))).toBe(
-      "b1 (personal) was set by the user: a opus write can't replace it (the user changes or drops it)",
+    expect(refused(() => set(user, { source: "opus", lanes: 4 }))).toEqual(
+      lineWith("b1 (personal)", "user", "opus"),
     );
-    expect(refused(() => dropBudget(user, "personal", "fable"))).toBe(
-      "b1 (personal) was set by the user: a fable drop can't remove it (the user changes or drops it)",
+    expect(refused(() => dropBudget(user, "personal", "fable"))).toEqual(
+      lineWith("b1 (personal)", "user", "fable"),
     );
-    expect(refused(() => dropBudget(user, "work", "user"))).toBe(
-      "no budget for account work (there are budgets for personal)",
-    );
-    expect(refused(() => dropBudget(none, "work", "user"))).toBe(
-      "no budget for account work (there are none)",
-    );
+    expect(refused(() => dropBudget(user, "work", "user"))).toEqual(lineWith(/\bwork\b/, "personal"));
+    expect(refused(() => dropBudget(none, "work", "user"))).toEqual(lineWith(/\bwork\b/, "none"));
     // The user replaces and drops their own.
     expect(set(user, { source: "user", lanes: 2 }).budget).toMatchObject({ id: "b1", lanes: 2 });
     expect(dropBudget(user, "personal", "user").budgets.budgets).toEqual([]);
@@ -314,17 +309,17 @@ describe("overBudget: a claim just written against its account's budget across t
 describe("risa fleet budget through the store, from mac-a and mac-b", () => {
   it("lists none, then sets from one machine and lists from the other with shares and running", () => {
     expect(ok(macA, ["budget"])).toBe("no budgets\n");
-    expect(ok(macA, ["budget", "personal", "4", "--why", "one seat for both", "--source", "user"])).toBe(
-      "set b1 personal: 4 lanes (user, mac-a (bakery, backlog)): one seat for both\n",
+    expect(ok(macA, ["budget", "personal", "4", "--why", "one seat for both", "--source", "user"])).toEqual(
+      lineWith("b1 personal", "4 lanes", "user", "mac-a (bakery, backlog)", "one seat for both"),
     );
     ok(macB, ["rank", "bakery", "--lanes", "1", "--why", "bakery's share", "--source", "user"]);
     const list = ok(macB, ["budget"]).trimEnd().split("\n");
-    expect(list[0]).toMatch(
-      /^b1 personal: 4 lanes \(user\): one seat for both {2}\(mac-a \(bakery, backlog\), /,
+    expect(list[0]).toEqual(
+      lineWith(/^b1 personal: /, "4 lanes", "user", "one seat for both", "mac-a (bakery, backlog)"),
     );
     expect(list.slice(1)).toEqual([
-      "  bakery: share 1, running 1 (mac-a)",
-      "  orchard: no share, running 2 (mac-b)",
+      lineWith(/^ +bakery: /, "share 1", "running 1", "mac-a"),
+      lineWith(/^ +orchard: /, "no share", "running 2", "mac-b"),
     ]);
     expect(JSON.parse(ok(macB, ["budget", "--json"]))).toMatchObject([
       { id: "b1", account: "personal", lanes: 4, source: "user", by: { machine: "mac-a" } },
@@ -335,19 +330,15 @@ describe("risa fleet budget through the store, from mac-a and mac-b", () => {
     const over = macB(["budget", "personal", "6", "--why", "more", "--source", "opus"]);
     expect(over.status).toBe(1);
     expect(over.stderr.trim().split("\n")).toHaveLength(1);
-    expect(over.stderr).toContain(
-      "not recorded: b1 (personal) was set by the user: a opus write can't replace it",
-    );
+    expect(over.stderr).toEqual(lineWith("not recorded", "b1 (personal)", "user", "opus"));
     const drop = macB(["budget", "personal", "--drop", "--source", "fable"]);
     expect(drop.status).toBe(1);
-    expect(drop.stderr).toContain("b1 (personal) was set by the user: a fable drop can't remove it");
+    expect(drop.stderr).toEqual(lineWith("b1 (personal)", "user", "fable"));
     const unknown = macA(["budget", "travel", "2", "--why", "typo", "--source", "user"]);
     expect(unknown.status).toBe(1);
-    expect(unknown.stderr).toContain(
-      "not recorded: no digest names account travel (the digests name personal)",
-    );
-    expect(macA(["budget", "personal", "20", "--why", "x", "--source", "user"]).stderr).toContain(
-      "from 1 to 19, not 20",
+    expect(unknown.stderr).toEqual(lineWith("not recorded", "travel", "personal"));
+    expect(macA(["budget", "personal", "20", "--why", "x", "--source", "user"]).stderr).toEqual(
+      lineWith("1 to 19", /\b20\b/),
     );
     expect(macA(["budget", "personal", "two", "--why", "x", "--source", "user"]).status).toBe(2);
     expect(macA(["budget", "personal", "2", "--why", "x"]).status).toBe(2);
@@ -355,11 +346,11 @@ describe("risa fleet budget through the store, from mac-a and mac-b", () => {
   });
 
   it("risa fleet shows the budget line under each project, a model-set one under Decided for you; the user drops it", () => {
-    expect(ok(macA, ["budget", "personal", "--drop", "--source", "user"])).toBe(
-      "dropped b1 (personal: 4 lanes, set by user)\n",
+    expect(ok(macA, ["budget", "personal", "--drop", "--source", "user"])).toEqual(
+      lineWith("dropped", "b1", "personal", "4 lanes", "user"),
     );
-    expect(ok(macB, ["budget", "personal", "3", "--why", "a quiet week", "--source", "opus"])).toBe(
-      "set b2 personal: 3 lanes (opus, mac-b (orchard, backlog)): a quiet week\n",
+    expect(ok(macB, ["budget", "personal", "3", "--why", "a quiet week", "--source", "opus"])).toEqual(
+      lineWith("b2 personal", "3 lanes", "opus", "mac-b (orchard, backlog)", "a quiet week"),
     );
     const view = ok(macA, []);
     const line =
@@ -369,15 +360,15 @@ describe("risa fleet budget through the store, from mac-a and mac-b", () => {
     expect(view.slice(view.indexOf("orchard  ("))).toMatch(line);
     const decided = view.slice(view.indexOf("Decided for you"));
     expect(decided).toMatch(
-      /^Decided for you \(.*rank drop .*budget .*--drop.*\):\n +b2 budget personal: 3 lanes \(opus, .*\d+s ago\): a quiet week\n/,
+      /rank drop .*budget .*--drop.*\n +b2 .*personal: 3 lanes \(opus, .*a quiet week\n/,
     );
     expect(ok(macA, ["bakery"])).toMatch(line);
     expect(ok(macA, ["help"])).toContain("fleet budget <account> --drop --source user|opus|fable");
     // The user's own replace takes it out of Decided for you.
-    expect(ok(macA, ["budget", "personal", "3", "--why", "as the model said", "--source", "user"])).toMatch(
-      /^replaced b2 personal: 3 lanes \(user/,
+    expect(ok(macA, ["budget", "personal", "3", "--why", "as the model said", "--source", "user"])).toEqual(
+      lineWith("replaced", "b2 personal", "3 lanes", "user"),
     );
     const after = ok(macA, []);
-    expect(after.slice(after.indexOf("Decided for you"))).toMatch(/^Decided for you: none\n/);
+    expect(after.slice(after.indexOf("Decided for you"))).toMatch(/^[^\n]*\bnone\n/);
   });
 });

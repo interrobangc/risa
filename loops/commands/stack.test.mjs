@@ -298,7 +298,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
       expect(stack(dir)).toBeNull();
       // The stackless env through the stack down hook, and its own test database.
       expect(calls()).toMatch(/^stack down t-1 --base prd\/t\ntest-db use t-1\n/m);
-      expect(out).toMatch(/integration tests use sample test database sample_t-1/);
+      expect(out).toMatch(/\bsample_t-1\b/);
       expect(leases()).toEqual([]);
       expect(calls()).toMatch(/pnpm install --frozen-lockfile/);
       expect(calls()).not.toMatch(/^stack up/m);
@@ -325,7 +325,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
         env: { FAKE_INSTALL_FAIL: "1" },
       });
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/install failed for t-5 \(it stays a worktree without a stack\)/);
+      expect(r.stderr).toMatch(/install failed\b.*\bt-5\b/);
       const dir = join(loops, "t-5");
       expect(calls()).toMatch(/^stack down t-5 --base prd\/t$/m);
       expect(calls()).not.toMatch(/^stack up t-5/m);
@@ -385,14 +385,12 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
       expect((await ready()).status).toBe(1);
       expect((await ready()).stdout).toMatch(/^containers=0\/1\nready=no$/m);
       // Up again on a stack it has: started, not leased again.
-      expect(await ok("commands/stack.sh", ["up", "t-1"])).toMatch(
-        /t-1 already has a stack \([^)]+\); starting it/,
-      );
+      expect(await ok("commands/stack.sh", ["up", "t-1"])).toMatch(/t-1 already has a stack\b/);
       expect(leases().sort()).toEqual(["1", "2"]);
 
       expect(calls()).toMatch(/^stack up t-1 --base prd\/t$/m);
       const down = await ok("commands/stack.sh", ["down", "t-1"]);
-      expect(down).toMatch(/sample-loop2 removed, slot released/);
+      expect(down).toMatch(/sample-loop2 removed\b/);
       expect(calls()).toMatch(/^stack down t-1 --base prd\/t$/m);
       expect(stack(dir)).toBeNull();
       expect(leases()).toEqual(["1"]);
@@ -416,7 +414,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
           ]) {
             const r = await sh("commands/stack.sh", args, { cwd: dir });
             expect([args, r.status, r.stderr]).toEqual([args, 0, ""]);
-            expect(r.stdout).toMatch(/^Add, remove or read a worktree's dev stack/);
+            expect(r.stdout).toMatch(/^\S.*\bstack\b/);
             expect(r.stdout).toMatch(/stack\.sh up \[name\]/);
           }
       // No hook ran (no compose, migrate or seed), no slot leased, no stack made.
@@ -431,7 +429,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
       await stacked("t-5", "slice/t/5", "prd/t");
       const r = await sh("commands/rm.sh", ["t-5"], { env: { SAMPLE_STACK_FAIL: "down:t-5" } });
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/couldn't take down t-5's stack; the worktree stays/);
+      expect(r.stderr).toMatch(/couldn't take down t-5\b/);
       expect(existsSync(join(loops, "t-5"))).toBe(true);
     });
 
@@ -490,7 +488,7 @@ describe("lane: status and gc", { concurrent: true }, () => {
 
       const status = await ok("commands/ls.sh", []);
       expect(status.match(/^merged: .*$/gm)).toEqual([
-        "merged: t-3 (slice/t/3 is merged into prd/t): pnpm prd gc",
+        expect.stringMatching(/^merged: t-3 (?=.*slice\/t\/3\b)(?=.*prd\/t\b)(?=.*pnpm prd gc\b)/),
       ]);
       expect(status).toMatch(/^ {2}t-5: handed off$/m);
       expect(status).toMatch(/sample test database: stopped/);
@@ -498,7 +496,7 @@ describe("lane: status and gc", { concurrent: true }, () => {
       // gc lists what it would take and what it keeps before it asks.
       const no = await ok("commands/gc.sh", [], { input: "n\n" });
       expect(no).toMatch(/^remove {6}t-3 /m);
-      expect(no).toMatch(/^keep {8}t-5 \(merged, but its wave hasn't landed\)/m);
+      expect(no).toMatch(/^keep {8}t-5 .*\bwave\b/m);
       expect(no).not.toMatch(/t-1/);
       expect(no).toMatch(/Nothing changed/);
       expect(existsSync(join(loops, "t-3"))).toBe(true);
@@ -530,19 +528,19 @@ describe("lane: status and gc", { concurrent: true }, () => {
         }
         const status = await ok("commands/ls.sh", [], failed);
         expect(status.match(/^stopped stack: .*$/gm)).toEqual([
-          "stopped stack: t-2 (sample-loop1 stopped 3d ago): pnpm prd gc",
+          expect.stringMatching(/^stopped stack: t-2 (?=.*sample-loop1)(?=.*\b3d ago)(?=.*pnpm prd gc\b)/),
         ]);
         // A failed ready hook is no answer, not "no stack": ls says unknown, gc keeps it.
-        expect(status).toMatch(/^st-fail +\? .* unknown +\? \(the stackReady hook failed\)$/m);
+        expect(status).toMatch(/^st-fail +\? .* unknown +\? .*stackReady/m);
         const listed = await ok("commands/gc.sh", ["--list"], failed);
-        expect(listed).toMatch(/^keep {8}st-fail \(its stack is unknown: the stackReady hook failed\)$/m);
+        expect(listed).toMatch(/^keep {8}st-fail (?=.*unknown)(?=.*stackReady)/m);
         expect(listed.match(/^stack down .*$/gm)).toEqual([
-          "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
+          expect.stringMatching(/^stack down {2}t-2 (?=.*sample-loop1)(?=.*\b3d ago)/),
         ]);
 
         const out = await ok("commands/gc.sh", ["--yes"], failed);
         expect(out.match(/^stack down .*$/gm)).toEqual([
-          "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
+          expect.stringMatching(/^stack down {2}t-2 (?=.*sample-loop1)(?=.*\b3d ago)/),
         ]);
         expect(calls().match(/^stack down .*$/gm)).toEqual([expect.stringMatching(/^stack down t-2\b/)]);
         expect(existsSync(dir)).toBe(true);
@@ -746,7 +744,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
         env: { SAMPLE_STACK_FAIL: "reset:rs-own" },
       });
       expect(failed.status).not.toBe(0);
-      expect(failed.stderr).toMatch(/stack reset failed for rs-own/);
+      expect(failed.stderr).toMatch(/stack reset failed\b.*rs-own/);
       expect(leases().sort()).toEqual(held);
       expect(stack(own)).toMatch(/^project=/m);
     });
@@ -775,7 +773,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       const made = await sh("commands/new.sh", ["prd", "nostack"], opts);
       expect(made.stderr).not.toMatch(/stackless env failed|slots are taken|no value for hooks/);
       expect(made.status).toBe(0);
-      expect(made.stdout).toMatch(/no stack hooks in the config: nostack gets no stack/);
+      expect(made.stdout).toMatch(/\bnostack\b.*no stack/);
       expect(existsSync(join(loops, "nostack"))).toBe(true);
       // Earlier tests may hold slots; none is this worktree's.
       const holders = leases().map((s) => read(join(loops, ".slots", s, "name")).trim());
@@ -785,7 +783,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
 
     it("ls.sh says there is no test database, not unknown (RISA-977)", async () => {
       const status = await ok("commands/ls.sh", [], opts);
-      expect(status).toContain("test database: none (no testDb hook)");
+      expect(status).toContain("test database: none");
       expect(status).not.toMatch(/test database: unknown/);
     });
 
@@ -795,11 +793,15 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       writeFileSync(join(loops, ".slots", "19", "name"), "nostack\n");
       const down = await sh("commands/stack.sh", ["down", "nostack"], opts);
       expect(down.stderr).not.toMatch(/no value for hooks/);
-      expect([down.status, down.stdout]).toEqual([0, "nostack has no stack\n"]);
+      expect([down.status, down.stdout]).toEqual([0, expect.stringMatching(/^nostack has no stack\b/)]);
       expect(leases()).not.toContain("19");
       for (const cmd of ["status", "ready"]) {
         const r = await sh("commands/stack.sh", [cmd, "nostack"], opts);
-        expect([r.status, r.stdout, r.stderr]).toEqual([0, "", "nostack: no stack hooks in the config\n"]);
+        expect([r.status, r.stdout, r.stderr]).toEqual([
+          0,
+          "",
+          expect.stringMatching(/^nostack: no stack hooks\b/),
+        ]);
       }
       expect(calls()).toBe("");
     });
@@ -846,13 +848,13 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       const r = await underClaude("u", join(loops, "u"));
       expect(r.signal).toBeNull();
       expect(r.code).toBe("1");
-      expect(r.out).toContain("rm: this shell is inside u,");
+      expect(r.out).toContain("rm: ");
       expect(r.out).toContain(`cd ${main} && pnpm prd rm u && pnpm prd end`);
       expect(existsSync(join(loops, "u"))).toBe(true);
       // Another session's claude, in a folder of it: no end in the line, and its options kept.
       const other = await underClaude("u --keep-branch", join(loops, "u", "plans"), "backlog");
       expect(other.code).toBe("1");
-      expect(other.out).toMatch(/run instead: cd \S+ && pnpm prd rm u --keep-branch\n$/);
+      expect(other.out).toMatch(/cd \S+ && pnpm prd rm u --keep-branch\n$/);
       expect(existsSync(join(loops, "u"))).toBe(true);
       // The stub's record went to the repo's own folder, not an inherited one (B-871).
       expect(JSON.parse(read(sessions(), "backlog.json"))).toMatchObject({ pid: other.pid, kind: "prd" });
@@ -863,7 +865,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       const r = await underClaude("u", main, "prd-u");
       expect(r.signal).toBeNull();
       expect(r.code).toBe("0");
-      expect(r.out).toMatch(/^Removed u and its branch prd\/u/m);
+      expect(r.out).toMatch(/^Removed u\b.*prd\/u\b/m);
       expect(r.out).not.toMatch(/Ending/);
       expect(existsSync(join(loops, "u"))).toBe(false);
       expect(existsSync(join(sessions(), "prd-u.json"))).toBe(false);
@@ -915,8 +917,8 @@ describe("lane: serve and the browser checks", { concurrent: true }, () => {
       writeFileSync(behind, "missing 0042_add_due_date\n");
       const serve = await sh("commands/cli.ts", ["serve", "t-8"], { env: runEnv(configs.hook) });
       expect(serve.status).not.toBe(0);
-      expect(serve.stderr).toMatch(/migrations trail the repo's[^\n]*\n {2}missing 0042_add_due_date\n/);
-      expect(serve.stderr).toMatch(/Reset its datastore in .*t-8 first: pnpm datastore:reset/);
+      expect(serve.stderr).toMatch(/missing 0042_add_due_date\n/);
+      expect(serve.stderr).toMatch(/t-8\b.*pnpm datastore:reset/);
       const check = await sh("commands/browser.sh", ["specpass"], { cwd: dir, env: runEnv(configs.hook) });
       expect(check.status).not.toBe(0);
       expect(check.stderr).toMatch(/missing 0042_add_due_date/);

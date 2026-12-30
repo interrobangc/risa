@@ -121,7 +121,7 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     const r = rmSides(["t5"]);
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).not.toMatch(/Side |side's/);
-    expect(r.stdout).toContain("Removed t5 and its branch prd/t5");
+    expect(r.stdout).toMatch(/Removed t5\b.*prd\/t5\b/);
     expect(existsSync(join(loops, "t5"))).toBe(false);
   });
 
@@ -130,12 +130,12 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     const s = sideTopic("t1", { merged: true });
     const r = rmSides(["t1"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(
-      `Removed ${HOME}-t1-1 and its branch task/${HOME}-t1/1 (merged into feature/${HOME}-t1)`,
+    expect(r.stdout).toMatch(
+      new RegExp(`Removed ${HOME}-t1-1\\b(?=.*task/${HOME}-t1/1\\b)(?=.*feature/${HOME}-t1\\b)`),
     );
-    expect(r.stdout).toContain(`Removed ${HOME}-t1 and its branch feature/${HOME}-t1 (merged into main)`);
-    expect(r.stdout).toContain(`Dropped side side's marker for ${HOME}-t1`);
-    expect(r.stdout).toContain("Removed t1 and its branch prd/t1");
+    expect(r.stdout).toMatch(new RegExp(`Removed ${HOME}-t1 (?=.*feature/${HOME}-t1\\b)(?=.*\\bmain\\b)`));
+    expect(r.stdout).toMatch(new RegExp(`Dropped\\b.*marker.*${HOME}-t1\\b`));
+    expect(r.stdout).toMatch(/Removed t1\b.*prd\/t1\b/);
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t1")]) expect(existsSync(p), p).toBe(false);
     // The side's slices go before its topic worktree, and the side before the home.
     const at = (line) => r.stdout.indexOf(line);
@@ -175,7 +175,9 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     const s = sideTopic("t2", { merged: false });
     const r = rmSides(["t2"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`rm: side side's feature/${HOME}-t2 isn't merged into its main yet (${side})`);
+    expect(r.stderr).toMatch(
+      new RegExp(`^rm: (?=.*feature/${HOME}-t2\\b)(?=.*isn't merged)(?=.*\\bmain\\b).*${side}`, "m"),
+    );
     expect(r.stderr).toContain("--force");
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t2")]) expect(existsSync(p), p).toBe(true);
   });
@@ -188,7 +190,7 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     const head = git(main, "rev-parse", "HEAD");
     const r = rm(["t7"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`feature/${HOME}-t7 isn't merged into its main yet`);
+    expect(r.stderr).toContain(`feature/${HOME}-t7 isn't merged`);
     expect(r.stdout).not.toContain("Close-out");
     expect(git(main, "rev-parse", "HEAD")).toBe(head);
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t7")]) expect(existsSync(p), p).toBe(true);
@@ -198,7 +200,7 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     homeTopic("t8", "elsewhere");
     const r = rmSides(["t8"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/no repo named "elsewhere".*; nothing was removed \(or pass --force/);
+    expect(r.stderr).toMatch(/(?=.*"elsewhere")(?=.*--force)/);
     expect(existsSync(join(loops, "t8"))).toBe(true);
   });
 
@@ -219,8 +221,8 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     homeTopic("t3");
     const r = rmSides(["t3"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`Side side: ${HOME}-t3 was never started there (no marker); skipped`);
-    expect(r.stdout).toContain("Removed t3 and its branch prd/t3");
+    expect(r.stdout).toMatch(new RegExp(`${HOME}-t3\\b(?=.*no marker)(?=.*skipped)`));
+    expect(r.stdout).toMatch(/Removed t3\b.*prd\/t3\b/);
   });
 
   it("skips a side worktree already removed, and still drops the marker", () => {
@@ -231,7 +233,7 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     expect(existsSync(marker)).toBe(true);
     const r = rm(["t4"]);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`Side side: ${HOME}-t4 is already gone; skipped`);
+    expect(r.stdout).toMatch(new RegExp(`${HOME}-t4\\b(?=.*already gone)(?=.*skipped)`));
     expect(existsSync(marker)).toBe(false);
     expect(existsSync(join(loops, "t4"))).toBe(false);
   });

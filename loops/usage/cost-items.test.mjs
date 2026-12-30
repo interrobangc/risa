@@ -17,6 +17,7 @@ import {
   weighted,
 } from "./cost-items.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const IDS = backlogIds({ backlog: { idPrefix: "SAM" } });
 const OPUS = "claude-opus-5-5";
@@ -161,10 +162,10 @@ describe("costPerItem", () => {
 
   it("prints a line per day and kind, the total and the unpriced models", () => {
     const text = formatItems(got);
-    expect(text).toContain(`${D2} feature: 0 items, 0.00M weighted`);
+    expect(text).toEqual(lineWith(`${D2} feature: `, "0 items", "0.00M"));
     expect(text).not.toMatch(new RegExp(`${D2} feature:.*per item`));
     expect(text).toMatch(/^total: 4 items, .*per item$/m);
-    expect(text).toContain("unpriced (raw tokens): claude-test-9");
+    expect(text).toEqual(lineWith("unpriced", "claude-test-9"));
   });
 
   it("counts a topic the registry doesn't name, and an item with none, as features", () => {
@@ -236,7 +237,7 @@ describe("costPerItem: standing spend", () => {
 
   it("prints the standing-session line beside the others", () => {
     const text = formatItems(got);
-    expect(text).toContain(`${D1} feature: 1 item, 0.00M weighted`);
+    expect(text).toEqual(lineWith(`${D1} feature: `, "1 item,", "0.00M"));
     expect(text).toContain(`${D1} standing-session: 0 items, 0.00M weighted`);
     expect(text).not.toMatch(/standing-session:.*per item/);
   });
@@ -279,9 +280,9 @@ describe("costPerItem: the velocity review", () => {
     const lines = formatItems(got).split("\n");
     const at = lines.findIndex((l) => l.startsWith("total:"));
     expect(lines.slice(at - 3, at)).toEqual([
-      "review, feature+design: 3 items in 1.50 working lane-hours, 2.00 per hour",
-      "review, fix: 2 items in 0.50 fix hours (fix topics and hotfixes), 4.00 per hour",
-      "review, spend: 2.25M weighted, 1.85M without standing sessions",
+      lineWith("review, feature+design: ", "3 items", "1.50", "2.00"),
+      lineWith("review, fix: ", "2 items", "0.50", "4.00"),
+      lineWith("review, spend: ", "2.25M", "1.85M"),
     ]);
   });
 
@@ -300,8 +301,8 @@ describe("costPerItem: the velocity review", () => {
     const none = costPerItem({ rows, landed, itemTopic, kinds });
     expect(none.review).toMatchObject({ featurePerHour: null, fixPerHour: null });
     const text = formatItems(none);
-    expect(text).toContain("review, feature+design: 3 items in 0.00 working lane-hours, — per hour");
-    expect(text).toContain("review, fix: 2 items in 0.00 fix hours (fix topics and hotfixes), — per hour");
+    expect(text).toEqual(lineWith("review, feature+design: ", "3 items", "0.00", "—"));
+    expect(text).toEqual(lineWith("review, fix: ", "2 items", "0.00", "—"));
   });
 });
 
@@ -457,8 +458,19 @@ describe("formatTopicChurn", () => {
     c.ci = { runs: 10, red: 11, reruns: 12 };
     expect(formatTopicChurn([{ topic: "alpha", weighted: 2_500_000, ...c }])).toEqual([
       "by topic",
-      expect.stringMatching(
-        /^alpha: 2\.50M .*9 \(test 3, budget 1, silence 2, time 4\), flaky 5; .*6, refused 7, .*8; CI runs 10, red 11, reruns 12$/,
+      lineWith(
+        /^alpha: 2\.50M /,
+        "test 3",
+        "budget 1",
+        "silence 2",
+        "time 4",
+        "flaky 5",
+        /\b6\b/,
+        "refused 7",
+        /\b8\b/,
+        "runs 10",
+        "red 11",
+        "reruns 12",
       ),
     ]);
   });

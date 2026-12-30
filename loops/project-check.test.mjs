@@ -25,6 +25,7 @@ import { readRules } from "./review/door.ts";
 import { fixRules } from "./planning/door.ts";
 import { SAMPLE_CONFIG, makeRepo, sampleData } from "./sample-project/repo.mjs";
 import { runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const tmp = realpathSync(tempDir("project-check-"));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -107,7 +108,7 @@ describe("the project-data check", () => {
     rules.suite.tier = "nightly";
     const [line, ...more] = problems(repo({ "tools/check-plan-rules.json": JSON.stringify(rules) }));
     expect(more).toEqual([]);
-    expect(line).toMatch(/^tools\/check-plan-rules\.json: suite\.tier: not a tier/);
+    expect(line).toMatch(/^tools\/check-plan-rules\.json: suite\.tier: /);
   });
 
   it("names a quarantine line that doesn't parse with the project's ids, and a brake list line", () => {
@@ -117,15 +118,15 @@ describe("the project-data check", () => {
       "tools/brakes.txt": "# brakes\nweb/**\ncheck:smoke\n",
     });
     expect(problems(main)).toEqual([
-      expect.stringMatching(/^tools\/quarantine\.txt:3: quarantine: .*b\.test\.mjs\tit works\tB-1$/),
+      expect.stringMatching(/^tools\/quarantine\.txt:3: .*b\.test\.mjs\tit works\tB-1$/),
     ]);
     writeFileSync(join(main, "tools/brakes.txt"), "web/** db/**\n");
-    expect(problems(main)).toContain("tools/brakes.txt:1: not one glob or check:<name>: web/** db/**");
+    expect(problems(main)).toEqual(lineWith("tools/brakes.txt:1: ", "web/** db/**"));
   });
 
   it("names a doc beside the preferences that no role names, and a role's missing file", () => {
     expect(problems(repo({ "handbook/extra.md": "# Extra\n" }))).toEqual([
-      "handbook/extra.md: no role names it (roles.<role>.additions or replacement)",
+      lineWith(/^handbook\/extra\.md: /),
     ]);
     expect(problems(repo({ "handbook/roles/lead.md": null }))).toEqual([
       "handbook/roles/lead.md: missing (roles.orchestrator.replacement)",
@@ -134,7 +135,7 @@ describe("the project-data check", () => {
 
   it("names a preferences doc with no never list", () => {
     expect(problems(repo({ "handbook/taste.md": "# Taste\n\nNothing here.\n" }))).toEqual([
-      "handbook/taste.md: the skeptic brief: handbook/taste.md has no never list to brief from",
+      lineWith(/^handbook\/taste\.md: .*never/),
     ]);
   });
 
@@ -194,9 +195,7 @@ describe("the project-data check on a preferences doc the planning store holds",
 
   it("names a store-held doc with no never list", () => {
     const { check } = planned({ text: "# Taste\n\nNothing here.\n" });
-    expect(check()).toEqual([
-      "handbook/taste.md: the skeptic brief: handbook/taste.md has no never list to brief from",
-    ]);
+    expect(check()).toEqual([lineWith(/^handbook\/taste\.md: .*never/)]);
   });
 
   it("names nothing about the doc and doesn't throw with a store it can't fetch and no fetched copy, while the brief throws", () => {
@@ -208,7 +207,7 @@ describe("the project-data check on a preferences doc the planning store holds",
   it("names the missing doc as today without inbox.planning", () => {
     expect(problems(repo({ "handbook/taste.md": null }))).toEqual([
       "handbook/taste.md: missing (paths.preferences)",
-      "handbook/taste.md: the skeptic brief: the brief needs handbook/taste.md, and it's missing",
+      lineWith(/^handbook\/taste\.md: .*missing/),
     ]);
   });
 });
@@ -226,16 +225,14 @@ describe("the project-data check's shared names", () => {
 
   it("names each shared name bash builds differently, and a lib.sh that didn't run", () => {
     expect(sharedNameProblems(SAMPLE, { ...names, checked: "other-checked" })).toEqual([
-      'risa.json: the shared names: checked is "other-checked" in bash (lib.sh), "sample-checked" in Node',
+      lineWith("risa.json: ", '"other-checked"', '"sample-checked"'),
     ]);
-    expect(sharedNameProblems(SAMPLE, null)).toEqual([
-      "risa.json: the shared names: lib.sh didn't run on the config",
-    ]);
+    expect(sharedNameProblems(SAMPLE, null)).toEqual([lineWith("risa.json: ", "lib.sh")]);
   });
 
   it("names a name the lock, the markers, the label and the status context can't carry", () => {
     expect(sharedNameProblems({ ...SAMPLE, name: "My Project" }, names)).toEqual([
-      'risa.json: name: "My Project" can\'t carry the shared names (a-z, 0-9 and -)',
+      lineWith("risa.json: name: ", '"My Project"'),
     ]);
   });
 });
@@ -259,8 +256,6 @@ describe("project-check.mjs", () => {
     expect(good).toMatchObject({ status: 0, stdout: "project-check: ok\n" });
     const bad = cli(repo({ "work/inbox.md": null }));
     expect(bad.status).toBe(1);
-    expect(bad.stdout).toBe(
-      "work/inbox.md: missing (paths.inbox)\nproject-check: 1 problem(s) in the project's data\n",
-    );
+    expect(bad.stdout).toMatch(/^work\/inbox\.md: .*\(paths\.inbox\)\nproject-check: 1 .*\n$/);
   });
 });

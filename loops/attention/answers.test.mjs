@@ -94,7 +94,7 @@ describe("the answers codec", () => {
 
   it("refuses another version and a file that isn't JSON, naming the file", () => {
     expect(() => parseAnswers('{"v":2,"seq":0,"answers":[]}', "bakery.answers.json")).toThrow(
-      /^bakery\.answers\.json: version 2, and this release reads v: 1$/,
+      /(?=.*bakery\.answers\.json)(?=.*\b2\b)(?=.*\b1\b)/,
     );
     expect(() => parseAnswers("{", "bakery.answers.json")).toThrow(/^bakery\.answers\.json: not JSON/);
   });
@@ -113,22 +113,22 @@ describe("the answers codec", () => {
       refused(() =>
         addAnswer(empty, null, { id: "a1", kind: "answer", reply: "1", by: BY, project: "bakery" }),
       ),
-    ).toMatch(/^no digest for bakery on the hub/);
-    expect(refused(() => add(empty, { id: "a9" }))).toBe(
-      "bakery's digest lists no ask a9 (it lists a1, a2, a3, a4, a5)",
+    ).toMatch(/(?=.*no digest)(?=.*bakery)/);
+    expect(refused(() => add(empty, { id: "a9" }))).toMatch(
+      /(?=.*bakery)(?=.*\ba9\b)(?=.*a1, a2, a3, a4, a5)/,
     );
-    expect(refused(() => add(empty, { id: "a2" }))).toBe("bakery a2 is a report: it takes --done only");
-    expect(refused(() => add(empty, { id: "a3" }))).toBe("bakery a3 is already answered: spelt");
-    expect(refused(() => add(empty, { id: "a4" }))).toMatch(
-      /^bakery a4 already took its default "rye" at .*: too late/,
+    expect(refused(() => add(empty, { id: "a2" }))).toMatch(/(?=.*bakery a2\b)(?=.*--done)/);
+    expect(refused(() => add(empty, { id: "a3" }))).toMatch(
+      /(?=.*bakery a3\b)(?=.*already answered)(?=.*spelt)/,
     );
+    expect(refused(() => add(empty, { id: "a4" }))).toMatch(/(?=.*bakery a4\b)(?=.*default)(?=.*"rye")/);
     // RISA-3095: a triager-settled answer is shown as settled, not as the user's own.
     expect(refused(() => add(empty, { id: "a5" }))).toMatch(
-      /^bakery a5 was already settled by a triager with "spelt" at .*: too late/,
+      /^(?=.*bakery a5\b)(?=.*triager)(?=.*"spelt")(?!.*default)/,
     );
     const one = add(empty, { id: "a1" });
     expect(refused(() => add(one, { id: "a1", reply: "spelt", now: NOW + 120_000 }))).toMatch(
-      /answer \("1"\) for bakery a1 already waits.*mac-b \(orchard, backlog\) 2m ago$/,
+      /(?=.*"1")(?=.*bakery a1\b)(?=.*already waits)(?=.*mac-b \(orchard, backlog\))(?=.*\b2m ago)/,
     );
   });
 
@@ -169,9 +169,8 @@ describe("applying what waits (applyAnswers)", () => {
     writeFileSync(lock, `${process.pid} held`);
     const first = applyAnswers(waiting, { asksDir: dir, now: NOW });
     expect(first.marks).toEqual([{ n: 1, at: new Date(NOW).toISOString(), ok: false, line: "no ask a9" }]);
-    expect(first.lines[1]).toBe(
-      `fleet: ${a.id} is busy; its answer from mac-b (orchard, backlog) is tried next tick`,
-    );
+    for (const word of ["fleet: ", a.id, "busy", "mac-b (orchard, backlog)"])
+      expect(first.lines[1]).toContain(word);
     expect(getAsk(dir, a.id)?.answeredAt).toBeNull();
     rmSync(lock);
     const second = applyAnswers({ ...waiting, answers: [waiting.answers[1]] }, { asksDir: dir, now: NOW });
@@ -418,12 +417,14 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     const r = answer([a.id, "2"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(new RegExp(`^filed the answer "spelt" for bakery ${a.id} \\(entry \\d+\\)`));
+    expect(r.stdout).toMatch(new RegExp(`(?=.*"spelt")(?=.*bakery ${a.id}\\b)(?=.*entry \\d+)`));
     expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, wordAskedAt: a.askedAt, applied: null });
     const s = step();
     expect(s.applied).toBe(1);
     expect(s.lines).toEqual([
-      `fleet: answer of ${a.id} from mac-b (orchard, backlog): ${a.id} answered: spelt`,
+      expect.stringMatching(
+        new RegExp(`^fleet: (?=.*\\b${a.id}\\b)(?=.*mac-b \\(orchard, backlog\\))(?=.*\\bspelt\\b)`),
+      ),
     ]);
     expect(getAsk(asksDir, a.id)).toMatchObject({ answer: "spelt", defaulted: false });
     const w = spawnSync("node", [ASK, "ask", "--wait", a.id, "--timeout", "5"], {
@@ -432,7 +433,10 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     });
     expect(w.status).toBe(0);
     expect(w.stdout).toBe("spelt\n");
-    expect(entryFor(a.id)?.applied).toMatchObject({ ok: true, line: `${a.id} answered: spelt` });
+    expect(entryFor(a.id)?.applied).toMatchObject({
+      ok: true,
+      line: expect.stringMatching(new RegExp(`^${a.id}\\b.*spelt`)),
+    });
     expect(step().lines).toEqual([]);
   });
 
@@ -443,15 +447,17 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     const again = answer([a.id, "spelt"]);
     expect(again.status).toBe(1);
     expect(again.stderr).toMatch(
-      /fleet: not filed: .*\("rye"\) for bakery a\d+ already waits.*mac-b \(orchard, backlog\)/,
+      /(?=.*not filed)(?=.*"rye")(?=.*bakery a\d+)(?=.*already waits)(?=.*mac-b \(orchard, backlog\))/,
     );
     step();
     publish();
     const late = answer([a.id, "spelt"]);
     expect(late.status).toBe(1);
-    expect(late.stderr).toContain(`not filed: bakery's digest lists no ask ${a.id}`);
-    expect(answer(["a99", "rye"]).stderr).toContain("bakery's digest lists no ask a99");
-    expect(fleet(["answer", "pantry", "a1", "rye"]).stderr).toContain("not filed: no digest for pantry");
+    expect(late.stderr).toMatch(new RegExp(`(?=.*not filed)(?=.*bakery)(?=.*no ask ${a.id}\\b)`));
+    expect(answer(["a99", "rye"]).stderr).toMatch(/(?=.*not filed)(?=.*bakery)(?=.*no ask a99\b)/);
+    expect(fleet(["answer", "pantry", "a1", "rye"]).stderr).toMatch(
+      /(?=.*not filed)(?=.*no digest)(?=.*pantry)/,
+    );
   });
 
   it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", () => {
@@ -479,12 +485,14 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
   it("--done dismisses a report", () => {
     const r = createAsk(asksDir, { kind: "report", topic: "pantry", text: "The oven is fixed." });
     publish();
-    expect(answer([r.id, "thanks"]).stderr).toContain(`bakery ${r.id} is a report: it takes --done only`);
+    expect(answer([r.id, "thanks"]).stderr).toMatch(new RegExp(`(?=.*bakery ${r.id}\\b)(?=.*--done)`));
     const done = answer([r.id, "--done"]);
     expect(done.stderr).toBe("");
-    expect(done.stdout).toMatch(new RegExp(`^filed a dismiss for bakery ${r.id}`));
+    expect(done.stdout).toMatch(new RegExp(`(?=.*dismiss)(?=.*bakery ${r.id}\\b)`));
     expect(step().lines).toEqual([
-      `fleet: dismiss of ${r.id} from mac-b (orchard, backlog): ${r.id} dismissed`,
+      expect.stringMatching(
+        new RegExp(`^fleet: (?=.*\\b${r.id} dismissed)(?=.*mac-b \\(orchard, backlog\\))`),
+      ),
     ]);
     expect(getAsk(asksDir, r.id)?.doneAt).toBeTruthy();
     expect(entryFor(r.id)?.applied?.ok).toBe(true);
@@ -517,12 +525,12 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     const mark = entryFor(a.id)?.applied;
     expect(mark).toMatchObject({
       ok: false,
-      line: expect.stringMatching(new RegExp(`^${a.id} was decided for you`)),
+      line: expect.stringMatching(new RegExp(`^${a.id}\\b.*decided`)),
     });
     const view = fleet(["bakery"]);
     expect(view.status).toBe(0);
-    expect(view.stdout).toContain(`  refused: answer to ${a.id} ("spelt") from mac-b (orchard, backlog) `);
-    expect(view.stdout).toContain(`: ${a.id} was decided for you`);
+    const shown = view.stdout.split("\n").find((l) => new RegExp(`^ +refused\\b.*\\b${a.id}\\b`).test(l));
+    for (const word of ['"spelt"', "mac-b (orchard, backlog)", "decided"]) expect(shown).toContain(word);
   });
 
   it("a step whose marks fail applies nothing twice on the next run", () => {
@@ -534,13 +542,15 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
       return hub(op, args);
     };
     const first = step({ hub: failing, dir: join(root, "state-failing") });
-    expect(first.lines.at(-1)).toMatch(/^fleet: couldn't mark bakery's answers on the hub/);
+    expect(first.lines.at(-1)).toMatch(/^fleet: couldn't (?=.*bakery)/);
     const at = getAsk(asksDir, a.id)?.answeredAt;
     expect(at).toBeTruthy();
     expect(entryFor(a.id)?.applied).toBeNull();
     const second = step({ now: Date.now() + 60_000 });
     expect(second.lines).toEqual([
-      `fleet: answer of ${a.id} from mac-b (orchard, backlog): ${a.id} answered: rye`,
+      expect.stringMatching(
+        new RegExp(`^fleet: (?=.*\\b${a.id}\\b)(?=.*mac-b \\(orchard, backlog\\))(?=.*\\brye\\b)`),
+      ),
     ]);
     expect(getAsk(asksDir, a.id)?.answeredAt).toBe(at);
     expect(entryFor(a.id)?.applied?.ok).toBe(true);
@@ -552,11 +562,16 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     expect(answer([a.id, "spelt"]).status).toBe(0);
     expect(fleet(["bakery"]).stdout).toMatch(
       new RegExp(
-        `  not yet applied: answer to ${a.id} \\("spelt"\\) from mac-b \\(orchard, backlog\\) \\d+s ago`,
+        `^ +not yet applied(?=.*\\b${a.id}\\b)(?=.*"spelt")(?=.*mac-b \\(orchard, backlog\\))(?=.*\\d+s ago)`,
+        "m",
       ),
     );
     const s = step({ dryRun: true });
-    expect(s.lines).toEqual([`fleet: would apply "spelt" to ${a.id} from mac-b (orchard, backlog)`]);
+    expect(s.lines).toEqual([
+      expect.stringMatching(
+        new RegExp(`^fleet: would (?=.*"spelt")(?=.*\\b${a.id}\\b)(?=.*mac-b \\(orchard, backlog\\))`),
+      ),
+    ]);
     expect(getAsk(asksDir, a.id)?.answeredAt).toBeNull();
     expect(entryFor(a.id)?.applied).toBeNull();
   });

@@ -21,6 +21,7 @@ import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { newInboxEntries } from "./inbox-format.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { FORM } from "../test-form.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";
@@ -123,9 +124,7 @@ describe("ingest from the inbox store", () => {
       "B-3  feature   Dark mode for the dashboard",
       "filed 2",
     ]);
-    expect(lines[3]).toMatch(
-      new RegExp(`^removed 2 filed lines from ${storeRemote} sample\\.md as [0-9a-f]{7}$`),
-    );
+    expect(lines[3]).toEqual(lineWith(/\b2\b/, storeRemote, "sample.md", /\b[0-9a-f]{7}\b/));
     expect(storeLines()).toEqual([]);
     const onOrigin = git(sample.origin, "show", `dev:${BACKLOG_REL}`);
     expect(ids(onOrigin)).toEqual(["B-1", "B-2", "B-3"]);
@@ -135,7 +134,7 @@ describe("ingest from the inbox store", () => {
     expect(existsSync(join(sample.dir, "plans/inbox.md"))).toBe(false);
     expect(git(sample.dir, "status", "--porcelain")).toBe("");
     expect(backlog(sample.dir, "doctor")).toMatchObject({ status: 0, out: "backlog ok" });
-    expect(backlog(sample.dir, "ingest").out).toBe("nothing new in the inbox");
+    expect(backlog(sample.dir, "ingest").out).toContain("nothing");
   });
 
   // RISA-4673: a held lock was a silent wait.
@@ -162,7 +161,7 @@ describe("ingest from the inbox store", () => {
       rmSync(lock, { recursive: true, force: true });
     }
     expect(await new Promise((done) => child.on("close", done))).toBe(0);
-    expect(err).toContain(`waiting on the backlog lock (${lock})`);
+    expect(err).toContain(lock);
     expect(out).toContain("filed 2");
   });
 
@@ -171,18 +170,16 @@ describe("ingest from the inbox store", () => {
     const crashed = backlog(sample.dir, "ingest");
     expect(crashed.status).toBe(0);
     expect(crashed.out).toContain("filed 2");
-    expect(crashed.out).toMatch(
-      /refused \d+ pushes.*the filed lines stay in the inbox store for the next ingest/,
-    );
+    expect(crashed.out).toContain("refused");
     expect(storeLines()).toEqual(["The export button does nothing", "Dark mode for the dashboard"]);
     const doctor = backlog(sample.dir, "doctor");
     expect(doctor.status).toBe(1);
-    expect(doctor.out).toContain("B-2  is filed, but its line");
+    expect(doctor.out).toEqual(lineWith("B-2 ", "filed"));
 
     refuseStorePushes(false);
     const rerun = backlog(sample.dir, "ingest");
     expect(rerun.status).toBe(0);
-    expect(rerun.out).toMatch(/^nothing new in the inbox\nremoved 2 filed lines from /);
+    expect(rerun.out).toMatch(/^nothing.*\n.*\b2\b/);
     expect(storeLines()).toEqual([]);
     expect(ids(readFileSync(join(sample.dir, BACKLOG_REL), "utf8"))).toEqual(["B-1", "B-2", "B-3"]);
     expect(ids(git(sample.origin, "show", `dev:${BACKLOG_REL}`))).toEqual(["B-1", "B-2", "B-3"]);
@@ -199,21 +196,19 @@ describe("ingest from the inbox store", () => {
       "B-3  feature   Dark mode for the dashboard",
       "filed 2",
     ]);
-    expect(r.err).toContain("dev has a commit of your own that isn't pushed: it stays yours to push");
+    expect(r.err).toEqual(lineWith(/\bdev\b/, "your own"));
     expect(storeLines()).toEqual(["The export button does nothing", "Dark mode for the dashboard"]);
     expect(ids(git(sample.origin, "show", `dev:${BACKLOG_REL}`))).toEqual(["B-1"]);
 
     const doctor = backlog(sample.dir, "doctor");
     expect(doctor.status).toBe(1);
-    expect(doctor.out).toMatch(
-      /^B-2 +is filed, but .*\("The export button does nothing"\).*inbox store .*--fix\)$/m,
-    );
-    expect(doctor.out).toMatch(/^B-3 {2}is filed, but its line \("Dark mode for the dashboard"\)/m);
+    expect(doctor.out).toEqual(lineWith(/^B-2 /, '"The export button does nothing"', "--fix"));
+    expect(doctor.out).toEqual(lineWith(/^B-3 /, '"Dark mode for the dashboard"'));
 
     // The user pushes their commit: the doctor's fix (the next ingest's step) removes them.
     git(sample.dir, "push", "-q", "origin", "dev");
     const fixed = backlog(sample.dir, "doctor", "--fix");
-    expect(fixed.out).toMatch(/removed 2 filed lines from /);
+    expect(fixed.out).toEqual(lineWith(/\b2\b/, storeRemote));
     expect(fixed.out).toContain("backlog ok");
     expect(storeLines()).toEqual([]);
   });

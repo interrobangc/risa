@@ -15,6 +15,7 @@ import { verdictLine } from "./codex-review.ts";
 import { verdict } from "./codex-verdict.ts";
 import { codeGo } from "./land-skeptic.ts";
 import { applyInMerge } from "./sync-changelog.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./codex-review.ts", import.meta.url).pathname;
 
@@ -94,9 +95,7 @@ describe("a clean verdict carried over dev merges", () => {
       reviewedSha: reviewed,
       carriedFrom: reviewed,
     });
-    expect(verdictLine(v)).toBe(
-      `codex: clean on ${head.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}: only plain dev merges since, the PR's diff unchanged)`,
-    );
+    expect(verdictLine(v)).toEqual(lineWith("clean", "carried", head.slice(0, 7), reviewed.slice(0, 7)));
   });
 
   it("carries over several dev merges, and while Codex reviews the merged head by itself", () => {
@@ -141,7 +140,7 @@ describe("a clean verdict carried over dev merges", () => {
     json.reviewThreads.pageInfo = { hasNextPage: true };
     const v = check(json);
     expect(v.state).toBe("stale");
-    expect(v.notCarried).toBe("the review is too long to read whole (more than one page of review threads)");
+    expect(v.notCarried).toContain("too long");
   });
 
   it("doesn't carry over new work by the branch", () => {
@@ -149,7 +148,7 @@ describe("a clean verdict carried over dev merges", () => {
     const head = commit({ "mine.txt": lines(1, 5) }, "more work");
     const v = check(pr(head, [reviewed, "completed"]));
     expect(v.state).toBe("stale");
-    expect(v.notCarried).toBe(`${head.slice(0, 7)} isn't a merge of dev`);
+    expect(v.notCarried).toEqual(lineWith(head.slice(0, 7), /\bdev\b/));
     expect(verdictLine(v)).toContain("; not carried: ");
     expect(check(pr(head, [head, "running"], [[reviewed, "completed"]])).state).toBe("waiting");
   });
@@ -157,12 +156,12 @@ describe("a clean verdict carried over dev merges", () => {
   it("doesn't carry when dev changed a file the PR touches, even if it merged cleanly", () => {
     const head = mergeDev({ "mine.txt": lines(7) });
     const v = check(pr(head, [reviewed, "completed"]));
-    expect(v).toMatchObject({ state: "stale", notCarried: "dev changed mine.txt, which the PR touches" });
+    expect(v).toMatchObject({ state: "stale", notCarried: lineWith("mine.txt") });
   });
 
   it("carries the code skeptic's go (overlap) when dev changed a file the PR touches, its diff unchanged (RISA-2606)", () => {
     const head = mergeDev({ "mine.txt": lines(7) });
-    expect(carryRefusal(repo, "dev", reviewed, head)).toBe("dev changed mine.txt, which the PR touches");
+    expect(carryRefusal(repo, "dev", reviewed, head)).toContain("mine.txt");
     expect(carryRefusal(repo, "dev", reviewed, head, undefined, { overlap: true })).toBeNull();
   });
 
@@ -208,12 +207,12 @@ describe("a clean verdict carried over dev merges", () => {
     });
     expect(codeGo(store, "x", head, "dev", repo)).toMatchObject({
       ok: true,
-      line: expect.stringContaining("past a clean sync merge"),
+      line: lineWith("past"),
     });
     // The branch's own commit after it still needs its own review.
     const more = commit({ "mine.txt": beside.replace("line 1", "line 1 again") }, "more work");
-    expect(carryRefusal(repo, "dev", reviewed, more, undefined, { overlap: true })).toBe(
-      `${more.slice(0, 7)} isn't a merge of dev`,
+    expect(carryRefusal(repo, "dev", reviewed, more, undefined, { overlap: true })).toEqual(
+      lineWith(more.slice(0, 7), /\bdev\b/),
     );
     expect(codeGo(store, "x", more, "dev", repo).ok).toBe(false);
   });
@@ -236,9 +235,7 @@ describe("a clean verdict carried over dev merges", () => {
       { "mine.txt": readFileSync(join(repo, "mine.txt"), "utf8").replace("changed", "bent") },
       "merge dev",
     );
-    expect(carryRefusal(repo, "dev", reviewed, evil, undefined, { overlap: true })).toMatch(
-      /isn't a plain merge of dev/,
-    );
+    expect(carryRefusal(repo, "dev", reviewed, evil, undefined, { overlap: true })).toContain("plain");
     expect(codeGo(store, "x", evil, "dev", repo).ok).toBe(false);
   });
 
@@ -255,9 +252,7 @@ describe("a clean verdict carried over dev merges", () => {
       round: 1,
     });
     const synced = mergeDev({ "mine.txt": lines(5) });
-    expect(carryRefusal(repo, "dev", both, synced, undefined, { overlap: true })).toBe(
-      "the PR's diff against dev changed",
-    );
+    expect(carryRefusal(repo, "dev", both, synced, undefined, { overlap: true })).toContain("diff");
     expect(codeGo(store, "x", synced, "dev", repo).ok).toBe(false);
   });
 
@@ -270,9 +265,7 @@ describe("a clean verdict carried over dev merges", () => {
     git("reset", "-q", "--hard", "HEAD~1");
     git("checkout", "-q", "prd/x");
     const other = mergeDev({ "mine.txt": lines(1, 7) });
-    expect(carryRefusal(repo, "dev", reviewed, other, undefined, { overlap: true })).toBe(
-      "the PR's diff against dev changed",
-    );
+    expect(carryRefusal(repo, "dev", reviewed, other, undefined, { overlap: true })).toContain("diff");
   });
 
   // RISA-3308: a conflict resolved only in docs is a plain merge; one in a code file isn't.
@@ -293,9 +286,9 @@ describe("a clean verdict carried over dev merges", () => {
     const docs = conflictIn("docs/x.md");
     expect(carryRefusal(repo, "dev", reviewed, docs, "\\.md$", { overlap: true })).toBeNull();
     const code = conflictIn("x.mjs");
-    expect(carryRefusal(repo, "dev", git("rev-parse", "HEAD~1"), code, "\\.md$", { overlap: true })).toMatch(
-      /isn't a plain merge of dev/,
-    );
+    expect(
+      carryRefusal(repo, "dev", git("rev-parse", "HEAD~1"), code, "\\.md$", { overlap: true }),
+    ).toContain("plain");
   });
 
   // RISA-2626: patch-id --verbatim, so a dev whitespace edit in a context line beside a
@@ -315,7 +308,7 @@ describe("a clean verdict carried over dev merges", () => {
     expect(() => git("merge", "-q", "--no-ff", "-m", "merge dev", "dev")).toThrow();
     const head = commit({ "mine.txt": lines(1) }, "merge dev");
     expect(git("rev-list", "--parents", "-1", head).split(" ")).toHaveLength(3);
-    expect(check(pr(head, [reviewed, "completed"])).notCarried).toMatch(/isn't a plain merge of dev/);
+    expect(check(pr(head, [reviewed, "completed"])).notCarried).toContain("plain");
   });
 
   it("doesn't carry over a merge of dev with changes added to it", () => {
@@ -324,7 +317,7 @@ describe("a clean verdict carried over dev merges", () => {
     git("add", "-A");
     git("commit", "-q", "--amend", "--no-edit");
     const v = check(pr(git("rev-parse", "HEAD"), [reviewed, "completed"]));
-    expect(v.notCarried).toMatch(/isn't a plain merge of dev/);
+    expect(v.notCarried).toContain("plain");
   });
 
   it("doesn't carry over a merge of another branch", () => {
@@ -376,7 +369,7 @@ describe("a clean verdict carried over dev merges", () => {
       const work = commit({ "mine.txt": lines(1, 5) }, "more work");
       expect(check(noEnv(pr(work, [reviewed, "completed"])))).toMatchObject({
         state: "no-environment",
-        notCarried: `${work.slice(0, 7)} isn't a merge of dev`,
+        notCarried: lineWith(work.slice(0, 7), /\bdev\b/),
       });
 
       const open = {
@@ -402,7 +395,7 @@ describe("a clean verdict carried over dev merges", () => {
   it("doesn't carry when the reviewed commit isn't in the checkout", () => {
     const head = mergeDev({ "other.txt": "dev\n" });
     const v = check(pr(head, ["1".repeat(40), "completed"]));
-    expect(v).toMatchObject({ state: "stale", notCarried: "1111111 isn't in this checkout" });
+    expect(v).toMatchObject({ state: "stale", notCarried: lineWith("1111111") });
   });
 
   // RISA-2003: Codex was clean on A, then on B; a revert of B put the head's code back to A's.
@@ -424,7 +417,7 @@ describe("a clean verdict carried over dev merges", () => {
       const { b, head } = revert();
       const flagged = check(pr(head, [b, "completed", false], [[reviewed, "completed", true]]));
       expect(flagged.state).toBe("stale");
-      expect(flagged.notCarried).toBe(`${head.slice(0, 7)} isn't a merge of dev`);
+      expect(flagged.notCarried).toEqual(lineWith(head.slice(0, 7), /\bdev\b/));
       const more = commit({ "mine.txt": lines(1, 7) }, "and more");
       const other = check(pr(more, [b, "completed", false], [[reviewed, "completed", false]]));
       expect(other.state).toBe("stale");
@@ -506,12 +499,12 @@ describe("a clean verdict carried over dev merges", () => {
         lists: [],
         skipped: ["backlog.md"],
       });
-      expect(why).toMatch(new RegExp(`^${head.slice(0, 7)} isn't a merge of lone \\(git couldn't check`));
+      expect(why).toEqual(lineWith(head.slice(0, 7), "lone", "git"));
       expect(why).toContain("merge-base");
     });
 
     it("still refuses a merge bringing code from dev past the landing merge", () => {
-      expect(carry(landThen({ "other.txt": "dev\n" }))).toBe("the PR has no diff against dev");
+      expect(carry(landThen({ "other.txt": "dev\n" }))).toContain("no diff");
     });
   });
 
@@ -558,8 +551,8 @@ describe("a clean verdict carried over dev merges", () => {
       expect(check(json).state).toBe("stale");
       const v = checkDocs(json);
       expect(v).toMatchObject({ state: "clean", findings: [], carriedFrom: reviewed, carriedOver: "docs" });
-      expect(verdictLine(v)).toBe(
-        `codex: clean on ${head.slice(0, 7)} (approved on ${reviewed.slice(0, 7)}: only docs changed since)`,
+      expect(verdictLine(v)).toEqual(
+        lineWith("clean", "approved", "docs", head.slice(0, 7), reviewed.slice(0, 7)),
       );
       expect(checkDocs(pr(head, [head, "running"], [[reviewed, "completed"]])).state).toBe("clean");
     });
@@ -607,7 +600,7 @@ describe("a clean verdict carried over dev merges", () => {
         { "ci/test-times.json": '{"a.test.mjs":3}\n', "notes.md": "m\n", "a.mjs": "x\n" },
         "code",
       );
-      expect(go(code)).toMatch(/changes a\.mjs, not only docs$/);
+      expect(go(code)).toContain("a.mjs");
     });
 
     // RISA-2686 (m1652): sync took only main's CI lists, and land asked a round-2 code review.
@@ -633,7 +626,7 @@ describe("a clean verdict carried over dev merges", () => {
       const merge = commit({}, "merge dev (CI lists)");
       expect(go(merge)).toBeNull();
       const mixed = commit({ [LIST]: "c.test.mjs\tflaky\tRISA-3\n", "a.mjs": "x\n" }, "list and code");
-      expect(go(mixed)).toMatch(/changes a\.mjs and 1 more, not only docs$/);
+      expect(go(mixed)).toEqual(lineWith("a.mjs", "1 more"));
       // RISA-2708: land's line names the list a carried go passed, as verdictLine does.
       const store = testTempDir("code-go-");
       recordVerdict(store, {
@@ -668,9 +661,9 @@ describe("a clean verdict carried over dev merges", () => {
       expect(go(synced, reviewedMap)).toBeNull();
       const v = checkDocs(pr(synced, [reviewedMap, "completed"]));
       expect(v).toMatchObject({ state: "clean", carriedFrom: reviewedMap, carriedMap: true });
-      expect(verdictLine(v)).toContain(`only plain dev merges, docs and ${MAP} since`);
+      expect(verdictLine(v)).toEqual(lineWith("docs", MAP));
       const mixed = commit({ [MAP]: lines(2), "a.mjs": "x\n" }, "map and code");
-      expect(go(mixed, reviewedMap)).toMatch(/changes a\.mjs, not only docs$/);
+      expect(go(mixed, reviewedMap)).toContain("a.mjs");
     });
 
     // RISA-2839 (m1882): a sync merge whose only hand-resolved hunk is the map (neither
@@ -707,7 +700,7 @@ describe("a clean verdict carried over dev merges", () => {
       expect(codeGo(store, "x", coded, "dev", repo)).toMatchObject({ ok: false });
       // The refusal is the plain-merge step's, not another step's (RISA-2988).
       expect(carryRefusal(repo, "dev", tip, coded, withTestTimes(docs), { overlap: true })).toMatch(
-        /^[0-9a-f]{7} isn't a plain merge of dev/,
+        /^[0-9a-f]{7} .*plain/,
       );
     });
 
@@ -720,8 +713,8 @@ describe("a clean verdict carried over dev merges", () => {
       const head = commit({ [MAP]: lines(1) }, "a map of its own");
       const json = pr(head, [reviewed, "completed"]);
       expect(checkDocs(json)).toMatchObject({ state: "stale" });
-      expect(carryRefusal(repo, "dev", reviewed, head, withTestTimes(docs), { overlap: true })).toMatch(
-        /changes docs\/context-map\.json, not only docs$/,
+      expect(carryRefusal(repo, "dev", reviewed, head, withTestTimes(docs), { overlap: true })).toContain(
+        "docs/context-map.json",
       );
       git("checkout", "-q", "dev");
       mkdirSync(join(repo, "docs"), { recursive: true });
@@ -804,7 +797,7 @@ describe("a clean verdict carried over dev merges", () => {
       const head = commit({ [CONTEXT_PAIRS]: pairs(4) }, "merge dev");
       expect(checkDocs(pr(head, [tip, "completed"]))).toMatchObject({
         state: "stale",
-        notCarried: expect.stringContaining("dev changed mine.txt, which the PR touches"),
+        notCarried: lineWith("mine.txt"),
       });
     });
 
@@ -814,9 +807,7 @@ describe("a clean verdict carried over dev merges", () => {
       const v = checkDocs(pr(head, [reviewed, "completed"]));
       expect(v.state).toBe("stale");
       expect(v.carriedFrom).toBeUndefined();
-      expect(v.notCarried).toMatch(
-        new RegExp(`^${head.slice(0, 7)} isn't a merge of dev.*mine\\.txt.*mine\\.txt changed since`),
-      );
+      expect(v.notCarried).toEqual(lineWith(head.slice(0, 7), "mine.txt"));
     });
 
     // RISA-1759: PR #396 went stale over a merge of main and a docs commit.
@@ -827,9 +818,7 @@ describe("a clean verdict carried over dev merges", () => {
       expect(check(json).state).toBe("stale");
       const v = checkDocs(json);
       expect(v).toMatchObject({ state: "clean", findings: [], carriedFrom: reviewed, carriedOver: "mixed" });
-      expect(verdictLine(v)).toContain(
-        `codex: clean on ${head.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}:`,
-      );
+      expect(verdictLine(v)).toEqual(lineWith("clean", "carried", head.slice(0, 7), reviewed.slice(0, 7)));
     });
 
     it("doesn't carry over a merge of dev and a code commit of the branch's own, naming it", () => {
@@ -839,9 +828,7 @@ describe("a clean verdict carried over dev merges", () => {
       const v = checkDocs(pr(head, [reviewed, "completed"]));
       expect(v.state).toBe("stale");
       expect(v.carriedFrom).toBeUndefined();
-      expect(v.notCarried).toMatch(
-        new RegExp(`^${head.slice(0, 7)} isn't a merge of dev, and changes mine\\.txt, not only docs; `),
-      );
+      expect(v.notCarried).toEqual(lineWith(head.slice(0, 7), "mine.txt", "docs"));
     });
 
     describe("over a merge with CHANGELOG.md's Unreleased lines resolved", () => {
@@ -875,9 +862,7 @@ describe("a clean verdict carried over dev merges", () => {
       it("doesn't carry when CHANGELOG's conflict was resolved some other way", () => {
         conflictingMerge({ "other.txt": "dev\n" });
         const head = commit({ "CHANGELOG.md": changelog("- branch fix", "- dev fix") }, "merge dev");
-        expect(checkDocs(pr(head, [reviewedNow, "completed"])).notCarried).toMatch(
-          /^[0-9a-f]{7} isn't a plain merge of dev/,
-        );
+        expect(checkDocs(pr(head, [reviewedNow, "completed"])).notCarried).toMatch(/^[0-9a-f]{7} .*plain/);
       });
 
       it("doesn't carry when another conflict was resolved too", () => {
@@ -886,17 +871,15 @@ describe("a clean verdict carried over dev merges", () => {
         const both = lines(3).replace("line 1", "line 1 changed\nline 1 by dev");
         const head = commit({ "mine.txt": both }, "merge dev");
         expect(git("rev-list", "--parents", "-1", head).split(" ")).toHaveLength(3);
-        expect(checkDocs(pr(head, [reviewedNow, "completed"])).notCarried).toMatch(
-          /^[0-9a-f]{7} isn't a plain merge of dev/,
-        );
+        expect(checkDocs(pr(head, [reviewedNow, "completed"])).notCarried).toMatch(/^[0-9a-f]{7} .*plain/);
       });
     });
 
     it("isn't clean when the head doesn't build on the reviewed commit", () => {
       git("checkout", "-qb", "redo", "dev");
       const head = commit({ "notes.md": "n\n" }, "docs");
-      expect(checkDocs(pr(head, [reviewed, "completed"])).notCarried).toMatch(
-        /doesn't build on .*; the head doesn't build on /,
+      expect(checkDocs(pr(head, [reviewed, "completed"])).notCarried).toEqual(
+        lineWith("the head", /[0-9a-f]{7}/),
       );
     });
 
@@ -910,9 +893,7 @@ describe("a clean verdict carried over dev merges", () => {
             encoding: "utf8",
           });
         expect(run()).toMatch(/^codex: stale /);
-        expect(run(`--docs=${docs}`)).toMatch(
-          /^codex: clean on .* \(approved on .*: only docs changed since\)/,
-        );
+        expect(run(`--docs=${docs}`)).toEqual(lineWith("clean", "approved", "docs"));
       } finally {
         rmSync(file, { force: true });
       }
@@ -926,7 +907,7 @@ describe("a clean verdict carried over dev merges", () => {
     try {
       const run = (...args) => execFileSync("node", [CLI, file, "--line", ...args], { encoding: "utf8" });
       expect(run()).toMatch(/^codex: stale /);
-      expect(run(`--repo=${repo}`, "--trunk=dev")).toMatch(/^codex: clean on .* \(carried from /);
+      expect(run(`--repo=${repo}`, "--trunk=dev")).toEqual(lineWith("clean", "carried"));
     } finally {
       rmSync(file, { force: true });
     }

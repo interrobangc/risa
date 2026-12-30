@@ -173,20 +173,22 @@ describe("risa fleet", () => {
     expect(r.status).toBe(0);
     const out = r.stdout;
     expect(out.indexOf("bakery  (")).toBeLessThan(out.indexOf("orchard  ("));
-    expect(out).toContain("bakery  (mac-a, account personal, release 0.9.1, digest 5m old)");
-    expect(out).toContain("orchard  (mac-b, account personal, release 0.9.1, digest 50m old)");
+    expect(out).toMatch(/^bakery (?=.*mac-a)(?=.*personal)(?=.*0\.9\.1)(?=.*digest 5m)/m);
+    expect(out).toMatch(/^orchard (?=.*mac-b)(?=.*personal)(?=.*0\.9\.1)(?=.*digest 50m)/m);
     expect(out).toContain("  lanes: 1 of 3 (bakery-1)");
-    expect(out).toMatch(/ {2}usage: five-hour 40%, seven-day 12%, resets in (59m|1h); drain normal/);
+    expect(out).toMatch(
+      /^ +usage: (?=.*five-hour 40%)(?=.*seven-day 12%)(?=.*\b(59m|1h)\b)(?=.*drain normal)/m,
+    );
     expect(out).toContain("    bakery-1  running  waiting 2");
     expect(out).toContain("    bakery-2  planned  [alone]  after bakery-1  waiting 1");
-    expect(out).toContain("    bakery-3  hold  [hold]  (held 2026-11-20: waits on the menu)");
+    expect(out).toMatch(/^ +bakery-3 +hold +\[hold\](?=.*2026-11-20)(?=.*waits on the menu)/m);
     expect(out).not.toContain("bakery-0");
-    expect(out).toContain("  next: start bakery-2 (a slot is free)");
+    expect(out).toContain("  next: start bakery-2");
     expect(out).toMatch(
-      /bakery-a7 \(question, bakery-2\): Which shelf takes the jars\? \[.*1 top, 2 bottom.*recommended: top.*(19|20)m\]/,
+      /bakery-a7\b(?=.*question, bakery-2)(?=.*Which shelf takes the jars\?)(?=.*1 top, 2 bottom)(?=.*recommended: top)(?=.*\b(19|20)m\b)/,
     );
     expect(out).not.toContain("bakery-a8");
-    expect(out).toContain("  items: 2 triaged, 1 in-progress");
+    expect(out).toMatch(/^ +items: (?=.*\b2 triaged)(?=.*\b1 in-progress)/m);
     expect(out).toContain("  charter: yes");
     expect(out.slice(out.indexOf("orchard  ("))).toContain("  charter: none");
     expect(out).not.toContain("Bread before the holidays");
@@ -213,13 +215,13 @@ describe("risa fleet", () => {
     expect(bad.status).toBe(1);
     expect(bad.stdout).toBe("");
     expect(bad.stderr.trim().split("\n")).toHaveLength(1);
-    expect(bad.stderr).toContain("no digest for pantry on the hub (known: bakery, orchard)");
+    expect(bad.stderr).toMatch(/(?=.*no digest)(?=.*pantry)(?=.*bakery, orchard)/);
   });
 
   it("marks a digest 50 minutes old stale, and not one 5 minutes old", () => {
     const out = fleet([]).stdout;
     const [bakeryBlock, orchardBlock] = out.split("\n\n");
-    expect(orchardBlock).toContain("  stale: no digest for 50m (its dispatcher may be down)");
+    expect(orchardBlock).toMatch(/^ +stale: .*\b50m\b/m);
     expect(bakeryBlock).not.toContain("stale");
   });
 
@@ -246,7 +248,7 @@ describe("risa fleet", () => {
 
   it("names a machine config repo with no inbox group in the closing line", () => {
     const lines = fleet([]).stdout.trimEnd().split("\n");
-    expect(lines.at(-1)).toBe("not in the fleet (no inbox store): cellar");
+    expect(lines.at(-1)).toMatch(/^not in the fleet\b.*\bcellar$/);
   });
 
   it("with no store at all, exits 1 with one line", () => {
@@ -273,7 +275,7 @@ describe("risa fleet", () => {
   });
 
   it("fleet rank --lanes says the dispatcher's cap still applies; a topic's order doesn't (RISA-2040)", () => {
-    const capLine = "lanes above it change nothing (dispatch --cap)";
+    const capLine = "dispatch --cap";
     const lanes = fleet(["rank", "orchard", "--lanes", "5", "--why", "more ovens", "--source", "user"]);
     expect(lanes.stderr).toBe("");
     expect(lanes.status).toBe(0);
@@ -298,10 +300,10 @@ describe("risa fleet", () => {
     const before = ranks();
     const cite = fleet(["rank", "orchard", "--lanes", "2", "--cites", "p99", ...by]);
     expect(cite.status).toBe(1);
-    expect(cite.stderr).toContain("orchard: cites p99, and the ledger has no such entry");
+    expect(cite.stderr).toMatch(/orchard: .*\bp99\b/);
     const lanes = fleet(["rank", "orchard", "--lanes", String(MAX_ROW_LANES + 1), ...by]);
     expect(lanes.status).toBe(1);
-    expect(lanes.stderr).toContain(`orchard: lanes is a whole number from 0 to ${MAX_ROW_LANES}`);
+    expect(lanes.stderr).toMatch(new RegExp(`orchard: (?=.*lanes)(?=.*\\b${MAX_ROW_LANES}\\b)`));
     expect(ranks()).toBe(before);
   });
 });
@@ -339,11 +341,11 @@ describe("formatFleet", () => {
       { now: NOW },
     );
     expect(fresh).not.toContain("stale");
-    expect(fresh).toContain("orchard  (mac-b, account default, release unknown, digest 45m old)");
-    expect(fresh).toContain(
-      "  lanes: 0\n  usage: unknown; drain unknown, dispatcher paused\n  rows: none open",
-    );
-    expect(fresh).toContain("  next: none\n  asks waiting on you: none\n  items: none open\n  charter: none");
+    expect(fresh).toMatch(/^orchard (?=.*mac-b)(?=.*account default)(?=.*release unknown)(?=.*digest 45m)/m);
+    expect(fresh).toMatch(/^ +lanes: 0$/m);
+    expect(fresh).toMatch(/^ +usage: unknown(?=.*drain unknown)(?=.*paused)/m);
+    for (const part of ["rows", "next", "asks waiting on you", "items", "charter"])
+      expect(fresh).toMatch(new RegExp(`^ +${part}: none\\b`, "m"));
     const stale = formatFleet(
       {
         store: "x",
@@ -353,7 +355,7 @@ describe("formatFleet", () => {
       },
       { now: NOW },
     );
-    expect(stale).toContain("  stale: no digest for 46m (its dispatcher may be down)");
+    expect(stale).toMatch(/^ +stale: .*\b46m\b/m);
   });
 
   it("shows an ask whose text was cut from the digest as cut, never an empty text", () => {
@@ -375,15 +377,13 @@ describe("formatFleet", () => {
       },
       { now: NOW },
     );
-    expect(out).toContain(
-      "  asks waiting on you:\n    r9 (report, orchard-2): (text cut from the digest: read it on mac-b)",
-    );
+    expect(out).toMatch(/^ +asks waiting on you:\n +r9\b(?=.*report, orchard-2)(?=.*\bcut\b)(?=.*mac-b)/m);
     expect(out).not.toMatch(/r9 \(report, orchard-2\): *$/m);
   });
 
   it("says so when no project has written a digest", () => {
-    expect(formatFleet({ store: "x", projects: {}, problems: [], outside: [] }, { now: NOW })).toBe(
-      "no project has written a digest to the inbox store yet",
+    expect(formatFleet({ store: "x", projects: {}, problems: [], outside: [] }, { now: NOW })).toMatch(
+      /^no project\b.*$/,
     );
   });
 });

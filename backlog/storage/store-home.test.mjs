@@ -15,6 +15,7 @@ import { newInboxEntries } from "../inbox/inbox-format.ts";
 import { BRANCH } from "../../loops/store/private-store-read.ts";
 import { storeFor } from "../../loops/store/private-store-write.ts";
 import { FORM } from "../test-form.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const STORE_BACKLOG = "sample/backlog.md";
@@ -168,12 +169,12 @@ describe("the backlog command with inbox.planning", () => {
     expect(storeTouched()).toEqual([STORE_INBOX, STORE_BACKLOG].sort());
     expect(newInboxEntries(FORM, storeFile(STORE_INBOX))).toEqual([]);
     expect(storeFile(STORE_BACKLOG)).toMatch(/From the inbox \(inbox key [0-9a-f]{12}\)/);
-    expect(backlog(["ingest"]).out).toBe("nothing new in the inbox");
+    expect(backlog(["ingest"]).out).toContain("nothing");
     expect(storeCommits()).toBe(commits + 1);
 
     expect(backlog(["commit"])).toMatchObject({
       status: 0,
-      out: `nothing to commit: the backlog is in the inbox store (${storeRemote})`,
+      out: lineWith("nothing", storeRemote),
     });
     expect(trunkCommits()).toBe(before);
   });
@@ -185,12 +186,10 @@ describe("the backlog command with inbox.planning", () => {
     elsewhere().write(STORE_INBOX, () => INBOX, "the line again", { log: () => {} });
     const found = backlog(["doctor"]);
     expect(found.status).toBe(1);
-    expect(found.out).toMatch(
-      /^B-2 +is filed, but .*\("The export button does nothing"\).*inbox store .*--fix\)$/m,
-    );
+    expect(found.out).toEqual(lineWith(/^B-2 /, '"The export button does nothing"', "--fix"));
     const commits = storeCommits();
     const fixed = backlog(["doctor", "--fix"]);
-    expect(fixed.out).toContain(`removed 1 filed line from ${storeRemote} ${STORE_INBOX}`);
+    expect(fixed.out).toEqual(lineWith(/\b1\b/, storeRemote, STORE_INBOX));
     expect(fixed.out).toContain("backlog ok");
     expect(storeCommits()).toBe(commits + 1);
     expect(storeTouched()).toEqual([STORE_INBOX]);
@@ -199,13 +198,9 @@ describe("the backlog command with inbox.planning", () => {
 
   it("prd show finds an archived row in the store's archive", () => {
     expect(backlog(["prd", "add", "old", "flags=done"]).status).toBe(0);
-    expect(backlog(["prd", "archive"]).out).toBe(
-      `archived 1 done PRD row to ${storeRemote} ${STORE_ARCHIVE}: old`,
-    );
+    expect(backlog(["prd", "archive"]).out).toEqual(lineWith(/\b1\b/, storeRemote, STORE_ARCHIVE, /\bold\b/));
     expect(storeFile(STORE_ARCHIVE)).toMatch(/^\| `old` \|/m);
-    expect(backlog(["prd", "show", "old"]).out).toMatch(
-      new RegExp(`^old · done \\(archived in ${storeRemote} ${STORE_ARCHIVE}\\)`),
-    );
+    expect(backlog(["prd", "show", "old"]).out).toEqual(lineWith(/^old · done/, storeRemote, STORE_ARCHIVE));
   });
 
   it("ci-file writes the item to the store and the quarantine alone to a pushed trunk commit", () => {

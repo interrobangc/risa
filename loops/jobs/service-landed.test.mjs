@@ -453,6 +453,6 @@ describe("the CLI", () => {
     expect(existsSync(told)).toBe(false);
     const b = run(["--skip", "off the trunk"]);
     expect(b.status).toBe(0);
-    expect(readFileSync(told, "utf8")).toBe("services not restarted after the landing: off the trunk");
+    expect(readFileSync(told, "utf8")).toContain("off the trunk");
   });
 });

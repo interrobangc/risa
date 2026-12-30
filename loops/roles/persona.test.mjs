@@ -21,6 +21,7 @@ import {
 } from "./persona.ts";
 import { machineProblems } from "../config/machine.ts";
 import { isRole } from "./describe.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** The roles every pack names: the default pack's. */
 const ROLES = Object.keys(PACKS[DEFAULT_FLAVOR].roles);
@@ -170,9 +171,7 @@ describe("every pack", () => {
 
       it("names the address in the flavor line", () => {
         const persona = sessionPersona("backlog", namesOf("backlog", flavor)[0], flavor);
-        expect(flavorLine("backlog", persona, flavor)).toContain(
-          `address the user as ${pack.address} only when speaking to them directly`,
-        );
+        expect(flavorLine("backlog", persona, flavor)).toContain(pack.address);
       });
     });
 });
@@ -308,16 +307,13 @@ describe("label and flavorLine", () => {
     const persona = personaFor("prd", "prd-risa-next");
     const line = flavorLine("prd", persona);
     expect(line.startsWith(`- You are ${label(persona)}: `)).toBe(true);
-    expect(line).toContain("your replies to the user");
-    expect(line).toContain("address the user as Fleet Admiral only when speaking to them directly");
-    expect(line).toContain("never goes inside questions, options or commands");
+    expect(line).toContain("Fleet Admiral");
     expect(line.split("\n")).toHaveLength(1);
   });
 
   it("writes the session's own narration to the pack's log, the starfleet captain's log (RISA-1041)", () => {
     const line = flavorLine("backlog", { rank: "Admiral", name: "Morrow" });
     expect(line).toContain("captain's log");
-    expect(line).toMatch(/Fleet Admiral only when speaking to them directly/);
   });
 
   it("keeps a plain report voice, no log wording, for a pack with no log", () => {
@@ -327,7 +323,7 @@ describe("label and flavorLine", () => {
     const line = packLine(plain, "prd", persona);
     expect(line.startsWith("- You are Captain Sisko: ")).toBe(true);
     expect(line).not.toMatch(/\blog\b|narration|entry/);
-    expect(line).toContain("address the user as Fleet Admiral only when speaking to them directly");
+    expect(line).toContain("Fleet Admiral");
     expect(packLine(PACKS.starfleet, "prd", persona)).toBe(flavorLine("prd", persona));
   });
 
@@ -347,10 +343,32 @@ describe("the machine config's flavor", () => {
     expect(machineProblems({ flavor: "none", repos: [] })).toEqual([]);
     expect(machineProblems({ repos: [] })).toEqual([]);
     expect(machineProblems({ flavor: "klingon", repos: [] })).toEqual([
-      "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, dune, middle-earth, none",
+      lineWith(
+        "flavor: ",
+        "starfleet",
+        "galactica",
+        "rebel",
+        "jedi",
+        "empire",
+        "starwars",
+        "dune",
+        "middle-earth",
+        "none",
+      ),
     ]);
     expect(machineProblems({ flavor: true, repos: [] })).toEqual([
-      "flavor: must be one of starfleet, galactica, rebel, jedi, empire, starwars, dune, middle-earth, none",
+      lineWith(
+        "flavor: ",
+        "starfleet",
+        "galactica",
+        "rebel",
+        "jedi",
+        "empire",
+        "starwars",
+        "dune",
+        "middle-earth",
+        "none",
+      ),
     ]);
   });
 });

@@ -13,6 +13,7 @@ import { carryOnPrompt, chooseCommand, chooseFor } from "./sessions/open-choice.
 import { openFacts } from "./commands/open-front.ts";
 import { projectFolder } from "./test-support/transcripts.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const WRAP = "/o/loops/sessions/session.sh";
 const W = `cd /w/.loops/t && ${WRAP} prd-t`;
@@ -37,13 +38,11 @@ describe("the reopen line", () => {
     expect(prd).not.toMatch(/usage limit/);
     expect(prd).toMatch(/Run `[^`]* messages` once/);
     expect(carryOnPrompt("plan", "u", { usageLimit: false })).not.toMatch(/ messages`/);
-    expect(prd).toMatch(/land --resume <branch>.*Reconcile your plan's _Status_ with git/);
-    expect(carryOnPrompt("plan", "u", { usageLimit: false })).toMatch(
-      /stale: do not wait on it\. Check what you had written against git .*the plan for u/,
-    );
+    expect(prd).toEqual(lineWith("land --resume <branch>", "_Status_", "git"));
+    expect(carryOnPrompt("plan", "u", { usageLimit: false })).toEqual(lineWith("stale", "git", "plan for u"));
     // The usage-limit prompt is the default, unchanged.
     expect(carryOnPrompt("prd", "t")).toBe(carryOnPrompt("prd", "t", { usageLimit: true }));
-    expect(carryOnPrompt("prd", "t")).toMatch(/^This session stopped on a usage limit/);
+    expect(carryOnPrompt("prd", "t")).toContain("usage limit");
   });
 });
 

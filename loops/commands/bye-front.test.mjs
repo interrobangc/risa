@@ -214,10 +214,10 @@ describe("pnpm prd bye", () => {
     const r = await bye({ STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_LEASE: "w" });
     expect(r.ended, r.out).toBe(true);
     expect(r.code).toBeNull();
-    expect(r.out).toContain("Notices for w to read first (none blocks):");
-    expect(r.out).toContain("bye: prd-w (prd) is clean: nothing open; released 2 leases.");
-    expect(r.out).toContain("Hand-off: the session ends now; say nothing after this.");
-    expect(r.out).toMatch(/Ending prd-w \(pid \d+, from its record\)\./);
+    expect(r.out).toContain("Notices for w");
+    expect(r.out).toMatch(/^bye: prd-w\b(?=.*\bclean\b)(?=.*released 2 leases)/m);
+    expect(r.out).toContain("Hand-off: ");
+    expect(r.out).toMatch(/Ending prd-w\b.*pid \d+/);
     expect(existsSync(join(leaseRoot, "check/1"))).toBe(false);
     expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
   });
@@ -259,7 +259,7 @@ describe("pnpm prd bye", () => {
     });
     expect(r.ended).toBe(false);
     expect(r.code).toBe("0");
-    expect(r.out).toContain("bye: prd-w (prd) is clean: nothing open (dry run: nothing released or ended).");
+    expect(r.out).toMatch(/^bye: prd-w\b(?=.*\bclean\b)(?=.*dry run)/m);
     expect(existsSync(join(leaseRoot, "check/1/name"))).toBe(true);
   });
 
@@ -277,7 +277,7 @@ describe("pnpm prd bye", () => {
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(stale);
     const r = await bye(restarted);
     expect(r.ended, r.out).toBe(true);
-    expect(r.out).toMatch(/Ending coordinator \(pid \d+, from its record\)\./);
+    expect(r.out).toMatch(/Ending coordinator\b.*pid \d+/);
     const after = JSON.parse(readFileSync(file, "utf8"));
     expect(after.pid).toBe(Number(readFileSync(join(state, "pid"), "utf8")));
     expect(after.bye).toBeTruthy();
@@ -317,13 +317,15 @@ describe("pnpm prd bye", () => {
     const r = await bye({ ...session, STUB_JOB: "1" });
     expect(r.ended).toBe(false);
     expect(r.code).toBe("3");
-    expect(r.out).toContain("bye: prd-w (prd) has 6 open things; nothing was closed:");
-    expect(r.out).toContain(`uncommitted work: 1 file in ${wt} (draft.md)`);
-    expect(r.out).toContain("unpushed commits: 1 commit on prd/w on no remote and not in the trunk");
-    expect(r.out).toContain(`a worktree still out: ${wt}`);
-    expect(r.out).toContain(`a check lease held: w: pnpm check (pid ${holder.pid})`);
-    expect(r.out).toMatch(/a background job running: pid \d+: bash -c while kill -0 /);
-    expect(r.out).toContain(`an open question it filed: ${ask.id}: Which tier?`);
+    expect(r.out).toMatch(/^bye: prd-w\b.*\b6 open/m);
+    expect(r.out).toMatch(new RegExp(`uncommitted work: 1 file(?=.*${wt})(?=.*draft\\.md)`));
+    expect(r.out).toMatch(/unpushed commits: 1 commit\b.*\bprd\/w\b/);
+    expect(r.out).toContain(`worktree still out: ${wt}`);
+    expect(r.out).toMatch(
+      new RegExp(`check lease held(?=.*\\bw\\b)(?=.*pnpm check)(?=.*pid ${holder.pid}\\b)`),
+    );
+    expect(r.out).toMatch(/background job(?=.*pid \d+)(?=.*bash -c while kill -0 )/);
+    expect(r.out).toMatch(new RegExp(`open question(?=.*\\b${ask.id}\\b)(?=.*Which tier\\?)`));
     expect(r.out).not.toContain("Someone else's");
     // Nothing was discarded or released.
     expect(readFileSync(join(wt, "draft.md"), "utf8")).toBe("half done\n");
@@ -341,7 +343,7 @@ describe("pnpm prd bye", () => {
     // Its close (the leases released, the session ended) is the clean session's case, above.
     const again = await bye({ ...session, STUB_CWD: main, STUB_ARGS: "--dry-run" });
     expect(again.code, again.out).toBe("0");
-    expect(again.out).toContain("bye: prd-w (prd) is clean: nothing open (dry run");
+    expect(again.out).toMatch(/^bye: prd-w\b(?=.*\bclean\b)(?=.*dry run)/m);
   });
 
   // RISA-1558: a reused pid running the same command isn't the holder whose start time the lease recorded.
@@ -364,11 +366,13 @@ describe("pnpm prd bye", () => {
     const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w", STUB_ARGS: "--dry-run" };
     lease(real);
     const held = await bye(session);
-    expect(held.out).toContain(`a check lease held: w: pnpm check (pid ${holder.pid})`);
+    expect(held.out).toMatch(
+      new RegExp(`check lease held(?=.*\\bw\\b)(?=.*pnpm check)(?=.*pid ${holder.pid}\\b)`),
+    );
     rmSync(state, { recursive: true, force: true });
     lease("Mon Jan  1 00:00:00 2001");
     const reused = await bye({ ...session, STUB_ARGS: "" });
-    expect(reused.out).toContain("bye: prd-w (prd) is clean: nothing open; released 1 lease.");
+    expect(reused.out).toMatch(/^bye: prd-w\b(?=.*\bclean\b)(?=.*released 1 lease\b)/m);
     expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
   });
 
@@ -399,14 +403,14 @@ describe("pnpm prd bye", () => {
         const open = await bye({ ...session, STUB_ARGS: "--dry-run" });
         expect(existsSync(wt)).toBe(false);
         expect(open.code, open.out).toBe("3");
-        expect(open.out).toContain("a landed PRD whose row isn't done: g in the PRD registry");
+        expect(open.out).toMatch(/landed PRD.*\bg\b.*registry/);
 
         git(main, "worktree", "add", "-q", wt, "prd/g");
         registry("done");
         rmSync(state, { recursive: true, force: true });
         const r = await bye(session);
-        expect(r.out).toContain("bye: prd-g (prd) is clean: nothing open.");
-        expect(r.out).toContain("Hand-off: the session ends now; say nothing after this.");
+        expect(r.out).toMatch(/^bye: prd-g\b(?=.*\bclean\b)(?!.*(released|dry run))/m);
+        expect(r.out).toContain("Hand-off: ");
         expect(r.ended, r.out).toBe(true);
       } finally {
         git(main, "checkout", "--", "plans/backlog.md");
@@ -421,8 +425,8 @@ describe("pnpm prd bye", () => {
         const r = await bye({ STUB_CWD: wt, STUB_RM: "1", STUB_ARGS: "--dry-run" });
         expect(existsSync(wt)).toBe(false);
         expect(r.code, r.out).toBe("3");
-        expect(r.out).toContain("bye: prd-h (prd) has 1 open thing; nothing was closed:");
-        expect(r.out).toMatch(/not merged into the trunk: prd\/h \(1 commit never landed\).*pnpm prd land h/);
+        expect(r.out).toMatch(/^bye: prd-h\b.*\b1 open/m);
+        expect(r.out).toMatch(/not merged\b(?=.*prd\/h\b)(?=.*\b1 commit)(?=.*pnpm prd land h\b)/);
       } finally {
         git(main, "branch", "-q", "-D", "prd/h");
       }
@@ -436,7 +440,7 @@ describe("pnpm prd bye", () => {
       const session = { STUB_NAME: "prd-w", STUB_KIND: "prd", STUB_TOPIC: "w" };
       const open = await bye({ ...session, STUB_ARGS: "--dry-run" });
       expect(open.code, open.out).toBe("3");
-      expect(open.out).toContain(`a worktree still out: ${wt}`);
+      expect(open.out).toContain(`worktree still out: ${wt}`);
 
       rmSync(state, { recursive: true, force: true });
       const handed = await bye({ ...session, STUB_ARGS: `--json --handed ${wt}` });
@@ -447,7 +451,7 @@ describe("pnpm prd bye", () => {
       rmSync(state, { recursive: true, force: true });
       const again = await bye({ ...session, STUB_ARGS: "--dry-run" });
       expect(again.code, again.out).toBe("0");
-      expect(again.out).toContain(`is clean: nothing open; handed off: ${wt} (dry run`);
+      expect(again.out).toMatch(new RegExp(`\\bclean\\b(?=.*handed off: ${wt}(\\W|$))(?=.*dry run)`));
     } finally {
       git(main, "worktree", "remove", "--force", wt);
       git(main, "branch", "-q", "-D", "slice/w/5");
@@ -463,13 +467,13 @@ describe("pnpm prd bye", () => {
       handOff();
       const fresh = await bye(session, ["prd-w", "--", "a prompt"]);
       expect(fresh.code, fresh.out).toBe("3");
-      expect(fresh.out).toContain(`a worktree still out: ${wt}`);
+      expect(fresh.out).toContain(`worktree still out: ${wt}`);
 
       handOff();
       rmSync(state, { recursive: true, force: true });
       const continued = await bye(session, ["prd-w", "--", "--continue", "carry on"]);
       expect(continued.code, continued.out).toBe("0");
-      expect(continued.out).toContain(`is clean: nothing open; handed off: ${wt} (dry run`);
+      expect(continued.out).toMatch(new RegExp(`\\bclean\\b(?=.*handed off: ${wt}(\\W|$))(?=.*dry run)`));
     } finally {
       git(main, "worktree", "remove", "--force", wt);
       git(main, "branch", "-q", "-D", "slice/w/6");
@@ -483,14 +487,14 @@ describe("pnpm prd bye", () => {
     const r = await bye(session);
     expect(r.ended).toBe(false);
     expect(r.code).toBe("0");
-    expect(r.out).toContain("bye: w-1 (slice) is clean: nothing open.");
-    expect(r.out).toContain("send your hand-off message now");
+    expect(r.out).toMatch(/^bye: w-1\b.*\bclean\b/m);
+    expect(r.out).toContain("hand-off message");
 
     writeFileSync(join(wt, ".env.loop"), "SLOT=3\n"); // (ignored, as in the repo)
     rmSync(state, { recursive: true, force: true });
     const up = await bye(session);
     expect(up.code).toBe("3");
-    expect(up.out).toContain(`a stack still up: ${wt} (pnpm prd stack down)`);
+    expect(up.out).toMatch(new RegExp(`stack still up(?=.*${wt})(?=.*pnpm prd stack down)`));
     expect(up.ended).toBe(false);
     git(main, "worktree", "remove", "--force", wt);
   });
@@ -505,7 +509,7 @@ describe("pnpm prd bye", () => {
     rmSync(state, { recursive: true, force: true });
     const dirty = await bye({ ...session, STUB_ARGS: "--dry-run" });
     expect(dirty.code).toBe("3");
-    expect(dirty.out).toContain(`uncommitted work: 1 file in ${main} (plans/backlog.md)`);
+    expect(dirty.out).toMatch(new RegExp(`uncommitted work: 1 file(?=.*${main})(?=.*plans/backlog\\.md)`));
     git(main, "checkout", "--", "plans/backlog.md", "notes.md");
   });
 

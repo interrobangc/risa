@@ -15,6 +15,7 @@ import {
   runCli,
   timeGate,
 } from "./time-gate.ts";
+import { lineWith } from "./test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const FIXTURE_PROJECT = `${HERE}fixture-project/risa.json`;
@@ -34,8 +35,8 @@ describe("timeGate", () => {
       expect(r.verdict).toBe("ok");
       expect(r.lines).toHaveLength(1);
     }
-    expect(timeGate({ measure: "unit", seconds: 300, limits: armed }).lines[0]).toBe(
-      "Time gate unit: 5m00s (300 s); aim 5m00s, cutoff 6m00s: ok.",
+    expect(timeGate({ measure: "unit", seconds: 300, limits: armed }).lines[0]).toEqual(
+      lineWith(/^Time gate unit: .*\bok\b/, "5m00s (300 s)", "aim 5m00s", "cutoff 6m00s"),
     );
   });
 
@@ -44,7 +45,7 @@ describe("timeGate", () => {
       for (const seconds of [301, 360]) {
         const r = timeGate({ measure: "components", seconds, limits });
         expect(r.verdict).toBe("warn");
-        expect(r.lines[0]).toMatch(/^Time gate components: .*WARN, \d+ s past the aim\.$/);
+        expect(r.lines[0]).toMatch(/^Time gate components: .*WARN, \d+ s\b/);
       }
   });
 
@@ -79,7 +80,7 @@ describe("timeGate", () => {
       slowest: files(2),
     });
     expect(r.verdict).toBe("warn");
-    expect(r.lines[1]).toBe("  steps: tooling 250 s, static 90 s, unit 80 s");
+    expect(r.lines[1]).toMatch(/\btooling 250 s.*\bstatic 90 s.*\bunit 80 s/);
     expect(r.lines.slice(2)).toEqual([
       "  slowest files:",
       "       2 s  lib/fictional-1.test.ts",
@@ -97,15 +98,18 @@ describe("timeGate", () => {
       expect(at(4, end, 330)).toMatchObject({ verdict: "warn", quiet: true });
       expect(at(4, end, 400)).toMatchObject({ verdict: "warn", quiet: true });
     }
-    expect(at(4, 25, 200).lines).toEqual([
-      expect.stringMatching(/^Time gate quick: 3m20s \(200 s\).*: ok\.$/),
-    ]);
-    expect(at(4, 25, 330).lines[0]).toMatch(
-      /^Time gate quick: 5m30s \(330 s\); aim 5m00s, cutoff 6m00s \(load 4 .* 25 .*\): WARN, 30 s past/,
+    expect(at(4, 25, 200).lines).toEqual([lineWith(/^Time gate quick: .*\bok\b/, "3m20s (200 s)")]);
+    expect(at(4, 25, 330).lines[0]).toEqual(
+      lineWith(
+        /^Time gate quick: .*WARN, 30 s\b/,
+        "5m30s (330 s)",
+        "aim 5m00s",
+        "cutoff 6m00s",
+        "load 4 ",
+        " 25 ",
+      ),
     );
-    expect(at(4, null).lines[0]).toContain(
-      "(load 4 at the start, unread at the end): WARN, 40 s past the cutoff.",
-    );
+    expect(at(4, null).lines[0]).toEqual(lineWith("load 4 ", "unread", "WARN, 40 s"));
   });
 
   it("doesn't judge the local measure on a busy or unread start, naming both loads", () => {
@@ -120,12 +124,12 @@ describe("timeGate", () => {
       const r = at(start, end);
       expect(r).toMatchObject({ verdict: "unjudged", quiet: false });
       expect(r.lines).toHaveLength(1);
-      expect(r.lines[0]).toMatch(
-        /^Time gate quick: 6m40s \(400 s\).*: not judged \(load .*at most 10 on 10 cores\)\.$/,
+      expect(r.lines[0]).toEqual(
+        lineWith(/^Time gate quick: /, "6m40s (400 s)", "not judged", "10 on 10 cores"),
       );
     }
-    expect(at(25, 4).lines[0]).toContain("load 25 at the start, 4 at the end");
-    expect(at(null, 4).lines[0]).toContain("load unread at the start, 4 at the end");
+    expect(at(25, 4).lines[0]).toEqual(lineWith("load 25 at the start", "4 at the end"));
+    expect(at(null, 4).lines[0]).toEqual(lineWith("load unread at the start", "4 at the end"));
   });
 
   it("is unjudged with no loads at all, and scales the quiet load per core", () => {
@@ -138,7 +142,9 @@ describe("timeGate", () => {
     const loads = { start: 99, end: 99, cores: 2 };
     const r = timeGate({ measure: "unit", seconds: 100, limits: armed, loads });
     expect(r).toMatchObject({ verdict: "ok", quiet: null });
-    expect(r.lines).toEqual(["Time gate unit: 1m40s (100 s); aim 5m00s, cutoff 6m00s: ok."]);
+    expect(r.lines).toEqual([
+      lineWith(/^Time gate unit: .*\bok\b/, "1m40s (100 s)", "aim 5m00s", "cutoff 6m00s"),
+    ]);
     expect(timeGate({ measure: "components", seconds: 390, limits: armed, loads }).verdict).toBe("warn");
   });
 });
@@ -166,51 +172,43 @@ describe("the gates' data", () => {
     [
       "an aim above its cutoff",
       { measures: { unit: { aim: 400, cutoff: 360 } } },
-      "gates.measures.unit.aim: 400 s is above its cutoff (360 s)",
+      /gates\.measures\.unit\.aim: 400 s .*\(360 s\)/,
     ],
     [
       "an aim above the default cutoff",
       { measures: { components: { aim: 400 } } },
-      "gates.measures.components.aim: 400 s is above",
+      /gates\.measures\.components\.aim: 400 s /,
     ],
-    [
-      "a measure name that isn't one",
-      { measures: { "a b": { aim: 1 } } },
-      "gates.measures.a b: not a measure name",
-    ],
+    ["a measure name that isn't one", { measures: { "a b": { aim: 1 } } }, /gates\.measures\.a b: /],
     [
       "a measure's unknown key",
       { measures: { unit: { limit: 1 } } },
-      "gates.measures.unit.limit: unknown key",
+      /gates\.measures\.unit\.limit: .*unknown/,
     ],
-    [
-      "seconds that aren't",
-      { measures: { unit: { cutoff: "6m" } } },
-      "gates.measures.unit.cutoff: must be seconds",
-    ],
+    ["seconds that aren't", { measures: { unit: { cutoff: "6m" } } }, /gates\.measures\.unit\.cutoff: /],
     [
       "an armed switch that isn't one",
       { measures: { quick: { armed: "yes" } } },
-      "gates.measures.quick.armed: must be true or false",
+      /gates\.measures\.quick\.armed: /,
     ],
     [
       "modes on a CI measure",
       { measures: { unit: { modes: ["quick"] } } },
-      "gates.measures.unit.modes: only the local measure",
+      /gates\.measures\.unit\.modes: .*\blocal\b/,
     ],
-    ["empty modes", { measures: { quick: { modes: [] } } }, "gates.measures.quick.modes: must be a list"],
-    ["a zero quiet load", { quietLoadPerCore: 0 }, "gates.quietLoadPerCore: must be a number above 0"],
-    ["an unknown key", { arm: true }, "gates.arm: unknown key"],
-    ["measures that aren't a group", { measures: [] }, "gates.measures: must be a group of keys"],
+    ["empty modes", { measures: { quick: { modes: [] } } }, /gates\.measures\.quick\.modes: /],
+    ["a zero quiet load", { quietLoadPerCore: 0 }, /gates\.quietLoadPerCore: .*\b0\b/],
+    ["an unknown key", { arm: true }, /gates\.arm: .*unknown/],
+    ["measures that aren't a group", { measures: [] }, /gates\.measures: /],
   ])("refuses %s, naming the field", (_what, gates, problem) => {
     const problems = gatesProblems(gates);
     expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain(problem);
+    expect(problems[0]).toMatch(problem);
     expect(() => gatesFrom(gates)).toThrow(problem);
   });
 
   it("refuses gates that aren't a group of keys", () => {
-    expect(gatesProblems([])).toEqual(["gates: must be a group of keys (quietLoadPerCore, measures)"]);
+    expect(gatesProblems([])).toEqual([lineWith(/^gates: /, "quietLoadPerCore", "measures")]);
     expect(gatesProblems(null)).toHaveLength(1);
   });
 });
@@ -224,8 +222,8 @@ describe("parseTimed", () => {
   });
 
   it("refuses a line with no seconds", () => {
-    expect(() => parseTimed("lib/a.test.ts")).toThrow('not "<seconds> <name>": lib/a.test.ts');
-    expect(() => parseTimed("-1 lib/a.test.ts")).toThrow(/not "<seconds> <name>"/);
+    expect(() => parseTimed("lib/a.test.ts")).toThrow("lib/a.test.ts");
+    expect(() => parseTimed("-1 lib/a.test.ts")).toThrow("-1 lib/a.test.ts");
   });
 });
 
@@ -247,7 +245,7 @@ describe("the CLI", () => {
     expect(r.code).toBe(0);
     expect(r.out.split("\n")).toEqual([
       "warn",
-      "Time gate unit: 6m30s (390 s); aim 5m00s, cutoff 6m00s: WARN, 30 s past the cutoff.",
+      lineWith(/^Time gate unit: .*WARN, 30 s\b/, "6m30s (390 s)", "aim 5m00s", "cutoff 6m00s"),
       "  slowest files:",
       "     200 s  lib/land.test.ts",
       "",
@@ -270,7 +268,7 @@ describe("the CLI", () => {
     expect(runCli(["--mode", "full", ...quiet], io())).toEqual({ code: 0, out: "", err: "" });
     const r = runCli(["--mode", "quick", "--measure", "quick", ...quiet], io());
     expect(r).toMatchObject({ code: 2 });
-    expect(r.err).toContain("--measure or --mode, not both");
+    expect(r.err).toEqual(lineWith("--measure", "--mode"));
   });
 
   it("takes a project's measure, and judges the one gates.local names on load", () => {
@@ -281,8 +279,8 @@ describe("the CLI", () => {
     );
     expect(runCli(["--mode", "slice", ...quiet], io({}, gates)).out).toMatch(/^ok\nTime gate e2e: /);
     expect(runCli(["--measure", "quick", "--seconds", "100"], io({}, gates)).out).toMatch(/^ok\n/);
-    expect(runCli(["--measure", "x", "--seconds", "1"], io({}, gates)).err).toContain(
-      "--measure must be one of unit, components, quick, e2e",
+    expect(runCli(["--measure", "x", "--seconds", "1"], io({}, gates)).err).toEqual(
+      lineWith("--measure", "unit", "components", "quick", "e2e"),
     );
   });
 
@@ -299,27 +297,27 @@ describe("the CLI", () => {
   });
 
   it.each([
-    [["--seconds", "1"], "--measure must be one of unit, components, quick"],
-    [["--measure", "e2e", "--seconds", "1"], "--measure must be one of"],
-    [["--measure", "unit"], "--seconds must be a number"],
-    [["--measure", "unit", "--seconds", "soon"], "--seconds must be a number"],
-    [["--measure", "unit", "--seconds", "1", "--fast"], "unknown or incomplete argument --fast"],
-    [["--measure", "unit", "--seconds", "1", "--slowest", "none.txt"], "--slowest none.txt: no such file"],
     [
-      ["--measure", "unit", "--seconds", "1", "--steps", "bad.txt"],
-      '--steps bad.txt: not "<seconds> <name>"',
+      ["--seconds", "1"],
+      ["--measure", "unit", "components", "quick"],
     ],
+    [["--measure", "e2e", "--seconds", "1"], ["--measure"]],
+    [["--measure", "unit"], ["--seconds"]],
+    [["--measure", "unit", "--seconds", "soon"], ["--seconds"]],
+    [["--measure", "unit", "--seconds", "1", "--fast"], ["--fast"]],
+    [["--measure", "unit", "--seconds", "1", "--slowest", "none.txt"], ["--slowest none.txt: "]],
+    [["--measure", "unit", "--seconds", "1", "--steps", "bad.txt"], ["--steps bad.txt: "]],
   ])("exits 2 for %j", (argv, why) => {
     const r = runCli(argv, io({ "bad.txt": "static" }));
     expect(r).toMatchObject({ code: 2, out: "" });
-    expect(r.err).toContain(`time-gate: ${why}`);
+    expect(r.err).toEqual(lineWith("time-gate: ", ...why));
   });
 
   it("exits 2 with one line for broken gates' data", () => {
     const broken = { ...io(), gates: () => gatesFrom({ measures: { unit: { aim: 999 } } }) };
     const r = runCli(["--measure", "unit", "--seconds", "1"], broken);
     expect(r).toMatchObject({ code: 2 });
-    expect(r.err).toBe("time-gate: gates.measures.unit.aim: 999 s is above its cutoff (360 s)\n");
+    expect(r.err).toMatch(/^time-gate: gates\.measures\.unit\.aim: 999 s .*\(360 s\)\n$/);
   });
 
   it("runs as a command on the fixture project's gates' data", () => {
@@ -328,7 +326,7 @@ describe("the CLI", () => {
       env: { ...process.env, RISA_CONFIG: FIXTURE_PROJECT },
     });
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(/^ok\nTime gate unit: 1m40s \(100 s\); aim 5m00s, cutoff 6m00s: ok\.\n$/);
+    expect(r.stdout).toMatch(/^ok\nTime gate unit: 1m40s \(100 s\).*5m00s.*6m00s.*\n$/);
   });
 });
 

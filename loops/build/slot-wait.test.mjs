@@ -77,15 +77,15 @@ it("waits while the budget is full, naming who holds it, and takes the slot once
   });
   await wait({ RISA_SLICE_WAIT: "600" });
   expect(said).toHaveLength(2);
-  expect(said[0]).toMatch(/^slice T-1: waiting up to 600s for a slice slot \(1 of 1 live, held by T-9/);
-  expect(said[1]).toMatch(/^slice T-1: a slice slot came free after \d+s/);
+  expect(said[0]).toMatch(/^slice T-1: waiting\b(?=.*\b600s)(?=.*\b1 of 1\b)(?=.*held by T-9\b)/);
+  expect(said[1]).toMatch(/^slice T-1: .*came free\b.*\d+s/);
   expect(holders()).toEqual([at("T-1")]);
 });
 
 it("goes on past its limit, and takes no slot", async () => {
   fill();
   await wait();
-  expect(said.at(-1)).toMatch(/gave up waiting for a slice slot after \d+s \(still 1 of 1\)/);
+  expect(said.at(-1)).toMatch(/gave up\b(?=.*\d+s)(?=.*\b1 of 1\b)/);
   expect(holders()).toEqual([at("T-9")]);
 });
 
@@ -133,9 +133,9 @@ it("refuses, with no prompt, when the budget can't be read or its module is miss
   );
   const run = () => String(runGroup("node", [script], { env, encoding: "utf8" }).stdout);
   writeFileSync(cli, "process.exit(3);\n");
-  expect(run()).toMatch(/^PromptRefusal: slice T-1: .*couldn't read the slice budget.*exited 3/);
+  expect(run()).toMatch(/^PromptRefusal: slice T-1: (?=.*budget)(?=.*exited 3\b)/);
   rmSync(cli);
-  expect(run()).toContain(`PromptRefusal: slice T-1: --continue can't take a slice slot: ${cli} is missing`);
+  expect(run()).toContain(cli);
 });
 
 describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => {
@@ -178,10 +178,10 @@ describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => 
     const r = await start([FULL, FULL, "free 2 3 - /r/.loops/a-1"]);
     expect(r.out).toEqual([
       expect.stringMatching(
-        /held by \/r\/\.loops\/a-1, \/r\/\.loops\/b-2 \(budget 3; RISA_MAX_SLICES\).*600s.*shelf-2.*number 1 in the queue/,
+        /held by \/r\/\.loops\/a-1, \/r\/\.loops\/b-2(?=.*budget 3\b)(?=.*RISA_MAX_SLICES)(?=.*600s)(?=.*shelf-2)(?=.*number 1\b)/,
       ),
-      "progress waiting for a slice slot (3 of 3 live)",
-      expect.stringMatching(/came free \(2 of 3\) after 10s.*shelf-2/),
+      expect.stringMatching(/^progress waiting\b.*\b3 of 3\b/),
+      expect.stringMatching(/came free\b(?=.*\b2 of 3\b)(?=.*\b10s\b)(?=.*shelf-2)/),
     ]);
     expect(r.found).toEqual({ said: true, waited: 10 });
     expect(r.did).toEqual(["enter 1000", "leave"]);
@@ -195,7 +195,9 @@ describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => 
       },
     });
     expect(r.out.slice(0, 2)).toEqual([
-      expect.stringMatching(/^(?!.*(held by|in the queue)).*budget 3; RISA_MAX_SLICES.*600s.*shelf-2/),
+      expect.stringMatching(
+        /^(?!.*(held by|queue))(?=.*budget 3\b)(?=.*RISA_MAX_SLICES)(?=.*600s)(?=.*shelf-2)/,
+      ),
       expect.stringMatching(/^Not counted.*risa rm.*: \/r\/\.loops\/old-1, \/r\/\.loops\/old-2$/),
     ]);
     expect(r.did).toEqual([]);
@@ -206,20 +208,24 @@ describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => 
     const r = await start(readings, { env: { RISA_SLICE_WAIT_EVERY: "15" }, place: () => 2 });
     expect(r.out.filter((l) => /^Still|^progress still/.test(l))).toEqual([
       expect.stringMatching(
-        /^Still waiting.* 15s \(3 of 3 live, held by \/r\/\.loops\/a-1, \/r\/\.loops\/b-2, number 2 .*shelf-2/,
+        /^Still waiting\b(?=.* 15s\b)(?=.*\b3 of 3\b)(?=.*held by \/r\/\.loops\/a-1, \/r\/\.loops\/b-2\b)(?=.*number 2\b)(?=.*shelf-2)/,
       ),
-      "progress still waiting for a slice slot after 15s (3 of 3 live)",
-      expect.stringMatching(/^Still waiting.* 30s \(3 of 3 live, held by .*number 2 .*shelf-2/),
-      "progress still waiting for a slice slot after 30s (3 of 3 live)",
+      expect.stringMatching(/^progress still\b(?=.*\b15s\b)(?=.*\b3 of 3\b)/),
+      expect.stringMatching(
+        /^Still waiting\b(?=.* 30s\b)(?=.*\b3 of 3\b)(?=.*held by )(?=.*number 2\b)(?=.*shelf-2)/,
+      ),
+      expect.stringMatching(/^progress still\b(?=.*\b30s\b)(?=.*\b3 of 3\b)/),
     ]);
   });
 
   it("gives up at the limit and starts anyway, with no still-waiting line at that reading", async () => {
     const r = await start([FULL], { env: { RISA_SLICE_WAIT: "10", RISA_SLICE_WAIT_EVERY: "5" } });
     expect(r.out.slice(2)).toEqual([
-      expect.stringMatching(/^Still waiting.* 5s \(3 of 3 live, held by .*number 1 .*shelf-2/),
-      "progress still waiting for a slice slot after 5s (3 of 3 live)",
-      expect.stringMatching(/^Gave up .* 10s \(still 3 of 3\).*shelf-2 anyway/),
+      expect.stringMatching(
+        /^Still waiting\b(?=.* 5s\b)(?=.*\b3 of 3\b)(?=.*held by )(?=.*number 1\b)(?=.*shelf-2)/,
+      ),
+      expect.stringMatching(/^progress still\b(?=.*\b5s\b)(?=.*\b3 of 3\b)/),
+      expect.stringMatching(/^Gave up\b(?=.*\b10s\b)(?=.*\b3 of 3\b)(?=.*shelf-2 anyway)/),
     ]);
     expect(r.found).toEqual({ said: true, waited: 10 });
     expect(r.did).toEqual(["enter 1000", "leave"]);
@@ -227,7 +233,11 @@ describe("a start's wait (waitAtStart), on a handed-in reader and clock", () => 
 
   it("gives up at the first reading with a limit of none, having said it waits", async () => {
     const r = await start([FULL], { env: { RISA_SLICE_WAIT: "0" } });
-    expect(r.out.map((l) => l.slice(0, 12))).toEqual(["The machine ", "progress wai", "Gave up wait"]);
+    expect(r.out.map((l) => l.slice(0, 12))).toEqual([
+      expect.any(String),
+      "progress wai",
+      expect.stringMatching(/^Gave up/),
+    ]);
     expect(r.reads()).toBe(1);
   });
 

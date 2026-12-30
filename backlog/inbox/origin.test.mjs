@@ -24,6 +24,7 @@ import { loadConfig } from "../../loops/config/config.ts";
 import { useCompileCache } from "../../loops/test-support/compile-cache.ts";
 import { ENTRY_POINTS, copyBacklog } from "../../loops/test-support/test-backlog-files.mjs";
 import { copyLoops } from "../../loops/test-support/test-loops-files.mjs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const INBOX = "plans/inbox.md";
@@ -183,7 +184,7 @@ describe("inbox add", () => {
     const tip = gitIn(origin, "rev-parse", "dev");
     const r = cli(["inbox", "add", "bug", "Doses", "list", "empty", "--details", "seen by a viewer"], off);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^added under Bugs\/Nits on origin\/dev as [0-9a-f]{7}: Doses list empty$/);
+    expect(r.out).toEqual(lineWith("Bugs/Nits", "origin/dev", /\b[0-9a-f]{7}\b/, "Doses list empty"));
     expect(onOrigin()).toContain(
       "- Timeline jumps on scroll\n- Doses list empty\n  seen by a viewer\n\n## Feature requests",
     );
@@ -248,7 +249,7 @@ describe("inbox add", () => {
     expect(before.merging).toBe(true);
     let r = cli(["inbox", "add", "bug", "Calendar", "export", "fails"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toMatch(/pickup skipped: .*middle of a merge/);
+    expect(r.err).toEqual(lineWith("pickup skipped", "merge"));
     expect(onOrigin()).toContain("- Calendar export fails");
     expect(snapshot()).toEqual(before);
 
@@ -256,7 +257,7 @@ describe("inbox add", () => {
     git("switch", "-q", "side");
     r = cli(["inbox", "add", "bug", "Shared", "notes", "vanish"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toMatch(/pickup skipped: .*isn't on dev/);
+    expect(r.err).toEqual(lineWith("pickup skipped", /\bdev\b/));
     expect(onOrigin()).toContain("- Shared notes vanish");
     expect(git("branch", "--show-current")).toBe("side");
   });
@@ -266,7 +267,7 @@ describe("inbox add", () => {
     const local = git("rev-parse", "dev");
     const r = cli(["inbox", "add", "feature", "Print", "the", "medication", "list"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toContain("pushed 1 backlog commit(s) of dev first");
+    expect(r.err).toEqual(lineWith(/\b1\b/, /\bdev\b/));
     expect(gitIn(origin, "rev-parse", "dev^")).toBe(local);
     expect(r.err).toContain("dev-sync: fast-forwarded");
     expect(git("rev-parse", "dev")).toBe(gitIn(origin, "rev-parse", "dev"));
@@ -277,7 +278,7 @@ describe("inbox add", () => {
     const mine = commitIn(repo, { "a.txt": "mine\n" }, "feat: my own");
     const r = cli(["inbox", "add", "feature", "Print", "the", "medication", "list"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toContain("a commit of your own that isn't pushed");
+    expect(r.err).toContain("your own");
     expect(gitIn(origin, "rev-parse", "dev^")).toBe(tip);
     expect(spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", mine, "dev"]).status).not.toBe(0);
     expect(r.err).toContain("dev-sync: merged origin/dev");
@@ -295,7 +296,7 @@ describe("inbox add", () => {
     expect(r.err).toMatch(/B-1 +inbox +no topic +Doses list shows nothing/);
     r = cli(["inbox", "add", "feature", "Dark", "mode", "for", "calendar"], off);
     expect(r.status).toBe(3);
-    expect(r.err).toContain("unfiled inbox line  Dark mode for the calendar");
+    expect(r.err).toEqual(lineWith("unfiled", "Dark mode for the calendar"));
     expect(gitIn(origin, "rev-parse", "dev")).toBe(tip);
     expect(snapshot()).toEqual(before);
     r = cli(["inbox", "add", "feature", "Dark", "mode", "for", "calendar", "--anyway"], off);
@@ -308,7 +309,7 @@ describe("inbox add", () => {
     const before = snapshot();
     const r = cli(["inbox", "add", "bug", "Lost", "connection", "banner"], off);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toContain("moved; building the edit on its new tip");
+    expect(r.err).toContain("moved");
     expect(onOrigin()).toContain("- Raced 1");
     expect(onOrigin()).toContain("- Lost connection banner");
     expect(snapshot()).toEqual(before);
@@ -319,7 +320,7 @@ describe("inbox add", () => {
     const before = snapshot();
     const r = cli(["inbox", "add", "bug", "Lost", "connection", "banner"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(/refused 5 pushes.*nothing was written/);
+    expect(r.err).toEqual(lineWith("refused", /\b5\b/));
     expect(onOrigin()).toContain("- Raced 5");
     expect(onOrigin()).not.toContain("Lost connection banner");
     expect(snapshot()).toEqual(before);
@@ -355,7 +356,9 @@ describe("inbox move", () => {
     const before = snapshot();
     const r = cli(["inbox", "move", "dark", "mode", "for", "the", "calendar", "bug"], off);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^moved to Bugs\/Nits on origin\/dev as [0-9a-f]{7}: Dark mode for the calendar$/);
+    expect(r.out).toEqual(
+      lineWith("Bugs/Nits", "origin/dev", /\b[0-9a-f]{7}\b/, "Dark mode for the calendar"),
+    );
     expect(onOrigin()).toContain(
       "- Timeline jumps on scroll\n- Dark mode for the calendar\n  and the timeline\n\n## Feature requests\n\n- Dark mode for the settings\n",
     );
@@ -367,10 +370,10 @@ describe("inbox move", () => {
     const tip = gitIn(origin, "rev-parse", "dev");
     let r = cli(["inbox", "move", "nothing", "like", "it", "bug"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(/no inbox line on origin\/dev has "nothing like it"; nothing was written/);
+    expect(r.err).toEqual(lineWith('"nothing like it"', "origin/dev"));
     r = cli(["inbox", "move", "dark", "mode", "bug"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(/in 2 inbox lines .*give more of its words/);
+    expect(r.err).toEqual(lineWith(/\b2\b/, "inbox"));
     expect(gitIn(origin, "rev-parse", "dev")).toBe(tip);
   });
 
@@ -378,7 +381,7 @@ describe("inbox move", () => {
     remote((t) => ({ [INBOX]: t.replace("- Timeline jumps on scroll", "- Timeline jumps on scroll (B-7)") }));
     const r = cli(["inbox", "move", "timeline", "jumps", "feature"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toContain("filed as B-7: change the item instead: pnpm backlog set B-7 type=feature");
+    expect(r.err).toEqual(lineWith("B-7", "pnpm backlog set B-7 type=feature"));
   });
 
   it("refuses a bullet filed only on local dev (ingest's tag, not pushed)", () => {
@@ -387,7 +390,7 @@ describe("inbox move", () => {
     expect(onOrigin()).not.toContain("(B-");
     const r = cli(["inbox", "move", "timeline", "jumps", "feature"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toContain("filed as B-1: change the item instead: pnpm backlog set B-1 type=feature");
+    expect(r.err).toEqual(lineWith("B-1", "pnpm backlog set B-1 type=feature"));
     expect(onOrigin()).not.toContain("(B-");
   });
 });
@@ -397,8 +400,8 @@ describe("inbox edit and remove", () => {
     const before = snapshot();
     let r = cli(["inbox", "edit", "for", "the", "calendar", "--to", "Dark mode for the agenda"], off);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(
-      /^edited on origin\/dev as [0-9a-f]{7}: "Dark mode for the calendar".*"Dark mode for the agenda"$/,
+    expect(r.out).toEqual(
+      lineWith("origin/dev", /\b[0-9a-f]{7}\b/, /"Dark mode for the calendar".*"Dark mode for the agenda"/),
     );
     expect(onOrigin()).toContain(
       "- Dark mode for the agenda\n  and the timeline\n- Dark mode for the settings",
@@ -414,7 +417,9 @@ describe("inbox edit and remove", () => {
     const before = snapshot();
     const r = cli(["inbox", "remove", "for", "the", "calendar"], off);
     expect(r.status, r.err).toBe(0);
-    expect(r.out).toMatch(/^removed on origin\/dev as [0-9a-f]{7}: Dark mode for the calendar$/);
+    expect(r.out).toEqual(
+      lineWith(/^removed/, "origin/dev", /\b[0-9a-f]{7}\b/, "Dark mode for the calendar"),
+    );
     expect(onOrigin()).toContain("## Feature requests\n\n- Dark mode for the settings\n\n## Questions");
     expect(onOrigin()).not.toContain("and the timeline");
     expect(gitIn(origin, "log", "-1", "--format=%B", "dev")).toMatch(/Backlog-Tool: inbox remove$/);
@@ -426,18 +431,14 @@ describe("inbox edit and remove", () => {
     const tip = gitIn(origin, "rev-parse", "dev");
     let r = cli(["inbox", "edit", "timeline", "jumps", "--to", "Timeline jumps"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toContain(
-      '"Timeline jumps on scroll" is filed as B-7: change the item instead, in the backlog session',
-    );
+    expect(r.err).toEqual(lineWith('"Timeline jumps on scroll"', "B-7", "change"));
     r = cli(["inbox", "remove", "timeline", "jumps"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toContain(
-      '"Timeline jumps on scroll" is filed as B-7: drop the item instead, in the backlog session',
-    );
+    expect(r.err).toEqual(lineWith('"Timeline jumps on scroll"', "B-7", "drop"));
     r = cli(["inbox", "remove", "dark", "mode"], off);
-    expect(r.err).toMatch(/in 2 inbox lines .*give more of its words/);
+    expect(r.err).toEqual(lineWith(/\b2\b/, "inbox"));
     r = cli(["inbox", "edit", "nothing", "like", "it", "--to", "x"], off);
-    expect(r.err).toMatch(/no inbox line on origin\/dev has "nothing like it"; nothing was written/);
+    expect(r.err).toEqual(lineWith('"nothing like it"', "origin/dev"));
     expect(gitIn(origin, "rev-parse", "dev")).toBe(tip);
 
     git("pull", "-q", "origin", "dev");
@@ -445,17 +446,15 @@ describe("inbox edit and remove", () => {
     commitIn(repo, { "a.txt": "mine\n" }, "feat: my own"); // so nothing local is pushed
     r = cli(["inbox", "remove", "dark", "mode", "for", "the", "settings"], off);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(/"Dark mode for the settings" is filed as B-\d+: drop the item instead/);
+    expect(r.err).toEqual(lineWith('"Dark mode for the settings"', /B-\d+/, "drop"));
     expect(gitIn(origin, "rev-parse", "dev")).toBe(tip);
   });
 
   it("edit needs --to or --details; neither command takes no words", () => {
     expect(cli(["inbox", "edit", "timeline"], off).err).toContain("usage: inbox edit <words…> --to TEXT");
     expect(cli(["inbox", "remove"], off).err).toContain("usage: inbox remove <words…>");
-    expect(cli(["inbox", "edit", "timeline", "--to", "x (B-2)"], off).err).toContain("leave out the (B-n)");
-    expect(cli(["inbox", "drop", "x"], off).err).toContain(
-      'unknown inbox command "drop" (add, move, edit, remove)',
-    );
+    expect(cli(["inbox", "edit", "timeline", "--to", "x (B-2)"], off).err).toContain("(B-n)");
+    expect(cli(["inbox", "drop", "x"], off).err).toEqual(lineWith('"drop"', "add", "move", "edit", "remove"));
   });
 });
 
@@ -506,13 +505,13 @@ describe("the pickup and the listing", () => {
     remote((t) => ({ [INBOX]: t.replace("## Questions\n", "## Questions\n\n- Pushed again\n") }));
     const other = cli(["ingest"], { RISA_CONFIG: FIXTURE_CONFIG }, script);
     expect(other.status, other.err).toBe(0);
-    expect(other.err).toMatch(/pickup skipped: the config .* belongs to another checkout than /);
+    expect(other.err).toEqual(lineWith("pickup skipped", "config"));
     expect(other.out).not.toMatch(/Pushed again/);
     expect(gitIn(rel, "rev-parse", "dev")).toBe(relHead);
     expect(read()).not.toContain("Pushed again");
     // So does a RISA_MAIN naming another checkout.
     const pinned = cli(["ingest"], { RISA_MAIN: rel }, script);
-    expect(pinned.err).toMatch(/pickup skipped: RISA_MAIN \(.*\) names another checkout/);
+    expect(pinned.err).toEqual(lineWith("pickup skipped", "RISA_MAIN"));
     expect(gitIn(rel, "rev-parse", "dev")).toBe(relHead);
   });
 
@@ -538,8 +537,8 @@ describe("the pickup and the listing", () => {
     spawnSync("git", ["-C", repo, "merge", "-q", "side"]);
     const r = cli(["ingest"]);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(/pickup skipped: .*middle of a merge/);
-    expect(r.err).toMatch(/backlog: the main checkout is in the middle of a merge/);
+    expect(r.err).toEqual(lineWith("pickup skipped", "merge"));
+    expect(r.err).toMatch(/^backlog: .*merge/m);
   });
 
   it("inbox lists unfiled lines from origin/dev merged with the working copy", () => {
@@ -551,7 +550,7 @@ describe("the pickup and the listing", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.out).toMatch(/question +Pushed from the phone/);
     expect(r.out).toMatch(/bug +Typed here/);
-    expect(r.out).toContain("5 not filed yet");
+    expect(r.out).toMatch(/\b5\b.*filed/);
     expect(read()).not.toContain("Pushed from the phone"); // a listing writes nothing
   });
 

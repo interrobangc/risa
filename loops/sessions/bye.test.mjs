@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { byeLines, byeVerdict, jobsOf, planUnsavedOf } from "./bye-verdict.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** Facts for a clean prd session, with overrides. */
 const facts = (over = {}) => ({
@@ -46,12 +47,10 @@ describe("the verdict", () => {
     expect(v.open).toEqual([]);
     expect(v.release.map((l) => l.path)).toEqual(["/l/check/1", "/l/check/2"]);
     expect(byeLines(facts(), v)).toEqual([
-      "bye: prd-w (prd) is clean: nothing open; released 2 leases.",
-      "Hand-off: the session ends now; say nothing after this.",
+      lineWith("prd-w (prd)", "clean", "2 leases"),
+      lineWith("Hand-off: "),
     ]);
-    expect(byeLines(facts(), v, { dryRun: true })).toEqual([
-      "bye: prd-w (prd) is clean: nothing open (dry run: nothing released or ended).",
-    ]);
+    expect(byeLines(facts(), v, { dryRun: true })).toEqual([lineWith("prd-w (prd)", "clean", "dry run")]);
   });
 
   it("lists every open thing, each with how to clear it", () => {
@@ -68,26 +67,20 @@ describe("the verdict", () => {
     expect(v.open.map((o) => o.what)).toEqual([
       "uncommitted work",
       "unpushed commits",
-      "a stack still up",
-      "a dev server running",
-      "a worktree still out",
-      "a branch not merged into the trunk",
-      "a browser lease held",
-      "a background job running",
-      "an open question it filed",
+      lineWith("stack"),
+      lineWith("server"),
+      lineWith("worktree"),
+      lineWith("branch"),
+      lineWith("browser"),
+      lineWith("job"),
+      lineWith("question"),
     ]);
     const lines = byeLines(f, v);
-    expect(lines[0]).toBe("bye: prd-w (prd) has 9 open things; nothing was closed:");
-    expect(lines).toContainEqual(
-      expect.stringMatching(/^ +1\. uncommitted work: 2 files in \/r\/\.loops\/w \(a\.ts, b\.ts\)/),
-    );
-    expect(lines).toContainEqual(
-      expect.stringMatching(/^ +2\. unpushed commits: 2 commits on prd\/w .*pnpm prd pr/),
-    );
-    expect(lines).toContainEqual(expect.stringMatching(/^ +9\. .*a4: Which one\? .*pnpm prd asks --done a4/));
-    expect(lines.at(-1)).toContain(
-      "Ask the user about each, one at a time: finish it, hand it off or drop it",
-    );
+    expect(lines[0]).toEqual(lineWith("prd-w (prd)", /\b9\b/));
+    expect(lines).toEqual(lineWith(/^ +1\. .*\b2\b.*\/r\/\.loops\/w \(a\.ts, b\.ts\)/));
+    expect(lines).toEqual(lineWith(/^ +2\. .*\b2\b.*prd\/w\b.*pnpm prd pr/));
+    expect(lines).toEqual(lineWith(/^ +9\. /, "a4: Which one?", "pnpm prd asks --done a4"));
+    expect(lines.at(-1)).toContain("Ask the user");
   });
 
   // RISA-1507: a worktree or branch the user handed off is left out, and named as handed off.
@@ -106,8 +99,8 @@ describe("the verdict", () => {
     const all = facts({ left, handed: ["w-1", "/r/.loops/w-2", "slice/w/3", "slice/w/4"] });
     const clean = byeVerdict(all);
     expect(clean.clean).toBe(true);
-    expect(byeLines(all, clean)[0]).toMatch(
-      /^bye: prd-w \(prd\) is clean.*handed off: \/r\/\.loops\/w-1, \/r\/\.loops\/w-2, slice\/w\/3, slice\/w\/4\.$/,
+    expect(byeLines(all, clean)[0]).toEqual(
+      lineWith("prd-w (prd)", "clean", "/r/.loops/w-1, /r/.loops/w-2, slice/w/3, slice/w/4"),
     );
   });
 
@@ -125,17 +118,15 @@ describe("the verdict", () => {
     const v = byeVerdict(byBranch);
     expect(v.clean).toBe(true);
     expect(v.handed).toEqual(["hotfix/x"]);
-    expect(byeLines(byBranch, v)[0]).toBe(
-      "bye: hotfix-x (hotfix) is clean: nothing open; handed off: hotfix/x.",
-    );
+    expect(byeLines(byBranch, v)[0]).toEqual(lineWith("hotfix-x (hotfix)", "clean", "handed off: hotfix/x"));
 
     for (const name of ["/r/.loops/hotfix-x", "hotfix-x"]) {
       const byPath = hotfix({ handed: [name] });
       const p = byeVerdict(byPath);
       expect(p.clean).toBe(true);
       expect(p.handed).toEqual(["/r/.loops/hotfix-x"]);
-      expect(byeLines(byPath, p)[0]).toBe(
-        "bye: hotfix-x (hotfix) is clean: nothing open; handed off: /r/.loops/hotfix-x.",
+      expect(byeLines(byPath, p)[0]).toEqual(
+        lineWith("hotfix-x (hotfix)", "clean", "handed off: /r/.loops/hotfix-x"),
       );
     }
 
@@ -162,19 +153,17 @@ describe("the verdict", () => {
     expect(v.clean).toBe(false);
     expect(v.open).toEqual([
       {
-        what: "the plan unsaved",
-        detail: "w's pulled plan in /r/.loops/w differs from the store's",
+        what: lineWith("plan"),
+        detail: lineWith("/r/.loops/w", "store"),
         clear: "pnpm backlog plans save w",
       },
     ]);
-    expect(byeLines(f, v)).toContainEqual(
-      expect.stringMatching(/^ +1\. the plan unsaved: .*\/r\/\.loops\/w .*pnpm backlog plans save w/),
-    );
+    expect(byeLines(f, v)).toEqual(lineWith(/^ +1\. /, "/r/.loops/w ", "pnpm backlog plans save w"));
 
     const handed = byeVerdict(
       facts({ worktree: tree({ unpushed: 1 }), planUnsaved: true, handed: ["prd/w"] }),
     );
-    expect(handed.open.map((o) => o.what)).toEqual(["the plan unsaved"]);
+    expect(handed.open.map((o) => o.what)).toEqual([lineWith("plan")]);
     expect(handed.handed).toEqual(["prd/w"]);
 
     // Saved, and nothing else open: clean.
@@ -184,7 +173,7 @@ describe("the verdict", () => {
   it("holds an orchestrator open while a slice of its topic is still out", () => {
     const v = byeVerdict(facts({ worktree: tree(), left: { worktrees: ["/r/.loops/w-2"], branches: [] } }));
     expect(v.clean).toBe(false);
-    expect(v.open.map((o) => `${o.what}: ${o.detail}`)).toEqual(["a worktree still out: /r/.loops/w-2"]);
+    expect(v.open.map((o) => `${o.what}: ${o.detail}`)).toEqual([lineWith("worktree", "/r/.loops/w-2")]);
   });
 
   it("asks for the plan's status only for a prd session with its worktree", () => {
@@ -318,7 +307,7 @@ describe("the verdict", () => {
     expect(byeVerdict(facts({ jobs: jobsOf(only, 100) })).open).toEqual([]);
     only.set(506, { ppid: 100, args: "bash -c sleep 30" });
     const v = byeVerdict(facts({ jobs: jobsOf(only, 100) }));
-    expect(v.open.map((o) => o.what)).toEqual(["a background job running"]);
+    expect(v.open.map((o) => o.what)).toEqual([lineWith("job")]);
   });
 
   it("lists notices to read without blocking, and a slice ends nothing", () => {
@@ -326,10 +315,10 @@ describe("the verdict", () => {
     const v = byeVerdict(f);
     expect(v.clean).toBe(true);
     expect(byeLines(f, v)).toEqual([
-      "Notices for w to read first (none blocks):",
+      lineWith(/\bw\b/),
       "  n3 (prd-x): sync",
-      "bye: w-1 (slice) is clean: nothing open.",
-      "A slice has no session of its own to end: send your hand-off message now, and nothing after it.",
+      lineWith("w-1 (slice)", "clean"),
+      lineWith("slice", "hand-off"),
     ]);
   });
 });

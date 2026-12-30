@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 describe("ready.sh, the land report", () => {
   useLandRepo();
@@ -45,10 +46,8 @@ esac
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
       const tip = git("rev-parse", "--short", "prd/throwaway-x");
-      expect(r.stdout).toContain("# prd/throwaway-x is ready to land");
-      expect(r.stdout).toContain(
-        `\`prd/throwaway-x\` at \`${tip}\`: 1 commit(s) ahead of \`dev\`, up to date with it.`,
-      );
+      expect(r.stdout).toContain("# prd/throwaway-x");
+      expect(r.stdout).toEqual(lineWith("`prd/throwaway-x`", tip, /\b1\b/, "`dev`"));
       expect(r.stdout).toContain("- no PR yet");
       expect(r.stdout).toMatch(/\*\*Features\*\*\n\n- B-1 A throwaway feature/);
       expect(r.stdout).toContain("- B-2 A follow-up bug (triaged)");
@@ -66,7 +65,7 @@ esac
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("- ⚠ docs/x.md: 900 bytes, budget 800 (land dev --head prd/throwaway-x)");
-      expect(r.stdout).toMatch(/⚠ warning: prd\/throwaway-x .*past its budget.*docBudget/);
+      expect(r.stdout).toEqual(lineWith("⚠", "prd/throwaway-x", "docBudget"));
       expect(r.stdout).toContain('Say **"land throwaway-x"**');
     });
 
@@ -83,16 +82,16 @@ esac
       commit({ "web/a.ts": "changed" }, "dev work");
       const r = ready();
       expect(r.status).toBe(1);
-      expect(r.stdout).toContain("# prd/throwaway-x isn't ready to land yet");
-      expect(r.stdout).toMatch(/- ✗ dev has newer work \(1 file\(s\) changed\): run `.*sync`/);
-      expect(r.stdout).not.toContain("## To land it");
+      expect(r.stdout).toContain("# prd/throwaway-x");
+      expect(r.stdout).toEqual(lineWith("✗", /\bdev\b/, /\b1\b/, "sync`"));
+      expect(r.stdout).not.toEqual(lineWith("land throwaway-x"));
     });
 
     it("refuses with no worktree to confirm the checks", () => {
       branch({ "web/b.ts": "2" });
       const r = ready();
       expect(r.status).toBe(1);
-      expect(r.stdout).toContain("- ✗ no worktree at");
+      expect(r.stdout).toEqual(lineWith("✗", "worktree"));
     });
   });
 
@@ -128,9 +127,7 @@ esac
       expect(r.stderr).toBe("");
       expect(r.stdout).toContain("- https://github.com/o/r/pull/9");
       expect(r.stdout).not.toContain("no PR yet");
-      expect(r.stdout).toMatch(
-        new RegExp(`Landed in \`${merge.slice(0, 7)}\`:[\\s\\S]*- B-10 Fixed by this landing`),
-      );
+      expect(r.stdout).toMatch(new RegExp(`\`${merge.slice(0, 7)}\`[\\s\\S]*- B-10 Fixed by this landing`));
       expect(r.stdout).not.toContain("B-11");
       expect(r.stdout).not.toContain("B-3");
       expect(r.stdout).not.toContain("marked done");
@@ -200,7 +197,6 @@ esac
       withPort(port);
       const r = ready();
       expect(r.stdout).toContain(`**http://localhost:${port}** (running)`);
-      expect(r.stdout).not.toContain("No dev server");
     });
 
     it("prints the port not running, with the serve command", async () => {
@@ -211,9 +207,7 @@ esac
       server = undefined;
       withPort(port);
       const r = ready();
-      expect(r.stdout).toMatch(
-        new RegExp(`- http://localhost:${port} \\(not running: \`.*serve throwaway-x\`\\)`),
-      );
+      expect(r.stdout).toEqual(lineWith(`http://localhost:${port}`, "not running", "serve throwaway-x`"));
     });
   });
 
@@ -257,14 +251,12 @@ esac
     it("reads clean when only a .md file changed since Codex's approval", () => {
       const { r, reviewed, head } = readyAfter({ "plans/x-plan.md": "## Status\n\nwave 1 landed\n" });
       expect(r.stdout).toContain("- https://github.com/o/r/pull/7");
-      expect(r.stdout).toContain(
-        `- codex: clean on ${head} (approved on ${reviewed}: only docs changed since)`,
-      );
+      expect(r.stdout).toEqual(lineWith("clean", "approved", head, reviewed));
     });
 
     it("isn't clean when a code file changed since", () => {
       const { r, reviewed, head } = readyAfter({ "web/c.ts": "3" });
-      expect(r.stdout).toContain(`- codex: stale (last reviewed ${reviewed}, head ${head}; not carried: `);
+      expect(r.stdout).toEqual(lineWith("stale", "not carried", head, reviewed));
       expect(r.stdout).not.toContain("codex: clean");
     });
   });

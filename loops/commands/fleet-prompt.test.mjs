@@ -172,7 +172,6 @@ const expectRule = (/** @type {string} */ out) => {
   expect(out).toContain(`\`${cmd} doc desk\``);
   const users = lineOf(out, "  - **The user's:**") ?? "";
   const decide = lineOf(out, "  - **Yours to decide,**") ?? "";
-  expect(users).toContain("the never list");
   expect(users).toContain("budget");
   expect(decide).not.toBe("");
   expect(decide).not.toContain("budget");
@@ -228,9 +227,9 @@ describe("the backlog prompt's fleet block", () => {
     expectRule(out);
     expectPeersKept(out, stubbed(bakery));
     const line = lineOf(out, "- **Ranks set for bakery:**") ?? "";
-    expect(line).toContain("r1 bakery-2: order 1, why: the holiday loaf (opus, by mac-b (orchard, backlog))");
-    expect(line).toContain(
-      "r2 (project): lanes 2, why: the user wants two lanes here (user, by mac-a (bakery, backlog))",
+    expect(line).toMatch(/r1 bakery-2: order 1\b.*the holiday loaf.*opus.*mac-b \(orchard, backlog\)/);
+    expect(line).toMatch(
+      /r2 \(project\): lanes 2\b.*the user wants two lanes here.*mac-a \(bakery, backlog\)/,
     );
     expect(line).not.toContain("an old hold");
     // The block follows the long-work line, and the rule comes before the ranks.

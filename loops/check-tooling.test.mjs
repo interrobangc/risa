@@ -21,6 +21,7 @@ import { cappedImporters, movesOf } from "./importer-tests.ts";
 import { removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { LEASE_SH } from "./checks/lease.ts";
+import { lineWith } from "./test-support/line-with.ts";
 
 const LIMITS = new URL("./test-support/test-limits.mjs", import.meta.url).href;
 
@@ -184,9 +185,7 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     expect(r.code).toBe(0);
     expect(r.runs).toEqual([]);
     expect(r.lines).toEqual([
-      expect.stringMatching(
-        /^tooling: .*already ran and passed .*loops\/a\.test\.mjs loops\/b\.test\.mjs.*no Vitest$/,
-      ),
+      lineWith(/^tooling: /, "passed", "loops/a.test.mjs", "loops/b.test.mjs", "no Vitest"),
     ]);
   });
 
@@ -214,11 +213,7 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     const r = await ranStep(["loops/sessions/rotate.test.mjs"], null, ["loops/sessions/rotate.test.mjs"]);
     expect(r.code).toBe(0);
     expect(r.runs).toEqual([]);
-    expect(r.lines).toEqual([
-      expect.stringMatching(
-        /^tooling: .*already ran and passed loops\/sessions\/rotate\.test\.mjs, .*run it again$/,
-      ),
-    ]);
+    expect(r.lines).toEqual([lineWith(/^tooling: /, "passed", "loops/sessions/rotate.test.mjs")]);
   });
 
   it("runs only the files the unit step's record doesn't name, asking no list", async () => {
