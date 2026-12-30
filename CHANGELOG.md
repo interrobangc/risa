@@ -36,6 +36,11 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A landing's routine waits go to the coordinator, not the user:** a check or Codex's review out a second time, and a third round of Codex's findings, in `risa:landing` (RISA-5779)
 - **`risa backlog unblock` names each wait** on a project no fleet digest names, not the prefix alone (RISA-5932), and **`risa report file` says why** a reopened item went to the inbox instead of its topic (RISA-5892)
 - **A finish no longer removes a worktree under a session that has just opened there:** `risa rm` holds the worktree until it ends: a session that would start in it, whatever its name, or be rotated there is refused. Where one is starting, being rotated or has just started, the worktree is kept, exit 3, a cross-repo topic's sides too; the dispatcher's finish then looks again at its next tick, and ends only the very process it found idle. A project does nothing (RISA-5882)
+- **A landed topic's session that was restarted and never heard from since is reported after three hours,** where its finish waited for it with no end and its worktree stayed (RISA-5991)
+- **`risa plan` with no topic starts the backlog session on the model it was last asked for,** as every other start does (RISA-5902)
+- **A prompt that fails before a live Codex session is given it** no longer makes that session count as just opened, so a landed topic's finish isn't held up by it (RISA-5993)
+- **`risa fleet answer --help` prints its own forms,** `--said` and `--order` among them (RISA-5941), and `risa backlog unblock` says several waits "stay" unknown (RISA-5956)
+- **A preferences doc behind a folder that can't be read is named as unread,** not taken for a project with no orders (RISA-5890), and `risa init` finds the never list by the same rule as a review's brief (RISA-5889)
 
 ## v0.60.0
 
