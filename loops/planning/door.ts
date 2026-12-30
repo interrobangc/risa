@@ -70,7 +70,7 @@ export {
   withCard,
 } from "./card-text.ts";
 export type { Card } from "./card-text.ts";
-export { findCard, isGo, secondCard, stampCard, verifyCard, whyNoGo } from "./card-gate.ts";
+export { findCard, isGo, isUnread, secondCard, stampCard, verifyCard, whyNoGo } from "./card-gate.ts";
 export type { AskPort, CardAsk, WaitLine } from "./card-gate.ts";
 export { hotTopics, isStanding, runningHot } from "./hot-topics.ts";
 export type { PrdRow, RunningHot } from "./hot-topics.ts";

@@ -200,6 +200,33 @@ describe("risa card", () => {
     expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
   });
 
+  it("attaches a card answered in the user's own words only with --go and all of them (RISA-6111)", () => {
+    writeFileSync(prdFile(), PRD);
+    const c = card("demo");
+    answerAsk(dir, c.id, "yes, but smaller", { now: T0 + MIN });
+    for (const args of [[], ["--ask", c.id], ["--go", "yes"], ["--ask", c.id, "--go", "yes"]]) {
+      const r = run(["demo", ...args]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("yes, but smaller");
+      expect(r.err).toContain("--go");
+    }
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+    expect(run(["demo", "--go", "yes, but smaller"]).code).toBe(0);
+    const prd = readFileSync(prdFile(), "utf8");
+    expect(readCard(prd)).toMatchObject({ id: c.id, answer: "yes, but smaller", read: true });
+    expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
+  });
+
+  it("refuses --go on an answer that isn't the user's own words", () => {
+    writeFileSync(prdFile(), PRD);
+    for (const words of ["Steer: smaller", "Build it as carded"]) {
+      const c = card("demo");
+      answerAsk(dir, c.id, words, { now: T0 + MIN });
+      expect(run(["demo", "--ask", c.id, "--go", words]).code).toBe(1);
+    }
+    expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
   it("refuses a defaulted card", () => {
     writeFileSync(prdFile(), PRD);
     const c = card("demo");
@@ -299,6 +326,7 @@ describe("risa card --answered (RISA-2183)", () => {
 
   it.each([
     ["no-go words", ["--answered", "Stop here", "--text-file", "FILE"], 1],
+    ["own words not read as a go", ["--answered", "yes, but smaller", "--text-file", "FILE"], 1],
     ["empty words", ["--answered", "  ", "--text-file", "FILE"], 1],
     ["an empty file", ["--answered", "Go", "--text-file", "EMPTY"], 1],
     ["a missing file", ["--answered", "Go", "--text-file", "nope.md"], 1],
@@ -314,6 +342,15 @@ describe("risa card --answered (RISA-2183)", () => {
     expect(run(["demo", ...argv]).code).toBe(code);
     expect(asks()).toEqual([]);
     expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
+  });
+
+  it("files the user's own words with --go, which the gate accepts (RISA-6111)", () => {
+    writeFileSync(prdFile(), PRD);
+    const words = "yes, with part 2";
+    expect(run(["demo", "--answered", words, "--go", words, "--text-file", cardFile()]).code).toBe(0);
+    const prd = readFileSync(prdFile(), "utf8");
+    expect(readCard(prd)).toMatchObject({ answer: words, read: true });
+    expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
   });
 
   it("in away mode takes the named session's alone, whose name the PRD carries to the gate", () => {

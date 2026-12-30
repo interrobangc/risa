@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **Free words on a card are no go by themselves:** only _Build it as carded_ and _Build it without the added parts_ are. An answer in the user's own words ("yes, but smaller", "please don't") holds the plan until the planner attaches it with `risa card <topic> --go "<all their words>"`, which the PRD then says, or sends a redraft. A plan already attached to such an answer runs that command before it lands (RISA-6111)
+
 ### Other changes
 
 - **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing

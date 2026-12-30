@@ -11,6 +11,8 @@ export interface Card {
   state: "answered" | "not waited";
   answer: string | null;
   acceptedBy: Acceptor | null;
+  /** The planner read the answer, the user's own words, as a go (RISA-6111). */
+  read: boolean;
   text: string;
 }
 
@@ -29,14 +31,17 @@ export const NO_CARD_WAIT = "no-card-wait";
 /** One line: the answer with its white space collapsed, as the state line carries it. */
 export const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
-/** The `## Card` section for ASK, ending in a newline. */
+/** How the state line says the planner read the user's own words as a go. */
+const READ = " · own words, read as a go";
+
+/** The `## Card` section for ASK, ending in a newline. READ: its answer is the user's own words, which the planner reads as a go. */
 export function cardSection(
   ask: { id: string; text: string; answer?: string | null; acceptedBy?: Acceptor | null },
-  { unwaited = false }: { unwaited?: boolean } = {},
+  { unwaited = false, read = false }: { unwaited?: boolean; read?: boolean } = {},
 ): string {
   const state = unwaited
     ? `Ask ${ask.id} · not waited (${NO_CARD_WAIT})`
-    : `Ask ${ask.id} · answered: "${oneLine(ask.answer ?? "")}"${ask.acceptedBy ? ` · accepted by ${acceptorText(ask.acceptedBy)} (away mode)` : ""}`;
+    : `Ask ${ask.id} · answered: "${oneLine(ask.answer ?? "")}"${read ? READ : ""}${ask.acceptedBy ? ` · accepted by ${acceptorText(ask.acceptedBy)} (away mode)` : ""}`;
   const quote = ask.text
     .replace(/\s+$/, "")
     .split("\n")
@@ -104,9 +109,10 @@ export function readCard(prd: string): Card | null {
   const stateAt = body.findIndex((l) => l.trim() !== "");
   if (stateAt < 0) return null;
   const line = body[stateAt].trim();
-  const answered = /^Ask (a\d+) · answered: "(.*)"(?: · accepted by ([^\s/]+)\/(\S+) \(away mode\))?$/.exec(
-    line,
-  );
+  const answered =
+    /^Ask (a\d+) · answered: "(.*)"( · own words, read as a go)?(?: · accepted by ([^\s/]+)\/(\S+) \(away mode\))?$/.exec(
+      line,
+    );
   const waitless = /^Ask (a\d+) · not waited \(no-card-wait\)$/.exec(line);
   if (!answered && !waitless) return null;
   const text = body
@@ -120,10 +126,11 @@ export function readCard(prd: string): Card | null {
         id: answered[1],
         state: "answered",
         answer: answered[2],
-        acceptedBy: answered[3] ? { project: answered[3], session: answered[4] } : null,
+        read: answered[3] !== undefined,
+        acceptedBy: answered[4] ? { project: answered[4], session: answered[5] } : null,
         text,
       }
-    : { id: waitless![1], state: "not waited", answer: null, acceptedBy: null, text };
+    : { id: waitless![1], state: "not waited", answer: null, read: false, acceptedBy: null, text };
 }
 
 /** PRD with its `## Card` section replaced by SECTION, or SECTION appended; the rest byte for byte. */

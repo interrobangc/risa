@@ -14,6 +14,8 @@
 //   card <topic> --answered "<words>" --text-file <file>
 //                             a card the user answered in a tab (RISA-2183): file FILE's text as
 //                             the topic's card answered WORDS (which must be a go), then attach it
+//   … --go "<words>"          the answer is in the user's own words, which you read as a go: WORDS is that
+//                             answer whole, and the section says how it was read (RISA-6111)
 //   … --row <topic>           file the later parts in that row, not the one the card names (RISA-3280)
 // Save --answered's own card, it writes nothing to any ask. An attached card's "Later, if you want it" parts are filed
 // as items in its held follow-on row once it is attached (planning's fileLater, RISA-2333), one
@@ -32,7 +34,9 @@ import {
   cardSection,
   fileLater,
   findCard,
+  isUnread,
   laterOf,
+  oneLine,
   planFile,
   whyNoGo,
   withCard,
@@ -68,7 +72,7 @@ const queuedArgv = (repo: string, warn: (s: string) => void): string[][] => {
 };
 
 const USAGE =
-  'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>] [--row <topic>]';
+  'usage: risa card <topic> [--ask <id> | --show | --answered "<the user\'s words>" --text-file <file>] [--go "<their words>"] [--row <topic>]';
 
 /** A refusal: the command's exit 1 with its reason. */
 class Refusal extends Error {}
@@ -83,6 +87,27 @@ const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
 };
 
 /**
+ * Whether ASK's answer, in the user's own words, is read as a go: GO, what the planner gives as those words, is all of
+ * them. Other words, or an answer that isn't the user's own words, are a Refusal.
+ */
+function isRead(ask: CardAsk, go: string | null): boolean {
+  if (go === null) return false;
+  if (!isUnread(ask))
+    throw new Refusal(
+      `--go is for a card answered in the user's own words, and ${ask.id}'s answer isn't: run it without`,
+    );
+  if (oneLine(go) !== oneLine(ask.answer ?? ""))
+    throw new Refusal(
+      `--go "${oneLine(go)}" isn't the whole of what the user answered: "${oneLine(ask.answer ?? "")}"`,
+    );
+  return true;
+}
+
+/** Said after why an answer is no go, where the user's own words may be one. */
+const orRead = (ask: CardAsk) =>
+  isUnread(ask) ? `: add --go "<their words>" if they approve it, whole; if not,` : ":";
+
+/**
  * File a card the user answered in a tab (RISA-2183): TEXT as TOPIC's card question, answered
  * WORDS as the user's (answerAsk, never settled), or as the session's that accepts cards in away mode. Refuses,
  * filing nothing, words that are no go, and in away mode any other session's.
@@ -92,9 +117,10 @@ function fileAnswered(
   topic: string,
   text: string,
   words: string,
+  go: string | null,
   env: NodeJS.ProcessEnv,
 ): CardAsk {
-  const why = whyNoGo({
+  const told: CardAsk = {
     id: "the card",
     kind: "question",
     topic,
@@ -102,9 +128,13 @@ function fileAnswered(
     askedAt: "",
     answeredAt: "-",
     answer: words,
-  });
+    card: true,
+  };
+  const why = isRead(told, go) ? null : whyNoGo(told);
   if (why)
-    throw new Refusal(`${why}: attach only a card the user answered with a go; plan to their answer instead`);
+    throw new Refusal(
+      `${why}${orRead(told)} attach only a card the user answered with a go; plan to their answer instead`,
+    );
   let marks: AwayMarks;
   try {
     marks = awayMarks({
@@ -128,8 +158,9 @@ function chooseCard(
   port: AskPort,
   topic: string,
   id: string | null,
+  go: string | null,
   rows: () => { topic: string; flags?: string[] }[],
-): { ask: CardAsk; unwaited: boolean } {
+): { ask: CardAsk; unwaited: boolean; read?: boolean } {
   const p = toolCmd.prd;
   const refile = `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …\`) and run \`${p} card ${topic}\` once it is answered`;
   if (id) {
@@ -146,12 +177,13 @@ function chooseCard(
       (rows().find((r) => r.topic === topic)?.flags ?? []).includes(NO_CARD_WAIT)
     )
       return { ask, unwaited: true };
+    if (isRead(ask, go)) return { ask, unwaited: false, read: true };
     const why = whyNoGo(ask);
     if (why)
       throw new Refusal(
         ask.kind === "question" && !ask.answeredAt && !ask.doneAt
           ? `${why}: wait for the user's answer (\`${askWaitCommand(ask)}\`), then run \`${p} card ${topic} --ask ${id}\` again`
-          : `${why}: name a question the user answered with a go, or ${refile}`,
+          : `${why}${orRead(ask)} name a question the user answered with a go, or ${refile}`,
       );
     return { ask, unwaited: false };
   }
@@ -173,8 +205,9 @@ function chooseCard(
       );
     return { ask, unwaited: true };
   }
+  if (isRead(ask, go)) return { ask, unwaited: false, read: true };
   const why = whyNoGo(ask);
-  if (why) throw new Refusal(`${topic}'s card: ${why}: plan to the answer and ${refile}`);
+  if (why) throw new Refusal(`${topic}'s card: ${why}${orRead(ask)} plan to the answer and ${refile}`);
   return { ask, unwaited: false };
 }
 
@@ -200,11 +233,13 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
   let words: string | null = null;
   let textFile: string | null = null;
   let row: string | null = null;
+  let go: string | null = null;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--show") show = true;
     else if (a === "--answered" && args[i + 1] !== undefined) words = args[++i];
     else if (a === "--text-file" && args[i + 1] !== undefined) textFile = args[++i];
+    else if (a === "--go" && args[i + 1] !== undefined) go = args[++i];
     else if (a === "--row" && /^[a-z0-9][a-z0-9-]*$/.test(args[i + 1] ?? "")) row = args[++i];
     else if (a === "--ask" && args[i + 1] && !args[i + 1].startsWith("-")) id = args[++i];
     else if (!a.startsWith("-") && topic === null) topic = a;
@@ -213,7 +248,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       return 2;
     }
   }
-  if (!topic || (show && (id || row))) {
+  if (!topic || (show && (id || row || go !== null))) {
     err(USAGE);
     return 2;
   }
@@ -257,13 +292,13 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       if (!existsSync(path)) throw new Refusal(`--text-file: no file at ${textFile}`);
       const text = readFileSync(path, "utf8").trim();
       if (!text) throw new Refusal(`--text-file: ${textFile} is empty: it needs the card as the user saw it`);
-      answered = fileAnswered(asksDir(env, cwd), topic, text, said, env as NodeJS.ProcessEnv);
+      answered = fileAnswered(asksDir(env, cwd), topic, text, said, go, env as NodeJS.ProcessEnv);
     }
-    const { ask, unwaited } = answered
-      ? { ask: answered, unwaited: false }
-      : chooseCard(askPort(asksDir(env, cwd)), topic, id, rows);
+    const { ask, unwaited, read } = answered
+      ? { ask: answered, unwaited: false, read: go !== null }
+      : chooseCard(askPort(asksDir(env, cwd)), topic, id, go, rows);
     withCopies(root, topic, () =>
-      writeFileSync(file, withCard(readFileSync(file, "utf8"), cardSection(ask, { unwaited }))),
+      writeFileSync(file, withCard(readFileSync(file, "utf8"), cardSection(ask, { unwaited, read }))),
     );
     out(`${topic}: card ${ask.id} attached to ${shown} (${unwaited ? "not waited" : "answered"})`);
     // An unwaited card's parts too (RISA-3000): the row is held, so they wait for the user's pick all the same.

@@ -39,6 +39,7 @@
     "isGo",
     "isLateCard",
     "isStanding",
+    "isUnread",
     "landedParts",
     "laterOf",
     "lineAnchors",

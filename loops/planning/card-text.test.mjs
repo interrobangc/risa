@@ -19,15 +19,22 @@ describe("cardSection and readCard", () => {
       id: "a12",
       state: "answered",
       answer: 'Go "now"',
+      read: false,
       acceptedBy: null,
       text: TEXT,
     });
     const acceptedBy = { project: "bakery", session: "taster" };
     expect(readCard(cardSection({ ...ask, acceptedBy }))).toMatchObject({ answer: 'Go "now"', acceptedBy });
+    expect(readCard(cardSection({ ...ask, acceptedBy }, { read: true }))).toMatchObject({
+      answer: 'Go "now"',
+      read: true,
+      acceptedBy,
+    });
     expect(readCard(`${PRD}\n${cardSection(ask, { unwaited: true })}`)).toEqual({
       id: "a12",
       state: "not waited",
       answer: null,
+      read: false,
       acceptedBy: null,
       text: TEXT,
     });

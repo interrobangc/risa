@@ -10,8 +10,10 @@
 //     is flagged `replan`, or REPLACES names it, waiting or answered in the user's own words, and a redraft takes its place; no card yet or a non-go answer (a _Steer_'s redraft) allows it.
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager, its answer
 //     not starting _Steer_, _Don't build it_ or _Stop here_. One the named session accepted in away mode
-//     (`acceptedBy`) is a go; one a session answered then (`awayBy`), or on a standing order (`onOrder`), isn't. Whether words of the user's own are a go
-//     stays the planner's and its plan review's call. whyNoGo(ask): the same as words, null for a go.
+//     (`acceptedBy`) is a go; one a session answered then (`awayBy`), or on a standing order (`onOrder`), isn't. On a card
+//     only its own options that build it are a go by themselves: words of the user's own (isUnread) are none until
+//     the planner says it reads them as one, which the PRD's section then carries (`read`, RISA-6111).
+//     whyNoGo(ask): the same as words, null for a go.
 //   - verifyCard(prdText, { port, topic, waitLine, unwaitedOk, format }): the PRD's `## Card` section
 //     against the asks (archived ones too): { ok: true, ask } or { ok: false, reason }, the reason naming
 //     what to run. It writes nothing. FORMAT (Markdown to Markdown, null when it can't run: `formatted`,
@@ -23,7 +25,7 @@
 //     TOPIC (isLateCard) listed before the stamp are dismissed: the plan now finished accounts for them.
 //     A card answered after the stamp stays a late card for the next reader.
 import { toolCmd } from "../config/config.ts";
-import { AS_CARDED, isLateCard } from "./card-answer.ts";
+import { AS_CARDED, CARD_BUILDS, isLateCard } from "./card-answer.ts";
 import { NO_CARD_WAIT, cardIn, acceptorText, cardSection, oneLine, readCard } from "./card-text.ts";
 import type { Acceptor, Card } from "./card-text.ts";
 
@@ -77,8 +79,12 @@ const unnumbered = (answer: unknown) =>
     .trim()
     .replace(/^\d+[.):]\s*/, "");
 
-/** Whether ASK carries the user's go (see the header). */
-export function isGo(ask: CardAsk): boolean {
+/** WORDS as one of the card's options is compared: no number, case or closing full stop. */
+const plain = (words: unknown) => oneLine(unnumbered(words)).replace(/\.$/, "").toLowerCase();
+const BUILDS = new Set(CARD_BUILDS.map(plain));
+
+/** Whether ASK was answered by the user, or whom they named, with nothing that steers or stops it. */
+function notStopped(ask: CardAsk): boolean {
   return (
     ask.kind === "question" &&
     Boolean(ask.answeredAt) &&
@@ -91,6 +97,17 @@ export function isGo(ask: CardAsk): boolean {
   );
 }
 
+/** Whether ASK is a card answered in words of the user's own: "yes, but smaller" and "please don't" alike, so the planner's to read. */
+export const isUnread = (ask: CardAsk): boolean =>
+  ask.card === true && notStopped(ask) && !BUILDS.has(plain(ask.answer));
+
+/** Whether ASK carries the user's go (see the header). */
+export const isGo = (ask: CardAsk): boolean => notStopped(ask) && !isUnread(ask);
+
+/** What to do with TOPIC's card ASK, answered in the user's own words. ID: named by its id. */
+const readIt = (topic: string, ask: Pick<CardAsk, "id">, id = false) =>
+  `if they approve it, say so with their words whole (\`${toolCmd.prd} card ${topic}${id ? ` --ask ${ask.id}` : ""} --go "<their words>"\`); any other wording is a steer: file a redraft in its place with --replaces ${ask.id}`;
+
 /** Why ASK is no go, or null when it is one. */
 export function whyNoGo(ask: CardAsk): string | null {
   if (ask.kind !== "question") return `${ask.id} is a report, not a question`;
@@ -101,6 +118,8 @@ export function whyNoGo(ask: CardAsk): string | null {
   if (ask.awayBy)
     return `${ask.id} was answered by ${acceptorText(ask.awayBy)} while the user was away, not by the user`;
   if (ask.onOrder) return `${ask.id} was answered on the user's order ${ask.onOrder}, not by the user`;
+  if (isUnread(ask))
+    return `${ask.id} was answered in the user's own words, "${oneLine(ask.answer ?? "")}", which are no go by themselves`;
   if (!isGo(ask)) return `${ask.id} was answered "${oneLine(ask.answer ?? "")}", which is no go`;
   return null;
 }
@@ -142,9 +161,11 @@ export function secondCard(
   if (!card || replaces) return null;
   const why = port.awaiting(card)
     ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${waitLine(card)}\`), or file a redraft in its place with --replaces ${card.id}; nothing was filed`
-    : isGo(card)
-      ? `${topic}'s card ${card.id} was answered '${oneLine(card.answer ?? "")}': plan to it (\`${p} card ${topic}\`)${inOwnWords(card) ? `, or, when those words put it off or change it, file a redraft in its place with --replaces ${card.id}` : ""}; nothing was filed`
-      : null;
+    : isUnread(card)
+      ? `${topic}'s card ${whyNoGo(card)}: ${readIt(topic, card)}; nothing was filed`
+      : isGo(card)
+        ? `${topic}'s card ${card.id} was answered '${oneLine(card.answer ?? "")}': plan to it (\`${p} card ${topic}\`); nothing was filed`
+        : null;
   if (!why) return null;
   return rows()
     .find((r) => r.topic === topic)
@@ -203,7 +224,7 @@ export function verifyCard(
   let unformatted = false;
   const asSaved = () => {
     if (shaped === undefined) {
-      const md = format?.(cardSection(ask, { unwaited: card.state === "not waited" }));
+      const md = format?.(cardSection(ask, { unwaited: card.state === "not waited", read: card.read }));
       unformatted = format != null && md == null;
       shaped = md ? readCard(md) : null;
     }
@@ -247,6 +268,10 @@ export function verifyCard(
     if (ask.awayBy || ask.onOrder) return no(`${topic}'s card: ${whyNoGo(ask)}: ${refile}`);
     if (ask.defaulted)
       return no(`${topic}'s card ${card.id} was defaulted, not answered by the user: ${refile}`);
+    if (isUnread(ask))
+      return card.read
+        ? { ok: true, ask }
+        : no(`${topic}'s card ${whyNoGo(ask)}: ${readIt(topic, ask, true)}`);
     if (!isGo(ask))
       return no(
         `${topic}'s card ${card.id} was answered "${oneLine(ask.answer ?? "")}", which is no go: plan to the answer and ${refile}`,
