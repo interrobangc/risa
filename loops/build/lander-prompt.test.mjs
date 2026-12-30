@@ -21,8 +21,8 @@ const registry = (mode) =>
     ? "# Backlog\n\n## Topics\n\n| Torn |\n| --- |\n"
     : `# Backlog\n\n## Topics\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`T\` | ${mode || "—"} | — | — | — |\n\n## Items\n`;
 
-const LEAD = "The bullets below run a wave only when the lander doesn't have it";
-const WAVE = ["watch T --wait", "git merge --no-ff"];
+const LEAD = "**This is a lander topic: code runs its waves.**";
+const WAVE = ["watch T --wait", "Land each wave by"];
 
 /** @type {string} */ let main;
 /** @type {string} */ let root;
@@ -76,35 +76,25 @@ const mark = (topic = "T") =>
   writeMarker(topic, { wave: 2, startedAt: "2026-01-01T00:00:00Z" }, { cwd: worktree, env: {} });
 const unmark = () => rmSync(join(main, ".loops/.lander"), { recursive: true, force: true });
 
-/** @param {string} out */
-function expectFourCases(out) {
-  const lead = out.indexOf(LEAD);
-  expect(lead).toBeGreaterThan(0);
-  const block = out.slice(0, lead);
-  const running = block.split("\n").find((l) => l.includes("**`running` or `landing`:**")) ?? "";
-  expect(running).toContain("Touch nothing of it");
-  expect(running).toContain("`risa end`");
-  expect(running).toContain("`risa lander back T --why");
-  expect(block).toContain("**`landed`, and _Status_ shows no later wave cut:**");
-  expect(block).toContain("**`landed` or no wave, and _Status_ shows a later wave cut");
-  expect(block).toContain("**`back`:**");
-  expect(block).toContain("`risa lander state T`");
-  expect(block).toContain("`risa lander start T --wave <n> --slices <n>:");
-  const leadLine = out.slice(lead).split("\n")[0];
-  expect(leadLine).toContain("`back`");
-  expect(leadLine).toContain("`risa lander start` refused");
-  for (const w of WAVE) {
-    expect(block, w).not.toContain(w);
-    expect(out.slice(lead), w).toContain(w);
-  }
+/** The prompt sends to the state first; what each state asks for is the wave skill's (roles/skills.test.mjs). */
+function expectLander(/** @type {string} */ out) {
+  const line = out.split("\n").find((l) => l.includes(LEAD)) ?? "";
+  for (const said of [
+    "`risa lander state T`",
+    "touch nothing of the wave",
+    "`back`",
+    "`risa lander start` refused",
+  ])
+    expect(line).toContain(said);
+  for (const w of WAVE) expect(out.slice(out.indexOf(LEAD)), w).toContain(w);
 }
 
 describe("the orchestrator's prompt for a lander topic", () => {
-  it("with the flag: the four cases and the start before the lead line, the wave bullets after it", () => {
+  it("with the flag: the state is read first, before the wave's rules", () => {
     unmark();
-    expectFourCases(prompt("standing, lander"));
+    expectLander(prompt("standing, lander"));
     mark();
-    expectFourCases(prompt("standing, lander"));
+    expectLander(prompt("standing, lander"));
   });
 
   it("with no flag and no marker: as before, whether the row reads or not", () => {

@@ -26,16 +26,16 @@ import { LAST_HEADINGS, lastHeading } from "../checks/docs-headings.ts";
 import {
   DocError,
   GENERIC_DIR,
-  additionsSection,
   dropPointer,
   fillNames,
   knownRoles,
   roleDoc,
+  startDoc,
   validateDocs,
 } from "./docs.ts";
 import { headingsOf, mergeAdditions, sectionOf } from "../shared/headings.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { tempDir, removeTemp, testTempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const FIXTURE_PROJECT = fileURLToPath(new URL("../fixture-project/risa.json", import.meta.url));
@@ -305,6 +305,69 @@ describe("roleDoc's other errors", () => {
   });
 });
 
+describe("what a planner reads as it starts (RISA-5736)", () => {
+  const PLANNER =
+    "# Planner\n\nIntro.\n\n## From idea to plan\n\nSteps.\n\n## What to ask\n\nScope.\n\n## The plan template\n\nLong.\n";
+  const OWN =
+    "<!-- mine -->\n\n## What to ask\n\nThe price.\n\n## The plan template\n\nA column more.\n\n## Ovens\n\nOnly two.\n";
+  /** The start reading with GENERIC as the core's doc and the project's ENTRY for the role. */
+  const start = (
+    /** @type {string} */ generic,
+    /** @type {Record<string, string>} */ entry = {},
+    own = OWN,
+  ) => {
+    const at = realpathSync(testTempDir("start-doc-"));
+    writeFileSync(join(at, "planner.md"), generic);
+    writeFileSync(join(at, "own.md"), own);
+    const { config } = loadConfig({ path: SAMPLE_CONFIG });
+    return startDoc("planner", {
+      config: { ...config, roles: { planner: entry } },
+      root: at,
+      genericDir: at,
+    });
+  };
+
+  it("is the two sections merged, and the rest of the project's additions, none of the generic's", () => {
+    const text = start(PLANNER, { additions: "own.md" });
+    expect(heads(text)).toEqual([
+      "## From idea to plan",
+      "## What to ask",
+      "## The plan template",
+      "## Ovens",
+    ]);
+    expect(sectionOf(text, "What to ask")).toMatch(/Scope\.[\s\S]*The price\./);
+    expect(sectionOf(text, "The plan template")).toContain("A column more.");
+    expect(text).not.toContain("Long.");
+    expect(text.match(/The price\./g)).toHaveLength(1);
+  });
+
+  it("takes a start section by its own level, and leaves what comes before the additions' headings", () => {
+    const text = start(
+      PLANNER,
+      { additions: "own.md" },
+      "Read this first.\n\n## From idea to plan\n\n### What to ask\n\nNested.\n\n```md\n## What to ask\n```\n",
+    );
+    expect(heads(text).filter((h) => h === "## What to ask")).toHaveLength(1);
+    expect(text).toContain("Scope.");
+    expect(text).toContain("Read this first.");
+    expect(text.match(/Nested\./g)).toHaveLength(1);
+  });
+
+  it("is the two sections alone with no additions", () => {
+    expect(heads(start(PLANNER))).toEqual(["## From idea to plan", "## What to ask"]);
+  });
+
+  it("is the whole doc where the project replaced it, or the generic one lacks a section", () => {
+    expect(start(PLANNER, { replacement: "own.md" })).toContain("Only two.");
+    expect(start(PLANNER.replace("## What to ask", "## Asking"))).toContain("Long.");
+  });
+
+  it("is refused for another role", () => {
+    const { config, root } = loadConfig({ path: SAMPLE_CONFIG });
+    expect(() => startDoc("builder", { config, root })).toThrow(/planner/);
+  });
+});
+
 describe("the fixture project's roles", () => {
   const { config, root } = loadConfig({ path: FIXTURE_PROJECT });
 
@@ -328,7 +391,9 @@ describe("the fixture project's roles", () => {
     (heading) => {
       const text = roleDoc("planner", { config, root });
       expect(heads(text).filter((h) => h === `## ${heading}`)).toHaveLength(1);
-      const added = /** @type {string} */ (additionsSection("planner", heading, { config, root }));
+      const added = /** @type {string} */ (
+        sectionOf(readFileSync(join(root, config.roles.planner.additions), "utf8"), heading)
+      );
       const body = fillNames(added.slice(added.indexOf("\n")), config).trim();
       expect(body).not.toBe("");
       expect(/** @type {string} */ (sectionOf(text, heading)).trimEnd().endsWith(body)).toBe(true);

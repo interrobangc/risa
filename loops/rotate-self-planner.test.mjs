@@ -83,7 +83,7 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         expect(args).not.toContain("--continue");
         expect(args).not.toContain("--resume");
         const prompt = promptOf(args);
-        expect(prompt.startsWith('You are the planning agent for "w".')).toBe(true);
+        expect(prompt.startsWith('You are the planning agent for "w":')).toBe(true);
         expect(prompt).not.toContain("Brief from the session before");
       });
 
@@ -116,7 +116,7 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         await within("the old session's end", old.s.done);
         const prompt = promptOf(newArgs());
         expect(prompt.startsWith("## Brief from the session before")).toBe(true);
-        expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w".'));
+        expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w":'));
         expect(existsSync(file)).toBe(false);
       });
 

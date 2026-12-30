@@ -31,7 +31,8 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 1. **PR or local?** A docs or tooling-only fix or a one-file fix may land `--local`; any other goes through a PR. Ask-first asks the user which, and their word to run it through leaves it to that rule.
 2. **Through a PR, the one call:** `risa job start --label land -- risa check-and-land hotfix/<name> -m "fix(<area>): …"`, in the foreground, then your one wait. Run no CI tier, PR, code review or Codex step by hand first: it runs them all, the code review judging the fix against its item (else its commit messages), and lands the commit it started on, as a builder's does. Answer what it says as _A builder's landing_ does, steps 3 to 9. Ask-first: it stops at ready; add `--pr` only once the user has said to land it through a PR.
 3. **Locally:** `risa tier` proposes the CI tier, `risa ci run <tier> --wait` runs it (tier none: just the tooling tests, _The check gate_), then `risa land hotfix/<name> --local -m "fix(<area>): …"`.
-4. **Mark the item done**, if there is one: `risa backlog done <id>`, never by an edit on the branch. Then `risa rm hotfix-<name>`.
+4. **Whose word:** ask-first commits only when the user asks, and lands by the way they picked. Run-through picks by step 1's rule and carries on to the end, asking no one; a refusal is answered, never worked around.
+5. **Mark the item done**, if there is one: `risa backlog done <id>`, never by an edit on the branch. Then `risa rm hotfix-<name>`.
 
 **`--force` and `--no-review` on a hotfix:** ask-first uses either only on the user's word (`--by-user`). Run-through: `--force` (that exact tip) needs a land skeptic's go (`--skeptic <id>`); `--no-review` (carried over a plain sync) needs the code skeptic's go when Codex is out of credits or off, else a land skeptic's.
 

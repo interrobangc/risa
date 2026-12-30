@@ -104,20 +104,11 @@ describe("the orchestrator", () => {
     expect(await session("T --resume --auto")).toEqual(await session("T --auto --resume"));
   });
 
-  it("names its plan files, its slices' worktrees and the backlog session by the main checkout's folder", async () => {
+  it("names its plan files, and says so where there is no PRD", async () => {
     const { text } = await session("T --resume");
-    for (const said of [
-      "orchestrator start T",
-      "plans/T-prd.md",
-      "plans/T-plan.md",
-      `${repo.main}/.loops/T-<n>`,
-      "`main-<n>`",
-      "backlog (fixture)",
-    ])
+    for (const said of ["orchestrator start T", "plans/T-prd.md", "plans/T-plan.md"])
       expect(text).toContain(said);
-    expect((await session("steady")).text).toContain(
-      "(there's no plans/steady-prd.md: the plan is the whole spec)",
-    );
+    expect((await session("steady")).text).toContain("there's no plans/steady-prd.md");
   });
 
   it("reviews by its row: a standing one's pull request, another's code, by a skeptic's run that picks its own model", async () => {
@@ -185,18 +176,11 @@ describe("the planner", () => {
     expect((await plan("T")).sections).not.toContain("builder");
   });
 
-  it("has the review's checklist, or goes without it where the project has no preferences (RISA-1661)", async () => {
-    expect((await plan("T")).sections).toContain("checklist");
-    expect(said).toEqual([]);
-    const env = repo.configured("no-preferences", () => {});
-    expect((await plan("T", env)).sections).not.toContain("checklist");
-    expect(said).toEqual([expect.stringMatching(/^prompt: the plan's checklist is left out: \S/)]);
-  });
-
   it("runs its review through the command with its topic, whose row names the model, never in the prompt", async () => {
     for (const topic of ["T", "code", "fast", "draft", "both"]) {
       const { text } = await plan(topic);
-      expect(text).toContain(`skeptic run --kind plan --topic ${topic} `);
+      expect(text).toContain(`prompt skeptic plan --topic ${topic} --checklist`);
+      expect(text).toContain("skeptic run --kind plan`");
       expect(text).not.toMatch(/subagent_type|risa-plan-skeptic/);
     }
   });
@@ -291,9 +275,7 @@ describe("a topic whose plan is kept in the store", () => {
       expect((await plan(topic, store.on)).text, topic).toContain(saves(topic));
     }
     for (const topic of ["kept", "edited", "new"])
-      expect((await plan(topic, store.on)).sections, topic).toEqual(
-        expect.arrayContaining(["store-planner", "store-topic"]),
-      );
+      expect((await plan(topic, store.on)).sections, topic).toContain("store-topic");
   });
 
   it("is a repo topic with its files committed, and with the setting off", async () => {
@@ -304,22 +286,7 @@ describe("a topic whose plan is kept in the store", () => {
       await plan("kept", store.off),
     ]) {
       expect(text).not.toContain("plans save");
-      expect(sections).not.toContain("store-planner");
+      expect(sections).not.toContain("store-topic");
     }
-  });
-
-  it("has its planner save a preference there too", async () => {
-    expect((await plan("kept", store.on)).text).toContain("backlog prefs save -m");
-    expect((await plan("kept", store.off)).text).not.toContain("backlog prefs");
-  });
-
-  it("opens its planner without the checklist while the store can't be reached and has no copy here", async () => {
-    const gone = repo.configured("planning-gone", (c) => {
-      c.inbox = { ...c.inbox, repo: join(repo.root, "gone.git"), planning: true };
-    });
-    const { sections } = await plan("T", { ...store.on, ...gone });
-    expect(sections).toContain("plan");
-    expect(sections).not.toContain("checklist");
-    expect(said).toContainEqual(expect.stringMatching(/^prompt: the plan's checklist is left out: \S/));
   });
 });

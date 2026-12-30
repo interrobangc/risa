@@ -18,9 +18,15 @@ export const RECORDER = file("./inbox-record.ts");
 /** The hand: the hook that takes phone chat's messages into the conversation. */
 const HAND = file("./chat-hand.sh");
 
+/** What a launch is told after a compaction and at an EnterWorktree. */
+const GUARD = file("./launch-guard.sh");
+
 /** What a session needs to take posts. */
 export const takesPosts = (): Posts => ({
   vars: { [INBOX_MARK]: "1" },
   hook: { file: CONTEXT_SETTINGS, env: { RISA_CONTEXT_HOOK: RECORDER } },
   hand: (event) => `sh ${JSON.stringify(HAND)} ${event} 2>/dev/null || true`,
+  // It never fails the call; a guard that can't run is told to the user, its cause left on stderr.
+  guard: (word) =>
+    `sh ${JSON.stringify(GUARD)} ${word} || echo '{"systemMessage":"Risa: launch-guard.sh ${word} did not run"}'`,
 });

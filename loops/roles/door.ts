@@ -35,7 +35,6 @@ export {
 } from "./persona.ts";
 export { namesTopic, roleOfPrompt, sliceOfPrompt } from "./opening.ts";
 export { prompt } from "./prompt.ts";
-export { GUIDE_TASKS } from "./kinds/backlog.ts";
 export type { AgentName, Limits, Occasion, RoleFacts, RoleGets, WantedModels } from "./describe.ts";
 export type { Persona } from "./persona.ts";
 export type { CommonFacts, PersonaFacts, Prompt, Wait } from "./compose.ts";

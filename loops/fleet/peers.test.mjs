@@ -309,19 +309,13 @@ describe("the backlog prompt's peer rule", () => {
       env: childEnv({ PATH: process.env.PATH, HOME: process.env.HOME, RISA_CAPTAIN: "", ...env }),
     });
 
-  it("names a peer, where it is, risa message, the inbox fallback and that its word isn't the user's", () => {
+  it("names a peer, where it is, its backlog command and that its word isn't the user's", () => {
     const r = prompt(machine("prompt.json", [main, alpha]));
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers**")) ?? "";
-    expect(line).toContain(`**alpha-app** (on this machine, main checkout \`${alpha}\`)`);
-    expect(line).toContain('`risa message <project> "<text>"`');
-    expect(line).toContain("ListAgents, which lists other machines' sessions too");
-    expect(line).toContain("only for a project the store doesn't know and that has no checkout here");
-    expect(line).toContain("told when a fix is deployed");
     expect(line).toContain(
-      `for alpha-app, \`${sample.tool.backlog} inbox add <type> <text>\` in \`${alpha}\``,
+      `**alpha-app** (on this machine, main checkout \`${alpha}\`, its backlog command \`${sample.tool.backlog}\`)`,
     );
-    expect(line).toContain("else report to the user, naming the peer and the message");
     expect(line).toContain("never the user's word");
   });
 
@@ -340,9 +334,9 @@ describe("the backlog prompt's peer rule", () => {
     expect(r.status).toBe(0);
     const line = r.stdout.split("\n").find((l) => l.startsWith("- **Peers")) ?? "";
     expect(line).toContain("**sample-peer** (no lead yet, no checkout here)");
-    expect(line).toContain(`**gamma** (no lead yet, main checkout \`${gamma}\`)`);
-    expect(line).toContain(`for gamma, \`${sample.tool.backlog} inbox add <type> <text>\` in \`${gamma}\``);
-    expect(line).not.toContain("for sample-peer,");
+    expect(line).toContain(
+      `**gamma** (no lead yet, main checkout \`${gamma}\`, its backlog command \`${sample.tool.backlog}\`)`,
+    );
     expect(r.stdout).not.toContain("Messages from peers");
     expect(r.stdout).not.toContain("messages --wait");
   });
@@ -352,7 +346,6 @@ describe("the backlog prompt's peer rule", () => {
       const r = prompt(env);
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("- **Peers:** none on this machine");
-      expect(r.stdout).not.toContain("risa message <project>");
     }
   });
 });
