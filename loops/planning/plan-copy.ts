@@ -394,10 +394,10 @@ function storeTexts(
 ): Texts {
   const planning = planningStore(config) as { repo: string };
   const store = storeFor(planning.repo, { env });
-  const texts: Texts = {};
-  for (const kind of PLAN_KINDS)
-    texts[kind] = store.read(planPath(config, topic, kind) as string, { fetch: false, strict });
-  return texts;
+  const file = (kind: (typeof PLAN_KINDS)[number]) => planPath(config, topic, kind) as string;
+  // One tip for the three: a save fetched between two reads would pair an old PRD with a new plan.
+  const read = store.readMany(PLAN_KINDS.map(file), { fetch: false, strict });
+  return Object.fromEntries(PLAN_KINDS.map((kind) => [kind, read[file(kind)] ?? null])) as Texts;
 }
 
 /**

@@ -26,12 +26,11 @@ import { nameOf } from "../roles/door.ts";
 import {
   programFor,
   readRecord,
-  recordLive,
   rotatingNow,
   sessionIdOf,
   startHeadless,
   startHolder,
-  unendedId,
+  startedSince,
 } from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
@@ -105,51 +104,33 @@ async function outcomeOf(act: () => Promise<void>): Promise<StartOutcome> {
 export const startSlice = (topic: string, n: string, options: StartOptions, given: StartGiven) =>
   outcomeOf(() => start(topic, n, options, given));
 
-/** What `sliceHolder` says of a session that is recorded and not seen running, before its id. */
-const UNSEEN = "unseen:";
-
 /**
- * Stops slice N's session, then starts it again, going on. WAS is what `sliceHolder` said as the command began, "" for
- * a slice nobody had started: a rotation under way, or a session that isn't that one, holds the slice, one in no list
- * yet too (RISA-4352). Undefined: nobody asked, so whoever has it now is WAS.
+ * Stops slice N's session, then starts it again, going on. BEGUN is when the command asking for it began (ms): a
+ * rotation under way, or a session started since then, holds the slice, one in no list yet too.
  */
-export const restartSlice = (topic: string, n: string, was: string | undefined, given: StartGiven) =>
+export const restartSlice = (topic: string, n: string, begun: number, given: StartGiven) =>
   outcomeOf(async () => {
     const w = where(topic, n);
-    const refuseHeld = (then: string | undefined) => {
+    const refuseHeld = () => {
       const record = readRecord(w.sessions, w.name);
-      const id = sessionIdOf(record);
-      const live = recordLive(record);
-      const open = live ? id : unendedId(record);
-      const seen = then?.startsWith(UNSEEN) ? then.slice(UNSEEN.length) : then;
-      const came = then !== undefined && ((open !== "" && open !== seen) || (live && then !== id));
-      if (rotatingNow(w.sessions, w.name, record) || came)
-        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just started, session ${id}`);
+      if (rotatingNow(w.sessions, w.name, record) || startedSince(record, begun))
+        throw new Held(
+          startHolder(w.sessions, w.name) ?? `${w.name} was just started, session ${sessionIdOf(record)}`,
+        );
       return record;
     };
-    const first = refuseHeld(was);
+    refuseHeld();
     // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
-    // rotation may end in them: who holds the slice is asked again, and the stop is of the first session alone.
-    const holder = holderIn(first);
+    // rotation may end in them: who holds the slice is asked again, and the stop is of that one session alone.
     await refusePlan(w.worktree, topic, n, given);
-    refuseHeld(holder);
+    const was = refuseHeld();
     try {
-      if (first) stopSlice(w, first);
+      if (was) stopSlice(w, was);
     } catch (e) {
       throw e instanceof Taken ? new Held(e.message) : e;
     }
     await start(topic, n, { continuing: true, brief: null, planRead: true }, given);
   });
-
-/** Whose RECORD is: the id of a live session, one not seen running marked as such, "" for none. */
-const holderIn = (record: ReturnType<typeof readRecord>) =>
-  recordLive(record) ? sessionIdOf(record) : record ? `${UNSEEN}${sessionIdOf(record)}` : "";
-
-/** Whose slice N is now, for a later restart to name (`was`): a word to hand back, not to read. */
-export const sliceHolder = (topic: string, n: string) => {
-  const { sessions, name } = where(topic, n);
-  return holderIn(readRecord(sessions, name));
-};
 
 /** Whether slice N's record is live and headless. */
 export function sliceLive(topic: string, n: string) {

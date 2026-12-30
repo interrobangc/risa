@@ -612,6 +612,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         ...JSON.parse(readFileSync(join(loops, ".sessions/slice-s-1.json"), "utf8")),
         bgId: "0000feed",
         pid: 1,
+        // Written before the restart below begins, so ahead of it.
+        started: new Date(Date.now() + 3_600_000).toISOString(),
       };
       const own = readFileSync(join(loops, ".sessions/slice-s-1.json"), "utf8");
       writeFileSync(
@@ -623,22 +625,18 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(late.out).toContain("nothing started");
       expect(bgCalls()).toHaveLength(starts);
       rmSync(join(bin, "meanwhile"));
-      // The same where it came up before this command asked: during its wait for a slot.
-      const waited = run(
-        "node",
-        [join(main, "loops/commands/slice-front.ts"), "restart", "s", "1", "--was", "0000beef"],
-        extra,
-      );
-      expect(waited.status, waited.out).toBe(3);
-      // And where the slice was nobody's as the command began.
-      const none = run(
-        "node",
-        [join(main, "loops/commands/slice-front.ts"), "restart", "s", "1", "--was", ""],
-        extra,
-      );
-      expect(none.status, none.out).toBe(3);
-      expect(record("slice-s-1").bgId).toBe("0000feed");
-      expect(bgCalls()).toHaveLength(starts);
+      // The same where it came up while the command that asks was still at its checks, or at its wait for a slot.
+      const began = Date.parse(theirs.started);
+      for (const begun of [began, began - 5_000]) {
+        const waited = run(
+          "node",
+          [join(main, "loops/commands/slice-front.ts"), "restart", "s", "1", "--begun", String(begun)],
+          extra,
+        );
+        expect(waited.status, waited.out).toBe(3);
+        expect(record("slice-s-1").bgId).toBe("0000feed");
+        expect(bgCalls()).toHaveLength(starts);
+      }
       writeFileSync(join(loops, ".sessions/slice-s-1.json"), own);
       // A rotation that begins while the store is fetched: its session isn't this restart's to stop.
       const file = join(loops, ".sessions/slice-s-1.json");
@@ -751,7 +749,6 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       const first = record("slice-t-2");
       expect(first).toMatchObject({ release: "0.43.1", model: "sonnet" });
       expect(launcher(["live", "t", "2"]).status).toBe(0);
-      expect(launcher(["holder", "t", "2"]).stdout.trim()).toBe(first.bgId);
 
       const handoff = handoffPath(main, "t", 2);
       mkdirSync(join(handoff, ".."), { recursive: true });
