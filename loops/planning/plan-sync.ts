@@ -44,7 +44,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkoutRoot, ConfigError, loadConfig } from "../config/config.ts";
-import { exclude, pull, save, status } from "./plan-copy.ts";
+import { exclude, pull, save, status, withCopies } from "./plan-copy.ts";
 import { PLAN_KINDS, planFile, planHome } from "./plan-home.ts";
 
 interface Opts {
@@ -146,10 +146,12 @@ export function restore(
 ): string {
   const from = asideDir(dir, topic);
   const names = existsSync(from) ? readdirSync(from).sort() : [];
-  for (const name of names) {
-    mkdirSync(join(dir, config.paths.plans), { recursive: true });
-    writeFileSync(join(dir, config.paths.plans, name), readFileSync(join(from, name), "utf8"));
-  }
+  withCopies(dir, topic, () => {
+    for (const name of names) {
+      mkdirSync(join(dir, config.paths.plans), { recursive: true });
+      writeFileSync(join(dir, config.paths.plans, name), readFileSync(join(from, name), "utf8"));
+    }
+  });
   try {
     pull(config, topic, dir, { env, keep: true });
   } catch (e) {

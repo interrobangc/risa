@@ -41,9 +41,10 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { planningStore } from "../config/config.ts";
+import { checkoutRoot, planningStore } from "../config/config.ts";
 import { PLAN_KINDS, planFile, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
+import { withLock } from "../shared/lock.ts";
 import type { PlanKind } from "./plan-home.ts";
 
 type Config = Record<string, any>;
@@ -156,6 +157,21 @@ function writeBase(dir: string, topic: string, base: Base): void {
       (kind) => `${kind} ${base[kind] ?? "-"}${base[`${kind}+`] ? ` ${base[`${kind}+`]}` : ""}\n`,
     ).join(""),
   );
+}
+
+/**
+ * FN, a look at DIR's copies of TOPIC and the write that rests on it, with no other command's between: each that writes
+ * a copy goes through here (a pull, the format, the trim, the lander, a sync). A session's own edit takes no lock. DIR:
+ * the worktree, or a folder in it. A holder that runs yet, however slow, keeps the lock: the next gives up, having
+ * written nothing.
+ */
+export function withCopies<T>(dir: string, topic: string, fn: () => T): T {
+  // In no checkout no copy is pulled, so there is no other command to wait for. In one, a git that fails throws.
+  if (!checkoutRoot(dir)) return fn();
+  const base = basePath(dir, topic);
+  mkdirSync(dirname(base), { recursive: true });
+  // Longer than a holder that died keeps it.
+  return withLock(`${base}.lock`, fn, { waitMs: 35_000, what: `${topic}'s plan copy`, Error: PlanError });
 }
 
 /** Adds the topic's paths to the repo's info/exclude, each once (no store read). CONFIG is a valid config, DIR the worktree. */
@@ -332,19 +348,29 @@ const behindAdvice = (topic: string, files: string): string =>
  * Writes TEXT, the KIND copy as Prettier formats it, over the worktree's copy; a copy
  * that was saved stays saved (its base records TEXT's blob beside the store's), so the
  * format makes no unsaved edit (RISA-1348). An unsaved copy stays unsaved. CONFIG has
- * paths.plans, DIR is the worktree.
+ * paths.plans, DIR is the worktree. False, nothing written: the copy is no longer BEFORE, the
+ * text that was formatted (a pull brought another meanwhile, RISA-5744).
  */
-export function reformat(config: Config, dir: string, topic: string, kind: PlanKind, text: string): void {
+export function reformat(
+  config: Config,
+  dir: string,
+  topic: string,
+  kind: PlanKind,
+  { before, text }: { before: string; text: string },
+): boolean {
   const path = localPath(config, dir, topic, kind);
-  const before = readLocal(path);
-  writeFileSync(path, text);
-  const base = readBase(dir, topic);
-  if (!base || before === null) return;
-  const was = blob(before);
-  if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return;
-  if (blob(text) === base[kind]) delete base[`${kind}+`];
-  else base[`${kind}+`] = blob(text);
-  writeBase(dir, topic, base);
+  return withCopies(dir, topic, () => {
+    if (readLocal(path) !== before) return false;
+    writeFileSync(path, text);
+    const base = readBase(dir, topic);
+    if (!base) return true;
+    const was = blob(before);
+    if (was !== (base[kind] ?? "-") && was !== base[`${kind}+`]) return true;
+    if (blob(text) === base[kind]) delete base[`${kind}+`];
+    else base[`${kind}+`] = blob(text);
+    writeBase(dir, topic, base);
+    return true;
+  });
 }
 
 /** Whether REF in DIR holds the topic's PRD or plan under paths.plans. */
@@ -386,13 +412,18 @@ function refuseUnsaved(config: Config, dir: string, topic: string, texts: Texts,
 }
 
 /** The topic's three store texts, read once (fetching). */
-function storeTexts(config: Config, topic: string, env: Env | undefined): Texts {
+function storeTexts(
+  config: Config,
+  topic: string,
+  env: Env | undefined,
+  { strict = false }: { strict?: boolean } = {},
+): Texts {
   const planning = planningStore(config) as { repo: string };
   const store = storeFor(planning.repo, { env });
-  const texts: Texts = {};
-  for (const kind of PLAN_KINDS)
-    texts[kind] = store.read(planPath(config, topic, kind) as string, { fetch: false });
-  return texts;
+  const file = (kind: (typeof PLAN_KINDS)[number]) => planPath(config, topic, kind) as string;
+  // One tip for the three: a save fetched between two reads would pair an old PRD with a new plan.
+  const read = store.readMany(PLAN_KINDS.map(file), { fetch: false, strict });
+  return Object.fromEntries(PLAN_KINDS.map((kind) => [kind, read[file(kind)] ?? null])) as Texts;
 }
 
 /**
@@ -477,7 +508,30 @@ export function pull(
     };
   }
   const texts = storeTexts(config, topic, env);
-  if (!keep) refuseUnsaved(config, dir, topic, texts, env);
+  return keep
+    ? withCopies(dir, topic, () => writeTexts(config, dir, topic, texts, true))
+    : bringUp(config, dir, topic, texts, env);
+}
+
+/** How often a pull looks again at copies that changed as it looked. */
+const PULL_TRIES = 3;
+
+/** DIR's copies made TEXTS, the store's; refuses over an unsaved one. One written since that look (the check's format) is looked at again. */
+function bringUp(config: Config, dir: string, topic: string, texts: Texts, env: Env | undefined): Result {
+  const copies = () => PLAN_KINDS.map((kind) => readLocal(localPath(config, dir, topic, kind)));
+  for (let left = PULL_TRIES; left; left--) {
+    const seen = copies();
+    refuseUnsaved(config, dir, topic, texts, env);
+    const went = withCopies(dir, topic, () =>
+      copies().every((text, i) => text === seen[i]) ? writeTexts(config, dir, topic, texts) : null,
+    );
+    if (went) return went;
+  }
+  throw new PlanError(`${topic}'s copies in ${dir} kept changing as they were pulled: pull them again`);
+}
+
+/** TEXTS, the store's, as DIR's copies with their bases; with KEEP, a local copy that differs stays. */
+function writeTexts(config: Config, dir: string, topic: string, texts: Texts, keep = false): Result {
   const base: Base = {};
   const pulled: string[] = [];
   const kept: string[] = [];
@@ -509,6 +563,39 @@ export function pull(
       `pulled ${pulled.join(", ") || "nothing"} into ${into}`,
       ...(kept.length ? [`kept ${kept.join(", ")} as unsaved edits (plans save ${topic})`] : []),
     ],
+  };
+}
+
+/**
+ * The store's plan of TOPIC as it is now, null where only its PRD is there, and `take`, which brings DIR's copy up to
+ * the very files it was read with (a save beside it changes neither). Null: TOPIC's plan is the repo's. A worktree
+ * whose first pull failed is one of a store topic too. Refuses and throws as pull does, `take` over unsaved edits; and
+ * on a store that can't be fetched now: the last fetched copy may lack what another machine saved since, the topic
+ * itself too.
+ */
+export function storedPlan(
+  config: Config,
+  topic: string,
+  dir: string,
+  { env = process.env }: Opts = {},
+): { plan: string | null; take: () => void } | null {
+  const planning = planningStore(config);
+  const pulled = readBase(dir, topic);
+  if (!planning && !pulled) return null;
+  if (planning && !storeFor(planning.repo, { env }).renew())
+    throw new PlanError("the store can't be fetched now, so what was saved last isn't known");
+  if (planHome(config, topic, { env, fetch: false }) === "repo") {
+    // A copy in DIR that neither home holds: a pull cut off before its base, its topic gone from the store since.
+    const copy = readLocal(localPath(config, dir, topic, "plan")) !== null;
+    if ((pulled || copy) && !(planning && inRepo(config, dir, topic))) throw new PlanError(noPlan(topic));
+    return null;
+  }
+  const texts = storeTexts(config, topic, env, { strict: true });
+  return {
+    plan: texts.plan ?? null,
+    take() {
+      bringUp(config, dir, topic, texts, env);
+    },
   };
 }
 

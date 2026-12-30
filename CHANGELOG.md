@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
+
 ## v0.60.0
 
 ### Changes a project may need to act on

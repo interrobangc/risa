@@ -113,6 +113,38 @@ describe("the store's plan copies in a project's own format check", () => {
     expect(status(CONFIG, "t", wt).lines).toEqual(["unsaved: plan"]);
   });
 
+  it("never writes over a copy a pull brought while it formatted the one before, and formats that one (RISA-5744)", async () => {
+    const wt = slice("pulled");
+    const file = join(wt, PLANS, "t-plan.md");
+    const prettier = await import(join(PRETTIER, "index.mjs"));
+    const newer = `${UNFORMATTED}\n\n\nsaved since\n`;
+    let pulled = false;
+    const slow = {
+      ...prettier,
+      format: async (/** @type {string} */ text, /** @type {any} */ options) => {
+        const out = await prettier.format(text, options);
+        if (!pulled) writeFileSync(file, newer);
+        pulled = true;
+        return out;
+      },
+    };
+    expect(await formatPlanCopies(wt, PLANS, { prettier: slow })).toEqual(["work/plans/t-plan.md"]);
+    expect(readFileSync(file, "utf8")).toContain("saved since");
+    expect(readFileSync(file, "utf8")).not.toBe(newer);
+    // One that never stops changing is given up, and named.
+    let n = 0;
+    const restless = {
+      ...prettier,
+      format: async () => {
+        writeFileSync(file, `${UNFORMATTED}${++n}`);
+        return "# T\n";
+      },
+    };
+    await expect(formatPlanCopies(wt, PLANS, { prettier: restless })).rejects.toThrow(
+      /t-plan\.md kept changing/,
+    );
+  });
+
   it("skips a copy the project's own ignore files skip", async () => {
     const wt = slice("ignored");
     writeFileSync(join(wt, ".prettierignore"), "/*\n!/work/\n/work/plans/\n");
@@ -216,6 +248,29 @@ describe("loadPrettier (RISA-1023)", () => {
     });
     expect(code).toBe(0);
     expect(readFileSync(file, "utf8")).toMatch(/^\| 5 {5}\| B-5 {2}\| started \(opus\) +\| — +\|$/m);
+  });
+
+  it("writes nothing over a plan that changed while the trim formatted it (RISA-5744)", async () => {
+    const file = join(project, SAMPLE.paths.plans, "fixes-x-plan.md");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, plan(ROWS));
+    const newer = `${plan(ROWS)}\nsaved since\n`;
+    const real = await loadPrettier(project, none);
+    const slow = {
+      resolveConfig: async () => null,
+      format: async (/** @type {string} */ text, /** @type {any} */ options) => {
+        writeFileSync(file, newer);
+        return await real?.format(text, options);
+      },
+    };
+    const trim = main(["fixes-x", "--repo", project, "--date", "2026-11-24"], {
+      config: SAMPLE,
+      out: () => {},
+      err: () => {},
+      prettier: async () => slow,
+    });
+    await expect(trim).rejects.toThrow("changed as it was trimmed");
+    expect(readFileSync(file, "utf8")).toBe(newer);
   });
 
   it("falls back to Risa's own Prettier", async () => {

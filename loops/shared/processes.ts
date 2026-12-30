@@ -141,15 +141,15 @@ export function processesOf(
   return found;
 }
 
-/** PID's start in epoch ms (`ps -o lstart=`), or null. */
+/** PID's start in epoch ms (`ps -o lstart=`), or null. In UTC: a local time names no offset, and one hour comes twice each autumn. */
 export function startOf(pid: number): number | null {
   const r = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], {
     encoding: "utf8",
-    env: { ...process.env, LC_ALL: "C", TZ: process.env.TZ },
+    env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
     stdio: ["ignore", "pipe", "ignore"],
   });
   if (r.status !== 0) return null;
-  const ms = Date.parse(r.stdout.trim());
+  const ms = Date.parse(`${r.stdout.trim()} UTC`);
   return Number.isNaN(ms) ? null : ms;
 }
 
