@@ -13,6 +13,7 @@ import { accountStatePath, accountsProgram, noteLogin, onOwnAccount } from "../p
 import { thisMachine } from "../store/live-backend.ts";
 import { HELPER_SESSION } from "./names.ts";
 import { forgetLogins, outWords, startHeld } from "./login-check.ts";
+import { ownProgram } from "../scheduling/door.ts";
 import type { Login, Logins } from "./login-check.ts";
 import { expiryAsks } from "./login-expiry.ts";
 import { stepDoor } from "./step-door.ts";
@@ -176,7 +177,9 @@ export function holdStarts(
     const r = records.find((x) => x.name === s.name)?.record;
     const kind = r?.kind;
     if (s.live || (kind !== "prd" && kind !== "plan")) continue;
-    s.loginHeld = onOwnAccount(r?.cli) ? null : startHeld(logins, kind, other, r?.account);
+    // One sure to start afresh (no `own`) is judged by the program its topic starts on now.
+    const own = s.own === undefined ? ownProgram(facts, kind, r?.topic) : onOwnAccount(r?.cli);
+    s.loginHeld = own ? null : startHeld(logins, kind, other, r?.account);
   }
 }
 

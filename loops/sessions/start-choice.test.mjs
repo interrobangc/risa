@@ -47,6 +47,13 @@ describe("startChoice", () => {
     expect(prd({ record, flags: null })).toEqual({ cli: "claude", model: "fable", by: "row" });
   });
 
+  it("keeps another program's model the row had set, over the machine's entry, when the row didn't read", () => {
+    const record = { cli: "codex", model: "gpt-lander", modelBy: row };
+    const kept = { cli: "codex", model: "gpt-lander", by: "row" };
+    expect(prd({ record, flags: null, machine: CODEX })).toEqual(kept);
+    expect(prd({ record, flags: [], machine: CODEX })).toMatchObject({ model: "gpt-role" });
+  });
+
   it("takes the program with the model: asked for, the row's, and the one it ran on, over the machine's entry", () => {
     expect(prd({ asked: "gpt-test", machine: null })).toEqual({
       cli: "codex",

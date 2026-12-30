@@ -575,25 +575,29 @@ export function chooseFor(
     dir,
     execFileSync("git", ["-C", dir, "branch", "--show-current"], { encoding: "utf8" }).trim(),
   );
-  const kind = branch.split("/")[0];
-  const topic = branch.replace(/^(prd|plan|hotfix)\//, "");
+  // Its kind and topic by the config's own branch prefixes; none for a branch with no session, which chooseCommand refuses.
+  const kinds = branchKinds();
+  const of = kinds.kindOf(branch);
+  const kind = of && of !== "slice" ? of : "";
+  const topic = (kind && kinds.nameOf(branch, kind)) || "";
+  const session = `${kind}-${topic}`;
   // The claim before the record: a wrapper writes its record before it drops its claim, so a
   // start that is past its claim by now is on record when it's read below.
-  if (["prd", "plan", "hotfix"].includes(kind)) refusePending(`${kind}-${topic}`, sessions);
-  const record = ["prd", "plan", "hotfix"].includes(kind) ? readRecord(sessions, `${kind}-${topic}`) : null;
-  if (asked && ["prd", "plan", "hotfix"].includes(kind))
+  if (kind) refusePending(session, sessions);
+  const record = kind ? readRecord(sessions, session) : null;
+  if (asked && kind)
     refuseNamed(
-      `${kind}-${topic}`,
+      session,
       kind,
       asked,
       record,
       kind === "hotfix"
-        ? `end it first (${toolCmd.prd} end hotfix-${topic}), then open it on ${asked}`
-        : `${toolCmd.prd} rotate ${kind}-${topic} --model ${sh(asked)} hands it over to a fresh one on it`,
+        ? `end it first (${toolCmd.prd} end ${session}), then open it on ${asked}`
+        : `${toolCmd.prd} rotate ${session} --model ${sh(asked)} hands it over to a fresh one on it`,
     );
   // A live session of the worktree is refused (a live headless one is attached to instead): a
   // second orchestrator or planner on one worktree would start its slices again (RISA-2022).
-  if (["prd", "plan", "hotfix"].includes(kind) && !isHeadless(record)) refuseLive(`${kind}-${topic}`, record);
+  if (kind && !isHeadless(record)) refuseLive(session, record);
   const main = mainOf(dir);
   const machine = loadMachineConfig();
   return chooseCommand({
@@ -609,6 +613,6 @@ export function chooseFor(
       }),
     carryOn,
     permissionMode: permissionModeOf(machine),
-    headless: headlessFacts(`${kind}-${topic}`, record, dir, kind, main, sessions, projects),
+    headless: headlessFacts(session, record, dir, kind, main, sessions, projects),
   });
 }

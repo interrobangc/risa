@@ -940,18 +940,29 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
     /** @type {any} */ rec,
     /** @type {string[] | null} */ flags,
     /** @type {any} */ agents = {},
+    /** @type {string[]} */ more = [],
   ) => {
+    let reads = 0;
     const dir = testTempDir("rotate-model-");
     vi.stubEnv("RISA_SESSIONS_DIR", dir);
     writeFileSync(join(dir, `${name}.json`), JSON.stringify(rec));
-    const { text } = await rotateInto("/m", "/m/.loops", [name, "1"], {
+    const { text } = await rotateInto("/m", "/m/.loops", [name, "1", ...more], {
       runsThrough: async () => false,
-      rowFacts: async ({ record }) => ({ flags, record }),
+      rowFacts: async ({ record }) => {
+        reads++;
+        return { flags, record };
+      },
       machine: () => /** @type {any} */ ({ repos: [], path: "", agents }),
     });
     const of = (/** @type {string} */ f) => new RegExp(`^${f}=(.*)$`, "m").exec(text)?.[1] ?? "";
     const bare = (/** @type {string} */ f) => of(f).replace(/^'|'$/g, "");
-    return { words: of("start_words"), cli: bare("agent_cli"), by: bare("model_by"), why: bare("start_why") };
+    return {
+      words: of("start_words"),
+      cli: bare("agent_cli"),
+      by: bare("model_by"),
+      why: bare("start_why"),
+      reads,
+    };
   };
 
   it("goes on with the row's model and says so, and leaves it once the row's flag is taken off", async () => {
@@ -975,7 +986,31 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
     ])
       expect(
         await rotated(name, { kind, model: "sonnet", modelBy: "asked" }, ["builder-fable", "design-fable"]),
-      ).toMatchObject({ words: expect.stringContaining("'--model' 'sonnet'"), by: "asked" });
+      ).toMatchObject({ words: expect.stringContaining("'--model' 'sonnet'"), by: "asked", reads: 0 });
+  });
+
+  it("keeps the model it ran on, unmarked, for a planner and a backlog session", async () => {
+    for (const [name, kind] of [
+      ["plan-crust", "plan"],
+      ["backlog-crust", "backlog"],
+    ])
+      expect(await rotated(name, { kind, model: "sonnet" }, [])).toMatchObject({
+        words: expect.stringContaining("'--model' 'sonnet'"),
+        by: "",
+      });
+  });
+
+  it("names a logged-out program it would go over to, before anything is ended", async () => {
+    const codex = vi.spyOn(adapterFor("codex").account, "refusal").mockReturnValue("Codex is logged out");
+    try {
+      const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
+      expect(over).toMatchObject({ cli: "codex", why: "Codex is logged out" });
+      // One that stays on its program is not asked about: its login is the start's to read, as before.
+      const ran = { cli: "codex", model: "gpt-old" };
+      expect((await rotated("plan-crust", ran, [])).why).toBe("");
+    } finally {
+      codex.mockRestore();
+    }
   });
 
   it("goes to the program of the row's model, whatever it ran on, and back to the machine's when the flag goes", async () => {

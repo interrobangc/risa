@@ -6,7 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **A session keeps the model it was asked for:** `risa open <name> --model <model>` starts a stopped session on that model, and `risa rotate <name> --model <model>` hands a live orchestrator or planner over to it (`rotate --self --model` in any other). The session keeps it at every later start, restart and hand-over until another is named or its topic closes, also over its row's flags; so does a model named on `risa plan`, `risa hotfix` or a session request. A restart and a hand-over now always choose the same model, and a flag taken off a topic's row (`builder-fable`, `design-fable`, `lander`) no longer leaves its session on that model.
+- **A session keeps the model it was asked for:** `risa open <name> --model <model>` starts a stopped session on that model, and `risa rotate <name> --model <model>` hands a live orchestrator or planner over to it (`rotate --self --model` in one of those or a backlog session; the coordinator, the tender, the inbox, a recovery, a task and a slice keep their own). The session keeps it at every later start, restart and hand-over until another is named or its topic closes, also over its row's flags; so does a model named on `risa plan`, `risa hotfix` or a session request. A restart and a hand-over now always choose the same model, and a flag taken off a topic's row (`builder-fable`, `design-fable`, `lander`) no longer leaves its session on that model, but for one started by an older release, whose record doesn't say what put it there.
 
 ## v0.60.0
 

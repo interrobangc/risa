@@ -51,6 +51,15 @@ describe("what a logged-out account holds", () => {
     expect(plan.facts.loginHeld.prd).toBeUndefined();
   });
 
+  it("judges one that starts afresh by the program its topic starts on now, not its record's", () => {
+    const g = gathered([rec({ kind: "prd", topic: "dawn", cli: "codex" })]);
+    holdStarts(g, loginsOf(), none);
+    expect(g.facts.sessions[0].loginHeld).toContain("logged out");
+    Object.assign(g.facts, { ownTopics: { "prd-dawn": "codex" } });
+    holdStarts(g, loginsOf(), none);
+    expect(g.facts.sessions[0].loginHeld).toBeNull();
+  });
+
   it("judges a dead session's reopen on its own account, and no live one", () => {
     const g = gathered([
       rec({ kind: "prd", topic: "dawn", account: "lantern" }),

@@ -46,6 +46,10 @@ export function recordsNow(dir: string) {
   });
 }
 
+/** Whether R's session, when it is opened again, never resumes its conversation (open-choice.ts's freshOnly). */
+const startsAfresh = ({ live, starting, record }: ReturnType<typeof recordsNow>[number]): boolean =>
+  !live && !starting && !!(record.rotating || record.lander || record.idleEnd);
+
 /** What the pick is told of RECORDS and of the sessions still starting. PSFAILED: `ps` couldn't be run. */
 export const sessionFacts = (
   dir: string,
@@ -60,7 +64,8 @@ export const sessionFacts = (
       managed: r.record.managed === true,
       rotating: r.record.rotating === true,
       rotatingAt: r.rotatingAt,
-      own: onOwnAccount(r.record.cli)?.id ?? null,
+      // One sure to start afresh may start on another program than its record's: its topic's says which (ownTopics).
+      ...(startsAfresh(r) ? {} : { own: onOwnAccount(r.record.cli)?.id ?? null }),
       ...(r.record.bye ? { bye: r.record.bye } : {}),
       ...(r.record.removing ? { removing: r.record.removing } : {}),
       ...(r.record.lander ? { lander: String(r.record.lander) } : {}),

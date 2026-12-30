@@ -336,6 +336,19 @@ describe("what the keep-alive hands on of each session (RISA-5515)", () => {
     expect(facts({})).toMatchObject({ live: true, starting: true });
     expect(facts({ live: true, starting: false }).starting).toBeUndefined();
   });
+
+  it("names a session's recorded program only where it resumes there, not where it starts afresh", () => {
+    const own = (/** @type {object} */ record, live = false) =>
+      sessionFacts(
+        testTempDir("own-program-"),
+        /** @type {any} */ ([{ name: "prd-dawn", record: { cli: "codex", ...record }, live }]),
+        false,
+      )[0].own;
+    expect(own({})).toBe("codex");
+    for (const mark of [{ rotating: true }, { lander: "open" }, { idleEnd: { at: 1, why: "at rest" } }])
+      expect(own(mark), JSON.stringify(mark)).toBeUndefined();
+    expect(own({ rotating: true }, true)).toBe("codex");
+  });
 });
 
 describe("a project that shares the main backlog chat (RISA-1426)", () => {

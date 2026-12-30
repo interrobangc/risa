@@ -88,7 +88,9 @@ export function startChoice({
   const named = told.model[home];
   if (named && flags !== null && told.modelBy[home] === "row")
     return { ...on(home), cli: programOfModel(named) };
+  // The row's of an earlier start, and the row wasn't read: nothing says it was taken off.
+  if (ran && flags === null && record?.modelBy === "row") return on(ran);
   // It stays on its program, unless the row had moved it there and no longer does.
-  if (ran && !(record?.modelBy === "row" && flags !== null)) return ran === home ? on(home) : entry(record);
+  if (ran && record?.modelBy !== "row") return ran === home ? on(home) : entry(record);
   return entry(null);
 }

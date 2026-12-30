@@ -777,6 +777,24 @@ describe("pnpm prd open", () => {
       );
   });
 
+  it("reads a session's kind by the project's own branch prefixes", () => {
+    const config = join(root, "prefixes.json");
+    const raw = JSON.parse(readFileSync(String(process.env.RISA_CONFIG), "utf8"));
+    const branches = { ...raw.branches, prefixes: { ...raw.branches?.prefixes, prd: "topic/" } };
+    writeFileSync(config, JSON.stringify({ ...raw, branches }));
+    git(main, "worktree", "add", "-q", "-b", "topic/crust", join(loops, "crust"), "dev");
+    try {
+      expect(choose("crust", { config, asked: "haiku" })).toMatchObject({
+        session: "prd-crust",
+        command: expect.stringContaining("--headless -- --model haiku "),
+      });
+      expect(choose("crust", { config }).command).toContain("-- --model opus ");
+    } finally {
+      git(main, "worktree", "remove", "--force", join(loops, "crust"));
+      git(main, "branch", "-D", "topic/crust");
+    }
+  });
+
   it("opens a topic's session by its own name too, prd-<topic>, handing --model on", () => {
     const r = open(["prd-auto", "--model", "warble-3"]);
     expect(r.status).toBe(1);

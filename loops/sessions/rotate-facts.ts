@@ -39,10 +39,10 @@ import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
 import type { Machine } from "../config/machine.ts";
-import { Refusal, adapterFor, programOf } from "../providers/door.ts";
+import { Refusal, accountChoice, adapterFor, programOf } from "../providers/door.ts";
 import { startChoice } from "./start-choice.ts";
 import type { RowAsk, RowFacts, StartChoice } from "./start-choice.ts";
-import { describe, nameOf, readName } from "../roles/door.ts";
+import { countsAs, describe, nameOf, readName } from "../roles/door.ts";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
 export const BRIEF_MAX_BYTES = 64 * 1024;
@@ -75,6 +75,7 @@ export const FACT_FIELDS = [
   "ended",
   "dir",
   "model",
+  "modelBy",
   "remote",
   "cli",
 ] as const;
@@ -202,6 +203,8 @@ export async function rotateInto(
   let why = "";
   try {
     choice = await nextOn(record, { kind, topic, main, handsOff, asked }, given);
+    // Going over to another program: whether a session may start there is known only now, and must be before this one ends.
+    if (choice.cli !== programOf(record)) why = loggedOut(choice.cli, kind, main);
   } catch (e) {
     if (!(e instanceof Refusal)) throw e;
     why = e.message;
@@ -225,6 +228,13 @@ export async function rotateInto(
   };
 }
 
+/** Why no session of KIND may start on the program CLI in MAIN: the account it would open on is logged out; "" when one may. */
+function loggedOut(cli: string, kind: string, main: string): string {
+  const { account, can } = adapterFor(cli);
+  const dir = can.accounts ? accountChoice({ main, pin: countsAs(kind).login })?.dir : null;
+  return account.refusal(dir ?? null) ?? "";
+}
+
 /**
  * What the fresh session goes on with (start-choice.ts), by the model ASKED for now, the old one's RECORD and its topic's row. The inbox
  * follows its setting's model at each start (the inbox arm), and a slice's launcher picks its own model.
@@ -237,9 +247,11 @@ async function nextOn(
   if (s.handsOff === "line") return { cli: DEFAULT_PROGRAM };
   if (s.handsOff === "branch") return { cli: programOf(record) };
   const its = record as SessionRecord | null;
-  const row = s.topic
-    ? await given.rowFacts({ kind: s.kind, topic: s.topic, main: s.main, record: its, asked: s.asked })
-    : { record: its };
+  // A model asked for wins over any row's: none is read.
+  const row =
+    s.topic && !s.asked && its?.modelBy !== "asked"
+      ? await given.rowFacts({ kind: s.kind, topic: s.topic, main: s.main, record: its })
+      : { record: its };
   return startChoice({ kind: s.kind, when: "rotate", asked: s.asked, ...row, machine: given.machine });
 }
 

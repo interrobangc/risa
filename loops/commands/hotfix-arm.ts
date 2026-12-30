@@ -81,7 +81,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const name = args[0] ?? "";
   // `${1:?…}`: bash's own line, naming the script and the line it sat on.
   if (name === "") die(`${join(LOOPS_DIR, "prd.sh")}: line 62: 1: usage: ${usage}`);
-  const { open, modelGiven, ...given } = hotfixOptions(name, args.slice(1), env);
+  const { open, modelGiven: named, ...given } = hotfixOptions(name, args.slice(1), env);
   let { model } = given;
   let { by, item, fix, follows } = given;
   const session = `hotfix-${name}`;
@@ -91,7 +91,6 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     const chosen = programStart("hotfix", { kind: "hotfix", role: null, asked, env });
     return "refused" in chosen ? die(chosen.refused) : chosen;
   };
-  let program = programOn(modelGiven ? model : "");
   const dir = `${h.loops}/${session}`;
   const backlogCmd = configText(h, "tool.backlog");
   const sessions = sessionsModule();
@@ -106,6 +105,11 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   };
   // Read once, here; a write of this start's own gives it anew, and the filing reads it afresh.
   let rec = readRecord();
+  // One asked for at an earlier start of it stays, until another is named.
+  const kept = !named && isDir(dir) && rec?.modelBy === "asked" ? (rec.model ?? "") : "";
+  if (kept) model = kept;
+  const modelGiven = named || kept !== "";
+  let program = programOn(modelGiven ? model : "");
   /** The record's KEY, "" when unset. */
   const field = (key: string): string => String(rec?.[key] ?? "");
   const record = (words: string[]): boolean => {
@@ -146,8 +150,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         by === "user" ? "--interactive" : "--by coordinator",
       ],
       ...(known ? [`--item ${shellWord(known)}`] : []),
-      // A follow-up's is read at the open, from its topic's row (hotfix-follow.ts).
-      ...(follows && !modelGiven ? [] : [`--model ${shellWord(model)}`]),
+      // None named, none passed on: the coordinator's own open would count it as asked for.
+      ...(modelGiven ? [`--model ${shellWord(model)}`] : []),
       ...(follows ? [`--follows ${shellWord(follows)}`] : []),
       // In plain quotes, for the coordinator to read: shellWord escapes every space.
       ...(fix ? [`'${fix.replaceAll("'", `'\\''`)}'`] : []),

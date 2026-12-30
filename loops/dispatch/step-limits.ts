@@ -258,7 +258,13 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
       if (!watched || ownProgram(g.facts, kind, topic) !== null) return undefined;
       const row = (g.facts.rows ?? []).find((r) => r.topic === topic);
       const record = (g.records ?? []).find((r) => r.name === `${kind}-${topic}`)?.record ?? null;
-      return choiceOf(kind, row, record, choiceConfigs(env)).model;
+      try {
+        return choiceOf(kind, row, record, choiceConfigs(env)).model;
+      } catch (e) {
+        if (!(e instanceof Refusal)) throw e;
+        // fallback: a model no program runs has no limit, and its start says so (readPrograms did, too)
+        return undefined;
+      }
     };
     /** The limit of MODEL on the account a session of KIND opens on where none is picked for it. */
     const spentAt = (kind: "prd" | "plan", model: string | undefined) =>

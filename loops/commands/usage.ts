@@ -240,11 +240,11 @@ export function usage(n: Names): string {
     watchdog [--dry-run [--json]]   recover --unattended only on a reboot or crash (a down record older than
                               the boot, the dispatcher's dead lock, a hand-opened session gone); never while
                               stay-down, paused, limited or recovering; failures back off to 30 min, one report
-    open <name> [--model <m>]   reopen a recorded session as a background session: its saved conversation resumes
+    open <name>               reopen a recorded session as a background session: its saved conversation resumes
                               when it has one, else a fresh one with the resume prompt (backlog and recovery
-                              sessions always fresh); a live one prints its attach line and opens nothing;
-                              --model: always a fresh one on that model, which the session keeps from then on, at
-                              every start and hand-over, until another is named or its topic closes; a live one is
+                              sessions always fresh); a live one prints its attach line and opens nothing
+    open <name> --model <m>   always a fresh one on that model, which the session keeps from then on, at every
+                              start and hand-over, until another is named or its topic closes; a live one is
                               refused (rotate changes it)
     end [<name>]              end a recorded session, or with no name the calling shell's own (a finished
                               session; ${n.prd} rm ends a finished orchestrator or planner itself); its tab closes
