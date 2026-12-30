@@ -20,6 +20,7 @@ import {
 } from "../test-support/prompt-facts.ts";
 import { prompt } from "./door.ts";
 import { notesOf } from "./kinds/backlog.ts";
+import { TOPIC } from "../sessions/research.ts";
 import { SKILLS_DIR } from "./docs.ts";
 
 /** The text of the skill NAME, and its ## headings. */
@@ -183,7 +184,7 @@ it("each project that shares the chat has a note of its own, a topic research ta
   names.push(notesOf("Oven_Works").replace("backlog-notes-", ""));
   const notes = names.map(notesOf);
   expect(new Set(notes).size).toBe(names.length);
-  for (const note of notes) expect(note).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/);
+  for (const note of notes) expect(note).toMatch(TOPIC);
   expect(notes[0]).toBe("backlog-notes-oven-works");
   const { text } = backlog({ sharing: ["oven-works", "Oven_Works"] });
   expect(text).toContain(notes[1]);

@@ -120,7 +120,7 @@ Two charters conflict and the ledger doesn't settle it; a call would stop a runn
 
 A project whose config sets `backlog.shared` keeps no backlog session: the main project's serves it. The user decides that, per project.
 
-**Its notes come first,** in the private store. What holds for that project alone goes into `backlog-notes-<project>` (a name of anything but small letters, digits and single hyphens, or over 50 characters: in small letters, `-` for each other character, cut to 40, then `--` and what `printf %s '<project>' | shasum -a 256 | cut -c1-8` prints), what holds for every project into `backlog-notes`. For each of the two:
+**Its notes come first,** in the private store. What holds for that project alone goes into `backlog-notes-<project>` (a name of anything but small letters, digits and single hyphens, or over 50 characters: in small letters, `-` for each other character, cut to 32, then `--` and what `printf %s '<project>' | shasum -a 256 | cut -c1-16` prints), what holds for every project into `backlog-notes`. For each of the two:
 
 1. `risa research show <note> > <was>`, a file of its own (left empty where there is no note yet).
 2. Have a helper merge both by hand into one text with each fact once. A newer word replaces an older one. Where two projects' notes disagree, keep both, each tagged with its project.

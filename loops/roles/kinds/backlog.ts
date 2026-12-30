@@ -72,7 +72,7 @@ const NOTE_NAME_MAX = 50;
 export function notesOf(project: string): string {
   const plain = /^[a-z0-9-]+$/.test(project) && !project.includes("--") && project.length <= NOTE_NAME_MAX;
   if (plain) return `backlog-notes-${project}`;
-  const hash = createHash("sha256").update(project).digest("hex").slice(0, 8);
+  const hash = createHash("sha256").update(project).digest("hex").slice(0, 16);
   const like = project.toLowerCase().replace(/[^a-z0-9]/gu, "-");
   return `backlog-notes-${like.slice(0, NOTE_NAME_MAX - hash.length - 2)}--${hash}`;
 }
