@@ -365,6 +365,29 @@ const CASES = [
       records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } })(f);
     },
   })),
+  {
+    name: "a start whose worktree another made meanwhile leaves the words that one recorded",
+    want: { code: 1, made: true, opening: "Fix it", sessions: BY_USER },
+    args: ["hotfix", "x", "--by", "user", "--open", "And the lamp"],
+    env: { STUB_NEW: "1" },
+    setup: records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } }),
+  },
+  {
+    name: "a session that is open keeps its words though its item can't be claimed",
+    want: {
+      code: 1,
+      names: [ID],
+      launch: [HEADLESS],
+      prompt: P(`${ID}: Fix it`),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: "Fix it",
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
+    env: { STUB_SET: "1" },
+  },
   ...[
     {
       name: "refused by the session's start: its words aren't kept",
@@ -590,7 +613,10 @@ function after(/** @type {Project} */ f) {
   const sessions = join(f.root, "sessions.json");
   return JSON.stringify({
     items: held,
-    sessions: existsSync(sessions) ? JSON.parse(readFileSync(sessions, "utf8")) : null,
+    // Less which worktree a record's words are of: each run has its own.
+    sessions: existsSync(sessions)
+      ? JSON.parse(readFileSync(sessions, "utf8"), (k, v) => (k === "openingOf" ? undefined : v))
+      : null,
   });
 }
 

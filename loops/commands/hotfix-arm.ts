@@ -7,7 +7,7 @@
 // loops/commands/arms-hotfix.test.mjs holds what it starts and writes (the sessions, the worktree, the
 // backlog, the reservations and the sessions records) to what the bash arm did.
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Command, Start } from "./commands.ts";
@@ -231,8 +231,6 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         `hotfix: no fix given, so ${session}'s new session starts with none in its prompt: give the fix as the last argument to brief it.\n`,
       );
   } else {
-    // A new worktree's opening is its own, whatever an old record of the name said.
-    if (field("opening") && !record(["opening="])) die(`hotfix: couldn't clear ${session}'s old opening`);
     const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);
   }
@@ -294,17 +292,22 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     }
     release(res);
   };
-  // The fix text as it was given, in the record for its review (RISA-4768): once this start is the one that
-  // won, so another's refused words never stand there, and below what the record says by then.
+  // The fix text as it was given, in the record for its review (RISA-4768): written only once this start is
+  // the one that won, and before anything after that can fail, so another start's refused words never stand
+  // there and its own always do. They go below what the record says by then of this same worktree; an old
+  // worktree's, under the same name, are dropped.
   const keepOpening = (): void => {
     try {
-      for (let kept = false; !kept;) {
-        const was = String(readRecord()?.opening ?? "");
-        const opening = openedAgain(was, given.fix);
-        if (opening === null) return;
-        const when = (now: SessionRecord | null) => String(now?.opening ?? "") === was;
-        kept = sessions.writeRecord(sessionsDir, session, { opening }, { when }) !== null;
+      const openingOf = madeAs(dir);
+      for (let tries = 0; tries < 20; tries++) {
+        const was = readRecord();
+        const same = (now: SessionRecord | null) =>
+          now?.opening === was?.opening && now?.openingOf === was?.openingOf;
+        const words = (was?.openingOf ?? "") === openingOf ? (was?.opening ?? "") : "";
+        const opening = openedAgain(words, given.fix) ?? (words || undefined);
+        if (sessions.writeRecord(sessionsDir, session, { opening, openingOf }, { when: same })) return;
       }
+      throw new Error("its record kept changing");
     } catch (e) {
       die(
         `hotfix: ${session} is open, but the words it was opened with weren't recorded for its review (${e instanceof Error ? e.message : e})`,
@@ -360,20 +363,20 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         );
       }
       if (started.out) put(1, `${started.out}\n`);
-      claim();
       keepOpening();
+      claim();
       return 0;
     }
     // In place, the session runs in this process from here: it is opening.
-    claim();
     keepOpening();
+    claim();
     const text = prompt();
     process.chdir(dir);
     return start(wrapper, [wrapper, ...sessionArgs([]), text], inDir, { runs: true });
   }
   // No --open: the session that asked carries on in it, so the item is its now.
-  claim();
   keepOpening();
+  claim();
   // On another program than the default one the line names it, and whose prompt it renders.
   const promptVars = Object.entries(program.promptEnv)
     .map(([k, v]) => `${k}=${v} `)
@@ -385,6 +388,12 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     `\nStart its session in a new terminal (or rerun with --open; or carry on in the one that asked for it):\n  cd ${dir} && ${wrapper} ${session} ${flags}-- ${words.map(q).join(" ")} ${promptLine}\n`,
   );
   return 0;
+}
+
+/** What tells the worktree at DIR from an earlier one of its name: its `.git` file, written as it is made; "" with none. */
+function madeAs(dir: string): string {
+  const made = statSync(join(dir, ".git"), { throwIfNoEntry: false });
+  return made ? `${made.ino}:${made.mtimeMs}` : "";
 }
 
 /** What a rerun with FIX leaves a hotfix opened with WORDS: FIX below them; null when it says nothing new. */

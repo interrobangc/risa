@@ -116,7 +116,9 @@ export const orderItems: OrderItems = ({ config, env }) => {
   let all: Project[] = [];
   try {
     all = projects(env);
-    if (!all.length) unread.push("the machine config (it names no project)");
+    // This backlog may be opened by its config alone, on a machine that doesn't list Risa.
+    if (all.every((p) => "config" in p && !isRisa(p.config)))
+      unread.push("Risa's own preferences (the machine config doesn't name its checkout)");
   } catch (e) {
     unread.push(`the machine config (${messageOf(e)})`);
   }

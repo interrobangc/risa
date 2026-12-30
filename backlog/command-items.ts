@@ -154,8 +154,12 @@ export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
     if (opts.notify) fmt.setField(run.form, it, "notify+", String(opts.notify));
     if (prd === undefined && !opts["or-inbox"]) return refuseHeldOrder(run, b.preamble, [it]);
     followRedirect(run.config, it);
-    const refused = () =>
-      topicRefusal(run, b.preamble, it.prd, c.copy) ?? heldOrderRefusal(run, b.preamble, [it]);
+    const refused = () => {
+      if (topicRefusal(run, b.preamble, it.prd, c.copy)) return true;
+      const held = heldOrderRefusal(run, b.preamble, [it]);
+      if (held) run.warn(`${id} goes to the inbox: ${held}`);
+      return Boolean(held);
+    };
     if (prd === undefined && (!it.prd || refused())) {
       fmt.setField(run.form, it, "status", "inbox");
       it.prd = "";

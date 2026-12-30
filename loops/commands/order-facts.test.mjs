@@ -61,10 +61,16 @@ describe("the items that carry an order", () => {
     expect(unread).toEqual([expect.stringContaining("gone's")]);
   });
 
-  it("are not known where the machine names no project", () => {
-    const none = { ...env, RISA_MACHINE_CONFIG: join(root, "none.json") };
-    const { items, unread } = orderItems({ config: configOf("tool"), env: none });
-    expect([items.size, unread.length]).toEqual([0, 1]);
+  it("are not all known where the machine names no project, or not Risa's own", () => {
+    writeFileSync(join(root, "others.json"), JSON.stringify({ repos: [{ path: join(root, "pond") }] }));
+    for (const [file, size] of /** @type {[string, number][]} */ ([
+      ["none.json", 0],
+      ["others.json", 2],
+    ])) {
+      const at = { ...env, RISA_MACHINE_CONFIG: join(root, file) };
+      const { items, unread } = orderItems({ config: configOf("tool"), env: at });
+      expect([items.size, unread.length], file).toEqual([size, 1]);
+    }
   });
 
   it("are none in a project that isn't Risa's own, and no other project's preferences are read", () => {
