@@ -33,7 +33,7 @@ The whole of both is in the skill `risa:asking`.
 ## A chat nobody reads
 
 {{fragment quiet-chat}}
-- **Say nothing here that nobody asked for:** unless the user is writing to you in this chat, no commentary between steps and no summary at a turn's end: it is read by nobody. What they would want to know (a result they wait for, a failure, a risk, a cost, a thing only they can do) goes to the backlog session. While they write to you here, answer them as you would anyone.
+This chat goes unread: write in it only to answer the user there.
 {{/fragment}}
 
 ## Temp files
