@@ -160,11 +160,19 @@ function writeBase(dir: string, topic: string, base: Base): void {
 }
 
 /**
- * FN, a look at DIR's copies of TOPIC and the write that rests on it, with no other pull or format of them between.
- * A holder that runs yet, however slow, keeps the lock: the next gives up, having written nothing.
+ * FN, a look at DIR's copies of TOPIC and the write that rests on it, with no other command's between: each that writes
+ * a copy goes through here (a pull, the format, the trim, the lander, a sync). A session's own edit takes no lock. DIR:
+ * the worktree, or a folder in it. A holder that runs yet, however slow, keeps the lock: the next gives up, having
+ * written nothing.
  */
-function alone<T>(dir: string, topic: string, fn: () => T): T {
-  const base = basePath(dir, topic);
+export function withCopies<T>(dir: string, topic: string, fn: () => T): T {
+  let base: string;
+  try {
+    base = basePath(dir, topic);
+  } catch {
+    // fallback: in no git checkout no copy is pulled, so there is no other command to wait for
+    return fn();
+  }
   mkdirSync(dirname(base), { recursive: true });
   // Longer than a holder that died keeps it.
   return withLock(`${base}.lock`, fn, { waitMs: 35_000, what: `${topic}'s plan copy`, Error: PlanError });
@@ -355,7 +363,7 @@ export function reformat(
   { before, text }: { before: string; text: string },
 ): boolean {
   const path = localPath(config, dir, topic, kind);
-  return alone(dir, topic, () => {
+  return withCopies(dir, topic, () => {
     if (readLocal(path) !== before) return false;
     writeFileSync(path, text);
     const base = readBase(dir, topic);
@@ -505,7 +513,7 @@ export function pull(
   }
   const texts = storeTexts(config, topic, env);
   return keep
-    ? alone(dir, topic, () => writeTexts(config, dir, topic, texts, true))
+    ? withCopies(dir, topic, () => writeTexts(config, dir, topic, texts, true))
     : bringUp(config, dir, topic, texts, env);
 }
 
@@ -518,7 +526,7 @@ function bringUp(config: Config, dir: string, topic: string, texts: Texts, env: 
   for (let left = PULL_TRIES; left; left--) {
     const seen = copies();
     refuseUnsaved(config, dir, topic, texts, env);
-    const went = alone(dir, topic, () =>
+    const went = withCopies(dir, topic, () =>
       copies().every((text, i) => text === seen[i]) ? writeTexts(config, dir, topic, texts) : null,
     );
     if (went) return went;

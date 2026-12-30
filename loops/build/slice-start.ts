@@ -33,6 +33,7 @@ import {
 } from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { startOf } from "../shared/processes.ts";
+import { shellWord } from "../shared/rerun-words.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
@@ -276,11 +277,11 @@ function opening(
         `slice ${topic}-${n}: ${why}; its session starts all the same, told to put that right first`,
       );
     }
-  // Its own words for a session that waits in the background, as the prompt's start gives them.
+  // As slicePromptText runs it: this release's own prompt, whichever one the worktree pins, for the live session itself.
   const waits = adapterFor(agent.cli).can.background ? "RISA_SLICE_HEADLESS=1 " : "";
   const text = words("plan-unread", {
     ...{ topic, n, worktree: w.worktree, why, backlog: toolCmd.backlog },
-    again: `${waits}${toolCmd.prd} prompt slice ${topic} ${n} --continue`,
+    again: `RISA_SLICE_OWN_START=1 ${waits}bash ${shellWord(PROMPT)} slice ${topic} ${n} --continue`,
   });
   return { text, model: modelBy(() => modelUnread(w.main, topic, n)) };
 }

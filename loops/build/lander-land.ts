@@ -36,7 +36,7 @@ import {
 } from "../landing/door.ts";
 import { frontDoor } from "../shared/front-door.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer, planFile, writeWaveLine } from "../planning/door.ts";
+import { planAnswer, planFile, withCopies, writeWaveLine } from "../planning/door.ts";
 
 /** This release's front door (loops/commands/launch.ts). */
 const FRONT = frontDoor(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
@@ -314,10 +314,13 @@ const AFTER_LAND = [
       const line = `**Wave ${wave.wave}:** landed in ${trunkOf(deps)} as \`${sha ? sha.slice(0, 7) : "?"}\`${
         pr || id ? ` (${[pr, id ? `report ${id}` : null].filter(Boolean).join(", ")})` : ""
       }, by the lander.`;
-      const text = readFileSync(file, "utf8");
-      const next = writeWaveLine(writeStatusRows(text, { ...wave, state: "landed" }), wave.wave, line);
-      if (next !== text) writeFileSync(file, next);
-      return { said: next !== text ? `Status: wave ${wave.wave} landed` : "Status already written" };
+      const wrote = withCopies(dirname(file), topic, () => {
+        const text = readFileSync(file, "utf8");
+        const next = writeWaveLine(writeStatusRows(text, { ...wave, state: "landed" }), wave.wave, line);
+        if (next !== text) writeFileSync(file, next);
+        return next !== text;
+      });
+      return { said: wrote ? `Status: wave ${wave.wave} landed` : "Status already written" };
     },
   },
   {

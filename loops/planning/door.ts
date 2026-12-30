@@ -17,6 +17,7 @@ export {
   save as savePlan,
   show as showPlan,
   storedPlan,
+  withCopies,
 } from "./plan-copy.ts";
 export {
   PLAN_KINDS,

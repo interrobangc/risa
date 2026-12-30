@@ -71,7 +71,7 @@
 // writes the files and asks git. `pnpm docs:budget` (doc-budget.mjs) warns
 // when a running topic's _Status_ passes STATUS_WARN_BYTES.
 import "../config/config-or-exit.ts";
-import { fixesColumns } from "./plan-copy.ts";
+import { fixesColumns, withCopies } from "./plan-copy.ts";
 import { planFile } from "./plan-home.ts";
 import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { execFileSync } from "node:child_process";
@@ -869,6 +869,14 @@ async function trim(
     if (before > STATUS_WARN_BYTES) out(`  still over ${kb(STATUS_WARN_BYTES)}: shorten what stays by hand`);
     return 0;
   }
+  /** Each file's new text; throws, none written, where one is no longer the text that was trimmed (a pull's meanwhile). */
+  const write = (files: [path: string, was: string, text: string][]) =>
+    withCopies(repo, topic, () => {
+      for (const [path, was] of files)
+        if ((existsSync(path) ? readFileSync(path, "utf8") : "") !== was)
+          throw new Error(`status-trim: ${path} changed as it was trimmed: nothing written, run it again`);
+      for (const [path, , text] of files) writeFileSync(path, text);
+    });
   const prettier = await findPrettier(repo);
   if (!prettier) out("status-trim: no Prettier in the project or Risa's install: formatting skipped");
   const plan = await format(prettier, r.plan, planPath);
@@ -886,7 +894,7 @@ async function trim(
   if (!r.paragraphs && !r.rows && !r.slices && !r.waves) {
     if (dry) out(`status-trim (dry run): ${table}`);
     else {
-      writeFileSync(planPath, plan);
+      write([[planPath, planText, plan]]);
       out(`status-trim: ${table}; commit the plan`);
     }
     return 0;
@@ -897,8 +905,10 @@ async function trim(
     out(`  _Status_ ${kb(before)} → ${kb(after)}`);
     return 0;
   }
-  writeFileSync(planPath, plan);
-  writeFileSync(historyPath, history);
+  write([
+    [planPath, planText, plan],
+    [historyPath, historyText, history],
+  ]);
   out(`status-trim: moved ${what} to ${historyShown}${waves}`);
   out(`  _Status_ ${kb(before)} → ${kb(after)}; commit both files`);
   if (after > STATUS_WARN_BYTES) out(`  still over ${kb(STATUS_WARN_BYTES)}: shorten what stays by hand`);

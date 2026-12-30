@@ -734,28 +734,20 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(unread.split("\n")[0]).toContain("plans pull s");
       expect(unread).toContain("typo");
       // What it is told to run prints its prompt once the plan is right, live as it is by then; another's agent is refused.
-      const again = /run `(RISA_SLICE_HEADLESS=1) .+? (prompt slice s 1 --continue)`/.exec(unread) ?? [];
-      expect(again[2]).toBe("prompt slice s 1 --continue");
+      const again =
+        /run `(RISA_SLICE_OWN_START=1 .+? slice s 1 --continue)`/.exec(unread)?.[1] ?? "none told";
       writeFileSync(plan, later);
-      const asked = (/** @type {Record<string, string>} */ more) =>
+      const asked = (/** @type {string} */ line) =>
         // In its own worktree, as that session runs it.
-        run(
-          "bash",
-          [
-            "-c",
-            'cd "$1" && exec bash "$2" slice s 1 --continue',
-            "_",
-            join(loops, "s-1"),
-            join(main, "loops/prompt.sh"),
-          ],
-          { ...extra, ...more },
-        );
-      for (const own of [{ RISA_SLICE_HEADLESS: "1" }, { RISA_SESSION_NAME: "slice-s-1" }]) {
-        const mine = asked(own);
+        run("bash", ["-c", 'cd "$1" && eval "$2"', "_", join(loops, "s-1"), line], extra);
+      // A session of another program waits in the foreground: its line names no RISA_SLICE_HEADLESS.
+      for (const line of [again, again.replace("RISA_SLICE_HEADLESS=1 ", "")]) {
+        const mine = asked(line);
         expect(mine.status, mine.out).toBe(0);
         expect(mine.out).toContain("Jam, the rerun");
       }
-      expect(asked({ RISA_SESSION_NAME: "prd-s" }).out).toContain("runs headless as slice-s-1");
+      const bare = asked(again.replace(/^.*?(?=bash )/, "RISA_SESSION_NAME=slice-s-1 "));
+      expect(bare.out).toContain("runs headless as slice-s-1");
       // The same where the saved plan has no such slice now, or one its prompt would refuse: told so first, it goes on
       // by the copy its worktree has (RISA-5768).
       const older = later.replace("the rerun", "the older rerun");
@@ -805,10 +797,10 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
           RISA_SESSIONS_DIR: join(loops, ".sessions"),
         }).status,
       ).toBe(0);
-      const bare = goesOn(["--rotation", "--brief", brief], "fixes-s");
-      expect(bare.split("\n")[0]).toContain("slice 1");
-      expect(bare).toContain("the lid is left");
-      expect(bare).toContain("prompt slice fixes-s 1 --continue");
+      const briefed = goesOn(["--rotation", "--brief", brief], "fixes-s");
+      expect(briefed.split("\n")[0]).toContain("slice 1");
+      expect(briefed).toContain("the lid is left");
+      expect(briefed).toContain("slice fixes-s 1 --continue`");
       save(later);
       // A rerun has stopped the session it follows, so it starts on Opus over the copy's own note, told first.
       const second = newSh(["slice", "s", "2"], extra);

@@ -257,7 +257,7 @@ describe("a restart beside a rotation (RISA-3511)", () => {
     expect(on.status, on.stdout + on.stderr).toBe(0);
     expect(starts().map((c) => c[0])).toEqual(["--bg"]);
     const told = starts()[0].at(-1);
-    expect(told).toContain("prompt slice w 2 --continue");
+    expect(told).toContain("slice w 2 --continue`");
     expect(told).toContain("exited 1");
   });
 

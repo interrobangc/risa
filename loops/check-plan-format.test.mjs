@@ -250,6 +250,29 @@ describe("loadPrettier (RISA-1023)", () => {
     expect(readFileSync(file, "utf8")).toMatch(/^\| 5 {5}\| B-5 {2}\| started \(opus\) +\| — +\|$/m);
   });
 
+  it("writes nothing over a plan that changed while the trim formatted it (RISA-5744)", async () => {
+    const file = join(project, SAMPLE.paths.plans, "fixes-x-plan.md");
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, plan(ROWS));
+    const newer = `${plan(ROWS)}\nsaved since\n`;
+    const real = await loadPrettier(project, none);
+    const slow = {
+      resolveConfig: async () => null,
+      format: async (/** @type {string} */ text, /** @type {any} */ options) => {
+        writeFileSync(file, newer);
+        return await real?.format(text, options);
+      },
+    };
+    const trim = main(["fixes-x", "--repo", project, "--date", "2026-11-24"], {
+      config: SAMPLE,
+      out: () => {},
+      err: () => {},
+      prettier: async () => slow,
+    });
+    await expect(trim).rejects.toThrow("changed as it was trimmed");
+    expect(readFileSync(file, "utf8")).toBe(newer);
+  });
+
   it("falls back to Risa's own Prettier", async () => {
     expect(typeof (await loadPrettier(bare))?.format).toBe("function");
   });

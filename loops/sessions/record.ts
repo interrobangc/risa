@@ -143,7 +143,7 @@ export function startedSince(
 ): boolean {
   if (!record || record.ended) return false;
   if (seen !== undefined && sessionIdOf(record) !== seen) return true;
-  const started = String(record.started ?? "");
+  const started = typeof record.started === "string" ? record.started : "";
   const parsed = Date.parse(started);
   // Date.parse makes a date of nearly anything: "0" is the year 2000, February 30 a day in March.
   const whole = !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 19) === started.slice(0, 19);
