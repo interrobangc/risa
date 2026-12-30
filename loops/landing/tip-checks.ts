@@ -106,6 +106,27 @@ export function checkRecord(line: string, f: RecordFacts): { mode: string; says:
 
 /** What a tooling run's record (`<tree> <state> <command>`, tooling-record.ts) says of TREE and COMMAND. */
 export function runRecord(line: string, tree: string, command: string): "pass" | "capped" | null {
+/** Whether the check record of the worktree HOME says a full check passed on the commit at DIR, uncapped, or on its very tree. */
+export function fullCheckPassed(
+  home: string,
+  dir: string,
+  config: Record<string, any>,
+  warn: (text: string) => void,
+): boolean {
+  const git = gitIn(dir, "ignore");
+  const own = gitIn(home, "ignore")("rev-parse", "--absolute-git-dir");
+  if (!own) return false;
+  const tree = (commit: string) => git("rev-parse", "-q", "--verify", `${commit}^{tree}`);
+  const never = () => false;
+  const read = checkRecord(recordLine(join(own, sharedNames(config).checked), warn), {
+    tip: git("rev-parse", "HEAD") ?? "",
+    sameTree: (commit) => tree(commit) !== null && tree(commit) === tree("HEAD"),
+    // What a quick check's record is judged by: that one never stands for the whole static check.
+    ...{ holdsTrunk: never, isTrunk: never, mergedSince: never },
+  });
+  return read?.says === "read";
+}
+
   const m = /^\s*(\S+)\s+(\S+)\s+(.*?)\s*$/.exec(line.split("\n")[0] ?? "");
   if (!m || m[1] !== tree || m[3] !== command) return null;
   return m[2] === "pass" || m[2] === "capped" ? m[2] : null;

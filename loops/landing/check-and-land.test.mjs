@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadConfig } from "../config/config.ts";
+import { loadConfig, sharedNames } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -1254,6 +1254,21 @@ chmod +x node_modules/.bin/prettier
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
     expect(leases()).toBe(3);
+  });
+
+  it("isn't run where the builder's worktree records a full check of this tip, whole (RISA-6013)", async () => {
+    const { checked } = sharedNames(JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")));
+    const recorded = (line) => writeFileSync(join(git(wt, "rev-parse", "--absolute-git-dir"), checked), line);
+    answers("static-by", { github: true, why: "the unit run on GitHub makes it" });
+    recorded(`${tip()} full dev\n`);
+    const passed = await land(["--stop-at-ready"]);
+    expect(passed.code, passed.text).toBe(0);
+    expect(passed.text).toContain("already passed a full check");
+    expect(existsSync(join(kase, "asked-static"))).toBe(false);
+    answers("static-by", { github: false, why: "carried" });
+    recorded(`${tip()} full --capped\n`);
+    await land(["--stop-at-ready"]);
+    expect(leases()).toBe(1);
   });
 
   // RISA-5774
