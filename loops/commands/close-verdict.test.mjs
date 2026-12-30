@@ -1,10 +1,8 @@
 // Whether a topic's hand-over goes on, closes or closes for a replan (commands/close-verdict.ts), decided
 // from the registry's rows and the dispatcher's facts; a whole rotation's outcomes are sessions/rotate's and
 // rotate-standing's.
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pick } from "../scheduling/pick.ts";
-import { readGoes, spendGo, writeGo } from "../scheduling/door.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { belowWave, clearsHot, handOverGo, replanClose, standingClose } from "../scheduling/close-rules.ts";
 
@@ -104,46 +102,22 @@ describe("a hand-over's verdict", () => {
       expect(standingClose(facts, "fixes-urgent")).toBeNull();
     });
 
-    it("closes fixes-urgent with one item left; two, or one on a go, cut a wave, the go spent (RISA-1659)", () => {
-      const go = { by: "user", why: "a big one", at: "2027-01-15T08:00:00Z" };
-      const urgent = (/** @type {string[]} */ ids, more = {}) => ({
+    it("goes on with one urgent item left and no go (RISA-6003)", () => {
+      const facts = {
         rows: [
           row("fixes-urgent", {
             flags: ["standing"],
             state: "running",
-            waiting: ids.length,
-            waitingIds: ids,
+            waiting: 1,
+            waitingIds: ["RISA-5"],
           }),
         ],
         worktrees: [{ name: "fixes-urgent", branch: "prd/fixes-urgent" }],
+        urgentItems: [{ id: "RISA-5", status: "triaged" }],
         caps,
-        ...more,
-      });
-      const LONE = "one urgent item left: it goes to a hotfix";
-      expect(standingClose(urgent(["RISA-5"]), "fixes-urgent")).toBe(LONE);
-      // The item test is scheduling/urgent-hotfix.ts's: the items given, a triaged one waits.
-      expect(
-        standingClose(
-          urgent(["RISA-5"], { urgentItems: [{ id: "RISA-5", status: "triaged" }] }),
-          "fixes-urgent",
-        ),
-      ).toBe(LONE);
-      expect(standingClose(urgent(["RISA-5", "RISA-6"]), "fixes-urgent")).toBeNull();
-      expect(handOverGo(urgent(["RISA-5", "RISA-6"]), "fixes-urgent", null)).toBeNull();
-      // One on a go: a wave, and the hand-over spends the go; the next hand-over with one closes.
-      const dir = join(testTempDir("wave-go-"), "goes");
-      writeGo(dir, "fixes-urgent", go);
-      const withGo = urgent(["RISA-5"], { waveGo: readGoes(dir) });
-      const why = standingClose(withGo, "fixes-urgent");
-      expect(why).toBeNull();
-      expect(handOverGo(withGo, "fixes-urgent", why)).toEqual({
-        go,
-        what: "one urgent item, a wave and not a hotfix",
-      });
-      expect(spendGo(dir, "fixes-urgent")).toBeTruthy();
-      const next = urgent(["RISA-7"], { waveGo: readGoes(dir) });
-      expect(standingClose(next, "fixes-urgent")).toBe(LONE);
-      expect(handOverGo(next, "fixes-urgent", LONE)).toBeNull();
+      };
+      expect(standingClose(facts, "fixes-urgent")).toBeNull();
+      expect(handOverGo(facts, "fixes-urgent", null)).toBeNull();
     });
 
     it("closes a standing one under a dispatcher pause, unless its items are claimed (RISA-2859)", () => {
@@ -215,11 +189,6 @@ describe("a hand-over's verdict", () => {
       const withBig = [run("fixes-c"), row("big", { state: "running" }), urgent];
       expect(standingClose({ ...facts(withBig, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
         "fixes-urgent waits for a lane: it takes this one",
-      );
-      // A lone urgent item's hotfix takes the lane as its start would (RISA-1740).
-      const lone = [run("fixes-c"), row("big", { state: "running" }), { ...urgent, waitingIds: ["RISA-5"] }];
-      expect(standingClose({ ...facts(lone, two), caps: { ...three, prds: 2 } }, "fixes-c")).toBe(
-        "fixes-urgent's RISA-5 waits for a lane: its hotfix takes this one",
       );
       // fixes-urgent itself rotates past the share.
       const u = ["fixes-a", "fixes-b", "fixes-urgent"];

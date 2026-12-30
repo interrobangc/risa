@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
+
 ## v0.61.0
 
 ### Changes a project may need to act on

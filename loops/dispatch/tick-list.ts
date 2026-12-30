@@ -13,7 +13,7 @@ import { hubConfigured } from "../store/hub-outage.ts";
 import type { KeepOpenFacts } from "./keep-alive.ts";
 import { settleLeftStep } from "./launch-left.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
-import { askStep, hotfixStep, reopenDeadStep } from "./step-act.ts";
+import { askStep, reopenDeadStep } from "./step-act.ts";
 import { awayStep } from "./step-away.ts";
 import { answeredStep, dueDefaultsStep, fallbackStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
 import { jobsStep, landerTickStep, pickupStep } from "./step-children.ts";
@@ -521,7 +521,6 @@ const ACTS: Line<Taken, Results>[] = [
       return { choice, account: need(t, "opens"), placed };
     },
   },
-  { name: "hotfix", step: hotfixStep, takes: (t) => picked(t, "hotfix") },
   {
     name: "reopen",
     step: reopenDeadStep,

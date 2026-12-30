@@ -454,7 +454,7 @@ describe("rule 2: dead sessions", () => {
 
   // RISA-2759: fixes-test ended itself on one item below the wave minimum; an unblocked item lifted
   // its self-end hold and rule 2 reopened it twice within the hour, the minimum unread.
-  it("never reopens a self-ended standing orchestrator below the wave minimum with no go; three waiting or a go do, and a lone urgent item still gets its hotfix", () => {
+  it("never reopens a self-ended standing orchestrator below the wave minimum with no go; three waiting or a go do, and one urgent item starts its topic", () => {
     const tick = (ids, recorded, extra = {}, topic = "fx") => {
       const facts = {
         rows: [row(topic, "running", { flags: ["standing"], waiting: ids.length, waitingIds: ids })],
@@ -481,12 +481,12 @@ describe("rule 2: dead sessions", () => {
     expect(go(tick(["X-1"], ["X-1"], { waveGo: goFx })).action).toBe("reopen");
     // The urgent topic has no minimum: a self-ended urgent orchestrator with a new item reopens.
     expect(go(tick(["U-1", "U-2"], ["U-1"], {}, URGENT_TOPIC)).action).toBe("reopen");
-    // A lone urgent item with no orchestrator still gets its hotfix.
+    // One urgent item with no orchestrator starts the topic (RISA-6003).
     const lone = go({
       rows: [row(URGENT_TOPIC, "planned", { flags: ["standing"], waiting: 1, waitingIds: ["RISA-5"] })],
       urgentItems: [{ id: "RISA-5", status: "triaged" }],
     });
-    expect(lone).toMatchObject({ action: "hotfix", item: "RISA-5" });
+    expect(lone).toMatchObject({ action: "start", topic: URGENT_TOPIC });
   });
 
   it("reads a session whose liveness is unknown (ps failed) as no death: nothing reopened", () => {
@@ -1437,10 +1437,10 @@ describe("a topic git gives no answer on is neither landed nor not (RISA-5617)",
     expect(go({ rows, landedUnread }).action).toBe("none");
   });
 
-  it("holds a lone urgent item's hotfix that waits on it, and lets another dead session come back", () => {
+  it("holds an urgent start that waits on it, and lets another dead session come back", () => {
     const urgent = { flags: ["standing"], after: ["a"], waiting: 1, waitingIds: ["RISA-5"] };
     const rows = [row("a", "running"), row(URGENT_TOPIC, "planned", urgent)];
-    expect(go({ rows, landed: { a: { sha: "1" } } }).action).toBe("hotfix");
+    expect(go({ rows, landed: { a: { sha: "1" } } }).action).toBe("start");
     expect(go({ rows, landed: { a: { sha: "1" } }, landedUnread }).action).toBe("none");
     const sessions = ["prd-a", "prd-b"].map((s) => session(s, { live: false }));
     const worktrees = [prdWt("a"), prdWt("b")];

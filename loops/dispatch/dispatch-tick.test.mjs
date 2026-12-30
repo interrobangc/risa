@@ -153,7 +153,7 @@ describe("a tick's node children (RISA-3725)", () => {
 
   it("with a hotfix's claim pending, reads the backlog once in its own process and starts at most two", () => {
     logNodeChildren();
-    // The urgent item in progress, its claiming hotfix gone: a stranded claim the tick reopens,
+    // The urgent item in progress, its claiming hotfix gone: a stranded claim the tick starts the topic for,
     // which it knows only from the item's notes.
     const items = join(root, "items-claim.json");
     writeFileSync(
@@ -170,7 +170,8 @@ describe("a tick's node children (RISA-3725)", () => {
     );
     setRows([{ topic: "fixes-urgent", state: "idle", flags: ["standing"] }]);
     const out = ok(["--once"], { STUB_ITEMS: items });
-    expect(out).toContain("hotfix-urgent-5 for RISA-5");
+    expect(out).toContain("start fixes-urgent");
+    expect(calls("new")).toEqual(["prd fixes-urgent"]);
     const children = calls("node").filter((f) => !f.endsWith("/dispatch.mjs"));
     // Before: prd list, the urgent list, a show for the claim's notes, unblock, the job tick
     // and the hotfix's open (6); now the open, the backlog read in the tick's process (RISA-4473).

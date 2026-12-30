@@ -84,6 +84,7 @@ Before each wave, an orchestrator of a fixes topic cuts it from the waiting item
 3. **Leave for a later wave** any fix that would touch a running topic's hot files (`risa backlog prd list --fetch`).
 4. **Every other item: _An item you don't take_.**
 5. **Set your row's hot files** to the slices' path prefixes: `risa backlog prd set <topic> hot=<path prefixes>`.
+6. **On `fixes-urgent`,** in a wave you run by hand, read the waiting items again before the landing call: each new one that fits joins the wave as one more slice.
 
 ### An item you don't take
 
@@ -117,9 +118,10 @@ Run-through, each landing files a report: `risa ask --topic <topic> --report "<t
 
 A fix topic never finishes: you build one batch of its waiting fixes and land them together. Where the plan says slice, read part.
 
-1. **The batch:** the waiting items (`risa backlog list`, status triaged, prd=<topic>), urgent first, as many as fit one landing, about 100 changed files. Claim only those (`risa backlog claim`). Leave for a later batch any fix that would touch a running topic's hot files (`risa backlog prd list --fetch`). Every other one: _An item you don't take_, above.
+1. **The batch:** the waiting items (`risa backlog list`, status triaged, prd=<topic>), urgent first, as many as fit one landing, about 100 changed files. Claim only those (`risa backlog claim`). Leave for a later batch any fix that would touch a running topic's hot files (`risa backlog prd list --fetch`). Every other one: _An item you don't take_, above. On `fixes-urgent` take too an in-progress one whose note says a hotfix opened it and whose hotfix worktree is gone.
 2. **The parts:** one `## Part <n>: <title> (<item id>)` per item, numbered on from `risa status-trim <topic> --next`, each with its row in _Status_, in a table headed `| Part | Title | Wave | State | Merge |` that replaces the empty slice table. The batch's rows all carry one new wave number. Retitle an unstarted `## Slice` section and its row to a part. Read `plans/fixes-rules.md` when the project has it: its _Tests_ and _Checks_ bind each fix. Then set your row's hot files to the paths the parts touch: `risa backlog prd set <topic> hot=<path prefixes>`.
 3. **The work:** each fix in commits of its own, naming its item. A fix that won't come right doesn't hold up the rest: revert its commits, take out its row and section, put its item back (`risa backlog set <id> status=triaged owner= --note "<what was tried>"`), and go on.
+   - **On `fixes-urgent`, new items join the run,** so they land together: list the waiting ones again as each part is done, and once more right before the landing call. Take each that fits by steps 1 and 2, in the same wave. Once the landing call has started, a new one waits for the next batch.
 4. **The landing:** first mark each item done (`risa backlog done <id> --commit <sha>`) and its part `done` with its last commit as `Merge`, then make the landing call.
 5. **The end:** mark the parts `landed`, run `risa status-trim <topic>`, save the plan, then a plain `risa rotate <topic>`, never `rm`. It closes the topic when too little waits, else opens a fresh builder for the next batch: say nothing after it.
 

@@ -26,7 +26,7 @@ The context watch rotated the last session and it wrote no brief, so nothing was
 - `{{prd}} status --short`: what's running
 - Every command has `--help`.
 
-- You're in the main checkout ({{main}}), on {{trunk}}: the user's, which you never change. A fix the user asks for is an item in its fix topic (`risa:filing`); a hotfix only when urgent (`risa:sessions`) or on their word "hotfix".
+- You're in the main checkout ({{main}}), on {{trunk}}: the user's, which you never change. A fix the user asks for is an item in its fix topic (`risa:filing`); wanted very soon, `fixes-urgent`; a hotfix only for real breakage (`risa:sessions`) or on their word "hotfix".
 - {{> in-context}}; follow it.
 - **Your start:** once you have answered what the user has written, run `{{prd}} session start`. What it leaves to a helper, and any file it names, a helper reads. Any preferences there bind you. Print its `asks --short` line; its `asks --relay` part is the other sessions' questions. {{#from-the-user}}{{^extra}}With questions open, first ask {{> free-ask}}. {{/extra}}Then carry those lines out, with no poll.{{/from-the-user}}{{^from-the-user}}{{^unmarked}}Then ask one question: what is this session for? **Catch up**, **Write a PRD**, **Decide what to run next**, **Triage a new issue or idea**, or several.{{^extra}} With questions open, first ask {{> free-ask}}.{{/extra}}{{/unmarked}}{{#unmarked}}Then {{#brief}}start on the brief: no opening poll.{{/brief}}{{^brief}}ask the main backlog session what to do, and wait for its answer.{{/brief}}{{/unmarked}}{{/from-the-user}} Then follow the guide the start printed.
 

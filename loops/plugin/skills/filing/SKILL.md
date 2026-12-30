@@ -42,7 +42,7 @@ A report its sender marked upstream is already in the user's digest: file it the
 
 ## Which fix topic
 
-The command never picks one. `risa doc backlog "Fix topics"` names the project's own, by urgency or kind; where it has none, take this list, the first that applies in this order (a tie-break for triage only; `plans/fixes-rules.md`):
+The command never picks one. `risa doc backlog "Fix topics"` names the project's own, by urgency or kind; where it has none, take this list, the first that applies in this order (a tie-break for triage only; `plans/fixes-rules.md`). First, in every project with that topic, `fixes-urgent`: what the user wants very soon, with nothing broken (real breakage is a hotfix: `risa:sessions`, _Which kind_).
 
 1. `fixes-bug`: wrong behaviour or data.
 2. `fixes-perf`: speed and load.

@@ -1,5 +1,5 @@
-// The acts on the pick but a start (step-start.ts), as steps of the tick (RISA-5075): the hotfix of a lone urgent
-// item, the reopen of a dead session, and the question about one that keeps dying.
+// The acts on the pick but a start (step-start.ts), as steps of the tick (RISA-5075): the reopen
+// of a dead session, and the question about one that keeps dying.
 import { MAX_REOPENS } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { topicOfName } from "../roles/door.ts";
@@ -13,19 +13,6 @@ import type { Mode, Say, Step, StepFacts } from "./step.ts";
 type Choice = { choice: DispatchPick };
 /** Its own conditions (a pause, a limit, another machine's home) are the pick's. */
 export const actsOnPick = ({ dryRun, hubDown }: Mode) => !dryRun && !hubDown;
-
-/** A lone urgent item (RISA-1659). A failed one changes nothing: the item waits for a later tick. */
-export const hotfixStep: Step<Choice, void> = {
-  name: "hotfix",
-  runs: actsOnPick,
-  fails: "throws",
-  step(facts, { choice }, say) {
-    const name = choice.name as string;
-    const item = choice.item as string;
-    const what = { name, item, by: "agent" as const, what: item, key: `hotfix:${name}` };
-    stepDoor(facts).hotfix(what, facts.g.facts.now, say);
-  },
-};
 
 /**
  * Reopens CHOICE's session through DOOR, every kind in the background: a dead background record resumes its

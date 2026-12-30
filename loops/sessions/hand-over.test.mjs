@@ -267,7 +267,7 @@ describe("with a coordinator live", () => {
     record("backlog", "backlog");
     const open = `
       import { openHotfix } from ${JSON.stringify(join(main, "loops/dispatch/open-hotfix.ts"))};
-      const hotfix = { name: "x", by: "agent", what: "B-1", key: "k", item: "B-1" };
+      const hotfix = { name: "x", by: "coordinator", what: "a pin bump", key: "k", brief: "Keep the last row" };
       const opts = { bin: ${JSON.stringify(join(main, "loops"))}, tell: () => {}, out: console.log, now: Date.now() };
       process.exitCode = openHotfix({ main: ${JSON.stringify(main)} }, hotfix, opts) ? 0 : 1;`;
     const r = run(["--input-type=module", "-e", open], as("backlog"));
