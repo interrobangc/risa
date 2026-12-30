@@ -20,8 +20,6 @@ import { planFile, slicesLeft } from "../planning/door.ts";
 import { markLanded } from "../review/door.ts";
 import { isAncestor, isMain } from "../shared/is-main.mjs";
 import { withLock } from "../shared/lock.ts";
-import { heldHub } from "../store/hub-worker.ts";
-import { withHeldHub } from "../store/tick-hub.ts";
 import {
   type Acts,
   type Landed,
@@ -606,8 +604,7 @@ if (isMain(import.meta.url)) {
   try {
     const o = { ...v, skepticDir: v["skeptic-dir"], landPid: Number(v["land-pid"]) };
     const chosen = { localOnly: v["local-only"], backlogConfig: v["backlog-config"] };
-    // One connection for the steps' hub calls, not a Node each (RISA-5671).
-    writePhase(v.out, await withHeldHub(heldHub, () => runAfter({ ...o, ...chosen }, v.queued)));
+    writePhase(v.out, await runAfter({ ...o, ...chosen }, v.queued));
   } catch (e) {
     if (!(e instanceof JournalFailed)) throw e;
     writePhase(v.out, { outcome: "refuse", cause: "fence", why: e.message, exit: 1 });

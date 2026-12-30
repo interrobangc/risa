@@ -1,4 +1,4 @@
-// The hub calls of a dispatcher's tick or a landing's command, all on one connection (RISA-5272): withHeldHub holds a hub
+// The hub calls of a dispatcher's tick, all on one connection (RISA-5272): withHeldHub holds a hub
 // (hub-worker.ts) while FN runs, and a call made through here meanwhile goes over it in place of a Node
 // of its own (hub.ts hubCall). Outside a tick a call is hubCall's. The thread keeps one connection for the
 // whole process, so nobody but the tick may drop it while the tick runs: what holds a hub for a
@@ -36,28 +36,17 @@ function fresh(held: Held): Held {
   };
 }
 
-/**
- * Runs FN with one hub, HOLD's, held for every call made in it, dropped as FN ends or throws, or as the promise
- * it answers settles; inside an open one, FN shares that.
- */
+/** Runs FN with one hub, HOLD's, held for every call made in it, dropped as FN ends or throws; inside an open one, FN shares that. */
 export function withHeldHub<T>(hold: () => Held, fn: () => T): T {
   if (open) return fn();
   const held = fresh(hold());
   open = held;
-  const close = () => {
+  try {
+    return fn();
+  } finally {
     open = null;
     held.drop();
-  };
-  let answer: T;
-  try {
-    answer = fn();
-  } catch (e) {
-    close();
-    throw e;
   }
-  if (answer instanceof Promise) return answer.finally(close) as T;
-  close();
-  return answer;
 }
 
 /** hubCall over the hub held now, else in a child of its own: chosen at each call, not when the caller was made. */
