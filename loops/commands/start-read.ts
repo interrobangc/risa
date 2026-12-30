@@ -19,6 +19,7 @@ import { sendNotices } from "./backlog-notices.ts";
 import { configPath, loadConfig, planningStore } from "../config/config.ts";
 import { areasIn } from "../context-map.ts";
 import { planHome, planText, pullPlan, storeTopics } from "../planning/door.ts";
+import { orderItems } from "./order-facts.ts";
 import { isMain } from "../shared/is-main.mjs";
 
 /** What a start reads; null: couldn't be read (for `plan`, also not a store topic). */
@@ -47,7 +48,12 @@ export function startRead(main: string, topic: string, env: NodeJS.ProcessEnv = 
   const loaded = loadConfig({ path: configPath(env, main), env });
   // The one fetch: the plan's home asks first, and every later read takes that copy.
   const plan = storePlan(loaded.config, main, topic, env);
-  const { notices, ...read } = sliceRead(loaded, main, topic, { env, planned: storeTopics, areas: areasIn });
+  const { notices, ...read } = sliceRead(loaded, main, topic, {
+    env,
+    planned: storeTopics,
+    areas: areasIn,
+    orderItems,
+  });
   sendNotices(notices, () => {});
   return { plan, ...read };
 }

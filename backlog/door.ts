@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import type { Given } from "./command.ts";
 
 export { backlogFiles } from "./storage/amend.ts";
-export { checkpointWhy, heldText, isCheckpoint, isFinished } from "./questions.ts";
+export { checkpointWhy, heldText, isCheckpoint, isFinished, waitsOnHold } from "./questions.ts";
 export {
   newInboxLines,
   onHub,
@@ -39,7 +39,7 @@ export type { Resolved, Wait } from "./unblock.ts";
 export type { TrunkEdit, TrunkFiling } from "./trunk-filing.ts";
 export type { Given, Ran, WordRun } from "./command.ts";
 export type { Filed, Match, Report } from "./report-filing.ts";
-export type { LoadedConfig } from "./run.ts";
+export type { LoadedConfig, OrderItem, OrderItems } from "./run.ts";
 export type { Releases } from "./moves/backlog-to-hub.ts";
 export type { Areas } from "./topic-rows.ts";
 export type { BacklogRead, Item, QueuedEntry, ReadOpts, Topic } from "./reads.ts";

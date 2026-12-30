@@ -50,7 +50,8 @@ function registry(configFault: unknown) {
     const { storeTopics } = await import("../planning/door.ts");
     const { areasIn } = await import("../context-map.ts");
     const { loadConfig } = await import("../config/config.ts");
-    const handed = { env: process.env, planned: storeTopics, areas: areasIn };
+    const { orderItems } = await import("./order-facts.ts");
+    const handed = { env: process.env, planned: storeTopics, areas: areasIn, orderItems };
     got.close = (await import("../../backlog/door.ts")).closeOut(loadConfig(), process.cwd(), handed);
     got.rows = got.close.rows();
   };

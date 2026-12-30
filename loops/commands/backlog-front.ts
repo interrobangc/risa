@@ -35,7 +35,11 @@ const USAGE = `
                                            refuses over an unsaved copy; the repo home: nothing
   backlog prefs save [-m M|--message M] [--dir D]   the changed copy, one store commit; refuses when
                                            the store's copy changed since the pull; the repo home:
-                                           commit it on the branch
+                                           commit it on the branch. Either refuses an order (a bullet at
+                                           the left edge) that doesn't end in what carries it:
+                                           [risa: <item id>], [code: <file>] or [code: risa:<file>],
+                                           [agents only: <why>]; and a new or changed one whose item or
+                                           file isn't there, or whose item waits in a topic on hold
   backlog prefs show [--dir D]   the doc by its home: the store's, else D's file (exit 1: none)
   backlog memory sync [--config-dir D] [--when start|end] [--quiet]   both ways under a lock: the
                                            store's file in one commit, then the local files, then
@@ -169,7 +173,10 @@ async function prefs(w: WordRun): Promise<void> {
   const [sub] = w.pos;
   const dir = dirOf(w);
   if (sub === "pull") return print(pullPrefs(w.config, dir));
-  if (sub === "save") return print(savePrefs(w.config, dir, message));
+  if (sub === "save") {
+    const { markKnown } = await import("./order-facts.ts");
+    return print(savePrefs(w.config, dir, message, { known: markKnown(dir) }));
+  }
   if (sub === "show") return print(showPrefs(w.config, dir));
   throw new Refused(`unknown prefs command "${sub ?? ""}" (pull, save, show)`);
 }
@@ -237,6 +244,8 @@ const ran = await runBacklog({
   planned: storeTopics,
   areas: areasIn,
   waitRefusal,
+  // Loaded only where an item meets a hold: every `risa backlog` call loads this file.
+  orderItems: (at) => (require("./order-facts.ts") as typeof import("./order-facts.ts")).orderItems(at),
   words: {
     plans: word(plans),
     prefs: word(prefs),

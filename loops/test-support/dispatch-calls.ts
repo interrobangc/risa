@@ -19,7 +19,7 @@ export const commandUnder = (pid: number, table: Table) =>
 export const busyUnder = (pid: number, table: Table) => work.busyUnder(pid, table, HANDED.commandLineArgs);
 
 export const readBacklogOf = (main: string, how: { digest?: boolean; fetch?: boolean } = {}) =>
-  facts.readBacklogOf(main, { ...how, sendNotices: HANDED.sendNotices });
+  facts.readBacklogOf(main, { ...how, sendNotices: HANDED.sendNotices, orderItems: HANDED.orderItems });
 /** The session requests' step on P and G. RECHECK: what a session's record, read again, says of it. */
 export function requestStep(
   p: StepFacts["p"],

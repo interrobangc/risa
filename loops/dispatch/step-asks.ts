@@ -125,23 +125,25 @@ export function settledWords({ session, id, ask: a }: Settled): { reset: boolean
 }
 
 /**
- * Flags the topic hold on its answer, by HOLD (null: done, else why not). A failure is retried next tick: the
+ * Flags the topic hold on its answer, by HOLD (why it failed, or what the command said beside: the items waiting there that carry an order). A failure is retried next tick: the
  * answer and the count stay, and this tick's pick sees the ask as still open, so the topic is skipped.
  */
 export function holdTopic(
   { id, topic, ask: a }: Settled & { ask: Ask },
   read: Pick<Read, "rows" | "asks">,
-  hold: (topic: string) => string | null,
+  hold: (topic: string) => { failed: string } | { lines: string[] },
   say: Say,
 ): boolean {
-  const failed = hold(topic);
-  if (failed !== null) {
+  const held = hold(topic);
+  if ("failed" in held) {
+    const { failed } = held;
     say(`ask ${id} answered "${a.answer}", but flagging ${topic} hold failed (retried next tick): ${failed}`);
     const open = { ...a, answeredAt: null, doneAt: null, defaulted: false };
     read.asks = [...read.asks.filter((x) => x.id !== id), open];
     return false;
   }
   say(`ask ${id} answered "${a.answer}": ${topic} flagged hold`);
+  for (const line of held.lines) say(line);
   const row = read.rows.find((r) => r.topic === topic);
   if (row) row.flags = [...new Set([...(row.flags ?? []), "hold"])];
   return true;
@@ -174,7 +176,7 @@ export const answeredStep: Step<object, void> = {
     const door = stepDoor(facts);
     const hold = (topic: string) => {
       const r = backlog(p.main, ["prd", "set", topic, "flags+=hold"]);
-      return r.ok ? null : r.err || r.out;
+      return r.ok ? { lines: r.err.split("\n").filter((l) => l.trim()) } : { failed: r.err || r.out };
     };
     for (const [session, { id, topic }] of Object.entries(g.state.asked ?? {})) {
       const ask = getAsk(p.asks, id);

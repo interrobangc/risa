@@ -29,7 +29,7 @@ The sections are in the order of the work.
 
 `plans/<topic>-prd.md`, opening with the handbook's _The Decisions table_ and following _The PRD's shape_. A UX or UI detail you picked goes in that table as assumed, where the user vetoes.
 
-**A rule you write in the preferences** is kept, where the store holds them, with `risa backlog prefs save -m "<subject>"`, never a commit.
+**A rule you write in the preferences** is kept, where the store holds them, with `risa backlog prefs save -m "<subject>"`, never a commit. It ends in what carries it (`risa doc desk "A rule for the preferences"`).
 
 Don't load the `write-a-prd`, `prd-to-plan` or `grill-me` skills: they interview and wait for approval, and the handbook has their templates. File no GitHub issues.
 

@@ -6,6 +6,7 @@ import { loadConfig } from "../loops/config/config.ts";
 import { fileReport, sureMatch } from "./report-filing.ts";
 import {
   T0,
+  backlog,
   down,
   entryFiles,
   envOf,
@@ -19,9 +20,13 @@ import {
 useQueueFixture("report-filing-");
 
 /** REPORT filed on the side, OVER its environment. */
-const file = (/** @type {any} */ report, /** @type {Record<string, string>} */ over = {}) => {
+const file = (
+  /** @type {any} */ report,
+  /** @type {Record<string, string>} */ over = {},
+  orderItems = () => new Map(),
+) => {
   const env = envOf(over);
-  return fileReport(loadConfig({ path: side.config, env }), side.dir, report, { env });
+  return fileReport(loadConfig({ path: side.config, env }), side.dir, report, { env, orderItems });
 };
 const REPORT = {
   title: "The well pump rattles",
@@ -51,6 +56,16 @@ describe("sureMatch", () => {
 });
 
 describe("a report on the hub", () => {
+  it("that would reopen an order's item in a held topic sends it to the inbox", async () => {
+    expect((await backlog(["done", "B-2", "--no-commit", "dug"])).status).toBe(0);
+    expect((await backlog(["prd", "set", "garden", "flags+=hold"])).status).toBe(0);
+    const carried = () => new Map([["B-2", [{ project: "pond", lead: "One pass" }]]]);
+    const { filed } = file({ title: "Beds rot", note: "Report m5: they rot.", item: "B-2" }, {}, carried);
+    expect(filed.end).toBe("reopened");
+    const now = hubItems().find((/** @type {any} */ i) => i.id === "B-2");
+    expect([now.status, now.prd]).toEqual(["inbox", ""]);
+  });
+
   it("is filed once, and a rerun finds it and tells the project the first run left out", () => {
     expect(file(REPORT).filed).toEqual({ end: "added", lines: ["added B-4"] });
     expect(entryFiles()).toEqual([]);

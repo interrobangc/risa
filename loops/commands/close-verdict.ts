@@ -44,7 +44,8 @@ async function standingRun(
     // Loaded here: most topics are no standing one, and need neither.
     const { gatherHere, logHere, pathsOf } = await import("../dispatch/door.ts");
     const { sendNotices } = await import("./backlog-notices.ts");
-    const { facts, paused } = gatherHere(main, sendNotices);
+    const { orderItems } = await import("./order-facts.ts");
+    const { facts, paused } = gatherHere(main, { sendNotices, orderItems });
     const why = standingClose(facts, topic, { claimed, paused });
     const spend = handOverGo(facts, topic, why);
     if (spend && spendGo(waveFiles(pathsOf(main).loops).waveGo, topic))

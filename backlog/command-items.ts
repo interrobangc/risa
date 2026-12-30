@@ -8,7 +8,7 @@ import { about } from "./changes.ts";
 import { by } from "./run.ts";
 import { containment, hotfixNamed, refreshStatuses } from "./statuses.ts";
 import { current, onHubNow } from "./storage/homes.ts";
-import { refuseFiling, topicRefusal } from "./topic-facts.ts";
+import { heldOrderRefusal, refuseFiling, refuseHeldOrder, topicRefusal } from "./topic-facts.ts";
 import { followRedirect } from "./topic-rows.ts";
 import { write } from "./storage/write.ts";
 import type { Opts } from "./arguments.ts";
@@ -138,7 +138,8 @@ export function archive(run: BacklogRun, pos: string[]): void {
 /**
  * `reopen B-n --why <text> [--prd P]`: a finished item (archived too: moved back) to triaged, in topic
  * P when given, which must be one that takes waiting items. The lines it prints. With `or-inbox` (a
- * report's filing) and no P, one whose own topic takes no work goes to the inbox.
+ * report's filing) and no P, one whose own topic takes no work goes to the inbox. One that carries an
+ * order of the user's never goes back into a topic on hold.
  */
 export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
   const usage = `usage: reopen ${run.form.ids.prefix}n --why <text> [--prd <topic>]`;
@@ -151,12 +152,17 @@ export function reopen(run: BacklogRun, pos: string[], opts: Opts): string[] {
     if (b.archived?.includes(id)) fmt.unarchive(run.form, b, c.archive(), id);
     const it = fmt.reopen(run.form, b, id, { why, prd, ...by(run) });
     if (opts.notify) fmt.setField(run.form, it, "notify+", String(opts.notify));
-    if (prd === undefined && !opts["or-inbox"]) return;
+    if (prd === undefined && !opts["or-inbox"]) return refuseHeldOrder(run, b.preamble, [it]);
     followRedirect(run.config, it);
-    if (prd === undefined && (!it.prd || topicRefusal(run, b.preamble, it.prd, c.copy))) {
+    const refused = () =>
+      topicRefusal(run, b.preamble, it.prd, c.copy) ?? heldOrderRefusal(run, b.preamble, [it]);
+    if (prd === undefined && (!it.prd || refused())) {
       fmt.setField(run.form, it, "status", "inbox");
       it.prd = "";
-    } else refuseFiling(run, b.preamble, [it], c.copy);
+    } else {
+      refuseFiling(run, b.preamble, [it], c.copy);
+      refuseHeldOrder(run, b.preamble, [it]);
+    }
     topic = it.prd || "the inbox, for triage";
   });
   return [`reopened ${id}${topic ? ` in ${topic}` : ""}`];

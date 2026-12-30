@@ -18,12 +18,12 @@ import { preambleOf } from "./items.ts";
 import { rowsOf } from "./topics.ts";
 import type { Item } from "./items.ts";
 import type { Notice } from "./notices.ts";
-import type { BacklogRun, Handed, LoadedConfig } from "./run.ts";
+import type { BacklogRun, Handed, LoadedConfig, RunOpts } from "./run.ts";
 
 /** What each read is handed: what the backlog can't know, and its caller's environment. */
 export type ReadIn = Handed & BareIn;
-/** The environment alone, for a read that says nothing of a topic's plan or areas. */
-export type BareIn = { env: Record<string, string | undefined> };
+/** What every read needs, as each files the queue first: the environment, and which items carry an order. */
+export type BareIn = Pick<RunOpts, "env" | "orderItems">;
 
 /**
  * FN on a run of CONFIG, the project's own (never that of the folder the caller started in,
