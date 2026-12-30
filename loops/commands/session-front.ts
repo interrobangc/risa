@@ -28,9 +28,6 @@ async function plans(): Promise<(topic: string) => string | null> {
 /** The messages' send, loaded only when the coordinator is told of a request: it stops on a broken config. */
 const send = async () => (await import("./message-send.ts")).send;
 
-/** The projects that share this one's backlog chat, read only as a backlog session starts. */
-const sharing = async () => (await import("./shared-asks.ts")).sharingWith(process.env);
-
 /** A report filed as `risa ask --report` does, in SESSION's name. */
 async function report(session: string, text: string): Promise<void> {
   const { asksDirOf, createAsk } = await import("../attention/door.ts");
@@ -40,7 +37,7 @@ async function report(session: string, text: string): Promise<void> {
 }
 
 if (isMain(import.meta.url)) {
-  sessionCommand(process.argv.slice(2), { plans, send, report, sharing }).catch((e) => {
+  sessionCommand(process.argv.slice(2), { plans, send, report }).catch((e) => {
     console.error(`${toolCmd.prd}: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(isRequestError(e) ? 2 : 1);
   });

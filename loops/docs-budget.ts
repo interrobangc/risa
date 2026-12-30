@@ -35,7 +35,7 @@ export const BUDGETS = {
   "orchestration.md": 362,
   "orchestrator.md": 5419, // lean-start: the start line names the digest's Anchors part (RISA-2214)
   "planner.md": 11 * KB,
-  "principles.md": 5 * KB + 605,
+  "principles.md": 6 * KB + 128,
   "project-config.md": 3 * KB + 512,
   "recovery.md": 5 * KB + 690,
   "services.md": 2 * KB + 512,

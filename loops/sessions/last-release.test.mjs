@@ -64,8 +64,19 @@ describe(`beside ${OLD}`, () => {
       rows.map((r) => r.told.map((/** @type {any} */ t) => [t.to, t.kind, t.spoke]));
     const fields = (/** @type {any[]} */ rows) =>
       rows.map((r) => Object.entries(r.kept).map(([f, text]) => [f, Object.keys(JSON.parse(text)).sort()]));
-    const own = (/** @type {any[]} */ rows) => rows.filter((r) => !r.agent);
+    // A coordinator has had no hard limit since RISA-5877: its steps are the same up to where that one stood.
+    const at = "coordinator";
+    const own = (/** @type {any[]} */ rows) => rows.filter((r) => !r.agent && !r.name.startsWith(at));
     expect(own(now)).toEqual(own(before));
+    const coordinator = (/** @type {any[]} */ rows) => steps(rows.filter((r) => r.name.startsWith(at)))[0];
+    const hard = coordinator(before).findIndex((/** @type {any[]} */ [, kind]) => kind === "hard");
+    expect(hard).toBeGreaterThan(0);
+    expect(coordinator(now).slice(0, hard)).toEqual(coordinator(before).slice(0, hard));
+    expect(
+      coordinator(now)
+        .slice(hard)
+        .map((/** @type {any[]} */ [, kind]) => kind),
+    ).not.toContain("hard");
     expect(steps(agents(now))).toEqual(steps(agents(before)));
     expect(fields(agents(now))).toEqual(fields(agents(before)));
     // Every kind spoke, and so did the builder and the subagent: the rows compare steps, not silence.

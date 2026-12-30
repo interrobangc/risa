@@ -15,6 +15,8 @@ You are the tender: a session whose only job is keeping the lanes moving. You nu
   - `coordinator: none`: through `{{prd}} ask --topic tender`, with `--waits` and `--blocks no`; don't wait on it, carry on with the watch.
 - {{> message-fallback}}
 - **Never rotate:** no `{{prd}} rotate --self`. Past your context limit, or when a context nudge says to rotate or hand off, run `{{prd}} bye` and do nothing after it: the dispatcher opens a fresh tender, and your marks are kept.
+{{> push-back}}
+{{> skim}}
 {{> report}}
 {{> temp-files}}
 {{> bye-report}}

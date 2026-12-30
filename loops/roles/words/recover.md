@@ -10,6 +10,8 @@ You are the recovery agent. The machine has just come back (a restart, a crash o
 - For each other `open-session` with no live session, open it with the opener: `{{prd}} open <target>`. It starts a background session that resumes the worktree's saved conversation or starts a fresh one with the resume prompt, keeping the session's name. Open each one once; never open a session that ListAgents shows as live.
 - Then report, as a short table: each cut-off landing and what `--resume` did (finished, undone, or its `ask` line), each session, and whether you messaged it, opened it in a tab, printed its command or left it to the dispatcher (and anything that failed). Then end: you have nothing else to do.
 {{> mail}}
+{{> push-back}}
+{{> skim}}
 {{> report}}
 {{> temp-files}}
 {{> bye}}

@@ -141,8 +141,7 @@ async function waitFor(dir: string, args: string[]) {
 
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
- * send when the coordinator is told, REPORT for the report filed where there is no hub,
- * SHARING for the projects that share this one's backlog chat when a session starts. Throws a RequestError on a bad call.
+ * send when the coordinator is told, REPORT for the report filed where there is no hub. Throws a RequestError on a bad call.
  */
 export async function sessionCommand(
   argv: string[],
@@ -150,12 +149,10 @@ export async function sessionCommand(
     plans,
     send,
     report,
-    sharing,
   }: {
     plans: () => PlanReader | Promise<PlanReader>;
     send: () => Send | Promise<Send>;
     report: Report;
-    sharing: () => Promise<string[]>;
   },
 ) {
   const main = process.env.RISA_MAIN || process.cwd();
@@ -166,7 +163,7 @@ export async function sessionCommand(
   if (!dir) throw new RequestError(`RISA_REQUESTS_DIR isn't set (run this through ${toolCmd.prd})`);
   if (cmd === "start") {
     if (rest.length) throw new RequestError(`usage: ${toolCmd.prd} session start`);
-    process.exitCode = await sessionStart(sharing);
+    process.exitCode = await sessionStart();
     return;
   }
   if (cmd === "wait") {
