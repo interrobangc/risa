@@ -20,6 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { onPath } from "../../config/host.ts";
 import type { Effort } from "../../config/machine.ts";
 import {
   codexChatFile,
@@ -47,6 +48,9 @@ import type {
   StartShape,
 } from "../adapter.ts";
 import { SOCKET_PATH_MAX } from "../../shared/socket-path.ts";
+
+/** Why nothing runs on it where its command isn't found. */
+const MISSING = "Codex isn't installed";
 
 /** The `gpt-…` names: the models a Codex account runs. */
 const MODEL = /^gpt-[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -380,10 +384,10 @@ export const adapter: Adapter = {
   remoteName: () => null,
   command: () => `${CODEX} exec`,
   // Any will do.
-  version: () => ({}),
+  version: (env = process.env) => (onPath(CODEX, env) ? {} : { problem: MISSING }),
   models: { runs: (name) => MODEL.test(name), named: ["gpt-6.3-astra"] },
   refusal,
-  outage: ({ said, missing }) => (missing ? "Codex isn't installed" : codexOutage(said)),
+  outage: ({ said, missing }) => (missing ? MISSING : codexOutage(said)),
   terminal(launch) {
     throw new Refusal(`${launch.name}: ${refusal(shapeOf(launch, true))}`);
   },

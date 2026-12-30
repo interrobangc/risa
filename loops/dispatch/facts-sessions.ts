@@ -1,14 +1,18 @@
 // The session records as the tick's facts have them (cut from facts.ts, RISA-5129): what each says of its
 // session's life, and what the pick is told of it.
+import { join } from "node:path";
 import { onOwnAccount } from "../providers/door.ts";
 import type { PickSession } from "../scheduling/door.ts";
 import {
+  goesOn,
   idleEndOf,
   liveState,
   pendingPid,
   readRecords,
   recordChangedAt,
+  savedFacts,
   startingNames,
+  startsAfresh,
 } from "../sessions/door.ts";
 
 /** Every session record of the folder DIR, with whether its session is live, starting or unknown. */
@@ -46,15 +50,30 @@ export function recordsNow(dir: string) {
   });
 }
 
-/** Whether R's session, when it is opened again, never resumes its conversation (open-choice.ts's freshOnly). */
-const startsAfresh = ({ live, starting, record }: ReturnType<typeof recordsNow>[number]): boolean =>
-  !live && !starting && !!(record.rotating || record.lander || record.idleEnd);
+/**
+ * Whether R's session of MAIN's repo, dead, gets a new conversation when it is opened again, as the opener judges it.
+ * Only an orchestrator's or a planner's is looked for: no other kind is judged by its program.
+ */
+function opensAfresh({ name, record, live, starting }: ReturnType<typeof recordsNow>[number], main: string) {
+  if (live || starting) return false;
+  const { kind } = record;
+  if (kind !== "prd" && kind !== "plan") return startsAfresh(record);
+  const dir = join(main, ".loops", kind === "plan" ? name : String(record.topic ?? name));
+  try {
+    return !goesOn(record, () => savedFacts(record, { kind, dir, main }));
+  } catch (e) {
+    // fallback: it stays on its record's program; the opener meets the same fault and says it
+    console.error(`warning: facts: ${name}'s saved conversation didn't read: ${(e as Error).message}`);
+    return false;
+  }
+}
 
-/** What the pick is told of RECORDS and of the sessions still starting. PSFAILED: `ps` couldn't be run. */
+/** What the pick is told of RECORDS, of MAIN's repo, and of the sessions still starting. PSFAILED: `ps` couldn't be run. */
 export const sessionFacts = (
   dir: string,
   records: ReturnType<typeof recordsNow>,
   psFailed: boolean,
+  main: string,
 ): PickSession[] =>
   [
     ...records.map((r) => ({
@@ -65,7 +84,7 @@ export const sessionFacts = (
       rotating: r.record.rotating === true,
       rotatingAt: r.rotatingAt,
       // One sure to start afresh may start on another program than its record's: its topic's says which (ownTopics).
-      ...(startsAfresh(r) ? {} : { own: onOwnAccount(r.record.cli)?.id ?? null }),
+      ...(opensAfresh(r, main) ? {} : { own: onOwnAccount(r.record.cli)?.id ?? null }),
       ...(r.record.bye ? { bye: r.record.bye } : {}),
       ...(r.record.removing ? { removing: r.record.removing } : {}),
       ...(r.record.lander ? { lander: String(r.record.lander) } : {}),

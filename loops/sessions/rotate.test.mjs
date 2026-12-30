@@ -1000,17 +1000,66 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
       });
   });
 
-  it("names a logged-out program it would go over to, before anything is ended", async () => {
-    const codex = vi.spyOn(adapterFor("codex").account, "refusal").mockReturnValue("Codex is logged out");
-    try {
+  describe("whether the next session can start, asked before anything is ended", () => {
+    /** @type {string} */ let bin;
+    /** The accounts asked about: a logged-out one is refused by its folder's name. @type {(string | null)[]} */
+    let askedOf;
+    beforeEach(() => {
+      bin = testTempDir("rotate-codex-bin-");
+      writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
+      chmodSync(join(bin, "codex"), 0o755);
+      vi.stubEnv("PATH", bin);
+      vi.stubEnv("RISA_CLAUDE_BIN", "/x/stub");
+      vi.stubEnv("RISA_CLAUDE_CONFIG_DIR", "");
+      askedOf = [];
+      for (const id of ["codex", "claude"])
+        vi.spyOn(adapterFor(id).account, "refusal").mockImplementation((dir) => {
+          askedOf.push(dir);
+          return `${id} is logged out`;
+        });
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("names a logged-out program it goes over to, and one it stays on when a model is named", async () => {
       const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
-      expect(over).toMatchObject({ cli: "codex", why: "Codex is logged out" });
-      // One that stays on its program is not asked about: its login is the start's to read, as before.
+      expect(over).toMatchObject({ cli: "codex", why: "codex is logged out" });
+      const named = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "haiku"]);
+      expect(named.why).toBe("claude is logged out");
+      // With none named, its own program's login is the start's to read, as before.
       const ran = { cli: "codex", model: "gpt-old" };
       expect((await rotated("plan-crust", ran, [])).why).toBe("");
-    } finally {
-      codex.mockRestore();
-    }
+    });
+
+    it("names a program that isn't installed", async () => {
+      rmSync(join(bin, "codex"));
+      const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
+      expect(over.why).toContain("t installed");
+    });
+
+    it("asks about the account its record names, not the current one", async () => {
+      const homes = testTempDir("rotate-accounts-");
+      const [first, second] = ["first", "second"].map((n) => join(homes, n));
+      for (const dir of [first, second]) mkdirSync(dir);
+      const machine = join(homes, "machine.json");
+      const accounts = [
+        { name: "first", dir: first },
+        { name: "second", dir: second },
+      ];
+      writeFileSync(machine, JSON.stringify({ repos: [], accounts }));
+      vi.stubEnv("RISA_MACHINE_CONFIG", machine);
+      const ran = { cli: "codex", model: "gpt-old" };
+      const back = ["--model", "sonnet"];
+      expect((await rotated("prd-crust", { ...ran, account: "second" }, [], {}, back)).why).toBe(
+        "claude is logged out",
+      );
+      expect((await rotated("prd-crust", { ...ran, account: "first" }, [], {}, back)).why).not.toBe("");
+      expect(askedOf).toEqual([second, first]);
+    });
+
+    it("leaves the inbox, whose own start chooses, unasked", async () => {
+      expect((await rotated("inbox", { kind: "inbox", cli: "codex" }, [])).why).toBe("");
+      expect(askedOf).toEqual([]);
+    });
   });
 
   it("goes to the program of the row's model, whatever it ran on, and back to the machine's when the flag goes", async () => {

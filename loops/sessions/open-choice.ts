@@ -99,14 +99,16 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { modelByWords, scriptLoops } from "./release-script.ts";
 import { isHeadless, readRecord } from "./record.ts";
-import { accountChoice, accountEnv, accountsProgram, adapterFor } from "../providers/door.ts";
+import { adapterFor } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { keptStart } from "./kept-model.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { inboxDirOf } from "./inbox-place.ts";
 import { namedModel } from "./named-model.ts";
-import { countsAs, topicOfName } from "../roles/door.ts";
+import { topicOfName } from "../roles/door.ts";
+import { goesOn, savedFacts } from "./saved-conversation.ts";
+import type { SavedFacts } from "./saved-conversation.ts";
 import { pendingPid } from "./start-claim.ts";
 import { recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
@@ -144,9 +146,6 @@ const TENDER = "tender";
 /** The coordinator's session name. */
 const COORDINATOR = "coordinator";
 
-/** The logs a session's conversation is looked for in: those of the machine's accounts. */
-const logs = () => accountsProgram().wrote;
-
 /**
  * The first message of a continued prd or plan session: after a usage limit
  * (--carry-on, the default), else after any other reopen (a restart, a crash, a
@@ -172,12 +171,7 @@ export function carryOnPrompt(
  * A headless record's facts: whether its session is live, the config folder the
  * session would now get, and whether that folder has its conversation's transcript.
  */
-export type HeadlessFacts = {
-  live: boolean;
-  configDir: string | null;
-  transcript: boolean;
-  attachLine?: string;
-};
+export type HeadlessFacts = SavedFacts & { live: boolean; attachLine?: string };
 
 /** What the areas above know of a topic, for the choice of its session. */
 export type OpenFacts = {
@@ -261,8 +255,8 @@ export function chooseCommand({
       : kind === "hotfix"
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
-  // A rotation cut short, a lander mark or an idle end (RISA-5242), or a model named: never the old conversation.
-  const freshOnly = fresh || !!record?.rotating || !!record?.lander || !!record?.idleEnd;
+  // A model named: never the old conversation, nor where its record says so.
+  const saved = !fresh && goesOn(record, () => headless);
   const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
   const base = { session, kind, topic, auto, managed };
   /** The words that name a program other than the default one, and its prompt. */
@@ -289,7 +283,7 @@ export function chooseCommand({
     // A record with its thread resumes through headless.ts's resume (the runner's): a live driver
     // takes the prompt as input, a dead one is replaced by a driver resuming the thread. A rotation
     // cut short or a lander mark starts afresh when dead, as for any other.
-    if (record?.sessionId && (headless?.live || !freshOnly))
+    if (saved || (record?.sessionId && headless?.live))
       // Live, its driver takes the prompt as input: the session is at work in its checkout.
       return { ...resumed(), ...(headless?.live ? { live: true as const } : {}) };
     if (headless?.live)
@@ -301,13 +295,7 @@ export function chooseCommand({
       if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
       return { ...base, mode: "attach" as const, command: headless.attachLine };
     }
-    const own =
-      !freshOnly &&
-      !!record?.sessionId &&
-      !!headless?.transcript &&
-      !!headless.configDir &&
-      headless.configDir === record.configDir;
-    if (own) return resumed();
+    if (saved) return resumed();
   }
   const choice = choose(kind);
   const program = adapterFor(choice);
@@ -526,11 +514,6 @@ function headlessFacts(
   projects: string | undefined,
 ): HeadlessFacts {
   const live = !!record && isHeadless(record) && recordLive(record);
-  // The folder its next launch gets, its record's own account first; read, never refused: under a fleet lock on
-  // an account this machine doesn't list a live one is still attached to, and a launch does its own refusing.
-  const account = typeof record?.account === "string" ? record.account : null;
-  const choice = accountChoice({ main, pin: countsAs(kind).login, account });
-  const env = accountEnv(process.env, choice?.dir);
   // A program without attach has no attach line (chooseCommand resumes it instead).
   const attachLine =
     live && adapterFor(record).can.attach
@@ -543,9 +526,7 @@ function headlessFacts(
           },
         ).trim()
       : undefined;
-  const id = record?.sessionId;
-  const transcript = !!id && logs().has(projects ?? logs().root(env), record?.dir || dir, id);
-  return { live, configDir: accountsProgram().account.home(env), transcript, attachLine };
+  return { live, ...savedFacts(record, { kind, dir, main, projects }), attachLine };
 }
 
 /**

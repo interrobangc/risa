@@ -53,6 +53,7 @@ export { AGENT_CLI_VAR, CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, headless
 export { inboxModel, keptModel } from "./kept-model.ts";
 export { modelProblems, programFor, startRefusal } from "./program-choice.ts";
 export type { ProgramChoice } from "./program-choice.ts";
+export { goesOn, savedFacts, startsAfresh } from "./saved-conversation.ts";
 export { startChoice } from "./start-choice.ts";
 export type { RowAsk, RowFacts, StartAsk, StartChoice } from "./start-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
