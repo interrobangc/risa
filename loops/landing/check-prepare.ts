@@ -85,15 +85,41 @@ async function staticBy(a: Attempt, tip: string, file: string): Promise<StaticBy
   }
 }
 
+/** A prepare step shorter than this many seconds isn't timed in the output. */
+const TIMED_FROM = 5;
+
+/**
+ * What a prepare step says of its SECONDS, so that a slow start is told from the landing's log alone
+ * (RISA-5849), and of the WAITED ones among them until its lease was given. Null: too short.
+ */
+export function tookLine(check: string, seconds: number, waited = 0): string | null {
+  if (seconds < TIMED_FROM) return null;
+  const queued = waited >= TIMED_FROM ? `, ${waited} s of it waiting for its turn` : "";
+  return `check-and-land: ${check}: took ${seconds} s${queued}`;
+}
+
 /** The steps of attempt A, its tip then the commit the checks are of: null, or the step that failed. */
 export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun | null> {
   const { branch, ref, topic, groups, runLog, trunk } = a;
   const dirty = () => a.git("status", "--porcelain");
+  /** The seconds the static check ran, once it had its lease; null when it didn't run here. */
+  let held: number | null = null;
+  /** The seconds from its asking for that lease to its start. */
+  let waited = 0;
+  /** Says how long CHECK took since AT. */
+  const timed = (check: string, at: number) => {
+    const line = tookLine(check, since(at).seconds, check === "static check" ? waited : 0);
+    if (line) a.out(line);
+  };
   /** A prepare step: DO gives null when it passed, else what it failed on. Returned on a failure. */
-  const step = async (check: string, run: () => Promise<CheckAnswer | null> | CheckAnswer | null) => {
+  const step = async (
+    check: string,
+    run: () => Promise<CheckAnswer | null> | CheckAnswer | null,
+    at = Date.now(),
+  ) => {
     a.out(`check-and-land: ${check}`);
-    const at = Date.now();
     const answer = await run();
+    timed(check, at);
     if (answer) throw new Returned(a.record({ check, ...answer, ...since(at) }));
   };
   /** CMD as a prepare step: its log NAME, its last lines the finding when it fails. */
@@ -213,8 +239,6 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
     const tips = readRunLog(runLog)
       .filter((e) => e?.kind === "land-static" && e.branch === branch && e.base === base && e.cmd === cmd)
       .map((e) => String(e.tip));
-    /** The seconds the static check ran, once it had its lease; null when it didn't run here. */
-    let held: number | null = null;
     const passedStatic = tips.includes(checked.tip);
     if (passedStatic) a.out(`check-and-land: static check: ${checked.tip.slice(0, 7)} already passed it`);
     const staticCheck = async () => {
@@ -233,11 +257,15 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
       const expected = expectedOf(readRunLog(runLog), cmd);
       // It says when it starts, its turn come: what the next one is expected to take is without the wait.
       const started = a.file("static.started");
-      const timed = ["bash", "-c", ': > "$0" && exec bash -c "$1"', started, cmd];
-      const lease = ["--no-pin", "lease", "run", "--label", "static check", ...expected, "--", ...timed];
+      const marked = ["bash", "-c", ': > "$0" && exec bash -c "$1"', started, cmd];
+      const lease = ["--no-pin", "lease", "run", "--label", "static check", ...expected, "--", ...marked];
+      const asked = Date.now();
       const failure = await command("static", a.risa, lease, env, true);
-      if (existsSync(started))
-        held = Math.max(1, Math.round((Date.now() - statSync(started).mtimeMs) / 1000));
+      if (existsSync(started)) {
+        const began = statSync(started).mtimeMs;
+        held = Math.max(1, Math.round((Date.now() - began) / 1000));
+        waited = Math.max(0, Math.round((began - asked) / 1000));
+      }
       return failure;
     };
     const passedAt = tips.at(-1);
@@ -274,10 +302,16 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
     if (here)
       appendEvent(runLog, "land-static", { topic, attempt: a.n, ...checked, ...(held ? { held } : {}) });
     a.tip = a.git("rev-parse", "HEAD");
+    const looked = Date.now();
     const open = lib('pr_for "$1"', branch);
     const pushed = gitOut(a.dir, "ls-remote", "origin", `refs/heads/${branch}`)?.split(/\s/)[0];
     if (open.status !== 0 || !open.stdout.trim() || pushed !== a.tip)
-      await step("pr", () => command("pr", a.risa, ["--no-pin", "pr", a.name, "-m", a.subject], a.landEnv));
+      await step(
+        "pr",
+        () => command("pr", a.risa, ["--no-pin", "pr", a.name, "-m", a.subject], a.landEnv),
+        looked,
+      );
+    else timed("pr", looked);
     return null;
   } catch (e) {
     if (!(e instanceof Returned)) throw e;

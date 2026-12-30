@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
@@ -21,7 +21,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
-import { expectedOf } from "./check-prepare.ts";
+import { expectedOf, tookLine } from "./check-prepare.ts";
 import { landingLive } from "./landing-tree.ts";
 import { tellClash } from "./trunk-watch.ts";
 
@@ -155,6 +155,12 @@ beforeEach(() => {
       RISA_MAIN: main,
     },
   };
+});
+
+// A case's stubs go here, never at its end: this runs after a timeout too.
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 const tip = () => git(wt, "rev-parse", "HEAD");
@@ -305,6 +311,33 @@ describe("side by side", () => {
     expect(Object.fromEntries(checks)).toEqual({
       ...{ "code review": "passed", "GitHub tests": "failed", Codex: "failed", landCheck: "failed" },
     });
+  });
+
+  it("the GitHub tests and Codex are started before the earlier reviews are gone through", async () => {
+    const go = { kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 };
+    recordVerdict(env.RISA_SKEPTIC_DIR, go);
+    commit(wt, "src/two.txt", "two, again\n");
+    // Git, asked first of the reviewed commit, holds the landing until both have begun, or its time is up.
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const seen = join(kase, "seen");
+    const until = Math.ceil(scaledWait(5_000) / 100);
+    const holds = `#!/bin/bash
+if [[ " $* " == *" cat-file -e ${go.tip}^{commit} "* && ! -e ${seen} ]]; then
+  for ((i = 0; i < ${until}; i++)); do
+    grep -q "^tests start" "$CASE/calls" && grep -q "^review " "$CASE/calls" && break
+    sleep 0.1
+  done
+  cp "$CASE/calls" ${seen}
+fi
+exec ${real} "$@"
+`;
+    writeFileSync(join(at, "bin/git"), holds, { mode: 0o755 });
+    vi.stubEnv("PATH", env.PATH);
+    vi.stubEnv("CASE", kase);
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(seen, "utf8")).toMatch(/^tests start$/m);
+    expect(readFileSync(seen, "utf8")).toMatch(/^review /m);
   });
 
   it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled; one that fails after the tests cancels nothing (RISA-5770)", async () => {
@@ -1273,6 +1306,28 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     const first = await land(["--stop-at-ready"], {}, "hotfix/notes");
     expect(first.code, first.text).toBe(0);
     expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
+  });
+
+  it("says how long a slow step took, and the wait for its lease alone, of a check that failed too (RISA-5849)", async () => {
+    expect(tookLine("static check", 323, 282)).toMatch(/static check\b.*\b323 s.*\b282 s/);
+    expect(tookLine("static check", 40, 1)).toMatch(/40 s$/);
+    expect(tookLine("sync", 2)).toBe(null);
+    // 40 s go by before the check asks for its lease, and its command's mark says its turn came 20 s after that.
+    const real = Date.now.bind(Date);
+    let ahead = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + ahead);
+    on(
+      "lease",
+      `while [ "$1" != -- ]; do shift; done; : > "$5"
+perl -e 'utime time + 60, time + 60, shift' "$5"; exit 2`,
+    );
+    const lines = [];
+    const out = (/** @type {string} */ line) => {
+      lines.push(line);
+      if (line === "check-and-land: static check") ahead = 40_000;
+    };
+    expect((await land([], { out })).code).toBe(1);
+    expect(lines.find((l) => l.includes("static check: took"))).toMatch(/\b(19|20|21) s of it waiting/);
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {

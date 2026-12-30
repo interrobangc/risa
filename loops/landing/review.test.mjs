@@ -430,7 +430,8 @@ describe("review.sh over commits after Codex's approval", () => {
         ...{ ...env(), GH_LOG: join(root, "gh.log"), RISA_REVIEW_POLL: "0" },
         // The stub's state changes after the wait's first ask.
         PR_FIXTURE: prAt("0123456789abcdef0123456789abcdef01234567", reviewed),
-        PR_FIXTURE_ASKED: prAt(head, reviewed),
+        // A review of that very tip has ended: its verdict isn't what ends the wait (RISA-5955).
+        PR_FIXTURE_ASKED: prAt(head, head),
       },
     });
     expect(r.status, r.stderr).toBe(0);
