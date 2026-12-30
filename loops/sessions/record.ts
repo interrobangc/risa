@@ -131,6 +131,10 @@ export const sameProcess = (a: SessionRecord | null, b: SessionRecord | null): b
 export const sessionIdOf = (record: Record<string, any> | null | undefined): string =>
   String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");
 
+/** The id of the session RECORD says hasn't ended, seen running or not (one just started is in no list yet), or "". */
+export const unendedId = (record: Record<string, any> | null | undefined): string =>
+  record && !record.ended ? sessionIdOf(record) : "";
+
 /** The fields that give a record to its session's claude PID, live now: its pid and start, no end. */
 export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Date.now()) => ({
   pid,

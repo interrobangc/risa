@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { planFile, refreshPlan } from "../planning/door.ts";
+import { planFile, storedPlan } from "../planning/door.ts";
 import { adapterFor } from "../providers/door.ts";
 import { nameOf } from "../roles/door.ts";
 import {
@@ -31,14 +31,15 @@ import {
   sessionIdOf,
   startHeadless,
   startHolder,
+  unendedId,
 } from "../sessions/door.ts";
 import type { AccountBeside } from "../sessions/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { handoffPath } from "./handoff.ts";
 import { Failure } from "./slice-git.ts";
-import { liveHeadless, liveId, stopSlice, Taken, where } from "./slice-live.ts";
+import { liveHeadless, stopSlice, Taken, where } from "./slice-live.ts";
 import { modelOf } from "./slice-model.ts";
-import { fieldsOf } from "./slice-prompt.ts";
+import { fieldsOf, type SliceSources } from "./slice-prompt.ts";
 import { handoffMarker } from "./slice-name.ts";
 import { dropStored, leadingBrief } from "./start-brief.ts";
 
@@ -92,16 +93,16 @@ export type StartOptions = {
   planRead?: boolean;
 };
 
-/** What a start is handed: how scheduling picks the account, and where its line goes. */
-export type StartGiven = { account: AccountBeside; say: (line: string) => void };
+/** What a start is handed: how scheduling picks the account, where its line goes, and the slice prompt's own lookup of a side project. */
+export type StartGiven = { account: AccountBeside; say: (line: string) => void } & SliceSources;
 
 /** None: started, its line said. */
 export type StartOutcome = { held: string } | { failed: string } | null;
 
 /** ACT's outcome: another's hold and a failure as values. */
-function outcomeOf(act: () => void): StartOutcome {
+async function outcomeOf(act: () => Promise<void>): Promise<StartOutcome> {
   try {
-    act();
+    await act();
     return null;
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
@@ -113,40 +114,51 @@ function outcomeOf(act: () => void): StartOutcome {
 export const startSlice = (topic: string, n: string, options: StartOptions, given: StartGiven) =>
   outcomeOf(() => start(topic, n, options, given));
 
+/** What `sliceHolder` says of a session that is recorded and not seen running, before its id. */
+const UNSEEN = "unseen:";
+
 /**
- * Stops slice N's session, then starts it again, going on. WAS is the session live as the command began: a
- * rotation under way, or a live session that isn't WAS, holds the slice.
+ * Stops slice N's session, then starts it again, going on. WAS is what `sliceHolder` said as the command began, "" for
+ * a slice nobody had started: a rotation under way, or a session that isn't that one, holds the slice, one in no list
+ * yet too (RISA-4352). Undefined: nobody asked, so whoever has it now is WAS.
  */
 export const restartSlice = (topic: string, n: string, was: string | undefined, given: StartGiven) =>
-  outcomeOf(() => {
+  outcomeOf(async () => {
     const w = where(topic, n);
-    const refuseHeld = () => {
+    const refuseHeld = (then: string | undefined) => {
       const record = readRecord(w.sessions, w.name);
       const id = sessionIdOf(record);
-      const now = recordLive(record) ? id : "";
-      // One that took WAS's place and hasn't ended holds it too, though no list has it yet (RISA-4352).
-      const replaced = record && !record.ended && was && id !== was;
-      if (rotatingNow(w.sessions, w.name, record) || replaced || (now && now !== (was ?? now)))
-        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just held by session ${id}`);
-      return { record, now };
+      const live = recordLive(record);
+      const open = live ? id : unendedId(record);
+      const seen = then?.startsWith(UNSEEN) ? then.slice(UNSEEN.length) : then;
+      const came = then !== undefined && ((open !== "" && open !== seen) || (live && then !== id));
+      if (rotatingNow(w.sessions, w.name, record) || came)
+        throw new Held(startHolder(w.sessions, w.name) ?? `${w.name} was just started, session ${id}`);
+      return record;
     };
-    const first = refuseHeld();
-    was = first.now;
+    const first = refuseHeld(was);
     // Before the stop: a refused restart leaves the session it would have ended. The fetch takes seconds, and a
     // rotation may end in them: who holds the slice is asked again, and the stop is of the first session alone.
-    refusePlan(w.worktree, topic, n);
-    const { record } = refuseHeld();
-    if (!first.record && record) throw new Held(`${w.name} was just started by another command`);
+    const holder = holderIn(first);
+    await refusePlan(w.worktree, topic, n, given);
+    refuseHeld(holder);
     try {
-      if (first.record) stopSlice(w, first.record);
+      if (first) stopSlice(w, first);
     } catch (e) {
       throw e instanceof Taken ? new Held(e.message) : e;
     }
-    start(topic, n, { continuing: true, brief: null, planRead: true }, given);
+    await start(topic, n, { continuing: true, brief: null, planRead: true }, given);
   });
 
-/** The id of the session slice N runs in now, or "". */
-export const sliceHolder = (topic: string, n: string) => liveId(where(topic, n));
+/** Whose RECORD is: the id of a live session, one not seen running marked as such, "" for none. */
+const holderIn = (record: ReturnType<typeof readRecord>) =>
+  recordLive(record) ? sessionIdOf(record) : record ? `${UNSEEN}${sessionIdOf(record)}` : "";
+
+/** Whose slice N is now, for a later restart to name (`was`): a word to hand back, not to read. */
+export const sliceHolder = (topic: string, n: string) => {
+  const { sessions, name } = where(topic, n);
+  return holderIn(readRecord(sessions, name));
+};
 
 /** Whether slice N's record is live and headless. */
 export function sliceLive(topic: string, n: string) {
@@ -160,11 +172,11 @@ export function sliceLive(topic: string, n: string) {
  * start that failed drops it too, so a later one never leads with an earlier attempt's; one that found the
  * slice held leaves it: it may be the holder's.
  */
-function start(topic: string, n: string, options: StartOptions, given: StartGiven) {
+async function start(topic: string, n: string, options: StartOptions, given: StartGiven) {
   const w = where(topic, n);
   const left: { drop: string | null } = { drop: null };
   try {
-    launch(w, topic, n, options, given.account, left);
+    await launch(w, topic, n, options, given, left);
     // The record's name is also the one SendMessage reaches it by.
     given.say(`started headless: ${w.name} (${w.name}); spawn no agent for this slice`);
   } catch (e) {
@@ -176,12 +188,12 @@ function start(topic: string, n: string, options: StartOptions, given: StartGive
 }
 
 /** The start itself. LEFT.drop: why the store's brief is to go after it, or null. */
-function launch(
+async function launch(
   w: ReturnType<typeof where>,
   topic: string,
   n: string,
-  { continuing, brief: given, rotation, planRead }: StartOptions,
-  account: AccountBeside,
+  { continuing, brief: led, rotation, planRead }: StartOptions,
+  given: StartGiven,
   left: { drop: string | null },
 ) {
   if (!existsSync(w.worktree)) throw new Failure(`no worktree ${w.worktree}`);
@@ -192,10 +204,10 @@ function launch(
   };
   refuseHeld();
   // A rotation has ended the old session: its successor starts all the same, and is told.
-  const stale = continuing && rotation ? staleNote(w.worktree, topic, n) : null;
+  const stale = continuing && rotation ? await staleNote(w.worktree, topic, n, given) : null;
   if (stale) console.error(`slice ${topic}-${n}: ${stale}`);
-  if (continuing && !rotation && !planRead) refusePlan(w.worktree, topic, n);
-  const brief = leadingBrief(w, topic, n, { given, continuing });
+  if (continuing && !rotation && !planRead) await refusePlan(w.worktree, topic, n, given);
+  const brief = leadingBrief(w, topic, n, { given: led, continuing });
   if (!continuing) {
     rmSync(handoffPath(w.main, topic, n), { force: true });
     // A brief left from an earlier attempt never leads a later prompt.
@@ -221,7 +233,7 @@ function launch(
     model: agent.cli !== DEFAULT_PROGRAM ? (agent.model ?? "") : modelOf(w.main, w.worktree, topic, n),
     prompt,
     beside: nameOf("prd", topic),
-    account,
+    account: given.account,
     continuing,
     alone: rotation ? "rotation" : "start",
     env,
@@ -240,14 +252,19 @@ function launch(
 class Unusable extends Error {}
 
 /** Throws where slice N's prompt could make nothing of PLAN, as the prompt itself comes only once the old session is stopped. */
-function checkSection(plan: string | null, topic: string, n: string, config: Record<string, any>) {
-  let found: boolean;
+async function checkSection(plan: string | null, topic: string, n: string, given: StartGiven) {
+  const { config } = loadConfig();
+  let fields: ReturnType<typeof fieldsOf> | null;
   try {
-    found = plan !== null && fieldsOf(plan, topic, Number(n), config).found;
+    fields = plan === null ? null : fieldsOf(plan, topic, Number(n), config);
   } catch (e) {
     throw new Unusable(e instanceof Error ? e.message : String(e));
   }
-  if (!found) throw new Unusable(`the saved plan of ${topic} has no slice ${n} to go on with`);
+  if (!fields?.found) throw new Unusable(`the saved plan of ${topic} has no slice ${n} to go on with`);
+  if (!fields.repo || fields.repo === config.name) return;
+  const side = await given.sideOf(fields.repo, { home: config.name, topic, env: process.env });
+  if ("refusal" in side)
+    throw new Unusable(`slice ${n} of ${topic} can't be worked on here: ${side.refusal}`);
 }
 
 /**
@@ -256,15 +273,18 @@ function checkSection(plan: string | null, topic: string, n: string, config: Rec
  * was left as it was, as it couldn't be brought up or the saved plan has no slice N to go on with (RISA-5768);
  * MEND: what then comes before going by it. Both null once it is brought up.
  */
-function bringPlan(
+async function bringPlan(
   worktree: string,
   topic: string,
   n: string,
-): { stored: boolean; why: string | null; mend: string | null } {
-  const { config } = loadConfig();
+  given: StartGiven,
+): Promise<{ stored: boolean; why: string | null; mend: string | null }> {
   try {
-    const usable = (plan: string | null) => checkSection(plan, topic, n, config);
-    return { stored: refreshPlan(config, topic, worktree, { usable }), why: null, mend: null };
+    const saved = storedPlan(loadConfig().config, topic, worktree);
+    if (!saved) return { stored: false, why: null, mend: null };
+    await checkSection(saved.plan, topic, n, given);
+    saved.take();
+    return { stored: true, why: null, mend: null };
   } catch (e) {
     const said = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
     if (e instanceof Unusable) return { stored: true, why: said, mend: null };
@@ -273,9 +293,9 @@ function bringPlan(
   }
 }
 
-/** Throws where slice N would go on by an older plan, or the saved one has no such slice to go on with. */
-function refusePlan(worktree: string, topic: string, n: string) {
-  const brought = bringPlan(worktree, topic, n);
+/** Throws where slice N would go on by an older plan, or by one its prompt could make nothing of. */
+async function refusePlan(worktree: string, topic: string, n: string, given: StartGiven) {
+  const brought = await bringPlan(worktree, topic, n, given);
   if (brought.why !== null)
     throw new Held(
       brought.mend
@@ -283,19 +303,18 @@ function refusePlan(worktree: string, topic: string, n: string) {
         : brought.why,
     );
   if (brought.stored) return;
-  const { config } = loadConfig();
-  const file = join(worktree, planFile(config, topic, "plan"));
+  const file = join(worktree, planFile(loadConfig().config, topic, "plan"));
   if (!existsSync(file)) return;
   try {
-    fieldsOf(readFileSync(file, "utf8"), topic, Number(n), config);
+    await checkSection(readFileSync(file, "utf8"), topic, n, given);
   } catch (e) {
     throw new Held(e instanceof Error ? e.message : String(e));
   }
 }
 
 /** What the successor of a rotation is told first where its plan isn't the saved one: its old session has ended, so it starts all the same, by the copy there. */
-function staleNote(worktree: string, topic: string, n: string): string | null {
-  const brought = bringPlan(worktree, topic, n);
+async function staleNote(worktree: string, topic: string, n: string, given: StartGiven) {
+  const brought = await bringPlan(worktree, topic, n, given);
   if (brought.why === null) return null;
   return brought.mend
     ? `${brought.why}. Before going by it: ${brought.mend}`

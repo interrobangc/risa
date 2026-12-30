@@ -629,6 +629,14 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         extra,
       );
       expect(waited.status, waited.out).toBe(3);
+      // And where the slice was nobody's as the command began.
+      const none = run(
+        "node",
+        [join(main, "loops/commands/slice-front.ts"), "restart", "s", "1", "--was", ""],
+        extra,
+      );
+      expect(none.status, none.out).toBe(3);
+      expect(record("slice-s-1").bgId).toBe("0000feed");
       expect(bgCalls()).toHaveLength(starts);
       writeFileSync(join(loops, ".sessions/slice-s-1.json"), own);
       // A rotation that begins while the store is fetched: its session isn't this restart's to stop.
@@ -658,6 +666,9 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         ),
       );
       refusedFor("slice 1");
+      // One made in a project that isn't here.
+      save(later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Repo: cellar\n\n## Slice 2"));
+      refusedFor("cellar");
       save(later.replace("## Slice 1:", "## Slice 3:"));
       refusedFor("no slice 1");
       // The session that goes on still has the plan it works by.
@@ -695,6 +706,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       for (const [gone, why] of [
         [later.replace("## Slice 1:", "## Slice 3:"), "no slice 1"],
         [later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Model: typo\n\n## Slice 2"), "typo"],
+        [later.replace("Tests: unit\n\n## Slice 2", "Tests: unit · Repo: cellar\n\n## Slice 2"), "cellar"],
       ]) {
         save(older);
         rmSync(plan);

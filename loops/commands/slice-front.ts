@@ -13,7 +13,7 @@
 //       its session stopped, then started again, going on; the same lines and exits. ID: what `holder`
 //       printed as the command began (empty: none). A plan that can't be brought up to the saved one starts
 //       nothing either, exit 3, its session left as it was
-//   node slice-front.ts holder <topic> <n>    the id of its live session, or an empty line
+//   node slice-front.ts holder <topic> <n>    whose it is now, a word for restart's --was; an empty line: nobody's
 //   node slice-front.ts live <topic> <n>      exit 0 when its record is live and headless, else 1
 //   node slice-front.ts enabled               exit 0 when this machine starts slices headless, else 1
 //   node slice-front.ts redo <topic> <n> <why> [--plan <file>]
@@ -32,6 +32,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { sliceAccount } from "../scheduling/door.ts";
 import { headlessHere } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { promptSources } from "./prompt-sources.ts";
 
 const USAGE =
   "usage: slice-front.ts start <topic> <n> [--continue] [--brief <file>] [--rotation] | restart <topic> <n> [--was <id>] | holder <topic> <n> | live <topic> <n> | redo <topic> <n> <why> [--plan <file>] | enabled";
@@ -44,7 +45,7 @@ function say(line: string) {
   console.log(waited ? `${line} (after waiting ${waited})` : line);
 }
 
-const given: StartGiven = { account: sliceAccount, say };
+const given: StartGiven = { account: sliceAccount, say, sideOf: promptSources.sideOf };
 
 /** The start's options in WORDS, or null for ones it doesn't take. */
 function startOptions(words: string[]): StartOptions | null {

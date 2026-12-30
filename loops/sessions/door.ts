@@ -20,6 +20,7 @@ export {
   readRecords,
   recordChangedAt,
   sessionIdOf,
+  unendedId,
   sessionsDirOf,
   writeRecord,
 } from "./record.ts";
