@@ -1,6 +1,7 @@
 // The dispatcher's command line (cut from main.ts, RISA-5075): what its flags ask for, and the pairs refused.
 import type { backlogIds } from "../config/config.ts";
 import { GO_BY, MAX_WAVE_MIN, allowableTopic, untilId } from "../scheduling/door.ts";
+import { isLedgerId } from "../shared/ledger-id.ts";
 import { MAX_CAP } from "./state.ts";
 
 const NOTHING_ASKED = {
@@ -82,7 +83,7 @@ const FLAGS = new Map<string, (o: Asked, w: Words) => void>([
     "--order",
     (o, w) => {
       o.order = w.word();
-      if (!/^p\d+$/.test(o.order)) throw new Error("--order takes an entry of the ledger (p<n>)");
+      if (!isLedgerId(o.order)) throw new Error("--order takes an entry of the ledger (p<n>)");
     },
   ],
   ["--stop", (o) => void (o.stop = true)],
