@@ -170,6 +170,11 @@ describe("tiersFrom", () => {
     expect(tiersFrom({ ...SAMPLE, pinTier: "tests" }).PIN_TIER).toBe("tests");
   });
 
+  it("gives the static tier the data names, null when it names none (RISA-5774)", () => {
+    expect(t.STATIC_TIER).toBeNull();
+    expect(tiersFrom({ ...SAMPLE, staticTier: "tests" }).STATIC_TIER).toBe("tests");
+  });
+
   it("gives the wave tier the data names, null when it names none", () => {
     expect(t.WAVE_TIER).toBeNull();
     expect(tiersFrom({ ...SAMPLE, waveTier: "tests" }).WAVE_TIER).toBe("tests");
@@ -225,6 +230,11 @@ describe("tierDataProblems", () => {
       "toolingTier: must be one of the tiers",
     ],
     ["a pin tier the data doesn't list", (d) => (d.pinTier = "nope"), "pinTier: must be one of the tiers"],
+    [
+      "a static tier the data doesn't list",
+      (d) => (d.staticTier = "nope"),
+      "staticTier: must be one of the tiers",
+    ],
     ["a prefix with no slash", (d) => (d.refPrefix = "ci"), "refPrefix: must be a ref prefix"],
     [
       "a gate's aim above its cutoff",

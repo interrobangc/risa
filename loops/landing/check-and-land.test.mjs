@@ -78,6 +78,13 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
   JSON.stringify({ result: "passed", note: "fine", findings: [], others: [], ...answer }));
 note("end");
 `;
+// Whose the static check is, as the case says it; unsaid: this machine's.
+const STATIC_BY = `import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+const said = join(process.env.CASE, "static-by.json");
+appendFileSync(join(process.env.CASE, "asked-static"), process.argv.slice(2).join(" ") + "\\n");
+console.log(existsSync(said) ? readFileSync(said, "utf8") : '{"github":false,"why":"unsaid"}');
+`;
 
 const git = (dir, ...a) => {
   const r = runShort("git", ["-C", dir, ...a], { encoding: "utf8" });
@@ -123,6 +130,7 @@ beforeAll(() => {
     pnpm: `#!/bin/sh\necho "$PWD $*" >> "$CASE/installs"\n`,
     "review.mjs": CHECK,
     "tests.mjs": CHECK,
+    "static-by.mjs": STATIC_BY,
   })) {
     write(template, `bin/${file}`, text);
     chmodSync(join(template, "bin", file), 0o755);
@@ -174,6 +182,7 @@ const events = () =>
 const deps = () => ({
   ...{ dir: wt, main, env, risa: join(at, "bin/risa"), graceMs: 500 },
   ...{ reviewFile: join(at, "bin/review.mjs"), ciFile: join(at, "bin/tests.mjs") },
+  staticFile: join(at, "bin/static-by.mjs"),
   ...{
     isBuilder: () => true,
     usersHotfix: () => false,
@@ -1196,6 +1205,47 @@ describe("the static check", () => {
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
     expect(leases()).toBe(3);
+  });
+
+  // RISA-5774
+  it("is GitHub's where its run makes it: none here, the tests told so, and none recorded as passed", async () => {
+    const ciFile = join(at, "told.mjs");
+    writeFileSync(
+      ciFile,
+      `import { writeFileSync } from "node:fs";
+const note = "static: " + process.argv.includes("--static");
+writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify({ result: "passed", note, findings: [], others: [] }));
+`,
+    );
+    on("lease", "exit 1");
+    answers("static-by", { github: true, why: "the unit run on GitHub makes it" });
+    const left = await land(["--stop-at-ready"], { ciFile });
+    expect(left.code, left.text).toBe(0);
+    expect(left.text).toContain("static: true");
+    expect(leases()).toBe(0);
+    expect(events().some((e) => e.kind === "land-static")).toBe(false);
+
+    on("lease", "exit 0");
+    answers("static-by", { github: false, why: "carried" });
+    expect((await land(["--stop-at-ready"], { ciFile })).text).toContain("static: false");
+    expect(leases()).toBe(1);
+  });
+
+  it("runs here when whose it is can't be told, saying so", async () => {
+    writeFileSync(join(kase, "static-by.json"), "no answer");
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(r.text).toContain("can't be told");
+    expect(leases()).toBe(1);
+  });
+
+  it("is asked of the synced commit, never the one before the sync", async () => {
+    on("sync", `echo more > src/synced.txt; git add src/synced.txt; git commit -qm "sync"`);
+    const before = tip();
+    await land(["--stop-at-ready"]);
+    const asked = readFileSync(join(kase, "asked-static"), "utf8");
+    expect(asked).toMatch(/--tip [0-9a-f]{40} /);
+    expect(asked).not.toContain(before);
   });
 
   it("is only the docs' format once a tip that passed it has nothing but docs since; code beside them, or tooling's docs, run it whole (RISA-5751)", async () => {

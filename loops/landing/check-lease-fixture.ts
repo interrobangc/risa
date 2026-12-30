@@ -9,6 +9,7 @@ export const checkLease = (over: Partial<Lease> = {}): Lease => ({
   old: false,
   recorded: true,
   worktree: "fixture-3",
+  project: null,
   label: "pnpm check",
   pid: 4242,
   started: 1,

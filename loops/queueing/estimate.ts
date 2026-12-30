@@ -3,6 +3,7 @@
 import { inOrder } from "./core.ts";
 import { rankOf, waitersAhead } from "./lease-queue.ts";
 import type { QueueRule } from "./lease-queue.ts";
+import { whoseLease } from "./leases.ts";
 import type { Lease } from "./leases.ts";
 import { minSecs } from "../shared/age.ts";
 
@@ -83,8 +84,10 @@ export function estimate(
   }
 
   const unsaid = [...holders, ...ahead].filter((l) => l.expect === null);
-  const asked = unsaid.length ? usual(unsaid) : [];
-  const usualOf = (l: Lease) => l.expect ?? asked[unsaid.indexOf(l)] ?? null;
+  // Another project's usual times aren't in this one's records.
+  const mine = unsaid.filter((l) => !l.project);
+  const asked = mine.length ? usual(mine) : [];
+  const usualOf = (l: Lease) => l.expect ?? asked[mine.indexOf(l)] ?? null;
   const source = (l: Lease) => (l.expect === null ? ` by recent ${l.kind}s` : "");
   let known = true;
 
@@ -92,20 +95,20 @@ export function estimate(
     const secs = usualOf(l);
     if (secs === null) {
       known = false;
-      return `lease ${l.slot}, ${l.worktree} (usual time unknown)`;
+      return `lease ${l.slot}, ${whoseLease(l)} (usual time unknown)`;
     }
     const ran = now - (l.started ?? now);
     const left = leftOf(secs, slow, ran);
     free.push(left);
     const [its, more] = [`its usual ${minSecs(secs)}${source(l)}`, minSecs(left)];
     return ran > secs
-      ? `lease ${l.slot}, ${l.worktree} (over ${its}, ${more} left at this load)`
-      : `lease ${l.slot}, ${l.worktree} (${more} left of ${its})`;
+      ? `lease ${l.slot}, ${whoseLease(l)} (over ${its}, ${more} left at this load)`
+      : `lease ${l.slot}, ${whoseLease(l)} (${more} left of ${its})`;
   });
   const before = ahead.map((w) => {
     const secs = usualOf(w);
     if (secs === null) known = false;
-    return secs === null ? w.worktree : `${w.worktree} (usual ${minSecs(secs)}${source(w)})`;
+    return secs === null ? whoseLease(w) : `${whoseLease(w)} (usual ${minSecs(secs)}${source(w)})`;
   });
 
   const behind = waiters.filter((w) => w.alive && !w.taking && !ahead.includes(w));

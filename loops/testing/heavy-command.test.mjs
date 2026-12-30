@@ -1,0 +1,161 @@
+// Which commands wait their turn for a check lease when a job starts them (RISA-5772).
+import { describe, expect, it } from "vitest";
+import { checkWeight, commandsOf } from "./heavy-command.ts";
+
+const SCRIPTS = /** @type {Record<string, string>} */ ({
+  lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
+  "lint:files": "eslint --no-warn-ignored",
+  "format:check": "node scripts/format.mjs",
+  typegen: "react-router typegen",
+  typecheck: "pnpm -r --no-sort typecheck",
+  test: "vitest run",
+  "test:tooling": "node scripts/tooling-tests.mjs",
+  "check:static": "scripts/static.sh",
+  "docs:budget": "node scripts/budget.mjs",
+  dev: "vite dev",
+  loop: "pnpm loop",
+});
+/** @type {(name: string, dir: string) => string | null} */
+const scriptOf = (name, dir) => {
+  if (dir === "apps/web") return name === "build" ? "vite build" : name === "docs" ? "echo" : null;
+  return SCRIPTS[name] ?? null;
+};
+const isFile = (/** @type {string} */ path) => /\.\w+$/.test(path) && path !== "gone.test.ts";
+const project = { scriptOf, isFile, whole: ["pnpm whole", "node a.mjs && node b.mjs"] };
+const heavy = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], project) === "heavy";
+
+describe("a heavy command", () => {
+  it.each([
+    "pnpm exec vitest run",
+    "pnpm vitest run apps/web/components",
+    "npx vitest run --project web:components",
+    "pnpm exec vitest run a.test.ts apps/web/components",
+    "pnpm exec vitest related --run src/a.ts",
+    `pnpm exec vitest run ${Array.from({ length: 11 }, (_, i) => `src/t${i}.test.ts`).join(" ")}`,
+    "pnpm test",
+    "pnpm run lint",
+    "npm run lint",
+    "pnpm --filter @lamps/web typecheck",
+    "pnpm --filter @lamps/web build",
+    "pnpm -r build",
+    "pnpm test:tooling",
+    "pnpm check:static",
+    "pnpm whole",
+    "npx tsc --noEmit",
+    "cd apps/web && NODE_ENV=test nice -n 10 npx eslint .",
+    "pnpm lint:files src",
+    "vite build",
+    "pnpm exec vitest run a.test.ts; pnpm lint",
+    "(pnpm exec tsc -b) 2>&1 | tail -5",
+    // What names no file: an option's value, a bare folder.
+    "pnpm exec vitest run --config vitest.config.mjs",
+    "pnpm exec vitest run --someday a.test.ts",
+    "pnpm exec vitest run a.test.ts components",
+    "pnpm exec eslint src/a.ts ci",
+    'pnpm exec vitest run "$FILES"',
+    "npm run --silent lint",
+    "pnpm run --filter @lamps/web build",
+    "pnpm exec --silent eslint .",
+    // In the folder it moved to.
+    "cd apps/web && pnpm build",
+    "cd apps && cd web && pnpm build",
+    "pnpm -C apps/web build",
+    'cd "$WEB" && pnpm build',
+    // Whole formatting.
+    "pnpm exec prettier --check .",
+    "npx prettier --write 'src/**/*.ts'",
+    "pnpm format:check",
+    'echo "$X"; pnpm lint',
+    "echo ${X:-a} && pnpm lint",
+    "echo $(pnpm lint)",
+    // What a tool or a filter takes for more than one file.
+    "pnpm exec eslint ci loops/a.mjs",
+    "pnpm exec vitest run test.mjs",
+    "cd loops/usage && ../../node_modules/.bin/vitest run --root ../.. page.test.mjs",
+    "pnpm exec vitest run ./page.test.mjs",
+    "pnpm -w eslint .",
+    "pnpm -w vitest run",
+    "pnpm --filter web lint",
+    "node a.mjs && node b.mjs",
+    "pnpm exec vitest run gone.test.ts",
+    // Another package, however npm is told.
+    "npm run --workspace web build",
+    "npm run -w web build",
+    "npm run build -w web",
+    "yarn workspace web build",
+    // A subshell's folder ends with it; a keyword is no command.
+    "(cd apps/web && pnpm docs) && pnpm lint",
+    'if [ "$RISA_JOB_EXIT" = 0 ]; then pnpm typecheck; fi',
+    "for a in 1 2; do ! pnpm lint; done",
+    "timeout 5m pnpm lint",
+    "timeout -s TERM -k 5s 60 pnpm exec eslint .",
+    "env -u CI nice -n 10 pnpm lint",
+    "caffeinate -s pnpm lint",
+    "caffeinate -dis pnpm test",
+    "xargs -o pnpm lint",
+    "xargs -I {} -n 1 pnpm exec eslint {}",
+    "exec -a lamp pnpm lint",
+    "{ pnpm lint; }",
+    "pnpm exec eslint src/{a,b}.ts",
+    "pnpm -w t",
+    "pnpm tst",
+    "pnpm -w test page.test.mjs",
+    "git diff --name-only | xargs pnpm exec eslint",
+  ])("is %s", (text) => {
+    expect(heavy(text)).toBe(true);
+  });
+
+  it("is the same typed as words", () => {
+    expect(checkWeight(["pnpm", "exec", "vitest", "run", "apps/web"], project)).toBe("heavy");
+    expect(checkWeight(["pnpm", "exec", "vitest", "run", "apps/web/a.test.ts"], project)).toBe("light");
+  });
+});
+
+it.each([
+  "pnpm lint && risa lease run -- pnpm typecheck",
+  "bash -c 'eslint . && risa check --quick hand-off'",
+])("a heavy command beside one that waits its turn itself is a mix: %s", (text) => {
+  expect(checkWeight(["bash", "-c", text], project)).toBe("mixed");
+});
+
+describe("any other", () => {
+  it.each([
+    "pnpm exec vitest run --maxWorkers 2 loops/a.test.mjs ci/b.test.ts:12",
+    'pnpm exec vitest run src/a.test.ts -t "gives back; the lamp"',
+    "pnpm test apps/web/a.test.tsx",
+    "pnpm lint:files src/a.ts src/b.ts",
+    "pnpm exec eslint src/a.ts > /tmp/out.txt",
+    "pnpm exec prettier --check --ignore-unknown docs/a.md .github/ci.yml src/a.ts",
+    "pnpm exec eslint --config eslint.config.js --no-warn-ignored src/a.ts",
+    "cd apps/web && pnpm docs",
+    "cd apps/web && pnpm exec vitest run src/a.test.ts",
+    "pnpm --filter @lamps/web test src/a.test.ts",
+    "pnpm docs:budget",
+    "pnpm dev",
+    "pnpm install",
+    "pnpm loop",
+    "npx vitest --version",
+    "timeout -s TERM 60 pnpm exec eslint src/a.ts",
+    "caffeinate -s sleep 5",
+    'git commit -m "test: run pnpm lint and vitest run"',
+    "echo 'pnpm lint && pnpm test'",
+    "gh run watch 5 --exit-status",
+    "node scripts/one.mjs",
+    // They wait their turn themselves.
+    "risa check --quick hand-off",
+    "risa lease run -- pnpm lint",
+    "risa --no-pin check-and-land lamp -m 'feat: a lamp'",
+    "pnpm typegen && risa lease run -- pnpm lint",
+  ])("starts at once: %s", (text) => {
+    expect(["heavy", "mixed"]).not.toContain(checkWeight(["bash", "-c", text], project));
+  });
+
+  it("is read past quotes, escapes and redirections", () => {
+    expect(commandsOf(`a 'b; c' "d \\"e\\"" f\\ g 2>&1 && h | i\nj`)).toEqual([
+      ["a", "b; c", 'd "e"', "f g", "2>&1"],
+      ["h"],
+      ["i"],
+      ["j"],
+    ]);
+  });
+});

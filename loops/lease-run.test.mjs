@@ -6,6 +6,7 @@ import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readLoadGate } from "./queueing/door.ts";
+import { noted } from "./shared/noted-run.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
 
@@ -19,7 +20,10 @@ const FRONT = new URL("./commands/cli.ts", import.meta.url).pathname;
 const envFor = (root) => {
   const env = { ...process.env, RISA_LEASE_ROOT: join(root, "leases"), RISA_LEASE_POLL: "0.2" };
   for (const k of Object.keys(env))
-    if (/^RISA_(CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|FREE_CORES)$/.test(k) || /_WAIT$/.test(k))
+    if (
+      /^RISA_(CHECK_SLOTS|LEASES|LEASE_PRIORITY|LEASE_EXPECT|LEASE_RUN|FREE_CORES)$/.test(k) ||
+      /_WAIT$/.test(k)
+    )
       delete env[k];
   return env;
 };
@@ -68,7 +72,35 @@ describe("risa lease run", SLOW, () => {
     expect(checkLeases(root)).toEqual([]);
   });
 
-  // RISA-2254: lease.sh sources only lib.sh's top, so the stop's pid_tree must sit there too.
+  it("gives a killed command's exit as its number, its lease let go", () => {
+    const root = testTempDir("lease-run-");
+    const r = runGroup("bash", [RUN_SH, "run", "--", "bash", "-c", "kill -KILL $$"], { env: envFor(root) });
+    expect([r.status, checkLeases(root)]).toEqual([137, []]);
+  });
+
+  it("--in-group ends what its command left in a group of its own, by the signal it died on", () => {
+    const root = testTempDir("lease-run-");
+    const ours = join(root, "ours");
+    const cmd = noted([
+      "bash",
+      "-c",
+      `sleep 600 & echo $! > "${ours}"; (sleep 0.3; kill -QUIT $$) & exec sleep 60`,
+    ]);
+    const r = runGroup("bash", [RUN_SH, "run", "--in-group", "--", ...cmd], { env: envFor(root) });
+    expect(r.signal).toBe("SIGQUIT");
+    expect(running(Number(readFileSync(ours, "utf8")))).toBe(false);
+    expect(checkLeases(root)).toEqual([]);
+  });
+
+  it("--in-group leaves its caller's other workers alone, one orphaned meanwhile too", () => {
+    const root = testTempDir("lease-run-");
+    const pids = join(root, "pids");
+    const cmd = [RUN_SH, "run", "--in-group", "--", ...noted(["sleep", "2"])].map((w) => `'${w}'`);
+    const script = `(sleep 600 & echo $! >> "${pids}"; sleep 1) & sleep 601 & echo $! >> "${pids}"; bash ${cmd.join(" ")}; for p in $(cat "${pids}"); do kill "$p" && echo kept; done`;
+    const r = runGroup("bash", ["-c", script], { env: envFor(root), encoding: "utf8" });
+    expect(r.stdout, r.stderr).toBe("kept\nkept\n");
+  });
+
   it("run directly, stops cleanly and releases its lease, with leases on and off", () => {
     const root = testTempDir("lease-run-direct-");
     for (const leases of ["off", "on"]) {

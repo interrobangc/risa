@@ -9,6 +9,7 @@ import { spawn } from "node:child_process";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../shared/is-main.mjs";
+import { dieBy } from "../shared/noted-run.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { toolingCommand, toolingRunEnd, toolingRunStart } from "../tooling-record.ts";
 
@@ -19,15 +20,6 @@ export const wrapTooling = (cmd: string[], env: Env, cwd: string): string[] | nu
   toolingCommand(cmd, cwd, env)
     ? [process.execPath, ...TS_HOOK_ARGS, fileURLToPath(import.meta.url), "--", ...cmd]
     : null;
-
-/** Ends this process as a command killed by SIGNAL ends. */
-function dieBy(signal: NodeJS.Signals): void {
-  // Its default action back first: Node ignores or takes some for itself, and a listener come and
-  // gone resets that. SIGKILL takes no listener, and needs none.
-  if (signal !== "SIGKILL") process.on(signal, () => {});
-  process.removeAllListeners(signal);
-  process.kill(process.pid, signal);
-}
 
 async function run([file = "", ...args]: string[]): Promise<void> {
   let stopped: NodeJS.Signals | null = null;

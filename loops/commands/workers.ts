@@ -40,12 +40,12 @@ const latest = (times: (string | null | undefined)[]) => {
 };
 
 /**
- * Every lease held or queued for, of every kind at PLACE (queueing's listLeases): { kind, n
+ * Every lease this project's worktrees hold or queue for, of every kind at PLACE (queueing's listLeases): { kind, n
  * (null while waiting), waiting, worktree, what, pid, started (ISO), live }.
  */
 export function readLeases(place: Place, env: NodeJS.ProcessEnv = process.env) {
   return listLeases(place, { kinds: LEASE_KINDS, env })
-    .filter((l) => l.role !== "joiner" && l.recorded)
+    .filter((l) => l.role !== "joiner" && l.recorded && !l.project)
     .map((l) => ({
       kind: l.kind,
       n: l.slot,

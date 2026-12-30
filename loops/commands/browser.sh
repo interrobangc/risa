@@ -63,7 +63,7 @@
 # Every check's result also goes to the run log (landing/run-log.ts, RISA_RUN_LOG)
 # for the metrics command.
 #
-# Each run holds a browser lease (lease.sh), the directory $main/.loops/.lease/browser/<N>.
+# Each run holds a browser lease (lease.sh), one of the machine's, across its projects.
 # When every lease is taken it waits, polling every 5 s, and gives up after
 # RISA_BROWSER_WAIT seconds (default 1200; 3600 inside a check, where
 # RISA_CHECK_STATE is set: check-run.sh leaves the wait out of its budget, and a

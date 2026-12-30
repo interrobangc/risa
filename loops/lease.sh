@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Machine-wide leases: at most N holders of a kind at once, across every worktree.
+# Machine-wide leases: at most N holders of a kind at once, across every worktree of every project.
 #
 #   lease.sh take <kind> [--wait S] [--label L] [--pid P]   take one for process P (default: the caller),
 #                                                           print its directory, and exit
@@ -100,7 +100,7 @@ if (env.lease_node_options) {
 }
 await import(main);'
 
-# lease_exec ARG… → becomes queueing's process, on these leases and the kinds testing
+# lease_exec ARG… → becomes queueing's process, on the machine's leases (shared/lease-root.ts) and the kinds testing
 # declares. Call it in a ( … ) or with an & only.
 lease_exec() {
   local hook="--import \"$loops_lib_dir/commands/ts-hook.mjs\""
@@ -110,7 +110,7 @@ lease_exec() {
     NODE_OPTIONS=${NODE_OPTIONS/"$hook"/}
   fi
   exec node --input-type=module -e "$lease_node_code" "$loops_lib_dir/queueing/lease.ts" "$@" \
-    --root "${RISA_LEASE_ROOT:-$loops/.lease}" --kinds "$loops_lib_dir/testing/lease-kinds.json"
+    --main "${main:-}" --kinds "$loops_lib_dir/testing/lease-kinds.json"
 }
 # lease_newer_node RC → true, once, when RC says the PATH's Node is too old and nvm has a
 # newer one, which the next lease_exec uses.
