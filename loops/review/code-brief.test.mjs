@@ -192,6 +192,27 @@ describe("a code review's round 3 (RISA-2916)", () => {
     expect(codeBriefStart(at(third))).toEqual({ base: "dev", from: second, start: second });
   });
 
+  it("tells the cases of the very diff it starts: from the trunk for slices past blockers, else only the later ones", () => {
+    initRepo();
+    const withCases = (...titles) => {
+      const text = titles.map((t) => `it("${t}", () => {\n  bake("${t}");\n});\n`).join("");
+      writeFileSync(join(repo, "oven.test.mjs"), text);
+      git("add", ".");
+      git("commit", "-q", "-m", "cases");
+      return git("rev-parse", "HEAD");
+    };
+    const titles = (tip, round, whole) =>
+      codePart(at(tip), round, whole)
+        .added()
+        ?.map((c) => c.title);
+    const first = withCases("rye");
+    expect(titles(first, "1", true)).toEqual(["rye"]);
+    blockers(first, 1);
+    const second = withCases("rye", "oat");
+    expect(titles(second, "2", true)).toEqual(["oat"]);
+    expect(titles(second, "2", false)).toEqual(["rye", "oat"]);
+  });
+
   it("gives a whole brief the last review's goals, and refuses a diff git can't read", () => {
     initRepo();
     const first = commit("first.txt");

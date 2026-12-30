@@ -32,7 +32,7 @@ function branchFiles(repo: string, trunk: string, tip: string, reviewed: string)
 }
 
 /**
- * The diff of a review at TIP, or its `--stat` with STAT; null when git can't read it. From the
+ * The diff of a review at TIP, or its `--stat` with STAT; CONTEXT lines shown round each change (git's own 3 by default); null when git can't read it. From the
  * trunk (TRUNK, a ref) on a first review. Past REVIEWED, an earlier reviewed tip: from there,
  * and only the files the branch itself changed, now, then or since (branchFiles), so a sync's trunk files aren't in it. PASTGO: that review was a go, so a file put back as
  * the trunk has it is left out, and named in `undone`: all it could show is reviewed code taken away, which a reviewer
@@ -43,9 +43,9 @@ export function fixRead(
   trunk: string,
   tip: string,
   reviewed: string | null,
-  { stat = false, pastGo = false }: DiffOpts = {},
+  { stat = false, pastGo = false, context }: DiffOpts = {},
 ): { diff: string; undone: string[] } | null {
-  const form = stat ? ["--stat"] : [];
+  const form = stat ? ["--stat"] : context === undefined ? [] : [`--unified=${context}`];
   const read = (diff: string | null, undone: string[] = []) => (diff === null ? null : { diff, undone });
   if (reviewed === null) return read(gitOut(repo, "diff", ...form, `${trunk}...${tip}`));
   const changed = branchFiles(repo, trunk, tip, reviewed);
@@ -55,7 +55,7 @@ export function fixRead(
   if (!files.length) return read("", undone);
   return read(gitOut(repo, "--literal-pathspecs", "diff", ...form, reviewed, tip, "--", ...files), undone);
 }
-type DiffOpts = { stat?: boolean; pastGo?: boolean };
+type DiffOpts = { stat?: boolean; pastGo?: boolean; context?: number };
 
 /** fixRead's diff alone. */
 export const fixDiff = (...args: Parameters<typeof fixRead>): string | null => fixRead(...args)?.diff ?? null;

@@ -26,6 +26,7 @@ import { planFile, planText, readCard } from "../planning/door.ts";
 import { countsAs, DocError, roleDoc } from "../roles/door.ts";
 import { LEDGER_FILE, type Ledger, parseLedger } from "../scheduling/door.ts";
 import { readRecord, sessionsDirFor } from "../sessions/door.ts";
+import { TABLE_FILE, readTableFiles } from "../testing/door.ts";
 import { runningTopics } from "./card-facts.ts";
 import { itemTexts } from "./item-texts.ts";
 
@@ -231,6 +232,27 @@ async function hotfixAim(topic: string, tip: string, trunk: string) {
   return { items: await itemsIn(item, own("%s")), messages: own("%B").trim() };
 }
 
+/** A test file at this many seconds or more in the durations table is slow: a new case in it is asked about. */
+const SLOW_FILE_SECS = 10;
+
+/**
+ * The cases ADDED (codePart's) in the test files REPO's durations table has as slow. Undefined with no table.
+ * One that can't be read never stops a review: it is said on stderr, and the brief says the list is missing.
+ */
+function slowCases(repo: string, added: ReturnType<typeof codePart>["added"]): CodeInput["newCases"] {
+  if (!existsSync(join(repo, TABLE_FILE))) return undefined;
+  try {
+    const seconds = readTableFiles(repo);
+    const cases = added();
+    if (!cases) throw new Error("git can't read the diff");
+    return cases.filter(({ file }) => Number(seconds[file]) >= SLOW_FILE_SECS);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    console.error(`${toolCmd.prd}: the brief goes without the new cases of slow test files: ${why}`);
+    return { why };
+  }
+}
+
 /** What the code brief of TOPIC at TIP in ROUND is told; PLAN and PRD null for a HOTFIX. */
 export async function codeInput(
   { topic, tip, round }: { topic: string; tip: string; round: string },
@@ -240,7 +262,11 @@ export async function codeInput(
   const repo = repoHere();
   const trunk: string = config.branches.trunk;
   const whole = hotfix || codeParts(plan) !== null;
-  const { start, ...part } = codePart({ records: recordsDir(), topic, tip, repo, trunk }, round, whole);
+  const { start, added, ...part } = codePart(
+    { records: recordsDir(), topic, tip, repo, trunk },
+    round,
+    whole,
+  );
   const own = {
     ...part,
     // Its merge list starts where the diff does: slices merged before the go already have it (RISA-3099).
@@ -248,6 +274,7 @@ export async function codeInput(
     // The running topics' hot files, for the slice rules' code checks (RISA-2117).
     hot: runningTopics(repo, topic),
     rerun: rerunOf(repo, topic),
+    newCases: slowCases(repo, added),
   };
   if (hotfix) {
     const { items, messages } = await hotfixAim(topic, tip, trunk);

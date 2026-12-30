@@ -148,6 +148,26 @@ describe("the brief", () => {
     expect(partOf("code", { ...again, refused: "x\ny\n" }, "refused")?.text).toContain("\n> x\n> y\n\n");
   });
 
+  it("the code brief lists the new cases of slow files after the diff, or why it can't, and has no part for none", () => {
+    const input = (newCases) => ({
+      plan: { topic: "t", text: "## Slice 1: x\n", prd: null },
+      code: { ...CODE, newCases },
+    });
+    for (const none of [undefined, []]) expect(names("code", input(none))).not.toContain("new-cases");
+    const cases = [
+      { file: "a.test.mjs", suite: "oven", title: "bakes" },
+      { file: "a.test.mjs", suite: "", title: "", row: '["rye", 1],', maybe: true },
+    ];
+    const order = names("code", input(cases));
+    expect(order[order.indexOf("diff") + 1]).toBe("new-cases");
+    const listed = partOf("code", input(cases), "new-cases");
+    expect(listed).toMatchObject({ cases, why: null });
+    for (const said of ["a.test.mjs", "oven", "bakes", '["rye", 1],']) expect(listed?.text).toContain(said);
+    const unread = partOf("code", input({ why: "no table here" }), "new-cases");
+    expect(unread).toMatchObject({ cases: null, why: "no table here" });
+    expect(unread?.text).toContain("no table here");
+  });
+
   it("the plan and code briefs carry the commandments, saying whether any were passed; the others don't (RISA-2323)", () => {
     const code = { plan: { topic: "t", text: "## Slice 1: x\n", prd: null }, code: CODE };
     for (const [kind, extra] of [
