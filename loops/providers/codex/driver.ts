@@ -144,7 +144,6 @@ export async function drive(spec: DriverSpec): Promise<void> {
   const chatFile = spec.chatFile
     ? chatFileOf({
         file: spec.chatFile,
-        resumed: !!spec.threadId,
         log,
         unsaved: (u) => companion?.tell({ tell: "unsaved", ...u }),
         saved: (id, isIn) => facts.saved(id, isIn),

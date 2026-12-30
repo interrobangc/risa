@@ -1,5 +1,5 @@
 // The conversation file of a launch (chat-file.ts), written on the real disk: what a fault of it costs.
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { completed, start, wait, withCompanion } from "../../test-support/codex-driver-fixture.ts";
@@ -7,7 +7,6 @@ import { scaledWait } from "../../test-support/test-limits.mjs";
 import { testTempDir } from "../../test-support/test-temp.mjs";
 import { saidHash } from "../said.ts";
 import { chatFileOf } from "./chat-file.ts";
-import { entriesAfter, isWhole } from "./chat-read.ts";
 import { wrote } from "./wrote.ts";
 import { codexAsideSession, codexChatFile, codexTurnsSession } from "./files.ts";
 
@@ -31,10 +30,9 @@ function launch() {
   const kept = [];
   /** What happens as a text's line is in the file. */
   const on = { saved: () => {} };
-  const make = (resumed = false) =>
+  const make = () =>
     chatFileOf({
       file,
-      resumed,
       log: () => {},
       unsaved: (u) => lost.push(u),
       saved: (id, isIn) => {
@@ -47,23 +45,6 @@ function launch() {
   const shut = (is) => chmodSync(file, is ? 0o444 : 0o644);
   return { root, dir, file, lost, kept, on, make, lines, texts, shut };
 }
-
-it("made for a thread that had begun before says so in its first line, which is no message; one still there doesn't", () => {
-  const l = launch();
-  l.make().completed(say("a1", "one"));
-  l.make(true).completed(say("a2", "two"));
-  expect([isWhole(l.file), l.texts()]).toEqual([true, ["one", "two"]]);
-  rmSync(l.file);
-  // Not to be made at first: the first line comes with the first message.
-  chmodSync(l.dir, 0o555);
-  const chat = l.make(true);
-  chmodSync(l.dir, 0o755);
-  chat.completed(say("a3", "three"));
-  expect(isWhole(l.file)).toBe(false);
-  expect(entriesAfter(l.file).entries.map((e) => [e.role, e.text])).toEqual([["assistant", "three"]]);
-  l.make(true).completed(say("a4", "four"));
-  expect([isWhole(l.file), l.lines().length]).toEqual([false, 3]);
-});
 
 it("is made at the start, and keeps what comes while it can't be written, in order", () => {
   const l = launch();

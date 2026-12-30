@@ -7,7 +7,8 @@
 //   its owner. Where the hub isn't at FROM, nothing is stored and the answer is `{ position }`, where it is. Else
 //   each entry goes in once, the messages a `mail` entry names are marked seen where its token claimed them, and the
 //   position is TO, which may be lower: a file that shrank is read again. END says TO is the file's end; only then
-//   is the conversation caught up, but for a PARTIAL file, and closed (CLOSEDAT: its run is over) or open again (none). A PROJECT that isn't switched on to
+//   is the conversation caught up (never, where its file may be REMADE and it began before the project was last switched
+//   on), and closed (CLOSEDAT: its run is over) or open again (none). A PROJECT that isn't switched on to
 //   phone chat is refused as `off`, nothing stored.
 // - run_turns.positions({ conversations }): of each that is a name's there, whose, how far it is stored, and by which
 //   run's file.
@@ -51,8 +52,8 @@ export type AppendAsk = {
   end: boolean;
   closedAt?: string | null;
   entries: RunTurnEntry[];
-  /** The file lacks the conversation's start: its end makes it caught up only where it was before. */
-  partial?: boolean;
+  /** The file may have been made anew, or have lost a message: it proves nothing of what was said before the project was last switched on. */
+  remade?: boolean;
   /** They are of another file of RUN's than the one the position is in: that stays the launch's it was. */
   beside?: boolean;
 };
@@ -113,6 +114,21 @@ async function trim(t: Tx) {
   );
 }
 
+/**
+ * Whether CONVERSATION of PROJECT's began before the project was last switched on: what was said until then may be in
+ * session_turns alone.
+ */
+async function beganBefore(t: Tx, conversation: string, project: string): Promise<boolean> {
+  const [r] = await t.query(
+    `select exists (select 1 from console_conversations c where c.conversation = $1 and c.bound_at < p.switched_at)
+       or exists (select 1 from session_turns s where s.project = $2 and s.run = $1 and s.at < p.switched_at)
+       or exists (select 1 from run_turns r where r.conversation = $1 and r.at < p.switched_at) as yes
+     from console_projects p where p.project = $2`,
+    [conversation, project],
+  );
+  return r.yes;
+}
+
 async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
   need("run_turns.append", a, "project", "name", "machine", "run", "conversation");
   if (!isOffset(a.from) || !isOffset(a.to)) throw new Error("run_turns.append: from and to are byte offsets");
@@ -152,15 +168,16 @@ async function append(db: Db, a: AppendAsk): Promise<AppendAnswer> {
       : [];
     for (const e of entries)
       if (e.role === "mail" && e.token) await markSeen(t, String(e.text).split(","), e.token);
+    const before = !!a.end && !!a.remade && (await beganBefore(t, a.conversation, a.project));
     const [moved] = await t.query(
       `update run_logs l set position = $2, machine = $3, published_at = now(),
          run = case when $7::boolean then l.run else $4 end,
-         caught_up_at = case when $5::boolean and not $8::boolean then coalesce(l.caught_up_at, now()) else l.caught_up_at end,
+         caught_up_at = case when $8::boolean then null when $5::boolean then coalesce(l.caught_up_at, now()) else l.caught_up_at end,
          closed_at = case when $5::boolean then $6::timestamptz else l.closed_at end
        from (select caught_up_at, closed_at from run_logs where conversation = $1) was
        where l.conversation = $1
        returning (l.caught_up_at, l.closed_at) is distinct from (was.caught_up_at, was.closed_at) as turned`,
-      [a.conversation, a.to, a.machine, a.run, !!a.end, a.closedAt ?? null, !!a.beside, !!a.partial],
+      [a.conversation, a.to, a.machine, a.run, !!a.end, a.closedAt ?? null, !!a.beside, before],
     );
     if (added.length || moved.turned) await t.query("select pg_notify('run_turns', $1)", [a.project]);
     await trim(t);

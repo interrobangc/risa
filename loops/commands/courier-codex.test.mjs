@@ -14,7 +14,6 @@ import {
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { takeMark } from "../messaging/door.ts";
-import { LATE_LINE } from "../providers/codex/files.ts";
 import { closeRun } from "../sessions/chat-close.ts";
 import { noteStop } from "../sessions/chat-logs.ts";
 import * as chat from "../sessions/chat-run.ts";
@@ -304,7 +303,7 @@ describe("a Codex launch that is over", CASE, () => {
     await soon(() => [old.file(), existsSync(old.talk)]).toEqual([null, false]);
     await OPS["console.switch"](db, { project: m.project });
     writeRecord(m.sessions, "scout", { cli: "codex", launchId: "codex-1", chat: 1, ended: undefined });
-    launched(m, 42, JSON.parse(LATE_LINE), line("a3", "three"));
+    launched(m, 42, line("a3", "three"));
     await soon(() => rolesOf(m)).toEqual([
       ["assistant", "one"],
       ["assistant", "three"],

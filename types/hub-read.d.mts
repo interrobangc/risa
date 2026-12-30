@@ -396,8 +396,9 @@ export interface CourierRow {
  * `caught_up_at`, else `session_turns`. But `session_turns` too while that row has a `closed_at` and `session_turns`
  * has a turn of the conversation (its `run`) with an `at` after it: someone resumed it by hand, outside Risa, and
  * only `session_turns` follows it until a run of Risa's holds it again. Switching a project off empties
- * `caught_up_at` of its conversations: each is read in `session_turns` until the project is on and all of it is in
- * `run_turns`, which it never is where what was said meanwhile, or before the project was first on, is gone.
+ * `caught_up_at` of its conversations: each is read in `session_turns` until the project is on and its file is
+ * read to the end again. A Codex conversation from before the project was last switched on stays there for good: its
+ * file may lack what was said until then.
  */
 export interface RunTurnRow {
   seq: number;

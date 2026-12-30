@@ -46,8 +46,6 @@ export type LogRun = RunRef & {
   writtenAt: number;
   /** Its transcript may be removed and made anew under the same name. */
   rereads: boolean;
-  /** Whether its transcript has the conversation from its first message on. */
-  isWhole(): boolean;
   /** TAIL: a last line with no newline too. */
   entries(opts: { from: number; maxBytes: number; tail?: boolean }): LogEntries;
   said(ask: SaidAsk): string | null;
@@ -373,7 +371,7 @@ export function startPublisher(
       ...who,
       from: f.stored,
       ...a,
-      ...(a.end && !log.read.isWhole() ? { partial: true } : {}),
+      remade: log.read.rereads,
     });
     if ("refused" in answer) {
       if (answer.refused === "off") {

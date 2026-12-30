@@ -87,7 +87,7 @@ function lastWrite(run: chat.Run, file: chat.RunFile): number | null {
 function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
   const read = runs.flatMap((run): LogHere["runs"] => {
     const { held, transcript, writtenAt } = run;
-    const { entries, said, discard, isWhole } = wroteOf(run, run.program) ?? {};
+    const { entries, said, discard } = wroteOf(run, run.program) ?? {};
     if (!entries || !said) return [];
     return [
       {
@@ -96,7 +96,6 @@ function readable({ conversation, runs, stops }: logs.Log): LogHere[] {
         transcript,
         writtenAt,
         rereads: !!discard,
-        isWhole: () => isWhole?.(transcript) ?? true,
         entries: (opts) => entries(transcript, opts),
         said: (ask) => said(transcript, ask),
       },
