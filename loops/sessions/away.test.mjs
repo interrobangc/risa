@@ -8,7 +8,7 @@ import { withHand } from "../providers/claude/settings.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
 import { HUB_STATE, inQuietPeriod } from "../store/live-backend.ts";
-import { childEnv } from "../test-support/test-env.mjs";
+import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -181,7 +181,7 @@ it("the guard goes by the copy, inside its hook's own time limit, with a hub tha
     const r = runShort("sh", ["-c", command], {
       ...{ encoding: "utf8", limit: timeout },
       // No link to a release, whose own hand would run.
-      env: childEnv({
+      env: toolChildEnv({
         ...{ HOME: home, RISA_HUB_URL, PATH: process.env.PATH, RISA_CONTEXT_LINK: "" },
         ...{ RISA_SESSION_NAME: "backlog", RISA_SESSIONS_DIR: sessions, RISA_SESSION_PID },
         // The wait a real hook has, not the tests' longer one.
@@ -193,7 +193,10 @@ it("the guard goes by the copy, inside its hook's own time limit, with a hub tha
       }),
     });
     expect([r.status, r.signal], String(r.stderr)).toEqual([0, null]);
-    expect(JSON.parse(String(r.stdout)).hookSpecificOutput.permissionDecision).toBe("deny");
+    const said = JSON.parse(String(r.stdout)).hookSpecificOutput;
+    expect(said.permissionDecision).toBe("deny");
+    // The copy's own reason: a guard that couldn't check refuses too, and gives another.
+    expect(said.permissionDecisionReason).toContain(on(T0).why);
   } finally {
     silent.close();
   }

@@ -35,7 +35,11 @@ it("refuses a question dialog and holds no call for it, where any other call is 
       env,
       now,
     );
-  expect(JSON.parse(start("AskUserQuestion", "q1")).hookSpecificOutput.permissionDecision).toBe("deny");
+  expect(JSON.parse(start("AskUserQuestion", "q1")).hookSpecificOutput).toMatchObject({
+    permissionDecision: "deny",
+    // Not a guard that couldn't check, which refuses too.
+    permissionDecisionReason: expect.stringContaining("Nobody watches"),
+  });
   expect(start("Glob", "g1")).toBe("");
   const held = readHeartbeats(join(root, ".loops", ".heartbeat"), () => true);
   expect(held.flatMap((h) => Object.keys(h.running ?? {}))).toEqual(["g1"]);
