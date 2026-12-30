@@ -133,6 +133,19 @@ describe("a send's address", () => {
     expect(s.sent()).toMatchObject([{ session }]);
   });
 
+  it("of a closed lead in a project known to the store alone is refused, and named when it can't be read (RISA-1427)", () => {
+    const s = sender();
+    const given = { project: "faraway", text: TEXT, resolve: true, ...s.opts };
+    const closedLead = (/** @type {string} */ project, /** @type {string} */ name) =>
+      project === "faraway" && name === "lead-piers";
+    expect(() => send({ ...given, to: "lead-piers" }, factsOf({ closedLead }))).toThrow(/no open lead/);
+    const unread = factsOf({ closedLead: never("the leads") });
+    expect(() => send({ ...given, to: "lead-piers" }, unread)).toThrow(/can't be read/);
+    expect(s.sent()).toEqual([]);
+    send({ ...given, to: "lead-tides" }, factsOf({ closedLead }));
+    expect(s.sent()).toMatchObject([{ session: "lead-tides" }]);
+  });
+
   it.each(["alpha", "beta"])(
     "of a bare topic, sent from %s with the project's checkout, is its orchestrator's session",
     (machine) => {
@@ -217,9 +230,9 @@ describe("a send's address", () => {
       expect(() => send({ ...from, to, ...s.opts }, facts("mill"))).toThrow(/message mill --to backlog/);
     expect([s.sent(), s.waiting()]).toEqual([[], []]);
     send({ ...from, to: "backlog", ...s.opts }, facts(null));
-    // Another session's reaches the coordinator, and another project's backlog is asked nothing of.
+    // Another project's backlog is asked nothing of.
     const unasked = factsOf({ chatOf: never("the shared chat") });
-    send({ ...from, session: "prd-rye", to: "backlog", ...s.opts }, unasked);
+    send({ ...from, session: "prd-rye", to: "backlog", ...s.opts }, facts(null));
     send({ ...from, project: "mill", to: "backlog", ...s.opts }, unasked);
     expect(s.sent()).toHaveLength(3);
   });

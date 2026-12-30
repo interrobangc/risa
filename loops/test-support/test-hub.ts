@@ -177,7 +177,11 @@ export function recordsHub() {
       return (set(a.kind, a.key, a.record), { written: true });
     }
     if (op === "records.list") return list(a.kind);
-    if (op === "records.delete") return { deleted: rows.delete(id(a.kind, a.key)) ? "deleted" : null };
+    if (op === "records.delete") {
+      const at = rows.get(id(a.kind, a.key))?.record.at;
+      if (a.ifAt !== undefined && a.ifAt !== at) return { deleted: null };
+      return { deleted: rows.delete(id(a.kind, a.key)) ? "deleted" : null };
+    }
     throw new Error(`the stand-in hub has no ${op}`);
   };
   return { hub, list, set };

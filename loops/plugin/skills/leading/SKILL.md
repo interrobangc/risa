@@ -35,7 +35,7 @@ For a lead `risa session leads` calls not chartered. The user opens your chat fo
 
 ## A correction
 
-When the user corrects or changes something in your chat, repeat it in one line. Where it changes what you own, decide or bring to them, change the charter's text and save it by the same command, quoting them: `risa session charter --from <file> --okayed "<their words>"`. Where it doesn't, a line in the record is enough.
+When the user corrects or changes something in your chat, repeat it in one line. Where it changes anything under the four headings (what you own, decide or bring to them, or when you are done), change the charter's text and save it by the same command, quoting them: `risa session charter --from <file> --okayed "<their words>"`. Where it doesn't, a line in the record is enough.
 
 ## The end
 

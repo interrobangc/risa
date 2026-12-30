@@ -84,7 +84,7 @@ describe("the context decision", () => {
   });
 
   it("nudges after the wait, once", () => {
-    expect(decide()).toEqual([{ type: "nudge", session: "prd-x", pid: 100 }]);
+    expect(decide()).toMatchObject([{ type: "nudge", session: "prd-x", pid: 100 }]);
     expect(decide({ sizes: { "prd-x": over({ nudgeAt: ago(MIN) }) } })).toEqual([]);
   });
 
@@ -187,7 +187,7 @@ describe("a managed backlog session", () => {
   const deliveredAt = NOW - WAIT;
 
   it("is nudged and then asked under its own name, the question defaulting to keep going", () => {
-    expect(decide(facts(over()))).toEqual([{ type: "nudge", session: "backlog", pid: 100 }]);
+    expect(decide(facts(over()))).toMatchObject([{ type: "nudge", session: "backlog", pid: 100 }]);
     const [a] = decide(facts(delivered));
     expect(a).toMatchObject({ type: "ask", session: "backlog", topic: "backlog", recommend: "leave it" });
     expect(a.text).toBe(
@@ -217,7 +217,7 @@ describe("a managed backlog session", () => {
 
   it("covers a named backlog session", () => {
     const named = backlog({ name: "backlog-tax" });
-    expect(decide({ sessions: [named], sizes: { "backlog-tax": over() } })).toEqual([
+    expect(decide({ sessions: [named], sizes: { "backlog-tax": over() } })).toMatchObject([
       { type: "nudge", session: "backlog-tax", pid: 100 },
     ]);
   });
@@ -248,7 +248,7 @@ describe("a managed inbox session", () => {
   const yes = { a1: question({ topic: "inbox", answeredAt: ago(1), answer: CONTEXT_OPTIONS[0] }) };
 
   it("is nudged, asked under its own name, and rotated with no brief", () => {
-    expect(decide({ sessions: [inbox()], sizes: { inbox: over() } })).toEqual([
+    expect(decide({ sessions: [inbox()], sizes: { inbox: over() } })).toMatchObject([
       { type: "nudge", session: "inbox", pid: 100 },
     ]);
     const [a] = decide({ sessions: [inbox()], sizes: { inbox: delivered } });
@@ -273,7 +273,7 @@ describe("a managed inbox session", () => {
   it("is followed up from its one limit, the soft one, and its question defaults to rotate", () => {
     const at170 = over({ size: 170_000 });
     const f = { sessions: [inbox()], sizes: { inbox: at170 }, inboxLimit: 160_000 };
-    expect(decide(f)).toEqual([{ type: "nudge", session: "inbox", pid: 100 }]);
+    expect(decide(f)).toMatchObject([{ type: "nudge", session: "inbox", pid: 100 }]);
     const [a] = decide({ ...f, sizes: { inbox: { ...delivered, size: 170_000 } } });
     expect(a).toMatchObject({ type: "ask", recommend: CONTEXT_OPTIONS[0] });
     expect(contextDefault("inbox")).toBe(CONTEXT_OPTIONS[0]);
@@ -347,7 +347,10 @@ describe("an area's lead (RISA-1427)", () => {
 
   it("is nudged past its own limit, then rotated with no question, with the brief it wrote", () => {
     expect(decide(at({}, 240_000))).toEqual([]);
-    expect(types(decide(at({ nudgeAt: undefined, nudgeDeliveredAt: undefined })))).toEqual(["nudge"]);
+    // Told its own limit, by which the mark of its size is made again (step-context.ts).
+    expect(decide(at({ nudgeAt: undefined, nudgeDeliveredAt: undefined }))).toMatchObject([
+      { type: "nudge", limit: 250_000 },
+    ]);
     const [rotated, ...rest] = decide(at({}));
     expect([rotated, rest]).toMatchObject([{ type: "rotate-backlog", brief: false }, []]);
     expect(decide({ ...at({}), briefs: { "lead-tides": NOW } })).toMatchObject([{ brief: true }]);

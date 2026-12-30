@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HARBOUR, leadProject, leadRow } from "../test-support/lead-fixture.ts";
 import { recordsHub } from "../test-support/test-hub.ts";
 import { closeLead, leadNotes, leadOf, markChartered, openLeads, putLead } from "./area-leads.ts";
@@ -57,6 +58,33 @@ describe("the open leads", () => {
     expect(leadOf("cove", "piers", { hub })).toBeNull();
   });
 
+  it("one changed between its read and its closing is read again, and closed all the same", () => {
+    const store = recordsHub();
+    putLead(leadRow("cove", "locks"), { hub: store.hub });
+    let raced = false;
+    const racing = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "records.delete" && !raced) {
+        raced = true;
+        markChartered(/** @type {any} */ (leadOf("cove", "locks", store)), "h1", NOW, store);
+      }
+      return store.hub(op, args);
+    };
+    expect(closeLead("cove", "locks", { hub: racing })).toBe(true);
+    expect([raced, leadOf("cove", "locks", store)]).toEqual([true, null]);
+  });
+
+  it("one opened anew between the two is left to its own request", () => {
+    const store = recordsHub();
+    putLead(leadRow("cove", "locks"), { hub: store.hub });
+    const racing = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "records.delete" && leadOf("cove", "locks", store)?.request === "r1")
+        store.set("area-lead", "cove/locks", { ...leadRow("cove", "locks", { request: "r2" }), at: "later" });
+      return store.hub(op, args);
+    };
+    expect(closeLead("cove", "locks", { request: "r1", hub: racing })).toBe(false);
+    expect(leadOf("cove", "locks", store)?.request).toBe("r2");
+  });
+
   it("the hub itself keeps the first lead of an area, and the last charter written on it", () => {
     expect(putLead(leadRow("cove", "buoys"), { env })).toBe(true);
     expect(putLead(leadRow("cove", "buoys", { request: "r2" }), { env })).toBe(false);
@@ -103,6 +131,8 @@ describe("a lead asked for", () => {
     expect(() => ask("gulls", { topics: ["lead-gulls"] })).toThrow(/topic/);
     mkdirSync(join(main, ".loops", "lead-reefs"));
     expect(() => ask("reefs")).toThrow(/topic/);
+    // A store on the machine for other projects isn't this one's own.
+    expect(() => ask("gulls", { over: { RISA_CONFIG: FIXTURE_CONFIG } })).toThrow(/private store/);
     expect(() => ask("gulls", { over: { RISA_INBOX_STORE: join(root, "none") } })).toThrow(/private store/);
     expect(() => note(leadNotes(HARBOUR, "gulls").record)).toThrow();
   });

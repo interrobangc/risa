@@ -80,14 +80,14 @@ describe("the context follow-up's act", () => {
   it("nudges, keeps an answer, and clears an entry with its open question", () => {
     const { calls, context } = act(
       [
-        { type: "nudge", session: "prd-y", pid: 200 },
+        { type: "nudge", session: "prd-y", pid: 200, limit: 250_000 },
         { type: "answered", session: "prd-x", pid: 100, answer: "leave", askId: "a3" },
         { type: "clear", session: "prd-z", askId: "a4" },
       ],
       { entries: { "prd-x": { pid: 100, askId: "a3" }, "prd-z": { pid: 300, askId: "a4" } } },
     );
     expect(calls).toEqual([
-      ["nudge", { session: "prd-y", pid: 200, limit: 225_000, now: NOW }],
+      ["nudge", { session: "prd-y", pid: 200, limit: 250_000, now: NOW }],
       ["settle", "a4"],
     ]);
     expect(context).toEqual({ "prd-x": { pid: 100, askId: "a3", answer: "leave" } });

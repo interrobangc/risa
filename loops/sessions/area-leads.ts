@@ -108,8 +108,14 @@ export function closeLead(
   area: string,
   { request, ...opts }: HubKindOpts & { request?: string } = {},
 ): boolean {
-  if (request !== undefined && leadOf(project, area, opts)?.request !== request) return false;
-  return deleteHubRecord({ kind: KIND, key: keyOf(project, area), ...opts }).deleted !== null;
+  for (let tries = 0; tries < 10; tries++) {
+    const lead = leadOf(project, area, opts);
+    if (!lead || (request !== undefined && lead.request !== request)) return false;
+    // Only the row as read: one changed or opened anew meanwhile is judged again.
+    const { deleted } = deleteHubRecord({ kind: KIND, key: keyOf(project, area), ifAt: lead.at, ...opts });
+    if (deleted !== null) return true;
+  }
+  throw new Error(`the row of the lead ${keyOf(project, area)} kept changing as it was closed: try again`);
 }
 
 /**

@@ -519,6 +519,36 @@ export function openRequest(dir: string, id: string): SessionRequest {
   });
 }
 
+/**
+ * Takes the request ID of a session this machine is about to open again, whichever machine's it was, as confirmed: its
+ * start watch is over, so nothing gives it up later. Why it can't be: it was given up or withdrawn meanwhile; else null.
+ */
+export function takeOver(dir: string, id: string, now: number): string | null {
+  const hub = hubOf(dir);
+  if (!hub) return null;
+  let state: SessionRequest["state"] | null = null;
+  const at = new Date(now).toISOString();
+  try {
+    changeRow(
+      hub,
+      dir,
+      id,
+      (current) => {
+        ({ state } = current);
+        const starting = (state === "opened" || state === "pending") && !current.confirmedAt;
+        return starting
+          ? { ...current, state: "opened", doneAt: current.doneAt ?? at, confirmedAt: at }
+          : null;
+      },
+      { own: false, take: true },
+    );
+  } catch (e) {
+    // Dropped a day after it was settled: there is nothing left to watch.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  return state === "failed" || state === "cancelled" ? `its request ${id} was ${state}` : null;
+}
+
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
 export function markRequest(dir: string, id: string, fields: { tellFailed?: string; liveToldAt?: string }) {
   const hub = hubOf(dir);

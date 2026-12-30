@@ -9,7 +9,7 @@ import { recordsHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { leadFields } from "./lead-door.ts";
 import { readState } from "./state.ts";
-import { areaLeadsStep, forgetClosed, leadsKept } from "./step-area-leads.ts";
+import { areaLeadsStep, forgetClosed, leadsKept, standingOf } from "./step-area-leads.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { stepDoor } from "./step-door.ts";
 import { takeStep } from "./step.ts";
@@ -27,9 +27,17 @@ const lead = (/** @type {string} */ area, minutes = 60) => ({
 
 /**
  * One take of the step.
- * @param {{ leads?: any[], records?: any[], live?: Set<string> | null, down?: boolean, state?: object, dryRun?: boolean }} given
+ * @param {{ leads?: any[], records?: any[], live?: Set<string> | null, down?: boolean, state?: object, dryRun?: boolean, requests?: any[] }} given
  */
-const take = ({ leads = [], records = [], live = new Set(), down = false, state = {}, dryRun = false }) => {
+const take = ({
+  leads = [],
+  records = [],
+  live = new Set(),
+  down = false,
+  state = {},
+  dryRun = false,
+  requests = [],
+}) => {
   const dir = testTempDir("area-leads-");
   const p = {
     main: dir,
@@ -38,6 +46,9 @@ const take = ({ leads = [], records = [], live = new Set(), down = false, state 
     asks: join(dir, "asks"),
   };
   mkdirSync(p.asks);
+  mkdirSync(p.requests);
+  for (const r of requests)
+    writeFileSync(join(p.requests, `${r.id}.json`), JSON.stringify({ requestedAt: "2027-01-15", ...r }));
   writeFileSync(p.state, JSON.stringify(state));
   const store = recordsHub();
   for (const l of leads) store.set("area-lead", `${PROJECT}/${l.area}`, l);
@@ -88,9 +99,40 @@ describe("the open leads a tick reads", () => {
 
   it("leaves one just asked for to the start watch, until it is confirmed or late", () => {
     const at = { up: new Set(), liveOnHub: () => new Set(), now: NOW };
-    const kept = (/** @type {number} */ minutes, /** @type {boolean} */ confirmed) =>
-      leadsKept([lead("tides", minutes)], /** @type {any} */ ({ ...at, confirmed: () => confirmed })).length;
-    expect([kept(5, false), kept(5, true), kept(16, false)]).toEqual([0, 1, 1]);
+    const kept = (/** @type {number} */ minutes, /** @type {object} */ request) => {
+      const standing = (/** @type {any} */ _l, /** @type {boolean} */ late) =>
+        standingOf(/** @type {any} */ (request), { here: "galley", late });
+      return leadsKept([lead("tides", minutes)], { ...at, standing }).length;
+    };
+    const confirmedAt = new Date(NOW).toISOString();
+    const [here, away] = ["galley", "skiff"].map((machine) => ({ state: "opened", machine }));
+    expect([kept(5, { ...here, confirmedAt }), kept(5, away), kept(16, away)]).toEqual([1, 0, 1]);
+    // This machine's own is its watch's however late: after a long outage the watch settles it, not the keep-alive.
+    expect([kept(16, here), kept(600, { ...here, state: "pending" })]).toEqual([0, 0]);
+    expect(kept(600, { ...here, state: "failed" })).toBe(0);
+    expect([kept(5, undefined), kept(600, undefined)]).toEqual([0, 1]);
+  });
+
+  it("takes back the row of one whose request was given up or withdrawn, on a real run alone", () => {
+    const leads = [
+      { ...lead("tides"), request: "r1" },
+      { ...lead("piers"), request: "r2" },
+    ];
+    const given = { leads };
+    const requests = [
+      { id: "r1", name: "tides", session: "lead-tides", role: "lead", state: "failed" },
+      {
+        id: "r-piers",
+        name: "piers",
+        session: "lead-piers",
+        role: "lead",
+        state: "opened",
+        confirmedAt: "x",
+      },
+    ];
+    expect(take({ ...given, requests }).why).toEqual({ piers: null });
+    expect(take({ ...given, requests }).lines.join()).toContain("lead-tides");
+    expect(take({ ...given, requests, dryRun: true }).lines).toEqual([]);
   });
 
   it("says another kind's live session of a lead's name", () => {
@@ -121,7 +163,14 @@ describe("the record a lead is opened with", () => {
     expect(readRecord(sessions, "lead-tides")).toMatchObject({
       ...{ kind: "backlog", role: "lead", remote: "lead - tides", model: "opus", managed: true },
     });
-    expect(leadFields(lead("tides"), { model: "fable" }).model).toBe("fable");
+    const last = { model: "fable", leadRequest: "r-tides" };
+    expect(leadFields(lead("tides"), last).model).toBe("fable");
+    // An earlier lead's of the area lends it nothing.
+    expect(leadFields(lead("tides"), { ...last, leadRequest: "r-old", cli: "codex" })).toMatchObject({
+      model: "opus",
+      cli: undefined,
+      leadRequest: "r-tides",
+    });
     door.recordKept("tender");
     expect(readRecord(sessions, "tender")).toMatchObject({ kind: "tender" });
   });

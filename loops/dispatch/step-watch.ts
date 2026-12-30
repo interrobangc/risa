@@ -128,8 +128,9 @@ export function actOnWatch(
     }
     say(`session watch ${r.id}: refused, but ${r.session} came up after all`);
     // A lead's row was taken back with its refusal, and nothing would keep it.
-    const unkept = isLead(r) ? door.putLead(r, now) : null;
+    const unkept = isLead(r) ? door.putLead({ ...r, retried: undefined }, now) : null;
     if (unkept !== null) say(`  ${r.session} is up with no open lead of its own: ${unkept}`);
+    else if (isLead(r)) door.writeRecord(r.session, { leadRequest: r.id });
     // Stamped even when the send fails (tellFailed says so): told once.
     door.markRequest(r.id, { liveToldAt: new Date(now).toISOString() });
     door.tell(r, askerText(r, { outcome: "up" }), say);

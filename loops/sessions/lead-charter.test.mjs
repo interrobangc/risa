@@ -1,12 +1,13 @@
 // A lead's charter saved and told (lead-charter.ts), and a lead closed on the user's word (lead-close.ts), on a
 // migrated hub and a real private store; the messages are caught at the send. Fictional areas.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { HARBOUR, leadProject, leadRow } from "../test-support/lead-fixture.ts";
-import { closeLead, leadNotes, leadOf, putLead } from "./area-leads.ts";
+import { closeLead, leadNotes, leadOf, markChartered, putLead } from "./area-leads.ts";
 import { HEADINGS, charterProblem, saveCharter } from "./lead-charter.ts";
-import { closeByWord, comesBack } from "./lead-close.ts";
+import { closeByWord, comesBack, signedOff } from "./lead-close.ts";
+import { listLeads } from "./lead-request.ts";
 import { RequestError } from "./request-error.ts";
 
 const TEXT = HEADINGS.map((h) => `## ${h}\n\nThe tide tables: ${h.toLowerCase()}.`).join("\n\n");
@@ -106,6 +107,28 @@ describe("a charter", () => {
     expect(reached()).toEqual([`${HARBOUR}: coordinator`, "bay: backlog"]);
   });
 
+  it("whose note isn't the one the row has is said in the list, and the same command writes it", async () => {
+    await charter();
+    const listed = () => listLeads({ main: made.main, env: made.env });
+    expect(listed()).not.toContain("cut off");
+    const read = /** @type {any} */ (row());
+    // Another charter of the lead's, marked on the row and cut off before its note.
+    markChartered(read, "another", Date.now(), { env: made.env });
+    expect(listed()).toContain("cut off");
+    await charter();
+    expect(listed()).not.toContain("cut off");
+  });
+
+  it("is no other project's lead's to save, of the same name", async () => {
+    const elsewhere = join(made.root, "cove");
+    mkdirSync(elsewhere, { recursive: true });
+    const file = join(made.root, "charter.md");
+    writeFileSync(file, TEXT);
+    const given = { main: elsewhere, env: as("lead-tides"), send: () => send, chat: () => null };
+    await expect(saveCharter(["--from", file, "--okayed", YES], given)).rejects.toThrow(RequestError);
+    expect([sent, row()?.charteredAt]).toEqual([[], null]);
+  });
+
   it("is only an open lead's to save", async () => {
     await expect(charter(TEXT, { by: "researcher-gulls" })).rejects.toThrow(RequestError);
     closeLead(HARBOUR, "tides", { env: made.env });
@@ -134,6 +157,14 @@ describe("a lead closed", () => {
     failing = "lead-tides";
     await expect(close("coordinator", "--by", "the tides are done")).rejects.toThrow(/outbox/);
     expect(row()).not.toBeNull();
+  });
+
+  it("signing off closes the one its request opened, never a later lead of the area, nor with no hub", () => {
+    expect(signedOff("lead-tides", "r0", made.env)).toBe(false);
+    expect(row()).not.toBeNull();
+    expect(() => signedOff("lead-tides", "r1", { ...made.env, RISA_HUB_URL: "" })).toThrow(/hub/);
+    expect(signedOff("lead-tides", "r1", made.env)).toBe(true);
+    expect(row()).toBeNull();
   });
 
   it("is said to come back after a plain end only while it is open", () => {

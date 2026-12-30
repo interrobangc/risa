@@ -111,6 +111,9 @@ describe("the open leads of areas (RISA-1427)", () => {
     const facts = { now: NOW, tick, spent: () => null, leads: [lead("tides"), lead("piers")] };
     actOnKept([{ ...open, kind: "lead-piers" }], /** @type {any} */ (facts), fake.door, () => {});
     expect(fake.calls[0]).toEqual(["recordKept", "lead-piers", lead("piers").lead]);
+    const gone = fakeDoor({ accountAt: "t1", leadGone: "it was closed meanwhile" });
+    actOnKept([{ ...open, kind: "lead-piers" }], /** @type {any} */ (facts), gone.door, () => {});
+    expect(gone.calls).toEqual([]);
   });
 
   it("aren't while live elsewhere, nor where another machine leads; one that is up is left", () => {

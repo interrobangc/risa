@@ -60,6 +60,14 @@ describe("the decision", () => {
     expect(decide({ requests: [lead], sessions: full, max }).action).toBe("open");
   });
 
+  it("a lead's process may be another project's of the same area: only a record here serves its request", () => {
+    const lead = req("r1", "tides", { role: "lead", session: "lead-tides", remote: "lead - tides" });
+    const processes = ["claude --remote-control lead - tides You are"];
+    expect(decide({ requests: [lead], processes }).action).toBe("open");
+    const sessions = [live("lead-tides", { role: "lead" })];
+    expect(decide({ requests: [lead], processes, sessions }).action).toBe("serve");
+  });
+
   it("takes the oldest pending request", () => {
     const d = decide({ requests: [req("r1", "old"), req("r2", "new")] });
     expect(d).toMatchObject({ action: "open", request: { id: "r1" } });

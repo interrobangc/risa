@@ -253,11 +253,13 @@ describe("a send with no address, to the own project", () => {
 });
 
 it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {
-  const chatOf = () => sendFacts(main, { env }).chatOf();
+  const chatOf = (by = "coordinator") => sendFacts(main, { env }).chatOf(by);
   expect(chatOf()).toBeNull();
   vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
   onTestFinished(() => void vi.mocked(sharedOf).mockReset());
   expect(chatOf()).toBe("mill");
+  // A lead's words to the user go there too; any other session's may go by the coordinator.
+  expect([chatOf("lead-tides"), chatOf("prd-rye")]).toEqual(["mill", null]);
   session("backlog", { kind: "backlog" });
   expect(chatOf()).toBe("mill");
 });

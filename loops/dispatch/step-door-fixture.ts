@@ -32,6 +32,8 @@ type Answers = {
   unput?: string;
   undropped?: string;
   othersLead?: boolean;
+  /** Why an open lead may not open again after all. */
+  leadGone?: string;
   /** Whether a session's turn holds a phone message. */
   holdsMail?: boolean;
   /** How ending a session goes; unset: well. */
@@ -116,6 +118,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     putLead: (r) => (noted("putLead", r.id), answers.unput ?? null),
     dropLead: (r) => (noted("dropLead", r.id), answers.undropped ?? null),
     ownsLead: () => answers.othersLead !== true,
+    takeLead: () => answers.leadGone ?? null,
     settleRequest: (id, fields) => noted("settleRequest", id, fields),
     update: (change) => change(state),
   };

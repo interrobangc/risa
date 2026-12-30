@@ -19,6 +19,7 @@ import {
 import type { Daemon, HoldersWatch, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
 import { processLive } from "../shared/live.ts";
+import { unserved } from "../store/live-backend.ts";
 import { claimHolder } from "./claim-holder.ts";
 import { sharesNow } from "./shared-facts.ts";
 
@@ -128,8 +129,12 @@ export function whereOf(
     leadOpen(session) {
       try {
         return isOpen(session);
-      } catch {
+      } catch (e) {
         // fallback: the leads can't be read; its mail is kept, and the hub that is down is said by the pickup
+        if (!unserved(e))
+          console.error(
+            `pickup: whether ${session} is an open lead can't be read, so its mail is kept: ${e instanceof Error ? e.message : String(e)}`,
+          );
         return null;
       }
     },

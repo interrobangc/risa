@@ -5,7 +5,14 @@
 import { dirname } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import { hereHub } from "../store/live-backend.ts";
-import { EndedSliceError, checkTo, notLiveWarning, orchestratorIn, resolveTo } from "./address.ts";
+import {
+  EndedSliceError,
+  checkTo,
+  notLiveWarning,
+  orchestratorIn,
+  refuseClosedLead,
+  resolveTo,
+} from "./address.ts";
 import type { AddressFacts, Naming } from "./address.ts";
 import { STANDING } from "./deliver-here.ts";
 import { machineKey, signEnvelope } from "./envelope.ts";
@@ -55,11 +62,15 @@ export type SendFacts = Naming & {
   renamed: (main: string, project: string, name: string) => string | null;
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
+  /** Whether NAME is a lead's of PROJECT and that lead isn't open; throws when that can't be read. */
+  closedLead: (project: string, name: string) => boolean;
   /**
-   * The project whose backlog session is this own project's too; null: it has its own. Its own old chat, while that
-   * closes, isn't written to either: it may end before it reads. Asked only of its coordinator's send to `backlog`, which would come back to that coordinator unseen.
+   * The project whose backlog session is this own project's too, for a message SESSION sends; null: it has its own, or
+   * SESSION's mail to it may go by the coordinator. Its own old chat, while that closes, isn't written to either: it may
+   * end before it reads. Asked of a send to `backlog`, which in such a project goes to its coordinator: the
+   * coordinator's own would come back to it unseen, and a lead's would never reach the user.
    */
-  chatOf: () => string | null;
+  chatOf: (session: string) => string | null;
   /**
    * Who reads a row for SESSION (null: none named) of PROJECT, for the send's line: the machine whose claim
    * holds its topic, else the project's lead (null: nobody yet, or it can't be told). Never throws. HERE: the
@@ -177,6 +188,9 @@ function sendWork(
     throw new MessageError(
       `not sent: no session ${to} is up here, and ${goesBy} is, which had that name if it is the same researcher: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\``,
     );
+  // Resolved nowhere there, but a closed lead is known by the hub: its mail would wait for a later lead of the area.
+  if (resolve && to != null && route.kind === "store")
+    refuseClosedLead(to, (name) => facts.closedLead(project, name));
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);
@@ -195,8 +209,8 @@ function sendWork(
   }
   const now = hubOpts.now ?? Date.now();
   const addressed = to ?? (project === routes.self ? facts.defaultTo(text) : null);
-  if (session === "coordinator" && addressed === "backlog" && project === routes.self) {
-    const chat = facts.chatOf();
+  if (session && addressed === "backlog" && project === routes.self) {
+    const chat = facts.chatOf(session);
     if (chat)
       throw new MessageError(
         `not sent: ${project} shares ${chat}'s backlog session: write to it with \`${toolCmd.prd} message ${chat} --to backlog "<text>"\``,

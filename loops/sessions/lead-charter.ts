@@ -1,21 +1,24 @@
 // `session charter --from <file> --okayed "<the user's words>"` (RISA-1427): a lead saves the charter the user okayed,
 // first or changed, in the area's note, and its project's coordinator and the user's backlog session are told. The
-// order is: checked, saved, marked on the lead's row, then told. A reader who couldn't be told is named, and the same
-// command run again tells them alone: each message has an id of its own by the charter's revision, sent once.
+// order is: checked, marked on the lead's row, saved, then told. The row decides: of two charters saved at once one loses
+// there and writes nothing, and the note is written only over what it held before. Cut off in between, the note isn't
+// the one the row has: `session leads` says so (charterStands), and the same command again writes it. A reader who
+// couldn't be told is named, and the same command run again tells them alone: each message has an id of its own by the
+// charter's revision, sent once.
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { oneLine } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
+import { findStoreRepo, storeFor } from "../store/private-store-write.ts";
 import { leadNotes, leadOf, leadsProject, markChartered } from "./area-leads.ts";
 import type { AreaLead } from "./area-leads.ts";
-import { callerIdentity } from "./caller-identity.ts";
+import { callingSession } from "./caller-identity.ts";
 import { CAPTAIN_SESSION } from "./captain.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import type { Send } from "./hand-over.ts";
 import { areaOf, isLead } from "./lead-name.ts";
-import { readRecord, sessionsDirOf } from "./record.ts";
 import { RequestError } from "./request-error.ts";
-import { dayOf, research } from "./research.ts";
+import { FOLDER, dayOf } from "./research.ts";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -85,16 +88,39 @@ function given(args: string[]): { text: string; words: string } {
   return { text, words };
 }
 
-/** The open lead this command runs in. */
+const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
+const store = (env: Env) => storeFor(findStoreRepo({ env }), { env });
+const fileOf = ({ project, area }: AreaLead) => `${FOLDER}/${leadNotes(project, area).charter}.md`;
+
+/** What parts a charter's text from the user's words in its note. */
+const OKAYED = "\n\n## Okayed by the user, ";
+/** The charter's text in its NOTE. */
+const textIn = (note: string) => note.slice(0, Math.max(0, note.lastIndexOf(OKAYED)));
+
+/** Said after LEAD's date in the list when its note isn't the charter the user okayed last; else "". */
+export function charterStands(lead: AreaLead, env: Env): string {
+  let note: string | null;
+  try {
+    note = store(env).read(fileOf(lead), { fetch: true });
+  } catch (e) {
+    return ` (its charter couldn't be read: ${oneLine(e instanceof Error ? e.message : String(e))})`;
+  }
+  return note !== null && hashOf(textIn(note)) === lead.charterHash
+    ? ""
+    : ", but its charter note isn't the one okayed then: a save was cut off, so it asks the user and saves it again";
+}
+
+/** The open lead this command runs in: MAIN's project's own, by its launch, never another project's of the same name. */
 function callingLead(main: string, env: Env): AreaLead {
-  const caller = callerIdentity(main, env);
-  const area = caller && areaOf(caller);
-  if (!area || !isLead(readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), caller)))
+  const caller = callingSession(main, env);
+  const area = caller && areaOf(caller.name);
+  const here = !!caller?.main && realpathSync(caller.main) === realpathSync(main);
+  if (!area || !here || !isLead(caller))
     throw new RequestError(
-      `only a lead saves its own charter, not ${caller ?? "a terminal with no session"}: tell the lead in its chat`,
+      `only a lead saves its own charter, in its own project, not ${caller?.name ?? "a terminal with no session"}: tell the lead in its chat`,
     );
   const lead = leadOf(leadsProject(env), area, { env });
-  if (!lead) throw new RequestError(`${caller} was closed, so it has no charter to change`);
+  if (!lead) throw new RequestError(`${caller.name} was closed, so it has no charter to change`);
   return lead;
 }
 
@@ -107,14 +133,25 @@ export async function saveCharter(
   const lead = callingLead(main, env);
   const { project, area, session } = lead;
   const note = leadNotes(project, area).charter;
-  const kept = `${text}\n\n## Okayed by the user, ${dayOf(new Date(now))}\n\n> ${words}\n`;
-  research(["edit", note], { env, stdin: () => kept, out: () => {} });
-  const hash = createHash("sha256").update(text).digest("hex");
+  const before = store(env).read(fileOf(lead), { fetch: true });
+  const hash = hashOf(text);
   const marked = markChartered(lead, hash, now, { env });
   if (!marked)
     throw new Error(
       `${session} was changed or closed meanwhile: see \`${toolCmd.prd} session leads\`, then run it again`,
     );
+  // The same charter said again keeps the words and the day it was okayed with.
+  if (lead.charterHash !== hash || before === null || textIn(before) !== text) {
+    const kept = `${text}${OKAYED}${dayOf(new Date(now))}\n\n> ${words}\n`;
+    const over = (current: string | null) => {
+      if (current !== before)
+        throw new Error(
+          `${note} was changed meanwhile, and nobody was told yet: read it, then run this again`,
+        );
+      return kept;
+    };
+    store(env).write(fileOf(lead), over, `research(${note}): the charter okayed by the user`);
+  }
   console.log(`Saved in ${note}.`);
 
   const what = marked.revision > 1 ? "changed its charter" : "has its charter";

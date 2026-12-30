@@ -176,9 +176,12 @@ export const rotateInto = onCall(rotateFactsModule, "rotateInto");
 const requestStoreModule = (): typeof import("./request-store.ts") => require("./request-store.ts");
 export const createRequest = onCall(requestStoreModule, "createRequest");
 export const markRequest = onCall(requestStoreModule, "markRequest");
+export const readAllRequests = onCall(requestStoreModule, "readAllRequests");
 export const readRequests = onCall(requestStoreModule, "readRequests");
+export const remoteNameOf = onCall(requestStoreModule, "remoteNameOf");
 export const sessionNameOf = onCall(requestStoreModule, "sessionNameOf");
 export const stampRequest = onCall(requestStoreModule, "stampRequest");
+export const takeOver = onCall(requestStoreModule, "takeOver");
 
 const requestDecisionModule = (): typeof import("./request-decision.ts") => require("./request-decision.ts");
 export const applyWatch = onCall(requestDecisionModule, "applyWatch");

@@ -1,7 +1,16 @@
 // The step door's part for the leads of areas (RISA-1427): a lead's row on the hub, put before its session first
 // opens and taken back when it doesn't, and what its session opens with again.
-import { closeLead, leadsProject, leadOf, putLead } from "../sessions/door.ts";
-import type { AreaLead } from "../sessions/door.ts";
+import {
+  LEAD_ROLE,
+  closeLead,
+  leadsProject,
+  leadOf,
+  programFor,
+  putLead,
+  remoteNameOf,
+  takeOver,
+} from "../sessions/door.ts";
+import type { AreaLead, SessionRecord } from "../sessions/door.ts";
 import type { StepDoor, WatchDue } from "./step-door.ts";
 
 type Request = WatchDue["request"];
@@ -13,15 +22,22 @@ export interface LeadDoor {
   dropLead(r: Request): string | null;
   /** Whether the open lead of R's area is the one R asked for. */
   ownsLead(r: Request): boolean;
+  /** Takes LEAD's opening on this machine, read afresh; null when it may open, else why not. */
+  takeLead(lead: AreaLead, now: number): string | null;
 }
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The door's part, on the hub ENV names. */
-export function leadDoor(env: NodeJS.ProcessEnv): Pick<StepDoor, keyof LeadDoor> {
+/** The door's part, on the hub ENV names, with the requests in the folder REQUESTS. */
+export function leadDoor(env: NodeJS.ProcessEnv, requests: string): Pick<StepDoor, keyof LeadDoor> {
   return {
-    putLead({ id, name, session, model }, now) {
+    putLead({ id, name, session, model, retried }, now) {
       try {
+        // Opened again by the start watch it has its row already; without one it was closed meanwhile.
+        if (retried)
+          return leadOf(leadsProject(env), name, { env })?.request === id
+            ? null
+            : `${name}'s lead was closed`;
         const openedAt = new Date(now).toISOString();
         const lead = { project: leadsProject(env), area: name, session, model, request: id, openedAt };
         return putLead(lead, { env }) ? null : `${name} has another open lead`;
@@ -38,14 +54,38 @@ export function leadDoor(env: NodeJS.ProcessEnv): Pick<StepDoor, keyof LeadDoor>
       }
     },
     ownsLead: ({ id, name }) => leadOf(leadsProject(env), name, { env })?.request === id,
+    takeLead({ project, area, request }, now) {
+      try {
+        // The row first: with the hub down it says so at once.
+        if (leadOf(project, area, { env })?.request !== request) return "it was closed meanwhile";
+        return takeOver(requests, request, now);
+      } catch (e) {
+        return `whether it is still open can't be read: ${wordsOf(e)}`;
+      }
+    },
   };
 }
 
-/** What a lead's record says for an opening, LAST its record of an earlier run here: its row's words, on the model it ran on. */
-export const leadFields = (lead: AreaLead, last: { model?: string } | null) => ({
-  kind: "backlog",
-  role: "lead",
-  remote: `lead - ${lead.area}`,
-  model: last?.model || lead.model,
-  interactive: false,
-});
+/** The program MODEL runs on, as a record names it: none for the default one. */
+function cliOf(model: string): string | undefined {
+  const { cli } = programFor({ role: null, asked: model });
+  return cli === programFor({ role: null }).cli ? undefined : cli;
+}
+
+/**
+ * What LEAD's record says for an opening. LAST, the record of its name here, is its own when the same request opened it:
+ * then it keeps the model and program it last ran on; else its row says them, and nothing of an earlier lead's stays.
+ */
+export function leadFields(lead: AreaLead, last: SessionRecord | null) {
+  const own = last?.leadRequest === lead.request && last.model ? last : null;
+  return {
+    kind: "backlog",
+    role: LEAD_ROLE,
+    remote: remoteNameOf(lead.area, LEAD_ROLE),
+    leadRequest: lead.request,
+    model: own?.model ?? lead.model,
+    modelBy: own?.modelBy,
+    cli: own ? own.cli : cliOf(lead.model),
+    interactive: false,
+  };
+}

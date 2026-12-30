@@ -3,7 +3,7 @@
 // and the hub isn't asked. A lead answers no card, away mode on or off. What a session may answer of a card is sessions' rule (cardAnswer).
 import { ConfigError, configIn, storeNameOf } from "../config/config.ts";
 import { CARD_BUILDS } from "../planning/door.ts";
-import { awayNow, callingSession, cardAnswer, isLead } from "../sessions/door.ts";
+import { areaOf, awayNow, callingSession, cardAnswer, isLead } from "../sessions/door.ts";
 import type { Calling, ProjectSession } from "../sessions/door.ts";
 import { configAt } from "./fleet-view.ts";
 
@@ -49,9 +49,11 @@ export function awayMarks({
     unknown = e;
   }
   // Away mode on or off: a card is the user's yes to work, which a lead is never to give itself (RISA-1427).
-  if (session && isLead(session) && card !== false)
+  // By its name too: it may run before its record is written, or its launch may not be found.
+  const name = session?.name ?? env.RISA_SESSION_NAME ?? "";
+  if ((isLead(session) || areaOf(name) !== null) && card !== false)
     throw new AwayRefusal(
-      `${session.name} is a lead, which never answers a card${card === null ? ", and whether this is one can't be told" : ""}: it is the user's, asked through the backlog session`,
+      `${name} is a lead, which never answers a card${card === null ? ", and whether this is one can't be told" : ""}: it is the user's, asked through the backlog session`,
     );
   const { row: away } = awayNow({ env });
   if (!away?.on) return {};

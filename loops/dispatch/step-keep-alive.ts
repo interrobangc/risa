@@ -16,6 +16,7 @@ import {
   programFor,
   recordChangedAt,
 } from "../sessions/door.ts";
+import { leadFields } from "./lead-door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import {
@@ -251,9 +252,16 @@ function openOne(
     say(`  ${kind}: nothing opened (${stale})`);
     return false;
   }
+  // Closed, or given up by its request's own watch, since the tick read it.
+  const lead = leads?.find((l) => l.lead.session === kind)?.lead;
+  const gone = lead ? door.takeLead(lead, now) : null;
+  if (gone) {
+    say(`  ${kind}: nothing opened (${gone})`);
+    return false;
+  }
   // Read before the open: the session's new process clears the stall its last one left.
   const limit = spent(kind);
-  door.recordKept(kind, leads?.find(({ lead }) => lead.session === kind)?.lead);
+  door.recordKept(kind, lead);
   door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: { deaths, openedAt: now } }));
   const { ok, said } = door.openKept(kind);
   // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
@@ -297,7 +305,8 @@ function spentOf({ p, g, env }: StepFacts, leads: KeptLead[], say: Say): Facts["
   return (kind) => {
     try {
       const lead = leads.find((l) => l.lead.session === kind)?.lead;
-      const record = g.records.find((r) => r.name === kind)?.record ?? (lead ? { model: lead.model } : null);
+      const last = g.records.find((r) => r.name === kind)?.record ?? null;
+      const record = lead ? { ...last, ...leadFields(lead, last) } : last;
       const as = opensAs(kind);
       const recorded =
         record && "account" in record && typeof record.account === "string" ? record.account : null;

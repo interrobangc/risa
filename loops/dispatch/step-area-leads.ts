@@ -1,10 +1,13 @@
 // The open leads of areas (RISA-1427), read once a tick for the keep-alive and the resume: a lead is kept open until
 // it is closed for good, so its row on the hub (sessions' area-leads.ts) is what makes it a kept session.
 //
-// A lead whose request isn't confirmed is the start watch's to open again, and so is left out until the watch has
-// given it up for late. One down here may be up on another machine: the hub's presence says so, asked for only then.
-// Its own row there lasts up to a minute after a crash, which only delays the open.
-import { WATCH_LATE_MS, areaOf, isLead, leadsProject, openLeads, readRequests } from "../sessions/door.ts";
+// A lead whose request isn't confirmed is the start watch's, on the machine that filed the request: left out while that
+// is this one, and until that watch would have given it up for late where it is another. One whose request was given
+// up or withdrawn has no lead: its row, left when it couldn't be taken back, is taken back now. One down here may be
+// up on another machine: the hub's presence says so, asked for only then. Its own row there lasts up to a minute after
+// a crash, which only delays the open.
+import { WATCH_LATE_MS, areaOf, isLead, leadsProject, openLeads, readAllRequests } from "../sessions/door.ts";
+import { thisMachine } from "../store/live-backend.ts";
 import type { AreaLead } from "../sessions/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { readState } from "./state.ts";
@@ -21,20 +24,36 @@ type Earlier = { hub: ((op: string, args?: any) => any) | null };
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+type Request = ReturnType<typeof readAllRequests>[number];
+
+/** Whether the lead opened by REQUEST (none: it is long settled) is kept, still its start watch's, or none at all. */
+export function standingOf(
+  request: Request | undefined,
+  { here, late }: { here: string; late: boolean },
+): "kept" | "starting" | "none" {
+  if (request?.confirmedAt) return "kept";
+  if (request && ["failed", "cancelled"].includes(request.state)) return "none";
+  // Refused, but its session came up after all, which put its row again (step-watch.ts).
+  if (request?.state === "refused") return request.liveToldAt ? "kept" : "none";
+  if (request && (request.machine ?? here) === here) return "starting";
+  return late ? "kept" : "starting";
+}
+
 /**
- * The leads the keep-alive minds, of LEADS. UP: the sessions live here; CONFIRMED: whether a request's session came
- * up; LIVEONHUB: the sessions live anywhere, null when that can't be told, asked at most once.
+ * The leads the keep-alive minds, of LEADS. UP: the sessions live here; STANDING: how each one's request stands
+ * (standingOf), LATE once its start is past any watch; LIVEONHUB: the sessions live anywhere, null when that can't be
+ * told, asked at most once.
  */
 export function leadsKept(
   leads: AreaLead[],
   {
     up,
-    confirmed,
+    standing,
     liveOnHub,
     now,
   }: {
     up: Set<string>;
-    confirmed: (id: string) => boolean;
+    standing: (lead: AreaLead, late: boolean) => ReturnType<typeof standingOf>;
     liveOnHub: () => Set<string> | null;
     now: number;
   },
@@ -47,7 +66,7 @@ export function leadsKept(
     return read.live.has(session) ? "live on another machine, or down here for less than a minute" : null;
   };
   return leads
-    .filter((l) => now - Date.parse(l.openedAt) >= WATCH_LATE_MS || confirmed(l.request))
+    .filter((l) => standing(l, now - Date.parse(l.openedAt) >= WATCH_LATE_MS) === "kept")
     .map((lead) => ({ lead, elsewhere: elsewhere(lead.session) }));
 }
 
@@ -95,9 +114,20 @@ export const areaLeadsStep: Step<Earlier, LeadsNow | null> = {
     if (!mode.dryRun) forgetClosed(readState(p.state).keepAlive ?? {}, open, now, stepDoor(facts));
     if (!leads.length) return { open, kept: [] };
     sayOthers(facts, leads, say);
+    const requests = readAllRequests(p.requests);
+    const asked = (l: AreaLead) => requests.find((r) => r.id === l.request);
+    const here = thisMachine(env);
+    const standing = (l: AreaLead, late: boolean) => standingOf(asked(l), { here, late });
+    if (!mode.dryRun)
+      for (const l of leads.filter((x) => standing(x, true) === "none")) {
+        const left = stepDoor(facts).dropLead(asked(l)!);
+        say(
+          `area leads: ${l.session}'s request came to nothing${left ? `, its row still there: ${left}` : ""}`,
+        );
+      }
     const kept = leadsKept(leads, {
       up: new Set(g.facts.sessions.filter((s) => s.live).map((s) => s.name)),
-      confirmed: (id) => readRequests(p.requests).some((r) => r.id === id && !!r.confirmedAt),
+      standing,
       liveOnHub: () => handed.sessionsLiveOnHub(project, { env }),
       now,
     });

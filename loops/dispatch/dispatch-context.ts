@@ -67,7 +67,7 @@ export type ContextSession = {
 };
 export type ContextAction =
   | { type: "clear"; session: string; askId: string | null }
-  | { type: "nudge"; session: string; pid: number }
+  | { type: "nudge"; session: string; pid: number; limit: number }
   | { type: "ask"; session: string; pid: number; topic: string; text: string; recommend: string }
   | { type: "answered"; session: string; pid: number; answer: "rotate" | "leave"; askId: string }
   | { type: "hold"; session: string }
@@ -185,10 +185,11 @@ function rotateNow(
   return { type: "rotate-backlog", session, pid, topic, brief };
 }
 
-/** What S, whose size REC says is over its limit, needs now; E: its entry. */
+/** What S, whose size REC says is over its LIMIT, needs now; E: its entry. */
 function overLimit(
   s: ContextSession,
   rec: any,
+  limit: number,
   e: ContextEntry | null,
   facts: Required<Pick<ContextDecisionFacts, "asks" | "running" | "briefs" | "waitMs" | "now" | "gates">>,
 ): ContextAction[] {
@@ -226,7 +227,7 @@ function overLimit(
         recommend: contextDefault(s.kind),
       });
   } else if (!rec.nudgeAt && rec.hardOverAt && now - Date.parse(rec.hardOverAt) >= waitMs)
-    actions.push({ type: "nudge", session, pid });
+    actions.push({ type: "nudge", session, pid, limit });
   return actions;
 }
 
@@ -278,7 +279,7 @@ export function contextDecision({
     const rec = sizes[session]?.pid === s.pid ? sizes[session] : null;
     const hard = s.kind === "inbox" ? inboxLimit : isLead(s) ? leadLimit : limit;
     if (typeof rec?.size === "number" && rec.size > hard)
-      actions.push(...overLimit(s, rec, e, { asks, running, briefs, waitMs, now, gates }));
+      actions.push(...overLimit(s, rec, hard, e, { asks, running, briefs, waitMs, now, gates }));
     else if (e && e.answer !== "leave") actions.push({ type: "clear", session, askId: openAsk(e) });
   }
   return actions;

@@ -102,8 +102,11 @@ export type ByeGiven<L extends Lease = Lease> = {
   release: (lease: L) => string;
   /** The questions session NAME filed from this machine that still await an answer. */
   asks: (main: string, name: string, env: Env) => Facts["asks"];
-  /** Closes the lead whose session is NAME for good; whether it was still open. Throws when that can't be told. */
-  closeLead: (name: string, env: Env) => boolean;
+  /**
+   * Closes the lead of the session NAME for good, the one REQUEST opened (null: not known); whether it was still open.
+   * Throws when that can't be told.
+   */
+  closeLead: (name: string, request: string | null, env: Env) => boolean;
   /** TOPIC's notices from other sessions than NAME. */
   notices: (main: string, topic: string, name: string, env: Env) => Facts["notices"];
 };
@@ -175,7 +178,7 @@ export function goneBranch(name: string, has: (b: string) => boolean) {
 async function gather<L extends Lease>(
   given: ByeGiven<L>,
   { cwd = process.cwd(), env = process.env, handed = [] as string[] } = {},
-): Promise<Omit<Facts, "leases"> & { leases: L[]; lead: boolean }> {
+): Promise<Omit<Facts, "leases"> & { leases: L[]; lead: { request: string | null } | null }> {
   const main = mainCheckout();
   const loops = join(main, ".loops");
   const trunk = env.TRUNK || "dev";
@@ -318,7 +321,7 @@ async function gather<L extends Lease>(
 
   return {
     role,
-    lead: role !== "slice" && isLead(rec?.record),
+    lead: role !== "slice" && isLead(rec?.record) ? { request: rec?.record.leadRequest ?? null } : null,
     name,
     topic,
     sessionPid,
@@ -452,7 +455,8 @@ export async function byeCommand<L extends Lease>(argv: string[], given: ByeGive
   // Before anything is let go: a lead whose row stays is opened again.
   if (facts.lead)
     try {
-      if (given.closeLead(facts.name, process.env)) console.log(`${facts.name} is closed for good.`);
+      if (given.closeLead(facts.name, facts.lead.request, process.env))
+        console.log(`${facts.name} is closed for good.`);
     } catch (e) {
       console.error(
         `bye: ${facts.name} couldn't be closed, and would be opened again, so nothing was ended; run it again once the hub answers: ${e instanceof Error ? e.message : e}`,

@@ -3,9 +3,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { oneLine } from "../attention/door.ts";
-import { toolCmd } from "../config/config.ts";
+import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { closeLead, leadNotes, leadOf, leadsProject, openLeads } from "./area-leads.ts";
 import { hasHub } from "./hand-over.ts";
+import { charterStands } from "./lead-charter.ts";
 import { leadSession } from "./lead-name.ts";
 import { recordLive } from "./liveness.ts";
 import { readRecord, sessionsDirOf } from "./record.ts";
@@ -23,6 +24,8 @@ function refusal(area: string, { main, env, topics }: { main: string; env: Env; 
   const session = leadSession(area);
   if (!hasHub(env))
     return "a lead needs the hub, which keeps it open through a crash, and none is set on this machine (RISA_HUB_URL)";
+  if (!inboxStore(loadConfig({ env }).config))
+    return "a lead needs the project's own private store, which keeps its charter and record, and its config names none (inbox.repo)";
   const project = leadsProject(env);
   const longest = Math.max(...Object.values(leadNotes(project, area)).map((n) => n.length));
   if (Object.values(leadNotes(project, area)).some((note) => !TOPIC.test(note)))
@@ -74,10 +77,13 @@ export function listLeads({ main, env }: { main: string; env: Env }): string {
   const leads = openLeads(leadsProject(env), { env });
   if (!leads.length) return "No open leads.";
   return leads
-    .map(({ area, session, charteredAt }) => {
+    .map((lead) => {
+      const { area, session, charteredAt } = lead;
       const record = readRecord(dir, session);
       const up = record && recordLive(record) ? "up here" : "not up here";
-      const chartered = charteredAt ? `chartered ${dayOf(new Date(charteredAt))}` : "not chartered yet";
+      const chartered = charteredAt
+        ? `chartered ${dayOf(new Date(charteredAt))}${charterStands(lead, env)}`
+        : "not chartered yet";
       return `${area}  ${session}, ${up}, ${chartered}`;
     })
     .join("\n");

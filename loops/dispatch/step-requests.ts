@@ -44,7 +44,14 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
 /** What this step reads and acts through (step-door.ts). */
 type Door = Pick<
   StepDoor,
-  "sessionState" | "stampRequest" | "openerOf" | "settleRequest" | "tell" | "notice" | keyof LeadDoor
+  | "sessionState"
+  | "stampRequest"
+  | "openerOf"
+  | "settleRequest"
+  | "tell"
+  | "notice"
+  | "writeRecord"
+  | keyof LeadDoor
 >;
 type Facts = Pick<StepFacts, "p" | "g" | "env">;
 type Outcome = Parameters<StepDoor["settleRequest"]>[1];
@@ -102,7 +109,11 @@ const notServed = (r: Request, door: Door): string | null =>
 
 /** Opens R's session by OPEN, a lead's row put first; null when it is up, else why not. */
 function openedBy(open: () => string | null, r: Request, now: number, door: Door): string | null {
-  return (isLead(r) ? door.putLead(r, now) : null) ?? open();
+  if (!isLead(r)) return open();
+  const why = door.putLead(r, now) ?? open();
+  // Its own `bye` closes this request's row alone, never a later lead's of the area.
+  if (why === null) door.writeRecord(r.session, { leadRequest: r.id });
+  return why;
 }
 
 /**

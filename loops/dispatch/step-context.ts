@@ -78,7 +78,7 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
   };
 }
 
-type Facts = Pick<ContextFacts, "entries" | "limit" | "now"> & { dryRun: boolean };
+type Facts = Pick<ContextFacts, "entries" | "now"> & { dryRun: boolean };
 
 /** Files A's question, then notes it and pushes it. */
 function askOne(a: Extract<ContextAction, { type: "ask" }>, door: StepDoor, say: Say) {
@@ -134,7 +134,7 @@ type Note = (session: string, fields: Partial<ContextEntry>) => void;
 
 /** Applies ACTIONS in order through DOOR, or says what it would on a dry run. Returns whether it did anything. */
 export function actOnContext(actions: ContextAction[], facts: Facts, door: StepDoor, say: Say): boolean {
-  const { entries, limit, now, dryRun } = facts;
+  const { entries, now, dryRun } = facts;
   const note: Note = (session, fields) =>
     door.update((s) => {
       s.context = { ...s.context, [session]: { ...s.context?.[session], ...fields } as ContextEntry };
@@ -166,7 +166,7 @@ export function actOnContext(actions: ContextAction[], facts: Facts, door: StepD
       door.update((s) => void delete s.context?.[a.session]);
       say(`context: ${a.session} cleared`);
     } else if (a.type === "nudge") {
-      door.nudge({ session: a.session, pid: a.pid, limit, now });
+      door.nudge({ session: a.session, pid: a.pid, limit: a.limit, now });
       say(`context: ${a.session} nudged`);
     } else if (a.type === "answered") {
       note(a.session, { answer: a.answer });
@@ -185,8 +185,8 @@ export const contextStep: Step<{ gates: RotationGates }> = {
   step(facts, { gates }, say) {
     if (facts.env.RISA_CONTEXT_WATCH === "off") return false;
     const read = readContext(facts, gates, say);
-    const { entries, limit, now } = read;
-    const act = { entries, limit, now, dryRun: facts.mode.dryRun };
+    const { entries, now } = read;
+    const act = { entries, now, dryRun: facts.mode.dryRun };
     return actOnContext(contextDecision(read), act, stepDoor(facts), say);
   },
 };

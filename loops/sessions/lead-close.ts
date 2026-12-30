@@ -14,25 +14,31 @@ import { RequestError } from "./request-error.ts";
 
 type Env = NodeJS.ProcessEnv;
 
-/** Closes the lead whose session is NAME, as it signs off; whether it was still open. Throws when the hub can't say. */
-export function signedOff(name: string, env: Env): boolean {
+/**
+ * Closes the lead whose session is NAME, as it signs off; whether it was still open. REQUEST opened it (null: its record
+ * doesn't say): a later lead of the area, opened by another, stays. Throws when the hub can't say.
+ */
+export function signedOff(name: string, request: string | null, env: Env): boolean {
   const area = areaOf(name);
-  return area !== null && hasHub(env) && closeLead(leadsProject(env), area, { env });
+  if (area === null) return false;
+  if (!hasHub(env)) throw new Error("no hub is set here (RISA_HUB_URL), and its row is on one");
+  return closeLead(leadsProject(env), area, { ...(request === null ? {} : { request }), env });
 }
 
 /** What `end` says of the session NAME when it is an open lead's, which comes back; else null. */
 export function comesBack(name: string, env: Env): string | null {
   const area = areaOf(name);
   if (area === null || !hasHub(env)) return null;
+  let unread = "";
   try {
     if (!leadOf(leadsProject(env), area, { env })) return null;
-  } catch {
-    // fallback: with the hub unread it may be open, and then it comes back
+  } catch (e) {
+    unread = ` (whether it is still open couldn't be read: ${e instanceof Error ? e.message : String(e)})`;
   }
-  return `${name} is a lead: until it is closed it is opened again under its name. To end it for good: \`${toolCmd.prd} bye\` in its chat, or on the user's word \`${toolCmd.prd} session close ${name} --by "<their words>"\`.`;
+  return `${name} is a lead${unread}: until it is closed it is opened again under its name. To end it for good: \`${toolCmd.prd} bye\` in its chat, or on the user's word \`${toolCmd.prd} session close ${name} --by "<their words>"\`.`;
 }
 
-/** `session close <lead-…> --by "<words>"`: the words kept in the area's record, the lead told, its row removed. */
+/** `session close <lead-…> --by "<words>"`: the lead told, its row removed, the words kept in the area's record. */
 export async function closeByWord(
   args: string[],
   { main, env, send }: Pick<LeadGiven, "main" | "env" | "send">,
@@ -52,7 +58,6 @@ export async function closeByWord(
   const lead = hasHub(env) ? leadOf(project, area, { env }) : null;
   if (!lead) throw new RequestError(`${area} has no open lead: ${toolCmd.prd} session leads lists them`);
   const why = `closed by ${caller ?? "the user, from their own terminal"}${flag ? `, on the user's word: "${words.trim()}"` : ""}`;
-  addToNote(leadNotes(project, area).record, `The lead opened ${lead.openedAt} was ${why}.`, env);
   // A later lead of the area may read it, when this one was down and never came back.
   const text = `The lead of ${area} opened ${lead.openedAt} (${lead.request}) is ${why}. If that is you: finish the step in hand, bring the record up to date, then run \`${toolCmd.prd} bye\`. If you were opened later, this isn't for you.`;
   console.log(sendWithin({ main, env, session: caller, to: name }, text, await send()));
@@ -60,5 +65,14 @@ export async function closeByWord(
     throw new Error(
       `${name} was closed or opened anew meanwhile: ${toolCmd.prd} session leads says how it stands`,
     );
+  // Last, so the record never says closed of one that stayed open.
+  const { record } = leadNotes(project, area);
+  try {
+    addToNote(record, `The lead opened ${lead.openedAt} was ${why}.`, env);
+  } catch (e) {
+    console.error(
+      `${name} is closed, but ${record} doesn't say so: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
   console.log(`${name} is closed: it isn't opened again. A live one signs off once it has read the message.`);
 }

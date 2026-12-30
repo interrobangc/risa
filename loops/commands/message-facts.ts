@@ -21,6 +21,7 @@ import type {
 import { can } from "../providers/door.ts";
 import { nameOf, readName, topicOfName } from "../roles/door.ts";
 import {
+  areaOf,
   backlogLiveIn,
   callerSession,
   coordinatorLiveIn,
@@ -314,7 +315,9 @@ export function sendFacts(
       return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
-    chatOf: () => {
+    closedLead: (project, name) => areaOf(name) !== null && !leadsOpen(project, env, { hub, log })(name),
+    chatOf: (session) => {
+      if (session !== "coordinator" && areaOf(session) === null) return null;
       const shared = sharedOf(main, env);
       return shared.on ? shared.main : null;
     },

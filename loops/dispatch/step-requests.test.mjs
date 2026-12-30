@@ -69,7 +69,9 @@ describe("a session request", () => {
     const own = { role: "lead", name: "tides", session: "lead-tides", remote: "lead - tides" };
 
     it("has its row put before its session opens, and taken back when it doesn't", () => {
-      expect(act({ own }).names).toEqual(["stampRequest", "putLead", "open", "settleRequest", "notice"]);
+      const { names, calls } = act({ own });
+      expect(names).toEqual(["stampRequest", "putLead", "open", "writeRecord", "settleRequest", "notice"]);
+      expect(calls[3]).toEqual(["writeRecord", "lead-tides", { leadRequest: "r1" }]);
       const failed = act({ own, answers: { unopened: "no wrapper" } });
       expect(failed.names).toEqual([
         "stampRequest",

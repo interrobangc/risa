@@ -493,7 +493,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...rotationDoor(facts),
     ...sessionDoor(facts),
     ...requestDoor(facts),
-    ...leadDoor(env),
+    ...leadDoor(env, p.requests),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
     mail: (text, to) => tell(text, to),

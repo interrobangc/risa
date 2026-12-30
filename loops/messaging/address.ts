@@ -74,7 +74,7 @@ export function resolveTo(
 ): string {
   const name = orchestratorIn(to, naming);
   if (name === "backlog" || name === "coordinator" || live.has(name)) return name;
-  if (leadIsOpen(name, openLead)) return name;
+  if (leadRead(name, openLead)) return name;
   let registered: ReadonlySet<string> = new Set();
   let unread: unknown = null;
   try {
@@ -107,16 +107,21 @@ export function resolveTo(
   );
 }
 
-/** Whether NAME is an open lead's, by OPENLEAD; a MessageError when that can't be read, never "no live session". */
-function leadIsOpen(name: string, openLead: AddressFacts["openLead"]): boolean {
+/** What READ says of the lead NAME; a MessageError when it can't be read, never "no live session". */
+function leadRead(name: string, read: (name: string) => boolean): boolean {
   try {
-    return openLead(name);
+    return read(name);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     throw new MessageError(
       `not sent: ${name} isn't live here, and whether it is an open lead can't be read from the hub: ${why}`,
     );
   }
+}
+
+/** Refuses a send to NAME, in a project with no checkout here, when it is a lead's that ISCLOSED says is closed. */
+export function refuseClosedLead(name: string, isClosed: (name: string) => boolean): void {
+  if (leadRead(name, isClosed)) throw new MessageError(`not sent: ${name} is no open lead there`);
 }
 
 /**
@@ -131,7 +136,7 @@ export function notLiveWarning(
   naming: Pick<Naming, "topicOf">,
 ): string | null {
   if (name === "backlog" || name === "coordinator" || live.has(name)) return null;
-  if (leadIsOpen(name, openLead))
+  if (leadRead(name, openLead))
     return `${name} isn't up here: it reads this once it is back, or on the machine where it is up`;
   try {
     if (elsewhere(name)) return null;

@@ -51,11 +51,20 @@ export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
   return m[1] && m[2] ? sessionNameOf(m[2], m[1]) : CAPTAIN_SESSION;
 }
 
+/**
+ * The backlog-kind session the process ARGS is, or null. The processes are the machine's, and areas are each project's own:
+ * a lead's process is another project's as well as not, so this project's records alone tell of its leads.
+ */
+function runningName(args: string, env?: NodeJS.ProcessEnv) {
+  const name = backlogRemoteOf(args, env);
+  return name && areaOf(name) === null ? name : null;
+}
+
 /** The backlog names a live record or a running process holds: sessions up now, not just starting or rotating. */
 function upBacklog(sessions: RequestSession[], processes: string[], env?: NodeJS.ProcessEnv) {
   const up = new Set(sessions.filter((s) => s.kind === "backlog" && s.live).map((s) => s.name));
   for (const args of processes) {
-    const name = backlogRemoteOf(args, env);
+    const name = runningName(args, env);
     if (name) up.add(name);
   }
   return up;
@@ -85,7 +94,7 @@ function liveBacklog({
   }
   const running: Map<string, number> = new Map();
   for (const args of processes) {
-    const name = backlogRemoteOf(args, env);
+    const name = runningName(args, env);
     if (name) running.set(name, (running.get(name) ?? 0) + 1);
   }
   for (const [name, n] of running) held.set(name, Math.max(held.get(name) ?? 0, n));

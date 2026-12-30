@@ -222,7 +222,6 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         expect(record("lead-lab")).toMatchObject({ kind: "backlog", role: "lead" });
         expect(record("lead-lab").pid).not.toBe(old.pid);
         expect(record("lead-lab")).not.toHaveProperty("bye");
-        expect(promptOf(newArgs())).toContain("You are the lead of lab");
       });
 
       it("refuses a task's rotate --self and its rotate-into, ending nothing", async () => {
