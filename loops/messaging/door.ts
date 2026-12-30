@@ -9,7 +9,6 @@ import { createRequire } from "node:module";
 
 export { consoleTo, parseConsole } from "./console-send.ts";
 export type { ConsoleFacts } from "./console-send.ts";
-export { keepConsole, leftConsole } from "./console-kept.ts";
 export { readTakeMark, takeMark } from "./console-envelope.ts";
 export { topicInName } from "./address.ts";
 export type { AddressFacts, Naming } from "./address.ts";
@@ -28,7 +27,6 @@ export {
   DONE_KEEP_MS,
   MAX_TEXT,
   MessageError,
-  UnreadError,
   RISA_SENDER,
   backlogMailbox,
   hubFailed,

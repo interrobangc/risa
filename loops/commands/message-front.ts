@@ -151,7 +151,6 @@ import {
   nextPassSec,
   noneUnsure,
   orphanTest,
-  keepConsole,
   parseConsole,
   pickupPass,
   readConsoleKey,
@@ -333,19 +332,13 @@ async function message(argv: string[], main: string) {
     ["session", "to", "main", "reply", "box", "thread"],
     ["console", "sent", "json"],
   );
-  // Before all else, and kept before anything slow is asked: a console's send that is cut off is sent by the
-  // dispatcher's next tick (console-kept.ts, RISA-6081).
+  // Before the sender's session is looked for: a console's message says who sent it.
   if (opts.console) {
     if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
     // The shape first, so a bad one exits 1 before the config is read.
     const raw = readFileSync(0, "utf8");
     parseConsole(raw);
-    const answered = keepConsole(main, raw);
-    try {
-      console.log(consoleTo(main, raw));
-    } finally {
-      answered();
-    }
+    console.log(consoleTo(main, raw));
     return;
   }
   // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'

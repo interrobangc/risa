@@ -1,12 +1,10 @@
 // The parts of the tick that are a child process of their own (cut from steps.ts and tick-steps.ts, RISA-5075),
-// beside the pick, never in its way: the pickup of what was pushed, the job tick, the console's kept messages
-// and the lander's.
+// beside the pick, never in its way: the pickup of what was pushed, the job tick and the lander's.
 import { dirname, join } from "node:path";
 import { frontDoor } from "../shared/front-door.ts";
 import { toolCmd } from "../config/config.ts";
 import { readRecords as readJobRecords } from "../jobs/door.ts";
 import type { Drain } from "../scheduling/door.ts";
-import { leftConsole } from "../messaging/door.ts";
 import { landerWork } from "../build/door.ts";
 import { readRecords } from "../sessions/door.ts";
 import { PICKUP_TIMEOUT_MS, pickupDue, pickupEvery } from "./cadence.ts";
@@ -94,26 +92,6 @@ export const jobsStep: Step<object, void> = {
   fails: "said",
   step({ p, env, mode }, _earlier, say) {
     if (jobsToTick(p, env)) jobStep(p, { dryRun: mode.dryRun, env, out: say });
-  },
-};
-
-// ---- the console's messages kept -----------------------------------------------------
-
-/** The console's messages whose send was cut off (RISA-6081), sent by a child, with any there. */
-export const keptConsoleStep: Step<object, void> = {
-  name: "kept console messages",
-  runs: () => true,
-  fails: "said",
-  step({ p, env, mode }, _earlier, say) {
-    const left = leftConsole(p.main).length;
-    if (!left) return;
-    if (mode.dryRun) return void say(`console: would send ${left} kept message${left === 1 ? "" : "s"}`);
-    const r = run("node", [join(HERE, "commands", "console-kept.ts"), "--main", p.main], {
-      cwd: p.main,
-      env,
-    });
-    for (const l of r.out.split("\n")) if (l.trim()) say(`console: ${l}`);
-    if (!r.ok) say(`console: the kept messages weren't all sent: ${r.err.split("\n").pop() || "no output"}`);
   },
 };
 

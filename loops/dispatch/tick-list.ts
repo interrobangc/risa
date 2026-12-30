@@ -16,7 +16,7 @@ import type { FleetDigest, homeModule } from "./project-load.ts";
 import { askStep, reopenDeadStep } from "./step-act.ts";
 import { awayStep } from "./step-away.ts";
 import { answeredStep, dueDefaultsStep, fallbackStep, keptAnswersStep, tidyAsksStep } from "./step-asks.ts";
-import { jobsStep, keptConsoleStep, landerTickStep, pickupStep } from "./step-children.ts";
+import { jobsStep, landerTickStep, pickupStep } from "./step-children.ts";
 import { claimedStep, claimsStep, ranksStep } from "./step-claims.ts";
 import type { ClaimsNow, PickFacts } from "./step-claims.ts";
 import { contextStep } from "./step-context.ts";
@@ -401,7 +401,6 @@ const BESIDE: Line<Taken, Results>[] = [
   { name: "pickup", step: pickupStep, takes: nothing },
   { name: "drain", step: drainStep, takes: (t) => need(t, "limits"), acts: true },
   { name: "jobs", step: jobsStep, takes: nothing },
-  { name: "kept console messages", step: keptConsoleStep, takes: nothing },
   { name: "lander", step: landerTickStep, takes: drainOf },
   {
     name: "swap reopen",

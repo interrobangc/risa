@@ -41,6 +41,6 @@ export const sentList = async ({ main, ...args }: From<typeof sentWith>) =>
 export const threadLines = async ({ main, ...args }: From<typeof threadWith>): Promise<string> =>
   threadWith(args, callerOf(main, args.env ?? process.env));
 
-/** A console's signed message (stdin's RAW) filed or sent. READAT: its first send, which read it then, was cut off. */
+/** A console's signed message (stdin's RAW) filed or sent. */
 export const consoleTo = (main: string, raw: string, opts: Parameters<typeof consoleWith>[1] = {}): string =>
-  consoleWith(raw, opts, consoleFacts(main, { ...opts, again: opts.readAt !== undefined }));
+  consoleWith(raw, opts, consoleFacts(main, opts));

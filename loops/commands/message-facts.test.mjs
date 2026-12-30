@@ -273,15 +273,12 @@ describe("a send with no address, to the own project", () => {
 it("a lead is closed for a reply to a message older than the one open now (RISA-1427)", () => {
   const { leadRequest } = sendFacts(main, { env: { ...env, RISA_HUB_URL: hub } });
   const byConsole = consoleFacts(main, { env: { ...env, RISA_HUB_URL: hub } }).leadRequest;
-  const sentAt = "2027-01-15T12:30:00Z";
-  expect([byConsole("lead-ovens", sentAt), byConsole("prd-rye", sentAt)]).toEqual([null, undefined]);
+  expect([byConsole("lead-ovens"), byConsole("prd-rye")]).toEqual([null, undefined]);
   const at = (/** @type {string | null} */ sent) => leadRequest("bakery", "lead-ovens", sent);
   expect([at(null), leadRequest("bakery", "prd-rye", null)]).toEqual([null, undefined]);
   putLead(leadRow("bakery", "ovens"), { env: { ...process.env, ...env, RISA_HUB_URL: hub } });
   expect([at(null), at("2027-01-15T12:30:00Z"), at("2027-01-15T11:30:00Z")]).toEqual(["r1", "r1", null]);
-  expect(byConsole("lead-ovens", sentAt)).toBe("r1");
-  // A console's message signed before that lead was opened (RISA-6081).
-  expect(byConsole("lead-ovens", "2027-01-15T11:30:00Z")).toBeNull();
+  expect(byConsole("lead-ovens")).toBe("r1");
 });
 
 it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {
@@ -318,13 +315,11 @@ describe("a console's facts", () => {
     for (const topic of ["bran", "spelt"]) session(`prd-${topic}`, { ...down, topic });
     mkdirSync(join(main, ".loops", "bran"), { recursive: true });
     const facts = consoleFacts(main, { env });
-    const names = ["prd-rye", "plan-oats", "prd-bran", "prd-spelt", "prd-millet"];
-    expect(Object.fromEntries(names.map((name) => [name, facts.record(name)]))).toEqual({
+    expect(Object.fromEntries(facts.records())).toEqual({
       "prd-rye": { topic: "rye", live: true, idle: false },
       "plan-oats": { topic: null, live: false, idle: false },
       "prd-bran": { topic: "bran", live: false, idle: true },
       "prd-spelt": { topic: "spelt", live: false, idle: false },
-      "prd-millet": undefined,
     });
     expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, { lead: null }]);
   });

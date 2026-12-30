@@ -3,7 +3,15 @@
 import { SESSION_NAME_RULE, isSessionName } from "../shared/session-name.ts";
 import { consoleTarget, openLeadOf } from "./address.ts";
 import type { ConsoleTarget, Naming, SessionSeen } from "./address.ts";
-import { MAX_TEXT, MessageError, backlogMailbox, localId, ownMailbox, sessionMailbox } from "./messages.ts";
+import {
+  MAX_TEXT,
+  MessageError,
+  backlogMailbox,
+  localId,
+  newStoreId,
+  ownMailbox,
+  sessionMailbox,
+} from "./messages.ts";
 import { deliverLocal, readerWords, sendViaHub, settled } from "./send.ts";
 import type { Env, HubOpts, Leader } from "./send.ts";
 
@@ -18,8 +26,8 @@ export type ConsoleFacts = Naming & {
   claimed: (topic: string) => boolean;
   /** Who leads this project (fleet's lease): null: nobody, or no lease in use. Never throws. */
   lead: () => Leader;
-  /** The request of the open lead NAME; null: it is closed, or was opened after AT; undefined: NAME is no lead's. Throws when that can't be read. */
-  leadRequest: (name: string, at: string) => string | null | undefined;
+  /** The request of the open lead NAME; null: it is closed; undefined: NAME is no lead's. Throws when that can't be read. */
+  leadRequest: (name: string) => string | null | undefined;
 };
 
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
@@ -106,20 +114,18 @@ export function fileConsole(
  * the backlog's and the coordinator's are filed here where that session is live, this machine leads or nobody does, else
  * sent over the hub for the machine where it is live (deliver-here.ts). Returns the one line saying where it
  * went. One for an area's lead always goes over the hub, naming the open one: a closed lead may still be up here under
- * its name (RISA-5970). Throws a MessageError when refused, as one for a closed lead is, and for one opened since the
- * console signed it. READAT: when a message sent again was first read here (else now), as a console's clock may be ahead.
+ * its name (RISA-5970). Throws a MessageError when refused, as one for a closed lead is.
  */
 export function consoleTo(
   raw: string,
-  { env = process.env, readAt, ...hubOpts }: HubOpts & { env?: Env; readAt?: number },
+  { env = process.env, ...hubOpts }: HubOpts & { env?: Env },
   facts: ConsoleFacts,
 ): string {
   const signed = parseConsole(raw);
-  const now = hubOpts.now ?? Date.now();
-  const asked = new Date(Math.min(Date.parse(signed.sentAt), readAt ?? now)).toISOString();
-  const areaLead = openLeadOf(signed.to, (name) => facts.leadRequest(name, asked));
+  const areaLead = openLeadOf(signed.to, facts.leadRequest);
   const target: ConsoleTarget = areaLead ? { kind: "queue" } : targetOf(signed.to, facts);
   if (target.kind === "refused") throw new MessageError(`not filed: ${target.why}`);
+  const now = hubOpts.now ?? Date.now();
   const { project, machine } = facts.self();
   /** A hub send to this project's session, under ID; READER is only named in the line. */
   const overHub = (id: string, reader: string | null): string => {
@@ -147,7 +153,7 @@ export function consoleTo(
     return `console message ${signed.id} for ${signed.to}, for the machine where that lead is up: ${overHub(localId({ project, machine }, signed.id), null)}`;
   // Its session runs on another machine, or nowhere yet: filed by whichever machine's pickup runs it.
   if (target.kind === "queue")
-    return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(localId({ project, machine }, signed.id), null)}`;
+    return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(newStoreId(machine, now), null)}`;
   const file = (dir: string, session: string | null = null) =>
     `${fileConsole(dir, raw, { project, machine, now: hubOpts.now, session }, { ...hubOpts, env })} for ${signed.to}`;
   if (target.kind === "session") return file(sessionMailbox(facts.main, signed.to, env), signed.to);

@@ -14,7 +14,6 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -23,8 +22,6 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
-import { keptConsoleStep } from "../dispatch/step-children.ts";
-import { sendKept } from "./console-kept.ts";
 import { cliTo, namelessTest } from "./message-facts.ts";
 import { consoleTo, sendResultHere } from "./message-send.ts";
 import { MessageError } from "../messaging/door.ts";
@@ -771,135 +768,6 @@ describe("message --console to a session (console-direct)", () => {
     const outbox = () => entries({ dir: outboxDir(env) });
     return { dir, main, env, store, cli, run, outbox, pickup };
   };
-
-  /** S's folder of kept messages; `left` puts one there as a send that is gone left it, first sent at AT. */
-  const keptOf = (/** @type {ReturnType<typeof studio>} */ s) => {
-    const dir = join(s.main, ".loops", ".console-kept");
-    mkdirSync(dir, { recursive: true });
-    const gone = runGroup(process.execPath, ["-e", ""]).pid;
-    /** @type {string[]} */ const said = [];
-    return {
-      said,
-      left: (/** @type {string} */ raw, at = Date.now()) =>
-        writeFileSync(join(dir, `${at}-${gone}-${"0".repeat(12)}.json`), raw),
-      /** One tick, asking HUB once more whatever outage the last one met. */
-      tick: (/** @type {((op: string) => any) | undefined} */ hub) => {
-        rmSync(join(cacheDir(s.env), HUB_STATE), { force: true });
-        return here(s.env, () => (sendKept(s.main, (l) => said.push(l), s.env, hub), ""));
-      },
-      names: () => readdirSync(dir),
-    };
-  };
-
-  it("one whose send is killed as the hub hangs is sent once, by the tick's child (RISA-6081)", async () => {
-    const s = studio({ onHub: true });
-    const kept = keptOf(s);
-    const silent = createServer(() => {});
-    await new Promise((done) => silent.listen(0, "127.0.0.1", () => done(null)));
-    const port = /** @type {import("node:net").AddressInfo} */ (silent.address()).port;
-    onTestFinished(() => void silent.close());
-    for (let i = 0; i < 2; i++) {
-      const send = spawnGroup(process.execPath, [CLI, "message", "--console", "--main", s.main], {
-        env: { ...s.env, RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none` },
-        stdio: ["pipe", "ignore", "ignore"],
-      });
-      send.stdin?.end(signed("prd-alpha"));
-      await expect.poll(() => kept.names().length, { timeout: scaledWait(20_000) }).toBe(1);
-      const ended = new Promise((done) => send.once("exit", done));
-      send.stopGroup();
-      await ended;
-      /** @type {any} */ const facts = { p: { main: s.main }, env: s.env, mode: { dryRun: false } };
-      /** @type {string[]} */ const lines = [];
-      keptConsoleStep.step(facts, {}, (l) => lines.push(l));
-      expect(lines.join()).toContain("its first send was cut off");
-      expect(kept.names()).toEqual([]);
-    }
-    await s.pickup();
-    expect(await listHere(sessionMailbox(s.main, "prd-alpha", s.env))).toMatchObject([
-      { console: { id: "c-prd-alpha" } },
-    ]);
-  });
-
-  it("one refused by the next tick is told to the backlog session once, as a claim where its signature is none", async () => {
-    const s = studio();
-    const kept = keptOf(s);
-    const nobodys = claimedOn("mac-b", "studio", "beta");
-    for (let i = 0; i < 2; i++) {
-      kept.left(signed("plan-alpha"));
-      await kept.tick(nobodys);
-    }
-    const [told, ...more] = s.outbox();
-    expect(told).toMatchObject({ to: "studio", session: "backlog" });
-    expect(told?.text).toMatch(/unverified.*plan-alpha has ended.*a fictional note for plan-alpha$/);
-    expect(more).toEqual([]);
-    // One cut off as it was kept, its notice sent by a tick that ended before it let the message go.
-    const at = Date.now();
-    for (let i = 0; i < 2; i++) {
-      kept.left(signed("plan-alpha").slice(0, 40), at);
-      await kept.tick(nobodys);
-    }
-    const cut = s.outbox().filter((m) => m.text.includes("Ask the user to send it again"));
-    expect(cut).toHaveLength(1);
-    expect(kept.names()).toEqual([]);
-  });
-
-  it("one refused for one reason, then for a shorter one, is told with its text under the same id", async () => {
-    const s = studio();
-    const kept = keptOf(s);
-    // Beside the first reason too long for one message, beside the second not. The hub keeps the first of an id.
-    const text = "x".repeat(1_720);
-    const told = async () => {
-      kept.left(JSON.stringify({ ...JSON.parse(signed("slice-alpha-2")), text }));
-      await kept.tick(claimedOn("mac-b", "studio", "beta"));
-      return s.outbox().map((m) => [m.id, m.text.includes(text)]);
-    };
-    const first = await told();
-    rmSync(join(s.main, ".loops", ".sessions", "prd-alpha.json"));
-    expect(await told()).toEqual(first);
-    expect(first.filter(([, whole]) => whole)).toHaveLength(1);
-    expect(kept.said[0]).not.toBe(kept.said[1]);
-  });
-
-  it("one for a topic another machine runs waits for a hub that is down, then goes there", async () => {
-    const s = studio();
-    const kept = keptOf(s);
-    kept.left(signed("plan-alpha"));
-    await kept.tick();
-    expect(kept.said.join()).toContain("stays kept");
-    expect([kept.names().length, s.outbox()]).toEqual([1, []]);
-    await kept.tick(claimedOn("mac-b", "studio", "alpha"));
-    expect(kept.names()).toEqual([]);
-    expect(s.outbox()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
-  });
-
-  it("one signed before the lead open now was is refused, by its first send and a later one, whenever it was read", async () => {
-    const s = studio();
-    const kept = keptOf(s);
-    const lead = {
-      ...{ project: "studio", area: "tides", session: "lead-tides", request: "r2" },
-      // After signed()'s sentAt, before the message was kept.
-      ...{ openedAt: "2026-11-30T10:00:05.000Z", at: "2026-11-30T10:00:05.000Z" },
-    };
-    const hub = (/** @type {string} */ op) => {
-      if (op === "records.list") return [{ key: "studio/tides", record: lead }];
-      throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
-    };
-    expect((await s.run(signed("lead-tides"), hub)).stderr).toContain("no open lead");
-    expect(s.outbox()).toEqual([]);
-    kept.left(signed("lead-tides"));
-    await kept.tick(hub);
-    expect(s.outbox()).toMatchObject([{ session: "backlog" }]);
-    expect(kept.names()).toEqual([]);
-  });
-
-  it("one for a lead that can't be looked up stays for the next tick", async () => {
-    const s = studio();
-    const kept = keptOf(s);
-    kept.left(signed("lead-tides"));
-    await kept.tick();
-    expect(kept.said.join()).toContain("stays kept");
-    expect([kept.names().length, s.outbox()]).toEqual([1, []]);
-  });
 
   it("files a live session's message once in its own mailbox", async () => {
     const s = studio({ onHub: true });

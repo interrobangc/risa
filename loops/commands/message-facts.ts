@@ -176,12 +176,7 @@ function openRequest(
 }
 
 /** Whether a machine other than this one holds TOPIC of PROJECT (holderOf). */
-const heldElsewhere = (
-  topic: string,
-  project: string,
-  here: Here,
-  opts: ClaimOpts & { live?: boolean },
-): boolean => {
+const heldElsewhere = (topic: string, project: string, here: Here, opts: ClaimOpts): boolean => {
   const holder = holderOf(topic, project, here, opts);
   return holder !== null && holder !== here.machine;
 };
@@ -385,16 +380,10 @@ export function sendFacts(
   };
 }
 
-/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. AGAIN: a message whose first send was cut off: nobody waits for its answer, so it throws where the hub can't say which machine runs a topic. */
+/** The facts a console's send in MAIN takes; HUB, LOG and NOW are the claims'. */
 export function consoleFacts(
   main: string,
-  {
-    env = process.env,
-    now = Date.now(),
-    hub,
-    log,
-    again = false,
-  }: Partial<ClaimOpts> & { again?: boolean } = {},
+  { env = process.env, now = Date.now(), hub, log }: Partial<ClaimOpts> = {},
 ): ConsoleFacts {
   let known: Here | null = null;
   const here = () => (known ??= hereOf(env));
@@ -409,12 +398,9 @@ export function consoleFacts(
       const idle = !seat.live && idleDownTopics(dir, dirname(dir), undefined, [name]).length > 0;
       return { topic: seat.topic || null, live: seat.live, idle };
     },
-    claimed: (topic) => {
-      const live = again && leased(here(), { env, hub });
-      return heldElsewhere(topic, here().self, here(), { env, hub, log, now, live });
-    },
+    claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
     lead: () => leadFor(here().self, here(), { env, hub, log }),
-    leadRequest: (name, at) => openRequest(here().self, name, at, { env, hub, log }),
+    leadRequest: (name) => openRequest(here().self, name, null, { env, hub, log }),
   };
 }
 
