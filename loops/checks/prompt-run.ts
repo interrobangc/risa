@@ -85,10 +85,10 @@ if (isMain(import.meta.url)) {
   const changed = parts(dir, "diff", "--name-only", "--no-renames", "-z", "--merge-base", from);
   const added = parts(dir, "ls-files", "-z", "--others", "--exclude-standard");
   const tests = changed && added ? promptRun([...changed, ...added], dir) : null;
-  if (!tests || !tests.length) {
-    console.error("prompt-run: not a change of prompts' words and docs alone: run the whole check");
-    process.exit(2);
+  if (tests?.length) {
+    const r = spawnSync("pnpm", ["exec", "vitest", "run", ...tests], { stdio: "inherit" });
+    process.exit(r.status ?? 1);
   }
-  const r = spawnSync("pnpm", ["exec", "vitest", "run", ...tests], { stdio: "inherit" });
-  process.exit(r.status ?? 1);
+  console.error("prompt-run: not a change of prompts' words and docs alone: run the whole check");
+  process.exit(2);
 }
