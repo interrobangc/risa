@@ -106,7 +106,7 @@ describe("resolveTo", () => {
     const topics = unread("topics");
     expect(() => resolved("nobody", { topics })).toThrow(/registry can't be read.*topics unreadable/);
     expect(() => resolved("nobody", { topics, elsewhere: unread("claims") })).toThrow(
-      /fleet claims can't be read.*claims unreadable/,
+      /hub can't be read.*claims unreadable.*topics unreadable.*--to takes/,
     );
   });
 });

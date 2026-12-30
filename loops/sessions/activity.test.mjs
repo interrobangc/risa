@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { jobsIn } from "../test-support/job-record.ts";
 import { activityOf, activityRows } from "./activity.ts";
-import { limitsFor } from "./context-size.ts";
+import { limitsFor, writeCodexSize } from "./context-size.ts";
+import { processOf } from "../shared/processes.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const ACTIVITY = new URL("./activity.ts", import.meta.url).pathname;
@@ -323,6 +324,34 @@ describe("activityRows", () => {
       jobs: [],
     });
     expect(by["prd-new"]).toMatchObject({ state: "idle", since: at(20), userAt: null, jobs: [] });
+  });
+
+  it("reads a Codex session with no heartbeat by its driver's own state and live size (RISA-6029)", () => {
+    const { pid } = process;
+    const started = new Date(processOf(pid)?.startedMs ?? 0).toISOString();
+    f.session("hotfix-logo", { cli: "codex", kind: "hotfix", pid, started });
+    const files = join(f.sessions, ".headless");
+    mkdirSync(files);
+    const file = (/** @type {string} */ ext, /** @type {object} */ value) =>
+      writeFileSync(join(files, `hotfix-logo.codex.${ext}.json`), JSON.stringify(value));
+    file("spec", { state: join(files, "hotfix-logo.codex.state.json") });
+    const row = () => rows({ proc: undefined, now: Date.now() })[0];
+    expect(row()).toMatchObject({ state: "unknown", context: { size: null } });
+    writeCodexSize(f.sessions, "hotfix-logo", { pid, size: 31_338 });
+    for (const [status, state] of [
+      ["running", "working"],
+      ["idle", "idle"],
+      ["ended", "unknown"],
+    ]) {
+      file("state", { pid, status });
+      expect(row(), status).toMatchObject({ state, since: null, context: { size: 31_338, over: false } });
+    }
+    // A former driver's word, and a heartbeat's own.
+    file("state", { pid: DEAD, status: "idle" });
+    expect(row().state).toBe("unknown");
+    f.beat("hotfix-logo", "session.json", { pid, agent: null, busyAt: at(3), running: {} });
+    file("state", { pid, status: "idle" });
+    expect(row()).toMatchObject({ state: "working", since: at(3) });
   });
 
   it("narrows to one session, and gives none for a session that isn't live", () => {

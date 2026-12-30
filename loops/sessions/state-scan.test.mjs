@@ -312,6 +312,25 @@ describe("scanSessions", () => {
     });
   });
 
+  it("lists a live Codex session, whose driver no command line tells, by its record (RISA-6029)", () => {
+    const w = world();
+    const codex = { cli: "codex", kind: "hotfix", pid: 6001, started: at(30), dir: "/work/logo" };
+    record(w.repos.alpha, "hotfix-logo", { ...codex, configDir: join(w.home, ".claude-spare") });
+    record(w.repos.beta, "hotfix-bare", { ...codex, pid: 6002 });
+    // Its pid another's by now, and one that has ended.
+    record(w.repos.beta, "hotfix-old", { ...codex, pid: 6003, started: at(300) });
+    record(w.repos.beta, "hotfix-done", { ...codex, pid: 6004, ended: at(1) });
+    // A Claude session with no process of its own in the table is no driver's.
+    record(w.repos.beta, "prd-lost", { ...codex, cli: undefined, pid: 6005 });
+    heartbeat(w.repos.alpha, "hotfix-logo", { pid: 6001, stoppedAt: at(4), firstAt: at(9), running: {} });
+    const facts = scan(w, { table: new Map() });
+    expect(facts.map((f) => [f.pid, f.name, f.account, f.state])).toEqual([
+      [6001, "hotfix-logo", "spare", "idle"],
+      [6002, "hotfix-bare", null, "unknown"],
+    ]);
+    expect(facts[0]).toMatchObject({ project: "alpha", kind: "hotfix", dir: "/work/logo", risa: true });
+  });
+
   it("matches no record whose pid is reused (its start time differs) or which has ended", () => {
     const w = world();
     record(w.repos.alpha, "old", { pid: A, kind: "prd", topic: "t", started: at(300) });

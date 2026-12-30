@@ -539,7 +539,7 @@ export const adapter: Adapter = {
   },
   /**
    * By the driver's pid alone (no service): live while it runs, a zombie gone (RISA-4091). With the
-   * launch's folder named, whether its companion is gone too, by the driver's own state.
+   * launch's folder named, what it does and whether its companion is gone too, by the driver's own state.
    */
   state(record) {
     if (!record?.pid || processOf(record.pid) === null) return { state: "gone" };
@@ -548,9 +548,10 @@ export const adapter: Adapter = {
     // Its launch wrote none: run with no driver, it has no companion to lose.
     if (!files || !existsSync(files.specFile)) return live;
     const driver = readDriverState(specOf(record).state);
-    return driver?.pid === record.pid && driver.companion === "gone"
-      ? { ...live, companion: "gone", log: files.log }
-      : live;
+    // A former driver's file says nothing of this one.
+    if (driver?.pid !== record.pid) return live;
+    const told = { ...live, status: driver.status };
+    return driver.companion === "gone" ? { ...told, companion: "gone", log: files.log } : told;
   },
   /** None by its command line: a session is its driver, a node process judged by its pid and start. */
   ours() {

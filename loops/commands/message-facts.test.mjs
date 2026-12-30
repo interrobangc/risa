@@ -160,6 +160,21 @@ describe("a send's address", () => {
     expect(address().elsewhere("prd-oats")).toBe(true);
   });
 
+  it("finds a name with no topic by what another machine lists on the hub, and throws where that can't be asked (RISA-6036)", () => {
+    const fact = { store: "bakery", session: "hotfix-oats" };
+    const rows = [
+      { machine: "beta", fact },
+      { machine: "alpha", fact: { ...fact, session: "hotfix-here" } },
+      { machine: "beta", fact: { ...fact, store: "dairy", session: "hotfix-milk" } },
+    ];
+    const listed = (/** @type {any} */ answer) =>
+      sendFacts(main, { env, hub: () => answer }).address(main, "bakery").elsewhere;
+    const elsewhere = listed({ ready: true, rows });
+    const names = ["hotfix-oats", "hotfix-here", "hotfix-milk", "hotfix-none"];
+    expect(names.filter(elsewhere)).toEqual(["hotfix-oats"]);
+    expect(() => listed({ ready: false, rows: [] })("hotfix-oats")).toThrow("no session list");
+  });
+
   it("throws where the topics can't be read", () => {
     writeFileSync(join(main, "risa.json"), "not json");
     expect(() => addressFacts(main, true, env).topics()).toThrow();

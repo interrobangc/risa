@@ -13,20 +13,26 @@ type Asking = { env?: NodeJS.ProcessEnv; hub?: HubCall };
 /** How long the hub has to say it: a person waits on the answer. */
 const LIVE_CALL_MS = 10_000;
 
+/** The sessions live now of the project whose store name is STORE, each with its machine. Throws when that can't be read. One that ended or crashed stays listed for up to a minute. */
+export function sessionsOnHub(
+  store: string,
+  { env = process.env, hub }: Asking = {},
+): { machine: string; session: string }[] {
+  const call = hub ?? ((op, args) => hubCall(op, args, { env: hubEnv(env), timeoutMs: LIVE_CALL_MS }));
+  const { ready, rows } = call("facts.list", { kind: "presence" });
+  if (ready === false || !rows) throw new Error("the hub keeps no session list yet");
+  return rows
+    .filter(({ fact }: any) => fact?.store === store)
+    .map(({ machine, fact }: any) => ({ machine: String(machine), session: String(fact.session) }));
+}
+
 /**
  * The sessions live now, on any machine, of the project whose store name is STORE; null when that can't be read, said
  * on stderr. Never throws. One that ended or crashed stays in it for up to a minute.
  */
-export function sessionsLiveOnHub(
-  store: string,
-  { env = process.env, hub }: Asking = {},
-): Set<string> | null {
-  const call = hub ?? ((op, args) => hubCall(op, args, { env: hubEnv(env), timeoutMs: LIVE_CALL_MS }));
+export function sessionsLiveOnHub(store: string, asking: Asking = {}): Set<string> | null {
   try {
-    const { ready, rows } = call("facts.list", { kind: "presence" });
-    if (ready === false || !rows) throw new Error("the hub keeps no session list yet");
-    const ours = rows.filter(({ fact }: any) => fact?.store === store);
-    return new Set(ours.map(({ fact }: any) => String(fact.session)));
+    return new Set(sessionsOnHub(store, asking).map(({ session }) => session));
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
     console.error(`which of ${store}'s sessions are live can't be read: ${why}`);
