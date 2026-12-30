@@ -66,8 +66,8 @@ export function prefsText(config: Config, root: string, opts: ReadOpts = {}): st
   try {
     return readFileSync(join(root, rel), "utf8");
   } catch (e) {
-    // Only a file that isn't there is no doc: one behind a folder that can't be searched is unread (RISA-5890).
-    if (["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) return null;
+    // Only a file that isn't there is no doc: one behind a folder that can't be searched, or is a file, is unread (RISA-5890).
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw e;
   }
 }

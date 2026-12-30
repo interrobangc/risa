@@ -140,6 +140,12 @@ describe("with inbox.planning", () => {
     },
   );
 
+  it("throws for a configured path that leads through a file (RISA-5890)", () => {
+    const config = configWith(undefined);
+    writeFileSync(join(checkout, config.paths.preferences.split("/")[0]), "a file\n");
+    expect(() => prefsText(config, checkout, { env })).toThrow(/ENOTDIR/);
+  });
+
   it("gives null with no doc anywhere", () => {
     expect(prefsText(planned(), checkout, { env })).toBeNull();
     expect(prefsText(configWith(undefined), checkout, { env })).toBeNull();
