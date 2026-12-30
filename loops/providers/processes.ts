@@ -7,7 +7,7 @@
 // never does: a signal to one took down the service that runs them all.
 import { cwdsOf, workingIn } from "../shared/processes.ts";
 import type { CwdsRead, ProcTable } from "../shared/processes.ts";
-import type { LaunchFound, LeftLaunch, OwnJob, ProcessAsk } from "./adapter.ts";
+import type { Adapter, LaunchFound, LeftLaunch, OwnJob, ProcessAsk } from "./adapter.ts";
 import { adapters } from "./registry.ts";
 
 /** Whether a ps command line is one of ours: an agent program's. */
@@ -77,7 +77,18 @@ export function ownJob(env: NodeJS.ProcessEnv): (OwnJob & { cli: string }) | nul
  */
 export function findLaunch(left: LeftLaunch): LaunchFound {
   const inOrder = [...adapters()].sort((a, b) => Number(a.can.hosted) - Number(b.can.hosted));
-  for (const a of inOrder) {
+  return firstFound(inOrder, left);
+}
+
+/** findLaunch, of the programs with no service alone: their processes are told by no command line, so no scan of a folder finds one (RISA-5990). */
+export const findUnhosted = (left: LeftLaunch): LaunchFound =>
+  firstFound(
+    adapters().filter((a) => !a.can.hosted),
+    left,
+  );
+
+function firstFound(programs: readonly Adapter[], left: LeftLaunch): LaunchFound {
+  for (const a of programs) {
     const found = a.find(left);
     if (found.state !== "none") return found;
   }

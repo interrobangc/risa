@@ -318,12 +318,26 @@ writeFileSync(join(S, "probe.json"), JSON.stringify({ before, first, after: live
   });
 
   it("a hand-over's start says when it left the session unmarked; any other start says nothing of it (RISA-5756)", () => {
-    const start = (/** @type {string[]} */ flags) => {
-      const r = session([...["backlog-x", "--kind", "backlog", "--headless"], ...flags, "--", "a prompt"]);
+    const start = (/** @type {string[]} */ flags, rotates = "", said = "") => {
+      const args = [...["backlog-x", "--kind", "backlog", "--headless"], ...flags, "--", "a prompt"];
+      const r = session(args, { RISA_ROTATES: rotates });
       expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain(said);
       return JSON.parse(readFileSync(join(sessions, "backlog-x.json"), "utf8"));
     };
-    const left = start(["--came-unmarked", "2026-12-30T09:00:00Z"]);
+    const flag = ["--came-unmarked", "2026-12-30T09:00:00Z"];
+    // With no hand-over of its own behind it, a start goes on without the word (RISA-6006).
+    for (const rotates of ["", "backlog-y"])
+      expect(start(flag, rotates, "--came-unmarked is ignored")).not.toHaveProperty("cameUnmarked");
+    // A removal that took its hold since gives way to the hand-over's mark, so the launch goes on past it (RISA-5990).
+    writeRecord(sessions, "backlog-x", { rotating: "true" });
+    const started = new Date(processOf(process.pid)?.startedMs ?? 0).toISOString();
+    const hold = join(sessions, "project.removing");
+    writeFileSync(hold, JSON.stringify({ pid: process.pid, started, dir: realpathSync(project) }));
+    const left = start(flag, "backlog-x");
+    rmSync(hold);
+    // The launch's claim goes with the record's write.
+    expect(existsSync(join(sessions, "backlog-x.launching"))).toBe(false);
     expect(left).toMatchObject({ interactive: false, cameUnmarked: "2026-12-30T09:00:00Z" });
     writeRecord(sessions, "backlog-x", { markUntold: left.cameUnmarked, ended: left.cameUnmarked });
     const next = start([]);

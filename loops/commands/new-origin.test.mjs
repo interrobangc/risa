@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { fetchBranch } from "./new-first.ts";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
@@ -152,6 +153,21 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     expect(again.status, again.out).toBe(0);
     // Out of the cap's count again.
     for (const dir of ["vat-1", "vat"]) git(main, "worktree", "remove", "--force", join(loops, dir));
+  });
+
+  it("ends a fetch past its time and says how to get past it (RISA-5586)", () => {
+    const spec = "+refs/heads/dev:refs/remotes/origin/dev";
+    // An origin that takes the call and never answers.
+    git(main, "config", "remote.origin.uploadpack", "sleep 5;:");
+    try {
+      expect(fetchBranch(main, "dev", 1_500)).toEqual({
+        unread: expect.stringMatching(/^its fetch took over 1\.5 s; .*: git -C \S+ fetch origin /),
+      });
+    } finally {
+      git(main, "config", "--unset", "remote.origin.uploadpack");
+    }
+    git(main, "fetch", "-q", "origin", spec);
+    expect(fetchBranch(main, "dev")).toBe(true);
   });
 
   it("cuts from the local trunk where the repository has no origin", () => {

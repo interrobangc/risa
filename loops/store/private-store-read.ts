@@ -43,6 +43,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { limitOf, msLeft } from "../shared/deadline.ts";
 import { tickRead } from "../shared/tick-memo.ts";
+import { endable } from "../shared/ref-writer.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -228,7 +229,7 @@ export function checkFile(file: string): void {
     throw new StoreError(`${file}: not a store file (a name like risa.md, or research/topic.md)`);
 }
 
-/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance, WITHINMS: a NETWORK one's own bound. */
+/** A git call's options: INPUT as its stdin, EXTRAENV over the environment, QUIET: no auto maintenance, WITHINMS: its own bound, at which it ends whatever it does. */
 export interface RunOpts {
   input?: string;
   extraEnv?: Record<string, string>;
@@ -280,14 +281,9 @@ export function cloneOf(
   /** LIMIT, or what is left of the read under way, or of its caller's time, when that is less; never 0, which is no limit. */
   const within = (limit: number) =>
     limitOf(state.by === undefined ? limit : Math.min(limit, state.by - Date.now()));
-  /**
-   * What ends COMMAND at its time: in a bounded read a signal none can ignore, but for the two that write refs. git
-   * takes its ref locks down on a TERM; one left behind by a KILL would fail every later fetch.
-   */
-  const killsBy = (command: string) =>
-    (state.by === undefined && msLeft() === undefined) || command === "fetch" || command === "update-ref"
-      ? "SIGTERM"
-      : "SIGKILL";
+  /** Whether each command must end at its time, whatever it does: by a KILL, or as ref-writer.ts says for the two that write refs. */
+  const bounded = () => state.by !== undefined || msLeft() !== undefined;
+  const writesRefs = (command: string) => command === "fetch" || command === "update-ref";
   /**
    * git in the clone, its output untouched (a Buffer with RAW). No call reads a pipe:
    * an INPUT is written to a file in the OS temp folder (not the clone: a sandbox that can only
@@ -298,26 +294,29 @@ export function cloneOf(
    */
   const git = (
     args: string[],
-    { input, extraEnv, quiet = false, withinMs = GIT_TIMEOUT_MS }: RunOpts,
+    { input, extraEnv, quiet = false, withinMs }: RunOpts,
     raw: boolean,
   ): string | InstanceType<typeof Buffer> => {
     state.step = args[0];
-    const limit = NETWORK.has(args[0]) ? Math.min(withinMs, GIT_TIMEOUT_MS) : LOCAL_TIMEOUT_MS;
+    const limit = Math.min(withinMs ?? Infinity, NETWORK.has(args[0]) ? GIT_TIMEOUT_MS : LOCAL_TIMEOUT_MS);
     const inFile =
       input === undefined ? null : join(tmpdir(), `inbox-store-input-${process.pid}-${++inputs}`);
     let fd: number | null = null;
+    const sure = withinMs !== undefined || bounded();
+    const words = ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args];
+    const gently = sure && writesRefs(args[0]);
     try {
       if (inFile) {
         writeFileSync(inFile, input as string);
         fd = openSync(inFile, "r");
       }
-      return exec("git", ["-C", dir, ...(quiet ? NO_MAINTENANCE : []), ...args], {
+      return exec(...(gently ? endable(words) : (["git", words] as const)), {
         encoding: raw ? undefined : "utf8",
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...extraEnv },
         maxBuffer: 64 * 1024 * 1024,
         stdio: [fd ?? "ignore", "pipe", "pipe"],
         timeout: within(limit),
-        killSignal: killsBy(args[0]),
+        killSignal: sure && !gently ? "SIGKILL" : "SIGTERM",
       });
     } finally {
       if (fd !== null) closeSync(fd);
@@ -412,7 +411,13 @@ export function cloneOf(
       }
     }
     if (heads !== "") return false;
-    tryRun(["update-ref", "-d", TRACKING]);
+    try {
+      run(["update-ref", "-d", TRACKING], bound());
+    } catch (e) {
+      // The old tip still stands there: no read of the empty remote.
+      state.fetchError = gitError(e);
+      return false;
+    }
     return true;
   };
   const cached = exec === execFileSync;

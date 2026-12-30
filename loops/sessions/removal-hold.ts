@@ -4,15 +4,18 @@
 // It is of the folder, not of a session's name: an agent job, a chat or another role may open there too.
 // Each side writes first and looks after, so of two at once one at least sees the other and gives way:
 //   - a start claims its name with its folder (start-claim.ts), then asks removalOf;
+//   - its launch, which outlives it, claims and asks the same for itself (whileLaunching);
 //   - a rotation marks its record, then asks removalOf (rotate-into.sh);
 //   - a removal takes its hold (holdFolder), then looks for both, and for sessions up there (lookIn).
 // The hold is of rm's own process: a killed one holds nothing. What a program's service brings back under
 // another pid asks nobody, so rm looks again just before the folder goes.
-import { mkdirSync, readdirSync, realpathSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { START_ROUNDING_MS, processOf } from "../shared/processes.ts";
+import { findUnhosted } from "../providers/door.ts";
+import { START_ROUNDING_MS, processOf, processTable } from "../shared/processes.ts";
 import { isHosted, liveState, rotatingNow } from "./liveness.ts";
 import {
+  launchFolder,
   liveDirRefusal,
   processIdOf,
   readRecord,
@@ -25,6 +28,8 @@ import { claimFile, claimRuns, takeClaim } from "./start-claim.ts";
 
 const HELD = ".removing";
 const STARTING = ".pending";
+/** The launch itself, in a process of its own: it goes on when the start it is of dies (RISA-5990). */
+const LAUNCHING = ".launching";
 
 /** DIR resolved; one that is gone by its parent. */
 function resolved(dir: string): string {
@@ -39,8 +44,8 @@ function resolved(dir: string): string {
 }
 const within = (dir: string, folder: string) => dir === folder || dir.startsWith(folder + sep);
 
-/** The claims in SESSIONS whose files end in END and whose process may run, by the name before it. */
-function claimsIn(sessions: string, end: string) {
+/** The claims in SESSIONS whose files end in END, by the name before it, and whether the process of each may run. */
+function allClaims(sessions: string, end: string) {
   let files: string[];
   try {
     files = readdirSync(sessions).filter((f: string) => f.endsWith(end));
@@ -52,8 +57,30 @@ function claimsIn(sessions: string, end: string) {
     const { claim, unread } = claimFile(join(sessions, f));
     // No word of what it holds is no word that it holds nothing.
     if (unread) throw new Error(`the claim ${f} can't be read (${unread})`);
-    return claim && claimRuns(claim) ? [{ name: f.slice(0, -end.length), claim }] : [];
+    return claim ? [{ name: f.slice(0, -end.length), claim, runs: claimRuns(claim) }] : [];
   });
+}
+/** Those whose process may run. */
+const claimsIn = (sessions: string, end: string) => allClaims(sessions, end).filter(({ runs }) => runs);
+
+/**
+ * The session of one of NAMES that runs with no record of its process, its start cut off before that was written
+ * (RISA-5990), in words, or null. Only of a program with no service: any other's is found by its folder.
+ */
+function unrecorded(sessions: string, folder: string, names: string[], own?: number): string | null {
+  if (!names.length) return null;
+  const table = processTable();
+  for (const name of names) {
+    const found = findUnhosted({ name, cwd: folder, files: launchFolder(sessions), homes: [], table });
+    if (found.state === "unknown") return `${name} may run with no record (${found.cause})`;
+    if (found.state !== "live" || found.pid === own) continue;
+    // The very process: a former session's pid may be this one's by now.
+    const record = readRecord(sessions, name);
+    const apart = msOf(record?.started) - msOf(String(found.fields.started ?? ""));
+    if (found.pid !== record?.pid || Math.abs(apart) > START_ROUNDING_MS)
+      return `${name} runs with no record of it, its start cut off (pid ${found.pid})`;
+  }
+  return null;
 }
 
 /** The removal under way of the worktree DIR is in, in words, or null. */
@@ -105,6 +132,28 @@ export const removalBars = (sessions: string, name: string, dir: string, rotates
     : removalOf(sessions, dir);
 
 /**
+ * RUN, the launch of NAME in DIR by this process, claimed while it runs: its start's own claim goes with the start,
+ * which may die while this goes on (RISA-5990). Refused where a removal holds DIR: that finds the claim, or this the
+ * hold. The claim's file outlives this process, as the one word there is of the session's name until its record is
+ * written (launchRecorded), which may fail: a removal looks for a session by it.
+ */
+export function whileLaunching<T>(sessions: string, name: string, dir: string, run: () => T): T {
+  mkdirSync(sessions, { recursive: true });
+  const startedMs = Date.now() - process.uptime() * 1000;
+  const got = takeClaim(launchFile(sessions, name), { pid: process.pid, startedMs, dir });
+  if ("held" in got) throw new Error(`${name} is already being launched (pid ${got.held})`);
+  const going = removalBars(sessions, name, dir, process.env.RISA_ROTATES);
+  if (going) throw new Error(going);
+  return run();
+}
+
+const launchFile = (sessions: string, name: string) => join(sessions, `${name}${LAUNCHING}`);
+
+/** NAME's record is written: its launch's claim goes. */
+export const launchRecorded = (sessions: string, name: string) =>
+  rmSync(launchFile(sessions, name), { force: true });
+
+/**
  * A session as its caller judged it: its very process (record.ts processIdOf), the pid it runs under, which its
  * program's service may have moved, and when it was last opened (openedMs): a live one given a new prompt keeps
  * its process, and is another's to judge anew.
@@ -145,8 +194,11 @@ export function lookIn(
   const at = resolved(folder);
   const mine = (name: string, dir: unknown) =>
     names.includes(name) || (typeof dir === "string" && !!dir && within(resolved(dir), at));
-  const starts = claimsIn(sessions, STARTING).filter(({ name, claim }) => mine(name, claim.dir));
-  const starting = starts.find(({ claim }) => claim.pid !== closer);
+  const ours = (end: string) => allClaims(sessions, end).filter(({ name, claim }) => mine(name, claim.dir));
+  const claims = ours(STARTING);
+  const launches = ours(LAUNCHING);
+  const starts = claims.filter(({ runs }) => runs);
+  const starting = starts.find(({ claim }) => claim.pid !== closer) ?? launches.find(({ runs }) => runs);
   if (starting) return { why: `${starting.name} is starting (pid ${starting.claim.pid})` };
   // Read after the claims: a start drops its claim only once its record is written.
   const closing = starts.map(({ name }) => name);
@@ -164,6 +216,14 @@ export function lookIn(
   // All asked first: a program's service may take seconds to answer below, and a rotation gives up meanwhile.
   const rotating = records.find(({ name, record }) => rotatingNow(sessions, name, record));
   if (rotating) return { why: `${rotating.name} is being rotated` };
+  // By a claim its dead start left, too: that may be all there is of it.
+  const called = new Set([
+    ...names,
+    ...[...claims, ...launches].map((c) => c.name),
+    ...records.map((r) => r.name),
+  ]);
+  const lost = unrecorded(sessions, at, [...called], own);
+  if (lost) return { why: lost };
   const since = began - START_ROUNDING_MS;
   const up: string[] = [];
   for (const { name, record } of records) {

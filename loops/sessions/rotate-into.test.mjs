@@ -782,6 +782,21 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         },
       );
 
+      it("says so when the record can't be read again, and goes by what it said before (RISA-6007)", async () => {
+        const name = "researcher-tides";
+        const fields = { kind: "backlog", model: "sonnet", remote: name, role: "researcher" };
+        const { s, pid } = await seeded(name, { ...fields, interactive: true }, main);
+        const r = runLine(
+          `cd ${main} && node() { case "$*" in *"sessions.ts get ${name} interactive") return 1;; esac; command node "$@"; }; export -f node; ${scripts("sessions/rotate-into.sh")} ${name} ${pid}`,
+          { STUB_NAME: name },
+        );
+        await s.done;
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stderr).toMatch(/couldn't be read again for interactive.*\(true\)/);
+        const args = handed();
+        expect(args.slice(0, args.indexOf("--"))).toContain("--interactive");
+      });
+
       it("keeps a mark given while the old session was still ending (RISA-5749)", async () => {
         const name = "researcher-tides";
         const fields = { kind: "backlog", model: "sonnet", remote: name, role: "researcher" };

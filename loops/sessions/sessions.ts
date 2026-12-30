@@ -126,7 +126,7 @@ import {
   writeRecord,
 } from "./record.ts";
 import { callerRecord, endTarget, namedTarget } from "./record-target.ts";
-import { removalOf } from "./removal-hold.ts";
+import { launchRecorded, removalOf } from "./removal-hold.ts";
 import { claimPending, pendingPid, releasePending } from "./start-claim.ts";
 
 if (isMain(import.meta.url)) {
@@ -170,6 +170,7 @@ if (isMain(import.meta.url)) {
         // record's failure.
         if (claimPid !== undefined)
           try {
+            launchRecorded(dir, name);
             releasePending(dir, name, claimPid);
           } catch (e) {
             console.error(
