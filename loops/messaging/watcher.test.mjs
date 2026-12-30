@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { watchSec, watch } from "./watcher.ts";
+import { slowTurn, watchSec, watch } from "./watcher.ts";
 
 const SCRIPT = fileURLToPath(new URL("../commands/message-pickup.ts", import.meta.url));
 const PROJECT = "pier";
@@ -91,6 +91,16 @@ describe("how long it stays up", () => {
     );
     expect([turns, asked]).toEqual([3, 1]);
   });
+});
+
+it("a slow turn says what each step took, a quick one nothing (RISA-6127)", () => {
+  const steps = /** @type {[string, number][]} */ ([
+    ["pickup", 700],
+    ["sweep", 1600],
+  ]);
+  expect(slowTurn(100, steps)).toMatch(/1500 ms: pickup 600, sweep 900/);
+  expect(slowTurn(100, steps.slice(0, 1))).toBeNull();
+  expect(slowTurn(100, [])).toBeNull();
 });
 
 describe("watchSec", () => {

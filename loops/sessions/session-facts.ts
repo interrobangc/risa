@@ -7,7 +7,7 @@ import { processTable } from "../shared/processes.ts";
 import { heartbeatDirOf, lastPrompt, readHeartbeats } from "./heartbeat.ts";
 import { liveState, passProbe } from "./liveness.ts";
 import type { LiveOpts, LiveState } from "./liveness.ts";
-import { isHeadless, readRecords } from "./record.ts";
+import { isHeadless, readRecords, readUnended } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { waitsUnder } from "./session-processes.ts";
 
@@ -39,6 +39,8 @@ export type SessionFacts = {
 };
 
 export type FactsOpts = Pick<LiveOpts, "daemon"> & {
+  /** Only the sessions not ended, the others' files not opened: for a listing of who runs (record.ts readUnended). */
+  unended?: boolean;
   /** Only these sessions: the other records aren't read. */
   names?: string[];
   now?: number;
@@ -54,8 +56,9 @@ export type FactsOpts = Pick<LiveOpts, "daemon"> & {
   strict?: boolean;
 };
 
-const recordsOf = (dir: string, { names, orNone, strict }: FactsOpts) => {
+const recordsOf = (dir: string, { names, orNone, strict, unended }: FactsOpts) => {
   try {
+    if (unended && !names && !strict) return readUnended(dir);
     return readRecords(dir, names, { strict });
   } catch (e) {
     if (!orNone) throw e;

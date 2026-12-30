@@ -34,7 +34,7 @@ export const liveSessions = (
   state?: HoldersWatch["state"],
 ): Set<string> =>
   new Set(
-    sessionFacts(sessionsDirOf(main), { now, state })
+    sessionFacts(sessionsDirOf(main), { now, state, unended: true })
       .seats.filter((s) => s.live)
       .map((s) => s.name),
   );
@@ -161,7 +161,7 @@ export const pickupFacts: PickupFacts = {
   sweep,
 };
 
-/** pickupFacts for one wait's passes, which go on for as long as it runs: its HOLDERS judge who is live (RISA-5646). */
+/** pickupFacts for one that picks up on and on, a wait (RISA-5646) or the watcher (RISA-6127): its HOLDERS judge who is live. */
 export const pickupFactsFor = (holders: HoldersWatch): PickupFacts => ({
   ...pickupFacts,
   liveSessions: (main, now) => liveSessions(main, now, holders.state),

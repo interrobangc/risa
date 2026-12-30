@@ -139,7 +139,8 @@ export const DROPPED_MS = 60_000;
  * DROPPED_MS after it said dead, while the pid that answer rests on runs since its start: the one the service
  * moved the session to, where it did. Each call still looks at that process, and one gone asks the service at
  * once. So a session the service drops while its pid runs on reads live for up to LISTED_MS more, and one it
- * lists again dead for up to DROPPED_MS.
+ * lists again dead for up to DROPPED_MS. A record's own pid, start and service id are what an answer is kept for:
+ * a session that is new, or started again under its name, is asked about at once.
  */
 export function steadyState(clock: () => number = Date.now): typeof liveState {
   const last = new Map<string, { until: number; said: LiveState; rests: SessionRecord }>();
@@ -168,7 +169,9 @@ export function steadyState(clock: () => number = Date.now): typeof liveState {
     if (said.state === "unknown") return said;
     // The process it last ran as may run on, its row gone: the record's, or the one it was moved to.
     const rests = [record, kept?.rests].find((r) => r && runs(r));
-    if (rests) keep(DROPPED_MS, rests);
+    // One just started may not be in the program's list yet: asked again at the next call, so its mail isn't held.
+    const justStarted = now - Date.parse(record.started ?? "") < START_CONFIRM_MS;
+    if (rests && !justStarted) keep(DROPPED_MS, rests);
     else last.delete(keyOf(record));
     return said;
   };

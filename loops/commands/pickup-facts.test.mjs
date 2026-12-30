@@ -2,12 +2,13 @@
 // the reports the tender holds kept from the coordinator. Sessions are fictional.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { createMessage, ownMailbox } from "../messaging/messages.ts";
 import { putLead } from "../sessions/area-leads.ts";
 import { recordsHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { leadHere, leadsOpen, pickupFacts, sweep } from "./pickup-facts.ts";
+import { holdersWatch } from "../sessions/door.ts";
+import { leadHere, leadsOpen, pickupFacts, pickupFactsFor, sweep } from "./pickup-facts.ts";
 
 describe("the sweep", () => {
   it("leaves the coordinator a report the tender holds until its window ends", async () => {
@@ -43,6 +44,71 @@ describe("the sweep", () => {
     // Its window ended: RISA_REPORT_MIN 0 ends every report's at once.
     await run({ RISA_REPORT_MIN: "0" });
     expect(calls).toEqual([["/coordinator.sock", expect.stringContaining(String(report?.id))]]);
+  });
+});
+
+describe("who runs, for a watcher that looks on and on (RISA-6127)", () => {
+  const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+  let main;
+  let asked;
+  /** The ids Claude's service lists. @type {Set<string>} */
+  let listed;
+  const put = (/** @type {string} */ name, /** @type {object} */ own) =>
+    writeFileSync(
+      join(main, ".loops", ".sessions", `${name}.json`),
+      JSON.stringify({ kind: "prd", pid: process.pid, started, headless: true, bgId: name, ...own }),
+    );
+  /** The watcher's own judge, the service's answer read from LISTED, each read counted. */
+  const looks = () => {
+    const holders = holdersWatch();
+    const daemon = /** @type {any} */ (
+      (/** @type {{ bgId?: string }} */ record) => {
+        asked++;
+        return listed.has(String(record.bgId)) ? { state: "live", pid: process.pid } : { state: "gone" };
+      }
+    );
+    const state = /** @type {typeof holders.state} */ ((r, o) => holders.state(r, { ...o, daemon }));
+    const facts = pickupFactsFor({ ...holders, state });
+    return () => [...facts.liveSessions(main)].toSorted();
+  };
+  beforeEach(() => {
+    main = testTempDir("pickup-facts-");
+    mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
+    asked = 0;
+    listed = new Set(["prd-tarts"]);
+    put("prd-tarts", {});
+  });
+
+  it("asks the sessions' service once, not at each look", () => {
+    const live = looks();
+    for (let i = 0; i < 5; i++) expect(live()).toEqual(["prd-tarts"]);
+    expect(asked).toBe(1);
+  });
+
+  it("finds a session that is new, or started again under its name, at the next look", () => {
+    const live = looks();
+    expect(live()).toEqual(["prd-tarts"]);
+    listed = new Set(["prd-tarts", "again", "prd-jam"]);
+    put("prd-jam", {});
+    expect(live()).toEqual(["prd-jam", "prd-tarts"]);
+    const before = asked;
+    put("prd-tarts", { bgId: "again" });
+    expect(live()).toEqual(["prd-jam", "prd-tarts"]);
+    expect(asked).toBe(before + 1);
+  });
+
+  it("finds one its service lists only later as soon as it does, and drops one that ended at once", () => {
+    const live = looks();
+    put("prd-jam", {});
+    expect(live()).toEqual(["prd-tarts"]);
+    listed.add("prd-jam");
+    expect(live()).toEqual(["prd-jam", "prd-tarts"]);
+    put("prd-tarts", { ended: new Date().toISOString() });
+    expect(live()).toEqual(["prd-jam"]);
+    // Its process gone, its record not yet marked.
+    put("prd-jam", { pid: 99_998 });
+    listed.delete("prd-jam");
+    expect(live()).toEqual([]);
   });
 });
 
