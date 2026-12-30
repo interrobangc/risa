@@ -1035,11 +1035,11 @@ describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)",
       expect(askedOf.slice(1)).toEqual(["/homes/inherited", "/homes/inherited"]);
     });
 
-    it("names a program that isn't installed, a folder of its name being none", async () => {
+    it("names a program that can't be run, a folder of its name being none", async () => {
       rmSync(join(bin, "codex"));
       mkdirSync(join(bin, "codex"));
       const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
-      expect(over.why).toContain("t installed");
+      expect(over.why).toContain("t be run (EACCES)");
     });
 
     it("asks about the account its record names, not the current one", async () => {

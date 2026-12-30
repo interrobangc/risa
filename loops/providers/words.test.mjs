@@ -188,10 +188,12 @@ describe("the program's version", () => {
     expect(adapterFor(null).version({ RISA_CLAUDE_BIN: "/x/stub" })).toMatchObject({
       skipped: expect.stringContaining("/x/stub"),
     });
-    // Codex's is only looked for.
+    // Codex's need only run: a script whose interpreter is gone doesn't.
     expect(adapterFor("codex").version({ PATH: bin }).problem).toContain("isn't installed");
-    writeFileSync(join(bin, "codex"), "#!/bin/sh\nexit 3\n");
+    writeFileSync(join(bin, "codex"), "#!/no/such/shell\n");
     chmodSync(join(bin, "codex"), 0o755);
+    expect(adapterFor("codex").version({ PATH: bin }).problem).toBeTruthy();
+    writeFileSync(join(bin, "codex"), "#!/bin/sh\nexit 3\n");
     expect(adapterFor("codex").version({ PATH: bin })).toEqual({});
   });
 });

@@ -29,6 +29,7 @@ export function version(env: NodeJS.ProcessEnv = process.env): { problem?: strin
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
     timeout: LOGIN_LIMIT_MS,
+    killSignal: "SIGKILL",
     env,
   });
   const line = `${r.stdout ?? ""}${r.stderr ?? ""}`.trim();

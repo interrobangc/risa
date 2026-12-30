@@ -20,7 +20,6 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { onPath } from "../../config/host.ts";
 import type { Effort } from "../../config/machine.ts";
 import {
   codexChatFile,
@@ -36,6 +35,7 @@ import { account } from "../codex/login.ts";
 import { codexOutage } from "../codex/outage.ts";
 import { codexWords, startWords } from "../codex/words.ts";
 import { wrote } from "../codex/wrote.ts";
+import { LOGIN_LIMIT_MS } from "../login.ts";
 import { processOf, processProbe, sleep, startOf, terminateTree } from "../../shared/processes.ts";
 import { Refusal, waitDeadline } from "../adapter.ts";
 import type {
@@ -383,8 +383,18 @@ export const adapter: Adapter = {
   startWords,
   remoteName: () => null,
   command: () => `${CODEX} exec`,
-  // Any will do.
-  version: (env = process.env) => (onPath(CODEX, env) ? {} : { problem: MISSING }),
+  // Any will do that can be run: a script whose interpreter went, or a folder of that name, can't.
+  version(env = process.env) {
+    const r = spawnSync(CODEX, ["--version"], {
+      env,
+      stdio: "ignore",
+      timeout: LOGIN_LIMIT_MS,
+      killSignal: "SIGKILL",
+    });
+    const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
+    if (code === "ENOENT") return { problem: MISSING };
+    return code === "EACCES" || code === "ENOEXEC" ? { problem: `${CODEX} can't be run (${code})` } : {};
+  },
   models: { runs: (name) => MODEL.test(name), named: ["gpt-6.3-astra"] },
   refusal,
   outage: ({ said, missing }) => (missing ? MISSING : codexOutage(said)),

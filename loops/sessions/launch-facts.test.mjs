@@ -243,6 +243,9 @@ describe("a session's launch", () => {
     chmodSync(join(bin, "codex"), 0o755);
     expect(refused("plan-cove", { ...unlisted, PATH: bin })).toMatch(/pantry.*doesn't list/);
     expect(refused("plan-cove", { ...listed, PATH: bin })).toBeNull();
+    // Nor under a stand-in claude on a real checkout's records, which session.sh refuses.
+    const real = { RISA_SESSIONS_DIR: "/checkout/.loops/.sessions", RISA_CLAUDE_BIN: "/x/stub" };
+    expect(refused("plan-cove", { ...listed, PATH: bin, ...real })).toMatch(/stand-in/);
   });
 
   it("one of the machine's errands gets no skills, tools or trust of a session's, and no start gets agent definitions", () => {

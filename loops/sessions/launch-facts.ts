@@ -16,7 +16,7 @@ import { CONTEXT_LINK, LONG_RUN_TURN_LINE, homeFolders } from "./agent-cli.ts";
 import { programFor, startRefusal } from "./program-choice.ts";
 import { CONTEXT_SETTINGS, INBOX_MARK, RECORDER, takesPosts } from "./posts.ts";
 import { isSessionName } from "../shared/session-name.ts";
-import { launchFolder, readRecord, recordedAccount } from "./record.ts";
+import { launchFolder, readRecord, recordedAccount, sessionsDirOf, standInRefusal } from "./record.ts";
 import { SWAP_SEEN, swapsSeen } from "./swap-seen.ts";
 
 type Env = Record<string, string | undefined>;
@@ -111,6 +111,8 @@ export function launchRefusal({
   env?: NodeJS.ProcessEnv;
 }): string | null {
   const { account, version } = adapterFor(cli);
+  const standIn = standInRefusal(env.RISA_SESSIONS_DIR || sessionsDirOf(main), env);
+  if (standIn) return standIn;
   try {
     const on = onAccount(withoutSession(env), kind, main, name);
     return (

@@ -262,7 +262,8 @@ die() {
 cd "$here" > /dev/null
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 # A stand-in claude never writes into a real checkout's records folder (RISA-2310): checked
-# before the log is opened, so the refusal leaves neither log nor record there.
+# before the log is opened, so the refusal leaves neither log nor record there. A hand-over asks the same
+# before it ends a session (record.ts standInRefusal).
 if [[ -n ${RISA_CLAUDE_BIN:-} ]]; then
   # P's real path, through its nearest existing ancestor when P doesn't exist yet.
   realish_dir() {
