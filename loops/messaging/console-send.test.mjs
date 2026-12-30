@@ -32,7 +32,7 @@ function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} 
     ...naming,
     main,
     self: () => ({ project: "bakery", machine: "alpha" }),
-    records: () => new Map(),
+    record: () => undefined,
     claimed: never("a claim"),
     lead: never("the lead"),
     leadRequest: () => undefined,
@@ -42,8 +42,8 @@ function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} 
 }
 const records =
   (/** @type {string} */ name, live = false, topic = "rye") =>
-  () =>
-    new Map([[name, { topic, live }]]);
+  (/** @type {string} */ asked) =>
+    asked === name ? { topic, live } : undefined;
 
 describe("parseConsole", () => {
   it.each([
@@ -73,8 +73,7 @@ describe("a console's message to the backlog or the coordinator", () => {
   ])("is filed here when %s, once", (_when, { lead, live = false }) => {
     const c = checkout({
       lead,
-      records: () =>
-        new Map(live ? ["backlog", "coordinator"].map((name) => [name, { topic: null, live: true }]) : []),
+      record: () => (live ? { topic: null, live } : undefined),
     });
     expect(c.to("backlog")).toContain("filed console message c1 as m1");
     expect(c.to("backlog")).toContain("nothing filed");
@@ -111,7 +110,7 @@ describe("a console's message to the backlog or the coordinator", () => {
 describe("a console's message to an area's lead (RISA-5970)", () => {
   /** A checkout with file mailboxes, a session up here under the lead's name: a closed lead's, for all the send can tell. */
   const up = (/** @type {() => string | null} */ leadRequest) =>
-    checkout({ records: records("lead-tides", true), leadRequest });
+    checkout({ record: records("lead-tides", true), leadRequest });
 
   it("goes over the hub to the open one, by name, never into the mailbox of who is up here", () => {
     const c = up(() => "r2");
@@ -145,13 +144,13 @@ describe("a console's message to an area's lead (RISA-5970)", () => {
 
 describe("a console's message to a session", () => {
   it("live here is filed in its mailbox", () => {
-    const c = checkout({ records: records("prd-rye", true) });
+    const c = checkout({ record: records("prd-rye", true) });
     c.to("prd-rye");
     expect(listMessages(sessionMailbox(c.main, "prd-rye", {}))).toMatchObject([{ session: "prd-rye" }]);
   });
 
   it("live here, the mailboxes on the hub, is a row there, or waits for a hub that is down", () => {
-    const c = checkout({ records: records("prd-rye", true) });
+    const c = checkout({ record: records("prd-rye", true) });
     writeMarker(mailboxDir(c.main), { project: "bakery", machine: "alpha" });
     expect(c.to("prd-rye")).toContain("sent console message c1 to the hub");
     c.state.how = "down";
@@ -160,10 +159,10 @@ describe("a console's message to a session", () => {
 
   it("ended here is refused, unless another machine runs its topic, where it is queued", () => {
     const claimed = (/** @type {string} */ topic) => topic === "rye";
-    expect(() => checkout({ records: records("prd-rye"), claimed: () => false }).to("prd-rye")).toThrow(
+    expect(() => checkout({ record: records("prd-rye"), claimed: () => false }).to("prd-rye")).toThrow(
       /has ended/,
     );
-    const c = checkout({ records: records("prd-rye"), claimed });
+    const c = checkout({ record: records("prd-rye"), claimed });
     const line = c.to("prd-rye");
     expect(line).toContain("for whichever machine runs it: ");
     expect(line).not.toMatch(/\((?:home|lead|holder)\b/);
@@ -179,7 +178,7 @@ describe("a console's message to a session", () => {
   });
 
   it("that is a live orchestrator's own slice is refused, naming the orchestrator", () => {
-    expect(() => checkout({ records: records("prd-rye", true) }).to("slice-rye-2")).toThrow(
+    expect(() => checkout({ record: records("prd-rye", true) }).to("slice-rye-2")).toThrow(
       /send it to prd-rye/,
     );
   });

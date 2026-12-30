@@ -365,18 +365,6 @@ export async function watch({
       const step = hubWatchStep(hubState, seen);
       hubState = step.state;
       if (step.line) log(why ? `${step.line}: ${why}` : step.line);
-      if (step.head) {
-        let failed: string | null = null;
-        try {
-          if (!store.renew()) failed = "the fetch failed";
-        } catch (e) {
-          failed = e instanceof Error ? e.message : String(e);
-        }
-        if (failed !== null) {
-          log(`the store couldn't be fetched, tried again at the next pickup: ${failed}`);
-          hubState.fetched = false;
-        }
-      }
       if (step.pickup) {
         try {
           await pickup({
@@ -400,6 +388,19 @@ export async function watch({
       // The inbox sweep after each pickup, and on files at every turn (a moved checkout's lists
       // are hub calls: its mail comes by a pickup).
       if (step.pickup || !onHub()) await facts.sweep({ main, env, out: log, hub: call, backoff });
+      // Last, as it takes a second and the mail above needs none of it (RISA-5302).
+      if (step.head) {
+        let failed: string | null = null;
+        try {
+          if (!store.renew()) failed = "the fetch failed";
+        } catch (e) {
+          failed = e instanceof Error ? e.message : String(e);
+        }
+        if (failed !== null) {
+          log(`the store couldn't be fetched, tried again at the next pickup: ${failed}`);
+          hubState.fetched = false;
+        }
+      }
       if (step.connect && !listener) {
         await open();
         if (listener) continue;

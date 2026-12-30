@@ -41,6 +41,7 @@ import type { Persona } from "../roles/door.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { SessionRecord } from "./record.ts";
+import { LEAD_ROLE } from "./lead-name.ts";
 import { defaultDir, readRecord, readRecords, readUnended, writeRecord } from "./record.ts";
 import { passProbe, readAhead, recordLive } from "./liveness.ts";
 
@@ -76,7 +77,7 @@ export const isMainBacklog = ({ name, kind }: Talker) => name === CAPTAIN_SESSIO
 /**
  * Whether the session is interactive: one that talks to the user itself, where any other reaches them through the
  * main backlog session. The one answer, asked by the persona, the prompts, `status` and the hub: the main
- * backlog session is, and the rest is agent roles' word (a hotfix by its starter, a researcher or an extra
+ * backlog session is, and the rest is agent roles' word (a lead is, a hotfix by its starter, a researcher or an extra
  * backlog session by its mark).
  */
 export const userFacing = (session: Talker): boolean => {
@@ -88,10 +89,11 @@ export const userFacing = (session: Talker): boolean => {
 
 /**
  * Whether the session goes by a person's name: an interactive one does, but for an extra backlog session from
- * before there were marks, which has none.
+ * before there were marks, which has none, and a lead, which the user finds by its area.
  */
 export const wearsPersona = (session: Talker): boolean =>
   userFacing(session) &&
+  session.role !== LEAD_ROLE &&
   (session.kind !== "backlog" ||
     isMainBacklog(session) ||
     session.role === "researcher" ||
