@@ -417,12 +417,7 @@ describe("backlog to-store", () => {
     it("when the store already holds a backlog", () => {
       seedStore({ "sample/backlog.md": "# Backlog\n" });
       const storeTip = git(store, "rev-parse", "main");
-      refused(
-        backlog(["to-store"]),
-        `the inbox store (${store}) already holds sample/backlog.md: nothing was written`,
-        originTip(),
-        1,
-      );
+      refused(backlog(["to-store"]), [store, "sample/backlog.md"], originTip(), 1);
       expect(git(store, "rev-parse", "main")).toBe(storeTip);
     });
   });

@@ -2,16 +2,12 @@
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-2812).
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 
 import { brakeNotice } from "../../ci/brake-notice.mjs";
 import { createNotice, withdrawNotice } from "../attention/door.ts";
 import { OWN, useUnsyncedCases } from "../test-support/land-unsynced-fixture.mjs";
 import { lineWith } from "../test-support/line-with.ts";
-import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-
-// A landing's limit: a case that lands runs near the default even on an idle machine.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const unsynced = useUnsyncedCases();
 const board = (c) => join(c.root, "notices");

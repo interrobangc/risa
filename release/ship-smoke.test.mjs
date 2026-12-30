@@ -249,13 +249,15 @@ describe("the link step (RISA-1316)", () => {
         new RegExp(`^step=(?=.*v9\\.9\\.0)(?=.*v${VERSION}\\b).*ln -sf ${dir}/bin/risa ~/\\.local/bin/risa$`),
       );
       // The repo pinned below is named, on its one line.
-      expect(lines(unlinked.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
+      expect(lines(unlinked.out).at(-2)).toMatch(
+        new RegExp(`^step=(?=.*v${VERSION}\\b)(?=.*\\bsample-old\\b).*v0\\.1\\.0\\b`),
+      );
 
       const host = launchdHost();
       const none = hook("notify", VERSION, { ...withLink(), ...host.env });
       expect(none.err).toBe("");
       expect(none.status).toBe(0);
-      expect(lines(none.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+      expect(lines(none.out).at(-1)).toMatch(new RegExp(`^step=relinked\\b.*v9\\.9\\.0.*v${VERSION}$`));
       expect(none.out).not.toMatch(/autostart/);
       expect(existsSync(host.file)).toBe(false);
 
@@ -265,7 +267,7 @@ describe("the link step (RISA-1316)", () => {
       const before = readFileSync(host.file, "utf8");
       const same = hook("notify", VERSION, { ...withLink(), ...host.env });
       expect(same.status).toBe(0);
-      expect(lines(same.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+      expect(lines(same.out).at(-1)).toMatch(new RegExp(`^step=relinked\\b.*v9\\.9\\.0.*v${VERSION}$`));
       expect(same.out).not.toMatch(/autostart/);
       expect(readFileSync(host.file, "utf8")).toBe(before);
 

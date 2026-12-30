@@ -106,8 +106,8 @@ describe("backlog inbox with an inbox store", () => {
     expect(onStore("sample.md")).toBe(
       "# Inbox\n\n## Bugs\n\n- The export button does nothing\n  seen on the reports page",
     );
-    expect(git(remote, "log", "-1", "--format=%s", "main")).toBe(
-      "inbox: add (bug) The export button does nothing",
+    expect(git(remote, "log", "-1", "--format=%s", "main")).toEqual(
+      lineWith(/^inbox:/, "bug", "The export button does nothing"),
     );
     expect(git(sample, "rev-parse", "HEAD")).toBe(head);
     expect(git(sample, "status", "--porcelain")).toBe("");

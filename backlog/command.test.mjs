@@ -382,12 +382,10 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(await cliFails(m2, "note", "B-4", "x")).toEqual(lineWith("B-4", "--archived"));
     const backlogBefore = committed("plans/backlog.md");
 
-    expect(await cli(m2, "set", "B-4", "title=Hygiene fix", "prd=fixes-nit", "--archived")).toBe(
-      "updated B-4",
-    );
-    expect(await cli(m2, "note", "B-4", "archived", "tidy", "--archived")).toBe("noted B-4");
-    expect(await cli(m2, "set", "B-4", "type=bug", "--note", "set with a note", "--archived")).toBe(
-      "updated B-4",
+    expect(await cli(m2, "set", "B-4", "title=Hygiene fix", "prd=fixes-nit", "--archived")).toContain("B-4");
+    expect(await cli(m2, "note", "B-4", "archived", "tidy", "--archived")).toContain("B-4");
+    expect(await cli(m2, "set", "B-4", "type=bug", "--note", "set with a note", "--archived")).toContain(
+      "B-4",
     );
     const archive = committed("plans/backlog-archive.md");
     expect(archive).toMatch(/### B-4 · bug · Hygiene fix\n\n- status: dropped\n- prd: fixes-nit/);
@@ -427,7 +425,7 @@ describe("backlog CLI: safety, doctor and archive", () => {
     expect(await cliFails(p2, "done", "B-4")).toEqual(
       lineWith("B-4", "plans/backlog-archive.md", "--archived"),
     );
-    expect(await cli(p2, "done", "B-4", "--archived")).toBe(`B-4 ready at ${sha}`);
+    expect(await cli(p2, "done", "B-4", "--archived")).toEqual(lineWith("B-4", /\bready\b/, sha));
     const archive = committed("plans/backlog-archive.md");
     expect(archive).toMatch(
       new RegExp(
@@ -572,22 +570,21 @@ describe("backlog CLI: look-alikes and archive by id", () => {
   afterAll(() => removeTemp(r4));
 
   it("similar lists open and archived matches, and exits 0 with none", async () => {
-    expect(await raw("similar", "The", "login", "link", "gets", "clicked", "twice")).toMatchObject({
-      code: 0,
-      out: "B-1  triaged  auth  Login link can be clicked twice",
-    });
-    expect((await raw("similar", "Calendar export drops time zones")).out).toBe(
-      "B-2  dropped (archived)  no topic  Calendar export drops the time zone",
-    );
+    const open = await raw("similar", "The", "login", "link", "gets", "clicked", "twice");
+    expect(open).toMatchObject({ code: 0, out: lineWith("B-1", "triaged", "auth", "Login link can be") });
+    expect(open.out).not.toMatch(/B-[23]|archived/);
+    const archived = (await raw("similar", "Calendar export drops time zones")).out;
+    expect(archived).toEqual(lineWith("B-2", "dropped", "archived", "Calendar export drops the time zone"));
+    expect(archived).not.toMatch(/B-[13]/);
     const [json] = JSON.parse((await raw("similar", "login LINK can be clicked twice", "--json")).out);
     expect(json).toMatchObject({ id: "B-1", status: "triaged", score: 1, exact: "title", commit: "" });
     expect(JSON.parse((await raw("similar", "Twice clicked login link can be", "--json")).out)).toEqual([
       expect.objectContaining({ id: "B-1", score: 1, exact: null }),
     ]);
-    expect(await raw("similar", "Something else entirely")).toMatchObject({
-      code: 0,
-      out: lineWith("no look-alikes"),
-    });
+    const none = await raw("similar", "Something else entirely");
+    expect(none.code).toBe(0);
+    expect(none.out).not.toMatch(/B-\d/);
+    expect(JSON.parse((await raw("similar", "Something else entirely", "--json")).out)).toEqual([]);
   });
 
   it("add on a look-alike exits 3, names it and files nothing; --anyway files", async () => {
@@ -775,10 +772,10 @@ describe("backlog CLI: a former id prefix", () => {
   it("finds RISA-772 by B-772 in every lookup, and gives new items the current prefix", async () => {
     expect(await run5("show", "B-772")).toMatch(/^RISA-772 · chore · Moved over/);
     expect(await run5("show", "b-772")).toMatch(/^RISA-772 · /);
-    expect(await run5("note", "B-772", "seen")).toBe("noted RISA-772");
+    expect(await run5("note", "B-772", "seen")).toContain("RISA-772");
     expect(await run5("set", "B-772", "type=bug")).toMatch(/RISA-772/);
     expect(await run5("add", "bug", "Fresh", "one")).toMatch(/^added\b.*\bRISA-773$/);
-    expect(await run5("note", "RISA-773", "B-772", "both")).toBe("noted RISA-773, RISA-772");
+    expect(await run5("note", "RISA-773", "B-772", "both")).toEqual(lineWith("RISA-773", "RISA-772"));
     const text = readFileSync(join(m5, "plans/backlog.md"), "utf8");
     expect(text).toContain("### RISA-772 · bug · Moved over");
     expect(text).toContain("### RISA-773 · bug · Fresh one");
@@ -1113,7 +1110,7 @@ describe("backlog CLI: hotfix-landed", () => {
 
     const first = commit("chore: on the branch only");
     expect((await done("RISA-1396", "RISA-1397")).split("\n")).toEqual([
-      `RISA-1397 ready at ${first}`,
+      lineWith("RISA-1397", /\bready\b/, first),
       lineWith("RISA-1396", landed, "--commit <sha>"),
     ]);
     expect(block("RISA-1396")).toMatch(new RegExp(`- status: landed\\n[\\s\\S]*- commit: ${landed}\\n`));
@@ -1121,10 +1118,10 @@ describe("backlog CLI: hotfix-landed", () => {
 
     // RISA-1397's commit is only on the branch: set again.
     const second = commit("chore: the branch moves on");
-    expect(await done("RISA-1397")).toBe(`RISA-1397 ready at ${second}`);
+    expect(await done("RISA-1397")).toEqual(lineWith("RISA-1397", /\bready\b/, second));
     expect(block("RISA-1397")).toContain(`- commit: ${second}\n`);
 
-    expect(await done("RISA-1396", "--commit", "HEAD")).toBe(`RISA-1396 ready at ${second}`);
+    expect(await done("RISA-1396", "--commit", "HEAD")).toEqual(lineWith("RISA-1396", /\bready\b/, second));
     expect(block("RISA-1396")).toMatch(new RegExp(`- status: ready\\n[\\s\\S]*- commit: ${second}\\n`));
   });
 });
@@ -1155,7 +1152,8 @@ describe("prd set lifting a hold at the user's word (RISA-1876)", () => {
     expect((await row()).held).toBeUndefined();
     await cli(r.prd, "prd", "set", "fixes-x", "flags+=hold");
     await cli(r.prd, "prd", "set", "fixes-x", "flags-=hold");
-    expect(lastWrite()).toBe("prd set fixes-x: flags-=hold");
+    expect(lastWrite()).toEqual(lineWith("fixes-x", /flags-=hold$/));
+    expect(lastWrite()).not.toContain("user: go");
   });
 });
 

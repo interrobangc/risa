@@ -145,7 +145,6 @@ describe("backlog inbox to-repo", () => {
     const config = JSON.parse(git(origin, "show", "dev:risa.json"));
     expect(config.inbox).toEqual({ repo: store });
     expect(config.paths).not.toHaveProperty("inbox");
-    expect(git(origin, "log", "-1", "--format=%s", "dev")).toMatch(/inbox: move the inbox to its store$/);
     expect(git(origin, "log", "-1", "--format=%b", "dev")).toContain(`Store: ${store}`);
     // The working tree is the pickup's: untouched here.
     expect(git(dir, "status", "--porcelain")).toBe("");

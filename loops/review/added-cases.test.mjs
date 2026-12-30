@@ -193,6 +193,24 @@ it("a row moved to another case's table is new there; one laid out otherwise is 
   expect(told(laid('["a", ""],'), laid('["a", " "],'))).toEqual(['t %s[["a", " "]]']);
 });
 
+it("finds a row in a suite whose callback stands on a line of its own, and none in a helper's table there", () => {
+  const file = (...names) => [
+    "describe(",
+    '  "a suite with a long title",',
+    "  () => {",
+    '    it.each([["a"]' + names.map((n) => `, ["${n}"]`).join("") + '])("t %s", () => {});',
+    "    const made = () => {",
+    "      const parts = [",
+    ...names.map((n) => `        "${n}",`),
+    "      ];",
+    "      return parts;",
+    "    };",
+    "  },",
+    ");",
+  ];
+  expect(told(file(), file("b"))).toEqual(['t %s[["b"]]']);
+});
+
 it("reads past a regex, a comment or a division with a quote or a bracket in it", () => {
   const rows = (...more) => [
     "it.each([",

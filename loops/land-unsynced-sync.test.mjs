@@ -4,15 +4,11 @@
 // time the file's twenty landings and syncs grew past their row in ci/test-times.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 
 import { runShort } from "./test-support/test-temp.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 import { lineWith } from "./test-support/line-with.ts";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
-
-// A landing's limit: a case that lands runs near the default even on an idle machine.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const unsynced = useUnsyncedCases();
 const realGit = process.env.PATH.split(delimiter)

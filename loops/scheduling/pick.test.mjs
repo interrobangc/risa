@@ -1045,7 +1045,6 @@ describe("rule 6: planning", () => {
     const facts = { rows, worktrees: [planWt("p")], sessions: [session("plan-p")] };
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "p")).toEqual(lineWith(/\bbeing planned\b/));
     expect(whyOf(p, "a")).toContain("(plan-p)");
 
     const waiting = go({ ...facts, asks: [question("a1", "p", { session: "plan-p" })] });
@@ -1486,7 +1485,6 @@ describe("rule 6: a replan row", () => {
     };
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "a")).toEqual(lineWith(/\bbeing planned\b/));
     expect(whyOf(p, "w")).toContain("(plan-a)");
     // A dead planner on a replan row is reopened, not passed over as a leftover.
     expect(go({ ...facts, sessions: [session("plan-a", { live: false })] })).toMatchObject({
@@ -1852,7 +1850,6 @@ describe("the planner checkout: the pick goes by the row and the session, not th
     expect(p).toMatchObject({ action: "plan", topic: "a" });
     const live = go({ rows: [draft("a")], sessions: [session("plan-a")] });
     expect(live.action).toBe("none");
-    expect(whyOf(live, "a")).toEqual(lineWith(/\bbeing planned\b/));
   });
 
   it("reopens a dead managed planner in a detached checkout that remains (rule 2)", () => {

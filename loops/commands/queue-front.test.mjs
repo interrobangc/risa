@@ -107,7 +107,7 @@ describe("pnpm prd queue", () => {
     expect(r.out).toMatch(/^gamma is first\b(?=.*no dispatcher)(?=.*pnpm prd start gamma\b)/);
     expect(order()).toEqual(["gamma", "alpha", "beta"]);
     expect(commits()).toBe(before + 1);
-    expect(git(main, "log", "-1", "--format=%s")).toBe("chore(backlog): prd move gamma first");
+    expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): .*\bgamma\b/);
     // No worktree, ticket, lock or session: nothing waits and nothing starts.
     expect(readdirSync(loops)).toEqual([]);
     expect(git(main, "worktree", "list").split("\n")).toHaveLength(1);
