@@ -137,12 +137,12 @@ function brakeNow(l: Tip, f: CheckFacts, sha: string): PhaseResult | null {
 export async function landUnsynced(l: Tip, f: CheckFacts): Promise<PhaseResult> {
   if (f.state.gate === "brake")
     return driftRefusal(l, f, "CI reads a brake, so it lands only synced", { cause: "brake" });
-  const typechecks = f.state.unsynced === "typecheck";
   const tip = f.tip();
   for (let again = false; ; again = true) {
     const brought = f.brought();
     if (brought.goes === false) return { outcome: "sync", reason: brought.why };
     const { dev, lint } = brought;
+    const typechecks = f.state.unsynced === "typecheck" || Boolean(brought.over);
     const stopped = brakeNow(l, f, dev) ?? (typechecks ? await typecheckMerge(l, f, dev, lint) : null);
     if (stopped) return stopped;
     const now = f.trunkAgain();

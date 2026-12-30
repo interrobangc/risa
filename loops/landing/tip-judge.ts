@@ -232,7 +232,8 @@ function judgeUnsynced(l: Tip, f: JudgeFacts): PhaseResult {
   if (braked) return braked;
   if (merge.taken.length) return sync(takenWhy(l, merge.taken));
   if (!l.force && f.state.brake.why && f.state.brake.fixed) return sync(isFixed(l, f.state.brake));
-  if (f.docsOnly()) f.state.unsynced = "docs";
+  // Over what would ask for a sync, the type check stands in for the tests: a prompt is Markdown and code.
+  if (f.docsOnly() && !brought.over) f.state.unsynced = "docs";
   else {
     if (!f.hasWorktree()) return refuse("no worktree to typecheck the merge in");
     if (!f.atTip()) return refuse(`${l.worktree} isn't at ${l.branch}'s tip`);

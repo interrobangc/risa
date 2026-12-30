@@ -252,6 +252,9 @@ describe("broughtSays", () => {
     const conflict = { merge: () => ({ conflicts: true, taken: [] }) };
     expect(judgeDrift(tip(), facts({ brought: over })).outcome).toBe("go");
     expect(judgeDrift(tip(), facts({ brought: over, ...conflict })).outcome).toBe("refuse");
+    const prompt = facts({ brought: over, docsOnly: () => true });
+    judgeDrift(tip(), prompt);
+    expect(prompt.state.unsynced).toBe("typecheck");
     expect(judgeDrift(tip({ fixes: "B-1" }), facts({ brought: over })).outcome).toBe("sync");
   });
   it("names the lists and the changelog a sync settles apart", () => {

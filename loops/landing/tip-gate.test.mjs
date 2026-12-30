@@ -102,6 +102,10 @@ describe("landUnsynced", () => {
     expect(f.log).toContain("typecheck");
     for (const said of [values.unsynced_line, values.unsynced_report])
       expect(said).toContain("no second test run though dev changed a.ts");
+    // A prompt's Markdown both sides changed is code, though the branch is Markdown only.
+    const docs = facts({ brought, state: { ...structuredClone(FRESH), unsynced: "docs" } });
+    await landUnsynced(tip(), docs);
+    expect(docs.log).toContain("typecheck");
   });
   it("typechecks nothing for a Markdown-only diff", async () => {
     const f = facts({ state: { ...structuredClone(FRESH), unsynced: "docs" } });
