@@ -27,8 +27,7 @@ import {
   recordChangedAt,
   writeRecord,
 } from "./door.ts";
-import { markEnd, readUnended, takeBackEnd } from "./record.ts";
-import { startedSince } from "./record.ts";
+import { markEnd, readUnended, startedSince, takeBackEnd } from "./record.ts";
 
 /** Every field of SessionRecord, and the dispatcher's own, as a release writes them. */
 const FIELDS = {
