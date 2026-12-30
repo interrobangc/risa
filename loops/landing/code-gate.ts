@@ -35,6 +35,12 @@ const USERS_WORD = "the user's word (--by-user)";
 const sayWord = (r: Review, word: string) =>
   r.say(`code review: none for ${short(r.tip)}: landing on ${word}`);
 type OnOrder = { word: string } | { no: string };
+/** What an order of the user's says of the landing, asked now: why it doesn't hold, or its word; both "" with none. */
+const onTheirOrder = (r: { byUser: boolean; order?: () => OnOrder }): { no: string; word: string } => ({
+  no: "",
+  word: "",
+  ...(r.byUser ? r.order?.() : {}),
+});
 /** A go on WORD, said and noted. */
 const onTheWord = (r: Review, word: string): PhaseResult => {
   sayWord(r, word);
@@ -52,12 +58,8 @@ const onTheWord = (r: Review, word: string): PhaseResult => {
 export function codeGate(
   r: Review & { unread: string; codexClean: boolean; order?: () => OnOrder },
 ): PhaseResult {
-  const ordered = r.byUser ? r.order?.() : undefined;
-  let word = "";
-  if (ordered) {
-    if ("no" in ordered) return refuse(ordered.no);
-    word = ordered.word;
-  }
+  const { no, word } = onTheirOrder(r);
+  if (no) return refuse(no);
   const { code, out } = r.ask();
   if (code !== 0 && code !== 1) return unreadable(code, out);
   if (word) return onTheWord(r, word);
@@ -82,12 +84,8 @@ export function codeGate(
 export function creditsGate(
   r: Review & { because: string; branch: string; noReview: boolean; order?: () => OnOrder },
 ): PhaseResult {
-  const ordered = r.byUser ? r.order?.() : undefined;
-  let word = "";
-  if (ordered) {
-    if ("no" in ordered) return refuse(ordered.no);
-    word = ordered.word;
-  }
+  const { no, word } = onTheirOrder(r);
+  if (no) return refuse(no);
   const { code, out } = r.ask();
   const flag = r.noReview ? "`--no-review`: " : "";
   if (word && (code === 0 || code === 1)) {
