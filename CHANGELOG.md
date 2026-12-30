@@ -7,7 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing
-- **A session's turns that can't be sent no longer hold back what is said later:** one turns file the hub refused at every try kept the rest of its conversation out of the console for good, with only a log line. After ten minutes the later files go on without it, its project gets a report a day that names the file, and its turns are still stored once they can be. A project does nothing (RISA-6070)
+- **A session's turns that can't be sent no longer hold back what is said later:** one turns file the hub refused at every try kept the rest of its conversation out of the console for good, with only a log line. After ten minutes the later files go on without it, its project gets a report a day that names the file, and its turns are still stored once they can be. On a machine put back to an older release, the files set aside by this one stay unsent until a newer one runs there again. A project does nothing (RISA-6070)
 
 ## v0.63.0
 
