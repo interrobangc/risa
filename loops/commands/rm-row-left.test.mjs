@@ -3,6 +3,7 @@
 // throwaway repo, with the fixture's backlog tool failing that one `prd set`.
 // Tests ./rm.sh
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
@@ -15,13 +16,16 @@ import {
   root,
   main,
   loops,
-  backlog,
   env,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 useRotateRepo();
+
+// Node's own require: the runner must load the command outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
 
 describe("rm from inside its own topic when its row can't be marked done", () => {
   // A claude stand-in under session.sh: runs rm from its cwd, then notes rm's code.
@@ -41,7 +45,6 @@ echo "rm $?" >> "$STUB_STATE/log"
 | \`rlf\` | — | — | — | landed, its row write fails |
 | \`rlo\` | — | — | — | landed, its row write works |
 | \`rmf\` | — | — | — | landed, its row write fails, rm from the main checkout |
-| \`rmo\` | — | — | — | landed, its row write works, rm from the main checkout |
 
 ## Items
 `;
@@ -69,8 +72,11 @@ echo "rm $?" >> "$STUB_STATE/log"
     const read = (f) => (existsSync(join(state, f)) ? readFileSync(join(state, f), "utf8") : "");
     return { log: read("log"), stdout: read("rm.out"), stderr: read("rm.err") };
   };
-  const flagsOf = (topic) =>
-    JSON.parse(backlog("prd", "list", "--json")).find((r) => r.topic === topic).flags;
+  const flagsOf = async (topic) => {
+    const r = await runInProc(tool, ["prd", "list", "--json"], { cwd: main, env });
+    expect(r.status, r.err).toBe(0);
+    return JSON.parse(r.out).find((row) => row.topic === topic).flags;
+  };
 
   beforeAll(() => {
     for (const [f, text] of Object.entries({
@@ -78,7 +84,6 @@ echo "rm $?" >> "$STUB_STATE/log"
       "plans/rlf-plan.md": plan(MERGED),
       "plans/rlo-plan.md": plan(MERGED),
       "plans/rmf-plan.md": plan(MERGED),
-      "plans/rmo-plan.md": plan(MERGED),
     }))
       writeFileSync(join(main, f), text);
     git(main, "add", "-A");
@@ -88,7 +93,7 @@ echo "rm $?" >> "$STUB_STATE/log"
       "info/exclude",
     );
     mkdirSync(join(exclude, ".."), { recursive: true });
-    writeFileSync(exclude, "plans/rlf-*.md\nplans/rlo-*.md\nplans/rmf-*.md\nplans/rmo-*.md\n");
+    writeFileSync(exclude, "plans/rlf-*.md\nplans/rlo-*.md\nplans/rmf-*.md\n");
     // The injected fault: the fixture's backlog tool fails `prd set rlf|rmf flags=…`, and only that.
     tool = join(main, "loops/commands/backlog-front.ts");
     original = readFileSync(tool, "utf8");
@@ -99,43 +104,35 @@ echo "rm $?" >> "$STUB_STATE/log"
     if (original) writeFileSync(tool, original);
   });
 
-  it("exits non-zero naming the row left not done, leaving its session up", () => {
+  it("exits non-zero naming the row left not done, leaving its session up", async () => {
     const dir = landed("rlf");
     const r = rmFromInside("rlf");
     expect(r.log).toMatch(/^rm [1-9]/m);
     expect(r.log).not.toContain("ended");
     expect(r.stderr).toMatch(/rlf's row isn't marked done/);
     expect(existsSync(dir)).toBe(false);
-    expect(flagsOf("rlf")).not.toContain("done");
+    expect(await flagsOf("rlf")).not.toContain("done");
     // RISA-4435: the branch stays, so the dispatcher's landed guard keeps the topic down.
     expect(git(main, "branch", "--list", "prd/rlf")).not.toBe("");
   });
 
-  it("with the row written, exits zero and ends its session", () => {
+  it("with the row written, exits zero and ends its session", async () => {
     const dir = landed("rlo");
     const r = rmFromInside("rlo");
     expect(r.stderr).toBe("");
     expect(r.log).toContain("ended");
     expect(existsSync(dir)).toBe(false);
-    expect(flagsOf("rlo")).toContain("done");
+    expect(await flagsOf("rlo")).toContain("done");
   });
 
-  // RISA-1976: from the main checkout, a row left planned after the removal exits non-zero too.
-  it("from the main checkout, exits non-zero naming the row write when it fails, the worktree gone", () => {
+  // RISA-1976: from the main checkout, a row left planned after the removal exits non-zero too (written: rm-done.test.mjs).
+  it("from the main checkout, exits non-zero naming the row write when it fails, the worktree gone", async () => {
     const dir = landed("rmf");
     const r = run("commands/rm.sh", ["rmf"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/prd set rmf flags=done`/);
     expect(existsSync(dir)).toBe(false);
-    expect(flagsOf("rmf")).not.toContain("done");
+    expect(await flagsOf("rmf")).not.toContain("done");
     expect(git(main, "branch", "--list", "prd/rmf")).not.toBe("");
-  });
-
-  it("from the main checkout, exits zero with the row written", () => {
-    const dir = landed("rmo");
-    const r = run("commands/rm.sh", ["rmo"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(existsSync(dir)).toBe(false);
-    expect(flagsOf("rmo")).toContain("done");
   });
 });

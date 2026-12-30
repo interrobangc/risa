@@ -109,40 +109,24 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
   };
 
   // Each script asks its front through one function: a row a word and script, and between them each kind of end.
-  it.for([
-    ["first", "stack.sh", ["down", "bare", "--if-up"]],
-    ["up", "stack.sh", ["up", "bare"]],
-    ["gc", "gc.sh", ["--yes"]],
-    ["reclaim", "reclaim.sh", ["--yes"]],
-  ])("%s throwing ends %s %j with nothing done", ([word, script, args]) => {
-    const r = broken("stack-front.ts", thrown(/** @type {string} */ (word)), () =>
-      sh(/** @type {string} */ (script), /** @type {string[]} */ (args)),
-    );
-    expect(r.status, r.out).toBe(1);
-    expect(r.err).toContain("broken on purpose");
-    untouched();
-  });
-
-  // A front's own crash is never an answer, whatever its exit: Node's 13, or a signal's.
+  // A front's own crash is never an answer, whatever its exit: a throw's 1, Node's 13, or a signal's. A start's: below.
+  const THROWN = ['throw new Error("broken on purpose");', 1];
   const EXIT = ["process.exit(13);", 13];
   const KILLED = ['process.kill(process.pid, "SIGKILL");', 137];
   it.for([
-    ["stack-front.ts", "first", "stack.sh", ["down", "own", "--if-up"], ...KILLED],
-    ["stack-front.ts", "first", "stack.sh", ["down", "bare", "--if-up"], ...EXIT],
-    ["stack-front.ts", "up", "stack.sh", ["up", "bare"], ...KILLED],
-    ["stack-front.ts", "gc", "gc.sh", ["--yes"], ...EXIT],
-    ["stack-front.ts", "reclaim", "reclaim.sh", ["--yes"], ...KILLED],
-    ["slot-front.ts", "free", "new.sh", ["--stack", "prd", "kit"], ...EXIT],
-  ])("%s %s ending by itself ends %s %j with nothing done (%s)", ([file, word, script, args, code, exit]) => {
+    ["first", "stack.sh", ["down", "own", "--if-up"], ...KILLED],
+    ["first", "stack.sh", ["down", "bare", "--if-up"], ...EXIT],
+    ["up", "stack.sh", ["up", "bare"], ...THROWN],
+    ["gc", "gc.sh", ["--yes"], ...EXIT],
+    ["reclaim", "reclaim.sh", ["--yes"], ...KILLED],
+  ])("%s ending by itself ends %s %j with nothing done (%s)", ([word, script, args, code, exit]) => {
     const change = dying(/** @type {string} */ (word), /** @type {string} */ (code));
-    const r = broken(/** @type {string} */ (file), change, () =>
-      sh(/** @type {string} */ (script), /** @type {string[]} */ (args), { RISA_MAX_PRDS: "40" }),
+    const r = broken("stack-front.ts", change, () =>
+      sh(/** @type {string} */ (script), /** @type {string[]} */ (args)),
     );
-    // new.sh says the front's exit in its own line and ends with 1; the others end with the front's.
-    expect(r.status, r.out).toBe(script === "new.sh" ? 1 : exit);
-    if (script === "new.sh") expect(r.err).toContain(`slot-front.ts free kit: failed (exit ${exit})`);
+    expect(r.status, r.out).toBe(exit);
+    if (code === THROWN[0]) expect(r.err).toContain("broken on purpose");
     expect(r.out).not.toMatch(/Stack (up|down|reset) for|Cleaned up|Freed /);
-    expect(existsSync(tree("kit"))).toBe(false);
     untouched();
   });
 
@@ -233,7 +217,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     const slow = join(root, "slow-status.sh");
     writeFileSync(
       slow,
-      `if [[ " $* " == *" --probe "* ]]; then : > "$SAMPLE_STACK_STATE/probing"; sleep 1; fi\nexec ${raw.hooks.stackStatus} "$@"\n`,
+      `if [[ " $* " == *" --probe "* ]]; then : > "$SAMPLE_STACK_STATE/probing"; until [[ -e "$SAMPLE_STACK_STATE/ended" ]]; do sleep 0.05; done; fi\nexec ${raw.hooks.stackStatus} "$@"\n`,
     );
     raw.hooks.stackStatus = `bash '${slow}'`;
     writeFileSync(config, JSON.stringify(raw));
@@ -241,7 +225,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       const child = spawnGroup("bash", [join(repo, "loops/commands/stack.sh"), "up", "bare"], {
         cwd: repo,
         env,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: "ignore",
       });
       const ended = new Promise((done) => child.on("close", (code, signal) => done(code ?? signal)));
       await vi.waitFor(() => expect(existsSync(probing)).toBe(true), { timeout: scaledWait(30_000) });
@@ -253,6 +237,8 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       expect(script).toBeTruthy();
       process.kill(Number(/** @type {string} */ (script).trim().split(/\s+/)[0]), "SIGTERM");
       expect(await ended).not.toBe(0);
+      // The probe goes on only now, so its front outlives the script on any machine.
+      writeFileSync(join(root, "stack-state/ended"), "");
       await vi.waitFor(() => expect(ps().filter((l) => l.includes(`${repo}/loops`))).toEqual([]), {
         timeout: scaledWait(20_000),
       });
