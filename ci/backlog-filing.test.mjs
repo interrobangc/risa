@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runBacklog } from "../backlog/door.ts";
 import { loadConfig } from "../loops/config/config.ts";
 import { inProcess } from "../loops/test-support/in-process.ts";
+import { refIn } from "../loops/test-support/git-init.mjs";
 import { removeTemp, runGroup, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
 import { ciFile } from "./backlog-filing.ts";
 
@@ -20,6 +21,8 @@ const git = (cwd, ...args) => {
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return String(r.stdout).trim();
 };
+/** The commit of dev in the git folder DIR, read with no git started (RISA-3698). */
+const tip = (/** @type {string} */ dir) => refIn(dir, "refs/heads/dev");
 /** `backlog ARGS` in REPO with INPUT on stdin, as the command by itself. */
 const command = (/** @type {string} */ repo, /** @type {string[]} */ args, input = "") => {
   const r = runGroup("node", [CLI, ...args], { cwd: repo, encoding: "utf8", env, input });
@@ -96,7 +99,7 @@ describe("backlog ci-file", () => {
       LIST,
     ]);
     expect(list()).toContain(`${FILE}\tone\tB-1`);
-    expect(git(origin, "rev-parse", "dev")).toBe(git(repo, "rev-parse", "dev"));
+    expect(tip(origin)).toBe(tip(join(repo, ".git")));
     expect(readFileSync(join(repo, LIST), "utf8")).toContain("B-1");
   });
 
@@ -107,7 +110,7 @@ describe("backlog ci-file", () => {
     /** @type {string} */ let head;
     /** @type {any[]} */ let filed;
     beforeAll(async () => {
-      head = git(repo, "rev-parse", "HEAD");
+      head = tip(join(repo, ".git"));
       const out = await file([
         { ...flake, note: "flaked once more" },
         b,
@@ -160,12 +163,12 @@ describe("backlog ci-file", () => {
     git(other, "config", "user.name", "Test");
     git(other, "commit", "-q", "--allow-empty", "-m", "elsewhere");
     git(other, "push", "-q", "origin", "dev");
-    const theirs = git(other, "rev-parse", "HEAD");
+    const theirs = tip(join(other, ".git"));
     const out = await file([], "--push");
     expect(out).toMatchObject({ removed: [`${FILE}\tone\tB-1`], pushed: false });
     expect(list()).not.toContain("B-1");
     expect(readFileSync(join(repo, LIST), "utf8")).not.toContain("B-1");
-    expect(git(origin, "rev-parse", "dev")).toBe(theirs);
+    expect(tip(origin)).toBe(theirs);
   });
 
   it("is refused where the config names no list, with nothing filed", async () => {
