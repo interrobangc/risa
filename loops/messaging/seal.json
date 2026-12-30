@@ -42,6 +42,8 @@
     "hubFailed",
     "inboxKey",
     "isShownTo",
+    "keepConsole",
+    "leftConsole",
     "listMessages",
     "listMessagesHere",
     "mailMoved",

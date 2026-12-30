@@ -3,15 +3,7 @@
 import { SESSION_NAME_RULE, isSessionName } from "../shared/session-name.ts";
 import { consoleTarget, openLeadOf } from "./address.ts";
 import type { ConsoleTarget, Naming, SessionSeen } from "./address.ts";
-import {
-  MAX_TEXT,
-  MessageError,
-  backlogMailbox,
-  localId,
-  newStoreId,
-  ownMailbox,
-  sessionMailbox,
-} from "./messages.ts";
+import { MAX_TEXT, MessageError, backlogMailbox, localId, ownMailbox, sessionMailbox } from "./messages.ts";
 import { deliverLocal, readerWords, sendViaHub, settled } from "./send.ts";
 import type { Env, HubOpts, Leader } from "./send.ts";
 
@@ -20,8 +12,8 @@ export type ConsoleFacts = Naming & {
   /** This checkout's main. */
   main: string;
   self: () => { project: string; machine: string };
-  /** This machine's sessions. */
-  records: () => ReadonlyMap<string, SessionSeen>;
+  /** Those of NAMES that this machine has records of: probing every session's is the slowest read of a send. */
+  records: (names: string[]) => ReadonlyMap<string, SessionSeen>;
   /** Whether another machine runs TOPIC. */
   claimed: (topic: string) => boolean;
   /** Who leads this project (fleet's lease): null: nobody, or no lease in use. Never throws. */
@@ -153,19 +145,23 @@ export function consoleTo(
     return `console message ${signed.id} for ${signed.to}, for the machine where that lead is up: ${overHub(localId({ project, machine }, signed.id), null)}`;
   // Its session runs on another machine, or nowhere yet: filed by whichever machine's pickup runs it.
   if (target.kind === "queue")
-    return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(newStoreId(machine, now), null)}`;
+    return `queued console message ${signed.id} for ${signed.to}, for whichever machine runs it: ${overHub(localId({ project, machine }, signed.id), null)}`;
   const file = (dir: string, session: string | null = null) =>
     `${fileConsole(dir, raw, { project, machine, now: hubOpts.now, session }, { ...hubOpts, env })} for ${signed.to}`;
   if (target.kind === "session") return file(sessionMailbox(facts.main, signed.to, env), signed.to);
   // A standing session not live here, on a machine that doesn't lead: over the hub, for the machine where it
   // is live. The row's id is made from the console's, so the same message again is the same row.
   // Where who leads can't be told, too: filed here, no other machine's session would ever see it (RISA-5447).
-  const leads: Leader = facts.records().get(signed.to)?.live ? { lead: null } : facts.lead();
+  const leads: Leader = facts.records([signed.to]).get(signed.to)?.live ? { lead: null } : facts.lead();
   if (leads.unread !== undefined || (leads.lead && leads.lead !== machine))
     return `console message ${signed.id} for ${signed.to}, for the machine where it is live: ${overHub(localId({ project, machine }, signed.id), readerWords(leads))}`;
   return file(target.kind === "backlog" ? backlogMailbox(facts.main) : ownMailbox(facts.main, env));
 }
 
-/** consoleTarget over FACTS. */
-const targetOf = (to: string, facts: ConsoleFacts): ConsoleTarget =>
-  consoleTarget(to, { records: facts.records(), claimed: facts.claimed }, facts);
+/** consoleTarget over FACTS, told of TO and of the orchestrator of the slice it may be. */
+function targetOf(to: string, facts: ConsoleFacts): ConsoleTarget {
+  if (to === "backlog" || to === "coordinator") return { kind: to };
+  const slice = facts.topicOf(to, "slice");
+  const records = facts.records([to, ...(slice ? [facts.orchestratorOf(slice)] : [])]);
+  return consoleTarget(to, { records, claimed: facts.claimed }, facts);
+}

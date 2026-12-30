@@ -391,14 +391,14 @@ export function consoleFacts(
     ...naming,
     main,
     self: () => ({ project: here().self, machine: here().machine }),
-    records: () => {
+    records: (names) => {
       const dir = sessionsDirOf(main);
-      const idle = new Set(idleDownTopics(dir, dirname(dir)).map((d) => naming.orchestratorOf(d.topic)));
+      const { seats } = sessionFacts(dir, { now, names });
+      // Every topic's end, asked only for one that isn't live.
+      const ended = seats.some((s) => !s.live) ? idleDownTopics(dir, dirname(dir)) : [];
+      const idle = new Set(ended.map((d) => naming.orchestratorOf(d.topic)));
       return new Map(
-        sessionFacts(dir, { now }).seats.map((s) => [
-          s.name,
-          { topic: s.topic || null, live: s.live, idle: idle.has(s.name) },
-        ]),
+        seats.map((s) => [s.name, { topic: s.topic || null, live: s.live, idle: idle.has(s.name) }]),
       );
     },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),

@@ -158,6 +158,13 @@ describe("a console's message to a session", () => {
     expect(c.to("prd-rye")).toContain("queued console message c1");
   });
 
+  it("running elsewhere is one row, sent again or not (RISA-6081)", () => {
+    const c = checkout({ claimed: (topic) => topic === "rye" });
+    for (let i = 0; i < 2; i++) c.to("plan-rye");
+    const [first, again] = c.sent();
+    expect(again.id).toBe(first.id);
+  });
+
   it("ended here is refused, unless another machine runs its topic, where it is queued", () => {
     const claimed = (/** @type {string} */ topic) => topic === "rye";
     expect(() => checkout({ records: records("prd-rye"), claimed: () => false }).to("prd-rye")).toThrow(

@@ -22,6 +22,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
+import { sendKept } from "./console-kept.ts";
 import { cliTo, namelessTest } from "./message-facts.ts";
 import { consoleTo, sendResultHere } from "./message-send.ts";
 import { MessageError } from "../messaging/door.ts";
@@ -30,6 +31,7 @@ import {
   MAX_TEXT,
   backlogMailbox,
   createMessage,
+  listMessages,
   mailboxDir,
   sessionMailbox,
 } from "../messaging/messages.ts";
@@ -768,6 +770,30 @@ describe("message --console to a session (console-direct)", () => {
     const outbox = () => entries({ dir: outboxDir(env) });
     return { dir, main, env, store, cli, run, outbox, pickup };
   };
+
+  it("one whose send was cut off is sent once by the next tick, and one refused by then is told to the backlog session (RISA-6081)", async () => {
+    const s = studio();
+    const kept = join(s.main, ".loops", ".console-kept");
+    mkdirSync(kept, { recursive: true });
+    const gone = runGroup(process.execPath, ["-e", ""]).pid;
+    const left = (/** @type {string} */ to, /** @type {number} */ at) =>
+      writeFileSync(join(kept, `${at}-${gone}-${"0".repeat(12)}.json`), signed(to));
+    /** @type {string[]} */ const said = [];
+    const tick = () => here(s.env, () => (sendKept(s.main, (l) => said.push(l), s.env), ""));
+    const filed = (/** @type {string} */ name) => listMessages(sessionMailbox(s.main, name, s.env));
+    left("prd-alpha", 1);
+    await tick();
+    left("prd-alpha", 2);
+    await tick();
+    expect(filed("prd-alpha")).toMatchObject([{ console: { id: "c-prd-alpha" } }]);
+    left("plan-alpha", 3);
+    await tick();
+    expect(readdirSync(kept)).toEqual([]);
+    const [told, ...more] = s.outbox();
+    expect(told).toMatchObject({ to: "studio", session: "backlog" });
+    expect(told?.text).toMatch(/plan-alpha has ended.*a fictional note for plan-alpha$/);
+    expect(more).toEqual([]);
+  });
 
   it("files a live session's message once in its own mailbox", async () => {
     const s = studio({ onHub: true });
