@@ -89,8 +89,8 @@ export type PrFacts = {
   push(): boolean;
   /** review.sh waiting for Codex's review of the head, asked for again with AGAIN: its exit */
   review(again: boolean): number;
-  /** the branch's code review (code-gate.ts codeGate) on its tip as it is then (RISA-2247), Codex's own verdict beside it */
-  codeGate(seen: Seen): PhaseResult;
+  /** the branch's code review (code-gate.ts codeGate) of TIP, as recorded by then (RISA-2247), Codex's own verdict beside it */
+  codeGate(seen: Seen, tip: string): PhaseResult;
   /** the code review of TIP that stands in for Codex (code-gate.ts creditsGate) */
   creditsGate(because: string, tip: string): PhaseResult;
   /** whose word --no-review stands on for TIP (land-authorize.ts) */
@@ -166,7 +166,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
 
   // Its code review is read before any wait for Codex: with none, it refuses here, naming the round.
   if (topicWave && seen.state !== "clean") {
-    const review = f.codeGate(seen);
+    const review = f.codeGate(seen, tip);
     if (refused(review)) return review;
   }
 
@@ -219,8 +219,12 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
 
   const { state, line } = seen;
   let standIn = "";
-  /** The code review in Codex's place, BECAUSE none of its is coming. */
-  const inItsPlace = (because: string) => f.creditsGate((standIn = because), tip);
+  /** The code review in Codex's place, BECAUSE none of its is coming; the user's word may pass it instead. */
+  const inItsPlace = (because: string) => {
+    const answer = f.creditsGate(because, tip);
+    if (answer.values?.reviewed) standIn = because;
+    return answer;
+  };
   const clean = state === "clean";
   if (!clean && noneOwed)
     p.say(
@@ -261,7 +265,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     p.say(line);
   }
   if (gated()) {
-    const last = f.codeGate(seen);
+    const last = f.codeGate(seen, tip);
     if (refused(last)) return last;
   }
   const report = { head_pushed: headPushed, codex_off: codexOff };

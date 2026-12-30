@@ -123,7 +123,7 @@ function readings(o: Options, topic: string) {
     // What a change is decides the reviews of a landing by PR; a local one asks as it always has (RISA-5872).
     noneOwed: (at: string) =>
       o.local ? docsOnly(git, o.base, at, o.docs) : nothingToReview(o.main, o.base, at),
-    codeGate(noted: string, cleanOn: string, at = tip()) {
+    codeGate(noted: string, cleanOn: string, at: string) {
       const asked = review("code", topic, noted, at);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
       return codeGate({
@@ -224,8 +224,8 @@ function runReady(o: Options): PhaseResult {
         return facts.git("push", "--quiet", "origin", heads) !== null;
       },
       review: (again) => script("review.sh", ...(again ? ["--again"] : []), "--wait", wait),
-      codeGate: (seen) =>
-        noted(facts.codeGate(o.verdicts + verdicts, seen.state === "clean" ? seen.head : "")),
+      codeGate: (seen, tip) =>
+        noted(facts.codeGate(o.verdicts + verdicts, seen.state === "clean" ? seen.head : "", tip)),
       // A hotfix's review is recorded under its worktree's name (RISA-2329).
       creditsGate: (because, tip) =>
         noted(

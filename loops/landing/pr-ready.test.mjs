@@ -71,7 +71,7 @@ function ready(reads, pr = {}, facts = {}) {
       push: call("push", true),
       review: call("review", 0),
       codeGate: call("code", GO),
-      creditsGate: call("credits", GO),
+      creditsGate: call("credits", { ...GO, values: { reviewed: "1" } }),
       authorize: call("authorize", GO),
       ...facts,
     },
@@ -196,6 +196,7 @@ describe("prReady", () => {
       expect(standIn(["waiting"], { codexOff: "the config" })).toContain("turned off by the config");
       expect(standIn(["out-of-credits"], { noReview: true })).toBe("Codex is out of credits");
       expect(standIn(["clean"], { codexOff: "the config" })).toBe("");
+      expect(standIn(["waiting"], { codexOff: "the config" }, { creditsGate: () => GO })).toBe("");
       expect(standIn(["findings"], { noReview: true })).toBe("");
       expect(standIn(["out-of-credits"], { row: "topic" })).toBe("");
     });
@@ -206,6 +207,15 @@ describe("prReady", () => {
       const need = (tip) => (judged.push(tip), { none: judged.length > 1, off: "" });
       expect(ready(["waiting", "findings"], { row: "topic" }, { need }).r).toMatchObject(refused("codex"));
       expect(judged).toEqual([TIP]);
+    });
+
+    it("reads a topic wave's code review on that tip too, whatever the branch is by then (RISA-6012)", () => {
+      const read = [];
+      const codeGate = (_seen, tip) => (read.push(tip), GO);
+      const tips = [TIP, OLD, OLD];
+      const facts = { tip: () => tips.shift(), codeGate };
+      expect(ready(["out-of-credits"], { row: "topic" }, facts).r.values?.tip).toBe(TIP);
+      expect(read).toEqual([TIP, TIP]);
     });
 
     it("asks the word again after a sync, but the user's", () => {
