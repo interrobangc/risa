@@ -11,7 +11,6 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { reply, sentList } from "./message-send.ts";
 import { pickup } from "../messaging/pickup.ts";
 import {
@@ -36,9 +35,9 @@ const IDENTITY = {
 
 /**
  * Project sample on machine alpha, and other known to the store alone (no checkout here), with
- * messages on the hub when HUB is true. Returns its env, folders and a fake hub.
+ * messages on the hub. Returns its env, folders and a fake hub.
  */
-function project(hub = true) {
+function project() {
   const dir = testTempDir("message-reply-");
   const remote = join(dir, "store.git");
   runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
@@ -68,7 +67,6 @@ function project(hub = true) {
   };
   const store = storeFor(remote, { env });
   store.write("other.md", () => "# other\n", "fixture other", { log: () => {} });
-  if (hub) store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: () => {} });
   /** @type {{ op: string, args: any }[]} */
   const calls = [];
   /** @type {Record<string, (args: any) => any>} */
@@ -334,7 +332,7 @@ describe("a named session's send and its reply", () => {
   );
 
   it("refuses an id in both of the backlog session's folders, marking neither done", async () => {
-    const p = project(false);
+    const p = project();
     const env = { ...p.env, RISA_SESSION_NAME: "backlog" };
     const mail = { from: { project: "other", machine: "beta", session: "coordinator" }, to: "sample" };
     const a = createMessage(ownMailbox(p.main, env), { ...mail, text: "the project's" });
@@ -373,7 +371,7 @@ describe("a named session's send and its reply", () => {
 
 describe("the CLI's refusals", () => {
   it("a refused reply exits non-zero and leaves the original undone", () => {
-    const p = project(false);
+    const p = project();
     const m = createMessage(p.box, {
       from: { project: "sample", machine: "alpha", session: "backlog" },
       to: "sample",

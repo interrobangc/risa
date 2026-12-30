@@ -1,5 +1,5 @@
 // The ship's stamp (fleet-state-2-2): the release commit writes the version it ships into
-// each FIRST_<NAME>_RELEASE constant of the cutover module still "unreleased".
+// each FIRST_<NAME>_RELEASE constant of the clear module (loops/store/db-clear.ts) still "unreleased".
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
@@ -36,7 +36,7 @@ describe("stampFirstReleases", () => {
     expect(stampFirstReleases(none, "1.2.3")).toBe(none);
   });
 
-  it("leaves the real cutover module with every first-release constant a version", () => {
+  it("leaves the real clear module with every first-release constant a version", () => {
     const real = readFileSync(new URL(`../${STAMPED}`, import.meta.url), "utf8");
     const values = [...stampFirstReleases(real, "1.2.3").matchAll(CONSTANT)].map((m) => m[1]);
     expect(values.length).toBeGreaterThan(0);

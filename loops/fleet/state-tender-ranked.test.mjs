@@ -163,7 +163,7 @@ it("that throws leaves no fact of its own, is logged once, and the others are st
   const boom = new Error("boom");
   const { seen, kinds, log } = await rounds("larder", [[factOf("bakery", 0)], boom, boom]);
   expect(seen).toEqual([[["bakery", 0]], [], []]);
-  expect(kinds).toEqual(["tender"]);
+  expect(kinds).toEqual(["dispatcher", "tender"]);
   expect(log.split("the ranking failed: boom")).toHaveLength(2);
 });
 

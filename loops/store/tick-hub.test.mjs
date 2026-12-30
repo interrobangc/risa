@@ -86,7 +86,7 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
         call();
         const env = { ...process.env, RISA_HUB_URL: hub.url };
         // Its own limit in the words of the failure, not hubCall's 30 s.
-        expect(() => hubCallNow("claims.export", null, { env, timeoutMs: 1000 })).toThrow(
+        expect(() => hubCallNow("claims.list", null, { env, timeoutMs: 1000 })).toThrow(
           expect.objectContaining({ name: "HubDown", message: expect.stringContaining("over 1 s") }),
         );
         expect(call()).toEqual(NONE);

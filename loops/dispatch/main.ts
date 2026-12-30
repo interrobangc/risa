@@ -251,7 +251,7 @@
 // sessions' keep-alive and requested sessions; topics start, plan, reopen, resume and rotate on
 // every machine with work on. Who leads is said when it changes, not each tick. The inbox kind
 // stays closed unless this repo keeps it and the `inbox` lease is this machine's. A project
-// without `inbox`, or whose claims aren't on the hub, has no lease: all of it runs here.
+// without `inbox` has no lease: all of it runs here.
 //
 // The digest (fleet-digest.ts, loaded with fleet's door): while this machine leads the
 // project, each tick after the pick writes the project's digest to the inbox store

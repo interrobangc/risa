@@ -1,13 +1,13 @@
-// `risa fleet machines` and `risa fleet claims` (RISA-1194) run as the fleet CLI against fixtures in a temp
+// `risa fleet machines` and `risa fleet claims` (RISA-1194) run as the fleet CLI against a test hub's rows, a
 // bare repo standing in for the inbox store. Temp machine configs, HOMEs and clone folders; never ~/.risa.
 // All projects, machines, accounts and topics are fictional.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
-import { CLAIMS_FILE, renderClaims } from "../scheduling/claim-rules.ts";
-import { machineFileFor, machineText } from "../fleet/fleet-machine.ts";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
+import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
@@ -26,85 +26,86 @@ const IDENTITY = {
 };
 
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-const writer = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "writer") } });
-const put = (/** @type {string} */ file, /** @type {string} */ text) =>
-  writer.write(file, () => text, `fixture ${file}`, { log: () => {} });
-const now = Date.now();
-const iso = (/** @type {number} */ msAgo) => new Date(now - msAgo).toISOString();
+const iso = (/** @type {number} */ msAgo) => new Date(Date.now() - msAgo).toISOString();
 const MIN = 60_000;
 
-put(
-  machineFileFor("mac-a"),
-  machineText({
-    v: 1,
+const macA = () => ({
+  v: 1,
+  machine: "mac-a",
+  at: iso(12 * MIN + 30_000),
+  load: { five: 2.5, cores: 8, busy: false },
+  lanes: { cap: 3, running: 1 },
+  accounts: [
+    { name: "personal", fiveHour: 40, sevenDay: 20, resetsAt: null, stalled: false },
+    { name: "work", fiveHour: null, sevenDay: null, resetsAt: null, stalled: false },
+  ],
+  tags: ["gpu", "big-disk"],
+  projects: [
+    { project: "bakery", ready: true, why: [] },
+    {
+      project: "orchard",
+      ready: false,
+      why: ["its trunk is behind origin's", "release v0.9.0 isn't installed"],
+    },
+  ],
+});
+const macB = () => ({
+  v: 1,
+  machine: "mac-b",
+  at: iso(2 * 60 * MIN + 30_000),
+  load: { five: 9.1, cores: 4, busy: true },
+  lanes: { cap: null, running: 0 },
+  accounts: [],
+  tags: [],
+  projects: [{ project: "bakery", ready: true, why: [] }],
+});
+const claims = () => [
+  {
+    project: "bakery",
+    topic: "oven-timer",
     machine: "mac-a",
-    at: iso(12 * MIN + 30_000),
-    load: { five: 2.5, cores: 8, busy: false },
-    lanes: { cap: 3, running: 1 },
-    accounts: [
-      { name: "personal", fiveHour: 40, sevenDay: 20, resetsAt: null, stalled: false },
-      { name: "work", fiveHour: null, sevenDay: null, resetsAt: null, stalled: false },
-    ],
-    tags: ["gpu", "big-disk"],
-    projects: [
-      { project: "bakery", ready: true, why: [] },
-      {
-        project: "orchard",
-        ready: false,
-        why: ["its trunk is behind origin's", "release v0.9.0 isn't installed"],
-      },
-    ],
-  }),
-);
-put(
-  machineFileFor("mac-b"),
-  machineText({
-    v: 1,
+    account: "personal",
+    at: iso(30 * MIN + 30_000),
+    renewedAt: iso(3 * MIN + 30_000),
+    state: "running",
+  },
+  {
+    project: "bakery",
+    topic: "bread-log",
     machine: "mac-b",
-    at: iso(2 * 60 * MIN + 30_000),
-    load: { five: 9.1, cores: 4, busy: true },
-    lanes: { cap: null, running: 0 },
-    accounts: [],
-    tags: [],
-    projects: [{ project: "bakery", ready: true, why: [] }],
-  }),
-);
-put("mac-c.machine.json", '{"v":2}\n');
-put(
-  CLAIMS_FILE,
-  renderClaims({
-    v: 1,
-    claims: [
-      {
-        project: "bakery",
-        topic: "oven-timer",
-        machine: "mac-a",
-        account: "personal",
-        at: iso(30 * MIN + 30_000),
-        renewedAt: iso(3 * MIN + 30_000),
-        state: "running",
-      },
-      {
-        project: "bakery",
-        topic: "bread-log",
-        machine: "mac-b",
-        account: null,
-        at: iso(90 * MIN + 30_000),
-        renewedAt: iso(45 * MIN + 30_000),
-        state: "running",
-      },
-      {
-        project: "bakery",
-        topic: "flour-bins",
-        machine: "mac-b",
-        account: "work",
-        at: iso(5 * 60 * MIN + 30_000),
-        renewedAt: iso(4 * 60 * MIN + 30_000),
-        state: "landed",
-      },
-    ],
-  }),
-);
+    account: null,
+    at: iso(90 * MIN + 30_000),
+    renewedAt: iso(45 * MIN + 30_000),
+    state: "running",
+  },
+  {
+    project: "bakery",
+    topic: "flour-bins",
+    machine: "mac-b",
+    account: "work",
+    at: iso(5 * 60 * MIN + 30_000),
+    renewedAt: iso(4 * 60 * MIN + 30_000),
+    state: "landed",
+  },
+];
+
+let hub = "";
+let dropHub = async () => {};
+beforeAll(async () => {
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
+});
+afterAll(() => dropHub());
+// Written anew for each case: their ages are read by the minute.
+beforeEach(async () => {
+  const db = await connect(hub);
+  try {
+    for (const [key, record] of Object.entries({ "mac-a": macA(), "mac-b": macB(), "mac-c": { v: 2 } }))
+      await OPS["records.put"](db, { kind: "machine", key, record, at: iso(0) });
+  } finally {
+    await db.end();
+  }
+  await setClaims(hub, claims());
+});
 
 const dir = join(root, "mac-a-checkout", "bakery");
 mkdirSync(dir, { recursive: true });
@@ -123,6 +124,7 @@ const fleet = (/** @type {string[]} */ args) =>
       RISA_MACHINE_NAME: "mac-a",
       RISA_INBOX_STORE: join(root, "mac-a-checkout", "clones"),
       RISA_SESSION: "backlog",
+      RISA_HUB_URL: hub,
     }),
   });
 const ok = (/** @type {string[]} */ args) => {
@@ -170,9 +172,9 @@ describe("risa fleet machines and claims", () => {
       ].join("\n"),
     );
     expect(JSON.parse(ok(["claims", "--json"])).map((/** @type {any} */ c) => c.topic)).toEqual([
-      "oven-timer",
       "bread-log",
       "flour-bins",
+      "oven-timer",
     ]);
     expect(ok(["claims", "drop", "bakery/bread-log"])).toBe(
       "dropped the claim on bakery/bread-log (running on mac-b)\n",

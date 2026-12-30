@@ -125,7 +125,7 @@ export function peersOf(
   const store = repo ? storeFor(repo, { env }) : null;
   let leads: Record<string, { machine: string }> | null = {};
   try {
-    if (store) leads = leadsNow({ store, env, log: () => {} }) ?? {};
+    if (store) leads = leadsNow({ store, env, log: () => {} });
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;
     warn(`peers: the leases can't be read, so no leads (${e.message})`);

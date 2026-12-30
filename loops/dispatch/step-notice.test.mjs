@@ -1,5 +1,7 @@
 // The move's notice (step-notice.ts) through a fake door: said once, one report at a time, and where it goes.
 import { describe, expect, it } from "vitest";
+import { leadTick } from "../fleet/lead.ts";
+import { testTempDir } from "../test-support/test-temp.mjs";
 import { HubDown } from "../store/hub-db.ts";
 import { UNFIT_TELL_MS, noticeOf, tellCheckout, tellLead, tellMove } from "./step-notice.ts";
 
@@ -132,6 +134,33 @@ describe("the checkout gate's notice", () => {
 });
 
 describe("the lead's notice (RISA-5512)", () => {
+  it("on a machine with no hub set names hub.url, once", () => {
+    const env = { HOME: testTempDir("step-notice-"), RISA_HUB_URL: "", RISA_MACHINE_CONFIG: "" };
+    /** @type {any} */
+    const state = {};
+    /** @type {string[]} */
+    const filed = [];
+    const door = {
+      update: (/** @type {(s: any) => void} */ change) => change(state),
+      file: (/** @type {string} */ text) => (filed.push(text), { id: "a1", at: NOW }),
+    };
+    const store = /** @type {any} */ ({ read: () => null });
+    for (const ms of [0, UNFIT_TELL_MS, UNFIT_TELL_MS * 5]) {
+      const answer = leadTick({
+        store,
+        project: "bakery",
+        machine: "galley",
+        work: true,
+        env,
+        log: () => {},
+      });
+      if (!("mend" in answer) || !answer.mend) throw new Error("no mend");
+      const facts = { now: NOW + ms, machine: "galley", project: "bakery" };
+      tellLead({ unknown: answer.unknown, mend: answer.mend }, facts, door, state.leadNotice, () => {});
+    }
+    expect(filed).toEqual([expect.stringContaining("hub.url")]);
+  });
+
   it("is one report of the reason and its mend, after ten minutes, and one more for a later spell", () => {
     /** @type {any} */
     const state = {};

@@ -1,8 +1,7 @@
 // The machine record (fleet-placement, RISA-1194): what each machine says it can run, so
-// placement and the user both see the fleet's room. One inbox-store file a machine,
-// `<machine>.machine.json` (`<machine>` the machine's name), written only by that
-// machine's inbox keeper's dispatcher (inbox-keeper.ts inboxKeeper). The store module
-// (loops/store/private-store-read.ts and private-store-write.ts) does every git step.
+// placement and the user both see the fleet's room. One row a machine on the hub
+// (`records`, kind `machine`, keyed by the machine's name: hub-records.ts), written only by that
+// machine's inbox keeper's dispatcher (inbox-keeper.ts inboxKeeper).
 //
 // machineRecordOf (pure) builds it from the facts the tick gathered:
 //
@@ -23,23 +22,17 @@
 // urgent one): anything but `at` differs from the last write and 5 minutes have passed
 // ("changed"), or 30 minutes have ("heartbeat"). The last write's hash and time are the
 // dispatcher's state (its `machine`). A dry run prints what it would write;
-// a store failure is one line and a retry at the next due tick.
+// a hub that can't serve is one line and a retry at the next due tick, the state unchanged.
 //
-// machinesNow reads every machine's record from the store's last fetched copy; one whose
+// machinesNow reads every machine's record; a hub that can't serve throws HubDown (no fallback). One whose
 // `at` is over 60 minutes old (its machine is off or cut off) is left out, as is one that
 // doesn't parse. With LASTFIGURES an older one, up to a week (the longest window), is kept for its
 // accounts' last figures and unreset stalls alone: an account's use doesn't fall while a machine is off.
 //
-// On the hub (fleet-state-2-2: `machines` in the store's marker, live-backend.ts), the
-// step writes the record as the `records` row of kind `machine` keyed by the machine
-// (hub-records.ts putRecord), with no store commit; a hub that can't serve is the failed
-// write's line, the state unchanged. machinesNow reads the rows (listRecords) and filters
-// them as the files; a hub that can't serve throws HubDown (no fallback). Before that
-// cutover, a step given MIRROR (the dispatcher's) puts the row on a configured hub too
-// after the store write (hub-records.ts mirrorLines, RISA-2933). parseMachineRecord refuses a file that isn't JSON or carries another `v`,
-// naming the file.
+// parseMachineRecord refuses a text that isn't JSON or carries another `v`, naming it by the
+// machine's file name (machineFileFor).
 import { createHash } from "node:crypto";
-import { backendOf, listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { listRecords, putRecord } from "../store/hub-records.ts";
 import { tickForget, tickRead } from "../shared/tick-memo.ts";
 
 /** The record's format version. */
@@ -56,9 +49,6 @@ const WEEK_MS = 7 * 24 * 60 * 60_000;
 /** A machine record file's suffix: `<machine>.machine.json`. */
 export const MACHINE_SUFFIX = ".machine.json";
 const SUFFIX = MACHINE_SUFFIX;
-/** The marker kind of the machine records, and their `records` kind on the hub. */
-const MARKER_KIND = "machines";
-const RECORD_KIND = "machine";
 
 /** A record that can't be read: not JSON, not an object, or another version. */
 export class MachineRecordError extends Error {
@@ -212,10 +202,9 @@ export function machineDue(
 
 /**
  * One tick's machine step: builds the record only when a write may be due by time, and
- * writes it through the store when one is. Returns the lines and the next state (a dry
- * run, a store failure and no write: the state as it was). hub, env, log: the hub call, its
- * env and the hub's log line (hub-records.ts), defaulted; mirror: before the cutover, put
- * the row on a configured hub too (mirrorLines).
+ * writes it on the hub when one is. Returns the lines and the next state (a dry
+ * run, a failed write and no write: the state as it was). hub, env, log: the hub call, its
+ * env and the hub's log line (hub-records.ts), defaulted.
  */
 export function machineStep({
   store,
@@ -227,18 +216,8 @@ export function machineStep({
   hub,
   env,
   log,
-  mirror = false,
 }: {
-  store: {
-    write: (
-      file: string,
-      edit: (t: string | null) => string | null,
-      message: string,
-      opts?: { log?: (l: string) => void },
-    ) => string | null;
-    read?: (file: string, opts?: { fetch?: boolean }) => string | null;
-    repo?: string;
-  };
+  store: RecordStore;
   machine: string;
   state?: MachineState;
   build: () => MachineRecord;
@@ -247,7 +226,6 @@ export function machineStep({
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
-  mirror?: boolean;
 }): { lines: string[]; state: MachineState } {
   const since = typeof state.at === "number" ? now - state.at : Infinity;
   if (since < CHANGED_MS) return { lines: [], state };
@@ -255,24 +233,17 @@ export function machineStep({
   const why = machineDue(state, record, now);
   if (!why) return { lines: [], state };
   const file = machineFileFor(machine);
-  const text = machineText(record);
   const what = `${file} (${why})`;
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
-  let where = "";
-  const row = {
-    store,
-    markerKind: MARKER_KIND,
-    kind: RECORD_KIND,
-    key: machine,
-    record,
-    at: record.at,
-    ...hubOpts({ hub, env, log }),
-  };
   try {
-    const put = putRecord(row);
-    if ("backend" in put)
-      store.write(file, () => text, `fleet: ${machine}'s machine record (${why})`, { log: () => {} });
-    else where = " on the hub";
+    putRecord({
+      store,
+      kind: "machine",
+      key: machine,
+      record,
+      at: record.at,
+      ...hubOpts({ hub, env, log }),
+    });
     tickForget(textsKey(store));
   } catch (e) {
     return {
@@ -282,9 +253,7 @@ export function machineStep({
       state,
     };
   }
-  const lines = [`fleet: wrote ${what}${where}`];
-  if (!where && mirror) lines.push(...mirrorLines(row, file));
-  return { lines, state: { at: now, hash: machineHash(record) } };
+  return { lines: [`fleet: wrote ${what} on the hub`], state: { at: now, hash: machineHash(record) } };
 }
 
 /** The hub options given, without the ones left unset (hub-records.ts defaults them). */
@@ -311,58 +280,21 @@ function lastFiguresOf(r: MachineRecord): MachineRecord {
 type RecordStore = {
   /** Which store it is; without one its records are read anew each time. */
   repo?: string;
-  names: (o?: { fetch?: boolean; strict?: boolean }) => string[];
-  read: (file: string, o?: { fetch?: boolean; strict?: boolean }) => string | null;
+  dir?: string;
 };
-/**
- * The records as they are kept: each one's text or why it can't be read; WHOLE: why they can't be told as a
- * whole, those found given all the same; DOWN: what listRecords threw, with nothing found.
- */
-type Texts = {
-  texts: { file: string; text: string | null; why?: string }[];
-  whole?: unknown;
-  down?: unknown;
-};
+/** The records as they are kept, each under its machine's file name; DOWN: what listRecords threw, with nothing found. */
+type Texts = { texts: { file: string; text: string }[]; down?: unknown };
 const textsKey = (store: { repo?: string }) => `machine records of ${store.repo}`;
-const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The records' texts, or how reading them failed, once a tick: every start decided in it asks for them (RISA-5466). */
 function textsOf(store: RecordStore, opts: { hub?: any; env?: any; log?: any }): Texts {
   const read = (): Texts => {
-    const how = { fetch: false, strict: true };
-    let whole: unknown;
-    let backend: "git" | "hub" = "git";
     try {
-      backend = backendOf(store, MARKER_KIND);
-    } catch (e) {
-      whole = e;
-    }
-    let listed: ReturnType<typeof listRecords>;
-    try {
-      listed = listRecords({ store, markerKind: MARKER_KIND, kind: RECORD_KIND, backend, ...hubOpts(opts) });
+      const rows = listRecords({ store, kind: "machine", ...hubOpts(opts) });
+      return { texts: rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) })) };
     } catch (e) {
       return { texts: [], down: e };
     }
-    if ("rows" in listed)
-      return {
-        texts: listed.rows.map((r) => ({ file: machineFileFor(r.key), text: JSON.stringify(r.record) })),
-      };
-    let names: string[] = [];
-    try {
-      names = store.names(how);
-    } catch (e) {
-      whole ??= e;
-    }
-    const texts = names
-      .filter((n) => n.endsWith(SUFFIX))
-      .map((file) => {
-        try {
-          return { file, text: store.read(file, how) };
-        } catch (e) {
-          return { file, text: null, why: wordsOf(e) };
-        }
-      });
-    return whole === undefined ? { texts } : { texts, whole };
   };
   return store.repo ? tickRead(textsKey(store), read) : read();
 }
@@ -377,10 +309,9 @@ const placeable = (r: MachineRecord) =>
   r.projects.every((p) => typeof p?.project === "string" && typeof p.ready === "boolean");
 
 /**
- * Every machine's record, by machine: the hub's rows when the marker lists `machines`
- * (a hub that can't serve throws HubDown), else the store's last fetched copy's files. One
+ * Every machine's record, by machine: the hub's rows (a hub that can't serve throws HubDown). One
  * over STALE_MS old, without a readable `at`, or that doesn't parse is left out: UNREAD, given one, is told
- * why for each that can't be read and may be fresh, and a store that can't be listed throws then, so that a
+ * why for each that can't be read and may be fresh, so that a
  * caller for whom a missing machine matters knows it from one that isn't there (RISA-5484).
  */
 export function machinesNow({
@@ -400,20 +331,11 @@ export function machinesNow({
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, MachineRecord> {
-  const { texts, whole, down } = textsOf(store, { hub, env, log });
+  const { texts, down } = textsOf(store, { hub, env, log });
   if (down !== undefined) throw down;
-  if (whole !== undefined) {
-    if (unread) throw whole;
-    console.error(`fleet: the machines' records may be unread, those found are used: ${wordsOf(whole)}`);
-  }
   const oldest = lastFigures ? WEEK_MS : STALE_MS;
   const out: Record<string, MachineRecord> = {};
-  for (const { file, text, why } of texts) {
-    if (why !== undefined) {
-      if (unread) unread(`${file}: ${why}`);
-      else console.error(`fleet: ${file} couldn't be read, left out: ${why}`);
-    }
-    if (text === null) continue;
+  for (const { file, text } of texts) {
     let r;
     try {
       r = parseMachineRecord(text, file);

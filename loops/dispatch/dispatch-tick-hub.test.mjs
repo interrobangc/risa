@@ -9,7 +9,6 @@ import { moveAsks } from "../attention/asks-import.ts";
 import { entries, put } from "../attention/asks-queue.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { toRows } from "../test-support/backlog-text.ts";
@@ -60,14 +59,10 @@ describe.skipIf(!SERVER)("a tick on a real hub", () => {
       RISA_MACHINE_NAME: "galley",
       RISA_ASKS_DIR: asks,
     };
-    // Messages on the hub too: each push to the store then wakes the others through it.
-    const marker = {
-      [`${PROJECT}/backlog-on-hub.json`]: '{ "v": 1 }\n',
-      [MARKER_FILE]: markerText(["messages"]),
-    };
+    const seed = { [`${PROJECT}/backlog-on-hub.json`]: '{ "v": 1 }\n' };
     storeFor(store, { env: { ...process.env, RISA_INBOX_STORE: join(root, "seed") } }).writeFiles(
-      Object.keys(marker),
-      () => marker,
+      Object.keys(seed),
+      () => seed,
       "seed",
       { log: () => {} },
     );
@@ -117,8 +112,8 @@ describe.skipIf(!SERVER)("a tick on a real hub", () => {
       // The backlog was read (its held topic is told of), and the queued ask filed.
       expect(out).toContain("jam");
       expect(entries(asks).filter((e) => !e.hubId)).toEqual([]);
-      // Only a real tick writes the fleet's digest to the store.
-      expect(pushes() > pushed, out).toBe(live);
+      // The digest and the machine record go to the hub: nothing is pushed to the store.
+      expect(pushes(), out).toBe(pushed);
       expect(proxy.opened() - before, out).toBe(1);
     },
     scaledWait(90_000),

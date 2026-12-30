@@ -7,11 +7,10 @@
 // - releaseClaim(main, topic, { env, config, hub }): with no fleet target (no inbox store:
 //   no fleet placement), nothing. Otherwise the project's claims (claims.ts
 //   claimsNow), and when this machine holds a running claim on TOPIC, dropIn with this
-//   machine named, so the drop's own write checks the claim again: the hub's edit under
-//   its per-project lock, the git path's writeClaims on the file it rereads after the
-//   store's fetch. Another machine's claim (one taken since the read too), a landed one, or
+//   machine named, so the drop's own write checks the claim again, under the hub's
+//   per-project lock. Another machine's claim (one taken since the read too), a landed one, or
 //   none is left alone. Returns { out, err }: the release's one line, or one
-//   `rm: couldn't release …` line when the store or hub can't serve.
+//   `rm: couldn't release …` line when the hub can't serve.
 //
 // Nothing here throws to its caller (as jobs/service-release.ts): it never fails rm.
 import { join } from "node:path";

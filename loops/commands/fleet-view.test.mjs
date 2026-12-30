@@ -1,20 +1,21 @@
-// The fleet view's join (fleet-view.ts fleetOf): the digests, answers, ranks, ledger and budgets of a
-// temp bare repo standing in for the inbox store, on files, and with the digests on a test hub
+// The fleet view's join (fleet-view.ts fleetOf): the digests and answers on a test hub, the ranks, ledger and
+// budgets of a temp bare repo standing in for the inbox store
 // (hub-digests.test.mjs and hub-answers.test.mjs hold what a hub that is down or holds a bad row
 // gives). All projects, machines and words are fictional.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
-import { addAnswer, answersFileFor, parseAnswers, renderAnswers } from "../attention/door.ts";
+import { addAnswer, parseAnswers } from "../attention/door.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { parseBudgets, renderBudgets, setBudget } from "../scheduling/budgets.ts";
 import { BUDGET_FILE } from "../scheduling/caps.ts";
-import { digestOf, digestStep, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
+import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
 import { fleetOf } from "./fleet-view.ts";
 
@@ -38,8 +39,27 @@ const digestFor = (/** @type {string} */ project) =>
     },
   });
 
+let hub = "";
+let dropHub = async () => {};
+beforeAll(async () => {
+  ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
+  const db = await connect(hub);
+  try {
+    const digest = digestFor("bakery");
+    const at = new Date(NOW).toISOString();
+    await OPS["records.put"](db, { kind: "digest", key: "bakery", record: digest, at });
+    await OPS["records.put"](db, { kind: "digest", key: "orchard", record: { v: 2 }, at });
+    const given = { id: "a7", kind: /** @type {const} */ ("answer"), reply: "rye", by: BY, now: NOW };
+    const [entry] = addAnswer(parseAnswers(null), digest, given).answers;
+    await OPS["answers.add"](db, { project: "bakery", entry, now: at, keepMs: 1 });
+  } finally {
+    await db.end();
+  }
+});
+afterAll(() => dropHub());
+
 let fixtures = 0;
-/** A store holding every kind of record, bakery's checkout naming it, cellar's with no store, and a reader's env. */
+/** A store holding every kind of its files, bakery's checkout naming it, cellar's with no store, and a reader's env. */
 function fixture() {
   const n = ++fixtures;
   const remote = join(root, `store-${n}.git`);
@@ -47,14 +67,6 @@ function fixture() {
   const store = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, `writer-${n}`) } });
   const put = (/** @type {string} */ file, /** @type {string} */ text) =>
     store.write(file, () => text, "fixture", { log: () => {} });
-  const digest = digestFor("bakery");
-  put(statusFileFor("bakery"), digestText(digest));
-  put(
-    answersFileFor("bakery"),
-    renderAnswers(
-      addAnswer(parseAnswers(null), digest, { id: "a7", kind: "answer", reply: "rye", by: BY, now: NOW }),
-    ),
-  );
   const { ranks } = setRank(parseRanks(null), {
     project: "bakery",
     topic: "bakery-1",
@@ -91,14 +103,15 @@ function fixture() {
     RISA_MACHINE_NAME: "galley",
     RISA_MACHINE_CONFIG: machine,
     RISA_INBOX_STORE: join(root, `reader-${n}`),
+    RISA_HUB_URL: hub,
   };
   return { put, store, main: repos[0].path, remote, env };
 }
 
 describe("fleetOf", () => {
-  it("joins the store's digests, answers, ranks, ledger and budgets, a line for a file that doesn't read", () => {
+  it("joins the hub's digests and answers and the store's ranks, ledger and budgets, a line for a digest that doesn't read, past a digest file left in the store", () => {
     const f = fixture();
-    f.put(statusFileFor("orchard"), "not json");
+    f.put(statusFileFor("cellar"), digestText(digestFor("cellar")));
     const fleet = fleetOf({ main: f.main, env: f.env });
     expect(fleet.store).toBe(f.remote);
     expect(Object.keys(fleet.projects)).toEqual(["bakery"]);
@@ -109,27 +122,5 @@ describe("fleetOf", () => {
     expect(fleet.ranks?.ranks).toMatchObject([{ topic: "bakery-1", order: 1 }]);
     expect(fleet.ledger?.prefs).toMatchObject([{ text: "Bread before cake" }]);
     expect(fleet.budgets?.budgets).toMatchObject([{ account: "crew", lanes: 2 }]);
-  });
-
-  it("with the digests on the hub, joins its rows with the store's other records", async () => {
-    const f = fixture();
-    const { url, drop } = await freshHub(join(root, "hub"));
-    try {
-      f.put(MARKER_FILE, markerText(["digests"]));
-      const env = { ...f.env, RISA_HUB_URL: url };
-      const { lines } = digestStep({
-        store: f.store,
-        project: "orchard",
-        now: NOW,
-        build: () => digestFor("orchard"),
-        env,
-      });
-      const fleet = fleetOf({ main: f.main, env });
-      expect(Object.keys(fleet.projects), lines.join("\n")).toEqual(["orchard"]);
-      expect(fleet.ranks?.ranks).toHaveLength(1);
-      expect(Object.keys(fleet.answers ?? {})).toEqual(["bakery"]);
-    } finally {
-      await drop();
-    }
   });
 });

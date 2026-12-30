@@ -131,39 +131,6 @@ describe("claims.edit", () => {
   });
 });
 
-describe("claims.import and claims.export", () => {
-  it("returns the claims imported, and import replaces what was there", async () => {
-    const claims = {
-      v: 1,
-      claims: [
-        { ...TOPIC, machine: "galley", account: "crew", at: T0, renewedAt: T1, state: "running" },
-        {
-          project: "smithy",
-          topic: "anvil",
-          machine: "pantry",
-          account: null,
-          at: T0,
-          renewedAt: T2,
-          state: "landed",
-        },
-      ],
-    };
-    await withHub(async (db) => {
-      await edit(db, "claim", { topic: "stale", machine: "pantry", at: T0 });
-      expect(await OPS["claims.import"](db, claims)).toEqual({ imported: 2 });
-      expect(await OPS["claims.export"](db)).toEqual(claims);
-      const fences = (await OPS["claims.list"](db)).claims.map((c) => c.fence);
-      expect(fences.every((f) => f > 0)).toBe(true);
-    });
-  });
-
-  it("refuses a value that isn't a claims value", async () => {
-    await withHub(async (db) => {
-      await expect(OPS["claims.import"](db, { v: 2, claims: [] })).rejects.toThrow(/not a claims value/);
-    });
-  });
-});
-
 describe("hubCall", () => {
   /** A hub (freshHub) migrated to the release's schema, or only to 1 with ONLY_FIRST: its URL. */
   async function hubFolder(onlyFirst = false) {

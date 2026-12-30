@@ -3,7 +3,7 @@
 import { onHub as asksOnHub } from "../attention/door.ts";
 import { onHub as backlogOnHub } from "../../backlog/door.ts";
 import { loadConfig } from "../config/config.ts";
-import { downSince } from "../store/hub-outage.ts";
+import { downSince, hubConfigured } from "../store/hub-outage.ts";
 import { nowOf } from "./cadence.ts";
 import { gather } from "./facts.ts";
 import type { BacklogHanded } from "./handed.ts";
@@ -22,6 +22,9 @@ export const HUB_DOWN_LINE =
 /** The same, for a hub that answers on an older schema (HubOld). */
 export const HUB_OLD_LINE =
   "asks: the hub's schema is older than this release (risa db migrate); running work is tended, nothing starts, plans or reopens";
+/** The same, on a machine with no hub set: no outage passes by itself then. */
+export const NO_HUB_LINE =
+  "asks: no hub is set on this machine (hub.url in ~/.risa/machine.json); running work is tended, nothing starts, plans or reopens";
 /** What a moved project's tick says, once per outage, when its backlog command found the hub down (fleet-backlog). */
 export const BACKLOG_HUB_DOWN_LINE =
   "backlog: the hub is down; running work is tended, nothing starts, plans or reopens";
@@ -59,8 +62,11 @@ export function backlogOnHubOf(env: NodeJS.ProcessEnv) {
 export const outageBeat = (p: Paths, env: NodeJS.ProcessEnv) =>
   updateState(p.state, (s) => void (s.lastTickAt = nowOf(env)));
 
-const outageLine = (e: { name?: string; message: string; backlog?: unknown }) =>
-  e.backlog === true ? backlogOutageLine(e.message) : e.name === "HubOld" ? HUB_OLD_LINE : HUB_DOWN_LINE;
+function outageLine(e: { name?: string; message: string; backlog?: unknown }, env: NodeJS.ProcessEnv) {
+  if (e.backlog === true) return backlogOutageLine(e.message);
+  if (e.name === "HubOld") return HUB_OLD_LINE;
+  return hubConfigured(env) ? HUB_DOWN_LINE : NO_HUB_LINE;
+}
 
 type How = BacklogHanded & {
   dryRun: boolean;
@@ -98,7 +104,7 @@ export function gatherTick(
       if (!dryRun && (out || downSince({ env, now: nowOf(env) }) !== null)) outageBeat(p, env);
       return failed(e);
     }
-    if (dryRun || !readState(p.state).hubDown) say(outageLine(e as Error));
+    if (dryRun || !readState(p.state).hubDown) say(outageLine(e as Error, env));
     if (!dryRun) {
       updateState(p.state, (s) => void (s.hubDown = true));
       // The heartbeat before a gather that may fail in the outage (RISA-4565).

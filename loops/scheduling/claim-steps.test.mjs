@@ -3,11 +3,14 @@
 // are in lane-claims.test.mjs and reclaim.test.mjs. All
 // projects, machines and topics are fictional.
 import { describe, expect, it } from "vitest";
-import { claimTopic, land, parseClaims, renew } from "./claim-rules.ts";
+import { claimTopic, land, renew } from "./claim-rules.ts";
 import { RENEW_MS, applyClaims, claimStep, laneStep } from "./claim-steps.ts";
 
+/** @type {import("./claim-rules.ts").Claims} */
+const NO_CLAIMS = { v: 1, claims: [] };
+
 const AT = "2026-11-29T12:00:00.000Z";
-const none = parseClaims(null);
+const none = NO_CLAIMS;
 const one = { project: "bakery", topic: "oven-timer" };
 
 /** A deep copy, to show an edit never changed its input. */

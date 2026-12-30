@@ -12,7 +12,7 @@
   "loops/planning/plan-copy.ts": 7,
   "loops/review/record-store.ts": 1,
   "loops/store/hub-ops.ts": 1,
-  "loops/store/live-backend.ts": 4,
+  "loops/store/live-backend.ts": 3,
   "loops/store/private-store-read.ts": 2,
   "loops/store/private-store-write.ts": 3
 }

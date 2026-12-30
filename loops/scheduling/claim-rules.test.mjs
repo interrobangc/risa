@@ -1,41 +1,17 @@
-// The claims' rules (claim-rules.ts, RISA-1194), from values: the codec, each edit and what is stale. All
+// The claims' rules (claim-rules.ts, RISA-1194), from values: each edit and what is stale. All
 // projects, machines, accounts and topics are fictional.
 import { describe, expect, it } from "vitest";
-import {
-  CLAIMS_FILE,
-  ClaimsError,
-  STALE_MS,
-  claimTopic,
-  drop,
-  land,
-  parseClaims,
-  renderClaims,
-  renew,
-  stale,
-} from "./claim-rules.ts";
+import { STALE_MS, claimTopic, drop, land, renew, stale } from "./claim-rules.ts";
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
-const none = parseClaims(null);
+/** @type {import("./claim-rules.ts").Claims} */
+const none = { v: 1, claims: [] };
 const one = { project: "bakery", topic: "oven-timer" };
 const claimA = claimTopic(none, { ...one, machine: "mac-a", account: "personal", at: AT });
 
 /** A deep copy, to show an edit never changed its input. */
 const frozen = (/** @type {any} */ v) => JSON.parse(JSON.stringify(v));
-
-describe("the claims codec", () => {
-  it("reads an absent file as the empty value, round-trips, and refuses a bad file naming it", () => {
-    expect(CLAIMS_FILE).toBe("fleet-claims.json");
-    expect(none).toEqual({ v: 1, claims: [] });
-    expect(parseClaims(renderClaims(claimA.claims))).toEqual(claimA.claims);
-    expect(() => parseClaims('{"v":2,"claims":[]}')).toThrow(
-      /^fleet-claims\.json: version 2, and this release reads v: 1$/,
-    );
-    expect(() => parseClaims("{", "store/fleet-claims.json")).toThrow(/^store\/fleet-claims\.json: not JSON/);
-    expect(() => parseClaims('{"v":1}')).toThrow(/its claims must be a list$/);
-    expect(() => parseClaims("[]")).toThrow(ClaimsError);
-  });
-});
 
 describe("the edits", () => {
   it("claims an unclaimed topic", () => {

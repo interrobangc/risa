@@ -5,15 +5,11 @@
 // machine while that machine renews it; once it has lapsed (LAPSE_MS) another machine's tick
 // takes it. A machine whose work switch is off never leads. No machine is named in any file.
 //
-// A project whose claims aren't on the hub has no lease: leadTick answers null and all of it
-// runs on its machine, as for a project with no inbox store.
+// Every project with an inbox store has a lease; one with none has no lead, and all of it runs on its
+// machine. A machine with no hub set can't tell who leads: its answer is unknown, with what mends it.
 //
 //   node lead.ts                       the leases, one a line: name, machine, since
 //   node lead.ts take [<project|inbox>] moves that lease (default: this project's) to this machine
-//
-// Whether a lease is in use is the store's marker, read strictly: one that can't be read is an
-// unknown lead (leadTick `unknown`, leadsNow a StoreError), never "no lease in use", which would
-// make every machine that can't read it the lead (RISA-5486).
 //
 // The homes file (`homes.json` in the inbox store) is what releases before this one read for
 // the same answer. Nothing here reads it as the truth; mirrorHomes keeps it in step after a take
@@ -24,15 +20,7 @@ import { fileURLToPath } from "node:url";
 import { REMOVE, StoreError } from "../store/private-store-read.ts";
 import type { ReadOpts } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjectList } from "../store/private-store-write.ts";
-import {
-  MARKER_FILE,
-  cacheDir,
-  defaultHub,
-  defaultLog,
-  liveBackend,
-  parseMarker,
-  viaHub,
-} from "../store/live-backend.ts";
+import { cacheDir, defaultHub, defaultLog, hubConfigured, viaHub } from "../store/live-backend.ts";
 import { inboxStore, loadConfig, toolCmd } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { MachineConfigError } from "../config/machine.ts";
@@ -45,8 +33,6 @@ const HOMES_FILE = "homes.json";
 type Env = Record<string, string | undefined>;
 type Store = {
   read: (file: string, opts?: ReadOpts) => string | null;
-  /** Every file name in the store's copy; none: a copy never fetched here, or an empty store. */
-  names?: (opts?: { fetch?: boolean }) => string[];
   writeFiles: ReturnType<typeof storeFor>["writeFiles"];
 };
 type Hub = (op: string, args?: any) => any;
@@ -56,83 +42,26 @@ type HubOpts = { hub?: Hub; env?: Env; log?: (line: string) => void; dir?: strin
 export type LeadRow = Lead & { lapsed: boolean };
 
 /**
- * One tick's answer: null (the project's claims aren't on the hub: no lease in use),
- * `holds: true` (this machine leads), `holds: false` (another does, or nobody: `machine` null),
- * or `unknown` (the hub can't say, or the store's marker can't be read: this machine holds nothing).
- * `mend` is there for the marker's: what the user can do, as that lasts until it is done.
+ * One tick's answer: `holds: true` (this machine leads), `holds: false` (another does, or nobody:
+ * `machine` null), or `unknown` (the hub can't say: this machine holds nothing). `mend` is there when
+ * no hub is set here: what the user can do, as that lasts until it is done.
  */
 export type LeadAnswer =
-  | null
   | { holds: true; since: string; took: boolean }
   | { holds: false; machine: string | null }
   | { unknown: string; mend?: string };
 
-/** How long the one fetch of a store never read here may take. */
-const FIRST_FETCH_MS = 10_000;
+/** What puts right a machine with no hub set. */
+const NO_HUB_MEND = `set hub.url in its machine config (~/.risa/machine.json) to the fleet's hub`;
 
-/** The store's marker can't be read; `mend`: what puts it right. */
-class MarkerUnread extends StoreError {
-  readonly mend: string;
-  constructor(message: string, mend: string) {
-    super(message);
-    this.mend = mend;
-  }
-}
-
-/** READ's answer; its StoreError is thrown on as a MarkerUnread, put right by MEND. */
-function orMend<T>(read: () => T, mend: string): T {
-  try {
-    return read();
-  } catch (e) {
-    if (!(e instanceof StoreError)) throw e;
-    throw new MarkerUnread(e.message, mend);
-  }
-}
-
-/**
- * Whether STORE's marker puts the claims on the hub, so a lease is in use. Throws a StoreError when that
- * can't be told: a clone git can't read, a marker that doesn't parse, or a store with no copy here yet (fetched
- * first) that can't be fetched.
- */
-function leaseInUse(store: Store): boolean {
-  if (typeof store?.read !== "function") return false;
-  // Whether there is a copy is asked before the marker is read: one another process fetches in between is
-  // then read by the fetching read, never missed.
-  const copied = store.names?.({ fetch: false }).length !== 0;
-  const text =
-    orMend(
-      () => store.read(MARKER_FILE, { fetch: false, strict: true }),
-      "remove that clone's folder: the next read makes it again",
-    ) ??
-    (copied
-      ? null
-      : orMend(
-          () => store.read(MARKER_FILE, { fetch: true, strict: true, fetchMs: FIRST_FETCH_MS }),
-          "see that this machine can fetch the inbox store (its network, its git login)",
-        ));
-  try {
-    return parseMarker(text).kinds.includes("claims");
-  } catch (e) {
-    throw new MarkerUnread(
-      `${MARKER_FILE} can't be read: ${e instanceof Error ? e.message : e}`,
-      `correct ${MARKER_FILE} in the inbox store and push it, or update Risa here if a newer release wrote it`,
-    );
-  }
-}
-
-/** Why STORE's marker can't be read here, and what mends it; null: it reads. Asks no hub. */
-export function markerUnread(store: Store): { unknown: string; mend: string } | null {
-  try {
-    leaseInUse(store);
-    return null;
-  } catch (e) {
-    if (!(e instanceof MarkerUnread)) throw e;
-    return { unknown: e.message, mend: e.mend };
-  }
-}
-
-/** A hub call through viaHub: its result, or the reason it has none. */
-function call(op: string, args: unknown, { hub, env = process.env, log, dir, now }: HubOpts) {
+/** A hub call through viaHub: its result, or the reason it has none, with what mends one that lasts. */
+function call(
+  op: string,
+  args: unknown,
+  { hub, env = process.env, log, dir, now }: HubOpts,
+): { result: any } | { why: string; mend?: string } {
+  if (!hub && !hubConfigured(env as NodeJS.ProcessEnv))
+    return { why: "no hub is set on this machine", mend: NO_HUB_MEND };
   const run = hub ?? defaultHub(env as NodeJS.ProcessEnv);
   const r = viaHub(() => run(op, args), {
     log: log ?? defaultLog,
@@ -199,7 +128,7 @@ export function mirrorHomes(
 /** The leases on the hub (PROJECT's alone when given), or the reason they can't be read. */
 function leases(opts: HubOpts, project?: string): { rows: LeadRow[] } | { why: string } {
   const r = call("leads.list", project ? { project } : {}, opts);
-  return "why" in r ? { why: r.why as string } : { rows: r.result.leads as LeadRow[] };
+  return "why" in r ? { why: r.mend ? `${r.why}: ${r.mend}` : r.why } : { rows: r.result.leads as LeadRow[] };
 }
 
 /** mirrorHomes after a take, its failure a line: the lease stands either way. */
@@ -230,14 +159,8 @@ export function leadTick({
   store,
   ...opts
 }: { project: string; machine: string; work: boolean; store: Store } & HubOpts): LeadAnswer {
-  try {
-    if (!leaseInUse(store)) return null;
-  } catch (e) {
-    if (!(e instanceof StoreError)) throw e;
-    return { unknown: e.message, ...(e instanceof MarkerUnread ? { mend: e.mend } : {}) };
-  }
   const r = call("leads.edit", { project, edit: work ? "take" : "give", machine }, opts);
-  if ("why" in r) return { unknown: r.why as string };
+  if ("why" in r) return { unknown: r.why, ...(r.mend ? { mend: r.mend } : {}) };
   const lead = r.result.lead as Lead | null;
   if (lead?.machine !== machine) return { holds: false, machine: lead?.machine ?? null };
   const took = r.result.changed === true && lead.since === lead.renewedAt;
@@ -246,40 +169,34 @@ export function leadTick({
 }
 
 /**
- * Every lease now, by name; null when the claims aren't on the hub (no lease in use). Throws a
- * StoreError when the hub can't say, or the store's marker can't be read.
+ * Every lease now, by name. Throws a StoreError when the hub can't say.
  */
-export function leadsNow({ store, ...opts }: { store: Store } & HubOpts): Record<string, LeadRow> | null {
-  if (!leaseInUse(store)) return null;
+export function leadsNow(opts: { store?: unknown } & HubOpts): Record<string, LeadRow> {
   const all = leases(opts);
   if ("why" in all) throw new StoreError(`the leads can't be read: ${all.why}`);
   return Object.fromEntries(all.rows.map((l) => [l.project, l]));
 }
 
 /**
- * The machine that leads PROJECT, or null: no lease, no hub claims, or a hub that can't say
- * (a reader never stops on it).
+ * The machine that leads PROJECT, or null: no lease, or a hub that can't say (a reader never
+ * stops on it).
  */
-export function leadOf(project: string, { store, ...opts }: { store: Store } & HubOpts): string | null {
-  if (liveBackend(store, "claims") !== "hub") return null;
+export function leadOf(project: string, opts: { store?: unknown } & HubOpts): string | null {
   const one = leases(opts, project);
   return "why" in one ? null : (one.rows[0]?.machine ?? null);
 }
 
 /**
  * Moves PROJECT's lease to MACHINE, whoever held it (the user's command). Returns the lease and
- * whether it moved. Throws a StoreError when there is no lease in use or the hub can't say.
+ * whether it moved. Throws a StoreError when the hub can't say.
  */
 export function take(
   project: string,
   { store, machine, ...opts }: { store: Store; machine: string } & HubOpts,
 ): { lead: Lead; moved: boolean } {
-  if (!leaseInUse(store))
-    throw new StoreError(
-      "the claims aren't on the hub, so there is no lease: every step runs on this machine",
-    );
   const r = call("leads.edit", { project, edit: "take", machine, force: true }, opts);
-  if ("why" in r) throw new StoreError(`${project}'s lease can't be taken: ${r.why}`);
+  if ("why" in r)
+    throw new StoreError(`${project}'s lease can't be taken: ${r.why}${r.mend ? `: ${r.mend}` : ""}`);
   const lead = r.result.lead as Lead;
   const moved = r.result.changed === true && lead.since === lead.renewedAt;
   if (moved) mirrorAfter(store, project, machine, lead.since, opts);
@@ -315,10 +232,6 @@ function cli(argv: string[]) {
   const me = machineName();
   if (verb === undefined) {
     const leads = leadsNow({ store });
-    if (leads === null) {
-      console.log("no lease in use: the claims aren't on the hub, so every step runs on this machine");
-      return;
-    }
     const names = Object.keys(leads).sort();
     if (!names.length)
       console.log("no lead yet: a machine with work on takes it on its dispatcher's next tick");

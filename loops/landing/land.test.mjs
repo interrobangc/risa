@@ -20,6 +20,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { gitIn } from "./phase-run.ts";
 import { listsToSync } from "./trunk-drift.ts";
@@ -660,6 +661,10 @@ describe.concurrent("land.sh on an empty new store topic's plan/ branch", () => 
   it("refuses with nothing to land", async (context) => {
     const c = setup(context);
     const { expect, git, commit, repo, config, landWith } = c;
+    // A project with a private store keeps its landing journal on the hub.
+    const hub = await freshHub(join(c.root, "hub"));
+    context.onTestFinished(hub.drop);
+    linkHubClients(c.root);
     const stub = join(repo, "loops/commands/backlog-front.ts");
     writeFileSync(
       stub,
@@ -679,7 +684,7 @@ ${readFileSync(stub, "utf8")}`,
     git("branch", "plan/throwaway-x", "dev");
     git("branch", "prd/throwaway-x", "dev"); // landWith reads its tip for the stub's PR
     git("worktree", "add", "-q", join(repo, ".loops", "plan-throwaway-x"), "plan/throwaway-x");
-    const r = await landWith({}, "plan/throwaway-x");
+    const r = await landWith({ RISA_HUB_URL: hub.url, RISA_MACHINE_NAME: "galley" }, "plan/throwaway-x");
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("nothing to land");
     expect(r.stdout).not.toContain("Landed already");

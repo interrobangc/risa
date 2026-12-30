@@ -1,14 +1,7 @@
-// The switch (fleet-state, RISA-1325): which backend holds each kind of fleet state, git
-// (the inbox store's files, as before) or the hub's database, and the claims' degraded mode.
+// A machine's way to the hub, and what stands in when it can't be reached (fleet-state, RISA-1325): the
+// hub's URL and call, and the claims' degraded mode.
 //
-//   fleet-live.json (in the inbox store): { v: 1, kinds: ["claims"] }
-//
-// liveBackend(store, kind) reads the marker from the store's last fetched copy (no fetch):
-// absent, unreadable or not naming KIND is "git"; naming it is "hub". `risa db cutover`
-// writes it (markerText); FIRST_MARKER_RELEASE is the first release that reads it, so a
-// cutover waits until every project pins one at least that new.
-//
-// On "hub" the claims go through hubCall (loops/store/hub.ts), each call through viaHub, which
+// The claims go through hubCall (loops/store/hub.ts), each call through viaHub, which
 // keeps a small state file under this machine's ~/.risa: one line is logged per change
 // between reachable and not, and for QUIET_MS after a HubDown a call answers degraded
 // without running the hub call, so a dispatcher tick doesn't wait on a dead hub each time.
@@ -29,12 +22,6 @@ import { hubCallHere } from "./hub.ts";
 import { hubCallNow } from "./tick-hub.ts";
 import { HUB_VAR, MACHINE_DIR, hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 
-/** The marker's store name. */
-export const MARKER_FILE = "fleet-live.json";
-/** The marker's format version. */
-export const MARKER_V = 1;
-/** The first release that reads the marker. */
-export const FIRST_MARKER_RELEASE = "0.6.0";
 /** After a HubDown, calls answer degraded without trying the hub for this long. */
 export const QUIET_MS = 30_000;
 /** The time limit of askHub's call. */
@@ -42,61 +29,6 @@ export const ASK_MS = 5_000;
 /** The claims cache and the hub state file, in the cache folder. */
 export const CLAIMS_CACHE = "fleet-claims-cache.json";
 export const HUB_STATE = "fleet-hub-state.json";
-
-/**
- * The marker's value; an absent file (null) is no kinds. Throws when the text isn't
- * `{ v: 1, kinds: [string…] }`.
- */
-export function parseMarker(text: string | null | undefined): { v: 1; kinds: string[] } {
-  if (text === null || text === undefined) return { v: MARKER_V, kinds: [] };
-  const raw = JSON.parse(text);
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-    throw new Error(`${MARKER_FILE}: must hold one JSON object`);
-  if (raw.v !== MARKER_V)
-    throw new Error(
-      `${MARKER_FILE}: version ${JSON.stringify(raw.v)}, and this release reads v: ${MARKER_V}`,
-    );
-  if (!Array.isArray(raw.kinds) || raw.kinds.some((k: unknown) => typeof k !== "string"))
-    throw new Error(`${MARKER_FILE}: its kinds must be a list of names`);
-  return { v: MARKER_V, kinds: raw.kinds };
-}
-
-/** The marker's text for KINDS (sorted, once each). */
-export const markerText = (kinds: string[]) =>
-  `${JSON.stringify({ v: MARKER_V, kinds: [...new Set(kinds)].sort() }, null, 2)}\n`;
-
-/**
- * Where KIND lives: "hub" when the store's last fetched marker names it, else "git" (no
- * marker, one that can't be read, or a store that can't be read).
- */
-export function liveBackend(
-  store: { read?: (file: string, opts?: { fetch?: boolean }) => string | null },
-  kind: string,
-): "git" | "hub" {
-  try {
-    if (typeof store?.read !== "function") return "git";
-    return backendIn(store.read(MARKER_FILE, { fetch: false }), kind);
-  } catch {
-    return "git";
-  }
-}
-
-/** Where KIND lives by the marker's TEXT (null: none). Throws on one that can't be parsed. */
-export const backendInStrict = (text: string | null | undefined, kind: string): "git" | "hub" =>
-  parseMarker(text).kinds.includes(kind) ? "hub" : "git";
-
-/**
- * liveBackend over the marker's TEXT already read (null: none): "hub" when it names KIND,
- * else "git" (one that can't be read too).
- */
-export function backendIn(text: string | null | undefined, kind: string): "git" | "hub" {
-  try {
-    return backendInStrict(text, kind);
-  } catch {
-    // fallback: a marker that can't be parsed names no hub kind, as liveBackend reads it
-    return "git";
-  }
-}
 
 // ---- the cache folder --------------------------------------------------------
 

@@ -4,13 +4,12 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { inboxStore, planningStore } from "../config/config.ts";
+import { inboxStore, planningStore, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
-import { MACHINE_SUFFIX, digestsNow, runningRelease } from "../fleet/door.ts";
-import { CLAIMS_FILE, claimsNow } from "../scheduling/door.ts";
+import { digestsNow, runningRelease } from "../fleet/door.ts";
+import { claimsNow } from "../scheduling/door.ts";
 import { PlanError, busyBranches, busyTopics, checkPlans, movePlans } from "../planning/door.ts";
 import { listRecords } from "../store/hub-records.ts";
-import { StoreError } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import type { Releases, WordRun } from "../../backlog/door.ts";
 
@@ -19,24 +18,16 @@ const GIT_TIMEOUT_MS = 120_000;
 const TOOL_ROOT = join(import.meta.dirname, "../..");
 
 /**
- * The store's fleet claims, after one fetch of it (a failed fetch reads the last fetched copy);
- * null with no store.
+ * The fleet's claims as the hub has them now; null with no store. With the hub down nothing moves: this machine's
+ * own remembered claims don't name the topics another one runs.
  */
 function claimsOf(config: WordRun["config"]): ReturnType<typeof claimsNow> | null {
-  const at = inboxStore(config);
-  if (!at) return null;
-  const store = storeFor(at.repo);
+  if (!inboxStore(config)) return null;
   try {
-    store.read(CLAIMS_FILE);
-  } catch (e) {
-    if (!(e instanceof StoreError)) throw e;
-    // unreachable: the last fetched copy, below
-  }
-  try {
-    return claimsNow({ store });
+    return claimsNow({ live: true });
   } catch (e) {
     throw new PlanError(
-      `couldn't read the store's fleet claims (${e instanceof Error ? e.message : e}); nothing was written`,
+      `couldn't read the fleet's claims (${e instanceof Error ? e.message : e}); nothing was written`,
     );
   }
 }
@@ -64,7 +55,7 @@ export async function toStore(w: WordRun): Promise<void> {
     worktreeBranches: worktreeBranches(main),
     prefixes: config.branches.prefixes,
     claims: claimsOf(config),
-    project: config.name,
+    project: storeNameOf(config),
     rows: own.topics(),
   };
   const plans = {
@@ -113,15 +104,6 @@ export function releases(config: WordRun["config"]): Releases {
   return {
     running: () => runningRelease(TOOL_ROOT, env.HOME || homedir()),
     digests: () => digestsNow({ store: store(), env }),
-    // Their machine records; the store's files while those live in git.
-    machines: () => {
-      const at = store();
-      const listed = listRecords({ store: at, markerKind: "machines", kind: "machine", env });
-      if ("rows" in listed) return listed.rows.map((r) => r.key);
-      return at
-        .names({ fetch: false })
-        .filter((n) => n.endsWith(MACHINE_SUFFIX))
-        .map((n) => n.slice(0, -MACHINE_SUFFIX.length));
-    },
+    machines: () => listRecords({ store: store(), kind: "machine", env }).map((r) => r.key),
   };
 }

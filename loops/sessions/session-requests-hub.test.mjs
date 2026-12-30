@@ -9,7 +9,6 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { applyWatch, cancelRequest, settleRequest } from "./request-decision.ts";
@@ -94,9 +93,9 @@ beforeAll(async () => {
   runGroup("git", ["init", "-q", "--bare", "-b", "main", store]);
   const clones = join(root, "clones");
   storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
-    [MARKER_FILE],
-    () => ({ [MARKER_FILE]: markerText(["claims"]) }),
-    "the marker",
+    ["README.md"],
+    () => ({ "README.md": "the fixture store\n" }),
+    "fixture",
     { log: () => {} },
   );
   main = join(root, "main");

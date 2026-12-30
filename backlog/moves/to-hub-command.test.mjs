@@ -25,6 +25,7 @@ import {
   elsewhere,
   tipOf,
   quiet,
+  real,
   move,
   notMoved,
   fake,
@@ -98,9 +99,11 @@ describe("backlog to-hub, as a child", () => {
       const cli = join(rel, "loops/commands/backlog-front.ts");
       // The release's own hub child, never this checkout's in-process run.
       const env = { HOME: home, T_HUB_INPROC: "" };
+      const put = (/** @type {string} */ kind, /** @type {string} */ key, /** @type {any} */ record) =>
+        real("records.put", { kind, key, record });
       const digest = (/** @type {string} */ running) =>
-        JSON.stringify({ v: 1, project: "sample", machine: "shed-mac", release: "9.9.9", running });
-      elsewhere().write("sample.status.json", () => digest("9.9.8"), "an older dispatcher", quiet);
+        put("digest", "sample", { v: 1, project: "sample", machine: "shed-mac", release: "9.9.9", running });
+      digest("9.9.8"); // an older dispatcher's
       expect(backlog(["to-hub"], env, cli)).toMatchObject({
         status: 1,
         err: expect.stringMatching(
@@ -108,16 +111,8 @@ describe("backlog to-hub, as a child", () => {
         ),
       });
       notMoved();
-      elsewhere().writeFiles(
-        ["sample.status.json", "barn-mac.machine.json", "orchard-mac.machine.json"],
-        () => ({
-          "sample.status.json": digest("9.9.9"),
-          "barn-mac.machine.json": "{}",
-          "orchard-mac.machine.json": "{}",
-        }),
-        "records",
-        quiet,
-      );
+      digest("9.9.9");
+      for (const name of ["barn-mac", "orchard-mac"]) put("machine", name, {});
       const r = backlog(["to-hub"], env, cli);
       expect({ status: r.status, out: r.out }, r.err).toEqual({
         status: 0,

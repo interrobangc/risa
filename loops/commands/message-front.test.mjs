@@ -20,8 +20,8 @@ import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vites
 import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { CLAIMS_FILE } from "../scheduling/claim-rules.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { HubDown } from "../store/hub-db.ts";
+import { HUB_STATE, cacheDir } from "../store/live-backend.ts";
 import { cliTo, namelessTest } from "./message-facts.ts";
 import { consoleTo, sendResultHere } from "./message-send.ts";
 import { MessageError } from "../messaging/door.ts";
@@ -106,9 +106,10 @@ const here = (env, call) =>
 /**
  * `message PROJECT TEXT [--to TO] [--session SESSION]` from the checkout MAIN, as message-front.ts sends it.
  * @param {string} main @param {Record<string, string | undefined>} env
- * @param {string} project @param {string} text @param {{ to?: string, session?: string }} [opts]
+ * @param {string} project @param {string} text
+ * @param {{ to?: string, session?: string, hub?: ReturnType<typeof claimedOn> }} [opts] HUB: its hub call
  */
-const sendHere = (main, env, project, text, { to, session } = {}) =>
+const sendHere = (main, env, project, text, { to, session, hub } = {}) =>
   here(env, () =>
     sendResultHere({
       main,
@@ -117,8 +118,23 @@ const sendHere = (main, env, project, text, { to, session } = {}) =>
       session: session ?? (callerSession(main, process.env) || null),
       to: cliTo(project, text, to),
       resolve: to != null,
+      ...(hub ? { hub } : {}),
     }),
   );
+
+/** A hub that says MACHINE runs PROJECT's TOPIC and then goes down, so a send to it waits in the outbox. */
+const claimedOn = (
+  /** @type {string} */ machine,
+  /** @type {string} */ project,
+  /** @type {string} */ topic,
+) => {
+  const at = new Date().toISOString();
+  const claim = { project, topic, machine, account: null, at, renewedAt: at, state: "running" };
+  return (/** @type {string} */ op) => {
+    if (op === "claims.list") return { v: 1, claims: [claim] };
+    throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
+  };
+};
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "message-front.ts");
@@ -231,7 +247,6 @@ describe("the CLI", () => {
     const store = storeFor(remote, { env });
     // faraway has no checkout here: the store's file names it.
     store.write("faraway.md", () => "# faraway\n", "fixture faraway", { log: () => {} });
-    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -579,7 +594,6 @@ describe("a multi-part message to another project (RISA-1670)", () => {
     const store = storeFor(remote, { env });
     // faraway has no checkout here: the store's file names it.
     store.write("faraway.md", () => "# faraway\n", "fixture faraway", { log: () => {} });
-    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -653,29 +667,29 @@ describe("message --console to a session (console-direct)", () => {
   const LIVE = { pid: process.pid, started: new Date(self?.startedMs ?? Date.now()).toISOString() };
 
   /**
-   * The stores the cases copy, by MARKER: each written once, in a bare repo with a fetched
+   * The store the cases copy: written once, in a bare repo with a fetched
    * clone (RISA-4433: a case's own write was ten git calls).
-   * @type {Map<string, { dir: string, remote: string }>}
+   * @type {{ dir: string, remote: string } | undefined}
    */
-  const templates = new Map();
-  afterAll(() => templates.forEach((t) => rmSync(t.dir, { recursive: true, force: true })));
-  /** MARKER's store copied into DIR (store.git), its clone into DIR/clones as the copy's: its URL. */
-  const copyStore = (/** @type {string} */ marker, /** @type {string} */ dir) => {
-    let t = templates.get(marker);
-    if (!t) {
+  let template;
+  afterAll(() => template && rmSync(template.dir, { recursive: true, force: true }));
+  /** The template store copied into DIR (store.git), its clone into DIR/clones as the copy's: its URL. */
+  const copyStore = (/** @type {string} */ dir) => {
+    if (!template) {
       const at = realpathSync(tempDir("message-console-store-"));
       const remote = join(at, "store.git");
       must("git", ["init", "-q", "--bare", "-b", "main", remote]);
       const env = { ...process.env, GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com" };
       Object.assign(env, { GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" });
       storeFor(remote, { env: { ...env, RISA_INBOX_STORE: join(at, "clones") } }).write(
-        MARKER_FILE,
-        () => marker,
-        "fixture marker",
+        "README.md",
+        () => "the fixture store\n",
+        "fixture",
         { log: () => {} },
       );
-      templates.set(marker, (t = { dir: at, remote }));
+      template = { dir: at, remote };
     }
+    const t = template;
     const remote = join(dir, "store.git");
     cpSync(t.remote, remote, { recursive: true });
     const clone = join(dir, "clones", cloneName(remote));
@@ -687,13 +701,12 @@ describe("message --console to a session (console-direct)", () => {
 
   /**
    * A project "studio" with `inbox` on a store of its own, on mac-a, with records
-   * prd-alpha (live, unless PRD is false) and plan-alpha (ended); MARKER in the store
-   * (messages on the hub, unless given), the hub unreachable. With ONHUB its mailboxes are on
+   * prd-alpha (live, unless PRD is false) and plan-alpha (ended), the hub unreachable. With ONHUB its mailboxes are on
    * the file's hub (hubMailbox, no RISA_MESSAGES_DIR): `pickup` files what was sent there.
    */
-  const studio = (marker = markerText(["messages"]), { prd = true, onHub = false } = {}) => {
+  const studio = ({ prd = true, onHub = false } = {}) => {
     const dir = realpathSync(tempDir("message-console-"));
-    const remote = copyStore(marker, dir);
+    const remote = copyStore(dir);
     const main = join(dir, "studio");
     const sessions = join(main, ".loops", ".sessions");
     mkdirSync(sessions, { recursive: true });
@@ -749,14 +762,15 @@ describe("message --console to a session (console-direct)", () => {
         env,
       });
     /** The same in this process. */
-    const run = (/** @type {string} */ input) => here(env, () => consoleTo(main, input));
+    const run = (/** @type {string} */ input, /** @type {ReturnType<typeof claimedOn> | undefined} */ hub) =>
+      here(env, () => consoleTo(main, input, hub ? { hub } : {}));
     /** The machine's outbox entries: what is queued for the hub. */
     const outbox = () => entries({ dir: outboxDir(env) });
     return { dir, main, env, store, cli, run, outbox, pickup };
   };
 
   it("files a live session's message once in its own mailbox", async () => {
-    const s = studio(undefined, { onHub: true });
+    const s = studio({ onHub: true });
     const r = s.cli(signed("prd-alpha"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -789,28 +803,9 @@ describe("message --console to a session (console-direct)", () => {
     expect(r.stderr).toContain("plan-alpha");
     expect(r.stderr).toContain("not filed");
     expect(s.outbox()).toEqual([]);
-    const at = new Date().toISOString();
-    s.store.write(
-      CLAIMS_FILE,
-      () =>
-        JSON.stringify({
-          v: 1,
-          claims: [
-            {
-              project: "studio",
-              topic: "alpha",
-              machine: "mac-b",
-              account: null,
-              at,
-              renewedAt: at,
-              state: "running",
-            },
-          ],
-        }),
-      "fleet: claim studio/alpha",
-      { log: () => {} },
-    );
-    const q = await s.run(signed("plan-alpha"));
+    // The hub is asked again: the outage the first send met is over.
+    rmSync(join(cacheDir(s.env), HUB_STATE), { force: true });
+    const q = await s.run(signed("plan-alpha"), claimedOn("mac-b", "studio", "alpha"));
     expect(unnoticed(q.stderr)).toBe("");
     expect(q.status).toBe(0);
     expect(q.stdout).toContain("queued console message c-plan-alpha for plan-alpha");
@@ -825,46 +820,19 @@ describe("message --console to a session (console-direct)", () => {
     expect(s.outbox()).toEqual([]);
   });
 
-  /** Writes CLAIMS (a claims file's text) to S's store. */
-  const claims = (/** @type {any} */ s, /** @type {string} */ text) =>
-    s.store.write(CLAIMS_FILE, () => text, "fleet: claim studio/alpha", { log: () => {} });
-  const alphaOnB = () => {
-    const at = new Date().toISOString();
-    return JSON.stringify({
-      v: 1,
-      claims: [
-        {
-          project: "studio",
-          topic: "alpha",
-          machine: "mac-b",
-          account: null,
-          at,
-          renewedAt: at,
-          state: "running",
-        },
-      ],
-    });
-  };
-
-  it("refuses a recordless name whose topic no machine runs, and says so when the claims can't be read (RISA-2389)", async () => {
-    const s = studio(undefined, { prd: false });
+  it("refuses a recordless name whose topic no machine runs (RISA-2389)", async () => {
+    const s = studio({ prd: false });
     const r = await s.run(signed("slice-alpha-3"));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("not filed:");
     expect(r.stderr).toContain("alpha");
     expect(s.outbox()).toEqual([]);
-    claims(s, "{ not json");
-    const b = await s.run(signed("slice-alpha-3"));
-    expect(b.status).toBe(1);
-    expect(b.stderr).toContain("the fleet claims can't be read");
-    expect(s.outbox()).toEqual([]);
   });
 
   it("queues a name with no record here as one outbox envelope carrying session, via and console", async () => {
     // No prd-alpha here: the topic runs on another machine.
-    const s = studio(undefined, { prd: false });
-    claims(s, alphaOnB());
-    const r = await s.run(signed("slice-alpha-3"));
+    const s = studio({ prd: false });
+    const r = await s.run(signed("slice-alpha-3"), claimedOn("mac-b", "studio", "alpha"));
     expect(r.stderr).not.toContain("not filed");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("queued console message c-slice-alpha-3 for slice-alpha-3");
@@ -887,7 +855,7 @@ describe("message --console to a session (console-direct)", () => {
   });
 
   it("files backlog in the backlog session's own folder, never the coordinator's mailbox (RISA-2383)", async () => {
-    const s = studio(undefined, { onHub: true });
+    const s = studio({ onHub: true });
     const r = await s.run(signed("backlog"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
@@ -900,7 +868,7 @@ describe("message --console to a session (console-direct)", () => {
   });
 
   it("files coordinator in the project mailbox the coordinator reads, live or not (RISA-2383)", async () => {
-    const s = studio(undefined, { onHub: true });
+    const s = studio({ onHub: true });
     writeFileSync(
       join(s.main, ".loops", ".sessions", "coordinator.json"),
       JSON.stringify({ ...LIVE, kind: "coordinator" }),
@@ -915,7 +883,7 @@ describe("message --console to a session (console-direct)", () => {
     ]);
     expect(await listHere(join(s.main, ".loops", ".messages-to", "coordinator"))).toEqual([]);
     // Ended, it still files there: the backlog session reads that mailbox with no coordinator live.
-    const ended = studio(undefined, { onHub: true });
+    const ended = studio({ onHub: true });
     writeFileSync(
       join(ended.main, ".loops", ".sessions", "coordinator.json"),
       JSON.stringify({
@@ -1016,7 +984,7 @@ describe("message --console to a session (console-direct)", () => {
     const fetches = (/** @type {string[]} */ calls) => calls.filter((c) => / fetch /.test(c)).length;
 
     it("a hub send by the last fetched copy fetches nothing and reads the store in three calls", () => {
-      const s = studio(undefined, { prd: false });
+      const s = studio({ prd: false });
       const { r, calls, children } = counted(s, "a fictional note through the hub");
       expect(r.status).toBe(0);
       expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note through the hub" }]);
@@ -1028,24 +996,6 @@ describe("message --console to a session (console-direct)", () => {
       expect(r.stdout).toContain("the hub isn't answering");
       expect(children).toEqual([]);
       expect(calls.length + children.length).toBeLessThanOrEqual(3);
-    });
-
-    it("a cutover the last fetched copy predates still reaches the hub", () => {
-      const s = studio(markerText(["claims"]), { prd: false });
-      // The cutover reaches the store through another clone: the send's copy predates it.
-      storeFor(s.store.repo, { env: { ...s.env, RISA_INBOX_STORE: join(s.dir, "cutover") } }).write(
-        MARKER_FILE,
-        () => markerText(["messages"]),
-        "fixture marker",
-        { log: () => {} },
-      );
-      const later = counted(s, "a fictional note after the cutover");
-      expect(later.r.status).toBe(0);
-      expect(s.outbox()).toMatchObject([{ to: "studio", text: "a fictional note after the cutover" }]);
-      // The drain asked the hub, in the send's own Node (RISA-4461), and so did the read of who leads, for
-      // the send's line: no child.
-      expect(later.r.stdout).toContain("the hub isn't answering");
-      expect(later.children).toEqual([]);
     });
   });
 });
@@ -1067,7 +1017,12 @@ describe("message --to (direct-messaging)", () => {
     /** @type {string} */ text,
     /** @type {string | undefined} */ to,
     extra = {},
-  ) => sendHere(sample, { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra }, project, text, { to });
+    /** @type {ReturnType<typeof claimedOn> | undefined} */ hub = undefined,
+  ) =>
+    sendHere(sample, { ...env, RISA_CONFIG: join(sample, "risa.json"), ...extra }, project, text, {
+      to,
+      hub,
+    });
   /** The machine's outbox entries carrying TEXT (the hub is down: every send waits there). */
   const queuedWith = (/** @type {string} */ text) =>
     entries({ dir: outboxDir(env) }).filter((e) => e.text === text);
@@ -1127,7 +1082,6 @@ describe("message --to (direct-messaging)", () => {
     const store = storeFor(remote, { env });
     // other has no checkout here: the store's file names it.
     store.write("other.md", () => "# other\n", "fixture other", { log: () => {} });
-    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -1199,28 +1153,10 @@ describe("message --to (direct-messaging)", () => {
   it("a slice live only on another machine (its topic claimed there) is accepted (RISA-2727)", async () => {
     const before = await send("sample", "for the far slice", "slice-gamma-3");
     expect(before.status).not.toBe(0);
-    const at = new Date().toISOString();
-    storeFor(remote, { env }).write(
-      CLAIMS_FILE,
-      () =>
-        JSON.stringify({
-          v: 1,
-          claims: [
-            {
-              project: "sample-store",
-              topic: "gamma",
-              machine: "beta",
-              account: null,
-              at,
-              renewedAt: at,
-              state: "running",
-            },
-          ],
-        }),
-      "fleet: claim sample-store/gamma",
-      { log: () => {} },
-    );
-    const r = await send("sample", "for the far slice", "slice-gamma-3");
+    // The hub is asked again: the outage the first send met is over.
+    rmSync(join(cacheDir(env), HUB_STATE), { force: true });
+    const far = claimedOn("beta", "sample-store", "gamma");
+    const r = await send("sample", "for the far slice", "slice-gamma-3", {}, far);
     expect(unnoticed(r.stderr)).toBe("");
     expect(r.status).toBe(0);
     expect(queuedWith("for the far slice")).toMatchObject([{ session: "slice-gamma-3" }]);
@@ -1304,20 +1240,6 @@ describe("message --to (direct-messaging)", () => {
     const none = await send("sample", "the types again", "slice-t1-5");
     expect(unnoticed(none.stderr)).toBe("");
     expect(none.status).toBe(0);
-  });
-
-  it("names a fleet claims read error, never 'no live session' (RISA-2727)", async () => {
-    const store = storeFor(remote, { env });
-    const kept = store.read(CLAIMS_FILE);
-    store.write(CLAIMS_FILE, () => "not json\n", "fleet: a broken claims file", { log: () => {} });
-    try {
-      const r = await send("sample", "while claims are broken", "slice-delta-2");
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("fleet claims can't be read");
-      expect(queuedWith("while claims are broken")).toEqual([]);
-    } finally {
-      store.write(CLAIMS_FILE, () => kept ?? "", "fleet: claims back", { log: () => {} });
-    }
   });
 
   it("names a registry read error, never 'no topic' (RISA-2727)", async () => {

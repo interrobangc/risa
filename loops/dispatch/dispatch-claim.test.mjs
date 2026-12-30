@@ -15,7 +15,6 @@ import { claimIn, claimsNow } from "../scheduling/claims.ts";
 import { nextPick } from "../scheduling/next-pick.ts";
 import { hubCall } from "../store/hub.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { pathsOf, readState } from "./state.ts";
 import { laneClaimsStep } from "./step-lanes.ts";
 import { claimStartStep } from "./step-place.ts";
@@ -115,7 +114,7 @@ describe("fleet's door between ticks (RISA-1083)", () => {
       ...["machineStep", "machineRecordOf", "machinesNow", "readyAll", "readinessOf"],
       ...["applyRanks", "ranksNow", "applyBudget", "budgetsNow"],
       ...["applyClaims", "claimsNow", "claimIn", "renewIn", "landIn", "dropIn"],
-      ...["laneStep", "runningHere", "liveBackend", "overBudget"],
+      ...["laneStep", "runningHere", "overBudget"],
     ];
     expect(named.filter((name) => typeof steps?.[name] !== "function")).toEqual([]);
   });
@@ -505,10 +504,7 @@ describe("two machines' claim-then-start steps on one hub", () => {
   /** @type {string} */ let root;
   /** @type {() => Promise<void>} */ let drop;
   /** @type {(op: string, args?: any) => any} */ let hub;
-  const store = {
-    names: () => [MARKER_FILE],
-    read: (/** @type {string} */ f) => (f === MARKER_FILE ? markerText(["claims"]) : null),
-  };
+  const store = {};
   /** The fleet's parts as MACHINE's dispatcher has them: the real claims, on the test's hub. */
   const fleetOf = (/** @type {string} */ machine) => {
     const opts = { hub, dir: join(root, `cache-${machine}`), machine, log: () => {} };

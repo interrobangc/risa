@@ -6,7 +6,9 @@ import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import * as prettier from "prettier";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { connect } from "../../loops/store/hub-db.ts";
+import { freshHub, setClaims } from "../../loops/test-support/test-hub.ts";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
 import { withPlanning } from "./backlog-move.ts";
 
@@ -59,6 +61,17 @@ const showRaw = (cwd, rev, rel) =>
 /** @type {string} */ let dir;
 /** @type {string} */ let origin;
 /** @type {Record<string, string | undefined>} */ let env;
+/** The file's hub: its claims are each case's own. */
+/** @type {Awaited<ReturnType<typeof freshHub>>} */ let hub;
+/** @type {string} */ let hubRoot;
+beforeAll(async () => {
+  hubRoot = tempDir("backlog-move-hub-");
+  hub = await freshHub(join(hubRoot, "hub"));
+});
+afterAll(async () => {
+  await hub.drop();
+  removeTemp(hubRoot);
+});
 
 /** `backlog …` in the checkout AT (the project's), gh answering VISIBILITY, from its own clones folder. */
 const backlog = (args, { at = dir, visibility = "PRIVATE", clones = "clones", cli = BACKLOG } = {}) => {
@@ -142,6 +155,7 @@ beforeEach(() => {
     BACKLOG_BY: "",
     BACKLOG_PICKUP: "off",
     RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_HUB_URL: hub.url,
   };
   dir = join(root, "sample");
   origin = join(root, "sample-origin.git");
@@ -287,13 +301,12 @@ describe("backlog to-store", () => {
     expect(showRaw(store, "main", "sample/backlog.md")).toBe(TRACKER);
   });
 
-  it("leaves the plans of a topic another machine claims", () => {
+  it("leaves the plans of a topic another machine claims", async () => {
     commitPlans("a", "b");
     const at = "2026-11-01T00:00:00.000Z";
     const claim = { project: "sample", topic: "b", machine: "barn-mac", account: null, at, renewedAt: at };
-    seedStore({
-      "fleet-claims.json": JSON.stringify({ v: 1, claims: [{ ...claim, state: "running" }] }),
-    });
+    await setClaims(hub.url, [{ ...claim, state: "running" }]);
+    onTestFinished(() => setClaims(hub.url, []));
     const r = backlog(["to-store"]);
     expect(r.status, r.err).toBe(0);
     expect(r.out.split("\n")).toContain(
@@ -367,12 +380,31 @@ describe("backlog to-store", () => {
       expect(storeCommits()).toBe(0);
     });
 
-    it("over fleet claims it can't read", () => {
-      seedStore({ "fleet-claims.json": "{" });
+    it("over fleet claims it can't read", async () => {
+      const db = await connect(hub.url);
+      const rename = (/** @type {string} */ from, /** @type {string} */ to) =>
+        db.query(`alter table ${from} rename to ${to}`);
+      await rename("claims", "claims_away");
+      onTestFinished(async () => {
+        await rename("claims_away", "claims");
+        await db.end();
+      });
       const r = backlog(["to-store"]);
-      expect(r.err).toMatch(/^backlog: couldn't read the store's fleet claims \(.*\); nothing was written$/);
+      expect(r.err).toMatch(/^backlog: couldn't read the fleet's claims \(.*\); nothing was written$/);
       expect(r.status).toBe(1);
-      expect(storeCommits()).toBe(1);
+      expect(storeCommits()).toBe(0);
+    });
+
+    it("while the hub is down: this machine can't tell what the others run (RISA-1827)", () => {
+      commitPlans("a");
+      const tip = originTip();
+      // Its own home: the hub reads as down for a while after, by a file there. Nothing listens on port 1.
+      env.HOME = join(root, "outage-home");
+      env.RISA_HUB_URL = "postgres://fleet@127.0.0.1:1/fleet";
+      const r = backlog(["to-store"]);
+      expect(r.err).toMatch(/couldn't read the fleet's claims \(.*\); nothing was written$/);
+      expect(r.status).toBe(1);
+      expect([originTip(), storeCommits()]).toEqual([tip, 0]);
     });
 
     it("when the store already holds a backlog", () => {

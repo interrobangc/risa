@@ -4,7 +4,9 @@
 // risa_hub_test_p<pid>_…, outside test-db.mjs's worktree prefix (risa_test_), carrying the
 // pid of the process that made it: `risa tidy` drops it once that process is gone, never
 // while it is alive.
-import { cpSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { connect, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
 
@@ -109,4 +111,69 @@ export async function freshHub(
     });
   }
   return { url, drop };
+}
+
+/** The hub at URL holds CLAIMS and no other, each as given but for its fence, which is new. */
+export async function setClaims(url: string, claims: Record<string, any>[]): Promise<void> {
+  const db = await connect(url);
+  try {
+    await db.query("delete from claims");
+    for (const c of claims)
+      await db.query(
+        `insert into claims (project, topic, machine, account, at, renewed_at, state, fence)
+         values ($1, $2, $3, $4, $5, $6, $7, nextval('claims_fence'))`,
+        [c.project, c.topic, c.machine, c.account ?? null, c.at, c.renewedAt, c.state],
+      );
+  } finally {
+    await db.end();
+  }
+}
+
+/** The hub at URL holds DIGEST as its project's, in place of an earlier one. */
+export async function setDigest(
+  url: string,
+  digest: { project: string } & Record<string, any>,
+): Promise<void> {
+  const db = await connect(url);
+  try {
+    await db.query("delete from records where kind = 'digest' and key = $1", [digest.project]);
+    await db.query(
+      "insert into records (kind, key, record, at) values ('digest', $1, $2::text::jsonb, now())",
+      [digest.project, JSON.stringify(digest)],
+    );
+  } finally {
+    await db.end();
+  }
+}
+
+/** The hub client packages at their real folders (pnpm's versioned copies), which an install beside the run never relinks. */
+const HUB_CLIENTS = ["postgres", "@electric-sql/pglite"];
+const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
+
+/** Puts the hub client packages where a copy of loops/ under DIR resolves them: DIR's own node_modules. */
+export function linkHubClients(dir: string): void {
+  for (const name of HUB_CLIENTS) {
+    const link = join(dir, "node_modules", name);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(realpathSync(join(NODE_MODULES, name)), link);
+  }
+}
+
+/**
+ * A stand-in for the hub's `records` (records.put, records.list, records.delete) in memory, for a test's injected
+ * `hub`: its call, its rows as records.list gives them, and SET, a row whatever its text says.
+ */
+export function recordsHub() {
+  const rows = new Map<string, { kind: string; key: string; record: any }>();
+  const id = (kind: string, key: string) => `${kind}\0${key}`;
+  const list = (kind: string) =>
+    [...rows.values()].filter((r) => r.kind === kind).map(({ key, record }) => ({ key, record }));
+  const set = (kind: string, key: string, record: any) => void rows.set(id(kind, key), { kind, key, record });
+  const hub = (op: string, a: any) => {
+    if (op === "records.put") return (set(a.kind, a.key, a.record), { written: true });
+    if (op === "records.list") return list(a.kind);
+    if (op === "records.delete") return { deleted: rows.delete(id(a.kind, a.key)) ? "deleted" : null };
+    throw new Error(`the stand-in hub has no ${op}`);
+  };
+  return { hub, list, set };
 }

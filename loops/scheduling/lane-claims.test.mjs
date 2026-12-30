@@ -4,7 +4,10 @@
 import { describe, expect, it } from "vitest";
 import { pick } from "./pick.ts";
 import { RENEW_MS, applyClaims, laneStep } from "./claim-steps.ts";
-import { claimTopic, land, parseClaims } from "./claim-rules.ts";
+import { claimTopic, land } from "./claim-rules.ts";
+
+/** @type {import("./claim-rules.ts").Claims} */
+const NO_CLAIMS = { v: 1, claims: [] };
 
 const AT = "2026-11-29T12:00:00.000Z";
 const T = Date.parse(AT);
@@ -23,7 +26,7 @@ const row = (/** @type {string} */ topic, /** @type {string} */ state, extra = {
 
 describe("applyClaims on a machine's own facts", () => {
   const claims = (/** @type {string} */ state) => {
-    const c = claimTopic(parseClaims(null), { project: PROJECT, topic: "oven-timer", machine: AWAY, at: AT });
+    const c = claimTopic(NO_CLAIMS, { project: PROJECT, topic: "oven-timer", machine: AWAY, at: AT });
     return state === "landed"
       ? land(c.claims, { project: PROJECT, topic: "oven-timer", machine: AWAY, at: AT }).claims
       : c.claims;
@@ -65,7 +68,7 @@ describe("applyClaims on a machine's own facts", () => {
 describe("laneStep", () => {
   /** Claims of fictional topics: two of HOME's and one of AWAY's, all at AT. */
   const fleet = () => {
-    let c = parseClaims(null);
+    let c = NO_CLAIMS;
     for (const [topic, machine] of [
       ["oven-timer", HOME],
       ["proofing", HOME],
