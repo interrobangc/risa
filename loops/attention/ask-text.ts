@@ -4,7 +4,7 @@ import { toolCmd } from "../config/config.ts";
 import { age } from "../shared/age.ts";
 import { headOf } from "../shared/is-main.mjs";
 import { span } from "../shared/span.ts";
-import { awaitsAnswer, decidedForYou } from "./ask-record.ts";
+import { awaitsAnswer, decidedForYou, inProject } from "./ask-record.ts";
 import type { Ask, Owed } from "./ask-record.ts";
 
 /** One line of at most max characters (whitespace folded, an ellipsis when cut). */
@@ -33,7 +33,7 @@ export function countdown(ask: Ask, now: number = Date.now()): string {
 }
 
 /** An ask as a reader here names it: one of another project's, which carries its `project`, as `<project>/<id>`. */
-export const nameOfAsk = (ask: Ask): string => (ask.project ? `${ask.project}/${ask.id}` : ask.id);
+export const nameOfAsk = (ask: Ask): string => (ask.project ? inProject(ask.project, ask.id) : ask.id);
 
 /** One line on what waits on the user (`asks --short`): open questions oldest first, then counts. */
 export function formatAsksShort(asks: Ask[], now: number = Date.now()): string {

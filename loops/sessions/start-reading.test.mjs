@@ -2,11 +2,11 @@
 // order, what a failed or an overlong one prints, and who is refused; then the command itself.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { MAX_BYTES, chatNotes, readsOf, startReading } from "./start-reading.ts";
+import { MAX_BYTES, chatNotes, readsOf, sessionStart, startReading } from "./start-reading.ts";
 
 const RISA = new URL("../../bin/risa", import.meta.url).pathname;
 
@@ -120,6 +120,23 @@ describe("startReading", () => {
     expect(text).toContain("first");
     expect(text).toContain("third");
   });
+});
+
+it("a backlog chat starts on its other reads where the projects that share it can't be read", async () => {
+  const main = testTempDir("session-start-");
+  runShort("git", ["init", "-q", main]);
+  const sessions = join(main, "sessions");
+  mkdirSync(sessions);
+  writeFileSync(join(sessions, "backlog.json"), JSON.stringify({ kind: "backlog", pid: process.pid }));
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  const env = { ...process.env, RISA_SESSION_NAME: "backlog", RISA_SESSIONS_DIR: sessions };
+  const down = () => Promise.reject(new Error("no digests"));
+  const ran = async (/** @type {string[]} */ words) => ({ out: words.join(" "), failed: null });
+  expect(await sessionStart(down, env, main, ran)).toBe(1);
+  const said = log.mock.calls.join("\n");
+  expect(said).toMatch(/^FAILED: .*no digests/m);
+  expect(said).toMatch(/^== .* asks --short$/m);
 });
 
 it("the command reads for the session its shell belongs to", async () => {

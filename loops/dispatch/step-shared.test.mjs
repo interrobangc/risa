@@ -12,17 +12,21 @@ const dispatcher = () => {
   /** @type {any} */ const state = {};
   /** @type {string[]} */ const did = [];
   /** @type {Map<string, any>} */ const rows = new Map();
-  const tick = (/** @type {any} */ shared, { now = NOW, digest = true, fails = "" } = {}) => {
+  const tick = (
+    /** @type {any} */ shared,
+    { now = NOW, digest = true, fails = "", term = "", published = /** @type {any} */ (OFF) } = {},
+  ) => {
     const door = {
       update: (/** @type {(s: any) => void} */ fn) => fn(state),
       digest: () => (did.push("digest"), digest),
+      published: () => published,
       send: (/** @type {any} */ m) => {
         if (m.project === fails) throw new Error("refused");
         did.push(`${m.project}/${m.to}`);
         rows.set(m.storeId, m);
       },
     };
-    return tellShared({ last: state.shared, shared, project: "bakery", now }, door, () => {});
+    return tellShared({ last: state.shared, shared, project: "bakery", now, term }, door, () => {});
   };
   return { state, did, rows, tick };
 };
@@ -56,6 +60,45 @@ describe("a change of the shared backlog chat", () => {
     expect(d.tick(ON, { now: NOW + 60_000 })).toBe(true);
     expect([...d.rows.values()].map((m) => m.project)).toEqual(["bakery", "oven"]);
     expect(d.tick(ON, { now: NOW + 120_000 })).toBe(false);
+  });
+
+  it("takes back a change told to one of them alone, and leaves nothing pending", () => {
+    for (const [was, next] of [
+      [OFF, ON],
+      [ON, OFF],
+    ]) {
+      const d = dispatcher();
+      d.tick(was);
+      d.did.length = 0;
+      expect(() => d.tick(next, { now: NOW + 60_000, fails: "oven" })).toThrow("refused");
+      expect(d.tick(was, { now: NOW + 120_000 })).toBe(true);
+      expect(d.did).toEqual([
+        ...["digest", "bakery/coordinator"],
+        ...["digest", "bakery/coordinator", "oven/backlog"],
+      ]);
+      expect(d.state.shared.on).toBe(was.on);
+      expect(d.tick(was, { now: NOW + 180_000 })).toBe(false);
+    }
+  });
+
+  describe("on a machine that has just taken the lead", () => {
+    const told = { on: true, main: "oven" };
+
+    it("tells what changed since the last lead's digest, once, whatever its own state holds", () => {
+      const d = dispatcher();
+      expect(d.tick(OFF, { term: "t1", published: told })).toBe(true);
+      expect(d.did.splice(0)).toEqual(["digest", "bakery/coordinator", "oven/backlog"]);
+      expect(d.tick(OFF, { term: "t1", published: told })).toBe(false);
+      // Another machine led meanwhile and told it on.
+      expect(d.tick(OFF, { term: "t2", now: NOW + 60_000, published: told })).toBe(true);
+    });
+
+    it("tells nothing the last lead has told", () => {
+      const d = dispatcher();
+      expect(d.tick(ON, { term: "t1", published: told })).toBe(false);
+      expect(d.did).toEqual([]);
+      expect(d.tick(OFF, { term: "t1" })).toBe(true);
+    });
   });
 
   it("sends nothing before the digest is written", () => {

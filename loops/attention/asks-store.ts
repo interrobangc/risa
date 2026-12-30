@@ -52,7 +52,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { AskError } from "./ask-record.ts";
+import { AskError, inProject } from "./ask-record.ts";
 import { DRAIN_CALL_MS, QueueFull, drain, find, hasUnfiled, newKey, put } from "./asks-queue.ts";
 import { CONFIG_NAME, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { withRetry } from "../store/hub-db.ts";
@@ -568,7 +568,7 @@ export type AsksAt = string | { project: string };
 
 /** The ask ID of AT as a reader here names it: another project's as `<project>/<id>`. */
 export const askNamed = (at: AsksAt, id: string): string =>
-  typeof at === "string" ? id : `${at.project}/${id}`;
+  typeof at === "string" ? id : inProject(at.project, id);
 
 /** Whether the asks folder DIR is on the hub: it holds the marker file ON_HUB. */
 export const onHub = (dir: string) => existsSync(join(dir, ON_HUB));

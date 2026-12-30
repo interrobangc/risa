@@ -9,7 +9,7 @@
 //   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
 //     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, cut }
 //
-// `shared` (agent-roles-2): true while the project shares the main backlog chat (shared-backlog.ts), else
+// `shared` (agent-roles-2): true while the project shares the main backlog chat (config's shared-backlog.ts), else
 // absent: the one fact by which that chat knows its projects.
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
@@ -146,7 +146,7 @@ export type Digest = {
     list: Record<string, any>[];
   };
   charter: { text: string; cut: boolean } | null;
-  /** The project shares the main backlog chat (shared-backlog.ts); no field when it doesn't. */
+  /** The project shares the main backlog chat (config's shared-backlog.ts); no field when it doesn't. */
   shared?: true;
   cut: string[];
 };

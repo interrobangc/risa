@@ -1,10 +1,10 @@
-// Whether a checkout's project shares the main backlog chat (fleet's shared-backlog.ts), its facts read here for
+// Whether a checkout's project shares the main backlog chat (config's shared-backlog.ts), its facts read here for
 // the commands. The dispatcher reads the same ones once a tick (dispatch's step-shared.ts).
 import { asksDirOf, onHub } from "../attention/door.ts";
 import { configIn, loadConfig } from "../config/config.ts";
+import { sharedBacklog, wantsShared } from "../config/shared-backlog.ts";
+import type { SharedBacklog } from "../config/shared-backlog.ts";
 import { configuredRepos } from "../config/tool-repo.ts";
-import { sharedBacklog, wantsShared } from "../fleet/door.ts";
-import type { SharedBacklog } from "../fleet/door.ts";
 import { mailMoved } from "../messaging/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 

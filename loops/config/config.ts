@@ -236,7 +236,7 @@ export const SHAPE: [string, string][] = [
   // (fixes-tooling → fixes-tooling-later): add and ci-file follow it, set prd= refuses (RISA-4346).
   ["backlog.redirects.*", "slug?"],
   // The project keeps no backlog session of its own: the one of Risa's own project serves it
-  // (loops/fleet/shared-backlog.ts). Never beside tool.self, whose chat is the main one.
+  // (loops/config/shared-backlog.ts). Never beside tool.self, whose chat is the main one.
   ["backlog.shared", "flag?"],
   // The project's commands that the tool runs.
   ["commands.install", "command"],
@@ -516,7 +516,7 @@ export function configProblems(raw: unknown): string[] {
   const idPrefix = has.get("backlog.idPrefix");
   if (has.has("backlog.formerIdPrefix") && has.get("backlog.formerIdPrefix") === idPrefix)
     problems.push("backlog.formerIdPrefix: must differ from backlog.idPrefix");
-  if (has.get("backlog.shared") === true && has.get("tool.self") === true)
+  if (has.has("backlog.shared") && has.get("tool.self") === true)
     problems.push("backlog.shared: not beside tool.self, whose backlog chat is the main one");
   problems.push(...redirectLoops(found));
   // The trunk inbox is needed unless the store holds the inbox.

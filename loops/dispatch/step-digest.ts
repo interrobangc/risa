@@ -9,9 +9,10 @@ import { accountNameOf, downTopics } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
-import type { DigestState, SharedBacklog } from "../fleet/door.ts";
+import type { SharedBacklog } from "../config/shared-backlog.ts";
+import type { DigestState } from "../fleet/door.ts";
 import type { FleetDigest } from "./project-load.ts";
-import { updateState } from "./state.ts";
+import { readState, updateState } from "./state.ts";
 import type { Mode, Say, Step, StepFacts } from "./step.ts";
 
 type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: Pick<Mode, "dryRun" | "hubDown"> };
@@ -114,7 +115,8 @@ export const digestStep: Step<DigestEarlier, void, Facts> = {
   name: "fleet",
   runs: ({ hubDown }) => !hubDown,
   fails: "said",
-  step: (facts, earlier, say) => void write(facts, earlier, facts.g.state.fleet, say),
+  // The last write as the state has it now: a change of the shared chat may have written one this tick.
+  step: (facts, earlier, say) => void write(facts, earlier, readState(facts.p.state).fleet, say),
 };
 
 /** The digest written now, whenever the last one was: with no last write one is always due. Returns whether it was. */

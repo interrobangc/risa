@@ -26,11 +26,13 @@ describe("sharedBacklog", () => {
   });
 
   it("counts as off, saying which need is missing", () => {
-    const missing = /** @type {[Partial<typeof ready>, RegExp][]} */ ([
+    const missing = /** @type {[any, RegExp][]} */ ([
       [{ hub: false }, /hub/],
       [{ config: /** @type {any} */ ({ name: "bakery", backlog: { shared: true } }) }, /inbox/],
       [{ onHub: false }, /questions and its mail/],
       [{ repos: [mill] }, /tool\.self/],
+      [{ repos: [{ ...oven, config: { ...oven.config, inbox: undefined } }] }, /oven has no inbox store/],
+      [{ repos: [{ ...oven, config: { ...oven.config, inbox: { repo: "/srv/other" } } }] }, /another one/],
     ]);
     for (const [over, why] of missing)
       expect(sharedBacklog({ ...ready, ...over })).toEqual({ on: false, why: expect.stringMatching(why) });

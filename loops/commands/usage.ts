@@ -396,8 +396,8 @@ export function usage(n: Names): string {
                               $RISA_ASK_ARCHIVE_DAYS (1), read-only and still found by id
     asks --go-between         live or none: whether the main backlog session relays questions; away: the project
                               shares another's (backlog.shared), which isn't live: file the question and push it
-    asks, answer <project>/<id>   in the main project's backlog session, an ask of a project that shares it, for
-                              --show, --relayed, --done and answer; --relay, --short and --watch list them too
+    asks --show|--relayed|--done <project>/<id>   in the main project's backlog session, an ask of a project that
+                              shares it (answer takes the name too); --relay, --short and --watch list them
     asks --relay [--reports] [--json]   the go-between's list: unrelayed questions in full, ranked, push yes or no; a count of the reports (--reports: their digest)
     asks --relayed <id> [--pushed]   mark a question relayed (and pushed)
     asks --to-user <id>       the tender hands a stall question held for it to the user (drops its for)
@@ -516,7 +516,8 @@ export function usage(n: Names): string {
   Research (notes in the inbox store's research folder, kept beyond the session; from any folder)
     research list [--no-fetch]   each note: topic, last-changed date, first heading
     research show <topic> [--no-fetch]   print a note
-    research edit <topic> [--from <file>]   replace a note (text from the file, else stdin)
+    research edit <topic> [--from <file>] [--over <file>]   replace a note (text from the file, else stdin);
+                              --over: only while the note is still what that file holds, as show printed it
     research append <topic> [--from <file> | "<text>"]   add a dated section to the end of a note
 
   Workspace (the fleet folder, ~/git/risa-fleet or RISA_WORKSPACE; run from the home folder, where no pin applies)

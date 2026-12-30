@@ -41,7 +41,7 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 
 ## A shared backlog chat
 
-A project whose key `backlog.shared` counts keeps no backlog session (RISA-1426). `step-shared.ts` reads that once a tick, and the keep-alive, the drain, the digest and the asks' fallback are handed the answer; a tick that can't read it goes by the last one told. A change, either way, is told the tick it is seen: the digest, the project's coordinator, then the main project's backlog session, each once. Whether the main one is live is the hub's to say, handed in (`mainChatLive`).
+A project whose key `backlog.shared` counts keeps no backlog session (RISA-1426). `step-shared.ts` reads that once a tick, and the keep-alive, the drain, the digest and the asks' fallback are handed the answer; a tick that can't read it goes by the last one told. A change, either way, is told the tick it is seen: the digest, the project's coordinator, then the main project's backlog session, each once. One told to only some of them is told again, or taken back when the key went back. A machine that has just taken the lead goes by the project's published digest, not its own state: another machine may have told a change meanwhile. Whether the main one is live is the hub's to say, handed in (`mainChatLive`).
 
 ## Others must never
 

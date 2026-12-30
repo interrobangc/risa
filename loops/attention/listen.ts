@@ -374,6 +374,7 @@ function sharedReader({
 }) {
   let projects: string[] = [];
   let listedAt = -Infinity;
+  /** The projects read at least once; "" is the watch's own. */
   const wasRead = new Set<string>();
   const told = new Set<string>();
   /** RUN's result, or MISS when it fails: said once a watch. */
@@ -388,6 +389,27 @@ function sharedReader({
   };
   return {
     projects: () => projects,
+    /** The watch's own asks by RUN. With others to bring, a read that fails stops none of theirs, but for a hub that is down: theirs are there too. */
+    own(run: () => Ask[]): Ask[] {
+      const ran = () => {
+        const asks = run();
+        wasRead.add("");
+        return asks;
+      };
+      if (!projects.length) return ran();
+      try {
+        return ran();
+      } catch (e) {
+        if (e instanceof HubDown) throw e;
+        return tried(
+          "this project's own questions",
+          () => {
+            throw e;
+          },
+          [],
+        );
+      }
+    },
     read(): Ask[] {
       const at = now();
       if (at - listedAt >= SAFETY_SEC * 1000) {
@@ -408,7 +430,7 @@ function sharedReader({
     },
     /** Those of IDS that are of a project this watch never read. */
     unread: (ids: Iterable<string>) =>
-      [...ids].filter((id) => id.includes("/") && !wasRead.has(id.slice(0, id.indexOf("/")))),
+      [...ids].filter((id) => !wasRead.has(id.slice(0, Math.max(0, id.indexOf("/"))))),
   };
 }
 
@@ -458,8 +480,9 @@ export async function watchAsks(
   const others = sharedReader({ shared, warn, now });
   // The asks awaiting an answer, unrelayed, and who is live (asked only when one is for someone).
   const read = () => {
-    const own = awaitingAsks(dir).filter((a) => !a.relayedAt);
-    return { asks: [...own, ...others.read()], facts: { live: own.some((a) => a.for) ? live(dir) : NOBODY } };
+    const theirs = others.read();
+    const own = others.own(() => awaitingAsks(dir).filter((a) => !a.relayedAt));
+    return { asks: [...own, ...theirs], facts: { live: own.some((a) => a.for) ? live(dir) : NOBODY } };
   };
   const due = (a: any, at: number) => relayOverdue(a, at, windows);
   let seen: Set<string> | null = null;

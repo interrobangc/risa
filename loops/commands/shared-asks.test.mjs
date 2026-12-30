@@ -38,8 +38,10 @@ const config = (tool = {}) => {
 const as = (/** @type {string} */ name, fields = {}) => {
   const sessions = join(root, ".loops", ".sessions");
   mkdirSync(sessions, { recursive: true });
-  writeFileSync(join(sessions, `${name}.json`), JSON.stringify({ topic: name, kind: "backlog", ...fields }));
+  const record = { topic: name, kind: "backlog", launchId: `launch-${name}`, ...fields };
+  writeFileSync(join(sessions, `${name}.json`), JSON.stringify(record));
   vi.stubEnv("RISA_SESSION_NAME", name);
+  vi.stubEnv("RISA_SESSION_ID", `launch-${name}`);
 };
 /** What `asks ARGS` prints. */
 const said = async (/** @type {string[]} */ ...args) => {
@@ -83,7 +85,7 @@ afterEach(() => {
 describe("the main chat, with two projects that share it", () => {
   const three = () => [own().id, hub.file("bakery"), hub.file("mill")];
 
-  it("lists each a1 with its project, and marks, answers and dismisses them apart", async () => {
+  it("lists each a1 with its project, and marks and dismisses them apart", async () => {
     expect(three()).toEqual(["a1", "a1", "a1"]);
     hub.file("well");
     const listed = JSON.parse(await said("--relay", "--json")).questions;
@@ -132,11 +134,35 @@ describe("the main chat, with two projects that share it", () => {
     three();
     hub.down.add("bakery");
     const text = await said("--relay");
-    expect(text).toMatch(/^bakery: its questions couldn't be read/m);
+    expect(text).toMatch(/^bakery: questions couldn't be read/m);
     expect(text).toMatch(/^mill\/a1 {2}/m);
     const { questions, unread } = JSON.parse(await said("--relay", "--json"));
     expect(questions).toHaveLength(2);
     expect(unread).toEqual([{ project: "bakery", unread: expect.any(String) }]);
+  });
+
+  it("still lists the others' where its own can't be read, and fails", async () => {
+    hub.file("mill");
+    writeFileSync(join(dir, "a1.json"), "{");
+    const before = process.exitCode;
+    for (const flag of ["--relay", "--short"]) {
+      process.exitCode = undefined;
+      const text = await said(flag);
+      expect(text).toContain("mill/a1 ");
+      expect(text).toMatch(/^oven: questions couldn't be read/m);
+      expect(process.exitCode).toBe(1);
+    }
+    process.exitCode = before;
+  });
+
+  it("keeps its own list where the projects can't be listed", async () => {
+    own();
+    vi.mocked(digestsNow).mockImplementation(() => {
+      throw new Error("no digests");
+    });
+    const { questions, unread } = JSON.parse(await said("--relay", "--json"));
+    expect(questions).toHaveLength(1);
+    expect(unread).toEqual([{ project: expect.any(String), unread: "no digests" }]);
   });
 
   it("--show prints a shared project's report whole, whatever this project knows of its topic", async () => {
@@ -157,6 +183,18 @@ describe("who may name another project's ask", () => {
     expect(askAt("oven/a1", { dir })).toEqual({ at: dir, id: "a1" });
     as("backlog-2");
     expect(askAt("bakery/a1", { dir })).toEqual(at);
+  });
+
+  it("is no session another launch's name is on, as another project's backlog session run here", () => {
+    vi.stubEnv("RISA_SESSION_ID", "launch-elsewhere");
+    expect(() => askAt("bakery/a1", { dir })).toThrow(/only by a backlog session/);
+  });
+
+  it("an extra chat marks none relayed: the main one would never show it", async () => {
+    hub.file("bakery");
+    as("backlog-2");
+    await expect(said("--relayed", "bakery/a1")).rejects.toThrow(/only the main backlog session/);
+    expect(hub.ask("bakery", "a1").relayedAt ?? null).toBeNull();
   });
 
   it("an extra chat's list is its own project's alone", async () => {

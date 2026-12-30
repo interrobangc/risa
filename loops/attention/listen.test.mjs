@@ -2,7 +2,7 @@
 // process on one in-memory PGlite hub (its connect injected, as message-pickup-hub.test.mjs
 // does) and on fakes for the failures; the two loops on a temp files folder with an injected
 // waiter, store form and clock. The projects (sample, other) are fictional.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
@@ -453,6 +453,18 @@ describe("watchAsks", () => {
       const r = await run(dir, [() => (theirs.file("mill"), "notified")]);
       expect(r).toEqual({ code: 0, out: ["mill/a1"], warned: [expect.stringMatching(/bakery's questions/)] });
       theirs.down.clear();
+      const back = await run(dir, ["listening", () => (theirs.file("mill"), "notified")]);
+      expect(back.out).toEqual(["mill/a2"]);
+    });
+
+    it("goes on with the others while its own can't be read, and tells its own once they can", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      const broken = join(dir, "a99.json");
+      writeFileSync(broken, "{");
+      const r = await run(dir, [() => (theirs.file("mill"), "notified")]);
+      expect(r).toEqual({ code: 0, out: ["mill/a1"], warned: [expect.stringMatching(/own questions/)] });
+      rmSync(broken);
       const back = await run(dir, ["listening", () => (theirs.file("mill"), "notified")]);
       expect(back.out).toEqual(["mill/a2"]);
     });

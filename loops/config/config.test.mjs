@@ -769,8 +769,8 @@ describe("backlog.shared", () => {
           c.tool.self = true;
         }),
       );
-    expect(both(true)).toEqual([expect.stringMatching(/^backlog\.shared: .*tool\.self/)]);
-    expect(both(false)).toEqual([]);
+    for (const shared of [true, false])
+      expect(both(shared)).toEqual([expect.stringMatching(/^backlog\.shared: .*tool\.self/)]);
   });
 });
 

@@ -12,7 +12,7 @@ import {
   tidyAsks,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
-import type { SharedBacklog } from "../fleet/door.ts";
+import type { SharedBacklog } from "../config/shared-backlog.ts";
 import { isLateCard } from "../planning/door.ts";
 import { topicOfName } from "../roles/door.ts";
 import { fromOrchestrator, isHeadless, whoIsLive } from "../sessions/door.ts";

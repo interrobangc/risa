@@ -110,10 +110,9 @@ A project whose config sets `backlog.shared` keeps no backlog session: the main 
 
 **Its notes come first,** in the private store. What holds for that project alone goes into `backlog-notes-<project>`, what holds for every project into `backlog-notes`. For each of the two:
 
-1. `risa research show <note>`, if there is one.
+1. `risa research show <note> > <was>`, a file of its own (left empty where there is no note yet).
 2. Merge by hand into one text with each fact once. A newer word replaces an older one. Where two projects' notes disagree, keep both, each tagged with its project.
-3. Read the note again. If it changed since, merge again.
-4. Save it whole with `risa research edit <note> --from <file>`, never `append`.
+3. Save it whole with `risa research edit <note> --from <merged> --over <was>`, never `append`. It is refused when the note changed since step 1: begin again there.
 
 Delete the chat's original notes nowhere. A project that joins later is merged the same way over what is there.
 

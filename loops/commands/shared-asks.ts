@@ -17,13 +17,18 @@ type HubCall = (op: string, args?: any) => any;
 /** What a call reads by: the asks folder of the caller's own project, its ENV and the hub call. */
 type Reading = { dir: string; env?: Env; hub?: HubCall };
 
-/** What the calling session is to the shared projects: the main chat, an extra one, or null: neither. */
+/**
+ * What the calling session is to the shared projects: the main chat, an extra one, or null: neither. Its launch must be
+ * the record's: another project's backlog session run in this checkout has the same name.
+ */
 export function chatOf({ dir, env = process.env }: Reading): "main" | "extra" | null {
   const name = env.RISA_SESSION_NAME;
   if (!name || !isSessionName(name)) return null;
   if (loadConfig({ env }).config.tool?.self !== true) return null;
   const record = readRecord(factsPaths(dir, env).sessionsDir, name);
   if (record?.kind !== "backlog" || record.role) return null;
+  const launch = record.launchId || record.sessionId;
+  if (!launch || env.RISA_SESSION_ID !== launch) return null;
   return name === CAPTAIN_SESSION ? "main" : "extra";
 }
 
@@ -40,9 +45,6 @@ export function sharingNow({ env = process.env, hub }: Omit<Reading, "dir"> = {}
 /** The projects that share the chat of the project ENV's config is; none for any but the main project. */
 export const sharingWith = (env: Env): string[] =>
   loadConfig({ env }).config.tool?.self === true ? sharingNow({ env }) : [];
-
-/** The projects whose asks the caller may name: those that share its chat; none for any but a backlog chat of the main project. */
-export const sharedProjects = (reading: Reading): string[] => (chatOf(reading) ? sharingNow(reading) : []);
 
 /** Where the ask WORD names is kept, and its id there: `a5` in the caller's own project, `<project>/a5` in one that shares its chat. */
 export function askAt(word: string, reading: Reading): { at: AsksAt; id: string } {
@@ -73,22 +75,54 @@ export function answerAt(word: string, settles: boolean, reading: Reading): { at
   return found;
 }
 
+/** askAt for a relay mark: another project's is the main chat's alone, as a marked one is neither listed nor pushed again. */
+export function markAt(word: string, reading: Reading): { at: AsksAt; id: string } {
+  const found = askAt(word, reading);
+  if (typeof found.at !== "string" && chatOf(reading) !== "main")
+    throw new AskError(`${word}: only the main backlog session relays another project's questions`);
+  return found;
+}
+
 /** The listed asks of a project that shares the chat, each with its `project`; UNREAD: why they couldn't be read. */
 export type SharedAsks = { project: string; asks: Ask[] } | { project: string; unread: string };
+
+/** What stands for the project's name where the projects themselves couldn't be listed. */
+const ALL_SHARED = "the projects that share this chat";
+const wordsOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Every shared project's listed asks, for the main chat alone. One that can't be read doesn't stop the rest. */
 export function sharedAsks(reading: Reading): SharedAsks[] {
   if (chatOf(reading) !== "main") return [];
-  return sharingNow(reading).map((project) => {
+  let projects: string[];
+  try {
+    projects = sharingNow(reading);
+  } catch (e) {
+    return [{ project: ALL_SHARED, unread: wordsOf(e) }];
+  }
+  return projects.map((project) => {
     try {
       const asks = listAsks({ project }, { owed: isLateCard }, { hub: reading.hub });
       return { project, asks: asks.map((a) => ({ ...a, project })) };
     } catch (e) {
-      return { project, unread: e instanceof Error ? e.message : String(e) };
+      return { project, unread: wordsOf(e) };
     }
   });
 }
 
+/** This project's own listed asks by READ, beside THEIRS: a failed read is thrown only when nothing else was read. */
+export function ownBeside(
+  read: () => Ask[],
+  theirs: SharedAsks[],
+  env: Env = process.env,
+): { asks: Ask[]; unread: { project: string; unread: string }[] } {
+  try {
+    return { asks: read(), unread: [] };
+  } catch (e) {
+    if (!theirs.some((s) => "asks" in s)) throw e;
+    return { asks: [], unread: [{ project: storeNameOf(loadConfig({ env }).config), unread: wordsOf(e) }] };
+  }
+}
+
 /** The line on a project whose asks couldn't be read. */
 export const unreadLine = ({ project, unread }: { project: string; unread: string }): string =>
-  `${project}: its questions couldn't be read (${unread}); they are not in this list`;
+  `${project}: questions couldn't be read (${unread}); they are not in this list`;

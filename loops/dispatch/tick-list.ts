@@ -5,7 +5,7 @@
 import type { Release } from "../landing/door.ts";
 import { accountNameOf } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
-import type { SharedBacklog } from "../fleet/door.ts";
+import type { SharedBacklog } from "../config/shared-backlog.ts";
 import type { check as outageCheck } from "../store/hub-outage.ts";
 import { deadLaneStep } from "./dead-lane.ts";
 import { sessionsKept } from "../shared/dispatch-names.ts";
@@ -341,13 +341,17 @@ const digestTakes = (t: Taken) => {
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
 const BESIDE: Line<Taken, Results>[] = [
-  { name: "digest", step: digestStep, takes: digestTakes },
   {
-    // Not read this tick (its config didn't load): nothing is known to have changed.
+    // Before the digest, whose last one says what an earlier lead told. Not read this tick (its config didn't
+    // load): nothing is known to have changed.
     name: "shared backlog",
     step: sharedStep,
-    takes: (t) => (t.results.shared ? digestTakes(t) : null),
+    takes(t) {
+      const built = t.results.shared ? digestTakes(t) : null;
+      return built && { ...built, term: need(t, "lead").since };
+    },
   },
+  { name: "digest", step: digestStep, takes: digestTakes },
   {
     // The inbox keeper's dispatcher only, whoever leads.
     name: "machine record",

@@ -161,11 +161,12 @@ const runChild: Run = (words) =>
     );
   });
 
-/** The command; SHARED gives the projects that share the backlog chat, ENV and CWD are the calling session's. Its exit code. */
+/** The command; SHARED gives the projects that share the backlog chat, ENV and CWD are the calling session's, RUN runs each read. Its exit code. */
 export async function sessionStart(
   shared: () => Promise<string[]>,
   env = process.env,
   cwd = process.cwd(),
+  run: Run = runChild,
 ): Promise<number> {
   const main = mainCheckout(cwd) ?? cwd;
   const session = callerSession(main, env, cwd);
@@ -174,24 +175,30 @@ export async function sessionStart(
     : null;
   const prefs = Boolean(loadConfig().config.paths?.preferences);
   let items: string[] = [];
-  let unread: string | null = null;
+  const unread: string[] = [];
   if (record?.kind === "plan") {
-    const listed = await runChild([
+    const listed = await run([
       "backlog",
       "list",
       "--prd",
       topicOfName(String(session), "plan") ?? String(session),
       "--json",
     ]);
-    if (listed.failed) unread = `the topic's items can't be listed: ${listed.failed}`;
+    if (listed.failed) unread.push(`the topic's items can't be listed: ${listed.failed}`);
     else items = JSON.parse(listed.out).map((i: { id: string }) => i.id);
   }
   let notes: string[] = [];
   if (record?.kind === "backlog" && !record.role) {
-    const projects = await shared();
+    let projects: string[] = [];
+    try {
+      projects = await shared();
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      unread.push(`the projects that share this chat can't be read: ${why}`);
+    }
     if (projects.length) {
-      const listed = await runChild(["research", "list"]);
-      if (listed.failed) unread = `the backlog chat's notes can't be listed: ${listed.failed}`;
+      const listed = await run(["research", "list"]);
+      if (listed.failed) unread.push(`the backlog chat's notes can't be listed: ${listed.failed}`);
       else notes = chatNotes(listed.out, projects);
     }
   }
@@ -201,13 +208,13 @@ export async function sessionStart(
     return 2;
   }
   let dir = "";
-  const { text, failed } = await startReading(found.reads, runChild, (name, body) => {
+  const { text, failed } = await startReading(found.reads, run, (name, body) => {
     dir ||= mkdtempSync(join(tmpdir(), "session-start-"));
     writeFileSync(join(dir, name), body);
     return join(dir, name);
   });
   console.log(text);
-  if (unread) console.log(`FAILED: ${unread}`);
+  for (const why of unread) console.log(`FAILED: ${why}`);
   if (found.closing) console.log(found.closing);
-  return failed || unread ? 1 : 0;
+  return failed || unread.length ? 1 : 0;
 }

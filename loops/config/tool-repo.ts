@@ -1,6 +1,6 @@
 // The machine config's repos with their configs, and the one among them that is Risa's own: its config sets
 // `tool.self`. Whose backlog a report goes to (`--risa`) and which project's backlog chat is the main one
-// (fleet's shared-backlog.ts) both ask here.
+// (shared-backlog.ts) both ask here.
 import { join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig } from "./config.ts";
 import { loadMachineConfig } from "./machine.ts";

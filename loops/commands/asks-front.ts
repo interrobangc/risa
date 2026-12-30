@@ -50,7 +50,7 @@ import {
   windowsOf,
 } from "./ask-facts.ts";
 import { onHeldHub } from "./held-hub.ts";
-import { askAt, chatOf, sharedAsks, sharingNow, unreadLine } from "./shared-asks.ts";
+import { askAt, chatOf, markAt, ownBeside, sharedAsks, sharingNow, unreadLine } from "./shared-asks.ts";
 
 /** What the tidy retires a report on. Landing loads here, on a tidy or a review: a list or a watch needs none of it. */
 const retiredBy = async (dir: string) => (await import("../landing/door.ts")).tidyFacts(factsPaths(dir).main);
@@ -128,7 +128,7 @@ export async function asks(argv: string[]) {
   }
   if (opts.full || opts.show != null) return review(dir, opts.show);
   if (opts.relayed != null) {
-    const { at, id } = askAt(opts.relayed, { dir });
+    const { at, id } = markAt(opts.relayed, { dir });
     const a = markRelayed(at, id, { pushed: Boolean(opts.pushed) });
     console.log(`${askNamed(at, a.id)} relayed${a.pushedAt && opts.pushed ? " and pushed" : ""}`);
     return;
@@ -172,11 +172,12 @@ export async function asks(argv: string[]) {
     // The facts first: they take a while, and an ask answered meanwhile must not be listed.
     const facts = await relayFacts(dir);
     const now = nowOf();
-    const own = relayPlan(listAsks(dir, { owed: isLateCard }), facts, now, {
+    const shared = await sharedHere(dir);
+    const ours = ownBeside(() => listAsks(dir, { owed: isLateCard }), shared);
+    const own = relayPlan(ours.asks, facts, now, {
       ...relayTimes(),
       label: (a) => askerLabel(dir, a.session),
     });
-    const shared = await sharedHere(dir);
     // Ranked by what each ask itself says: no session or row of another project is read.
     const theirs = shared.flatMap((s) => {
       if ("unread" in s) return [];
@@ -184,7 +185,7 @@ export async function asks(argv: string[]) {
       return [relayPlan(s.asks, there, now, { ...relayTimes(), label: () => `${s.project} · ` })];
     });
     const plan = joinPlans([own, ...theirs]);
-    const unread = shared.flatMap((s) => ("unread" in s ? [s] : []));
+    const unread = unreadOf(ours, shared);
     if (opts.json) console.log(JSON.stringify(unread.length ? { ...plan, unread } : plan, null, 2));
     else
       console.log(
@@ -196,8 +197,9 @@ export async function asks(argv: string[]) {
     // Those of the projects that share the chat too, relayed or not: a chat since closed may have shown one.
     const shared = await sharedHere(dir);
     const theirs = shared.flatMap((s) => ("unread" in s ? [] : s.asks));
-    const line = formatAsksShort([...listAsks(dir, { owed: isLateCard }), ...theirs], nowOf());
-    console.log([line, ...shared.flatMap((s) => ("unread" in s ? [unreadLine(s)] : []))].join("\n"));
+    const ours = ownBeside(() => listAsks(dir, { owed: isLateCard }), shared);
+    const line = formatAsksShort([...ours.asks, ...theirs], nowOf());
+    console.log([line, ...unreadOf(ours, shared).map(unreadLine)].join("\n"));
     return;
   }
   // The asks and the topics on one connection: a Node a call was half the listing (RISA-5323).
@@ -225,6 +227,12 @@ export async function asks(argv: string[]) {
 /** Every shared project's asks, on one connection; none, and nothing read, for any but the main backlog chat. */
 const sharedHere = async (dir: string) =>
   chatOf({ dir }) === "main" ? onHeldHub(async (hub) => sharedAsks({ dir, hub })) : [];
+
+/** What of the list couldn't be read. This project's own missing makes the command fail, once it has printed the rest. */
+function unreadOf(ours: ReturnType<typeof ownBeside>, shared: Awaited<ReturnType<typeof sharedHere>>) {
+  if (ours.unread.length) process.exitCode = 1;
+  return [...ours.unread, ...shared.flatMap((s) => ("unread" in s ? [s] : []))];
+}
 
 /** One ask in full, with its answer or its end. */
 const wholeAsk = (a: Ask, now: number): string =>
@@ -282,7 +290,8 @@ async function watch(dir: string) {
     print: console.log,
     live: whoIsLiveIn,
     windows: windowsOf(),
-    shared: chatOf({ dir }) === "main" ? () => sharingNow() : undefined,
+    // Asked on each pass: the wait of a session that has just started may begin before its record is written.
+    shared: () => (chatOf({ dir }) === "main" ? sharingNow() : []),
   });
 }
 

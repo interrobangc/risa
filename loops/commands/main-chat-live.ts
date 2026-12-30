@@ -19,8 +19,10 @@ export function mainChatLive(store: string, { env = process.env, hub }: Asking =
   try {
     const { rows = [] } = call("facts.list", { kind: "presence" });
     return rows.some(({ fact }: any) => fact?.store === store && fact.session === CAPTAIN_SESSION);
-  } catch {
-    // fallback: the hub is down or older: nobody there to relay, so the question is pushed instead
+  } catch (e) {
+    // The hub is down or older: nobody there to relay, so the question is pushed instead.
+    const why = e instanceof Error ? e.message : String(e);
+    console.error(`whether ${store}'s backlog chat is live can't be read, so it counts as away: ${why}`);
     return false;
   }
 }

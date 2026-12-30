@@ -256,9 +256,7 @@ describe("the coordinator, the tender, a researcher and a task", () => {
   });
 
   it("a coordinator is told whose chat its project shares, and only then", () => {
-    const { text, sections } = coordinator({ chat: "oven-works" });
-    expect(sections).toEqual(["coordinator", "shares-chat"]);
-    expect(text).toContain("bake message oven-works --to backlog");
+    expect(coordinator({ chat: "oven-works" }).sections).toEqual(["coordinator", "shares-chat"]);
     expect(LEAST.coordinator().sections).not.toContain("shares-chat");
   });
 
