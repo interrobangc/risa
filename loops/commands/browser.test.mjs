@@ -706,7 +706,7 @@ describe("--changed", SLOW, () => {
       `${JSON.stringify({ name: "sample", devDependencies: { risa, other } })}\n`;
     const lock = (risa) =>
       `importers:\n  .:\n    devDependencies:\n      other:\n        version: 1.0.0\n      risa:\n        version: ${risa}\n`;
-    const git = (...args) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8" });
+    const git = (...args) => String(runGroup("git", ["-C", repo, ...args], { encoding: "utf8" }).stdout);
     const write = (risa, other) => {
       writeFileSync(join(repo, "package.json"), manifest(risa, other));
       writeFileSync(join(repo, "pnpm-lock.yaml"), lock(risa));

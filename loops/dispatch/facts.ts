@@ -21,6 +21,7 @@ import { wordsSince } from "../messaging/door.ts";
 import { gitWithin, holdsCode } from "../landing/door.ts";
 import { sessionsMayHaveChanged, withTickMemo } from "../shared/tick-memo.ts";
 import {
+  loadBrake,
   URGENT_TOPIC,
   claimedBy,
   readGoes,
@@ -43,6 +44,7 @@ import { endSession } from "./end-session.ts";
 import { recordsNow, sessionFacts } from "./facts-sessions.ts";
 import type { BacklogHanded } from "./handed.ts";
 import { nowOf } from "./cadence.ts";
+import { machineHere } from "./machine-load.ts";
 import { laneWaits, waitHolds } from "./live-work.ts";
 import { landedNow, noteUnread, topicOn } from "./landed-now.ts";
 import type { TopicItems } from "./topic-items.ts";
@@ -415,6 +417,7 @@ export function gather(
   const psFailed = processOf(process.pid) === null;
   const state = readState(p.state);
   const gate = readLoadGate(env);
+  const brake = loadBrake(gate, state.cpu, nowOf(env), machineHere(p.sessions, env));
   const worktrees = worktreesOf(p.main);
   const standing = state.standing ?? {};
   const landedUnread: LandedUnread & { asked: string[] } = { topics: {}, asked: [] };
@@ -428,6 +431,8 @@ export function gather(
     state,
     records,
     gate,
+    // Whether the load holds a start, and the CPU's mark for the next tick (scheduling's loadBrake).
+    brake,
     // The tick's one process table, read when a step first asks, again after one ends a session (tickProcesses).
     processes: tickProcesses(),
     // The backlog read's open items and blocked count (RISA-3725), for the unblock pass; undefined, unread.
@@ -449,7 +454,7 @@ export function gather(
       reopens: state.reopens ?? {},
       planRestarts: state.planRestarts ?? {},
       codexFailed: state.codexFailed ?? {},
-      busy: gate.busy,
+      busy: brake.held,
       paused: Boolean(state.paused),
       caps: {
         prds: prdCapOf(p.cap, env).cap,

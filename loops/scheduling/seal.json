@@ -106,6 +106,7 @@
     "laneStep",
     "liftPause",
     "limitActions",
+    "loadBrake",
     "markPastRounds",
     "mayStartHere",
     "modeInForce",

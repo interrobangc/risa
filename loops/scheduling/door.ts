@@ -59,6 +59,8 @@ export {
   renderLedger,
 } from "./ledger.ts";
 export type { Ledger } from "./ledger.ts";
+export { loadBrake } from "./load-brake.ts";
+export type { CpuMark, MachineReads } from "./load-brake.ts";
 export { pauseText } from "./pause-words.ts";
 export { MAX_REOPENS, REOPEN_OPTIONS, SHARE_WHY } from "./pick-facts.ts";
 export type {

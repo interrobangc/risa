@@ -80,7 +80,10 @@ export const memoryStep: Step<object, void> = {
     if (mode.hubDown) return beatRuns(facts);
     const door = stepDoor(facts);
     if (g.state.hubDown) door.update((s) => void delete s.hubDown);
-    door.update((s) => void (s.lastTickAt = g.facts.now));
+    door.update((s) => {
+      s.lastTickAt = g.facts.now;
+      s.cpu = g.brake.mark;
+    });
     beatRuns(facts);
     remember(g, door);
   },
