@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { landingDirOf } from "../landing/door.ts";
 import { waveFiles } from "../scheduling/door.ts";
-import type { PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
+import type { CpuMark, PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
 import type { DigestState, MachineState } from "../fleet/door.ts";
 import type { SharedState } from "./step-shared.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
@@ -53,6 +53,8 @@ export type DispatchState = PauseState & {
   started?: { pid: number; at: string };
   /** The command a tick waits on, from its start to its end (step-memory.ts beatRuns): when it began and its limit (epoch ms). */
   busy?: { what: string; at: number; until: number };
+  /** The CPU's counters as an earlier tick read them, for the brake on starts over the load (scheduling's loadBrake). */
+  cpu?: CpuMark;
   reopens?: Record<string, number>;
   planRestarts?: Record<string, number>;
   /**

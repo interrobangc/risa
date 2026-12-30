@@ -100,8 +100,8 @@ const ORDER = [
 /** A line's `takes` on RESULTS, in a tick given GIVEN. */
 const takes = (/** @type {string} */ name, /** @type {object} */ results, /** @type {any} */ more = {}) => {
   const line = LIST.find((l) => l.name === name);
-  const { given = {}, env = {}, acted = [], facts = {}, state = {} } = more;
-  const g = { state, facts: { rows: [], worktrees: [], ...facts } };
+  const { given = {}, env = {}, acted = [], facts = {}, state = {}, gate = { busy: false } } = more;
+  const g = { state, gate, facts: { rows: [], worktrees: [], ...facts } };
   return line?.takes(/** @type {any} */ ({ given, env, g, results, acted: new Set(acted) }));
 };
 const claims = {
@@ -264,6 +264,11 @@ describe("the tick's list", () => {
     const given = { releasesGiven: true };
     expect(takes("pin bump", {}, { given })).not.toBeNull();
     expect(takes("pin bump", { tidied: true }, { given })).toBeNull();
+    // Over the load, one start a reading (RISA-6015).
+    const start = next({ action: "start", topic: "b" });
+    expect(takes("pin bump", start, { given })).not.toBeNull();
+    expect(takes("pin bump", start, { given, gate: { busy: true } })).toBeNull();
+    expect(takes("pin bump", quiet, { given, gate: { busy: true } })).not.toBeNull();
   });
 });
 

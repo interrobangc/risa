@@ -69,6 +69,8 @@ export type HookFacts = {
   sliceHandoff: (raw: string, session: SessionRecord, env: NodeJS.ProcessEnv) => void;
   /** Whether TOPIC's plans are the planning store's (planning's). */
   storeTopic: (topic: string, env: NodeJS.ProcessEnv) => boolean;
+  /** Why a session's shell may not run COMMAND, typed in the folder CWD, itself: a heavy check (testing's), or "". */
+  heavyCheck: (command: string, cwd: string, env: NodeJS.ProcessEnv) => string;
   /** The line of a side job's result that fails it for WHY. */
   failedLine: (why: string) => string;
 };
@@ -86,7 +88,7 @@ export function hookTurn(
   now: number,
 ): { output: string; told: Reason | null } {
   const quiet = { output: "", told: null };
-  const denied = guardDenial(raw, env);
+  const denied = guardDenial(raw, facts, env);
   if (denied) return { ...quiet, output: denied };
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
@@ -188,12 +190,15 @@ function standDownOf(
  * deny decision, or "". Each guard runs as its own process: a module backlog.mjs reaches
  * imports no .ts, and a copy of the scripts without it has none. A guard that fails allows
  * the call and says so on stderr, which context-link.sh shows the session as the hook's
- * systemMessage (RISA-2928). An AskUserQuestion call is refused in this process, by away.ts, with no
+ * systemMessage (RISA-2928). A heavy check typed straight into the shell is refused in this process, by what
+ * testing says of it (`heavyCheck`, RISA-6020). An AskUserQuestion call is refused in this process, by away.ts, with no
  * field of it read: the hand (chat-hand.ts) refuses it too, and here it keeps the heartbeat from
  * holding a call that never opened.
  */
-function guardDenial(raw: string, env: NodeJS.ProcessEnv): string {
+function guardDenial(raw: string, facts: Pick<HookFacts, "heavyCheck">, env: NodeJS.ProcessEnv): string {
   let text: unknown;
+  let cwd = "";
+  let bash: boolean;
   let guards: { file: string; name: string; field: string; args?: string[] }[];
   try {
     const input = JSON.parse(raw);
@@ -203,6 +208,8 @@ function guardDenial(raw: string, env: NodeJS.ProcessEnv): string {
     const guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
     if (!guard) return "";
     text = input?.tool_input?.[guard.field];
+    bash = guard === GUARDS.Bash;
+    if (typeof input.cwd === "string") cwd = input.cwd;
     guards = guard !== GUARDS.Bash ? [guard] : [guard, STDIN_GUARD, MACHINE_GUARD];
     if (guard === GUARDS.Bash && hookInput(input)?.agent) guards.push(SUBAGENT_GUARD);
   } catch {
@@ -212,17 +219,27 @@ function guardDenial(raw: string, env: NodeJS.ProcessEnv): string {
   if (typeof text !== "string") return "";
   for (const guard of guards) {
     const why = runGuard(guard, text);
-    if (why)
-      return JSON.stringify({
-        hookSpecificOutput: {
-          hookEventName: "PreToolUse",
-          permissionDecision: "deny",
-          permissionDecisionReason: why,
-        },
-      });
+    if (why) return denied(why);
   }
-  return "";
+  if (!bash) return "";
+  try {
+    const why = facts.heavyCheck(text, cwd || process.cwd(), env);
+    return why && denied(why);
+  } catch (e) {
+    say("the check queue's guard failed, the call is allowed", e);
+    return "";
+  }
 }
+
+/** The hook's deny decision for WHY. */
+const denied = (why: string) =>
+  JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: why,
+    },
+  });
 
 /** GUARD's refusal for TEXT, or "" (a guard that fails: "", its failure on stderr). */
 function runGuard(guard: { file: string; name: string; args?: string[] }, text: string) {

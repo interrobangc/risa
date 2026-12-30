@@ -10,6 +10,8 @@ The page rewrite-review accepted on 2026-12-22 under the user's delegation (the 
 - **The durations table:** its file's name and its files' seconds.
 - **The check log:** where it is (`checkLogPath`), its text parsed into runs, a failed run's kind and the counts by kind, the topic a run belongs to, and the signals a run gives.
 - **Whether a command is a heavy check** (`checkWeight`), from its words and the package scripts they name: tests, lint or formatting on files named one by one are light; a folder of tests, a whole lint or formatting, what can't be told, a type check, a build or the project's own checks are heavy. `risa job` queues a heavy one for a check lease (`loops/commands/queued-job.ts`).
+  - **Straight in a session's shell** (`heavyRefusal`, RISA-6020): the context watch refuses one, with the line that queues it. There, what can't be told passes: a run on what a variable names, a script file, a heredoc's body.
+  - **What the judge asks of the project** (`projectAt`): its scripts, its files, its config's checks, and those it calls light (`commands.light`), which are never heavy.
 - **A worktree's passing check:** the commit its record names (`checkedCommit`).
 - **The usual time of a check,** by mode and branch kind, over its last passing runs; and that arithmetic for other samples.
 - **CI as evidence**, loaded when asked, by a function: the client (`ciClient()`: request, list and rerun runs, a commit's runs, find a verdict, its lines, the status lines, the tiers, the exit codes, and an `Io` built from ports), and the requested runs with no verdict yet (`ciOutstanding()`).

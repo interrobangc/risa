@@ -259,6 +259,9 @@ export const SHAPE: [string, string][] = [
   // Commands the prompts name: the tooling tests (else the check), the log (else git's) and
   // the docs' size budget (else none).
   ["commands.toolingTests", "command?"],
+  // The project's own checks that are light, each as typed: with anything after it, one never waits for the
+  // check queue, in a job or a session's shell (testing/heavy-command.ts).
+  ["commands.light", "command[]?"],
   ["commands.log", "command?"],
   ["commands.docBudget", "command?"],
   // Formats the files named after it in place; the slice prompt has a slice run it on its

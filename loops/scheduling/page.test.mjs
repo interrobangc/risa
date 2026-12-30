@@ -101,6 +101,7 @@ describe("scheduling's page", () => {
       "loops/scheduling/door.ts",
       "loops/scheduling/drain-state.ts",
       "loops/scheduling/ledger.ts",
+      "loops/scheduling/load-brake.ts",
       "loops/scheduling/pause-words.ts",
       "loops/scheduling/pick-facts.ts",
       "loops/scheduling/wave-min.ts",

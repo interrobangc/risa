@@ -548,11 +548,13 @@ const ACTS: Line<Taken, Results>[] = [
     acts: true,
   },
   {
-    // Last: its worktree's setup never delays a start. A machine with no hub has no releases to read.
+    // Last: its worktree's setup never delays a start. Over the load one start goes a tick (scheduling's loadBrake), so
+    // beside one the bump waits. A machine with no hub has no releases to read.
     name: "pin bump",
     step: pinStep,
     takes(t) {
       const { releases, releasesGiven, pinMarks } = t.given;
+      if (t.g.gate.busy && picked(t, "start", "plan", "reopen", "resume")) return null;
       if (t.results.tidied || !(releasesGiven || hubConfigured(t.env))) return null;
       return { list: releases, marks: pinMarks };
     },

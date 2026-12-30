@@ -49,10 +49,18 @@ it("names a hold's date beside it, and leaves a bare hold as it was", () => {
 });
 
 describe("the pick's words", () => {
-  const words = (/** @type {any} */ { hubDown = false, dryRun = false, picked, gate = { busy: false } }) => {
+  const words = (
+    /** @type {any} */ {
+      hubDown = false,
+      dryRun = false,
+      picked,
+      gate = { busy: false },
+      brake = { held: false, words: null },
+    },
+  ) => {
     const rows = [{ topic: "ebb" }];
     const items = [{ id: "TIDE-9", status: "triaged", prd: "gone" }];
-    const g = { gate, items, facts: { rows, drain: { state: "normal" } } };
+    const g = { gate, brake, items, facts: { rows, drain: { state: "normal" } } };
     const mode = { dryRun, hubDown, paused: false, limited: false, notLead: null, workOff: null };
     const read = { caps: { prds: 4 } };
     return takeStep(
@@ -65,10 +73,11 @@ describe("the pick's words", () => {
 
   it("say the load after the head, the reasons, and in a dry run the items with no row", () => {
     const gate = { busy: true, load: 9.04, threshold: 8 };
-    const { lines, result } = words({ picked, dryRun: true, gate });
+    const brake = { held: true, words: "the 5-minute load 9 is over 8; the CPU was 3% idle" };
+    const { lines, result } = words({ picked, dryRun: true, gate, brake });
     expect(lines).toEqual([
       "nothing: the lanes are full",
-      "  (the 5-minute load 9 is over 8)",
+      "  (the 5-minute load 9 is over 8; the CPU was 3% idle)",
       "  ebb: waits",
       "no row: TIDE-9 waits on gone",
     ]);
@@ -78,6 +87,10 @@ describe("the pick's words", () => {
       busy: { load: 9.04, threshold: 8 },
     });
     expect(words({ picked }).lines).toHaveLength(2);
+    // Over the load, and a start may go all the same (RISA-6015).
+    const open = words({ picked, gate, brake: { held: false, words: "a start may go" } });
+    expect(open.lines[1]).toBe("  (a start may go)");
+    expect(open.result).toMatchObject({ busy: null });
   });
 
   it("say a resume alone with the hub down, and give no summary", () => {

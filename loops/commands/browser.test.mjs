@@ -700,6 +700,51 @@ describe("--changed", SLOW, () => {
     expect(out).toMatch(/^Checks needed: specpass specfail$/m);
   });
 
+  // RISA-6072: a pin bump of two files had the whole lean set run.
+  it("needs nothing for a move of the Risa pin alone, and the file's rule once a package moves with it", async () => {
+    const manifest = (risa, other) =>
+      `${JSON.stringify({ name: "sample", devDependencies: { risa, other } })}\n`;
+    const lock = (risa) =>
+      `importers:\n  .:\n    devDependencies:\n      other:\n        version: 1.0.0\n      risa:\n        version: ${risa}\n`;
+    const git = (...args) => String(runGroup("git", ["-C", repo, ...args], { encoding: "utf8" }).stdout);
+    const write = (risa, other) => {
+      writeFileSync(join(repo, "package.json"), manifest(risa, other));
+      writeFileSync(join(repo, "pnpm-lock.yaml"), lock(risa));
+    };
+    const config = join(repo, "risa.json");
+    const pinned = (risaVersion) =>
+      writeFileSync(config, JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), risaVersion }));
+    const rules = join(repo, "tools/check-areas/rules");
+    const was = git("rev-parse", "HEAD").trim();
+    const listed = () => run(["--changed", "--base", "HEAD", "--list"]);
+    try {
+      writeFileSync(rules, `package.json @suite\npnpm-lock.yaml @suite\n${RULES}`);
+      write("v0.1.0", "1.0.0");
+      pinned("0.1.0");
+      git("add", "-A");
+      git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "pins");
+      write("v0.2.0", "1.0.0");
+      const pin = await listed();
+      expect(pin.status, pin.out).toBe(0);
+      expect(pin.out).toMatch(/^ {2}package\.json +- \(the Risa pin alone\)$/m);
+      expect(pin.out).toMatch(/^ {2}pnpm-lock\.yaml +- \(the Risa pin alone\)$/m);
+      expect(pin.out).toMatch(/No browser checks needed for these changes\./);
+      // The project's config beside it keeps its rule, its pin moved too.
+      writeFileSync(rules, `risa.json @suite\npackage.json @suite\npnpm-lock.yaml @suite\n${RULES}`);
+      pinned("0.2.0");
+      const beside = await listed();
+      expect(beside.out).toMatch(/^ {2}risa\.json +@suite$/m);
+      expect(beside.out).toMatch(/^ {2}package\.json +- \(the Risa pin alone\)$/m);
+      pinned("0.1.0");
+      write("v0.2.0", "2.0.0");
+      const more = await listed();
+      expect(more.out).toMatch(/^ {2}package\.json +@suite$/m);
+      expect(more.out).toMatch(/^Checks needed: specpass specfail$/m);
+    } finally {
+      git("reset", "-q", "--hard", was);
+    }
+  });
+
   it("needs nothing when no file needs a check", async () => {
     const { out, status } = await list(["docs/y.md"]);
     expect(status, out).toBe(0);

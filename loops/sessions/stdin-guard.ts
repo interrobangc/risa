@@ -18,17 +18,9 @@
 
 import { readFileSync } from "node:fs";
 import { isMain } from "../shared/is-main.mjs";
-import {
-  base,
-  closeParen,
-  closeTick,
-  commandWords,
-  heredocEnd,
-  heredocWord,
-  parse,
-  shellText,
-} from "./kill-guard.ts";
+import { base, commandWords, parse, shellText } from "./kill-guard.ts";
 import type { Stage } from "./kill-guard.ts";
+import { closeParen, closeTick, heredocEnd, heredocWord } from "../shared/shell-text.ts";
 
 /** The commands that read stdin when nothing else feeds them. */
 const READERS = new Set(["cat", "tee"]);

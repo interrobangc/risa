@@ -1,6 +1,6 @@
 // Which commands wait their turn for a check lease when a job starts them (RISA-5772).
 import { describe, expect, it } from "vitest";
-import { checkWeight, commandsOf } from "./heavy-command.ts";
+import { checkWeight, commandsOf, heavyRefusal } from "./heavy-command.ts";
 
 const SCRIPTS = /** @type {Record<string, string>} */ ({
   lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
@@ -158,4 +158,171 @@ describe("any other", () => {
       ["j"],
     ]);
   });
+});
+
+describe("a session's shell (RISA-6020)", () => {
+  const light = ["pnpm format:check", "make docs"];
+  const refusal = (/** @type {string} */ text) => heavyRefusal(text, { ...project, light }, "risa");
+
+  it.each([
+    // Words that only name a check.
+    "grep -rn 'pnpm typecheck' docs",
+    "echo pnpm typecheck",
+    'git commit -m "fix: pnpm lint and tsc --noEmit pass"',
+    "git commit -F - <<'EOF'\nfix: a lamp\n\npnpm typecheck\npnpm test\nEOF",
+    "cat > plan.md <<EOF\npnpm lint\nEOF\ngit add plan.md",
+    "cat <<-'A B' >> x.md\n\tpnpm lint\n\tA B\necho done",
+    "ls # then pnpm typecheck",
+    "git log <<< 'pnpm lint'",
+    // What can't be told.
+    'pnpm exec vitest run "$FILES"',
+    "pnpm exec eslint $(git diff --name-only)",
+    'eval "$CMD"',
+    "bash scripts/all.sh",
+    "echo 'unclosed && pnpm lint",
+    "git commit -m \"$(cat <<'EOF'\nfix: a lamp (it's one)\n\npnpm typecheck\nEOF\n)\"",
+    "git log $(git merge-base main HEAD) eslint",
+    // A tool that only says something of itself.
+    "pnpm exec tsc --showConfig",
+    "xcodebuild -list",
+    "./gradlew dependencies --configuration runtimeClasspath",
+    "./gradlew -p app dependencies",
+    // Files named one by one in another package.
+    "pnpm --filter web exec eslint src/a.ts 'src/[id].tsx'",
+    // Files the line itself writes, a list of them, a few by a pattern for the formatter, or handed on.
+    "echo x > src/new.test.ts && pnpm exec vitest run src/new.test.ts",
+    "pnpm exec eslint src/{a,new}.ts",
+    "pnpm exec prettier --write src/*.ts docs/lamp* apps/*/PAGE.md",
+    "git diff --name-only | xargs pnpm exec prettier --write",
+    // Light, or queued already.
+    "pnpm exec vitest run apps/web/a.test.ts",
+    "pnpm exec eslint src/a.ts src/b.ts",
+    "risa job start -- pnpm typecheck",
+    "cd apps && risa job start --label types -- bash -c 'pnpm typecheck && pnpm lint'",
+    "risa check-and-land lamp -m 'feat: a lamp'",
+    "risa lease run -- pnpm lint",
+    // The project's own light ones, with what follows.
+    "pnpm format:check",
+    "pnpm format:check docs && make docs",
+  ])("runs %j", (text) => {
+    expect(refusal(text)).toBe("");
+  });
+
+  it.each([
+    ["pnpm typecheck", "risa job start -- pnpm typecheck"],
+    ["pnpm exec vitest run apps/web", "risa job start -- pnpm exec vitest run apps/web"],
+    [
+      "cd /work && pnpm exec tsc -b 2>&1 | tail -5",
+      "risa job start -- bash -c 'cd /work && pnpm exec tsc -b 2>&1 | tail -5'",
+    ],
+    ["CI=1 pnpm test", "risa job start -- bash -c 'CI=1 pnpm test'"],
+    ["cat <<EOF\nx\nEOF\npnpm lint", "risa job start -- bash -c 'cat <<EOF\nx\nEOF\npnpm lint'"],
+    // In a substitution, quoted or not.
+    [
+      'out="$(pnpm exec tsc --noEmit 2>&1)"',
+      `risa job start -- bash -c 'out="$(pnpm exec tsc --noEmit 2>&1)"'`,
+    ],
+    ["pnpm exec prettier --check **/*.ts", "risa job start -- bash -c 'pnpm exec prettier --check **/*.ts'"],
+    ["pnpm exec eslint src/*.ts", "risa job start -- bash -c 'pnpm exec eslint src/*.ts'"],
+    ["pnpm exec prettier --write src", "risa job start -- pnpm exec prettier --write src"],
+    ["out=`pnpm lint`", "risa job start -- bash -c 'out=`pnpm lint`'"],
+    ["pnpm --filter web exec eslint src", "risa job start -- pnpm --filter web exec eslint src"],
+    // Queued by itself, with its folder and settings: a job refuses the two together.
+    ["CI=1 pnpm lint && risa check-and-land lamp", "risa job start -- bash -c 'CI=1 pnpm lint'"],
+    [
+      "risa check-and-land lamp > out.txt; cd apps && pnpm lint",
+      "risa job start -- bash -c 'cd apps && pnpm lint'",
+    ],
+    [
+      "cd nope; cd apps; pnpm lint && risa check-and-land lamp",
+      "risa job start -- bash -c 'cd nope; cd apps; pnpm lint'",
+    ],
+    ["risa check-and-land lamp && pnpm lint", "risa job start -- pnpm lint"],
+    // It runs whatever the other came to, and its exit is its own.
+    ["risa check --quick hand-off || pnpm lint", "risa job start -- pnpm lint"],
+    ["pnpm lint; risa check --quick hand-off;", "risa job start -- pnpm lint"],
+    ["pnpm lint 2>&1 | tail; risa check --quick a", "risa job start -- bash -c 'pnpm lint 2>&1 | tail'"],
+    // What stands between is as typed: its input, its conditions, what it needs done first.
+    [
+      "risa check --quick a && git show :src/a.mjs | pnpm exec eslint --stdin",
+      "risa job start -- bash -c 'git show :src/a.mjs | pnpm exec eslint --stdin'",
+    ],
+    [
+      'test "$T" = web &&\ncd web; pnpm lint && risa check --quick a',
+      `risa job start -- bash -c 'test "$T" = web &&\ncd web; pnpm lint'`,
+    ],
+    [
+      "cd web || cd api; pnpm lint && risa check --quick a",
+      "risa job start -- bash -c 'cd web || cd api; pnpm lint'",
+    ],
+    [
+      "git switch lamp && pnpm lint; risa check --quick a",
+      "risa job start -- bash -c 'git switch lamp && pnpm lint'",
+    ],
+    ["cd web && \\\n  pnpm typecheck", "risa job start -- bash -c 'cd web && \\\n  pnpm typecheck'"],
+    // No file it is given makes a type check or a build light.
+    ["pnpm --filter web typecheck src/a.ts", "risa job start -- pnpm --filter web typecheck src/a.ts"],
+    ["./gradlew tasks build", "risa job start -- ./gradlew tasks build"],
+    [
+      "bash -c 'pnpm lint && risa check-and-land lamp' 2>&1",
+      "risa job start -- bash -c 'bash -c '\\''pnpm lint'\\'' 2>&1'",
+    ],
+    ["pnpm lint && risa check-and-land lamp", "risa job start -- pnpm lint"],
+  ])("refuses %j with the line that queues it", (text, line) => {
+    expect(refusal(text)).toContain(`\n  ${line}\n`);
+  });
+
+  it("goes by the whole word of a light check, and by none the project doesn't name", () => {
+    const scriptOf = (/** @type {string} */ name) =>
+      name === "format:check-all" ? "prettier --check ." : null;
+    const all = { ...project, light, scriptOf };
+    expect(heavyRefusal("pnpm format:check-all", all, "risa")).not.toBe("");
+    expect(heavyRefusal("pnpm format:check", project, "risa")).not.toBe("");
+  });
+});
+
+it("a job starts the project's own light check at once (RISA-6020)", () => {
+  expect(checkWeight(["pnpm", "format:check"], { ...project, light: ["pnpm format:check"] })).toBe("light");
+});
+
+it("lets a project's whole check be named light (RISA-6020)", () => {
+  const both = { ...project, whole: ["pnpm lint && pnpm typecheck", "pnpm lint"] };
+  for (const text of both.whole) {
+    expect(heavyRefusal(text, both, "risa")).not.toBe("");
+    expect(heavyRefusal(text, { ...both, light: [text] }, "risa")).toBe("");
+  }
+});
+
+it("lets a script of the project's run that no line could part (RISA-6020)", () => {
+  const scriptOf = () => "eslint . && risa browser --changed";
+  const mixed = { ...project, scriptOf };
+  expect(heavyRefusal("pnpm ship", mixed, "risa")).toBe("");
+  // Never what stands beside it.
+  expect(heavyRefusal("pnpm exec tsc --noEmit && pnpm ship", mixed, "risa")).toContain(
+    "\n  risa job start -- pnpm exec tsc --noEmit\n",
+  );
+});
+
+it.each([
+  "for d in web api; do pnpm --filter $d lint; risa check --quick $d; done",
+  "if ! risa check --quick a; then pnpm lint; fi",
+  "pnpm lint && risa check --quick a && pnpm typecheck",
+  "cd web || risa check --quick a; pnpm lint",
+  "cd apps && risa check --quick a > out.txt; pnpm lint",
+  "cd nope; risa check --quick a; cd bin; pnpm lint",
+  "export CI=1; risa check --quick a; pnpm lint",
+  "risa check --quick a || cd apps; pnpm lint",
+  "risa check --quick a && export CI=1 || pnpm lint",
+  "risa check --quick a | tail; pnpm lint",
+  'test "$T" = web && { echo hi; cd web; }; pnpm lint && risa check --quick a',
+  "git show :src/a.mjs | (cd apps && pnpm exec eslint --stdin); risa check --quick a",
+  "risa check --quick a; pnpm exec eslint --stdin <<EOF\nlamp()\nEOF",
+  "risa check --quick a && (cd apps && pnpm exec eslint --stdin) < staged.mjs",
+  "(cd apps && risa check --quick a); pnpm lint",
+  "if test -d web; then cd web; else cd api; fi; pnpm lint && risa check --quick a",
+  "f() { pnpm lint; }; f; risa check --quick a",
+])("says to type apart what a job alone would run otherwise: %j (RISA-6020)", (text) => {
+  const why = heavyRefusal(text, project, "risa");
+  expect(why).toMatch(/type the two apart/);
+  expect(why).not.toContain("job start");
 });
