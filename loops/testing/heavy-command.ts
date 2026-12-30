@@ -203,13 +203,24 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   );
 }
 
+/** Whether WHOLE, a whole check as the config has it, is the one command WORDS: its quotes are gone from those. */
+function isWhole(whole: string, words: string[]): boolean {
+  if (whole.trim() === words.join(" ")) return true;
+  const [only, ...more] = commandsOf(whole);
+  return !more.length && only?.length === words.length && only.every((w, i) => w === words[i]);
+}
+
 /**
  * The weight of one of the project's own whole checks: heavy, unless what it starts waits its turn itself
- * (`risa lease run -- tsc`), as WEIGH reads it with TEXT, this one, no whole check: any other in it still is. A lease around that one's own would
- * hold the slot it waits for (RISA-5807).
+ * (`risa lease run -- tsc`), as WEIGH reads it with that one, which ISTHIS tells, no whole
+ * check: any other in it still is. A lease around that one's own would hold the slot it waits for (RISA-5807).
  */
-function wholeWeight(text: string, ground: Ground, weigh: (ground: Ground) => Weight): Weight {
-  const whole = ground.project.whole.filter((w) => w.trim() !== text);
+function wholeWeight(
+  isThis: (whole: string) => boolean,
+  ground: Ground,
+  weigh: (ground: Ground) => Weight,
+): Weight {
+  const whole = ground.project.whole.filter((w) => !isThis(w));
   const read = weigh({ ...ground, project: { ...ground.project, whole } });
   return read === "own turn" || read === "mixed" ? read : "heavy";
 }
@@ -218,9 +229,9 @@ function wholeWeight(text: string, ground: Ground, weigh: (ground: Ground) => We
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
-  const text = words.join(" ");
-  if (project.whole.some((w) => w.trim() === text))
-    return wholeWeight(text, ground, (plain) => weightOf(words, plain, depth));
+  const isThis = (w: string) => isWhole(w, words);
+  if (project.whole.some(isThis))
+    return wholeWeight(isThis, ground, (plain) => weightOf(words, plain, depth));
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
   if (/^\w+=/.test(first) || KEYWORD.test(first)) return again(args);
@@ -265,8 +276,9 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
  * with it), so each is read from every folder one may have left it in.
  */
 function weigh(text: string, ground: Ground, depth: number): Weight {
-  if (ground.project.whole.some((w) => w.trim() === text.trim()))
-    return wholeWeight(text.trim(), ground, (plain) => weigh(text, plain, depth));
+  const isThis = (w: string) => w.trim() === text.trim();
+  if (ground.project.whole.some(isThis))
+    return wholeWeight(isThis, ground, (plain) => weigh(text, plain, depth));
   const dirs = [...ground.dirs];
   return together(
     commandsOf(text).map((words) => {
