@@ -223,20 +223,21 @@ export async function poll(
   return true;
 }
 
-/** Tells whether nothing is at PATH now. A look that fails for another reason says it isn't so, and why on stderr, once until that changes. */
+/** Tells whether no folder is at PATH now: nothing, or something else in its place. A look that fails for another reason says it isn't so, and why on stderr, once until that changes. */
 function absence(path: string): () => boolean {
   let told = "";
   return () => {
     try {
-      statSync(path);
+      const there = statSync(path);
       told = "";
+      return !there.isDirectory();
     } catch (e) {
       const { code, message } = e as NodeJS.ErrnoException;
       if (code === "ENOENT" || code === "ENOTDIR") return true;
       if (message !== told) console.error(`job: a wait can't look at its jobs folder: ${message}`);
       told = message;
+      return false;
     }
-    return false;
   };
 }
 

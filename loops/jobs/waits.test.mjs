@@ -6,7 +6,7 @@
 // The runners and polls these tests start are detached groups outside runGroup's watchdog, so a
 // killed worker's afterEach never ends them (RISA-1870). Each node process they start loads BOUND
 // (NODE_OPTIONS): it SIGKILLs itself within ~200 ms of this worker being gone.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -152,16 +152,27 @@ describe("a wait", () => {
   });
 });
 
-it("a wait whose jobs folder is gone ends, its runner too, as nobody can hear of it (RISA-5870)", async () => {
-  const { pid, runnerPid } = read(start());
-  removeTemp(dir);
-  try {
-    await until(() => !groupLive(pid) && !alive(runnerPid));
-  } finally {
-    kill(-pid);
-    kill(runnerPid);
-  }
-});
+it.each([
+  ["is gone", () => {}],
+  ["is a file now", () => writeFileSync(dir, "")],
+])(
+  "a wait whose jobs folder %s ends, its runner too, as nobody can hear of it (RISA-5870)",
+  async (_, put) => {
+    const { pid, runnerPid } = read(start());
+    // Stopped meanwhile, so the poll sees only what is there in the end.
+    kill(-pid, "SIGSTOP");
+    removeTemp(dir);
+    put();
+    kill(-pid, "SIGCONT");
+    try {
+      await until(() => !groupLive(pid) && !alive(runnerPid));
+    } finally {
+      kill(-pid);
+      kill(runnerPid);
+      rmSync(dir, { force: true }); // the file: afterEach reads a folder
+    }
+  },
+);
 
 describe("poll", () => {
   /** A script that counts its runs in COUNT, and the count. */
