@@ -1,7 +1,7 @@
 // A report's filing (report-filing.ts): which item a report surely is, and, on the hub, that a filing
 // made while the hub was down is found by its marker once it is filed, never made twice. Where each
 // report ends on files is loops/commands/report-file.test.mjs's.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { fileReport, sureMatch } from "./report-filing.ts";
 import {
@@ -63,7 +63,11 @@ describe("a report on the hub", () => {
       items: new Map([["B-2", [{ project: "pond", lead: "One pass" }]]]),
       unread: [],
     });
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
     const { filed } = file({ title: "Beds rot", note: "Report m5: they rot.", item: "B-2" }, {}, carried);
+    // Why it isn't in its topic is said (RISA-5892).
+    expect(said.mock.calls.flat().join("\n")).toContain("B-2 goes to the inbox: ");
+    said.mockRestore();
     expect(filed.end).toBe("reopened");
     const now = hubItems().find((/** @type {any} */ i) => i.id === "B-2");
     expect([now.status, now.prd]).toEqual(["inbox", ""]);
