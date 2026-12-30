@@ -80,6 +80,7 @@
     "ciQuarantine",
     "failureCounts",
     "failureKind",
+    "checkWeight",
     "parseLog",
     "prdOf",
     "readTableFiles",

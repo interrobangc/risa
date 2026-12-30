@@ -1,9 +1,9 @@
 // What `risa check-and-land` (check-and-land.ts) does before its checks, in order: sync,
 // `hooks.landPrepare`, the doc budget (on the merge with the trunk, as `pr` and `land` read it, so that a doc
-// a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check and the PR. The first that
+// a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check (where GitHub's run doesn't make it: static-by.ts) and the PR. The first that
 // fails ends the attempt. Every step works in the landing's own worktree, a project's own command off its branch.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PREPARE_TRAILER, gitOut } from "../review/door.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
@@ -11,7 +11,9 @@ import { type Attempt, runHook, since, tail } from "./check-groups.ts";
 import { TreeRefused, configOf, installIn } from "./landing-tree.ts";
 import { DEFAULT_MIGRATIONS, checkBranch } from "./land-migrations.ts";
 import type { CheckRun } from "./landing-report.ts";
+import { LANDING_BRANCH } from "./landing-ref.ts";
 import { appendEvent, readRunLog } from "./run-log.ts";
+import type { StaticBy } from "./static-by.ts";
 import { plainDocs } from "./tip-checks.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
@@ -52,8 +54,22 @@ function docsSince(a: Attempt, from: string | undefined): string[] | null {
   }
 }
 
+/** Whose the static check of attempt A's tip is, by FILE (static-by.ts); this machine's when it can't say. */
+async function staticBy(a: Attempt, tip: string, file: string): Promise<StaticBy> {
+  const [out, log] = [a.file("static-by.json"), a.file("static-by.log")];
+  const args = [file, a.branch, "--base", a.trunk, "--tip", tip, "--main", a.main];
+  const env = { ...a.env, [LANDING_BRANCH]: a.branch };
+  const code = await a.groups.run(process.execPath, args, { cwd: a.dir, env, log, out });
+  try {
+    return JSON.parse(readFileSync(out, "utf8")) as StaticBy;
+  } catch {
+    // fallback: said in the landing's output; the check then runs here, as it did before
+    return { github: false, why: `whether GitHub's run makes it can't be told (exit ${code}: ${log})` };
+  }
+}
+
 /** The steps of attempt A, its tip then the commit the checks are of: null, or the step that failed. */
-export async function prepare(a: Attempt): Promise<CheckRun | null> {
+export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun | null> {
   const { branch, ref, topic, groups, runLog, trunk } = a;
   const dirty = () => a.git("status", "--porcelain");
   /** A prepare step: DO gives null when it passed, else what it failed on. Returned on a failure. */
@@ -198,11 +214,18 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
       const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
       return command("static", a.risa, lease, env, true);
     };
-    const docs = passedStatic ? null : docsSince(a, tips.at(-1));
+    const from = tips.at(-1);
+    const docs = passedStatic ? null : docsSince(a, from);
+    if (!passedStatic && !docs) {
+      const by = await staticBy(a, checked.tip, staticFile);
+      a.staticOnGithub = by.github;
+      a.out(`check-and-land: static check: ${by.github ? "left to GitHub" : "on this machine"}: ${by.why}`);
+    }
+    const here = !passedStatic && !a.staticOnGithub;
     const prettier = join(a.dir, "node_modules/.bin/prettier");
     if (docs && existsSync(prettier)) {
       a.out(
-        `check-and-land: static check: ${tips.at(-1)!.slice(0, 7)} passed it, and only docs changed since: their format alone`,
+        `check-and-land: static check: ${from!.slice(0, 7)} passed it, and only docs changed since: their format alone`,
       );
       const there = docs.filter((file) => existsSync(join(a.dir, file)));
       a.apart();
@@ -210,7 +233,7 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
         await step("static check", () =>
           command("static", prettier, ["--check", "--ignore-unknown", ...there], a.env, true),
         );
-    } else if (!passedStatic) await step("static check", staticCheck);
+    } else if (here) await step("static check", staticCheck);
     await step("worktree", async () => {
       const left = dirty() || (a.git("rev-parse", "HEAD") === checked.tip ? "" : "commits of its own");
       if (!left) return null;
@@ -220,8 +243,8 @@ export async function prepare(a: Attempt): Promise<CheckRun | null> {
         failed(`the static check changed files: make its changes and commit\n${left}`),
       );
     });
-    if (!passedStatic) a.rejoin();
-    if (!passedStatic) appendEvent(runLog, "land-static", { topic, attempt: a.n, ...checked });
+    if (here) a.rejoin();
+    if (here) appendEvent(runLog, "land-static", { topic, attempt: a.n, ...checked });
     a.tip = a.git("rev-parse", "HEAD");
     const open = lib('pr_for "$1"', branch);
     const pushed = gitOut(a.dir, "ls-remote", "origin", `refs/heads/${branch}`)?.split(/\s/)[0];

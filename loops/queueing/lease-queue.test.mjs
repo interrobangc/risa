@@ -21,6 +21,7 @@ it("puts waiters ahead of a taker by priority, age, how short they are, then the
       kind: "oven",
       pid: process.pid,
       worktree: "bakery",
+      project: null,
       check: "bake",
       ...fields,
     });

@@ -12,7 +12,7 @@
 //     --facts           the raw facts as JSON
 //
 // DIR defaults to the main checkout of the repo this file is in. Env: TRUNK
-// (dev), RISA_LEASE_ROOT (DIR/.loops/.lease), RISA_MIN_FREE_GB (10),
+// (dev), RISA_LEASE_ROOT (the machine's, shared/lease-root.ts), RISA_MIN_FREE_GB (10),
 // RISA_FREE_GB (overrides the df reading, for tests), RISA_SESSIONS_DIR
 // (DIR/.loops/.sessions), RISA_LANDING_DIR (DIR/.loops/.landing: the
 // landing journal).
@@ -224,12 +224,12 @@ function backlogLocks({ main, env, now }: Reading): LockFacts[] {
 }
 
 /**
- * Machine-wide leases (queueing's): reported; a dead holder is taken over by the next taker.
+ * This project's machine-wide leases (queueing's): reported; a dead holder is taken over by the next taker.
  * The old browser folder's are left out: no taker takes one over, so there is nothing to clear.
  */
 const leaseLocks = ({ loops, env }: Reading): LockFacts[] =>
   listLeases({ main: dirname(loops) }, { kinds: LEASE_KINDS, env })
-    .filter((l) => l.role === "holder" && !l.old)
+    .filter((l) => l.role === "holder" && !l.old && !l.project)
     .map((l) => ({
       kind: "lease",
       path: l.path,

@@ -6,6 +6,8 @@
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { minSecs } from "../shared/age.ts";
+import { leaseRoot } from "../shared/lease-root.ts";
+import { realish } from "../shared/paths.ts";
 import { dropDead } from "./core.ts";
 import { isKindName, kindDirs, readKinds } from "./kinds.ts";
 import {
@@ -41,6 +43,8 @@ export type Lease = {
   /** false for a slot just taken, whose holder has written nothing yet */
   recorded: boolean;
   worktree: string;
+  /** the project it is in, by its main checkout's name, when that isn't the one asked for; null: the one asked for, or it doesn't say */
+  project: string | null;
   label: string;
   pid: number | null;
   /** epoch seconds, as expect is seconds */
@@ -73,12 +77,27 @@ function orderOf(f: Fields): Lease["order"] {
   return /^\d+$/.test(f.started ?? "") ? [Number(f.started), 0] : null;
 }
 
-/** Where leases are: the main checkout whose worktrees share them, or, in queueing's own process, their folder. */
-export type Place = { main: string } | string;
+/**
+ * Where leases are, and who asks: the machine's (shared/lease-root.ts), asked by the project whose main
+ * checkout is MAIN, or those in the folder ROOT; or, as text, a folder alone, whose leases are then
+ * nobody else's.
+ */
+export type Place = { main: string; root?: string } | string;
 
-/** PLACE's folder of leases: the checkout's own, or the one RISA_LEASE_ROOT names. */
+/** PLACE's folder of leases. */
 export const rootOf = (place: Place, env: Env = process.env): string =>
-  typeof place === "string" ? place : env.RISA_LEASE_ROOT || join(place.main, ".loops", ".lease");
+  typeof place === "string" ? place : (place.root ?? leaseRoot(place.main, env));
+
+/** Of the main checkouts records name, the name of each that isn't PLACE's: two projects can each have a worktree of one name (RISA-5771). */
+function projectsBut(place: Place): (main: string | undefined) => string | null {
+  const here = typeof place === "string" ? "" : place.main && realish(place.main);
+  const known = new Map<string, string | null>();
+  return (main) => {
+    if (!here || !main) return null;
+    if (!known.has(main)) known.set(main, realish(main) === here ? null : basename(main));
+    return known.get(main)!;
+  };
+}
 
 /** The kinds to list under ROOT: the declared ones, then every other with a folder there. */
 export const kindsUnder = (root: string, declared: string[]): string[] => [
@@ -86,7 +105,7 @@ export const kindsUnder = (root: string, declared: string[]): string[] => [
 ];
 
 /**
- * Everyone on a lease at PLACE, kind by kind: its holders by
+ * Everyone on a lease at PLACE, whatever their project, kind by kind: its holders by
  * slot, each followed by those that joined it, the old folder's holders, then the waiters. KINDS:
  * the file declaring the kinds; ONLY: the kinds to read (default: all); UNLEASED: those running
  * without a lease too, then QUIET: the quiet runs' marks. One ps for the whole list, or none for the
@@ -112,6 +131,7 @@ export function listLeases(
 ): Lease[] {
   const root = rootOf(place, env);
   const declared = readKinds(kinds);
+  const projectOf = projectsBut(place);
   const found: { lease: Omit<Lease, "alive">; fields: Fields | null }[] = [];
   const add = (role: Lease["role"], kind: string, slot: number | null, path: string, old = false) => {
     const fields = readFields(path);
@@ -123,6 +143,7 @@ export function listLeases(
       lease: {
         ...{ role, kind, slot, path, old, recorded: !!fields },
         worktree: f.worktree ?? "",
+        project: projectOf(f.main),
         label: f.check ?? "",
         pid: numberOf(f.pid),
         started: numberOf(f.started),
@@ -160,11 +181,15 @@ export function listLeases(
   });
 }
 
+/** LEASE's worktree, after its project when that is another. */
+export const whoseLease = ({ project, worktree }: Pick<Lease, "project" | "worktree">): string =>
+  project ? `${project}/${worktree}` : worktree;
+
 /** LEASE in a line: "worktree: label (pid P, 3m12s)". */
 export function leaseLine(lease: Lease, now = Date.now()): string {
   if (!lease.recorded) return "(being taken)";
   const secs = lease.started ? Math.floor(now / 1000) - lease.started : 0;
-  return `${lease.worktree}: ${lease.label} (pid ${lease.pid ?? ""}, ${minSecs(secs)})`;
+  return `${whoseLease(lease)}: ${lease.label} (pid ${lease.pid ?? ""}, ${minSecs(secs)})`;
 }
 
 /** Removes the marks of the dead among LEASES that hold no slot: a killed waiter's, a quiet run's, or one's that ran without a lease. */
