@@ -132,6 +132,13 @@ export type DispatchState = PauseState & {
   coordinatorTold?: Record<string, string>;
   // Each topic whose worktree has no orchestrator and none coming → since when (RISA-4392, dead-lane.ts).
   deadLanes?: Record<string, string>;
+  /**
+   * Each topic parked as of the last tick that picked: a worktree with nobody in it, holding no lane (scheduling's
+   * lanesNow). Gone once its reopen is tried: from then on its lane is its own, a failed launch's too.
+   */
+  parkedLanes?: string[];
+  /** Those of parkedLanes that held a lane at that tick, as it couldn't tell (lanesNow's `unsure`). */
+  parkedUnsure?: string[];
   /** Each topic git gives no answer on, landed or not: since when, seen last, whether it was told, and its last cause of its own (unread-landing.ts). */
   landedUnread?: Record<string, { since: number; last: number; told?: true; why?: string }>;
   /** Each topic whose start here a fault holds (`*`: every topic's): since when, and when it was last seen (start-held.ts). */

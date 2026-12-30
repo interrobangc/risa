@@ -16,13 +16,16 @@ import { comeback } from "./pick-comeback.ts";
 import { selfEndBlock } from "./pick-standing.ts";
 import { hotfixLanes } from "./urgent-hotfix.ts";
 import type { Pick, PickFacts, PickSession } from "./pick-facts.ts";
-import type { PickView } from "./pick-view.ts";
+import type { RunningView } from "./pick-view.ts";
 
 /**
  * The reopen, or the ask for one more, that goes first (null: none); why each worktree's topic is passed over;
- * and the topics that are down.
+ * the topics that are down; and those parked, which hold no lane (RISA-6014): a prd/ worktree nobody is in and
+ * no reopen, resume, rotation, lander or closer is about to fill. UNSURE: those parked at the last tick that count now,
+ * as this one can't tell whether somebody is in them or whether they landed; they still come back as parked ones do.
+ * Neither ever rests on the view's lanes, as those are counted from PARKED (pick-view.ts).
  */
-export function reopenRule(facts: PickFacts, view: PickView) {
+export function reopenRule(facts: PickFacts, view: RunningView) {
   const {
     caps,
     now,
@@ -52,6 +55,8 @@ export function reopenRule(facts: PickFacts, view: PickView) {
   const worktreeWhy = new Map<string, string>();
   // The topics whose orchestrator is gone with no reopen, resume, ask or lander to come (RISA-4392).
   const down = new Set<string>();
+  const parked = new Set<string>();
+  const unsure = new Set<string>();
   /** Whether S is being rotated: marked, within the grace (an unreadable time: yes). */
   const beingRotated = (s: PickSession | undefined): boolean => {
     const at = asTime(s?.rotatingAt);
@@ -77,11 +82,14 @@ export function reopenRule(facts: PickFacts, view: PickView) {
   const atWorkBeside = (topic: string): number =>
     [...running].filter((t) => t !== topic && !gone.has(t)).length + urgentHotfixes;
   /**
-   * What a topic ended idle waits for though it may come back, or null: it is a start, never over the cap or
-   * the fixes' share (rule 5: a lane always stays for other work; the urgent topic aside), and the first in the queue: a lane that frees goes to it before any start (the reopen goes ahead of one).
+   * What a topic ended idle, or parked at the last tick, waits for though it may come back, or null: it is a start,
+   * never over the cap or the fixes' share, and the first in the queue: a lane that frees goes to it before any start
+   * (the reopen goes ahead of one). Its own lane, kept by one whose launch failed, is not counted against it.
    */
   const comebackWaits = (topic: string): string | null => {
-    const held = lanes.size + urgentHotfixes;
+    const held = [...lanes].filter((t) => t !== topic).length + urgentHotfixes;
+    const refused = entryOf(facts.refused, topic);
+    if (refused) return refused;
     if (workOff) return workOff;
     if (facts.busy) return "the machine is busy";
     if (held >= caps.prds) return `it waits for a lane, first in the queue (${held} of ${caps.prds} running)`;
@@ -113,21 +121,39 @@ export function reopenRule(facts: PickFacts, view: PickView) {
     /** WHY, for an orchestrator that nothing here brings back: its topic is down once it is known gone. */
     const staysDown = (text: string): string => {
       if (w.kind === "prd" && !s?.live && !s?.unknown) down.add(w.topic);
+      return rests(text);
+    };
+    /** WHY, for an orchestrator known gone (no lander, resume or rotation fills it) that nothing here brings back: its topic holds no lane. */
+    const rests = (text: string): string => {
+      if (w.kind === "prd" && gone.has(w.topic) && !unread) parked.add(w.topic);
       return text;
     };
+    // Parked at the last tick, or ended idle: its lane may have gone to another since, so once what parked it has
+    // passed it comes back as a start does, in its turn, and holds none till it is taken. A death out of a lane keeps
+    // that lane, and so does one whose launch failed on its way back (dispatch drops it from facts.parkedLanes then).
+    const failed = entryOf(facts.codexFailed, w.session) !== undefined;
+    const rested = w.kind === "prd" && !!facts.parkedLanes?.includes(w.topic);
+    const returning = w.kind === "prd" && gone.has(w.topic) && (rested || (!!idle && !failed));
+    // One whose launch failed has its project's lane, but the machine's went by with nobody in it: asked for again.
+    const gated = returning || (failed && w.kind === "prd") ? { returns: true as const } : {};
+    const waits = () => (returning || idle ? comebackWaits(w.topic) : null);
+    const over = reopensOf(w) >= MAX_REOPENS && (!idle || failed);
     // Neither landed nor not: a reopen, the closer's too, could start a finished topic again, and none is called down.
     // The user's hold keeps its own words, but for a done row.
     const onHold = flags(row).includes("hold") && !finished;
-    if (w.kind === "prd" && unreadWhy(w.topic) && !s?.live && !s?.unknown && !onHold)
-      why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
+    const unread = w.kind === "prd" && !!unreadWhy(w.topic) && !s?.live && !s?.unknown;
+    if (returning && !unread) parked.add(w.topic);
+    else if (rested && !s?.live && (unread || s?.unknown)) unsure.add(w.topic);
+    if (unread && !onHold) why = `${unreadWhy(w.topic)}: ${what} isn't live, and isn't reopened till it can`;
     else if (finished) why = staysDown("done; its worktree is left over");
     // The user's brake (or the answer "hold the topic"): a dead session stays down, the closer of a
     // done lander wave included (RISA-2571).
-    else if (flags(row).includes("hold") && !s?.live) why = `on hold; ${what} isn't live (not reopened)`;
+    else if (flags(row).includes("hold") && !s?.live)
+      why = rests(`on hold; ${what} isn't live (not reopened)`);
     // Signed off on purpose with `risa bye` (session.sh clears the mark on each start): no death (RISA-2902).
     else if (s?.bye && !s.live)
       why = staysDown(
-        `${what} signed off (risa bye): not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
+        `${what} signed off (risa bye): not reopened (${toolCmd.prd} rm ${w.name} frees its hot files)`,
       );
     // The lander's wave (fix-lander): its orchestrator was ended on purpose, and comes back once.
     else if (w.kind === "prd" && s?.lander === "running" && !s.live)
@@ -159,26 +185,28 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       why = staysDown(
         `${what} ended through ${toolCmd.prd} rm, its worktree left: not reopened (${toolCmd.prd} rm ${w.name} finishes it)`,
       );
-    else if (!s?.managed)
+    else if (!s?.managed) {
       why = s?.live ? `running, opened by hand` : `opened by hand, ${what} isn't live (left alone)`;
-    else if (s.live) why = w.kind === "plan" ? "being planned" : "running";
+      // With no record at all it may be a start under way or one that failed: only a list of the sessions tells.
+      if (s || (facts.sessions && !entryOf(facts.codexFailed, w.session))) rests(why);
+    } else if (s.live) why = w.kind === "plan" ? "being planned" : "running";
     else if (s.unknown) why = `${what}'s liveness unknown (ps failed): not reopened`;
     else if (s.resuming) why = `${what} stopped on a usage limit: the resume brings it back (not counted)`;
     else if (s.stalled)
       why = `${what} stopped on a usage limit: not reopened before its reset (the resume brings it back)`;
     else if (beingRotated(s)) why = `${what} is being rotated`;
-    else if (idle && !back) why = `down, its session ${howEnded}, its lane free: back once ${idleBack(idle)}`;
-    else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
-      why = `${what} ${idle ? howEnded : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
-    else if (idle && comebackWaits(w.topic)) why = `${howEnded}, and ${back}: ${comebackWaits(w.topic)}`;
+    else if (idle && !back)
+      why = rests(`down, its session ${howEnded}, its lane free: back once ${idleBack(idle)}`);
+    // What parks a topic is asked before what only holds its reopen (a drain, a login): a parked one frees its lane
+    // whatever holds it.
     // A standing topic's, ended by itself while it waits by order (RISA-5225): its named wait holds the reopen, at
     // most to its own time. Any other topic rests by the mark alone: one without it had something in hand or unread.
     // A death (a crash, a kill) with such a wait is reopened as any: the other work was its own.
     else if (!idle && w.kind === "prd" && s.selfEnded && standing(row) && waitHold && !waitHold.over)
-      why = `${what} ended itself; not reopened while ${waitHold.line}`;
+      why = rests(`${what} ended itself; not reopened while ${waitHold.line}`);
     else if (!idle && w.kind === "prd" && idleStanding(row))
       why = staysDown(
-        `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its lane)`,
+        `${what} died with nothing waiting: not reopened (${toolCmd.prd} rm ${w.name} frees its hot files)`,
       );
     else if (
       !idle &&
@@ -191,7 +219,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       selfEndBlock(row, facts.selfEnds?.[w.session], running, facts.waited)
     )
       why = staysDown(
-        `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its lane)`,
+        `${what} ended itself with nothing sliceable: not reopened or counted until new work appears (${toolCmd.prd} rm ${w.name} frees its hot files)`,
       );
     else if (
       !idle &&
@@ -205,24 +233,28 @@ export function reopenRule(facts: PickFacts, view: PickView) {
       // A self-ended standing orchestrator's reopen is its topic's start (RISA-2759): under the wave
       // minimum with no go it stays down, whatever came or went since its end.
       why = staysDown(
-        `${what} ended itself; ${cuttable(row)} waiting, under the wave minimum of ${caps.fixesMin}: not reopened or counted until it is met (a go: ${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its lane)`,
+        `${what} ended itself; ${cuttable(row)} waiting, under the wave minimum of ${caps.fixesMin}: not reopened or counted until it is met (a go: ${toolCmd.prd} dispatch --wave-go ${w.topic}; ${toolCmd.prd} rm ${w.name} frees its hot files)`,
       );
-    else if (reopensOf(w) >= MAX_REOPENS && (!idle || entryOf(facts.codexFailed, w.session))) {
-      const open = reopenAskOf(w.topic);
-      if (open) why = `${what} died after ${MAX_REOPENS} reopens; waits on ask ${open.id}`;
-      else {
-        why = `${what} died after ${MAX_REOPENS} reopens`;
-        reopen ??= {
-          action: "ask",
-          topic: w.topic,
-          session: w.session,
-          worktree: w.name,
-          why: `${w.session} died again after ${MAX_REOPENS} reopens`,
-          text: `${w.session} (${w.name}) died again after ${MAX_REOPENS} reopens. Reopen it once more, or hold ${w.topic}?`,
-          options: REOPEN_OPTIONS,
-          reasons: [],
-        };
-      }
+    else if (over && reopenAskOf(w.topic))
+      why = rests(`${what} died after ${MAX_REOPENS} reopens; waits on ask ${reopenAskOf(w.topic)?.id}`);
+    else if (holds(w.topic, w.kind === "plan" ? "plan" : "prd", s))
+      why = `${what} ${idle ? howEnded : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
+    else if (idle && waits()) why = `${howEnded}, and ${back}: ${waits()}`;
+    else if (waits()) why = `${what} isn't live and its lane was given up: ${waits()}`;
+    else if (gated.returns && entryOf(facts.refused, w.topic))
+      why = `${what} died; ${entryOf(facts.refused, w.topic)}`;
+    else if (over) {
+      why = `${what} died after ${MAX_REOPENS} reopens`;
+      reopen ??= {
+        action: "ask",
+        topic: w.topic,
+        session: w.session,
+        worktree: w.name,
+        why: `${w.session} died again after ${MAX_REOPENS} reopens`,
+        text: `${w.session} (${w.name}) died again after ${MAX_REOPENS} reopens. Reopen it once more, or hold ${w.topic}?`,
+        options: REOPEN_OPTIONS,
+        reasons: [],
+      };
     } else if (idle) {
       why = `${howEnded}, and ${back}: reopened`;
       reopen ??= {
@@ -232,6 +264,7 @@ export function reopenRule(facts: PickFacts, view: PickView) {
         worktree: w.name,
         why: `${w.session} ${idle.self ? howEnded : `was ${howEnded}`}, and ${back} (not counted)`,
         comeback: true,
+        ...gated,
         reasons: [],
       };
     } else if (w.kind === "prd" && atWorkBeside(w.topic) >= caps.prds)
@@ -246,11 +279,12 @@ export function reopenRule(facts: PickFacts, view: PickView) {
         session: w.session,
         worktree: w.name,
         why: `${w.session} died (reopen ${reopensOf(w) + 1} of ${MAX_REOPENS})${s.selfEnded && standing(row) && waitHold?.over ? `; ${waitHold.line}` : ""}`,
+        ...gated,
         reasons: [],
       };
     }
     worktreeWhy.set(w.topic, worktreeWhy.has(w.topic) ? `${worktreeWhy.get(w.topic)}; ${why}` : why);
   }
 
-  return { reopen, worktreeWhy, down };
+  return { reopen, worktreeWhy, down, parked, unsure };
 }

@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { branchKinds, loadConfig } from "../config/config.ts";
-import { downTopics, laneAccounts } from "../scheduling/door.ts";
-import type { Claims } from "../scheduling/door.ts";
+import { laneAccounts, lanesNow } from "../scheduling/door.ts";
+import type { Claims, PickFacts } from "../scheduling/door.ts";
 import { readRecord, writeRecord } from "../sessions/door.ts";
 import type { AccountsNow } from "./drain-reading.ts";
 import type { FleetDigest } from "./project-load.ts";
@@ -70,7 +70,7 @@ function branchMerged(
 /**
  * TARGET: the project on its store. LEAD: this machine leads it (or no lease is in use). CLAIMED: the topic this
  * tick starts or plans. ACCOUNT:
- * what a topic claimed again runs on.
+ * what a topic claimed again runs on. BACKON: the account a lane whose record names none runs on.
  */
 type Earlier = {
   fleet: FleetDigest | null;
@@ -79,9 +79,12 @@ type Earlier = {
   machine: string;
   lead: boolean;
   rows: { topic: string; state: string }[];
+  /** The pick's facts: which lanes are parked is judged on them. */
+  read: PickFacts;
   claimed: string | null;
   worktrees?: { name: string; branch: string; dir: string }[];
   account?: (topic: string) => string | null;
+  backOn?: (topic: string) => string;
 };
 
 /**
@@ -90,14 +93,26 @@ type Earlier = {
  * goes once its row reads done. The re-claim
  * (fleet-state-2-3): a topic this machine runs (runningHere over WORKTREES, the tick's list) with no claim row
  * for the project is claimed again as a start claims. No write on a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
- * tick is renewed onto the new account now, due or not. A down topic's names no account (RISA-5570).
+ * tick is renewed onto the new account now, due or not. A parked topic's names no account (RISA-5570).
  */
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
   name: "fleet: the lane step",
   runs: () => true,
   fails: "said",
   step({ p, g, env, mode: { dryRun } }, earlier, say) {
-    const { fleet, target, claims, machine, lead, rows, claimed, worktrees = [], account } = earlier;
+    const {
+      fleet,
+      target,
+      claims,
+      machine,
+      lead,
+      rows,
+      claimed,
+      worktrees = [],
+      account,
+      backOn,
+      read,
+    } = earlier;
     if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return;
     const { renewIn, landIn, dropIn, claimIn, runningHere } = fleet;
     const now = g.facts.now;
@@ -118,26 +133,38 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
             rows,
             prdBranch: (t) => kinds.branch("prd", t),
             planBranch: (t) => kinds.branch("plan", t),
-          }).filter((t) => !held.has(t))
+          }).filter((t) => !held.has(t) && t !== claimed)
         : [];
-    /** The account TOPIC's lane runs on by its record; null: none written, or it can't be read (said). */
+    const { parked: atRest, unsure } = lanesNow(read);
+    const parked = [...atRest].filter((t) => t !== claimed);
+    const unnamed = new Set(
+      claims.claims.filter((c) => c.project === project && !c.account).map((c) => c.topic),
+    );
+    /**
+     * The account TOPIC's lane runs on by its record; null: it can't be read (said), or none is written. A claim that
+     * names none either, as one parked does, gets the launch's own once it is a lane again, but for this tick's
+     * CLAIMED: its account went out with the claim. One nobody can tell of keeps the claim as it is: back in its
+     * account's budget it goes by a claim alone.
+     */
     const accountOf = (topic: string) => {
+      if (topic === claimed || unsure.has(topic)) return null;
       try {
-        const on: unknown = readRecord(p.sessions, `prd-${topic}`)?.account;
-        return typeof on === "string" && on ? on : null;
+        const record = readRecord(p.sessions, `prd-${topic}`);
+        const on: unknown = record?.account;
+        if (typeof on === "string" && on) return on;
+        return record && unnamed.has(topic) ? (backOn?.(topic) ?? null) : null;
       } catch (e) {
         say(`fleet: prd-${topic}'s record unread: ${(e as Error).message}`);
         return null;
       }
     };
-    const down = [...downTopics(g.facts)];
     const { lines } = fleet.laneStep({
       project,
       machine,
       lanes,
       claims,
       accountOf,
-      down,
+      down: parked,
       renew: (c, on) =>
         dryRun ||
         renewIn(target.store, {
@@ -159,7 +186,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
           project,
           topic,
           machine,
-          account: down.includes(topic) ? null : (account?.(topic) ?? null),
+          account: parked.includes(topic) || unsure.has(topic) ? null : (account?.(topic) ?? null),
           at,
         }),
     });

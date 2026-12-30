@@ -23,7 +23,7 @@ import type { By } from "../shared/written-by.ts";
 import type { PickFacts } from "./pick-facts.ts";
 import type { Claim, Claims } from "./claim-rules.ts";
 import { BUDGET_FILE, DEFAULT_CAPS, MAX_ROW_LANES } from "./caps.ts";
-import { downTopics, runningTopics } from "./pick-holds.ts";
+import { lanesNow } from "./pick-view.ts";
 import { FleetError, RECORDS_V, SOURCES } from "./ledger.ts";
 
 export type Budget = {
@@ -282,9 +282,8 @@ export function applyBudget<F extends PickFacts>(
     const share = typeof row?.lanes === "number" ? row.lanes : 0;
     reserved += Math.max((d.lanes?.running ?? []).length, share);
   }
-  // Running here as the pick counts it: a prd/ worktree or a running row, less a topic down idle.
-  const down = downTopics(facts);
-  const running = [...runningTopics(facts)].filter((t) => !down.has(t)).length;
+  // Running here as the pick counts it: a prd/ worktree or a running row, less a parked topic.
+  const running = lanesNow(facts).held.size;
   const own = facts.caps?.prds ?? DEFAULT_CAPS.prds;
   const cap = Math.max(running, Math.min(own, budget.lanes - reserved));
   if (cap >= own) return { facts, notes };

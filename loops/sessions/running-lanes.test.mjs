@@ -41,5 +41,19 @@ describe("runningLanes", () => {
     };
     expect(runningLanes(machine, { proc, now: NOW })).toBe(2);
     expect(runningLanes(null, { proc, now: NOW })).toBe(0);
+    // One whose launch is out counts, but against itself; one cut off no longer does.
+    const launch = (/** @type {number} */ ago) =>
+      put("pantry", "prd-lids", {
+        kind: "prd",
+        managed: true,
+        pid: 102,
+        launchingAt: new Date(NOW - ago * 60_000).toISOString(),
+      });
+    launch(1);
+    expect(runningLanes(machine, { proc, now: NOW })).toBe(3);
+    const but = { dir: join(root, "pantry", ".loops", ".sessions"), name: "prd-lids" };
+    expect(runningLanes(machine, { proc, now: NOW, but })).toBe(2);
+    launch(11);
+    expect(runningLanes(machine, { proc, now: NOW })).toBe(2);
   });
 });

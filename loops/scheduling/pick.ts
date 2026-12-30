@@ -44,7 +44,13 @@
 //      dead session. A dead prd session whose lane is gone is not reopened (RISA-5163): while
 //      the lanes at work without it (the other running topics whose session isn't known gone, and
 //      the urgent hotfixes) fill the lane cap, it waits for one, uncounted; the closer and the
-//      "died again" ask don't wait.
+//      "died again" ask don't wait. A worktree nobody is in and nothing here is about to fill is parked
+//      (RISA-6014): on hold, signed off, landed or done, ended with nothing to do or on a named wait, opened by
+//      hand and left, or waiting on the "died again" answer. It holds no lane, in the cap, the fixes' share or beside
+//      an `alone` topic, and keeps its hot files. Once it may come back it does as a start: first in the queue,
+//      never over the cap or the share (facts.parkedLanes, the last tick's), and by the machine's cap and its
+//      account's budget too (`returns`: dispatch claims it as a start). A death out of a lane, a rotation, a resume
+//      to come, a lander's wave and a return whose launch failed keep theirs.
 //   3. Busy (the load gate): no start, but a plan (RISA-5621: a planner mostly reads and writes, and the
 //      machine may be busy all night), and reopens. Draining or limited
 //      (scheduling's, facts.drain): no start, plan, reopen or reopen ask, except that
