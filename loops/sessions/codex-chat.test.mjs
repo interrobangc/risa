@@ -186,12 +186,11 @@ main(["--cli", "codex", ...args], (s) => {
     s.send("m1");
     await wait(() => s.logged("companion died").length === 1, "the companion's death");
     await wait(() => (times ? s.entered("m1") === 1 : s.left().length > 0), "what became of it");
-    await sleep(700);
     expect(existsSync(mark)).toBe(true);
-    expect([s.given("m1"), s.entered("m1"), s.left()]).toEqual([times, times, left]);
-    // The next one goes its way.
+    // The next one goes its way: the companion started again has dealt with m1 by then.
     s.send("m2");
     await wait(() => s.entered("m2") === 1, "the next message");
+    expect([s.given("m1"), s.entered("m1"), s.left()]).toEqual([times, times, left]);
   });
 });
 

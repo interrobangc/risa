@@ -3,6 +3,7 @@
 // is a fake launchctl whose `bootstrap` starts `dispatch --every <the unit's> --service`
 // as the unit would; nothing touches the real launchd. Nothing starts claude.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { secs } from "../test-support/scaled-secs.ts";
@@ -273,26 +274,19 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
   );
 
   it(
-    "a plain start reloads the unit and takes no lock itself",
+    "a --restart clears a stop's mark and the service start runs; after --stop a service start stays down",
     async () => {
-      const r = dispatch([]);
+      // The mark a --stop leaves (the one below reads the same).
+      const stopped = { pid: 99999999, stoppedAt: new Date().toISOString(), why: "SIGTERM", by: "--stop" };
+      writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ stopped }));
+      const r = dispatch(["--restart"]);
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
-      const now = /** @type {number} */ (lockHolder(lock));
-      expect(now).toBeTruthy();
-      expect(argsOf(now)).toContain("--service");
-      expect(verbs()).toContain("bootstrap");
-      expect(calls("pnpm")).toEqual([]);
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "after --stop a service start stays down; a --restart clears the mark and the service start runs",
-    async () => {
-      expect(dispatch(["--restart"]).status).toBe(0);
       const first = /** @type {number} */ (lockHolder(lock));
-      expect(dispatch(["--stop"]).stdout).toContain(`Stopped the dispatcher (pid ${first})`);
+      expect(first).toBeTruthy();
+      expect(dstate().stopped).toBeNull();
+
+      expect(dispatch(["--stop"]).stdout).toEqual(lineWith(/^Stopped\b/, `${first}`));
       expect(dstate().stopped).toMatchObject({ pid: first, why: "SIGTERM", by: "--stop" });
 
       // As launchd would at the next login.
@@ -301,22 +295,21 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       expect(lockHolder(lock)).toBeNull();
       expect(logText()).toContain("stopped on purpose by --stop");
       expect(dstate().stopped).toMatchObject({ by: "--stop" });
-
-      const r = dispatch(["--restart"]);
-      expect(r.stderr).toBe("");
-      expect(r.status).toBe(0);
-      const now = lockHolder(lock);
-      expect(now).toBeTruthy();
-      expect(dstate().stopped).toBeNull();
     },
     scaledWait(60_000),
   );
 
   it(
-    "after a stray TERM (no stop request) a service start runs",
+    "a plain start reloads the unit and takes no lock itself; after a stray TERM (no stop request) a service start runs",
     async () => {
-      expect(dispatch(["--restart"]).status).toBe(0);
+      const r = dispatch([]);
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
       const first = /** @type {number} */ (lockHolder(lock));
+      expect(first).toBeTruthy();
+      expect(argsOf(first)).toContain("--service");
+      expect(verbs()).toContain("bootstrap");
+      expect(calls("pnpm")).toEqual([]);
       process.kill(first, "SIGTERM");
       await until(
         () => !alive(first) && existsSync(join(loops, ".dispatch.json")) && dstate().stopped,

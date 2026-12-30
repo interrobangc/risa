@@ -161,9 +161,11 @@ export function backlog(
 /** Registers the file's hooks: an in-process hub, then each test's own project, store and hub. */
 export function useToHubFixture() {
   /** @type {() => void} */ let ownHub;
-  beforeAll(() => {
+  /** @type {{ url: string, drop: () => Promise<void> }} the migrated hub each test's is a copy of */ let template;
+  beforeAll(async () => {
     ownHub = inProcHub();
     root = realpathSync(tempDir("backlog-to-hub-"));
+    template = await freshHub(join(root, "template-hub"));
     const b = fmt.parse(FORM, SEED);
     const a = fmt.parse(
       FORM,
@@ -172,15 +174,16 @@ export function useToHubFixture() {
     texts = { backlog: fmt.render(FORM, b), archive: fmt.render(FORM, a) };
     expect(normal(FORM, texts)).toBe(true);
   });
-  afterAll(() => {
+  afterAll(async () => {
     ownHub?.();
+    await template?.drop();
     removeTemp(root);
   });
 
   beforeEach(async () => {
     const base = join(root, `t-${Math.random().toString(36).slice(2, 8)}`);
     mkdirSync(base);
-    ({ url: hub, drop: dropHub } = await freshHub(join(base, "hub")));
+    ({ url: hub, drop: dropHub } = await freshHub(join(base, "hub"), undefined, { template: template.url }));
     const remote = join(base, "store.git");
     git(base, "init", "-q", "--bare", remote);
     const dir = join(base, "sample");

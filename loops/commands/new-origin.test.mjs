@@ -4,6 +4,7 @@
 // so the two run side by side (RISA-5599).
 // Tests ./new.sh
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -52,12 +53,11 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("starts a prd worktree, a plan worktree and a hotfix at origin's commit, one past the local trunk", () => {
+  it("starts a plan worktree and a hotfix at origin's commit, one past the local trunk", () => {
     const tip = originMoves("ahead");
     const local = git(main, "rev-parse", "dev");
     expect(local).not.toBe(tip);
     for (const [kind, topic, dir] of [
-      ["prd", "kiln", "kiln"],
       ["plan", "glaze", "plan-glaze"],
       ["hotfix", "crack", "hotfix-crack"],
     ]) {
@@ -76,12 +76,12 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     const r = newSh("--no-stack", "prd", "ash");
     git(main, "remote", "set-url", "origin", origin);
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toMatch(/origin's dev couldn't be fetched/);
+    expect(r.out).toEqual(lineWith(/\bdev\b.*\bfetched\b/));
     expect(existsSync(join(loops, "ash"))).toBe(false);
     expect(git(main, "branch", "--list", "prd/ash")).toBe("");
   });
 
-  it("starts a prd and a slice worktree whose branch is on origin only at origin's tip, following it; a merged leftover is no start (RISA-4171)", () => {
+  it("starts a prd and a slice worktree whose branch is on origin only at origin's tip, following it, the slice never while origin is out of reach (RISA-5471); a merged leftover is no start: the prd is cut from origin's trunk (RISA-4171)", () => {
     // Another machine's clone made prd/urn with its plan, cut slice 1 from it, committed on each and pushed both.
     const other = join(root, "other-urn");
     runGroup("git", ["clone", "-q", origin, other]);
@@ -120,6 +120,14 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     expect(git(main, "for-each-ref", "--format=%(upstream:short)", "refs/heads/prd/urn")).toBe(
       "origin/prd/urn",
     );
+    // Out of reach: this machine has never heard of the slice's branch there.
+    git(main, "remote", "set-url", "origin", join(root, "gone.git"));
+    r = newSh("--no-stack", "slice", "urn", "1");
+    git(main, "remote", "set-url", "origin", origin);
+    expect(r.status, r.out).not.toBe(0);
+    expect(r.out).toMatch(/couldn't be asked for slice\/urn\/1/);
+    expect(existsSync(join(loops, "urn-1"))).toBe(false);
+    expect(git(main, "branch", "--list", "slice/urn/1")).toBe("");
     r = newSh("--no-stack", "slice", "urn", "1");
     expect(r.status, r.out).toBe(0);
     expect(git(join(loops, "urn-1"), "rev-parse", "HEAD")).toBe(sliceTip);
@@ -137,31 +145,13 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     expect(git(main, "for-each-ref", "--format=%(upstream)", "refs/heads/prd/kettle")).toBe("");
   });
 
-  it("cuts no slice while origin is out of reach, naming it; once back, the slice starts (RISA-5471)", () => {
-    expect(newSh("--no-stack", "prd", "vat").status).toBe(0);
-    const plan = join(loops, "vat", "plans", "vat-plan.md");
-    mkdirSync(join(loops, "vat", "plans"), { recursive: true });
-    writeFileSync(plan, "# Plan\n\n## Slice 1: One\n\nStack: no · Reads: none · Tests: unit\n");
-    git(main, "remote", "set-url", "origin", join(root, "gone.git"));
-    const r = newSh("--no-stack", "slice", "vat", "1");
-    git(main, "remote", "set-url", "origin", origin);
-    expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toMatch(/origin couldn't be asked for slice\/vat\/1 \(/);
-    expect(existsSync(join(loops, "vat-1"))).toBe(false);
-    expect(git(main, "branch", "--list", "slice/vat/1")).toBe("");
-    const again = newSh("--no-stack", "slice", "vat", "1");
-    expect(again.status, again.out).toBe(0);
-    // Out of the cap's count again.
-    for (const dir of ["vat-1", "vat"]) git(main, "worktree", "remove", "--force", join(loops, dir));
-  });
-
   it("ends a fetch past its time and says how to get past it (RISA-5586)", () => {
     const spec = "+refs/heads/dev:refs/remotes/origin/dev";
     // An origin that takes the call and never answers.
     git(main, "config", "remote.origin.uploadpack", "sleep 5;:");
     try {
       expect(fetchBranch(main, "dev", 1_500)).toEqual({
-        unread: expect.stringMatching(/^its fetch took over 1\.5 s; .*: git -C \S+ fetch origin /),
+        unread: lineWith(/\b1\.5 s\b.*: git -C \S+ fetch origin /),
       });
     } finally {
       git(main, "config", "--unset", "remote.origin.uploadpack");

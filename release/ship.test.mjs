@@ -1,11 +1,11 @@
 // Risa's ship hooks (release/ship.ts), against a throwaway repo with a bare origin,
-// tags v0.1.0 and v0.2.0, and a fake `gh` whose runs are a file the test writes.
+// tags v0.1.0 and v0.2.0, and a fake `gh` whose runs are files the test writes. A hook runs in this
+// process but where a case is about its arguments or its exit.
 // Nothing here pushes to the real origin, tags this repo or writes the real ~/.risa.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -13,40 +13,42 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  Refusal,
   bumpChangelog,
   bumpPackage,
   changelogGap,
+  check,
   ciVerdict,
   highestTag,
+  notify,
   parseTags,
   requireCi,
   requireReleaseCi,
   ship,
 } from "./ship.ts";
 import { compareVersions } from "../loops/shared/versions.ts";
+import { inProcess } from "../loops/test-support/in-process.ts";
 import { lineWith } from "../loops/test-support/line-with.ts";
+import { copyFixture, removeTemp, tempDir } from "../loops/test-support/test-temp.mjs";
 
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
   `{\n  "name": "sample-tool",\n  "version": "${v}",\n  "private": true\n}\n`;
 const CHANGELOG = "# Changelog\n\n## Unreleased\n\n- A sample change.\n\n## v0.2.0\n\n- An older one.\n";
 
-// gh run list --commit <sha>: the runs $GH_RUNS (a JSON file: sha → runs) holds for it.
-const GH = `#!/usr/bin/env node
-const { readFileSync } = require("node:fs");
-const args = process.argv.slice(2);
-if (args[0] !== "run" || args[1] !== "list") { console.error("unexpected gh " + args.join(" ")); process.exit(1); }
-const sha = args[args.indexOf("--commit") + 1];
-const runs = JSON.parse(readFileSync(process.env.GH_RUNS, "utf8"))[sha] ?? [];
-console.log(JSON.stringify(runs.map((r, i) => ({ databaseId: i + 1, headSha: sha, headBranch: "main",
-  status: r.status ?? "completed", conclusion: r.conclusion ?? "success", createdAt: "2026-01-0" + (i + 1) + "T00:00:00Z",
-  url: "https://example.test/run/" + (i + 1), workflowName: r.workflow ?? "CI", attempt: 1 }))));
+// gh run list --commit <sha>: the runs $GH_RUNS (a folder: a file per sha) holds for it.
+const GH = `#!/bin/sh
+[ "$1 $2" = "run list" ] || { echo "unexpected gh $*" >&2; exit 1; }
+while [ $# -gt 0 ]; do
+  [ "$1" = --commit ] && { cat "$GH_RUNS/$2" 2>/dev/null || echo "[]"; exit 0; }
+  shift
+done
+echo "[]"
 `;
 
 let root = "",
@@ -70,34 +72,69 @@ const commit = (/** @type {Record<string, string>} */ files, /** @type {string} 
 const green = (/** @type {string} */ sha) => {
   runs[sha] = [{}];
 };
-const hook = (/** @type {string} */ verb, /** @type {string} */ version, extra = {}) => {
-  writeFileSync(join(root, "runs.json"), JSON.stringify(runs));
-  const r = spawnSync(process.execPath, [SCRIPT, verb, version], {
+/** The environment a hook runs in, with EXTRA, its fake GitHub answering what `runs` holds. */
+const envOf = (extra = {}) => {
+  const dir = join(root, "runs");
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir);
+  for (const [sha, list] of Object.entries(runs))
+    writeFileSync(
+      join(dir, sha),
+      JSON.stringify(
+        list.map((/** @type {any} */ r, i) => ({
+          databaseId: i + 1,
+          headSha: sha,
+          headBranch: "main",
+          status: r.status ?? "completed",
+          conclusion: r.conclusion ?? "success",
+          createdAt: `2026-01-0${i + 1}T00:00:00Z`,
+          url: `https://example.test/run/${i + 1}`,
+          workflowName: r.workflow ?? "CI",
+          attempt: 1,
+        })),
+      ),
+    );
+  return {
+    ...process.env,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    HOME: join(root, "home"),
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_SHIPS_DIR: join(root, "ships"),
+    RISA_ASKS_DIR: join(root, "asks"),
+    GH_RUNS: dir,
+    ...extra,
+  };
+};
+/** The hook as the ship runs it, a process of its own. */
+const hook = (/** @type {string[]} */ words, extra = {}) => {
+  const r = spawnSync(process.execPath, [SCRIPT, ...words], {
     cwd: repo,
     encoding: "utf8",
-    env: {
-      ...process.env,
-      PATH: `${join(root, "bin")}:${process.env.PATH}`,
-      HOME: join(root, "home"),
-      RISA_MACHINE_CONFIG: join(root, "machine.json"),
-      RISA_SHIPS_DIR: join(root, "ships"),
-      RISA_ASKS_DIR: join(root, "asks"),
-      GH_RUNS: join(root, "runs.json"),
-      ...extra,
-    },
+    env: envOf(extra),
   });
   return { status: r.status, out: r.stdout, err: r.stderr };
 };
+/** The hook VERB in this process. */
+const here = async (
+  /** @type {typeof check | typeof notify} */ verb,
+  /** @type {string} */ version,
+  extra = {},
+) => {
+  const refused = (/** @type {unknown} */ e) => e instanceof Refusal;
+  const r = await inProcess(() => verb(version), { env: envOf(extra), cwd: repo, refused });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+};
 
-beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), "release-ship-")));
-  repo = join(root, "repo");
-  origin = join(root, "origin.git");
-  runs = {};
-  mkdirSync(join(root, "bin"));
-  mkdirSync(join(root, "home"));
-  writeFileSync(join(root, "bin", "gh"), GH);
-  chmodSync(join(root, "bin", "gh"), 0o755);
+/** The repo and its origin, built once; a case that needs them starts from a copy. */
+let template = "";
+beforeAll(() => {
+  template = realpathSync(tempDir("release-ship-template-"));
+  repo = join(template, "repo");
+  origin = join(template, "origin.git");
+  mkdirSync(join(template, "bin"));
+  mkdirSync(join(template, "home"));
+  writeFileSync(join(template, "bin", "gh"), GH);
+  chmodSync(join(template, "bin", "gh"), 0o755);
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", origin]);
   execFileSync("git", ["init", "-q", "-b", "main", repo]);
   git("config", "user.email", "t@example.com");
@@ -114,9 +151,20 @@ beforeEach(() => {
   commit({ "src/a.mjs": "2\n", "plans/backlog.md": "# Backlog\n" }, "feat: a change");
   git("push", "-q", "origin", "main", "--tags");
 });
-afterEach(() => {
-  rmSync(root, { recursive: true, force: true });
+afterAll(() => {
+  if (template) removeTemp(template);
 });
+const ownRepo = () => {
+  beforeEach(() => {
+    root = copyFixture(template, "release-ship-", ["repo"]);
+    repo = join(root, "repo");
+    origin = join(root, "origin.git");
+    runs = {};
+  });
+  afterEach(() => {
+    removeTemp(root);
+  });
+};
 
 describe("the helpers", () => {
   it("compares versions and finds the highest tag", () => {
@@ -342,87 +390,91 @@ describe("changelogGap (RISA-1228)", () => {
 });
 
 describe("check", () => {
-  it("passes a green tip above the highest tag and prints it", () => {
+  ownRepo();
+  it("passes a green tip above the highest tag and prints it", async () => {
     const tip = git("rev-parse", "HEAD");
     green(tip);
-    const r = hook("check", "0.2.1");
+    const r = hook(["check", "0.2.1"]);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(r.out).toBe(`tip=${tip}\n`);
   });
 
-  it("refuses a tagged version and one not above the highest tag", () => {
+  it("refuses a tagged version and one not above the highest tag", async () => {
     green(git("rev-parse", "HEAD"));
-    const tagged = hook("check", "0.2.0");
+    const tagged = hook(["check", "0.2.0"]);
     expect(tagged.status).toBe(1);
     expect(tagged.err).toMatch(/v0\.2\.0\b.*\balready tagged\b/);
-    const below = hook("check", "0.1.9");
+    const below = await here(check, "0.1.9");
     expect(below.status).toBe(1);
     expect(below.err).toMatch(/0\.1\.9\b.*v0\.2\.0\b/);
   });
 
-  it("refuses a failed, running or missing CI run, each saying why", () => {
+  it("refuses a failed, running or missing CI run, each saying why", async () => {
     const tip = git("rev-parse", "HEAD");
     runs[tip] = [{ conclusion: "failure" }];
-    expect(hook("check", "0.2.1")).toMatchObject({
+    expect(await here(check, "0.2.1")).toMatchObject({
       status: 1,
       err: expect.stringMatching(/CI\b.*failure/),
     });
     runs[tip] = [{ status: "in_progress", conclusion: "" }];
-    expect(hook("check", "0.2.1")).toMatchObject({
+    expect(await here(check, "0.2.1")).toMatchObject({
       status: 1,
       err: expect.stringMatching(/still running/),
     });
     // Another workflow's run is not CI's.
     runs[tip] = [{ workflow: "Pages" }];
-    expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run\b/) });
+    expect(await here(check, "0.2.1")).toMatchObject({
+      status: 1,
+      err: expect.stringMatching(/no CI run\b/),
+    });
   });
 
-  it("passes an empty ## Unreleased over a fix since the tag, saying it will draft (RISA-1228, RISA-1800)", () => {
+  it("passes an empty ## Unreleased over a fix since the tag, saying it will draft (RISA-1228, RISA-1800)", async () => {
     const tip = commit(
       { "CHANGELOG.md": "# Changelog\n\n## Unreleased\n\n## v0.2.0\n" },
       "fix(tool): a sample fix",
     );
     git("push", "-q", "origin", "main");
     green(tip);
-    const r = hook("check", "0.2.1");
+    const r = await here(check, "0.2.1");
     expect(r.status).toBe(0);
     expect(r.out).toMatch(
       new RegExp(`^changelog=will draft\\b(?=.*\\b2 feat/fix commits)(?=.*v0\\.2\\.0).*\ntip=${tip}\n$`),
     );
   });
 
-  it("passes a green commit followed only by a backlog commit", () => {
+  it("passes a green commit followed only by a backlog commit", async () => {
     const base = git("rev-parse", "HEAD");
     green(base);
     commit({ "plans/backlog.md": "# Backlog\n\n- RISA-1: a new item\n" }, "docs(backlog): an item");
     git("push", "-q", "origin", "main");
-    const r = hook("check", "0.2.1");
+    const r = await here(check, "0.2.1");
     expect(r.status).toBe(0);
     expect(r.out).toBe(`tip=${base}\n`);
   });
 
-  it("takes RISA_SHIP_AT's first-parent commit though origin/main moved past it (RISA-1453)", () => {
+  it("takes RISA_SHIP_AT's first-parent commit though origin/main moved past it (RISA-1453)", async () => {
     const at = git("rev-parse", "HEAD");
     green(at);
     const later = commit({ "src/a.mjs": "3\n" }, "feat: a later change");
     green(later);
     git("push", "-q", "origin", "main");
-    const r = hook("check", "0.2.1", { RISA_SHIP_AT: at.slice(0, 10) });
+    const r = await here(check, "0.2.1", { RISA_SHIP_AT: at.slice(0, 10) });
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(r.out).toBe(`tip=${at}\n`);
-    expect(hook("check", "0.2.1").out).toBe(`tip=${later}\n`);
+    expect((await here(check, "0.2.1")).out).toBe(`tip=${later}\n`);
   });
 
-  it("refuses a RISA_SHIP_AT off origin/main's first parents, or one only plans/ changes (RISA-1453)", () => {
+  it("refuses a RISA_SHIP_AT off origin/main's first parents, or one only plans/ changes (RISA-1453)", async () => {
     const tip = git("rev-parse", "HEAD");
     green(tip);
     git("checkout", "-qb", "side");
     const side = commit({ "src/a.mjs": "side\n" }, "feat: a side change");
     green(side);
     git("checkout", "-q", "main");
-    const off = hook("check", "0.2.1", { RISA_SHIP_AT: side });
+    const off = await here(check, "0.2.1", { RISA_SHIP_AT: side });
     expect(off.status).toBe(1);
     expect(off.err).toEqual(lineWith(`RISA_SHIP_AT=${side}`, "origin/main"));
     expect(off.out).toBe("");
@@ -432,14 +484,15 @@ describe("check", () => {
     );
     green(plans);
     git("push", "-q", "origin", "main");
-    const only = hook("check", "0.2.1", { RISA_SHIP_AT: plans });
+    const only = await here(check, "0.2.1", { RISA_SHIP_AT: plans });
     expect(only.status).toBe(1);
     expect(only.err).toEqual(lineWith(`RISA_SHIP_AT=${plans}`, "plans/"));
-    expect(hook("check", "0.2.1", { RISA_SHIP_AT: "--all" }).err).toMatch(/isn't a sha/);
+    expect((await here(check, "0.2.1", { RISA_SHIP_AT: "--all" })).err).toMatch(/isn't a sha/);
   });
 });
 
 describe("ship: a release branch (RISA-1165)", () => {
+  ownRepo();
   /** @type {string[]} */
   let out = [];
   /** @type {any} */
@@ -706,7 +759,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     const ci = fakeCi();
     await ship("0.2.1", ci.deps);
     expect(ci.requests).toEqual([]);
-    expect(out.join("")).toMatch(/v0\.2\.1\b.*\balready on origin\b[^]*merge=/);
+    expect(out.join("")).toMatch(/v0\.2\.1\b.*\balready on origin\b[^]*\nmerge=/);
     expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${release}`);
   });
 
@@ -745,6 +798,7 @@ describe("ship: a release branch (RISA-1165)", () => {
 });
 
 describe("notify's link (RISA-1456)", () => {
+  ownRepo();
   /** A release's install in HOME's releases folder: its bin/risa and package.json; its bin/risa. */
   const release = (/** @type {string} */ version) => {
     const dir = join(root, "home", ".risa", "releases", `v${version}`);
@@ -763,9 +817,9 @@ describe("notify's link (RISA-1456)", () => {
   };
   const steps = (/** @type {string} */ out) => out.split("\n").filter((l) => l.startsWith("step="));
 
-  it("relinks a link to an older release and says so instead of the ask", () => {
+  it("relinks a link to an older release and says so instead of the ask", async () => {
     const { link, shipped } = setUp();
-    const r = hook("notify", "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "" });
+    const r = await here(notify, "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "" });
     expect(steps(r.out)).toEqual([`step=relinked ${link}: v0.2.0 → v0.2.1`]);
     expect(r.out).not.toContain("ln -sf");
     expect(readlinkSync(link)).toBe(shipped);
@@ -773,17 +827,8 @@ describe("notify's link (RISA-1456)", () => {
 
   it("with --no-link keeps the ask and the link", () => {
     const { link, shipped } = setUp();
-    const r = spawnSync(process.execPath, [SCRIPT, "notify", "0.2.1", "--no-link"], {
-      cwd: repo,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        HOME: join(root, "home"),
-        RISA_MACHINE_CONFIG: join(root, "machine.json"),
-        RISA_BIN_LINK: link,
-      },
-    });
-    expect(steps(r.stdout)).toEqual([
+    const r = hook(["notify", "0.2.1", "--no-link"], { RISA_BIN_LINK: link, RISA_NO_LINK: "" });
+    expect(steps(r.out)).toEqual([
       expect.stringMatching(
         new RegExp(
           `(?=.*v0\\.2\\.0\\b)(?=.*v0\\.2\\.1\\b).*ln -sf ${dirname(dirname(shipped))}/bin/risa ${link}$`,
@@ -793,16 +838,17 @@ describe("notify's link (RISA-1456)", () => {
     expect(readlinkSync(link)).toBe(release("0.2.0"));
   });
 
-  it("RISA_NO_LINK=1 (risa ship --no-link) keeps the ask too", () => {
+  it("RISA_NO_LINK=1 (risa ship --no-link) keeps the ask too", async () => {
     const { link } = setUp();
-    const r = hook("notify", "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "1" });
+    const r = await here(notify, "0.2.1", { RISA_BIN_LINK: link, RISA_NO_LINK: "1" });
     expect(steps(r.out)).toEqual([expect.stringMatching(/v0\.2\.1\b.*ln -sf /)]);
   });
 });
 
 describe("usage", () => {
+  ownRepo();
   it("refuses usage it can't read", () => {
-    expect(hook("deploy", "0.2.1").status).toBe(2);
-    expect(hook("check", "next").status).toBe(2);
+    expect(hook(["deploy", "0.2.1"]).status).toBe(2);
+    expect(hook(["check", "next"]).status).toBe(2);
   });
 });

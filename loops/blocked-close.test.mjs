@@ -162,7 +162,7 @@ describe("finishDecision with only a blocked item left", () => {
   it("with no worktree left, is clean and offers no line to mark the row done", () => {
     const d = finishDecision(facts({ worktree: null, slot: null, sessions: [] }));
     expect(d?.kind).toBe("clean");
-    expect(d?.why).toBe("landed; RC-16 blocked: not marked done");
+    expect(d?.why).toMatch(/\bRC-16 blocked\b/);
   });
 
   it("stays running with a slice left", () => {
@@ -178,7 +178,7 @@ describe("finishDecision with only a blocked item left", () => {
   });
 });
 
-describe("rm on a topic with no slice left and only a blocked item", () => {
+describe("rm on a topic with no slice left and blocked or triaged items", () => {
   useRotateRepo();
   const REGISTRY = `# Backlog tracker
 
@@ -191,58 +191,6 @@ The registry.
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
 | \`blk\` | — | — | — | a blocked item left |
-
-## Items
-
-### B-1 · bug · Done already
-
-- status: landed
-- prd: blk
-
-### B-2 · bug · Waits on another project
-
-- status: blocked
-- prd: blk
-- waits: RC-11
-`;
-
-  beforeAll(() => {
-    writeFileSync(join(main, "plans/backlog.md"), REGISTRY);
-    writeFileSync(join(main, "plans/blk-plan.md"), plan(MERGED));
-    git(main, "add", "plans/backlog.md", "plans/blk-plan.md");
-    git(main, "commit", "-q", "-m", "chore: fixture");
-    git(main, "worktree", "add", "-q", "-b", "prd/blk", join(loops, "blk"), "dev");
-  }, scaledWait(60_000));
-
-  it("removes the worktree without --force and leaves the row not done", () => {
-    const r = run("commands/rm.sh", ["blk"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("Not marking blk done: B-2 blocked");
-    // Its branch stays for the dispatcher's landed guard (RISA-4141).
-    expect(r.stdout).toContain("Removed blk (branch prd/blk kept: it marks blk landed");
-    expect(existsSync(join(loops, "blk"))).toBe(false);
-    const row = JSON.parse(backlog("prd", "list", "--json")).find(
-      (/** @type {any} */ x) => x.topic === "blk",
-    );
-    expect(row.flags).not.toContain("done");
-    expect(JSON.parse(backlog("list", "--all", "--prd", "blk", "--json"))).toContainEqual(
-      expect.objectContaining({ id: "B-2", status: "blocked" }),
-    );
-  });
-});
-
-describe("rm on a topic with no slice left and blocked or triaged items (RISA-3930)", () => {
-  useRotateRepo();
-  const REGISTRY = `# Backlog tracker
-
-Intro.
-
-## PRDs
-
-The registry.
-
-| PRD | Flags | After | Hot files | Doc and notes |
-| --- | ----- | ----- | --------- | ------------- |
 | \`mix\` | — | — | — | a blocked and a triaged item left |
 | \`tri\` | — | — | — | a triaged item left |
 
@@ -268,22 +216,45 @@ The registry.
 
 - status: triaged
 - prd: tri
+
+### B-5 · bug · Done already too
+
+- status: landed
+- prd: blk
+
+### B-6 · bug · Waits on another project too
+
+- status: blocked
+- prd: blk
+- waits: RC-11
 `;
 
   beforeAll(() => {
     writeFileSync(join(main, "plans/backlog.md"), REGISTRY);
-    writeFileSync(join(main, "plans/mix-plan.md"), plan(MERGED));
-    writeFileSync(join(main, "plans/tri-plan.md"), plan(MERGED));
-    git(main, "add", "plans/backlog.md", "plans/mix-plan.md", "plans/tri-plan.md");
+    const topics = ["blk", "mix", "tri"];
+    for (const t of topics) writeFileSync(join(main, `plans/${t}-plan.md`), plan(MERGED));
+    git(main, "add", "plans");
     git(main, "commit", "-q", "-m", "chore: fixture");
-    git(main, "worktree", "add", "-q", "-b", "prd/mix", join(loops, "mix"), "dev");
-    git(main, "worktree", "add", "-q", "-b", "prd/tri", join(loops, "tri"), "dev");
+    for (const t of topics) git(main, "worktree", "add", "-q", "-b", `prd/${t}`, join(loops, t), "dev");
   }, scaledWait(60_000));
 
   const notDone = (/** @type {string} */ topic) =>
     expect(
       JSON.parse(backlog("prd", "list", "--json")).find((/** @type {any} */ x) => x.topic === topic).flags,
     ).not.toContain("done");
+
+  it("removes the worktree without --force and leaves the row not done", () => {
+    const r = run("commands/rm.sh", ["blk"]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain("Not marking blk done: B-6 blocked");
+    // Its branch stays for the dispatcher's landed guard (RISA-4141).
+    expect(r.stdout).toContain("Removed blk (branch prd/blk kept: it marks blk landed");
+    expect(existsSync(join(loops, "blk"))).toBe(false);
+    notDone("blk");
+    expect(JSON.parse(backlog("list", "--all", "--prd", "blk", "--json"))).toContainEqual(
+      expect.objectContaining({ id: "B-6", status: "blocked" }),
+    );
+  });
 
   it("names the blocked item blocked and the triaged one triaged", () => {
     const r = run("commands/rm.sh", ["mix"]);

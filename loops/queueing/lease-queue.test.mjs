@@ -34,10 +34,12 @@ it("puts waiters ahead of a taker by priority, age, how short they are, then the
     aged: { order: at(-700), expect: 900 },
     dead: { pid: runShort("true", []).pid, order: at(-90), expect: 10 },
     keyless: { expect: 10 },
+    // Queued in the taker's second, after it, though its pid is lower.
+    later: { ...mine, pid: pids[0], order: mine.order.replace(/5$/, "9") },
     landing: { order: at(-10), expect: 900, priority: 1 },
     load: { order: at(-90), expect: 20, load: 1 },
     long: { order: at(-90), expect: 900 },
-    short: { order: at(-10), expect: 100 },
+    short: { order: at(-10), expect: 240 },
     taking: { order: at(-90), expect: 10, taking: 1 },
     tie: { ...mine, pid: pids[0] },
     unsaid: { order: at(-90) },
@@ -55,7 +57,16 @@ it("puts waiters ahead of a taker by priority, age, how short they are, then the
   };
 
   expect(ahead({})).toEqual(["aged", "landing", "load", "short", "tie"]);
-  expect(ahead({ expect: 1000 })).toEqual(["aged", "landing", "load", "long", "short", "tie", "unsaid"]);
+  expect(ahead({ expect: 1000 })).toEqual([
+    "aged",
+    "landing",
+    "later",
+    "load",
+    "long",
+    "short",
+    "tie",
+    "unsaid",
+  ]);
   expect(ahead({ order: at(-800) })).toEqual(["landing"]);
   expect(ahead({ priority: 1 })).toEqual([]);
   // Load runs hold all they may: one that waits is ahead of another load run alone (RISA-2611).

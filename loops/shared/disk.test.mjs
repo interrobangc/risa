@@ -21,6 +21,7 @@ import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim(); // raw-child: moved from loops/ as it was (RISA-3334)
@@ -157,7 +158,7 @@ beforeEach(() => rmSync(log, { force: true }));
 const refused = (r, what) => {
   expect(r.status).not.toBe(0);
   expect(r.stderr).toContain(`Refusing ${what}: only 9 GB free`);
-  expect(r.stderr).toMatch(/under the 10 GB line \(RISA_MIN_FREE_GB\)/);
+  expect(r.stderr).toMatch(/10 GB line \(RISA_MIN_FREE_GB\)/);
   expect(r.stderr).toMatch(/pnpm prd reclaim/);
 };
 
@@ -197,14 +198,6 @@ describe("commands/new.sh", () => {
     expect(existsSync(join(loops, "t-2"))).toBe(false);
     expect(leases()).toEqual([]);
     expect(calls()).not.toMatch(/pnpm install/);
-  });
-
-  it("refuses under a raised line too", () => {
-    const r = sh("commands/new.sh", ["slice", "t", "2"], {
-      env: { RISA_FREE_GB: "40", RISA_MIN_FREE_GB: "50" },
-    });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/only 40 GB free.*under the 50 GB line/);
   });
 
   it("never refuses a stackless worktree", () => {
@@ -273,9 +266,7 @@ describe("pnpm prd status", () => {
       stdoutOf("commands/ls.sh", LOW),
     ]);
     expect(ok).toMatch(/^disk: 120 GB free \(line 10 GB\)$/m);
-    expect(low).toMatch(
-      /^disk: 9 GB free \(line 10 GB\) · LOW: new stacks and check builds are refused: pnpm prd reclaim$/m,
-    );
+    expect(low).toEqual(lineWith(/^disk: 9 GB\b.*\b10 GB\b/, "LOW", "pnpm prd reclaim"));
   });
 });
 

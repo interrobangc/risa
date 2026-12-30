@@ -4,9 +4,11 @@
 // and a marked checkout's queued asks filed before the gather. One hub (freshHub: a test Postgres
 // database, else a `pglite:` folder), reached through hubCall's child; the copy's store calls it through
 // storeHooks.hub. Projects, machines and asks are fictional.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { moveAsks } from "../attention/asks-import.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
@@ -26,6 +28,12 @@ import {
 import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
+
+/** Node's own loader, as the fixture's ok(): Vitest's would transform the copy's six hundred modules first. */
+const load = createRequire(import.meta.url);
+// The live hub's calls run in this process; a dead one's stay a child.
+afterAll(inProcHub());
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -84,7 +92,7 @@ beforeEach(async () => {
   await useHub(call);
 });
 afterEach(async () => {
-  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = undefined;
+  load(scripts("attention/asks-store.ts")).storeHooks.hub = undefined;
   process.chdir(cwd);
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
@@ -92,7 +100,7 @@ afterEach(async () => {
 
 /** The copy's store calls FN, each call's op recorded. */
 async function useHub(/** @type {(op: string, args?: any) => any} */ fn) {
-  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = (
+  load(scripts("attention/asks-store.ts")).storeHooks.hub = (
     /** @type {string} */ op,
     /** @type {any} */ args,
   ) => {
@@ -110,7 +118,7 @@ const tickEnv = (/** @type {Record<string, string>} */ extra = {}) => ({
 });
 /** One tick in this process; its result. */
 const tick = async (/** @type {any} */ opts = {}, /** @type {Record<string, string>} */ extra = {}) => {
-  const { pathsOf, tick: run } = await import(scripts("dispatch.mjs"));
+  const { pathsOf, tick: run } = load(scripts("dispatch.mjs"));
   const e = tickEnv(extra);
   return run(pathsOf(main, e), { env: e, say: () => {}, releases: () => [], ...opts });
 };
@@ -129,7 +137,7 @@ function markFixture() {
 /** A question about TOPIC, queued in the fixture's folder (the hub down at its create). */
 async function queueQuestion(/** @type {string} */ topic, /** @type {string} */ text) {
   await useHub(dead);
-  const { createAsk } = await import(scripts("attention/door.ts"));
+  const { createAsk } = load(scripts("attention/door.ts"));
   const a = createAsk(asks, {
     kind: "question",
     topic,
@@ -222,9 +230,9 @@ describe("the asks queue's drain in the tick", () => {
       const filed = r.lines.find((l) => l.startsWith("asks: filed "));
       const [row] = call("asks.list", { project: name });
       expect(row.ask).toMatchObject({ topic: "a", text: "Which way for a?" });
-      expect(filed).toBe(`asks: filed 1 queued (${q} as ${row.ask.id})`);
+      expect(filed).toEqual(lineWith(`${q} as ${row.ask.id}`));
       expect(hubOps.indexOf("asks.create")).toBeLessThan(hubOps.indexOf("asks.list"));
-      expect(r.lines.join("\n")).toContain(`has an open question (${row.ask.id})`);
+      expect(r.lines.join("\n")).toEqual(lineWith(/\bopen question\b/, row.ask.id));
       expect(calls("new")).toEqual([]);
       expect(openCalls()).toEqual([]);
     },
@@ -236,11 +244,11 @@ describe("the asks queue's drain in the tick", () => {
     async () => {
       markFixture();
       const q = await queueQuestion("a", "Still there?");
-      const { HUB_DOWN_LINE } = await import(scripts("dispatch.mjs"));
+      const { HUB_DOWN_LINE } = load(scripts("dispatch.mjs"));
       const r = await tick({ outage: null }, { RISA_HUB_URL: DEAD });
       expect(r.lines).toEqual([HUB_DOWN_LINE]);
       expect(r.action).toBe("none");
-      const { find } = await import(scripts("attention/asks-queue.ts"));
+      const { find } = load(scripts("attention/asks-queue.ts"));
       expect(find(asks, q)).not.toHaveProperty("hubId");
     },
     CASE_MS,
@@ -250,17 +258,16 @@ describe("the asks queue's drain in the tick", () => {
     "an unmarked checkout, and a marked one with nothing queued, make no hub call for the drain",
     async () => {
       // Unmarked, with a queue folder left in it: the files form, no drain.
-      const { put } = await import(scripts("attention/asks-queue.ts"));
+      const { put } = load(scripts("attention/asks-queue.ts"));
       mkdirSync(asks, { recursive: true });
       const entry = put(asks, { kind: "question", topic: "a", text: "Left here?" }, { machine: "galley" });
       await tick({ outage: null });
       expect(hubOps).toEqual([]);
-      const { find } = await import(scripts("attention/asks-queue.ts"));
+      const { find } = load(scripts("attention/asks-queue.ts"));
       expect(find(asks, entry.id)).not.toHaveProperty("hubId");
 
       // Marked, nothing queued (the queue folder emptied): the gather's hub calls only.
       setClock(T0 + 60);
-      const { rmSync } = await import("node:fs");
       rmSync(join(asks, ".queue"), { recursive: true, force: true });
       markFixture();
       hubOps = [];

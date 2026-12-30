@@ -1,14 +1,16 @@
 // check-plan.mjs as a command, on the sample and fixture projects: each test spawns node and
 // git in throwaway repos, so it runs in tooling:unit beside the other git-heavy tests, leaving
 // core:unit to the check plan's engine (loops/check-plan.test.mjs; RISA-2535: core:unit's tier
-// ceiling refused landings on runner noise).
+// ceiling refused landings on runner noise). A case of many runs makes them in this process (inside).
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CONFIG_NAME } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
+import { inProcess } from "./test-support/in-process.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -22,6 +24,25 @@ function runOk(cmd, args, opts = {}) {
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(" ")} exited ${r.status}: ${r.stderr}`);
   return r.stdout;
 }
+
+/** @type {Map<string, typeof import("./check-plan.ts")>} */
+const loaded = new Map();
+/**
+ * The command's work on CONFIG in this process: what it printed and its status. The module keeps the
+ * plan of the config it first reads, so each config has one of its own.
+ * @param {string} config @param {string[]} argv
+ */
+const inside = (config, argv) =>
+  inProcess(
+    async () => {
+      if (!loaded.has(config)) {
+        vi.resetModules();
+        loaded.set(config, await import("./check-plan.ts"));
+      }
+      return loaded.get(config)?.main(argv);
+    },
+    { env: { ...process.env, RISA_CONFIG: config } },
+  );
 
 describe("check-plan.mjs CLI, on the sample project", () => {
   const env = { ...process.env, RISA_CONFIG: SAMPLE_CONFIG };
@@ -193,7 +214,7 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     }
   });
 
-  it("--propose counts only the branch's own changes after a sync, the local trunk behind origin's (RISA-1615)", () => {
+  it("--propose counts only the branch's own changes after a sync, the local trunk behind origin's (RISA-1615)", async () => {
     const root = tempDir("check-plan-sync-");
     const run = (dir, ...args) =>
       runOk("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
@@ -208,12 +229,10 @@ describe("check-plan.mjs CLI, on the sample project", () => {
     const origin = join(root, "origin.git");
     const repo = join(root, "main");
     const other = join(root, "other");
-    const tier = (head) =>
-      runGroup("node", [CLI, "--propose", "--repo", repo, "--base", "main", "--head", head], {
-        input: "",
-        encoding: "utf8",
-        env,
-      }).stdout.split("\n")[0];
+    const tier = async (head) =>
+      (
+        await inside(SAMPLE_CONFIG, ["--propose", "--repo", repo, "--base", "main", "--head", head])
+      ).stdout.split("\n")[0];
     try {
       runOk("git", ["init", "-q", "--bare", "-b", "main", origin]);
       runOk("git", ["clone", "-q", origin, repo]);
@@ -227,26 +246,26 @@ describe("check-plan.mjs CLI, on the sample project", () => {
       commit(other, "ci/quarantine.txt", "# none\nweb/b.test.js\tflaky\tSAM-1\n");
       run(other, "push", "-q", "origin", "main");
       run(repo, "fetch", "-q", "origin");
-      expect(tier("topic/x")).toBe("test");
+      expect(await tier("topic/x")).toBe("test");
       // Sync takes origin's list alone (a commit of its own), the local trunk still behind.
       run(repo, "checkout", "-q", "origin/main", "--", "ci/quarantine.txt");
       run(repo, "commit", "-qm", "take main's CI lists");
       expect(run(repo, "rev-list", "--count", "main..origin/main")).toBe("1");
-      expect(tier("topic/x")).toBe("test");
+      expect(await tier("topic/x")).toBe("test");
       // The trunk moves its list again: the branch's older copy is still the trunk's.
       commit(other, "ci/quarantine.txt", "# none\n");
       run(other, "push", "-q", "origin", "main");
       run(repo, "fetch", "-q", "origin");
-      expect(tier("topic/x")).toBe("test");
+      expect(await tier("topic/x")).toBe("test");
       // A merge of origin's trunk, taking its side of the list as sync does: the merged
       // commits aren't the branch's either.
       run(repo, "merge", "-q", "--no-ff", "--no-commit", "origin/main");
       run(repo, "checkout", "origin/main", "--", "ci/quarantine.txt");
       run(repo, "commit", "-qm", "merge");
-      expect(tier("topic/x")).toBe("test");
+      expect(await tier("topic/x")).toBe("test");
       // A list the branch changed itself still counts.
       commit(repo, "ci/quarantine.txt", "# mine\n");
-      expect(tier("topic/x")).toBe("e2e");
+      expect(await tier("topic/x")).toBe("e2e");
     } finally {
       removeTemp(root);
     }
@@ -370,7 +389,7 @@ describe("check-plan.mjs --plan's budget, on a throwaway repo", () => {
 });
 
 describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
-  it("caps a prd/ branch's wave before its last, and runs the last at the whole PRD's tier", () => {
+  it("caps a prd/ branch's wave before its last, and runs the last at the whole PRD's tier", async () => {
     const root = tempDir("check-plan-wave-");
     const repo = join(root, "repo");
     const conf = join(root, "conf");
@@ -414,12 +433,11 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       const planWith = (state) =>
         `# Plan\n\n## Status\n\n| Slice | State |\n| --- | --- |\n| 1 | merged |\n| 2 | ${state} |\n`;
       const PLAN = "plans/wave-plan.md";
-      const propose = (head, branch, { more = [], dir = conf } = {}) => {
-        const r = runGroup(
-          "node",
-          [CLI, "--propose", "--repo", repo, "--base", "main", "--head", head, "--branch", branch, ...more],
-          { encoding: "utf8", env: { ...process.env, RISA_CONFIG: join(dir, CONFIG_NAME) } },
-        );
+      const propose = async (head, branch, { more = [], dir = conf } = {}) => {
+        const r = await inside(join(dir, CONFIG_NAME), [
+          ...["--propose", "--repo", repo, "--base", "main"],
+          ...["--head", head, "--branch", branch, ...more],
+        ]);
         expect(r.stderr).toBe("");
         return r.stdout.split("\n").slice(0, 2);
       };
@@ -437,19 +455,20 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       commit({ [SPEC]: 'import { d } from "../api/d.ts";\n' });
       land();
       const below = commit({ "api/d.ts": "export {};\n" });
-      expect(propose(below, "prd/wave")[0]).toBe("components");
-      expect(propose(below, "prd/wave")[1]).toContain(SPEC);
+      const [reached, reach] = await propose(below, "prd/wave");
+      expect(reached).toBe("components");
+      expect(reach).toContain(SPEC);
       // The importers read from the working tree: with the import gone, the wave stays its own.
       writeFileSync(join(repo, SPEC), "export {};\n");
-      expect(propose(below, "prd/wave")).toEqual(["integration", "server code (api/d.ts)"]);
+      expect(await propose(below, "prd/wave")).toEqual(["integration", "server code (api/d.ts)"]);
       git("checkout", "--", SPEC);
       // The last of that diff runs the earlier full landing's tier.
       const last = commit({ [PLAN]: planWith("merged") });
-      const [tier, why] = propose(last, "prd/wave");
+      const [tier, why] = await propose(last, "prd/wave");
       expect(tier).toBe("full");
-      expect(why).toMatch(/^the PRD's last wave: /);
+      expect(why).toEqual(lineWith(/\blast wave\b/));
       // A standing topic with no slice left proposes its own wave's diff.
-      expect(propose(last, "prd/wave", { more: ["--standing"] })).toEqual([
+      expect(await propose(last, "prd/wave", { more: ["--standing"] })).toEqual([
         "integration",
         "server code (api/d.ts)",
       ]);
@@ -459,31 +478,31 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       git("checkout", "-qb", "prd/checks");
       const planned = { "plans/checks-plan.md": planWith("planned") };
       const spec = commit({ ...planned, [CHECK]: "export {};\n", "e2e/fixtures.mjs": "export {};\n" });
-      const ran = ["candidate", `a changed browser check (${CHECK})`];
-      expect(propose(spec, "prd/checks")).toEqual(ran);
-      expect(propose(spec, "hotfix/checks")).toEqual(ran);
+      const ran = ["candidate", lineWith("browser check", `(${CHECK})`)];
+      expect(await propose(spec, "prd/checks")).toEqual(ran);
+      expect(await propose(spec, "hotfix/checks")).toEqual(ran);
       git("checkout", "-q", "main");
       git("merge", "-q", "--no-ff", "-m", "land", "prd/checks");
       git("checkout", "-q", "prd/checks");
       const gone = commit({ [CHECK]: null });
-      expect(propose(gone, "prd/checks")).toEqual(["integration", `the browser harness (${CHECK})`]);
+      expect(await propose(gone, "prd/checks")).toEqual(["integration", lineWith("harness", `(${CHECK})`)]);
       git("checkout", "-q", "main");
       git("reset", "-q", "--hard", "HEAD^");
       git("checkout", "-q", "prd/wave");
 
       // A full wave with a slice left is capped.
       const over = commit({ [PLAN]: planWith("planned"), "lib/c.mjs": "export {};\n" });
-      expect(propose(over, "prd/wave")).toEqual([
+      expect(await propose(over, "prd/wave")).toEqual([
         "components",
-        "capped at components: not the last wave; the last runs full",
+        lineWith("components", "last wave", "full"),
       ]);
-      const own = ["full", "a file no rule covers (lib/c.mjs)"];
+      const own = ["full", lineWith("(lib/c.mjs)")];
       // As today: a hotfix/ branch, data without waveTier.
-      expect(propose(over, "hotfix/wave")).toEqual(own);
-      expect(propose(over, "prd/wave", { dir: bare })).toEqual(own);
+      expect(await propose(over, "hotfix/wave")).toEqual(own);
+      expect(await propose(over, "prd/wave", { dir: bare })).toEqual(own);
       // No plan to read counts as the last.
       const noPlan = commit({ [PLAN]: null });
-      expect(propose(noPlan, "prd/wave")).toEqual(own);
+      expect(await propose(noPlan, "prd/wave")).toEqual(own);
     } finally {
       removeTemp(root);
     }
@@ -515,7 +534,7 @@ describe("check-plan.mjs --script-tests, on a throwaway repo", () => {
 });
 
 describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
-  it("passes a clean one with no model or budget line; a running topic's hot file, a file of a context it claims, a Repo field and no units each fail", () => {
+  it("passes a clean one with no model or budget line; a running topic's hot file, a file of a context it claims, a Repo field and no units each fail", async () => {
     const repo = tempDir("check-plan-parts-");
     try {
       mkdirSync(join(repo, "web"));
@@ -541,27 +560,24 @@ describe("check-plan.mjs --plan on a plan of parts (RISA-4686)", () => {
       const file = join(repo, "lamp-plan.md");
       const run = (/** @type {string} */ body) => {
         writeFileSync(file, `# Plan: lamp\n\n${body}`);
-        return runGroup("node", [CLI, "--plan", file], {
-          encoding: "utf8",
-          env: { ...process.env, RISA_CONFIG: SAMPLE_CONFIG },
-        });
+        return inside(SAMPLE_CONFIG, ["--plan", file]);
       };
       const part = (/** @type {string} */ files, fields = "") =>
         `## Part 1: Lamp\n\n${fields}**Build:** change ${files}.\n\n**Accept:**\n\n- It lights.\n`;
-      const clean = run(part("`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`, `lib.sh`"));
+      const clean = await run(part("`web/f1.js`, `web/f2.js`, `web/f3.js`, `web/f4.js`, `lib.sh`"));
       expect(clean.stderr).toBe("");
       expect(clean.status).toBe(0);
       expect(clean.stdout).toContain("1 open part");
-      const hot = run(part("`web/hot.js`"));
+      const hot = await run(part("`web/hot.js`"));
       expect(hot.status).toBe(1);
       expect(hot.stderr).toMatch(/^part 1: .*wick/m);
-      const claimed = run(part("`web/f5.js`"));
+      const claimed = await run(part("`web/f5.js`"));
       expect(claimed.status).toBe(1);
       expect(claimed.stderr).toMatch(/^part 1: names web\/f5\.js, under wick's hot files \(web\/f5\.js\)/m);
-      const side = run(part("`web/f1.js`", "Repo: other\n\n"));
+      const side = await run(part("`web/f1.js`", "Repo: other\n\n"));
       expect(side.status).toBe(1);
       expect(side.stderr).toMatch(/^error: part 1: .*Repo/m);
-      expect(run("Nothing cut yet.\n").status).toBe(1);
+      expect((await run("Nothing cut yet.\n")).status).toBe(1);
     } finally {
       removeTemp(repo);
     }

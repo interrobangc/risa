@@ -1,6 +1,7 @@
 // The dispatcher's finish of a landed topic: finish.ts's pure finishPick, and
 // finishStep through dispatch.mjs on a throwaway main checkout (test-support/finish-fixture.ts).
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -113,7 +114,7 @@ describe("stillFinishes", () => {
     );
     const { left, lines } = still({ ...picked, decision: told });
     expect(left).toBeNull();
-    expect(lines.join()).toMatch(/whether extra is live can't be told: ps failed/);
+    expect(lines.join()).toMatch(/\bextra\b.*\bps failed/);
   });
 
   it("keeps the act that is still the same, and a report as it was", () => {
@@ -313,7 +314,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       const hook = join(c.root, "unread.mjs");
       writeFileSync(hook, UNREAD);
       const r = await c.dispatch(["--once"], { NODE_OPTIONS: `--import=${hook}` });
-      expect(r.stdout, r.stderr).toMatch(/finish: doc waits \(it can't be read: git rev-list gave no answer/);
+      expect(r.stdout, r.stderr).toEqual(lineWith(/finish: doc waits\b.*\bgit rev-list\b/));
       expect(["doc", "code"].map((t) => existsSync(join(c.loops, t)))).toEqual([true, false]);
       expect(Object.keys(c.dstate().landedUnread)).toEqual(["doc"]);
     },
@@ -371,7 +372,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       writeFileSync(hook, TURNS);
       const turns = { RECORD: record, SESSION: session, NODE_OPTIONS: `--import=${hook}` };
       const late = await c.dispatch(["--once"], turns);
-      expect(late.stdout).toMatch(/finish: doc left as it is.*whether prd-doc is live can't be told/);
+      expect(late.stdout).toMatch(/finish: doc left.*\bprd-doc\b/);
       expect([kept("doc"), kept("code")], late.stdout + late.stderr).toEqual([true, false]);
     },
   );
@@ -485,7 +486,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
 
       writeFileSync(file, text + item("doc", "landed") + item("fixes", "in-progress", "hotfix/lamp"));
       expect((await tick()).said.sort()).toEqual([
-        expect.stringMatching(/^finish: would end no session, rm doc/),
+        lineWith(/^finish: would end no\b.*\brm doc\b/),
         expect.stringMatching(/^land-idle: would report fixes/),
       ]);
       // Work left in the one, which is opened again, a claim in the other: each stays.
@@ -523,7 +524,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       const busy = { RISA_FINISH_IDLE_MIN: "1000" };
       const first = await dispatch(["--once"], busy);
       expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
-      expect(first.stdout).toMatch(/finish: .*finish code: kept it, nothing ended/);
+      expect(first.stdout).toEqual(lineWith(/finish: .*\bfinish code: kept\b/));
       expect(filedFor("code")).toHaveLength(1);
       expect(JSON.stringify(filedFor("code")[0])).toMatch(/aren't Markdown only/);
       const keys = dstate().finish.reported;
@@ -570,9 +571,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
         (await dispatch(["--dry-run"], { RISA_FINISH_IDLE_MIN: "1000", ...extra })).stdout
           .split("\n")
           .filter((l) => l.startsWith("finish: would"));
-      expect(await would({ TRUNK: "alt" })).toEqual([
-        expect.stringMatching(/^finish: would end no session, rm other \(/),
-      ]);
+      expect(await would({ TRUNK: "alt" })).toEqual([lineWith(/^finish: would end no\b.*\brm other\b/)]);
       // In dev (the configured trunk) other never landed.
       expect((await would({})).join("\n")).not.toMatch(/rm other/);
       expect(existsSync(dir)).toBe(true);

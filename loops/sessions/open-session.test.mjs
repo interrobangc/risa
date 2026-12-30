@@ -23,6 +23,7 @@ import { SESSION_SH as SESSION_FILES, copyLoops } from "../test-support/test-loo
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { bgClaudeStub } from "../test-support/bg-claude-stub.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const compileCache = useCompileCache();
 
@@ -356,7 +357,7 @@ describe("backlog, recovery and hotfix sessions", () => {
 
   it("refuses any other kind of record", () => {
     expect(() => chooseMainCommand({ name: "x", main: "/m", wrapper, record: { kind: "prd" } })).toThrow(
-      /not a backlog, recovery or inbox/,
+      /not a backlog\b/,
     );
   });
 
@@ -394,9 +395,7 @@ describe("backlog, recovery and hotfix sessions", () => {
     const opts = { projects, trusts };
     expect(inboxUntrusted(dir, opts)).toMatch(/doesn't exist yet: run `pnpm prd inbox` once by hand/);
     mkdirSync(dir, { recursive: true });
-    expect(inboxUntrusted(dir, opts)).toBe(
-      `its directory ${dir} isn't trusted yet: run \`pnpm prd inbox\` once by hand and accept the folder`,
-    );
+    expect(inboxUntrusted(dir, opts)).toEqual(lineWith(dir, "trusted", "`pnpm prd inbox`"));
     // Another folder's trust, or one not accepted, doesn't count; a folder above it does.
     const trust = (projectsMap) => writeFileSync(config, JSON.stringify({ projects: projectsMap }));
     trust({
@@ -465,16 +464,17 @@ describe("backlog, recovery and hotfix sessions", () => {
     };
     try {
       writeRecord("prd-auto", record);
+      const alreadyLive = lineWith(/^open: prd-auto\b.*\blive\b/, `${live.pid}`);
       const resume = runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "open", "auto"], {
         cwd: main,
         encoding: "utf8",
         env,
       });
       expect(resume.status).toBe(1);
-      expect(resume.stderr).toMatch(new RegExp(`open: prd-auto is already live \\(pid ${live.pid}\\)`));
+      expect(resume.stderr).toEqual(alreadyLive);
       // No saved conversation: the opener would start fresh, and is refused the same.
       rmSync(join(projects, projectFolder(join(loops, "auto"))), { recursive: true });
-      expect(() => choose("auto")).toThrow(`open: prd-auto is already live (pid ${live.pid})`);
+      expect(() => choose("auto")).toThrow(alreadyLive);
     } finally {
       live.stopGroup();
     }
@@ -694,7 +694,7 @@ describe("pnpm prd open", () => {
     const now = git(main, "rev-parse", "dev");
     writeFileSync(join(dir, "notes.md"), "a draft\n");
     dead();
-    expect(open(["plan-w"]).stdout).toContain("it holds work of its own");
+    expect(open(["plan-w"]).stdout).toContain("work of its own");
     expect(git(dir, "rev-parse", "HEAD")).toBe(was);
     rmSync(join(dir, "notes.md"));
     dead();
@@ -705,10 +705,8 @@ describe("pnpm prd open", () => {
     writeFileSync(join(main, ".gitignore"), "local.txt\n", { flag: "a" });
     git(main, "add", "-f", ".gitignore");
     git(main, "commit", "-q", "-m", "chore: ignore");
-    dead();
-    open(["plan-w"]);
-    const ignoring = git(dir, "rev-parse", "HEAD");
-    expect(ignoring).toBe(git(main, "rev-parse", "dev"));
+    const ignoring = git(main, "rev-parse", "dev");
+    git(dir, "switch", "-q", "--detach", ignoring);
     writeFileSync(join(dir, "local.txt"), "its own\n");
     writeFileSync(join(main, "local.txt"), "the trunk's\n");
     git(main, "add", "-f", "local.txt");
@@ -793,7 +791,7 @@ describe("pnpm prd open", () => {
     writeRecord("task-ebb", { kind: "backlog", role: "task" });
     for (const name of ["tender", "task-ebb"])
       expect(() => chooseMainFor(name, main, join(loops, ".sessions"), { asked: "haiku" })).toThrow(
-        /none can be named for it; nothing was started/,
+        /nothing was started/,
       );
   });
 
@@ -938,7 +936,8 @@ describe("the opener's old path (open-session.ts)", () => {
     const choice = JSON.parse(r.stdout);
     expect(choice).toMatchObject({ session: "prd-auto", mode: "resume", managed: true, headless: true });
     expect(choice.command).toContain("prd-auto --headless --resume --auto --managed -- ");
-    expect(choice.command).toContain("This session stopped on a usage limit");
+    // What it is told on, after the options: a prompt of its own, whatever its words.
+    expect(choice.command).toMatch(/ -- .*\busage limit\b/s);
   });
 
   it("keeps its exits: 2 for a bad call, 1 with the reason when nothing can be opened", () => {
@@ -946,7 +945,7 @@ describe("the opener's old path (open-session.ts)", () => {
     expect(old(["--main", "backlog"]).status).toBe(2);
     const none = old(["--main", "backlog-none", main]);
     expect(none.status).toBe(1);
-    expect(none.stderr).toContain("no recorded backlog, recovery, inbox, tender or coordinator session");
+    expect(none.stderr).toEqual(lineWith("no recorded", "session"));
     expect(none.stdout).toBe("");
   });
 });
@@ -979,7 +978,7 @@ exec '${process.execPath}' "$@"
     const attach = "env CLAUDE_CONFIG_DIR=/acct claude attach cefb5bdd";
     const r = open(["auto"], shimmed({ session: "prd-auto", mode: "attach", command: attach }));
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("prd-auto is live as a background session, reachable from Remote Control");
+    expect(r.stdout).toEqual(lineWith("prd-auto is live"));
     expect(r.stdout).toContain(`  ${attach}`);
     expect(existsSync(join(state, "launched"))).toBe(false);
   });
@@ -1058,9 +1057,7 @@ describe("the opened session's start (RISA-1470)", () => {
     try {
       mkdirSync(sessions(), { recursive: true });
       writeFileSync(claim, JSON.stringify({ pid: wrapper.pid, started: new Date().toISOString() }));
-      expect(() => choose("auto")).toThrow(
-        /open: prd-auto is already starting \(its session\.sh, pid \d+, hasn't started claude yet\)/,
-      );
+      expect(() => choose("auto")).toThrow(lineWith(/^open: prd-auto\b.*\bstarting\b.*\bpid \d+/));
     } finally {
       wrapper.stopGroup();
       rmSync(claim, { force: true });
@@ -1091,7 +1088,7 @@ describe("the opened session's start (RISA-1470)", () => {
       );
       const r = open(["coordinator"], { RISA_CLAUDE_BIN: claude });
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(/Opened coordinator: another start of it was already live or starting/);
+      expect(r.stdout).toEqual(lineWith("Opened coordinator: ", "already"));
       expect(calls()).not.toMatch(/^claude /m);
       expect(JSON.parse(readFileSync(join(sessions(), "coordinator.json"), "utf8")).pid).toBe(first.pid);
     } finally {

@@ -2,10 +2,10 @@
 // store's visibility; temp bare repos stand in for the private store and the project's
 // origin; the clones and the project are the test's own, never ~/.risa.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.ts";
 import { lineWith } from "../test-support/line-with.ts";
@@ -108,8 +108,10 @@ const setEnv = (/** @type {Record<string, string>} */ vars) => {
   for (const [k, v] of Object.entries(vars)) process.env[k] = v;
 };
 
-beforeEach(() => {
-  root = realpathSync(tempDir("plans-move-"));
+/** The project, its origin and its empty store, made once and copied to the same paths for each case (ROOT/../plain). */
+/** @type {string} */ let base;
+const makeProject = () => {
+  mkdirSync(root);
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   const bin = join(root, "bin");
@@ -123,10 +125,6 @@ beforeEach(() => {
     ].join("\n"),
   );
   chmodSync(join(bin, "gh"), 0o755);
-  const vars = { ...IDENTITY, PATH: `${bin}:${process.env.PATH}`, STUB_GH_VISIBILITY: "PRIVATE" };
-  saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
-  setEnv(vars);
-
   dir = join(root, "sample");
   origin = join(root, "sample-origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
@@ -152,6 +150,29 @@ beforeEach(() => {
   // A landed topic's leftover branch, here and on origin: it holds nothing back.
   git(dir, "branch", "prd/a");
   git(dir, "push", "-q", "origin", "prd/a");
+};
+/** ROOT as the template NAME has it. */
+const startFrom = (/** @type {string} */ name) => {
+  removeTemp(root);
+  cpSync(join(base, name), root, { recursive: true });
+};
+beforeAll(() => {
+  base = realpathSync(tempDir("plans-move-"));
+  root = join(base, "t");
+  makeProject();
+  cpSync(root, join(base, "plain"), { recursive: true });
+});
+afterAll(() => removeTemp(base));
+
+beforeEach(() => {
+  startFrom("plain");
+  const vars = {
+    ...IDENTITY,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    STUB_GH_VISIBILITY: "PRIVATE",
+  };
+  saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  setEnv(vars);
 });
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {
@@ -318,13 +339,16 @@ describe("movePlans", () => {
 
   describe("the preferences doc", () => {
     const DOC = "# preferences\n\n- never say never\n";
-    beforeEach(() => {
+    beforeAll(() => {
+      startFrom("plain");
       mkdirSync(join(dir, PREFS, ".."), { recursive: true });
       writeFileSync(join(dir, PREFS), DOC);
       git(dir, "add", PREFS);
       git(dir, "commit", "-q", "-m", "prefs");
       git(dir, "push", "-q", "origin", "dev");
+      cpSync(root, join(base, "prefs"), { recursive: true });
     });
+    beforeEach(() => startFrom("prefs"));
     const onTrunk = () => git(origin, "ls-tree", "--name-only", "dev", "--", PREFS) === PREFS;
 
     it("moves with the topics: one store commit holds both, one trunk commit removes both", () => {

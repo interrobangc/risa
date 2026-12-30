@@ -2,6 +2,7 @@
 // itself in a temp git repo (the fictional project `sample`), its `cmd` condition a flag file. The
 // wait's own life is jobs/waits.test.mjs's, the telling messaging/wait-tell.test.mjs's.
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listMessages, sessionMailbox } from "../messaging/messages.ts";
@@ -176,7 +177,7 @@ const declareJob = (cwd = main, file = flag) => {
   const r = cli(WATCH(file), cwd);
   expect(r.status, r.err).toBe(0);
   const [id, line] = r.out.trim().split("\n");
-  expect(line).toBe(`run \`risa job wait ${id}\` in the background`);
+  expect(line).toEqual(lineWith(`risa job wait ${id}`));
   return id;
 };
 const kill = (/** @type {number} */ pid, sig = "SIGKILL") => {
@@ -198,41 +199,50 @@ const lose = (/** @type {string} */ id) => {
   kill(runnerPid);
   kill(-pid);
 };
-beforeEach(() => {
-  root = realpathSync(tempDir("risa-job-watch-"));
-  main = join(root, "sample");
-  dir = join(root, "jobs");
-  asks = join(root, "asks");
-  flag = join(root, "flag");
-  for (const d of [main, dir, asks]) mkdirSync(d);
-  git(["init", "-q", "-b", "main"]);
-  git(["commit", "-q", "--allow-empty", "-m", "init"]);
-  env = {
-    ...process.env,
-    RISA_JOBS_DIR: dir,
-    RISA_ASKS_DIR: asks,
-    RISA_SESSIONS_DIR: join(root, "sessions"),
-    RISA_JOB_POLL_MS: "50",
-    RISA_WATCH_POLL_MS: "100",
-    RISA_JOB_KILL_GRACE: "2",
-    RISA_SIGNAL: "off",
-    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${BOUND_IMPORT}`.trim(),
-  };
-  for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY", "RISA_MESSAGES_DIR"])
-    delete env[k];
-});
-afterEach(() => {
-  for (const r of readRecords(jobsIn(dir))) {
-    if (r.pid) kill(-r.pid);
-    if (r.runnerPid) kill(r.runnerPid);
-  }
-  removeTemp(root);
-});
+/** The repo and the folders of each of a describe's cases. */
+const useRepo = () => {
+  beforeEach(() => {
+    root = realpathSync(tempDir("risa-job-watch-"));
+    main = join(root, "sample");
+    dir = join(root, "jobs");
+    asks = join(root, "asks");
+    flag = join(root, "flag");
+    for (const d of [main, dir, asks]) mkdirSync(d);
+    git(["init", "-q", "-b", "main"]);
+    git(["commit", "-q", "--allow-empty", "-m", "init"]);
+    env = {
+      ...process.env,
+      RISA_JOBS_DIR: dir,
+      RISA_ASKS_DIR: asks,
+      RISA_SESSIONS_DIR: join(root, "sessions"),
+      RISA_JOB_POLL_MS: "50",
+      RISA_WATCH_POLL_MS: "100",
+      RISA_JOB_KILL_GRACE: "2",
+      RISA_SIGNAL: "off",
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${BOUND_IMPORT}`.trim(),
+    };
+    for (const k of ["RISA_SESSION_NAME", "RISA_SESSION", "RISA_ASK_NOTIFY", "RISA_MESSAGES_DIR"])
+      delete env[k];
+  });
+  afterEach(() => {
+    for (const r of readRecords(jobsIn(dir))) {
+      if (r.pid) kill(-r.pid);
+      if (r.runnerPid) kill(r.runnerPid);
+    }
+    removeTemp(root);
+  });
+};
 
 describe("risa job watch", () => {
-  it("declares a wait that ends once the flag exists and tells the role's mailbox once", () => {
+  useRepo();
+
+  it("declares a wait, which list and show print, that ends once the flag exists and tells the role's mailbox once", () => {
     const id = declareJob();
     expect(readRecord(jobsIn(dir), id).state).toBe("running");
+    expect(cli(["list"]).out).toContain(`for cmd -- test -f ${flag}, tell orchestrator:sample`);
+    const shown = cli(["show", id]).out;
+    expect(shown).toContain(`watch.condition: cmd -- test -f ${flag}\n`);
+    expect(shown).toContain("watch.tell: orchestrator:sample\n");
     writeFileSync(flag, "");
     expect(cli(["wait", id]).status).toBe(0);
     expect(readRecord(jobsIn(dir), id)).toMatchObject({ state: "done", then: { exit: 0 } });
@@ -276,20 +286,14 @@ describe("risa job watch", () => {
     expect(cli(["wait", id]).status).toBe(0);
     expect(readRecord(jobsIn(dir), other).state).toBe("done");
   });
-
-  it("list and show print a wait's condition and role", () => {
-    const id = declareJob();
-    expect(cli(["list"]).out).toContain(`for cmd -- test -f ${flag}, tell orchestrator:sample`);
-    const shown = cli(["show", id]).out;
-    expect(shown).toContain(`watch.condition: cmd -- test -f ${flag}\n`);
-    expect(shown).toContain("watch.tell: orchestrator:sample\n");
-  });
 });
 
 /** Job ID's state, its runner looked at. */
 const stateOf = (/** @type {string} */ id) => jobState(/** @type {any} */ (readRecord(jobsIn(dir), id)));
 
 describe("job wait on a wait", () => {
+  useRepo();
+
   it("waits through a lost runner until the tick re-arms it and the condition is met", async () => {
     const id = declareJob();
     lose(id);
@@ -304,7 +308,7 @@ describe("job wait on a wait", () => {
     waiter.stderr?.on("data", (d) => (err += d));
     /** @type {number | null} */ let code = null;
     const exited = new Promise((resolve) => waiter.on("exit", (c) => resolve((code = c))));
-    await until(() => err.includes("its runner is gone; the dispatcher restarts it"));
+    await until(() => /\brunner\b.*\bdispatcher\b/.test(err));
     await pause(300);
     expect(code).toBeNull();
     expect(tickNow(env, main)).toMatch(new RegExp(`re-armed ${id}`));
@@ -324,6 +328,8 @@ const declareFor = (/** @type {string} */ role, /** @type {string} */ name, cwd 
 };
 
 describe("job watch --stop-for and --stop-from", () => {
+  useRepo();
+
   it("--stop-for stops the waits that tell the session, a lost one too, and leaves the planner's", async () => {
     const running = declareFor("orchestrator:sample", "a");
     const lost = declareFor("orchestrator:sample", "b");

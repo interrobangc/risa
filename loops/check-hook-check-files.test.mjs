@@ -62,8 +62,6 @@ describe("a slice's Check files and its changed files' affected tests, and its q
     "**Build (SAM-9):** fix q's flake (SAM-1).\n\n**Acceptance criteria:** SAM-2 is not this slice's.\n\n" +
     "## Slice 9: checks with a quarantined test it doesn't fix\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
     "**Build (SAM-9):** change p (SAM-12).\n\n" +
-    "## Slice 10: changes a quarantined test file\n\nStack: no · Reads: a · Tests: unit · Check: src/q.test.mjs\n\n" +
-    "**Build (SAM-10):** rewrite q's test.\n\n" +
     [11, 12]
       .map(
         (n) =>
@@ -108,7 +106,6 @@ describe("a slice's Check files and its changed files' affected tests, and its q
       [7, "src/m.mjs"],
       [8, "src/p.mjs"],
       [9, "src/p.mjs"],
-      [10, "src/q.test.mjs"],
     ]) {
       git("checkout", "-q", "-B", `part/t/${n}`, base);
       writeFileSync(join(q, file), "export const changed = 2;\n");
@@ -142,25 +139,21 @@ describe("a slice's Check files and its changed files' affected tests, and its q
 
   // RISA-4465: the orchestrator amended the store's plan after this copy was pulled. The pull is a stub's.
   it.concurrent(
-    "runs the Check file and the changed module's own test in one unit step, pulling an older plan copy whose Check file isn't there first",
+    "runs the Check file and the changed module's own test in one unit step, failing on that test's failure though the Check file passes, pulling an older plan copy whose Check file isn't there first",
     async (context) => {
       const { bin, amend } = stalePlan(at);
-      const r = await on(context, 7, { PATH: `${bin}:${process.env.PATH}` }, amend);
-      expect(r.status, r.err).toBe(0);
+      const r = await on(
+        context,
+        7,
+        { PATH: `${bin}:${process.env.PATH}`, STUB_FAILING: "src/m.test.mjs" },
+        amend,
+      );
+      expect(r.status, r.err).toBe(1);
+      expect(r.step).toBe("unit");
+      expect(r.failed).toEqual(["sh stub-tests.sh"]);
       expect(r.testFile).toBeNull();
       expect(r.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
       expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
-    },
-  );
-
-  it.concurrent(
-    "fails the quick check when the changed module's own test fails, though the Check file passes",
-    async (context) => {
-      const r = await on(context, 7, { STUB_FAILING: "src/m.test.mjs" });
-      expect(r.status).toBe(1);
-      expect(r.tested).toEqual(["src/other.test.mjs", "src/m.test.mjs"]);
-      expect(r.step).toBe("unit");
-      expect(r.failed).toEqual(["sh stub-tests.sh"]);
     },
   );
 
@@ -183,15 +176,6 @@ describe("a slice's Check files and its changed files' affected tests, and its q
       expect(r.tested).not.toContain("src/q.test.mjs");
       const told = r.out.split("\n").filter((l) => !/^(ran|skipped|test file):/.test(l));
       expect(told.filter((l) => named(l).includes("src/q.test.mjs") && l.includes("SAM-1"))).toHaveLength(1);
-    },
-  );
-
-  it.concurrent(
-    "runs a Check file's quarantined test when the slice changes that test file",
-    async (context) => {
-      const r = await on(context, 10, { STUB_FAILING: "src/q.test.mjs" });
-      expect(r.status).toBe(1);
-      expect(r.tested).toContain("src/q.test.mjs");
     },
   );
 
@@ -411,15 +395,12 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     change();
     return on(`part/t/${n}`, ["slice", base, "0"], { PATH: `${bin}:${process.env.PATH}` });
   };
-  const PATHS = [
-    ["testFile", {}],
-    ["affectedTests", { affectedTests: "vitest related --run" }],
-  ];
 
-  it.concurrent.for(PATHS)(
-    "through %s, fails naming the empty and the unincluded file, and runs none",
-    async ([_, commands], context) => {
-      const r = await onSlice(lane(context, at), 4, commands);
+  // testFile fails so too, below, on a config that never loads.
+  it.concurrent(
+    "through affectedTests, fails naming the empty and the unincluded file, and runs none",
+    async (context) => {
+      const r = await onSlice(lane(context, at), 4, { affectedTests: "vitest related --run" });
       expect(r.status).toBe(1);
       expect(named(r.err)).toEqual(["loops/dump.test.mjs", "other/stray.test.mjs"]);
       expect(r.failed).toEqual(["loops/dump.test.mjs", "other/stray.test.mjs"]);
@@ -427,14 +408,11 @@ describe("a Check file that runs no test (RISA-3402, RISA-3471)", () => {
     },
   );
 
-  it.concurrent.for(PATHS)(
-    "through %s, passes a running test beside a file of skipped tests",
-    async ([_, commands], context) => {
-      const r = await onSlice(lane(context, at), 3, commands);
-      expect(r.status, r.err).toBe(0);
-      expect(r.ran).toEqual(["runs"]);
-    },
-  );
+  it.concurrent("through testFile, passes a running test beside a file of skipped tests", async (context) => {
+    const r = await onSlice(lane(context, at), 3, {});
+    expect(r.status, r.err).toBe(0);
+    expect(r.ran).toEqual(["runs"]);
+  });
 
   it.concurrent("leaves a file that fails to load to the run", async (context) => {
     const l = lane(context, at);

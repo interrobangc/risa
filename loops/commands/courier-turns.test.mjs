@@ -82,13 +82,18 @@ describe("an answer in the file", () => {
     };
     const first = await m.start({ seam });
     await soon(() => textsOf(m)).toEqual(["one"]);
-    down = true;
-    scout.add(answer("two"));
-    await soon(() => first.lines.join()).toContain("publishing failed: nobody answers");
     lose = true;
-    down = false;
-    await soon(() => textsOf(m)).toEqual(["one", "two"]);
+    scout.add(answer("two"));
+    await soon(() => first.lines.join()).toContain("publishing failed: the line was cut");
+    expect(await textsOf(m)).toEqual(["one", "two"]);
+    // Between two losses it is served, so each has the first, short wait.
+    const appends = () => first.called.filter((op) => op === "run_turns.append").length;
+    const before = appends();
+    await soon(appends).toBeGreaterThan(before);
+    down = true;
     scout.add(answer("three"));
+    await soon(() => first.lines.join()).toContain("publishing failed: nobody answers");
+    down = false;
     await soon(() => textsOf(m)).toEqual(["one", "two", "three"]);
     await first.stop();
     scout.add(answer("four"));

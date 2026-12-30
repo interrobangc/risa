@@ -202,13 +202,14 @@ describe("prd ship", () => {
       env: env(extra),
     });
   /**
-   * VERSION shipped in this process, under that environment and in the repo: ship-front.ts's call of
+   * VERSION shipped in this process, under that environment and in CWD: ship-front.ts's call of
    * runShip with GIVEN over its defaults, its status and what it printed.
    */
   const ship = (
     /** @type {string} */ version,
-    /** @type {{ dryRun?: boolean, from?: string, by?: string, for?: string }} */ given = {},
+    /** @type {{ dryRun?: boolean, from?: string, at?: string, by?: string, for?: string }} */ given = {},
     /** @type {Record<string, string>} */ extra = {},
+    cwd = repo,
   ) =>
     inProcess(
       () =>
@@ -225,7 +226,7 @@ describe("prd ship", () => {
             },
           },
         }),
-      { env: env(extra), cwd: repo },
+      { env: env(extra), cwd },
     );
   /** A machine config listing DIR alone, so the command and the dev-sync it runs take DIR as the repo, never this checkout. */
   const listing = (/** @type {string} */ dir) => {
@@ -379,9 +380,9 @@ describe("prd ship", () => {
   });
 
   it("a failing shipSmoke exits 1 with a failure report, and a re-run calls only smoke and notify", async () => {
-    const r = shipCli(["1.2.3"], { STUB_FAIL: "shipSmoke" });
+    const r = await ship("1.2.3", {}, { STUB_FAIL: "shipSmoke" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("shipSmoke broke");
+    expect(r.stdout + r.stderr).toContain("shipSmoke broke");
     const [report] = reports();
     expect(report.text).toEqual(lineWith("stopped", "smoke"));
     expect(report.text).toContain("  shipSmoke broke");
@@ -452,35 +453,30 @@ describe("prd ship", () => {
       g("tag", "v1.0.0");
       return { dir, shas: subjects.map(commit) };
     };
-    // The command itself: the backlog it reads is the one of the project its process starts in.
-    const coord = (/** @type {string} */ dir, /** @type {string[]} */ more = []) =>
-      shipCli(
-        ["1.0.1", "--by", "coordinator", "--for", "B-1", ...more],
-        { RISA_CONFIG: join(dir, "risa.json"), RISA_MACHINE_CONFIG: join(dir, "machine.json") },
+    const coord = (/** @type {string} */ dir, /** @type {string | undefined} */ at = undefined) =>
+      ship(
+        "1.0.1",
+        { by: "coordinator", for: "B-1", ...(at ? { at } : {}) },
+        {
+          RISA_CONFIG: join(dir, "risa.json"),
+          RISA_MACHINE_CONFIG: join(dir, "machine.json"),
+          RISA_MAIN: dir,
+        },
         dir,
       );
 
-    it("refuses an item whose fix lands after the pin, and passes at HEAD", () => {
-      const { dir, shas } = pinRepo(["chore: plain", "fix: x (B-1)"]);
-      const before = coord(dir, ["--at", shas[0]]);
-      expect(before.status).toBe(2);
-      expect(before.stderr).toContain("v1.0.0");
-      expect(calls()).toEqual([]);
-      const head = coord(dir, ["--at", shas[1]]);
-      expect(head.status, head.stderr).toBe(0);
-    });
-
-    it("refuses a breaking commit at or before the pin, not one after it", () => {
-      const { dir, shas } = pinRepo(["fix: x (B-1)", "feat!: y"]);
-      const at = coord(dir, ["--at", shas[1]]);
-      expect(at.status).toBe(2);
-      expect(at.stderr).toContain("is breaking");
-      const before = coord(dir, ["--at", shas[0]]);
-      expect(before.status, before.stderr).toBe(0);
-    });
-
-    it("a resume without --at checks up to its record's check tip=", () => {
-      const { dir, shas } = pinRepo(["chore: plain", "fix: x (B-1)"]);
+    it("refuses an --at git can't resolve, a fix after the pin and a breaking commit at it, each before the lock; a resume goes by its record's check tip=, whatever lands after it", async () => {
+      const { dir, shas } = pinRepo(["chore: plain", "fix: x (B-1)", "feat!: y"]);
+      const bad = "0badc0ffee0badc0ffee0badc0ffee0badc0ffee";
+      for (const [at, why] of [
+        [bad, bad],
+        [shas[0], "v1.0.0"],
+        [shas[2], "is breaking"],
+      ]) {
+        const r = await coord(dir, at);
+        expect([r.status, r.stderr]).toEqual([2, expect.stringContaining(why)]);
+        expect(readdirSync(ships)).toEqual([]);
+      }
       const resumable = (/** @type {string} */ tip) =>
         writeFileSync(
           join(ships, "1.0.1.json"),
@@ -492,24 +488,21 @@ describe("prd ship", () => {
           }),
         );
       resumable(shas[0]);
-      const pinned = coord(dir);
+      const pinned = await coord(dir);
       expect(pinned.status).toBe(2);
       expect(pinned.stderr).toContain("v1.0.0");
+      expect(calls()).toEqual([]);
+      // The fix is the tip, a breaking commit after it: passed.
       resumable(shas[1]);
-      const tip = coord(dir);
+      const tip = await coord(dir);
       expect(tip.status, tip.stderr).toBe(0);
       expect(calls()[0]).toBe("ship 1.0.1 1.0.1");
-    });
-
-    it("refuses an --at git can't resolve, naming it, before the lock", () => {
-      const { dir } = pinRepo(["fix: x (B-1)"]);
-      const bad = "0badc0ffee0badc0ffee0badc0ffee0badc0ffee";
-      const r = coord(dir, ["--at", bad]);
-      expect(r.status).toBe(2);
-      expect(r.stderr).toContain(bad);
-      expect(existsSync(join(ships, ".lock"))).toBe(false);
-      expect(readdirSync(ships)).toEqual([]);
-      expect(calls()).toEqual([]);
+      // The same by --at, as the command takes it.
+      rmSync(join(ships, "1.0.1.json"));
+      const args = ["1.0.1", "--by", "coordinator", "--for", "B-1", "--at", shas[1]];
+      const env_ = { RISA_CONFIG: join(dir, "risa.json"), RISA_MACHINE_CONFIG: join(dir, "machine.json") };
+      const r = shipCli(args, env_, dir);
+      expect(r.status, r.stderr).toBe(0);
     });
   });
 
@@ -559,7 +552,7 @@ describe("prd ship", () => {
         expect(r.stderr).toContain("coordinator");
         expect(existsSync(join(ships, ".lock"))).toBe(false);
       }
-      expect(shipCli(["1.2.3"], { RISA_SESSION: "backlog" }).status).toBe(2);
+      expect((await ship("1.2.3", {}, { RISA_SESSION: "backlog" })).status).toBe(2);
       expect(calls()).toEqual([]);
       // A dry run is never refused.
       expect((await ship("1.2.3", { dryRun: true }, { RISA_SESSION_NAME: "backlog" })).status).toBe(0);
@@ -674,7 +667,7 @@ describe("prd ship", () => {
     expect(existsSync(join(ships, ".lock"))).toBe(false);
   });
 
-  it("holds the landing line through every phase, and leaves it when the ship ends or fails (RISA-4851)", () => {
+  it("holds the landing line through every phase, and leaves it when the ship ends or fails (RISA-4851)", async () => {
     const file = join(root, "line.json");
     const seen = join(root, "line-seen");
     writeFileSync(
@@ -705,11 +698,11 @@ describe("prd ship", () => {
     }
     expect(left()).toEqual([]);
 
-    expect(shipCli(["1.2.4"], extra).status).toBe(1);
+    expect((await ship("1.2.4", {}, extra)).status).toBe(1);
     expect(left()).toEqual([]);
   });
 
-  it("brings the main checkout up to origin before the first hook runs from it (RISA-4851)", () => {
+  it("brings the main checkout up to origin before the first hook runs from it (RISA-4851)", async () => {
     const trunk = loadConfig({ path: join(repo, "risa.json") }).config.branches?.trunk ?? "dev";
     const dir = mkdtempSync(join(root, "behind-"));
     const main = join(dir, "main");
@@ -738,8 +731,9 @@ describe("prd ship", () => {
     const raw = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
     raw.hooks.shipCheck = `ls ${JSON.stringify(main)} > ${JSON.stringify(seen)}; true`;
     writeFileSync(join(main, "risa.json"), JSON.stringify(raw, null, 2));
-    const r = shipCli(
-      ["1.2.3"],
+    const r = await ship(
+      "1.2.3",
+      {},
       {
         RISA_CONFIG: join(main, "risa.json"),
         RISA_LAND_QUEUE_FILE: join(dir, "line.json"),
@@ -793,22 +787,29 @@ describe("prd ship", () => {
     "gives the lock to one of many racers, its content whole as soon as it exists",
     async () => {
       const shipUrl = new URL("./ship-record.ts", import.meta.url).href;
-      // Each racer takes the lock, or reports why not; a holder keeps it a moment.
+      // Each racer takes the lock, or reports why not; a holder keeps it until every other has tried.
       const code = `import { takeLock } from ${JSON.stringify(shipUrl)};
       const r = takeLock(process.argv[1], "1.2." + process.pid);
       console.log(JSON.stringify(r));
-      if (r.ok) setTimeout(() => {}, 1500);`;
+      if (r.ok) process.stdin.resume();`;
+      /** @type {import("node:child_process").ChildProcess[]} */
+      const holders = [];
       const racers = Array.from(
         { length: 12 },
         () =>
           new Promise((resolve) => {
             const c = spawn("node", ["--input-type=module", "-e", code, ships], { env: env() });
+            holders.push(c);
             let out = "";
-            c.stdout.on("data", (d) => (out += d));
-            c.on("exit", () => resolve(JSON.parse(out.trim())));
+            c.stdout.on("data", (d) => {
+              out += d;
+              if (out.endsWith("\n")) resolve(JSON.parse(out));
+            });
+            c.on("exit", () => resolve({ ok: false, why: `ended, saying ${out}` }));
           }),
       );
       const results = await Promise.all(racers);
+      for (const c of holders) c.stdin.end();
       expect(results.filter((r) => r.ok)).toHaveLength(1);
       for (const r of results.filter((r) => !r.ok)) expect(r.why).toMatch(/is running \(pid \d+\)/);
     },
@@ -839,20 +840,15 @@ describe("the command where no config loads", () => {
     };
   };
 
-  it("a missing config: one line naming the file, exit 2, no record", () => {
+  it("a missing config, and one that isn't JSON: one line naming the file, exit 2, no record", () => {
     const dir = realpathSync(tempDir("ship-no-config-"));
     const file = join(dir, "risa.json");
     const r = ship(dir, file);
     expect(r.line).toContain(file);
     expect(r).toMatchObject({ code: 2, wrote: [] });
-  });
-
-  it("a config that isn't JSON: one line naming the file, exit 2, no record", () => {
-    const dir = realpathSync(tempDir("ship-bad-config-"));
-    const file = join(dir, "risa.json");
     writeFileSync(file, "{ not json");
-    const r = ship(dir, file);
-    expect(r.line.startsWith(`ship: ${file}: `)).toBe(true);
-    expect(r).toMatchObject({ code: 2, wrote: [] });
+    const bad = ship(dir, file);
+    expect(bad.line.startsWith(`ship: ${file}: `)).toBe(true);
+    expect(bad).toMatchObject({ code: 2, wrote: [] });
   });
 });

@@ -8,7 +8,6 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -184,7 +183,7 @@ describe("ask --evidence", () => {
     expect(of("report")).toHaveLength(2);
   });
 
-  it("tells the user of an outage it can't note, and of one whose teller died before it told", async () => {
+  it("tells the user of an outage whose teller died before it told", async () => {
     const out = {
       RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
       FAKE_CODEX_SAYS: "Error: Not logged in. Run `codex login`.",
@@ -193,17 +192,9 @@ describe("ask --evidence", () => {
       readdirSync(asks).filter(
         (f) => /^a\d+\.json$/.test(f) && JSON.parse(readFileSync(join(asks, f), "utf8")).kind === "report",
       ).length;
-    // The notes' folder is a file here, so none can be written.
     const notes = join(dirname(env.RISA_ACCOUNT_STATE), "program-outages");
-    writeFileSync(notes, "");
     const mail = () => listMessages(ownMailbox(repo, env)).filter((m) => m.text.includes("logged out"));
     const before = mail().length;
-    for (const _ of [1, 2]) {
-      expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
-      expect(reports()).toBe(1);
-      expect(mail()).toHaveLength(before + 1);
-    }
-    rmSync(notes);
     noteOutage({ ...env }, "codex", "Codex is logged out");
     const [note] = readdirSync(notes);
     const left = readFileSync(join(notes, note), "utf8");
@@ -213,8 +204,8 @@ describe("ask --evidence", () => {
       const old = new Date(Date.now() - 600_000);
       utimesSync(join(notes, note), old, old);
       expect((await withEvidence("ask\nIt costs money.\n", undefined, out)).status).toBe(0);
-      expect(reports()).toBe(2);
-      expect(mail()).toHaveLength(before + 2);
+      expect(reports()).toBe(1);
+      expect(mail()).toHaveLength(before + 1);
       expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
     }
     // Left unmarked for longer than a done message is kept, it may have been sent: the user alone is told.
@@ -222,9 +213,9 @@ describe("ask --evidence", () => {
     writeFileSync(join(notes, note), JSON.stringify({ ...JSON.parse(left), since: since.toISOString() }));
     utimesSync(join(notes, note), since, since);
     const r = await withEvidence("ask\nIt costs money.\n", undefined, out);
-    expect(r.stderr).toContain("the coordinator isn't told of the outage");
-    expect(reports()).toBe(3);
-    expect(mail()).toHaveLength(before + 2);
+    expect(r.stderr).toContain("coordinator isn't told");
+    expect(reports()).toBe(2);
+    expect(mail()).toHaveLength(before + 1);
     expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);
   });
 
@@ -252,11 +243,14 @@ describe("ask --evidence", () => {
     ).toEqual([expect.stringContaining("logged out")]);
   });
 
-  it("tells once an outage though no run can note it, whatever the session and the program's own line", async () => {
+  it("tells the user and the coordinator once of an outage no run can note, whatever the session and the program's own line", async () => {
     const reports = () =>
       readdirSync(asks).filter(
         (f) => /^a\d+\.json$/.test(f) && JSON.parse(readFileSync(join(asks, f), "utf8")).kind === "report",
       ).length;
+    const mail = () => listMessages(ownMailbox(repo, env)).filter((m) => m.text.includes("usage limit"));
+    const before = mail().length;
+    // The notes' folder is a file here, so none can be written.
     writeFileSync(join(dirname(env.RISA_ACCOUNT_STATE), "program-outages"), "");
     const notified = join(dirname(env.RISA_ACCOUNT_STATE), "notified");
     for (const [session, at] of [
@@ -272,6 +266,7 @@ describe("ask --evidence", () => {
       });
       expect(r.status, r.stderr).toBe(0);
       expect(reports(), r.stderr).toBe(1);
+      expect(mail()).toHaveLength(before + 1);
     }
     const heard = readFileSync(notified, "utf8").trim().split("\n");
     expect(heard.filter((kind) => kind === "report")).toHaveLength(1);
@@ -284,7 +279,7 @@ describe("ask --evidence", () => {
     chmodSync(hook, 0o755);
     const r = asked("ask\nIt costs money.\n", [...EVIDENCED(), ...DEFAULTS], {
       RISA_MACHINE_CONFIG: join(root, "machine-plain.json"),
-      RISA_ASK_SKEPTIC_MIN: String(scaledWait(6000) / 60_000),
+      RISA_ASK_SKEPTIC_MIN: String(scaledWait(4000) / 60_000),
       RISA_ASK_NOTIFY: hook,
       RISA_ASK_NOTIFY_TIMEOUT: "250",
       HOOK_PID: pid,

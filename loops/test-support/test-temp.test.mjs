@@ -317,24 +317,6 @@ describe("runGroup", () => {
     }
     expect(await until(() => !alive(pidOf(file)))).toBe(true);
   });
-
-  it(
-    "ends the group at its limit when the process that ran it is killed",
-    async () => {
-      const dir = testTempDir("risa-temp-group-");
-      const file = join(dir, "pid");
-      const script = `import { runGroup } from ${JSON.stringify(join(HERE, "test-temp.mjs"))};
-      runGroup("bash", ["-c", 'sleep 300 & echo $! > "$0"; wait', ${JSON.stringify(file)}], { limit: 1 });`;
-      const owner = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" });
-      expect(await until(() => existsSync(file) && readFileSync(file, "utf8").trim() !== "")).toBe(true);
-      owner.kill("SIGKILL");
-      const child = pidOf(file);
-      expect(alive(child)).toBe(true);
-      // The watchdog's limit is the run's plus 5 s.
-      expect(await until(() => !alive(child), 15_000)).toBe(true);
-    },
-    scaledWait(30_000),
-  );
 });
 
 // RISA-1415, RISA-4638: bash -c with a socket on stdin and SHLVL unset or 0 sources ~/.bashrc.
@@ -479,19 +461,27 @@ describe("spawnGroup", () => {
     expect(all.filter((r) => r.pid !== pid && (r.ppid === pid || r.pgid === pid))).toEqual([]);
   });
 
-  it("ends the group at its limit when the process that spawned it is killed", async () => {
-    const dir = testTempDir("risa-temp-spawn-");
-    const file = join(dir, "pid");
-    const script = `import { spawnGroup } from ${JSON.stringify(join(HERE, "test-temp.mjs"))};
-      spawnGroup("bash", ["-c", 'sleep 300 & echo $! > "$0"; wait', ${JSON.stringify(file)}], { limit: 2, stdio: "ignore" });
-      setInterval(() => {}, 1000);`;
-    const owner = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" });
-    expect(await until(() => existsSync(file) && readFileSync(file, "utf8").trim() !== "")).toBe(true);
-    owner.kill("SIGKILL");
-    const worker = Number(readFileSync(file, "utf8").trim());
-    expect(alive(worker)).toBe(true);
-    expect(await until(() => !alive(worker), 10_000)).toBe(true);
-  });
+  it(
+    "ends its group and runGroup's at their limits when the process that ran both is killed",
+    async () => {
+      const dir = testTempDir("risa-temp-owner-");
+      const files = [join(dir, "spawned"), join(dir, "ran")];
+      const args = (/** @type {string} */ file) =>
+        JSON.stringify(["-c", 'sleep 300 & echo $! > "$0"; wait', file]);
+      // runGroup's watchdog ends its group 5 s past the run's limit, so spawnGroup's limit is about as long.
+      const script = `import { runGroup, spawnGroup } from ${JSON.stringify(join(HERE, "test-temp.mjs"))};
+      spawnGroup("bash", ${args(files[0])}, { limit: 5, stdio: "ignore" });
+      runGroup("bash", ${args(files[1])}, { limit: 1 });`;
+      const owner = spawn(process.execPath, ["--input-type=module", "-e", script], { stdio: "ignore" });
+      const written = (/** @type {string} */ f) => existsSync(f) && readFileSync(f, "utf8").trim() !== "";
+      expect(await until(() => files.every(written))).toBe(true);
+      owner.kill("SIGKILL");
+      const pids = files.map((f) => Number(readFileSync(f, "utf8").trim()));
+      expect(pids.map(alive)).toEqual([true, true]);
+      expect(await until(() => !pids.some(alive), 15_000)).toBe(true);
+    },
+    scaledWait(30_000),
+  );
 
   // Vitest's global onTestFinished names the test that started last: a concurrent case's
   // group, spawned while another case ran, died when that case ended (RISA-2241). B's own

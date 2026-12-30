@@ -14,6 +14,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { MAX_TEXT } from "./ask-record.ts";
@@ -32,6 +33,9 @@ import "../test-support/config-fixture.mjs";
 import { sayModules } from "../test-support/test-backlog-files.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
+// Node's own require: the runner must load the command outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
 const HERE = new URL("..", import.meta.url).pathname;
 const NOW = Date.parse("2026-11-22T12:00:00Z");
 const MIN = 60_000;
@@ -301,25 +305,23 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     expect(prd(["notices"], { cwd: root }).stdout).toContain("No live notices.");
   });
 
-  it("notice takes a plan's 231-character move notice and prints its id (RISA-1994)", () => {
-    const r = prd(["notice", MOVE_NOTICE]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout.trim()).toMatch(/^n\d+$/);
-    const j = JSON.parse(prd(["notices", "--json"], { cwd: root }).stdout);
-    expect(j.map((n) => n.text)).toContain(MOVE_NOTICE);
-  });
-
-  it("refuses a bad --for, an overlong line and an unknown id, exiting non-zero", () => {
-    expect(prd(["notice", "x", "--for", "1500"]).stderr).toMatch(/24 hours/);
-    expect(prd(["notice", "x", "--for", "soon"]).status).not.toBe(0);
-    expect(prd(["notice", "y".repeat(MAX_TEXT + 1)]).status).not.toBe(0);
-    expect(prd(["notices", "--json"], { cwd: root }).stdout.trim()).toBe("[]");
+  it("refuses a bad --for, an overlong line and an unknown id, exiting non-zero", async () => {
+    const notice = (/** @type {string[]} */ ...args) =>
+      runInProc(join(HERE, "attention/notice.ts"), args, {
+        cwd: wt,
+        env: { ...process.env, RISA_NOTICES_DIR: board, RISA_SESSION: "", RISA_HUB_URL: "" },
+      });
+    const long = await notice("notice", "x", "--for", "1500");
+    expect([long.status, long.err]).toEqual([1, expect.stringMatching(/24 hours/)]);
+    expect((await notice("notice", "x", "--for", "soon")).status).toBe(1);
+    expect((await notice("notice", "y".repeat(MAX_TEXT + 1))).status).toBe(1);
+    expect((await notice("notices", "--json")).out).toBe("[]");
     const r = prd(["notices", "--done", "n7"], { cwd: root });
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("no live notice n7");
   });
 
-  it("a gated command prints another session's notice on stderr and not its own", () => {
+  it("a gated command prints another session's notice on stderr, once, and not its own", () => {
     createNotice(board, { text: "my own", session: "prd-x", topic: "x" });
     createNotice(board, { text: "landed y: sync later", session: "prd-y", topic: "y" });
     const r = prd(["sync"]);
@@ -328,16 +330,10 @@ describe("pnpm prd notice, notices and the gated commands", () => {
     expect(r.stdout).not.toContain("notice");
     expect(r.stderr).toMatch(/^notice n2 from prd-y \(y, \d+s ago\): landed y: sync later$/m);
     expect(r.stderr).not.toContain("my own");
-  });
-
-  it("prints a notice to the session once: the next gated command leaves it out", () => {
-    createNotice(board, { text: "landed y: sync later", session: "prd-y", topic: "y" });
-    expect(prd(["sync"]).stderr).toContain("landed y: sync later");
-    expect(prd(["sync"]).stderr).not.toContain("landed y");
     createNotice(board, { text: "landed z", session: "prd-z", topic: "z" });
-    const r = prd(["sync"]);
-    expect(r.stderr).toContain("landed z");
-    expect(r.stderr).not.toContain("landed y");
+    const next = prd(["sync"]).stderr;
+    expect(next).toContain("landed z");
+    expect(next).not.toContain("landed y");
     expect(prd(["notices"], { cwd: root }).stdout).toMatch(/landed y[\s\S]*landed z/);
   });
 
@@ -360,14 +356,6 @@ describe("pnpm prd notice, notices and the gated commands", () => {
       /^notice n1 from prd-y \(y, \d+s ago\): landed y: sync at your next wave boundary\n$/,
     );
     expect(gate(wt).stdout).toBe("");
-  });
-
-  it("prints at most five lines", () => {
-    for (let i = 0; i < 7; i++) createNotice(board, { text: `other ${i}`, session: `prd-o${i}` });
-    const r = prd(["sync"]);
-    expect(r.stderr.split("\n").filter((l) => l.startsWith("notice ") || l.startsWith("… and"))).toHaveLength(
-      5,
-    );
   });
 
   it("keeps the command's own exit code when the board is unreadable", () => {

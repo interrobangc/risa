@@ -1,32 +1,29 @@
 // The release records (loops/landing/releases.ts): the ids between two tags on a throwaway repo,
 // the pure lookups, and the hub-only record helper (loops/store/hub-kinds.ts) with the hub call
-// injected, plus the hub's records.put taking the new kinds on PGlite.
-import { writeFileSync } from "node:fs";
+// injected, plus the hub's records.put taking the new kinds.
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backlogIds } from "../config/config.ts";
-import { HubDown, connect, migrate } from "../store/hub-db.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { itemsBetween, listReleases, notices, putRelease, releaseCarrying, workBetween } from "./releases.ts";
 import { breakingSince } from "./tag-rules.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { runShort, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
 const IDS = backlogIds({ backlog: { idPrefix: "BAKE", formerIdPrefix: "OVEN" } });
 
-/** A throwaway repo at v0.1.0: its git, and a commit of a file of its own. */
-function newRepo() {
-  const dir = testTempDir("releases-repo-");
+const WHO = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+for (const as of ["AUTHOR", "COMMITTER"])
+  Object.assign(WHO, { [`GIT_${as}_NAME`]: "Pat Baker", [`GIT_${as}_EMAIL`]: "pat@bakery.test" });
+
+/** The repo at DIR: its git, and a commit of a file of its own. */
+function repoAt(/** @type {string} */ dir) {
   const git = (/** @type {string[]} */ args) => {
-    const who = [
-      "-c",
-      "user.name=Pat Baker",
-      "-c",
-      "user.email=pat@bakery.test",
-      "-c",
-      "commit.gpgsign=false",
-    ];
-    const r = runGroup("git", [...who, ...args], { cwd: dir, encoding: "utf8", limit: 30 });
+    const env = { ...process.env, ...WHO };
+    const r = runShort("git", args, { cwd: dir, env, encoding: "utf8", limit: 60 });
     if (r.status !== 0)
       throw Object.assign(new Error(`git ${args.join(" ")}: ${r.stderr}`), { status: r.status });
     return String(r.stdout);
@@ -36,12 +33,25 @@ function newRepo() {
     writeFileSync(join(dir, `loaf-${++made}`), message);
     git(["add", "-A"]);
     git(["commit", "-q", "-m", message]);
-    return git(["rev-parse", "HEAD"]).trim();
+    const ref = readFileSync(join(dir, ".git/HEAD"), "utf8").trim().replace("ref: ", "");
+    return readFileSync(join(dir, ".git", ref), "utf8").trim();
   };
-  git(["init", "-q", "-b", "main"]);
-  commit("feat(oven): a first loaf (BAKE-1)");
-  git(["tag", "v0.1.0"]);
   return { git, commit };
+}
+
+/** A throwaway repo at v0.1.0, a copy of the first one made. */
+let template = "";
+function newRepo() {
+  if (!template) {
+    template = tempDir("releases-template-");
+    const { git, commit } = repoAt(template);
+    git(["init", "-q", "-b", "main"]);
+    commit("feat(oven): a first loaf (BAKE-1)");
+    git(["tag", "v0.1.0"]);
+  }
+  const dir = testTempDir("releases-repo-");
+  cpSync(template, dir, { recursive: true });
+  return repoAt(dir);
 }
 
 /** Three commits, each tagged; returns its git. */
@@ -776,15 +786,16 @@ describe("the release records on the hub", () => {
   });
 
   it("the hub's records.put takes the new kinds", async () => {
-    const db = await connect("pglite:", { cache: true });
+    const hub = await freshHub(join(testTempDir("releases-hub-"), "hub"));
+    const db = await connect(hub.url);
     try {
-      await migrate(db);
       for (const kind of ["releases", "pin-bump", "usage-notice"]) {
         await OPS["records.put"](db, { kind, key: "bakery@0.4.0", record: { kind }, at: T0 });
         expect(await OPS["records.list"](db, { kind })).toEqual([{ key: "bakery@0.4.0", record: { kind } }]);
       }
     } finally {
       await db.end();
+      await hub.drop();
     }
   });
 });

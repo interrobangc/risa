@@ -1,6 +1,7 @@
 // Starting and stopping a job from this process: a command made from the job's id, and
 // the caller's clean-up of a job whose runner can't.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { dir, env, goPath, held, live, seconds, until, useJobs } from "./job-fixture.ts";
@@ -23,6 +24,8 @@ describe("a caller's clean-up (onLost)", () => {
     );
     return id;
   };
+  /** The job ignores the TERM: no case here waits to see it end by itself. */
+  const SOON = { RISA_JOB_KILL_GRACE: "0.2" };
   const cleaned = () => (existsSync(join(dir, "cleaned")) ? readFileSync(join(dir, "cleaned"), "utf8") : "");
   /** Stops ID; what it said. @param {string} id @param {object} [over] */
   const stop = (id, over = {}) => {
@@ -36,7 +39,7 @@ describe("a caller's clean-up (onLost)", () => {
     const record = readRecord(dir, id);
     process.kill(record.runnerPid, "SIGKILL");
     await until(() => !runnerAlive(record));
-    expect(stop(id)).toBe(`job ${id}: swept\njob ${id}: stopped\n`);
+    expect(stop(id, SOON)).toMatch(new RegExp(`${id}: swept\\n.*${id}: stopped\\n$`));
     expect(cleaned()).toBe(`${id} ${id}\n`);
     expect(live(-record.pid)).toBe(false);
   });
@@ -44,7 +47,7 @@ describe("a caller's clean-up (onLost)", () => {
   it("runs when a live runner's job had to be killed past the grace, and not after one that ended on the TERM", async () => {
     const id = started();
     await until(() => readFileSync(join(dir, `${id}.log`), "utf8").includes(id));
-    expect(stop(id, { RISA_JOB_KILL_GRACE: "1" })).toBe(`job ${id}: swept\njob ${id}: stopped\n`);
+    expect(stop(id, SOON)).toMatch(new RegExp(`${id}: swept\\n.*${id}: stopped\\n$`));
     // A grace a slow machine can't outrun: past the usual 2 s its command would be killed, and swept.
     const patient = { RISA_JOB_KILL_GRACE: seconds(60) };
     const quick = startJob(
@@ -71,7 +74,7 @@ describe("a caller's clean-up (onLost)", () => {
     const record = readRecord(dir, id);
     process.kill(record.runnerPid, "SIGKILL");
     await until(() => !runnerAlive(record));
-    expect(stop(id)).toMatch(/clean-up didn't finish \(exit 3\)/);
+    expect(stop(id, SOON)).toMatch(/clean-up.*\(exit 3\)/);
     expect(cleaned()).toBe(`${id} ${id}\n`.repeat(2));
   });
 });
@@ -91,8 +94,14 @@ describe("a command that says itself when it has begun (begins)", () => {
   });
 
   it("that fails first is a start refused, with its last words; one that ends well isn't", () => {
-    expect(() => begins("echo 'commit your work first'; exit 1")).toThrow(JobRefusal);
-    expect(() => begins("echo 'commit your work first'; exit 1")).toThrow("commit your work first");
+    /** @type {unknown} */ let refused;
+    try {
+      begins("echo 'commit your work first'; exit 1");
+    } catch (e) {
+      refused = e;
+    }
+    expect(refused).toBeInstanceOf(JobRefusal);
+    expect(String(refused)).toContain("commit your work");
     expect(() => begins("kill -9 $$")).toThrow("failed before it began");
     expect(readRecord(dir, begins("true").id).state).toBe("done");
   });
@@ -157,7 +166,9 @@ describe("a command that says itself when it has begun (begins)", () => {
     expect(live(Number(readFileSync(join(dir, "pid"), "utf8")))).toBe(false);
     const { id, late } = startJob({ cmd, begins: true, within: 300 }, { env, cwd: dir });
     expect(late).toBe(true);
-    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow("not begun after 0.5 s");
+    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow(
+      lineWith(/\bnot begun\b.*\b0\.5 s\b/),
+    );
     expect(readRecord(dir, id).state).toBe("running");
   });
 

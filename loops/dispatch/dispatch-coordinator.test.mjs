@@ -4,6 +4,8 @@
 // open through the stub opener, the work switch, a live record, another machine's lead and the
 // session cap.
 import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { COORDINATOR_KIND, KEPT_KINDS, keptKinds } from "../shared/dispatch-names.ts";
@@ -81,7 +83,7 @@ describe("keepAliveDecision for the coordinator", () => {
     });
     expect(coordinator({ keep: { coordinator: { stopped: true } } })).toMatchObject({
       action: "none",
-      why: "stopped until the dispatcher next starts",
+      why: expect.stringMatching(/\bstopped\b/),
     });
   });
 });
@@ -108,7 +110,7 @@ describe("the coordinator's keep-alive tick", () => {
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
     const out = ok(["--dry-run"], { ...hub(), RISA_MACHINE_CONFIG: machine });
     expect(out).not.toContain(WOULD);
-    expect(out).toMatch(/keep-alive coordinator: the work switch is off/);
+    expect(out).toMatch(/keep-alive coordinator: .*switch is off/);
   });
 
   it("opens none with a live coordinator record", () => {
@@ -127,30 +129,14 @@ describe("the coordinator's keep-alive tick", () => {
     expect(out).not.toContain(WOULD);
   });
 
-  it("opens `open-session.sh coordinator` once, as a managed coordinator record", async () => {
-    // A live tick reads the hub (the dispatch pause): the hub child in the fixture's copy, with its
-    // migrations and packages.
-    const { url, drop } = await freshHub(join(root, "live-hub"));
-    onTestFinished(drop);
-    copyHub();
-    cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
-    symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
-    const live = { ...hub(), RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" };
-    expect(ok(["--once"], live)).toContain("keep-alive coordinator: open (no live coordinator session)");
-    expect(coordinatorOpens()).toEqual([["coordinator"]]);
-    expect(dstate().pauseFollower).toBe("galley"); // the hub did answer
-    ok(["--once"], live);
-    expect(coordinatorOpens()).toHaveLength(1);
-  });
-
   it("isn't counted against the session cap", () => {
     createRequest(join(loops, ".requests"), { name: "notes", now: T0 * 1000 });
     const out = ok(["--dry-run"], { ...hub(), RISA_MAX_BACKLOG_SESSIONS: "2" });
     expect(out).toContain(WOULD);
-    expect(out).toMatch(/session request \S+: would open backlog-notes \(1 of 2 backlog sessions live\)/);
+    expect(out).toEqual(lineWith(/session request \S+: .*\bbacklog-notes\b.*\b1 of 2\b/));
   });
 
-  it("waits with the backlog session while another machine leads the project, and opens once its lease has lapsed", async () => {
+  it("waits with the backlog session while another machine leads the project, and opens once its lease has lapsed", () => {
     const AWAY = "galileo leads fixture, not";
     // Fleet's door as the lead step reads it: a lease held by the fictional machine galileo.
     let lapsed = false;
@@ -160,7 +146,7 @@ describe("the coordinator's keep-alive tick", () => {
       inboxKeeper: () => null,
       leadsNow: () => ({ fixture: { project: "fixture", machine: "galileo", lapsed } }),
     };
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { pathsOf, tick } = createRequire(import.meta.url)(scripts("dispatch.mjs"));
     const e = { ...env, ...hub() };
     const saved = { ...process.env };
     const cwd = process.cwd();
@@ -181,5 +167,22 @@ describe("the coordinator's keep-alive tick", () => {
       for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
       Object.assign(process.env, saved);
     }
+  });
+
+  // Last: with the hub's modules copied in, each tick after it is a process of its own (the fixture's ok()).
+  it("opens `open-session.sh coordinator` once, as a managed coordinator record", async () => {
+    // A live tick reads the hub (the dispatch pause): the hub child in the fixture's copy, with its
+    // migrations and packages.
+    const { url, drop } = await freshHub(join(root, "live-hub"));
+    onTestFinished(drop);
+    copyHub();
+    cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
+    symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
+    const live = { ...hub(), RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" };
+    expect(ok(["--once"], live)).toContain("keep-alive coordinator: open (no live coordinator session)");
+    expect(coordinatorOpens()).toEqual([["coordinator"]]);
+    expect(dstate().pauseFollower).toBe("galley"); // the hub did answer
+    ok(["--once"], live);
+    expect(coordinatorOpens()).toHaveLength(1);
   });
 });

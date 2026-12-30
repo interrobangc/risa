@@ -227,6 +227,87 @@ it("finds the rows of a suite's table over several lines, and of a list joined t
   expect(told(joined(""), joined('.concat(["c", "d"])'))).toEqual(['t %s["c"]', 't %s["d"]']);
 });
 
+it("lists no row of a list in a function declared in a suite's body", () => {
+  const helper = (...names) => [
+    'describe("s", () => {',
+    "  function made() {",
+    "    const ROWS = [",
+    ...names.map((n) => `      "${n}",`),
+    "    ];",
+    "    return ROWS;",
+    "  }",
+    '  it.each(ROWS)("t %s", () => {});',
+    "});",
+  ];
+  expect(told(helper("a"), helper("a", "b"))).toEqual([]);
+});
+
+it("tells the tables of two functions apart, though both go by one name", () => {
+  const file = (made, data) => [
+    'describe("s", () => {',
+    "  function register() {",
+    `    const ROWS = [${made}];`,
+    '    it.each(ROWS)("row %s", () => {});',
+    "  }",
+    "  function suites() {",
+    `    const ROWS = [${made}];`,
+    '    describe.each(ROWS)("a suite of %s", () => {});',
+    "  }",
+    "  function data() {",
+    `    const ROWS = [${data}];`,
+    "    return ROWS;",
+    "  }",
+    "});",
+  ];
+  expect(told(file('"a"', '"x"'), file('"a"', '"x", "y"'))).toEqual([]);
+  expect(told(file('"a"', '"x"'), file('"a", "b"', '"x"'))).toHaveLength(2);
+});
+
+it("tells two functions of one name apart, each in a suite of its own", () => {
+  const file = (made, data) => [
+    'describe("s", () => {',
+    "  function register() {",
+    `    const ROWS = [${made}];`,
+    '    it.each(ROWS)("row %s", () => {});',
+    "  }",
+    "});",
+    'describe("t", () => {',
+    "  function register() {",
+    `    const ROWS = [${data}];`,
+    "    return ROWS;",
+    "  }",
+    "});",
+  ];
+  expect(told(file('"a"', '"x"'), file('"a"', '"x", "y"'))).toEqual([]);
+  expect(told(file('"a"', '"x"'), file('"a", "b"', '"x"'))).toHaveLength(1);
+});
+
+it("finds the row of a table in a function that makes the cases itself, whatever its form", () => {
+  const list = (names) => names.map((n) => `"${n}"`).join(", ");
+  const forms = {
+    call: (...names) => [`    it.each([${list(names)}])("row %s", () => {});`],
+    lines: (...names) => [
+      "    it.each([",
+      ...names.map((n) => `      "${n}",`),
+      '    ])("row %s", () => {});',
+    ],
+    named: (...names) => [`    const ROWS = [${list(names)}];`, '    it.each(ROWS)("row %s", () => {});'],
+    loop: (...names) => [`    for (const n of [${list(names)}])`, "      it(`row %s`, () => {});"],
+  };
+  for (const [form, body] of Object.entries(forms))
+    for (const open of ["  function register() {", "  const register = () => {"]) {
+      const file = (...names) => [
+        'describe("s", () => {',
+        open,
+        ...body(...names),
+        "  }",
+        "  register();",
+        "});",
+      ];
+      expect(told(file("a"), file("a", "b")), form + open).toEqual(['row %s["b"]']);
+    }
+});
+
 it("reads past a regex, a comment or a division with a quote or a bracket in it", () => {
   const rows = (...more) => [
     "it.each([",

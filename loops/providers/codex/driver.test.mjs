@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../../test-support/line-with.ts";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../test-support/test-limits.mjs";
@@ -228,7 +229,7 @@ describe("codex-driver", CASE, () => {
     const d = start([], { socket });
     // The driver refuses and exits; the wait on it fails with that, not at its bound.
     const t0 = Date.now();
-    await expect(d.running()).rejects.toThrow(`${socket} answers: another driver holds it`);
+    await expect(d.running()).rejects.toThrow(`${socket} answers: another driver`);
     expect(Date.now() - t0).toBeLessThan(scaledWait(WAIT_MS));
     expect(await d.exit()).not.toBe(0);
     expect(d.sent("thread/start")).toHaveLength(0);
@@ -257,7 +258,7 @@ describe("codex-driver", CASE, () => {
   it("raises a garbled state file's error naming the file", () => {
     const file = join(testTempDir("cg-"), "state.json");
     writeFileSync(file, "{not json");
-    expect(() => readDriverState(file)).toThrow(`codex driver: bad state file ${file}: `);
+    expect(() => readDriverState(file)).toThrow(lineWith("codex driver: ", file));
   });
 
   const item = (item) => ({
@@ -344,7 +345,7 @@ describe("codex-driver", CASE, () => {
     /** @type {string[]} */ const said = [];
     const read = wrote.turns(file, { from: 0, log: (l) => said.push(l) }).turns;
     expect(read.slice(600).map((t) => t.n)).toEqual([first.n, second.n]);
-    expect(said).toEqual([expect.stringContaining("a line that isn't JSON, skipped")]);
+    expect(said).toEqual([lineWith(/\bJSON\b.*\bskipped\b/)]);
     await stopIt(d);
     // More than a tick of its clock later than any it gave.
     await sleep(1_000);
@@ -676,7 +677,7 @@ describe("codex-driver companion", CASE, () => {
     expect(await d.ask({ op: "input", text: "go" })).toMatchObject({ ok: true });
   });
 
-  it("tries a companion it gave up again when the thread is next due, its held texts told, and takes it back", async () => {
+  it("tries a companion it gave up again when the thread is next due, tells it so after another turn too while it says no word (RISA-4847), and takes it back at its word", async () => {
     // It dies at each start until REPAIRED is there; then it is the stand-in.
     const dir = testTempDir("cb-");
     const [told, said, at, repaired] = ["told", "say", "at", "repaired"].map((f) => join(dir, f));
@@ -694,6 +695,12 @@ describe("codex-driver companion", CASE, () => {
       () => fakeRecord(told).some((l) => l.tell === "hello" && l.due),
       "the companion told it is due",
     );
+    await d.ask({ op: "input", text: "go" });
+    await wait(
+      () => fakeRecord(told).some((l) => l.tell === "idle" && l.due),
+      "the companion told it is due after another turn",
+    );
+    expect(d.state().companion).toBe("gone");
     const turns = d.sent("turn/start").length;
     appendFileSync(said, `${JSON.stringify({ say: "wake" })}\n`);
     await wait(() => d.sent("turn/start").length > turns, "a carry-on turn");
@@ -706,7 +713,7 @@ describe("codex-driver companion", CASE, () => {
     const body = `if (!require("node:fs").existsSync(process.argv[4])) process.exit(1);${STAND_IN}`;
     const d = start(ENDS, {
       companion: [process.execPath, "-e", body, told, said, at, repaired],
-      companionRestartMs: 5,
+      companionRestartMs: 2,
     });
     await wait(() => d.state()?.companion === "gone", "the companion given up");
     writeFileSync(repaired, "");
@@ -744,27 +751,6 @@ describe("codex-driver companion", CASE, () => {
     expect(texts(d.sent("turn/start")).filter((t) => t === CARRY_ON_TEXT).length).toBeLessThanOrEqual(
       MAX_BLIND_WAKES,
     );
-  });
-
-  it("tells one that runs again without a word yet when the thread is due after another turn (RISA-4847)", async () => {
-    const dir = testTempDir("cq-");
-    const [told, said, at, repaired] = ["told", "say", "at", "repaired"].map((f) => join(dir, f));
-    const body = `if (!require("node:fs").existsSync(process.argv[4])) process.exit(1);${STAND_IN}`;
-    const ends = Array.from({ length: 40 }, (_, i) => completed(`turn-${i + 1}`));
-    const d = start([{ on: "turn/start", send: ends }], {
-      companion: [process.execPath, "-e", body, told, said, at, repaired],
-      companionRestartMs: 20,
-      env: { RISA_CODEX_WAKE_MS: "1500" },
-    });
-    await wait(() => d.state()?.companion === "gone", "the companion given up");
-    writeFileSync(repaired, "");
-    await wait(() => fakeRecord(told).some((l) => l.tell === "hello"), "the companion's hello");
-    await d.ask({ op: "input", text: "go" });
-    await wait(
-      () => fakeRecord(told).some((l) => l.tell === "idle" && l.due),
-      "the companion told it is due",
-    );
-    expect(d.state().companion).toBe("gone");
   });
 
   it("tells a companion started later each usage window's last reading, though the last snapshot names one alone", async () => {

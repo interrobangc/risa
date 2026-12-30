@@ -126,43 +126,6 @@ const reviewWith = (extra, name, ...args) =>
   });
 const headOf = (name) => JSON.parse(readFileSync(fixture(name), "utf8")).headRefOid;
 
-describe("review.sh's run log", () => {
-  it("polling one head twice records one verdict; --json --wait prints only the verdict on stdout, and a clean one asks nothing", () => {
-    expect(review("clean").status).toBe(0);
-    const ghLog = join(root, "gh.log");
-    const waited = reviewWith({ GH_LOG: ghLog }, "clean", "--json", "--wait", "1");
-    expect(waited.status).toBe(0);
-    expect(JSON.parse(waited.stdout)).toMatchObject({ state: "clean", headSha: headOf("clean") });
-    expect(existsSync(ghLog)).toBe(false);
-    expect(events()).toEqual([
-      expect.objectContaining({
-        kind: "codex",
-        topic: "throwaway-x",
-        pr: 7,
-        head: headOf("clean"),
-        answer: "review",
-        state: "clean",
-        findings: 0,
-      }),
-    ]);
-  });
-
-  it("findings count, out of credits apart, and a waiting head records nothing and leaves the credits mark be", () => {
-    expect(review("findings").status).toBe(1);
-    expect(review("out-of-credits").status).toBe(4);
-    const mark = join(repo, ".loops", ".codex-credits.json");
-    const marked = readFileSync(mark, "utf8");
-    expect(review("waiting").status).toBe(2);
-    expect(readFileSync(mark, "utf8")).toBe(marked);
-    expect(listAsks(asksDir(), { all: true })).toHaveLength(1); // the first out of credits' own
-    const [found, credits, ...more] = events();
-    expect(more).toEqual([]);
-    expect(found).toMatchObject({ head: headOf("findings"), state: "findings", answer: "review" });
-    expect(found.findings).toBeGreaterThan(0);
-    expect(credits).toMatchObject({ head: headOf("out-of-credits"), answer: "out-of-credits" });
-  });
-});
-
 describe("review.sh's output and waits", () => {
   // RISA-2072: the old clean is no answer to the new ask.
   it("--again alone asks once and exits 2 with no clean verdict, nor a run-log answer", () => {
@@ -212,10 +175,10 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
   });
 
   it("a second stale read after it doesn't ask again; Codex never taking it up ends it with 75", () => {
-    const r = waitOn({ REVIEW_TAKE_UP: "2", RISA_REVIEW_POLL: "1" }, "stale");
+    const r = waitOn({ REVIEW_TAKE_UP: "1" }, "stale");
     expect(r.status).toBe(75);
     expect(comments()).toHaveLength(1);
-    expect(r.stderr).toEqual(lineWith("PR #7", "2s"));
+    expect(r.stderr).toEqual(lineWith("PR #7", "1s"));
   });
 
   // RISA-4718: pr asked at the push, and the wait asked again four seconds later.
@@ -497,25 +460,42 @@ describe("review.sh over commits after Codex's approval", () => {
   });
 });
 
-describe("review.sh's out-of-credits mark (RISA-1458)", () => {
+describe("review.sh's run log and its out-of-credits mark (RISA-1458)", () => {
   const mark = () => join(repo, ".loops", ".codex-credits.json");
   const reports = () => (existsSync(asksDir()) ? listAsks(asksDir(), { all: true }) : []);
-  const onPr = (pr, name) => reviewWith({ PR_NUMBER: String(pr) }, name);
+  const onPr = (pr, name, more = {}, ...args) =>
+    reviewWith({ PR_NUMBER: String(pr), ...more }, name, ...args);
+  // A poll past the 1 min deadline ends a wait without a sleep: a 75, not a hang.
+  const waitOn = (pr, name) => onPr(pr, name, { RISA_REVIEW_POLL: "3600" }, "--wait", "1");
 
-  it("two PRs out of credits file one report and leave one mark; a clean review clears it", () => {
+  it("findings, and two PRs out of credits: a verdict recorded a head, one report and one mark, which a waiting head leaves be and a clean review clears, once; no Codex environment exits 5 with neither (RISA-2279)", () => {
+    // Codex's "create an environment" answer starts no review; --wait polled 20 min for one.
+    expect(waitOn(7, "no-environment").status).toBe(5);
+    expect([events(), existsSync(mark())]).toEqual([[], false]);
+
+    expect(onPr(7, "findings").status).toBe(1);
     expect(onPr(7, "out-of-credits").status).toBe(4);
-    expect(onPr(8, "out-of-credits").status).toBe(4);
-    const [first, ...more] = reports();
-    expect(more).toEqual([]);
-    expect(first).toMatchObject({ kind: "report", topic: "throwaway-x" });
-    expect(first.text).toEqual(lineWith("out of credits", "PR #7", "prd/throwaway-x"));
-    expect(first.text).toContain("--no-review");
-    expect(first.text).toMatch(/review throwaway-x --again/);
-    expect(JSON.parse(readFileSync(mark(), "utf8"))).toMatchObject({
+    const marked = readFileSync(mark(), "utf8");
+    expect(JSON.parse(marked)).toMatchObject({
       pr: 7,
       head: headOf("out-of-credits"),
       branch: "prd/throwaway-x",
     });
+    expect(onPr(7, "waiting").status).toBe(2);
+    const [found, credits, ...more] = events();
+    expect(more).toEqual([]);
+    expect(found).toMatchObject({ head: headOf("findings"), state: "findings", answer: "review" });
+    expect(found.findings).toBeGreaterThan(0);
+    expect(credits).toMatchObject({ head: headOf("out-of-credits"), answer: "out-of-credits" });
+
+    expect(waitOn(8, "out-of-credits").status).toBe(4);
+    expect(readFileSync(mark(), "utf8")).toBe(marked);
+    expect(reports()).toHaveLength(1);
+    const [first] = reports();
+    expect(first).toMatchObject({ kind: "report", topic: "throwaway-x" });
+    expect(first.text).toEqual(lineWith("out of credits", "PR #7", "prd/throwaway-x"));
+    expect(first.text).toContain("--no-review");
+    expect(first.text).toMatch(/review throwaway-x --again/);
 
     // A landing during the outage, then a real review on the head.
     const later = new Date(Date.now() + 60_000).toISOString();
@@ -531,22 +511,19 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
     expect(after).toHaveLength(2);
     expect(after[1].text).toEqual(lineWith("PR #9", "prd/throwaway-x", /\b1\b/));
 
-    // Cleared: another clean review files nothing more.
-    expect(onPr(9, "clean").status).toBe(0);
+    // The same head again: nothing more is filed, recorded or asked, and stdout is the verdict alone.
+    const ghLog = join(root, "gh.log");
+    const waited = onPr(9, "clean", { GH_LOG: ghLog }, "--json", "--wait", "1");
+    expect(waited.status).toBe(0);
+    expect(JSON.parse(waited.stdout)).toMatchObject({ state: "clean", headSha: headOf("clean") });
+    expect(existsSync(ghLog)).toBe(false);
     expect(reports()).toHaveLength(2);
-  });
-});
-
-// RISA-2279: Codex's "create an environment" answer starts no review; --wait polled 20 min for one.
-describe("review.sh --wait on a repo with no Codex environment", () => {
-  it("exits 5 at the first read, with no credits mark nor run-log answer; out of credits still exits 4", () => {
-    // A poll past the 1 min deadline ends a wait without a sleep: a 75, not a hang.
-    const wait = (name) => reviewWith({ RISA_REVIEW_POLL: "3600" }, name, "--wait", "1");
-    const r = wait("no-environment");
-    expect(r.status).toBe(5);
-    expect(events()).toEqual([]);
-    expect(existsSync(join(repo, ".loops", ".codex-credits.json"))).toBe(false);
-    expect(wait("out-of-credits").status).toBe(4);
+    expect(events().filter((e) => e.pr === 9)).toEqual([
+      expect.objectContaining({
+        ...{ kind: "codex", topic: "throwaway-x", pr: 9, head: headOf("clean") },
+        ...{ answer: "review", state: "clean", findings: 0 },
+      }),
+    ]);
   });
 });
 
@@ -569,7 +546,8 @@ describe("review.sh --reply (RISA-1596)", () => {
   const findingsThread = JSON.parse(readFileSync(fixture("findings"), "utf8")).reviewThreads.nodes[0].id;
 
   it("--reply X text --resolve X sends the reply first, printing replied <id>, then resolves; a reply with no text exits 3", () => {
-    const r = run("--resolve", "PRRT_b2", "--reply", "PRRT_b2", "fixed in the next commit");
+    // On a head still waited for, whose own exit is 2.
+    const r = runOn("waiting", "--resolve", "PRRT_b2", "--reply", "PRRT_b2", "fixed in the next commit");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(/^replied PRRT_b2$/m);
     expect(mutations()).toEqual([
@@ -595,9 +573,6 @@ describe("review.sh --reply (RISA-1596)", () => {
     expect(r.status).toBe(0);
     expect(mutations()).toEqual(["reply id=A body=t", "resolve id=A body="]);
     expect(r.stdout).toContain(findingsThread);
-
-    expect(runOn("waiting", "--reply", "X", "t", "--resolve", "X").status).toBe(0);
-    expect(mutations().slice(2)).toEqual(["reply id=X body=t", "resolve id=X body="]);
   });
 
   it("--again alone resolves first, then exits 2 (asked, no answer yet)", () => {

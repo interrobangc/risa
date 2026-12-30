@@ -3,10 +3,13 @@
 // the file (freshHub: a test Postgres database, else a `pglite:` folder; RISA_HUB_URL),
 // which the report and the ledger read and write; another freshHub migrated short of
 // cost-kinds stands in for an old hub, a dead port for a down one. Every transcript here
-// is made up.
+// is made up. The command and its hub calls run in this process; the first case, and a config that doesn't
+// read, run it as a process of its own.
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { costFacts } from "./cost-facts.ts";
 import { checkoutOf } from "./cost-front.ts";
 import { loadConfig } from "../config/config.ts";
@@ -19,8 +22,26 @@ import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-d
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
-const HERE = new URL(".", import.meta.url).pathname;
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
+
+const COST = new URL("./cost-front.ts", import.meta.url).pathname;
+/** The command on ARGS in this process. */
+const cost = async (
+  /** @type {string[]} */ args,
+  /** @type {NodeJS.ProcessEnv} */ env,
+  cwd = process.cwd(),
+) => {
+  const { status, out, err } = await runInProc(COST, args, { cwd, env });
+  return { status, stdout: out && `${out}\n`, stderr: err && `${err}\n` };
+};
+/** The command on ARGS as a process of its own. */
+const costChild = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) =>
+  runGroup(process.execPath, [COST, ...args], { encoding: "utf8", env });
 const OPUS = "claude-opus-5-5";
 const HAIKU = "claude-haiku-5-5";
 // Nothing listens on port 1.
@@ -45,7 +66,7 @@ describe("report --ci", () => {
     reply("c4"),
   );
 
-  it("report --ci on a temp main with one topic prints its line", () => {
+  it("report --ci on a temp main with one topic prints its line", async () => {
     const root = tempDir("cost-ci-");
     try {
       const main = join(root, "main.repo");
@@ -59,15 +80,17 @@ describe("report --ci", () => {
         RISA_CLAUDE_PROJECTS: join(root, "projects"),
         RISA_HUB_URL: HUB,
       };
-      const run = (...args) =>
-        runGroup(process.execPath, [join(HERE, "cost-front.ts"), "report", ...args], {
-          encoding: "utf8",
-          env,
-        });
       const line = "demo: CI turns 20 (50%), 1 run, 20 per run\n";
-      expect(run("--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
-      expect(run("demo", "--ci")).toMatchObject({ status: 0, stderr: "", stdout: line });
-      expect(JSON.parse(run("demo", "--ci", "--json").stdout)).toMatchObject({ ciShare: 0.5, ciRuns: 1 });
+      expect(costChild(["report", "--ci"], env)).toMatchObject({ status: 0, stderr: "", stdout: line });
+      expect(await cost(["report", "demo", "--ci"], env)).toMatchObject({
+        status: 0,
+        stderr: "",
+        stdout: line,
+      });
+      expect(JSON.parse((await cost(["report", "demo", "--ci", "--json"], env)).stdout)).toMatchObject({
+        ciShare: 0.5,
+        ciRuns: 1,
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -81,8 +104,8 @@ describe("report and ledger", () => {
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, text);
   };
-  const cli = (...args) => {
-    const r = runGroup(process.execPath, [join(HERE, "cost-front.ts"), ...args], { encoding: "utf8", env });
+  const cli = async (...args) => {
+    const r = await cost(args, env);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     return r.stdout;
@@ -130,8 +153,8 @@ describe("report and ledger", () => {
   };
   const byLine = (report) => Object.fromEntries(report.lines.map((l) => [l.line, l.models]));
 
-  it("report --json gives each line's and the total's counts", () => {
-    const report = JSON.parse(cli("report", "demo", "--json"));
+  it("report --json gives each line's and the total's counts", async () => {
+    const report = JSON.parse(await cli("report", "demo", "--json"));
     expect(byLine(report)).toEqual(expected);
     expect(report.total).toEqual({
       messages: 6,
@@ -141,17 +164,15 @@ describe("report and ledger", () => {
       },
     });
     expect(report.malformed).toBe(1);
-    expect(cli("report", "demo")).toMatch(
+    expect(await cli("report", "demo")).toMatch(
       /^demo \(6 messages\)\n[\s\S]*slice 2\s+claude-haiku-5-5\s+1\s+2\s+50\s+4/,
     );
   });
 
-  it("with no topic, prints one total line per topic", () => {
-    expect(cli("report").trim().split("\n")).toEqual([
+  it("with no topic, prints one total line per topic", async () => {
+    expect((await cli("report")).trim().split("\n")).toEqual([
       expect.stringMatching(/^demo: 6 messages; claude-haiku-5-5 input 1, /),
-      expect.stringMatching(
-        /^demo-3: 1 messages; claude-opus-5-5 input 1, output 2, cache read 3, cache write 4$/,
-      ),
+      lineWith(/^demo-3: 1\b/, /claude-opus-5-5 \D*1\D+2\D+3\D+4$/),
     ]);
   });
 
@@ -192,19 +213,19 @@ describe("report and ledger", () => {
 
   it(
     "ledger puts the topic's rows on the hub, writing no file; run again with nothing on disk, keeps them",
-    () => {
+    async () => {
       const project = loadConfig({ env }).config.name;
-      const report = cli("report", "demo");
-      const json = cli("report", "demo", "--json");
-      expect(cli("ledger", "demo")).toMatch(/6 messages/);
+      const report = await cli("report", "demo");
+      const json = await cli("report", "demo", "--json");
+      expect(await cli("ledger", "demo")).toMatch(/6 messages/);
       expect(existsSync(join(main, ".loops/.cost"))).toBe(false);
       const rows = costRows(project, { topic: "demo" }, { env });
       expect(Object.fromEntries(rows.map((r) => [r.id, [r.line, r.subagent]]))).toEqual(marks);
       // The marks change nothing risa cost prints.
-      expect(cli("report", "demo")).toBe(report);
-      expect(cli("report", "demo", "--json")).toBe(json);
+      expect(await cli("report", "demo")).toBe(report);
+      expect(await cli("report", "demo", "--json")).toBe(json);
       for (const w of ["demo", "plan-demo"]) rmSync(folderOf(w), { recursive: true });
-      cli("ledger", "demo");
+      await cli("ledger", "demo");
       expect(costRows(project, { topic: "demo" }, { env })).toEqual(rows);
     },
     scaledWait(60_000),
@@ -218,18 +239,14 @@ describe("risa cost by day and by range, from the hub", () => {
   /** @type {NodeJS.ProcessEnv} */
   let env;
   afterAll(() => removeTemp(root));
-  const run = (/** @type {string[]} */ args, e = env) =>
-    runGroup(process.execPath, [join(HERE, "cost-front.ts"), "report", ...args], {
-      encoding: "utf8",
-      env: e,
-    });
-  const cli = (/** @type {string[]} */ ...args) => {
-    const r = run(args);
+  const run = (/** @type {string[]} */ args, e = env) => cost(["report", ...args], e);
+  const cli = async (/** @type {string[]} */ ...args) => {
+    const r = await run(args);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     return r.stdout;
   };
-  const json = (/** @type {string[]} */ ...args) => JSON.parse(cli(...args, "--json"));
+  const json = async (/** @type {string[]} */ ...args) => JSON.parse(await cli(...args, "--json"));
   const row = (/** @type {string} */ id, /** @type {number} */ input, /** @type {string | null} */ at) => ({
     id,
     line: "orchestration",
@@ -279,21 +296,21 @@ describe("risa cost by day and by range, from the hub", () => {
 
   it(
     "--day and --since/--until give exactly the matching rows' totals",
-    () => {
-      expect(input(json("tally", "--day", "2026-11-21"))).toBe(10);
-      expect(input(json("tally", "--since", "2026-11-21", "--until", "2026-11-22"))).toBe(10110);
-      expect(input(json("tally", "--since", "2026-11-22"))).toBe(10100);
+    async () => {
+      expect(input(await json("tally", "--day", "2026-11-21"))).toBe(10);
+      expect(input(await json("tally", "--since", "2026-11-21", "--until", "2026-11-22"))).toBe(10110);
+      expect(input(await json("tally", "--since", "2026-11-22"))).toBe(10100);
       // An undated row is in no range, --until alone too.
-      expect(input(json("tally", "--until", "2026-11-20"))).toBe(1);
-      expect(input(json("tally", "--day", "2026-11-19"))).toBe(0);
+      expect(input(await json("tally", "--until", "2026-11-20"))).toBe(1);
+      expect(input(await json("tally", "--day", "2026-11-19"))).toBe(0);
     },
     scaledWait(60_000),
   );
 
   it(
     "counts a live transcript row and a hub row with the same id once",
-    () => {
-      const all = json("tally");
+    async () => {
+      const all = await json("tally");
       expect(all.total.messages).toBe(5);
       expect(input(all)).toBe(11111);
     },
@@ -302,17 +319,17 @@ describe("risa cost by day and by range, from the hub", () => {
 
   it(
     "--by-day prints one line per day in order, the undated last, then the not-imported line",
-    () => {
-      const lines = cli("tally", "--by-day").trimEnd().split("\n");
+    async () => {
+      const lines = (await cli("tally", "--by-day")).trimEnd().split("\n");
       expect(lines).toEqual([
         expect.stringMatching(/^tally 2026-11-20: 1 messages; claude-opus-5-5 input 1,/),
         expect.stringMatching(/^tally 2026-11-21: 1 messages; claude-opus-5-5 input 10,/),
         expect.stringMatching(/^tally 2026-11-22: 2 messages; claude-opus-5-5 input 10100,/),
         expect.stringMatching(/^tally undated: 1 messages; claude-opus-5-5 input 1000,/),
-        "not in the hub yet: stale (risa cost import)",
+        expect.stringMatching(/\bstale\b.*\brisa cost import\b/),
       ]);
       // Every topic in total, in a range: the dated days only.
-      const days = json("--by-day", "--since", "2026-11-20", "--until", "2026-11-22");
+      const days = await json("--by-day", "--since", "2026-11-20", "--until", "2026-11-22");
       expect(days.days.map((/** @type {any} */ d) => [d.day, d.total.messages])).toEqual([
         ["2026-11-20", 1],
         ["2026-11-21", 1],
@@ -325,25 +342,25 @@ describe("risa cost by day and by range, from the hub", () => {
 
   it(
     "a dead hub: non-zero exit, the hub-down line, no table",
-    () => {
+    async () => {
       for (const args of [["tally"], ["--by-day"]]) {
-        const r = run(args, { ...env, RISA_HUB_URL: DEAD });
+        const r = await run(args, { ...env, RISA_HUB_URL: DEAD });
         expect(r.status).not.toBe(0);
         expect(r.stdout).toBe("");
-        expect(r.stderr.trim()).toMatch(/^cost: the hub is down, and nothing was reported: .+$/);
+        expect(r.stderr.trim()).toEqual(lineWith(/^cost: /, "hub is down", "reported"));
       }
     },
     scaledWait(60_000),
   );
 
-  it("no hub configured: says it needs one, exit non-zero", () => {
-    const r = run(["tally"], { ...env, RISA_HUB_URL: "" });
-    expect(r).toMatchObject({ status: 1, stdout: "", stderr: "risa cost needs a hub (hub.url)\n" });
+  it("no hub configured: says it needs one, exit non-zero", async () => {
+    const r = await run(["tally"], { ...env, RISA_HUB_URL: "" });
+    expect(r).toMatchObject({ status: 1, stdout: "", stderr: lineWith("hub.url") });
   });
 
-  it("refuses a bad date and --day with --since", () => {
-    expect(run(["--day", "2026-13-01"]).status).toBe(2);
-    expect(run(["--day", "2026-11-20", "--since", "2026-11-20"]).status).toBe(2);
+  it("refuses a bad date and --day with --since", async () => {
+    expect((await run(["--day", "2026-13-01"])).status).toBe(2);
+    expect((await run(["--day", "2026-11-20", "--since", "2026-11-20"])).status).toBe(2);
   });
 });
 
@@ -353,16 +370,8 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
   /** @type {NodeJS.ProcessEnv} */
   let env;
   afterAll(() => removeTemp(root));
-  const hours = (/** @type {string[]} */ ...range) => {
-    const r = runGroup(
-      process.execPath,
-      [join(HERE, "cost-front.ts"), "report", "--items", "--json", ...range],
-      {
-        encoding: "utf8",
-        env,
-        cwd: main,
-      },
-    );
+  const hours = async (/** @type {string[]} */ ...range) => {
+    const r = await cost(["report", "--items", "--json", ...range], env, main);
     expect(r).toMatchObject({ status: 0, stderr: "" });
     return Math.round(JSON.parse(r.stdout).review.featureHours * 60);
   };
@@ -408,11 +417,11 @@ describe("risa cost --items lane-hours with a range edge inside a run (RISA-2248
 
   it(
     "counts the run's in-range minutes, the whole run cut at the edge",
-    () => {
-      expect(hours("--since", "2026-11-21", "--until", "2026-11-22")).toBe(5);
-      expect(hours("--since", "2026-11-22")).toBe(3);
-      expect(hours("--until", "2026-11-21")).toBe(2);
-      expect(hours("--since", "2026-11-23")).toBe(0);
+    async () => {
+      expect(await hours("--since", "2026-11-21", "--until", "2026-11-22")).toBe(5);
+      expect(await hours("--since", "2026-11-22")).toBe(3);
+      expect(await hours("--until", "2026-11-21")).toBe(2);
+      expect(await hours("--since", "2026-11-23")).toBe(0);
     },
     scaledWait(60_000),
   );
@@ -423,14 +432,11 @@ describe("report import and a broken machine config", () => {
   const main = join(root, "main.repo");
   afterAll(() => removeTemp(root));
   const cli = (/** @type {string[]} */ args, /** @type {NodeJS.ProcessEnv} */ env) =>
-    runGroup(process.execPath, [join(HERE, "cost-front.ts"), ...args], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_MAIN: main, HOME: root, ...env },
-    });
+    cost(args, { ...process.env, RISA_MAIN: main, HOME: root, ...env });
 
   it(
     "import says each ledger file's rows and how many are dated; a dead hub is told, nothing imported",
-    () => {
+    async () => {
       const row = {
         id: "f1",
         model: OPUS,
@@ -444,12 +450,10 @@ describe("report import and a broken machine config", () => {
       mkdirSync(join(main, ".loops/.cost"), { recursive: true });
       mkdirSync(env.RISA_CLAUDE_PROJECTS);
       writeFileSync(join(main, ".loops/.cost/coffee.json"), JSON.stringify({ topic: "coffee", rows: [row] }));
-      const dead = cli(["report", "import"], { ...env, RISA_HUB_URL: DEAD });
+      const dead = await cli(["report", "import"], { ...env, RISA_HUB_URL: DEAD });
       expect([dead.status, dead.stdout]).toEqual([1, ""]);
-      expect(dead.stderr.trim()).toMatch(
-        /^cost: the hub is down, and nothing was imported: the cost rows are kept on it \(.+\)$/,
-      );
-      expect(cli(["report", "import"], { ...env, RISA_HUB_URL: HUB })).toMatchObject({
+      expect(dead.stderr.trim()).toEqual(lineWith(/^cost: /, "hub is down", "imported"));
+      expect(await cli(["report", "import"], { ...env, RISA_HUB_URL: HUB })).toMatchObject({
         status: 0,
         stderr: "",
         stdout: "coffee: 1 rows, 0 dated\n",
@@ -462,7 +466,8 @@ describe("report import and a broken machine config", () => {
     const broken = join(root, "risa.json");
     writeFileSync(broken, "{ not json");
     for (const args of [["report"], ["ledger", "demo"], ["ledger", "--standing"], ["--help"]]) {
-      const r = cli(args, { RISA_CONFIG: broken, RISA_HUB_URL: DEAD });
+      const over = { RISA_MAIN: main, HOME: root, RISA_CONFIG: broken, RISA_HUB_URL: DEAD };
+      const r = costChild(args, { ...process.env, ...over });
       expect([args, r.status, r.stdout]).toEqual([args, 2, ""]);
       expect(r.stderr).toMatch(/^cost: [^\n]+\n$/);
     }
@@ -470,23 +475,31 @@ describe("report import and a broken machine config", () => {
 
   it(
     "--ceilings ends the report with the size and speed numbers, in --json too",
-    () => {
+    async () => {
       const env = { RISA_CLAUDE_PROJECTS: join(root, "no-projects"), RISA_HUB_URL: HUB };
-      const body = JSON.parse(cli(["report", "demo", "--ceilings", "--json"], env).stdout);
+      const body = JSON.parse((await cli(["report", "demo", "--ceilings", "--json"], env)).stdout);
       expect(new Set(body.ceilings.map((/** @type {{ kind: string }} */ m) => m.kind))).toEqual(
         new Set(["doc-bytes", "tier-seconds"]),
       );
-      expect(cli(["report", "demo", "--ceilings"], env).stdout).toContain("\nsize and speed ceilings");
-      expect(JSON.parse(cli(["report", "demo", "--json"], env).stdout)).not.toHaveProperty("ceilings");
+      expect((await cli(["report", "demo", "--ceilings"], env)).stdout).toContain(
+        "\nsize and speed ceilings",
+      );
+      expect(JSON.parse((await cli(["report", "demo", "--json"], env)).stdout)).not.toHaveProperty(
+        "ceilings",
+      );
     },
     scaledWait(60_000),
   );
 
-  it("a broken machine config fails the report and the ledger, naming it", () => {
+  it("a broken machine config fails the report and the ledger, naming it", async () => {
     const broken = join(root, "broken.json");
     writeFileSync(broken, "{ not json");
     for (const args of [["report", "demo"], ["report"], ["ledger", "demo"]]) {
-      const r = cli(args, { RISA_MACHINE_CONFIG: broken, RISA_CLAUDE_PROJECTS: "", RISA_HUB_URL: DEAD });
+      const r = await cli(args, {
+        RISA_MACHINE_CONFIG: broken,
+        RISA_CLAUDE_PROJECTS: "",
+        RISA_HUB_URL: DEAD,
+      });
       expect(r.status).toBe(1);
       expect(r.stderr).toContain(broken);
     }

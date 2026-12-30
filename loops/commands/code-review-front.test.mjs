@@ -35,9 +35,7 @@ if (process.env.FAKE_HANG) setInterval(() => {}, 1000);
 else if (at < 0) process.stdout.write(process.env.FAKE_ANSWER);
 else fs.writeFileSync(argv[at + 1], process.env.FAKE_ANSWER);
 `;
-const BLOCKED =
-  "blockers\nthe total is wrong\nblocker src/total.txt:1 it adds twice\nfollow-up src/total.txt:2 a long name\n";
-/** BLOCKED's findings, as a record keeps them. */
+/** Findings, as a record keeps them. */
 const FOUND = [
   { level: "blocker", where: "src/total.txt:1", what: "it adds twice" },
   { level: "follow-up", where: "src/total.txt:2", what: "a long name" },
@@ -161,19 +159,6 @@ describe("a first review", () => {
     expect(argv[argv.indexOf("--sandbox") + 1]).toBe("read-only");
     expect(argv[argv.indexOf("-m") + 1]).toBe(roleGets("review", { when: "job" }).reviewers[0].model);
     expect(given(".diff")).toContain("src/total.txt");
-  });
-
-  it("runs on the next reviewer where the first's program is out: its blockers apart from the rest, the record naming its model", () => {
-    const env = { FAKE_CODEX_SAYS: "ERROR: Quota exceeded. Check your plan and billing details." };
-    const { model } = roleGets("review", { when: "job" }).reviewers[1];
-    const a = review(BLOCKED, { env });
-    expect(a).toMatchObject({
-      ...{ result: "failed", round: 1 },
-      findings: [{ where: "src/total.txt:1", what: "it adds twice" }],
-    });
-    expect(a.others).toHaveLength(1);
-    expect(a.note).toContain(model);
-    expect(records()).toMatchObject([{ verdict: "blockers", tip: tip(), model }]);
   });
 
   it("a skeptic's run by hand reads the same row: the plan's agent on Fable for a row flagged for its plan pass", () => {
@@ -343,27 +328,40 @@ describe("a hotfix's review", () => {
   const env = { RISA_SESSIONS_DIR: "" };
   beforeEach(() => git(repo, "checkout", "-q", "-b", "hotfix/lamp", "dev"));
 
-  it.each([
-    ["its session's item", "B-7", "fix(lamp): it stays on"],
-    ["the item a commit names", "", "fix(lamp): it stays on (B-7)"],
-  ])("is recorded under its worktree's name and judged against %s", (_, item, subject) => {
-    if (item) started(item);
-    lamp("src/lamp.txt", "on\n", subject);
-    expect(review("go\nholds up\n", { topic, env })).toMatchObject({ result: "passed", round: 1 });
-    expect(records(topic)).toMatchObject([{ verdict: "go", tip: tip(), round: 1 }]);
+  /** The last review's record and brief are the hotfix's own: judged against its item alone. */
+  const itsOwn = () => {
+    expect(records(topic).at(-1)).toMatchObject({ verdict: "go", tip: tip() });
     expect(given("-brief.md")).toContain("LAMP-ITEM");
     expect(given("-brief.md")).not.toContain("## The plan's");
     expect(given("-brief.md")).not.toContain("## The card's goals");
+  };
+
+  it("is recorded under its worktree's name and judged against its session's item", () => {
+    started("B-7");
+    lamp("src/lamp.txt", "on\n", "fix(lamp): it stays on");
+    expect(review("go\nholds up\n", { topic, env })).toMatchObject({ result: "passed", round: 1 });
+    itsOwn();
   });
 
-  it("with no item is judged against its commits' messages; after blockers reads only the fix, and takes a blocker with no slice", () => {
+  it("with no item is judged against its commits' messages, by the next reviewer where the first's program is out; after blockers reads only the fix, against the item its commit names, and takes a blocker with no slice", () => {
     lamp("src/lamp.txt", "on\n", "fix(lamp): THE-LAMP-STAYS-ON");
-    const blocked = "blockers\nit flickers\nblocker src/lamp.txt:1 it flickers\n";
-    expect(review(blocked, { topic, env }).result).toBe("failed");
+    const blocked =
+      "blockers\nit flickers\nblocker src/lamp.txt:1 it flickers\nfollow-up src/lamp.txt:1 a long name\n";
+    const { model } = roleGets("review", { when: "job" }).reviewers[1];
+    const out = { ...env, FAKE_CODEX_SAYS: "ERROR: Quota exceeded. Check your plan and billing details." };
+    const a = review(blocked, { topic, env: out });
+    expect(a).toMatchObject({
+      ...{ result: "failed", round: 1, note: expect.stringContaining(model) },
+      findings: [{ where: "src/lamp.txt:1", what: "it flickers" }],
+    });
+    expect(a.others).toHaveLength(1);
+    expect(records(topic)).toMatchObject([{ verdict: "blockers", tip: tip(), model }]);
     expect(given("-brief.md")).toContain("THE-LAMP-STAYS-ON");
-    lamp("src/fix.txt", "steady\n", "fix(lamp): steady");
+    expect(given("-brief.md")).not.toContain("LAMP-ITEM");
+    lamp("src/fix.txt", "steady\n", "fix(lamp): steady (B-7)");
     expect(review("go\nfixed\n", { topic, env })).toMatchObject({ result: "passed", round: 2 });
     expect(records(topic).map((r) => r.verdict)).toEqual(["blockers", "go"]);
+    itsOwn();
     const stat = given("-brief.md").split("## The diff")[1].split("\n## ")[0];
     for (const text of [given(".diff"), stat]) {
       expect(text).toContain("fix.txt");

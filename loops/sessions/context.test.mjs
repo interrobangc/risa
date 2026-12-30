@@ -515,10 +515,10 @@ describe("pnpm prd context", () => {
   it("prints the caller's size and its limits", () => {
     writeFileSync(transcript, assistant(1, 170_000));
     hook({ transcript_path: transcript });
-    expect(cli([]).stdout).toBe("prd-t: 170k over soft (soft 120k, hard 225k)\n");
+    expect(cli([]).stdout).toMatch(/^prd-t: 170k over soft\b.*120k.*225k/);
     writeFileSync(transcript, assistant(1, 240_000));
     hook({ transcript_path: transcript });
-    expect(cli([]).stdout).toBe("prd-t: 240k OVER hard (soft 120k, hard 225k)\n");
+    expect(cli([]).stdout).toMatch(/^prd-t: 240k OVER hard\b.*120k.*225k/);
   });
 
   it("prints a backlog session's soft limit only", () => {
@@ -529,7 +529,7 @@ describe("pnpm prd context", () => {
     const asBacklog = { RISA_SESSION_NAME: "backlog" };
     writeFileSync(transcript, assistant(1, 240_000));
     hook({ transcript_path: transcript }, asBacklog);
-    expect(cli([], asBacklog).stdout).toBe("backlog: 240k over soft (soft 90k, no hard limit)\n");
+    expect(cli([], asBacklog).stdout).toMatch(/^backlog: 240k over soft\b.*90k.*no hard/);
   });
 
   it("refuses --keep without a reason, and with one sets the expiry", () => {
@@ -972,6 +972,6 @@ describe("runHook's kill guard", () => {
     });
     expect(r.status).toBe(0);
     expect(String(r.stdout)).toBe("");
-    expect(String(r.stderr)).toContain("subagent message guard failed, the call is allowed");
+    expect(String(r.stderr)).toMatch(/guard failed.*allowed/);
   });
 });

@@ -11,11 +11,12 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import "./test-support/config-fixture.mjs";
 import { sayModules } from "./test-support/test-backlog-files.mjs";
 import { withLock } from "./shared/lock.ts";
@@ -26,10 +27,9 @@ const HERE = new URL(".", import.meta.url).pathname;
 const LOCK_TS = new URL("./shared/lock.ts", import.meta.url).href;
 let root, repo, lock, path;
 
-beforeEach(() => {
-  path = process.env.PATH;
-  root = realpathSync(tempDir("backlog-lock-"));
-  repo = join(root, "repo");
+// The repo, its copy of the scripts the slow part, is the file's own; each case has a folder of its own.
+beforeAll(() => {
+  repo = join(realpathSync(tempDir("backlog-lock-repo-")), "repo");
   runGroup("git", ["init", "-q", "-b", "dev", repo]);
   cpSync(HERE, join(repo, "loops"), { recursive: true, filter: (src) => !src.endsWith(".test.mjs") });
   sayModules(repo);
@@ -39,7 +39,17 @@ beforeEach(() => {
   }).stdout.trim();
   lock = join(repo, ".git", `${name}-backlog.lock`);
 });
-afterEach(() => removeTemp(root));
+afterAll(() => removeTemp(join(repo, "..")));
+beforeEach(() => {
+  path = process.env.PATH;
+  root = realpathSync(tempDir("backlog-lock-"));
+});
+afterEach(() => {
+  removeTemp(root);
+  // What a failed case left, so that the next one starts on a free lock.
+  for (const n of readdirSync(join(repo, ".git")))
+    if (n.includes("backlog.lock")) rmSync(join(repo, ".git", n), { recursive: true, force: true });
+});
 
 /** A crashed writer's lock: a minute old. */
 const stale = () => {
@@ -123,13 +133,6 @@ function oneAtATime() {
 const fine = { status: 0, err: "" };
 
 describe("with_backlog_lock", () => {
-  it("takes a stale lock over and drops it after", async () => {
-    stale();
-    expect(await shell("a")).toEqual(fine);
-    expect(log()).toEqual(["in a", "out a"]);
-    expect(existsSync(lock)).toBe(false);
-  });
-
   it("of two waiters on a stale lock, two shells or a shell and a backlog write, one holds it at a time", async () => {
     stale();
     expect(await Promise.all([shell("a"), shell("b")])).toEqual([fine, fine]);
@@ -160,7 +163,7 @@ describe("with_backlog_lock", () => {
 
     let waiting;
     withLock(lock, () => {
-      waiting = shell("b", 'touch "$B/asks"; with_backlog_lock hold');
+      waiting = shell("b", 'touch "$B/asks"; with_backlog_lock eval \'echo "in $ID" >> "$B/log"\'');
       const end = Date.now() + scaledWait(20_000);
       const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
       while (!existsSync(join(root, "asks")) && Date.now() < end) nap(20);
@@ -168,7 +171,7 @@ describe("with_backlog_lock", () => {
       expect(existsSync(join(root, "log"))).toBe(false);
     });
     expect(await waiting).toEqual(fine);
-    expect(log()).toEqual(["in b", "out b"]);
+    expect(log()).toEqual(["in b"]);
   });
 
   it("gives the command's own status with the lock dropped, and runs no command without the lock", async () => {

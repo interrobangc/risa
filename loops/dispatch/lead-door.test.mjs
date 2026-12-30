@@ -4,6 +4,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import {
   applyWatch,
   closeLead,
@@ -48,6 +49,8 @@ vi.mock("./run.ts", async (/** @type {() => Promise<any>} */ own) => {
 });
 
 const NOW = Date.now();
+// The commands' hub calls, a process each, run in this one; a hub that is down keeps its process.
+afterAll(inProcHub());
 /** @type {Awaited<ReturnType<typeof leadProject>>} */ let made;
 let dir = "";
 
@@ -235,7 +238,7 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
       applyWatch(dir, /** @type {any} */ (watched.map((request) => ({ action: "confirm", request }))), NOW);
     });
   });
-  // A request is asked and opened by commands, whose hub calls are a process each.
+  // Each opening is the real launcher, a process.
   const long = { timeout: scaledWait(BASE.testTimeout * 2) };
 
   it(

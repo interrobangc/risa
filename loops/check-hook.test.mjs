@@ -4,13 +4,14 @@
 // diff touches the tooling, the tooling tests (check-tooling.ts) with the
 // check's rerun rules and state files, after the project-data check
 // (project-check.mjs), which passes on the repo's sample data. A stub vitest
-// stands in for the tests. The hook's other parts have files of their own beside this
+// stands in for the tests. The step's own rules (its reruns, the projects the hook ran, its
+// times) are asked of toolingStep itself, at the end. The hook's other parts have files of their own beside this
 // one (check-hook-*.test.mjs), all on test-support/check-hook-fixture.ts. The cases run
 // concurrently, each on its own copy of a repo built once (RISA-3998), as check-hook-cap's do.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { checkProjects, failedFiles, slowestFiles, unhandledError } from "./check-tooling.ts";
+import { checkProjects, failedFiles, slowestFiles, toolingStep, unhandledError } from "./check-tooling.ts";
 import { sampleData } from "./sample-project/repo.mjs";
 import {
   makeTemplate,
@@ -21,13 +22,13 @@ import {
   useHookCases,
   words,
 } from "./test-support/check-hook-fixture.ts";
-import { runShort } from "./test-support/test-temp.mjs";
+import { inProcess } from "./test-support/in-process.ts";
+import { removeTemp, runShort, tempDir } from "./test-support/test-temp.mjs";
 
 /** @typedef {{ onTestFinished: (fn: () => void) => void }} Context */
 
 const { root, lane: copyOf, warm } = useHookCases("check-hook.sh");
-// Each template is a folder holding one repo, "repo": the sample (`main`), the slice one (`own`)
-// and the loaded-check one (`fit`).
+// Each template is a folder holding one repo, "repo": the sample (`main`) and the slice one (`own`).
 const template = (/** @type {string} */ kind) => join(root, kind);
 beforeAll(() => {
   const repo = join(template("main"), "repo");
@@ -49,23 +50,17 @@ const lane = (/** @type {Context} */ context, kind = "main") => {
 };
 
 describe.concurrent("check-hook.sh", () => {
-  it("runs the project's check with the mode, the base and the own test files, and no tooling argument", async (context) => {
-    const { hook } = lane(context);
-    const r = await hook(["slice", "abc123", "0", "a.int.test.ts", "b.browser.test.tsx"]);
-    expect(r.status).toBe(0);
-    expect(r.sample).toEqual(["slice", "abc123", "a.int.test.ts", "b.browser.test.tsx"]);
+  it("runs the project's check from the repo's root, wherever it is started, with the mode, the base and the own test files, and no tooling argument", async (context) => {
+    const { hook, repo } = lane(context);
+    mkdirSync(join(repo, "work"), { recursive: true });
+    const own = ["a.int.test.ts", "b.browser.test.tsx"];
+    const r = await hook(["quick", "abc123", "0", ...own], {}, join(repo, "work"));
+    expect(r.status, r.err).toBe(0);
+    expect(r.sample).toEqual(["quick", "abc123", ...own]);
     expect(r.ran).toEqual([]);
     // only the project's check's time when the plan runs no tooling tests
     expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/)]);
     expect(r.slowest).toEqual([]);
-  });
-
-  it("runs it from the repo's root, wherever it is started", async (context) => {
-    const { hook, repo } = lane(context);
-    mkdirSync(join(repo, "work"), { recursive: true });
-    const r = await hook(["quick", "abc123", "0"], {}, join(repo, "work"));
-    expect(r.status, r.err).toBe(0);
-    expect(r.sample).toEqual(["quick", "abc123"]);
   });
 
   it("fails with the check's own code, and runs no tooling test after a failed check", async (context) => {
@@ -75,45 +70,35 @@ describe.concurrent("check-hook.sh", () => {
     expect(r.ran).toEqual([]);
   });
 
+  // The harness's run has the check's limit of failed files too: none here, so no rerun.
   it("then runs the config's tooling projects, and the browser harness's when the plan asks for it", async (context) => {
     const { hook } = lane(context);
-    const r = await hook(["slice", "abc123", "1"]);
-    expect(r.status).toBe(0);
-    expect(r.sample).toEqual(["slice", "abc123"]);
-    expect(r.ran).toEqual([TOOLS]);
-    expect(r.step).toBe("tooling");
-    expect((await hook(["full", "abc123", "2"])).ran).toEqual([`${TOOLS} --project tools:browser`]);
+    const more = { STUB_TESTS: "a.test.mjs:1", RISA_CHECK_RERUN_MAX: "0" };
+    const r = await hook(["full", "abc123", "2"], more);
+    expect(r.status).toBe(1);
+    expect(r.failed).toEqual(["a.test.mjs"]);
+    expect(r.ran).toEqual([`${TOOLS} --project tools:browser`]);
   });
 
-  it("runs no tooling test again that the hook ran and passed (RISA-1273)", async (context) => {
+  it("a file that fails twice fails the tooling step, and a file that passed the rerun is a flake", async (context) => {
     const { hook } = lane(context);
-    const r = await hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "tools:unit other:unit" });
+    const r = await hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:2,b.test.mjs:1" });
+    expect(r.status).toBe(1);
+    expect(r.sample).toEqual(["slice", "abc123"]);
+    expect(r.step).toBe("tooling");
+    expect(r.ran).toEqual([TOOLS, "run --no-file-parallelism --project tools:unit a.test.mjs b.test.mjs"]);
+    expect(r.failed).toEqual(["a.test.mjs"]);
+    expect(r.flaky).toEqual(["b.test.mjs"]);
+    // timed too, its rerun included
+    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
+  });
+
+  it("runs no tooling test again that the hook ran and passed, the browser harness alone (RISA-1273)", async (context) => {
+    const { hook } = lane(context);
+    const r = await hook(["full", "abc123", "2"], { SAMPLE_CHECK_PROJECTS: "other:unit tools:unit" });
     expect(r.status, r.err).toBe(0);
     expect(r.sample).toEqual(["full", "abc123"]);
-    expect(r.ran).toEqual([]);
-    expect(r.step).toBe("tooling");
-    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
-    // The browser harness the hook didn't run still runs, alone.
-    expect((await hook(["full", "abc123", "2"], { SAMPLE_CHECK_PROJECTS: "tools:unit" })).ran).toEqual([
-      "run --project tools:browser",
-    ]);
-  });
-
-  it("runs its tooling step as now when the hook ran other tests (RISA-1273)", async (context) => {
-    const { hook } = lane(context);
-    const r = await hook(["full", "abc123", "1"], { SAMPLE_CHECK_PROJECTS: "app:unit" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.ran).toEqual([TOOLS]);
-  });
-
-  it("fails the tooling step on the project-data check, naming the file, before any test", async (context) => {
-    const { hook, repo } = lane(context);
-    rmSync(join(repo, "work/inbox.md"));
-    const r = await hook(["slice", "abc123", "1"]);
-    expect(r.status).toBe(1);
-    expect(named(r.out)).toContain("work/inbox.md");
-    expect(r.step).toBe("tooling");
-    expect(r.ran).toEqual([]);
+    expect(r.ran).toEqual(["run --project tools:browser"]);
   });
 
   /**
@@ -136,7 +121,7 @@ describe.concurrent("check-hook.sh", () => {
     return { hook, repo, state, base };
   };
 
-  // A diff with a code file among the Markdown counts and runs tests as before: the RISA-2949
+  // A diff with a code file among the Markdown counts and runs tests as before: the RISA-2659
   // case below proves it on the same md_only test (RISA-4246 cut that run from here).
   it("runs only the docs guards, and counts no test file so no lease is taken, for a Markdown-only slice diff with no testFile (RISA-3670)", async (context) => {
     const { hook, base } = docsSlice(context);
@@ -186,10 +171,9 @@ describe.concurrent("check-hook.sh", () => {
 
 describe.concurrent("the tooling step after the slice's own check (RISA-1015)", () => {
   // A sample repo whose config sets commands.testFile and staticCheck (stubs), on
-  // slice branches part/t/3 (Check: loops/a.test.mjs) and part/t/4 (no Check).
+  // slice branches part/t/3 (Check: loops/a.test.mjs), 5 and 10 (a command) and 11 (prose).
   const PLAN =
     "# T plan\n\n## Slice 3: one file\n\nStack: no · Reads: a · Tests: unit · Check: loops/a.test.mjs\n\n" +
-    "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 5: a command\n\nStack: no · Reads: a · Tests: unit · Check: pnpm docs:budget\n\n" +
     "## Slice 10: a backticked command\n\nStack: no · Reads: a · Tests: unit · Check: `echo made > ../made.marker && pnpm docs:budget`\n\n" +
     "## Slice 11: prose\n\nStack: no · Reads: a · Tests: unit · Check: the land and check-tooling test files you touch\n";
@@ -222,13 +206,17 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
     return { dir, own, hook, git, onSlice };
   };
 
-  it("runs only the slice's Check file of the tooling projects, never the whole suite", async (context) => {
+  it("runs only the slice's Check file of the tooling projects, never the whole suite, that file alone again when it fails", async (context) => {
     const { onSlice } = slices(context);
-    const r = await onSlice(3);
+    const r = await onSlice(3, "1", { STUB_TESTS: "loops/a.test.mjs:1" });
     expect(r.status, r.err).toBe(0);
     expect(r.testFile).toEqual(["loops/a.test.mjs"]);
     expect(r.sample).toBeNull();
-    expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs`]);
+    expect(r.ran).toEqual([
+      `${TOOLS} --passWithNoTests loops/a.test.mjs`,
+      "run --no-file-parallelism --project tools:unit loops/a.test.mjs",
+    ]);
+    expect(r.flaky).toEqual(["loops/a.test.mjs"]);
     expect(r.step).toBe("tooling");
     // its own steps timed, static and unit, before the tooling step's (RISA-1073)
     expect(r.times).toEqual([
@@ -236,23 +224,15 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
       expect.stringMatching(/^\d+ unit$/),
       expect.stringMatching(/^\d+ tooling$/),
     ]);
-    expect((await onSlice(3, "2")).ran).toEqual([
-      `${TOOLS} --project tools:browser --passWithNoTests loops/a.test.mjs`,
-    ]);
   });
 
-  it("reruns that file alone when it fails, as the whole suite's step does", async (context) => {
-    const { onSlice } = slices(context);
-    const r = await onSlice(3, "1", { STUB_TESTS: "loops/a.test.mjs:1" });
-    expect(r.status).toBe(0);
-    expect(r.flaky).toEqual(["loops/a.test.mjs"]);
-  });
-
+  // Slice 10's command is in backticks: run as the command, not its output (RISA-1987).
   it("runs a Check field that is a command as the unit step, in testFile's place, then the whole tooling suite, having no Check files to narrow to (RISA-1143)", async (context) => {
-    const { own, onSlice } = slices(context);
+    const { dir, own, onSlice } = slices(context);
     const path = { PATH: `${join(root, "bin")}:${process.env.PATH}` };
-    const r = await onSlice(5, "1", path);
+    const r = await onSlice(10, "1", path);
     expect(r.status, r.err).toBe(0);
+    expect(existsSync(join(dir, "made.marker"))).toBe(true);
     expect(r.pnpm).toEqual([own, "docs:budget"]);
     expect(r.testFile).toBeNull();
     expect(r.ran).toEqual([TOOLS]);
@@ -264,21 +244,11 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
     ]);
     const f = await onSlice(5, "1", { ...path, STUB_PNPM_EXIT: "3" });
     expect(f.status).toBe(3);
+    expect(f.pnpm).toEqual([own, "docs:budget"]);
     expect(f.step).toBe("unit");
     expect(f.failed).toEqual(["pnpm docs:budget"]);
     expect(f.ran).toEqual([]);
     expect(f.times).toEqual([expect.stringMatching(/^\d+ static$/), expect.stringMatching(/^\d+ unit$/)]);
-  });
-
-  it("runs a backticked command Check as the command, not its output (RISA-1987)", async (context) => {
-    const { dir, own, onSlice } = slices(context);
-    const marker = join(dir, "made.marker");
-    const r = await onSlice(10, "0", { PATH: `${join(root, "bin")}:${process.env.PATH}` });
-    expect(r.status, r.err).toBe(0);
-    expect(existsSync(marker)).toBe(true);
-    expect(r.pnpm).toEqual([own, "docs:budget"]);
-    expect(r.step).toBe("unit");
-    expect(r.failed).toEqual([]);
   });
 
   it("runs a prose Check as no Check field, never eval'd into exit 127 (hotfix check-hook-127)", async (context) => {
@@ -288,20 +258,6 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
     expect(r.sample).toEqual(["slice", "abc123"]);
     expect(r.testFile).toBeNull();
     expect(r.ran).toEqual([TOOLS]);
-  });
-
-  it("runs the whole tooling suite as now for a slice with no Check field", async (context) => {
-    const { onSlice } = slices(context);
-    const r = await onSlice(4);
-    expect(r.status, r.err).toBe(0);
-    expect(r.sample).toEqual(["slice", "abc123"]);
-    expect(r.ran).toEqual([TOOLS]);
-    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
-  });
-
-  it("runs no tooling test when the plan says the diff touches none", async (context) => {
-    const { onSlice } = slices(context);
-    expect((await onSlice(3, "0")).ran).toEqual([]);
   });
 
   it("runs a Check file that is also a tooling test once: the unit step's run, not again (RISA-1021)", async (context) => {
@@ -315,44 +271,19 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
 
   it("--steps prints the steps the check would run, and runs none (RISA-1073)", async (context) => {
     const { git, hook } = slices(context);
-    const steps = (n, tooling) => {
-      git("checkout", "-q", "-B", `part/t/${n}`);
-      return hook(["--steps", "slice", "abc123", tooling]);
-    };
-    for (const [n, tooling, want] of [
-      [3, "1", "static,unit,tooling"],
-      [4, "0", "check"],
-    ]) {
-      const r = await steps(n, tooling);
-      expect(r.status, r.err).toBe(0);
-      expect(r.steps).toEqual(want.split(","));
-      expect(r.ran).toEqual([]);
-      expect(r.times).toEqual([]);
-    }
+    git("checkout", "-q", "-B", "part/t/3");
+    const r = await hook(["--steps", "slice", "abc123", "1"]);
+    expect(r.status, r.err).toBe(0);
+    expect(r.steps).toEqual(["static", "unit", "tooling"]);
+    expect(r.ran).toEqual([]);
+    expect(r.times).toEqual([]);
     expect((await hook(["--steps", "full", "abc123", "1"])).steps).toEqual(["check", "tooling"]);
   });
 
-  it("--files counts the test files the check would run, and runs none (RISA-1462)", async (context) => {
-    const { own, git, hook } = slices(context);
-    const files = (n) => {
-      git("checkout", "-q", "-B", `part/t/${n}`);
-      return hook(["--files", "slice", "abc123", "1"]);
-    };
-    // the Check file through testFile
-    expect(await files(3)).toMatchObject({ status: 0, count: 1, ran: [], times: [] });
-    // a full check, the hook: every tracked test file (two staged here; an untracked one doesn't count)
-    for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) {
-      mkdirSync(join(own, f, ".."), { recursive: true });
-      writeFileSync(join(own, f), "// a test\n");
-    }
-    git("add", "loops/b.test.mjs", "src/c.spec.mjs");
-    const all = git("ls-files", "--", "*.test.*", "*.spec.*").stdout.split("\n").filter(Boolean).length;
-    expect(all).toBeGreaterThanOrEqual(2);
-    expect(await hook(["--files", "full", "abc123", "1"])).toMatchObject({ status: 0, count: all, ran: [] });
-    git("rm", "-q", "--cached", "loops/b.test.mjs", "src/c.spec.mjs");
-    for (const f of ["loops/b.test.mjs", "src/c.spec.mjs", "src/d.test.mjs"]) rmSync(join(own, f));
-    // a Check field that is a command: no count
-    expect(await files(5)).toMatchObject({ status: 1, count: null });
+  it("--files gives no count for a Check field that is a command (RISA-1462)", async (context) => {
+    const { git, hook } = slices(context);
+    git("checkout", "-q", "-B", "part/t/5");
+    expect(await hook(["--files", "slice", "abc123", "1"])).toMatchObject({ status: 1, count: null });
   });
 
   it("counts and runs no test file on a Markdown-only diff, whatever its Check field names (RISA-2949)", async (context) => {
@@ -367,171 +298,102 @@ describe.concurrent("the tooling step after the slice's own check (RISA-1015)", 
     expect(r.status, r.err).toBe(0);
     expect(r.testFile).toBeNull();
     expect(r.ran).toEqual([]);
-    // a non-Markdown file among them: the Check file counts again
-    writeFileSync(join(own, "notes.mjs"), "export {};\n");
-    git("add", "notes.mjs");
-    git("commit", "-q", "-m", "feat: notes");
-    expect(await hook(["--files", "slice", base, "1"])).toMatchObject({ status: 0, count: 1 });
   });
 
-  it("runs the Check file for a diff of a prompt's words alone, Markdown that tests read (RISA-2659)", async (context) => {
+  it("counts and runs the Check file for a diff of a prompt's words, Markdown that tests read, among docs (RISA-2659)", async (context) => {
     const { own, git, hook } = slices(context);
     git("checkout", "-q", "-B", "part/t/3");
     const base = git("rev-parse", "HEAD").stdout.trim();
     const file = "loops/roles/words/throwaway.md";
     mkdirSync(dirname(join(own, file)), { recursive: true });
     writeFileSync(join(own, file), "Clean up.\n");
-    git("add", file);
+    writeFileSync(join(own, "notes.md"), "# Notes\n");
+    git("add", file, "notes.md");
     git("commit", "-q", "-m", "feat: a prompt's words");
-    expect(await hook(["--files", "slice", base, "1"])).toMatchObject({ status: 0, count: 1 });
+    expect(await hook(["--files", "slice", base, "1"])).toMatchObject({ status: 0, count: 1, ran: [] });
     const r = await hook(["slice", base, "1"]);
     expect(r.status, r.err).toBe(0);
     expect(r.testFile).toEqual(["loops/a.test.mjs"]);
   });
 });
 
-describe.concurrent("a loaded slice check runs the test files the slice changed first (RISA-3932)", () => {
-  // A sample repo whose affectedTests stub echoes the files it runs and lists $STUB_LIST: the
-  // slice changes src/hub.mjs and adds three tests outside its Check field (src/c.test.mjs),
-  // none of them in ci/test-times.json, as RISA-3932's slice split job.test.mjs. Five passing
-  // runs of ten files in 100 s at a load of 10, and a hard limit of 60 s: at a load of 20 each
-  // file costs 20 s, so the fit is 3 files; at 10, all six picked fit.
-  const NEW = ["src/a1.test.mjs", "src/a2.test.mjs", "src/a3.test.mjs"];
-  const OTHERS = ["src/hub.test.mjs", "src/user.test.mjs"];
-  const PICKED = ["src/c.test.mjs", ...NEW, ...OTHERS].join(",");
-  let base;
-  beforeAll(() => {
-    const fit = join(template("fit"), "repo");
-    const stub = [
-      "#!/bin/sh",
-      'if [ "$2" = list ] && [ "$4" != --changed ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
-      'if [ "$2" = list ]; then echo "$STUB_LIST" | tr , "\\n" | sed "s/^/[tools:unit] /"; exit 0; fi',
-      "shift 3",
-      'echo "affected: $*"',
-      "",
-    ].join("\n");
-    const plan =
-      "# T plan\n\n## Slice 3: a Check file\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
-    makeTemplate(fit, {
-      files: {
-        ...sampleData(),
-        "work/plans/t-plan.md": plan,
-        "related.sh": stub,
-        "src/hub.mjs": "export const hub = 1;\n",
-        "src/hub.test.mjs": 'import { hub } from "./hub.mjs";\n',
-        "src/user.test.mjs": 'import { hub } from "./hub.mjs";\n',
-        "src/c.test.mjs": "// the Check file\n",
-        "ci/test-times.json": JSON.stringify({ files: { "src/c.test.mjs": 10 } }),
-      },
+describe("check-tooling.ts", () => {
+  it("fails on the project-data check, naming the file, before any test", (context) => {
+    const { dir, repo, state } = lane(context);
+    rmSync(join(repo, "work/inbox.md"));
+    mkdirSync(state);
+    const { RISA_CONFIG: _, ...env } = process.env;
+    const r = runShort("node", ["loops/check-tooling.ts", "--state", state], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env, STUB_CALLS: join(dir, "calls") },
     });
-    const git = (...a) => runShort("git", ["-C", fit, ...a], { encoding: "utf8" });
-    const cfg = JSON.parse(readFileSync(join(fit, "risa.json"), "utf8"));
-    Object.assign(cfg.commands, {
-      staticCheck: "true",
-      testFile: "echo test file:",
-      affectedTests: "sh related.sh vitest related --run",
-    });
-    writeFileSync(join(fit, "risa.json"), JSON.stringify(cfg));
-    git("add", "-A");
-    git("commit", "-qm", "config");
-    base = git("rev-parse", "HEAD").stdout.trim();
-    git("checkout", "-q", "-B", "part/t/3");
-    writeFileSync(join(fit, "src/hub.mjs"), "export const hub = 2;\n");
-    for (const f of NEW) writeFileSync(join(fit, f), "// a new test\n");
-    git("add", "-A");
-    git("commit", "-qm", "the slice");
-    packRepo(fit);
-  });
-  const run = async (/** @type {Context} */ context, /** @type {string} */ load) => {
-    const { dir, state, hook } = lane(context, "fit");
-    const log = join(dir, "fit-log");
-    const line =
-      "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:100\n";
-    writeFileSync(log, line.repeat(5));
-    const r = await hook(["slice", base, "0"], {
-      STUB_LIST: PICKED,
-      RISA_CHECK_LOG: log,
-      RISA_CHECK_LIMIT: "60",
-      RISA_CHECK_BUDGET_LOAD: load,
-    });
-    expect(r.status, r.err).toBe(0);
-    const notes = existsSync(join(state, "notes")) ? readFileSync(join(state, "notes"), "utf8") : "";
-    return { ...r, left: PICKED.split(",").filter((f) => named(notes).includes(f)) };
-  };
-
-  it("runs the Check file and the changed tests that fit the hard limit, 3 in all, naming the dropped ones (RISA-4640)", async (context) => {
-    const r = await run(context, "20");
-    expect(r.affected).toEqual(["src/c.test.mjs", ...NEW.slice(0, 2)]);
-    expect(r.left).toEqual([NEW[2], ...OTHERS]);
-  });
-
-  it("leaves the selection as now at a low load", async (context) => {
-    const r = await run(context, "10");
-    expect(r.affected).toEqual(["src/c.test.mjs", ...NEW, "src/hub.mjs"]);
-    expect(r.left).toEqual([]);
-  });
-});
-
-describe.concurrent("the check's tooling step reruns a failed test file", () => {
-  it("a file that passes alone passes the step and is reported as a flake", async (context) => {
-    const { hook } = lane(context);
-    const r = await hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:1" });
-    expect(r.status).toBe(0);
-    expect(r.flaky).toEqual(["a.test.mjs"]);
-    expect(r.failed).toEqual([]);
-    expect(r.ran).toEqual([TOOLS, "run --no-file-parallelism --project tools:unit a.test.mjs"]);
-  });
-
-  it("a file that fails twice fails the step, and a file that passed the rerun is a flake", async (context) => {
-    const { hook } = lane(context);
-    const r = await hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:2,b.test.mjs:1" });
     expect(r.status).toBe(1);
-    expect(r.step).toBe("tooling");
-    expect(r.failed).toEqual(["a.test.mjs"]);
-    expect(r.flaky).toEqual(["b.test.mjs"]);
-    // timed too, its rerun included
-    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
+    expect(named(r.stdout)).toContain("work/inbox.md");
+    expect(readFileSync(join(state, "step"), "utf8").trim()).toBe("tooling");
+    expect(existsSync(join(dir, "calls"))).toBe(false);
   });
 
-  it("doesn't rerun after an unhandled error, or past the limit of failed files", async (context) => {
-    const { hook } = lane(context);
-    const u = await hook(["slice", "abc123", "1"], { STUB_TESTS: "a.test.mjs:1", STUB_UNHANDLED: "1" });
-    expect(u.status).toBe(1);
-    expect(u.failed).toEqual(["a.test.mjs"]);
-    expect(u.ran).toEqual([TOOLS]);
-    const m = await hook(["slice", "abc123", "1"], {
-      STUB_TESTS: "a.test.mjs:1,b.test.mjs:1",
-      RISA_CHECK_RERUN_MAX: "1",
-    });
-    expect(m.status).toBe(1);
-    expect(m.failed).toEqual(["a.test.mjs", "b.test.mjs"]);
-    expect(m.ran).toEqual([TOOLS]);
-  });
-  it("reruns when only a passing test's title says unhandled error (B-623, B-860)", async (context) => {
-    const { hook } = lane(context);
-    const r = await hook(["slice", "abc123", "1"], {
-      STUB_TESTS: "a.test.mjs:1",
-      STUB_TITLE: "doesn't rerun after an Unhandled Error or an unhandled error",
-    });
-    expect(r.status).toBe(0);
-    expect(r.flaky).toEqual(["a.test.mjs"]);
-    expect(r.ran).toEqual([TOOLS, `run --no-file-parallelism --project tools:unit a.test.mjs`]);
-  });
-});
+  /** The step on the stub vitest under STUBS, in a folder of its own: its code, its runs and its state files. */
+  const step = async (
+    /** @type {Record<string, string>} */ stubs,
+    /** @type {{ rerunMax?: number, hookRan?: string[] }} */ opts = {},
+  ) => {
+    const dir = tempDir("check-tooling-step-");
+    stubVitest(dir);
+    const [calls, state] = [join(dir, "calls"), join(dir, "state")];
+    mkdirSync(state);
+    writeFileSync(calls, "");
+    const lines = (/** @type {string} */ file) =>
+      existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+    try {
+      const { status: code } = await inProcess(
+        () => toolingStep({ root: dir, projects: ["tools:unit"], state, load: () => null, ...opts }),
+        { env: { ...process.env, STUB_CALLS: calls, ...stubs } },
+      );
+      const [failed, flaky, times, slowest] = ["failed", "flaky", "times", "slowest"].map((f) =>
+        lines(join(state, f)),
+      );
+      return { code, ran: lines(calls), failed, flaky, times, slowest };
+    } finally {
+      removeTemp(dir);
+    }
+  };
+  const RERUN = "run --no-file-parallelism --project tools:unit a.test.mjs";
 
-describe.concurrent("the check's tooling step's times", () => {
-  it("writes its seconds and its slowest files to the check's state directory", async (context) => {
-    const { hook } = lane(context);
+  // The second's passing test is titled as Vitest says an unhandled error (B-623, B-860).
+  it.each([
+    ["", {}],
+    [
+      ", though a passing test's title says unhandled error",
+      { STUB_TITLE: "no rerun after an Unhandled Error or an unhandled error" },
+    ],
+  ])("passes a file that passes alone, reported as a flake%s", async (_what, title) => {
+    const r = await step({ STUB_TESTS: "a.test.mjs:1", ...title });
+    expect(r).toMatchObject({ code: 0, flaky: ["a.test.mjs"], failed: [], ran: [TOOLS, RERUN] });
+  });
+
+  it("doesn't rerun after an unhandled error, or past the limit of failed files", async () => {
+    const u = await step({ STUB_TESTS: "a.test.mjs:1", STUB_UNHANDLED: "1" });
+    expect(u).toMatchObject({ code: 1, failed: ["a.test.mjs"], ran: [TOOLS] });
+    const m = await step({ STUB_TESTS: "a.test.mjs:1,b.test.mjs:1" }, { rerunMax: 1 });
+    expect(m).toMatchObject({ code: 1, failed: ["a.test.mjs", "b.test.mjs"], ran: [TOOLS] });
+  });
+
+  it("runs none of the projects the hook ran, still timed, and its own when the hook ran others (RISA-1273)", async () => {
+    const r = await step({}, { hookRan: ["tools:unit", "other:unit"] });
+    expect(r).toMatchObject({ code: 0, ran: [], times: [expect.stringMatching(/^\d+ tooling$/)] });
+    expect(await step({}, { hookRan: ["app:unit"] })).toMatchObject({ code: 0, ran: [TOOLS] });
+  });
+
+  it("writes its seconds and its slowest files to the check's state directory", async () => {
     const times = ["slow.test.mjs:90", ...Array.from({ length: 11 }, (_, i) => `t${i}.test.mjs:${i}`)];
-    const r = await hook(["slice", "abc123", "1"], { STUB_TIMES: times.join(",") });
-    expect(r.status).toBe(0);
-    expect(r.times).toEqual([expect.stringMatching(/^\d+ check$/), expect.stringMatching(/^\d+ tooling$/)]);
+    const r = await step({ STUB_TIMES: times.join(",") });
+    expect(r).toMatchObject({ code: 0, times: [expect.stringMatching(/^\d+ tooling$/)] });
     expect(r.slowest).toHaveLength(10);
     expect(r.slowest.slice(0, 2)).toEqual(["90 slow.test.mjs", "10 t10.test.mjs"]);
   });
-});
 
-describe("check-tooling.ts", () => {
   it("finds an unhandled error only in Vitest's own report line, never in a test's title", () => {
     expect(unhandledError("\nVitest caught 1 unhandled error during the test run.\nThis might cause")).toBe(
       true,

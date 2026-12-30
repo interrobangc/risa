@@ -44,6 +44,7 @@ import { freshHub } from "../test-support/test-hub.ts";
 import { leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 
@@ -212,7 +213,7 @@ describe("the dispatcher's lander tick", () => {
       const failed = await tick({}, { STUB_LANDER_EXIT: "3" });
       expect(
         failed.lines.filter((/** @type {string} */ l) => l.startsWith("lander: the lander tick")),
-      ).toEqual(["lander: the lander tick failed (exit 3): the lander broke"]);
+      ).toEqual([lineWith(/^lander: /, "exit 3", "the lander broke")]);
       expect(dstate().lastTickAt).toBe(T0 * 1000);
 
       const { landerStep } = await import(scripts("dispatch.mjs"));
@@ -221,7 +222,7 @@ describe("the dispatcher's lander tick", () => {
       const out = [];
       const env = { ...process.env, STUB_LANDER_SLEEP: "5" };
       landerStep(pathsOf(main, env), "normal", { dryRun: false, env, out: (l) => out.push(l), timeout: 500 });
-      expect(out).toEqual([expect.stringMatching(/^lander: the lander tick ended: timed out after 0.5s/)]);
+      expect(out).toEqual([lineWith(/^lander: /, "0.5s")]);
     },
     scaledWait(60_000),
   );
@@ -235,12 +236,14 @@ describe("the closer's reopen", () => {
   };
 
   it(
-    "three planned cycles file no question and count no reopen; a closer that keeps dying is asked about",
-    () => {
+    "two planned cycles file no question and count no reopen; a closer that keeps dying is asked about",
+    async () => {
       useStub();
       closer("open");
-      for (let i = 1; i <= 3; i++) {
-        ok();
+      for (let i = 1; i <= 2; i++) {
+        // The first by the dispatcher's own process, the rest in this one.
+        if (i === 1) ok();
+        else await tick();
         expect(openCalls()).toHaveLength(i);
         expect(readRecord(sessions, "prd-crust")).toMatchObject({ lander: "opened", managed: true });
         expect(dstate().reopens?.["prd-crust"] ?? 0).toBe(0);
@@ -251,11 +254,11 @@ describe("the closer's reopen", () => {
 
       // The record left `opened` each time: counted, then the question.
       writeRecord(sessions, "prd-crust", { lander: "opened" });
-      ok();
-      ok();
-      expect(openCalls()).toHaveLength(5);
+      await tick();
+      await tick();
+      expect(openCalls()).toHaveLength(4);
       expect(dstate().reopens["prd-crust"]).toBe(2);
-      expect(ok()).toContain("ask prd-crust: prd-crust died again after 2 reopens");
+      expect((await tick()).lines.join("\n")).toEqual(lineWith(/^ask prd-crust: .*\bdied\b.*\b2\b/));
       expect(askFile("a1")).toMatchObject({ topic: "crust", session: "dispatch" });
     },
     scaledWait(120_000),

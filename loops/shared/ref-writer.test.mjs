@@ -35,14 +35,15 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     });
   });
 
-  it("has the time to take its lock down on the TERM", () => {
+  it("has the time to take its lock down on the TERM, and what ignores the TERM below it is killed (RISA-6026)", () => {
     // git takes it down on a SIGPIPE too; a bash that told of its killed sleep, its reader gone, would not.
     const g = made(
-      'exec 2> /dev/null; trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done',
+      `exec 2> /dev/null; trap "rm $LOCK; exit 1" TERM; bash -c 'trap "" TERM; echo $$ > "$LOCK.below"; while :; do sleep 0.05; done' & touch "$LOCK"; while :; do sleep 0.05; done`,
     );
     const { r } = g.run(1_500);
     expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
     expect(existsSync(g.lock)).toBe(false);
+    expect(runs(Number(readFileSync(`${g.lock}.below`, "utf8")))).toBe(false);
   });
 
   it("is killed where it ignores the TERM", () => {
@@ -53,15 +54,6 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     expect(r.status).toBe(137);
     expect(runs(g.pid())).toBe(false);
     expect(runs(Number(readFileSync(g.lock, "utf8")))).toBe(false);
-  });
-
-  it("kills what ignores the TERM below a git that has gone on it (RISA-6026)", () => {
-    const g = made(
-      `bash -c 'trap "" TERM; echo $$ > "$LOCK"; while :; do sleep 0.05; done' & trap "exit 1" TERM; while :; do sleep 0.05; done`,
-    );
-    expect(g.run(1_500).r.error).toMatchObject({ code: "ETIMEDOUT" });
-    const below = Number(readFileSync(g.lock, "utf8"));
-    expect(runs(below)).toBe(false);
   });
 
   it("ends its group by itself where the shell that would is killed too", async () => {

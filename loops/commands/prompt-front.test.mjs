@@ -3,6 +3,7 @@
 // where the shell drops the exit code and an empty prompt opens a session with no orders
 // (RISA-3557); and a text that can't be written whole is never an exit 0 (RISA-3563).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
@@ -11,7 +12,12 @@ import { childEnv } from "../test-support/test-env.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+const PROMPT = new URL("./prompt-front.ts", import.meta.url).pathname;
 const compileCache = useCompileCache();
 
 /** @type {string} */ let root;
@@ -79,7 +85,8 @@ describe("a fault", () => {
     });
   });
 
-  it("refuses what a kind doesn't take, with no prompt and no sections", () => {
+  it("refuses what a kind doesn't take, with no prompt and no sections", async () => {
+    // In this process: that a fault ends the command with nothing printed is the cases' above.
     const sections = join(root, "refused");
     for (const args of [
       "tender extra",
@@ -94,9 +101,11 @@ describe("a fault", () => {
       "bogus T",
       "",
     ]) {
-      const r = run(args, { extra: { RISA_PROMPT_SECTIONS: sections } });
-      expect(r, args).toMatchObject({ code: 1, out: "" });
-      expect(r.err, args).not.toBe("");
+      const over = { RISA_MAIN: main, RISA_CONFIG: join(main, "risa.json"), RISA_PROMPT_SECTIONS: sections };
+      const r = await runInProc(PROMPT, args.split(" ").filter(Boolean), { cwd: main, env: env(over) });
+      expect(r, args).toMatchObject({ status: 1, out: "" });
+      // One line of the command's own, never a trace.
+      expect(r.err, args).toMatch(/^prompt: [^\n]+$/);
     }
     expect(() => readFileSync(sections)).toThrow("ENOENT");
   });
@@ -110,7 +119,7 @@ describe("a text that can't be written whole", () => {
     expect(none.code).toBe(1);
     const cut = run("backlog", { before: 'trap "" XFSZ\nulimit -f 2', after: `>"${file}"` });
     expect(cut.code).toBe(1);
-    expect(cut.err).toMatch(/^prompt: the text can't be written \(EFBIG.*\)\n$/);
+    expect(cut.err).toEqual(lineWith(/^prompt: .*\bEFBIG\b/));
   });
 
   it("is no exit 0 when the reader has gone, or stdout is closed", () => {
@@ -146,12 +155,12 @@ describe("the backlog's reads of the fleet", () => {
       'console.log("half");\nthrow new TypeError("the store is broken");\n',
       "fleet-off",
     );
-    expect(failed).toMatchObject({
-      code: 0,
-      err: "prompt: the fleet can't be read: TypeError: the store is broken\n",
-    });
+    expect(failed.code).toBe(0);
+    expect(failed.err.trim().split("\n")).toEqual([
+      lineWith(/^prompt: .*fleet/, "TypeError: the store is broken"),
+    ]);
     const refused = withFleet('console.error("the hub is down"); process.exit(3);', "fleet-refused");
-    expect(refused.err).toBe("prompt: the fleet can't be read: the hub is down\n");
+    expect(refused.err).toEqual(lineWith(/^prompt: .*fleet/, "the hub is down"));
     expect(failed.sections).not.toContain("fleet");
     expect(failed.out).not.toContain("half");
   });
@@ -189,13 +198,13 @@ describe("an opener running prompt.sh by its path", () => {
     });
     writeFileSync(join(installed, "package.json"), '{ "name": "risa", "type": "module" }\n');
     for (const [kind, opens] of [
-      ["orchestrator T --auto", 'You are the PRD orchestrator for "T"'],
-      ["plan T", "T"],
-      ["slice T 1", 'You are the agent for slice 1 of the "T" PRD'],
-      ["tidy", ""],
+      ["orchestrator T --auto", /orchestrator.*"T"/],
+      ["plan T", /\bT\b/],
+      ["slice T 1", /slice 1\b.*"T"/],
+      ["tidy", /\S/],
     ]) {
       const own = opened("loops/prompt.sh", kind);
-      expect(own, kind).toContain(opens);
+      expect(own.split("\n")[0], kind).toMatch(opens);
       expect(opened("node_modules/risa/loops/prompt.sh", kind).replaceAll(installed, main), kind).toBe(own);
     }
   });

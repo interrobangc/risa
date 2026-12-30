@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test-support/config-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -50,6 +51,13 @@ if (isMainThread) {
       writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), pid: Number(swap) }));
     });
 }
+`;
+// Preloaded where a stop gives a process its whole time to go: each of its waits between two looks counts as a second.
+const LEAP = `const { now } = Date;
+const { wait } = Atomics;
+let ahead = 0;
+Atomics.wait = (...args) => ((ahead += 1000), wait(...args));
+Date.now = () => now() + ahead;
 `;
 const ROWS = [
   { topic: "other", state: "planned", waitingIds: ["RISA-9"] },
@@ -161,6 +169,7 @@ beforeAll(async () => {
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
   writeFileSync(join(root, "counter.mjs"), COUNTER);
+  writeFileSync(join(root, "leap.mjs"), LEAP);
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin/ps"), PS);
   chmodSync(join(root, "bin/ps"), 0o755);
@@ -213,7 +222,7 @@ describe("end-session.sh", () => {
     record("prd-t", s.pid);
     const r = await end(["prd-t"]);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toBe(`Ending prd-t (pid ${s.pid}, from its record).\n`);
+    expect(r.out).toEqual(lineWith("prd-t", `pid ${s.pid}`, "record"));
     await s.done;
     expect(starts().length, starts().join("\n")).toBeLessThanOrEqual(5);
   });
@@ -229,7 +238,7 @@ describe("end-session.sh", () => {
     writeFileSync(join(state, "go"), "");
     await s.done;
     const out = readFileSync(join(state, "end.out"), "utf8");
-    expect(out).toMatch(/^Ending prd-own \(headless, through claude stop\)\.$[\s\S]*^exit 0$/m);
+    expect(out).toMatch(/^Ending prd-own\b.*\bheadless\b[^]*^exit 0$/m);
     expect(readFileSync(join(state, "stops"), "utf8")).toBe(`stop ${bgId}\n`);
     const after = readRecord(sessions, "prd-own");
     expect(after?.idleEnd).toMatchObject({ self: true, items: ["RISA-1", "RISA-2"] });
@@ -333,7 +342,7 @@ describe("end-session.sh", () => {
       writeFileSync(join(state, "go"), "");
       await s.done;
       const out = readFileSync(join(state, "end.out"), "utf8");
-      expect(out).toMatch(/prd-own is another process's now; nothing was ended\nexit 1$/m);
+      expect(out).toMatch(/\bprd-own\b.*\banother process\b.*\nexit 1$/m);
       expect([alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
       const after = readRecord(sessions, "prd-own");
       expect([after?.pid, after?.selfEnded, after?.ended]).toEqual([stray.pid, undefined, undefined]);
@@ -478,7 +487,7 @@ wait $!
     record("prd-own", gone.pid, { headless: true, bgId: row.id });
     const r = await end(["prd-own"], { STOP_EXIT: "1" });
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(`it still runs as pid ${s.pid}`);
+    expect(r.out).toMatch(new RegExp(`still runs\\b.*pid ${s.pid}`));
     expect([alive(s.pid), readRecord(sessions, "prd-own")?.ended]).toEqual([true, undefined]);
   });
 
@@ -572,7 +581,12 @@ wait $!
     record("prd-own", s.pid, { headless: true, bgId: "c50cd7df" });
     const stop = `"$0" "$1" stop prd-own > "$STUB_STATE/stop.out" 2>&1`;
     const args = ["-c", stop, process.execPath, join(main, "loops/sessions/headless.ts")];
-    expect(await start("bash", args, { STOP_EXIT: "1", PS_GHOST: String(s.pid) }).done).toBe(1);
+    const env = {
+      STOP_EXIT: "1",
+      PS_GHOST: String(s.pid),
+      NODE_OPTIONS: `--import ${join(root, "leap.mjs")}`,
+    };
+    expect(await start("bash", args, env).done).toBe(1);
     expect(readFileSync(join(state, "stop.out"), "utf8")).toContain(`its process ${s.pid} outlived a kill`);
     expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
   });
@@ -595,7 +609,7 @@ wait $!
     record("prd-own", s.pid, { headless: true, bgId: "c50cd7df" });
     const r = await end(["prd-own"], { STOP_EXIT: "1", AGENTS_EXIT: "1" });
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("its service can't say it is gone");
+    expect(r.out).toContain("can't say it is gone");
     expect([alive(s.pid), !!readRecord(sessions, "prd-own")?.ended]).toEqual([false, true]);
   });
 

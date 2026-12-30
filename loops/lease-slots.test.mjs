@@ -19,7 +19,6 @@ import {
   holdLine,
   hold,
   cli,
-  dir,
   SLOW,
   GIVE_UP,
   holdAll,
@@ -82,23 +81,6 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     await until(() => holdLine(long), 8000);
     expect(holdLine(long)[1]).toBe("2");
     await end([...held, short, long, second, third]);
-  });
-
-  it("has no short slot with RISA_CHECK_SHORT_SLOTS=0, and counts a check of 180 s or more as long", async () => {
-    const extra = { [ROOT_VAR]: join(root, "short-none", "leases") };
-    const held = await holdAll("check", ["one", "two"], extra);
-    const off = start(["hold", "check", "--label", "off"], {
-      ...extra,
-      RISA_CHECK_SHORT_SLOTS: "0",
-      [EXPECT_VAR]: "60",
-    });
-    const edge = start(["hold", "check", "--label", "edge"], { ...extra, [EXPECT_VAR]: "180" });
-    await until(() => [off, edge].every((p) => waitsBehind(p)));
-    await sleep(POLLS);
-    expect(holdLine(off)).toBeNull();
-    expect(holdLine(edge)).toBeNull();
-    expect(existsSync(dir("check", 3).replace(env[ROOT_VAR], extra[ROOT_VAR]))).toBe(false);
-    await end([...held, off, edge]);
   });
 });
 
@@ -190,17 +172,21 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     await end([...held, third, fourth, fifth, short]);
   });
 
-  it("waits as now while the load is high, and keeps to a lower RISA_CHECK_SLOTS_MAX", async () => {
+  it("waits as now while the load is high, as does a short check with RISA_CHECK_SHORT_SLOTS=0 and one of 180 s, which is long; and keeps to a lower RISA_CHECK_SLOTS_MAX", async () => {
     const { extra, held } = await fill("load-busy", BUSY);
     const busy = start(["hold", "check", "--label", "busy"], { ...extra, ...BUSY });
     const capped = { ...extra, ...IDLE, RISA_CHECK_SLOTS_MAX: "3" };
-    await until(() => waitsBehind(busy));
+    const none = { ...extra, ...BUSY, RISA_CHECK_SHORT_SLOTS: "0", [EXPECT_VAR]: "60" };
+    const off = start(["hold", "check", "--label", "off"], none);
+    const edge = start(["hold", "check", "--label", "edge"], { ...extra, ...BUSY, [EXPECT_VAR]: "180" });
+    const waiting = [busy, off, edge];
+    await until(() => waiting.every((p) => waitsBehind(p)));
     await sleep(POLLS);
-    expect(holdLine(busy)).toBeNull();
+    expect(waiting.map(holdLine)).toEqual([null, null, null]);
     expect(existsSync(join(extra[ROOT_VAR], "check", "3"))).toBe(false);
-    // With the busy waiter gone, a take seeing cores free gets slot 3, and no more under a max of 3.
-    busy.child.kill("SIGKILL");
-    await busy.exit;
+    // With the waiters gone, a take seeing cores free gets slot 3, and no more under a max of 3.
+    for (const p of waiting) p.child.kill("SIGKILL");
+    await Promise.all(waiting.map((p) => p.exit));
     const third = await hold("check", "three", capped);
     expect(third.n).toBe(3);
     const fourth = start(["hold", "check", "--label", "four"], capped);

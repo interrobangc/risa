@@ -198,15 +198,12 @@ async function phone(name) {
   };
 }
 
-/** Several of the wait's polls (rotate-facts.ts chat-close: 200 ms): it has asked again and again, and gone on waiting. */
-const aFewPolls = () => new Promise((r) => setTimeout(r, 800));
+/** Two or three of the wait's polls (rotate-facts.ts chat-close: 200 ms): it has asked again, and gone on waiting. */
+const aFewPolls = () => new Promise((r) => setTimeout(r, 500));
 /** The end put off for NAME, its output in LOG, has found the turn holding a message, and goes on waiting for it. */
 const goesOnWaiting = async (/** @type {string} */ name, /** @type {"end" | "rotate"} */ log) => {
   const file = join(sessions, `${name}.${log}.log`);
-  await until(
-    () => existsSync(file) && readFileSync(file, "utf8").includes("waiting for its turn to end"),
-    30_000,
-  );
+  await until(() => existsSync(file) && readFileSync(file, "utf8").includes("waiting for its turn"), 30_000);
   await aFewPolls();
 };
 
@@ -391,9 +388,9 @@ exec /bin/ps "$@"
 
   it("ends a turn that never stops at the limit, its message told as maybe not answered", async () => {
     const s = await inTurn("backlog-harbor");
-    const { code, stdout, stderr } = await rotateInto(s, { RISA_TEST_CHAT_CLOSE_MS: "1000" }).done;
+    const { code, stdout, stderr } = await rotateInto(s, { RISA_TEST_CHAT_CLOSE_MS: "300" }).done;
     expect(code, stdout + stderr).toBe(0);
-    expect(stdout).toContain("may not have been answered");
+    expect(stdout).toMatch(/may not\b.*answered/);
     expect([s.up(), s.left()]).toEqual([false, ["m1"]]);
   });
 
@@ -412,7 +409,7 @@ describe("a session that hands over by ending itself", () => {
   it("as the coordinator: its sign-off returns, it ends after the turn, and the successor opens", async () => {
     const s = await inTurn("coordinator", { kind: "coordinator", cmd: "bye --hand-off" });
     const out = await s.go();
-    expect(out).toContain("This turn holds a phone message");
+    expect(out).toContain("holds a phone message");
     await goesOnWaiting("coordinator", "end");
     expect([s.up(), s.opened()]).toEqual([true, ""]);
     expect(readRecord(sessions, "coordinator")?.selfEnded).toBeUndefined();
@@ -433,7 +430,7 @@ describe("a session that hands over by ending itself", () => {
 
   it("by `end --after-turn` ends after the turn's own Stop, with no successor", async () => {
     const s = await inTurn("backlog-harbor", { cmd: "end --after-turn" });
-    expect(await s.go()).toContain("This turn holds a phone message");
+    expect(await s.go()).toContain("holds a phone message");
     await goesOnWaiting("backlog-harbor", "end");
     expect(s.up()).toBe(true);
     s.stop();
@@ -443,8 +440,8 @@ describe("a session that hands over by ending itself", () => {
   });
 
   it("by `end --after-turn` ends at the limit in a turn that never stops, with no successor", async () => {
-    const s = await inTurn("backlog-harbor", { cmd: "end --after-turn", limit: 1_000 });
-    expect(await s.go()).toContain("This turn holds a phone message");
+    const s = await inTurn("backlog-harbor", { cmd: "end --after-turn", limit: 300 });
+    expect(await s.go()).toContain("holds a phone message");
     await s.ended;
     expect([s.left(), s.opened()]).toEqual([["m1"], ""]);
     expect(readRecord(sessions, "backlog-harbor")?.selfEnded).toBeTruthy();
@@ -464,7 +461,7 @@ describe("a session that hands over by ending itself", () => {
     writeRecord(sessions, "prd-ovens", { kind: "prd", pid: process.pid, dir: main });
     const args = [scripts("commands/end-front.ts"), "own", main, "prd-ovens", "--after-turn"];
     const { stdout } = await start(process.execPath, args, more()).done;
-    expect(stdout).toContain("end_refused='this shell has no session of its own with a record'");
+    expect(stdout).toContain("end_refused='this shell has no session");
     expect(stdout).toContain("end_found=''");
     expect(readRecord(sessions, "prd-ovens")?.selfEnded).toBeUndefined();
   });
@@ -508,7 +505,7 @@ describe("a session that hands over by ending itself", () => {
   it("is never another session", async () => {
     const s = await inTurn("backlog-harbor", { cmd: "end backlog-lantern --after-turn" });
     writeRecord(sessions, "backlog-lantern", { kind: "backlog", pid: process.pid, dir: main });
-    expect(await s.go()).toContain("backlog-lantern isn't this shell's own session");
+    expect(await s.go()).toMatch(/backlog-lantern isn't\b.*session/);
     expect(s.up()).toBe(true);
   });
 

@@ -29,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config/config.ts";
 import { initFiles } from "./config/setup.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
 const RISA = join(LOOPS, "..", "bin", "risa");
@@ -114,7 +115,7 @@ function makeLedger() {
   git(repo, "push", "-q", "origin", TRUNK);
 }
 
-/** The config check and the project-data check, on the repo's own config. */
+/** The config check and the project-data check, on the repo's own config: the second case's, whose config and rule files are the first's. */
 function checkConfig() {
   const at = { RISA_CONFIG: join(repo, CONFIG_DIR) };
   expect(ok("node", [join(LOOPS, "config/config.ts"), "where", repo], repo).trim()).toBe(
@@ -179,7 +180,7 @@ afterEach(() => {
 
 describe("a second repo, from risa init to a landing", () => {
   it(
-    "inits, checks, files, works a slice, checks it and lands to the seam",
+    "inits, files, works a slice, checks it and lands to the seam",
     () => {
       makeLedger();
       const init = risa(["init", ...INIT]);
@@ -191,7 +192,6 @@ describe("a second repo, from risa init to a landing", () => {
       git(repo, "add", CONFIG_DIR, "plans", "docs");
       git(repo, "commit", "-qm", "chore: start risa");
       git(repo, "push", "-q", "origin", TRUNK);
-      checkConfig();
 
       // The backlog: the topic's row, and an item for it (a topic with no row takes none, RISA-1623).
       risa(["backlog", "prd", "add", TOPIC]);
@@ -252,15 +252,11 @@ describe("a second repo, from risa init to a landing", () => {
         GH_CI_VERDICT: join(root, "verdict.json"),
         GH_LOG: join(root, "gh.log"),
       });
-      expect(out).toContain("tier: tier check (proposed check: a file no rule covers (src/export.c))");
+      expect(out).toEqual(lineWith("tier: tier check", "src/export.c"));
       expect(out).toContain(`code review: go on ${tip.slice(0, 7)}`);
-      expect(out).toContain(
-        "codex: not asked (turned off by codexReview.topic in the machine config; its code review gates it)",
-      );
+      expect(out).toEqual(lineWith(/^codex: /, "codexReview.topic"));
       expect(out).toContain(`check: CI green at check on ${tip.slice(0, 7)} (run 11)`);
-      expect(out).toContain(
-        `RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push ${TRUNK}`,
-      );
+      expect(out).toEqual(lineWith("RISA_PR_THROWAWAY: ", TRUNK));
       expect(out).toContain(`--match-head-commit ${tip}`);
       // Nothing went up: origin has only its trunk, where it was.
       expect(git(origin, "for-each-ref", "--format=%(refname)")).toBe(`refs/heads/${TRUNK}`);

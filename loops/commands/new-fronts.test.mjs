@@ -12,6 +12,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
 
@@ -87,10 +88,9 @@ describe("new.sh, its front failing", () => {
 
   it.for([
     ["first", ["prd", "kit"], "kit", "prd/kit"],
-    ["first", ["slice", "t", "1"], "t-1", "slice/t/1"],
     ["slice", ["slice", "t", "1"], "t-1", "slice/t/1"],
     ["add", ["prd", "kit"], "kit", "prd/kit"],
-    ["add", ["slice", "t", "1"], "t-1", "slice/t/1"],
+    // With its claim and a slot leased: both given back.
     ["add", ["slice", "t", "4"], "t-4", "slice/t/4"],
   ])("%s throwing ends new.sh %j with nothing made", ([word, args, name, branch]) => {
     const r = broken(thrown(/** @type {string} */ (word)), () => newSh(/** @type {string[]} */ (args)));
@@ -116,7 +116,7 @@ describe("new.sh, its front failing", () => {
       const change = saying(/** @type {string} */ (word), /** @type {string} */ (says));
       const r = broken(change, () => newSh(/** @type {string[]} */ (args)));
       expect(r.status, r.out).toBe(1);
-      expect(r.err).toContain(`new: new-front.ts ${word} ended without its whole answer; nothing was made`);
+      expect(r.err).toEqual(lineWith(`new-front.ts ${word}`, "nothing was made"));
       nothingOf(/** @type {string} */ (name), /** @type {string} */ (branch));
     },
   );

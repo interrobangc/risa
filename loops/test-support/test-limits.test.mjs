@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "nod
 import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, afterEach, beforeEach, describe, expect, it, TestRunner, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, TestRunner, vi } from "vitest";
 import { DEFAULTS, loadScale } from "../check-budget.ts";
 import {
   BASE,
@@ -461,25 +461,61 @@ describe("a Mac with fewer cores than the reference load", () => {
 });
 
 describe("vitest.config.mjs", () => {
-  // In its own node, as vitest loads it: the config computes its limits once, on load.
-  const config = (load, more = {}) => {
-    const r = nestedNode(
+  /** @typedef {{ workers: number | null, projects: [string, number, number][], provided: any[] }} Read */
+  const busy = join(root, "loadavg-busy");
+  const eased = join(root, "loadavg-eased");
+  // The environments the cases read the config in, each over load, speed and slots as a quiet run has them.
+  const ENVS = {
+    4: { RISA_TEST_LOAD: "4" },
+    10: { RISA_TEST_LOAD: "10" },
+    30: { RISA_TEST_LOAD: "30" },
+    38: { RISA_TEST_LOAD: "38" },
+    slow: { RISA_TEST_LOAD: "4", RISA_TEST_SPEED: "50" },
+    "10, 1 slot": { RISA_TEST_LOAD: "10", RISA_CHECK_SLOTS: "1" },
+    "15, 1 slot": { RISA_TEST_LOAD: "15", RISA_CHECK_SLOTS: "1" },
+    "38, 1 slot": { RISA_TEST_LOAD: "38", RISA_CHECK_SLOTS: "1" },
+    "4, slots unset": { RISA_TEST_LOAD: "4", RISA_CHECK_SLOTS: "" },
+    "4, 3 slots": { RISA_TEST_LOAD: "4", RISA_CHECK_SLOTS: "3" },
+    "38, 2 slots": { RISA_TEST_LOAD: "38", RISA_CHECK_SLOTS: "2" },
+    "38, 3 workers set": { RISA_TEST_LOAD: "38", RISA_TEST_WORKERS: "3", RISA_CHECK_SLOTS: "2" },
+    busy: { RISA_TEST_LOAD: "", RISA_LOAD_FILE: busy },
+    eased: { RISA_TEST_LOAD: "", RISA_LOAD_FILE: eased },
+  };
+  /** @type {Record<keyof typeof ENVS, Read>} */
+  let read;
+  // The config computes its limits as it loads: one node loads it afresh in each of them.
+  beforeAll(() => {
+    writeFileSync(busy, "50.00 14.00 8.00");
+    writeFileSync(eased, "3.00 4.00 5.00");
+    const r = runGroup(
+      process.execPath,
       [
         "--input-type=module",
         "-e",
-        `const { default: c } = await import(${JSON.stringify(CONFIG)});
-         console.log(JSON.stringify({ workers: c.test.maxWorkers ?? null,
-           projects: c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout]),
-           provided: c.test.projects.map((p) => p.test.provide?.[${JSON.stringify(START_LIMITS)}] ?? null) }));`,
+        `const was = { ...process.env };
+         const read = {};
+         for (const [name, more] of Object.entries(${JSON.stringify(ENVS)})) {
+           for (const k of Object.keys(process.env)) delete process.env[k];
+           Object.assign(process.env, was, more);
+           const { default: c } = await import(${JSON.stringify(CONFIG)} + "?" + encodeURIComponent(name));
+           read[name] = { workers: c.test.maxWorkers ?? null,
+             projects: c.test.projects.map((p) => [p.test.name, p.test.testTimeout, p.test.hookTimeout]),
+             provided: c.test.projects.map((p) => p.test.provide?.[${JSON.stringify(START_LIMITS)}] ?? null) };
+         }
+         console.log(JSON.stringify(read));`,
       ],
-      // CI's test job sets RISA_TEST_WORKERS; unset here unless a case sets it.
-      { env: { ...process.env, RISA_TEST_LOAD: load, RISA_TEST_WORKERS: "", ...more } },
+      {
+        // CI's test job sets RISA_TEST_WORKERS; unset here unless a case sets it.
+        env: { ...process.env, RISA_TEST_SPEED: "100", RISA_TEST_CORES: "16", RISA_TEST_WORKERS: "" },
+        encoding: "utf8",
+        limit: Math.ceil(scaledWait(BASE.testTimeout) / 1000),
+      },
     );
     expect(r.status, `${r.error ?? ""}${r.stderr}`).toBe(0);
-    return JSON.parse(String(r.stdout));
-  };
-  const limits = (load, more) => config(load, more).projects;
-  const workers = (load, more) => config(load, more).workers;
+    read = JSON.parse(String(r.stdout));
+  });
+  const limits = (/** @type {keyof typeof ENVS} */ name) => read[name].projects;
+  const workers = (/** @type {keyof typeof ENVS} */ name) => read[name].workers;
 
   it("gives every project today's limits at a low load and raised ones at a high load", () => {
     const projects = (/** @type {number} */ scale) =>
@@ -490,28 +526,27 @@ describe("vitest.config.mjs", () => {
       ]);
     expect(limits("4")).toEqual(projects(1));
     expect(limits("30")).toEqual(projects(DOUBLED));
-    expect(limits("4", { RISA_TEST_SPEED: "50" })).toEqual(projects(DOUBLED));
+    expect(limits("slow")).toEqual(projects(DOUBLED));
   });
 
   // RISA-4294: each project's files start from the run's limits, read again as each file starts.
   it("provides every project its start limits for the setup step", () => {
-    for (const [load, scale] of [
+    for (const [load, scale] of /** @type {const} */ ([
       ["4", 1],
       ["30", DOUBLED],
-    ]) {
+    ])) {
       const { testTimeout, hookTimeout } = at(scale);
-      expect(config(load).provided).toEqual([0, 1, 2].map(() => ({ testTimeout, hookTimeout })));
+      expect(read[load].provided).toEqual([0, 1, 2].map(() => ({ testTimeout, hookTimeout })));
     }
   });
 
   // RISA-1096: at a load of 38, fewer workers as well as the raised limits; at 15 or under, today's of both.
   it("runs fewer workers at a load of 38 than at 10, and Vitest's own count at 1 slot and 15 or under", () => {
     const cores = poolCores();
-    const one = { RISA_CHECK_SLOTS: "1" };
-    expect(workers("10", one)).toBe(testWorkers({ load: 10, cores, slots: 1 }));
-    expect(workers("15", one)).toBe(testWorkers({ load: 15, cores, slots: 1 }));
-    expect(workers("38", one)).toBe(testWorkers({ load: 38, cores, slots: 1 }));
-    if (cores > 3) expect(workers("38", one)).toBeLessThan(cores - 1);
+    expect(workers("10, 1 slot")).toBe(testWorkers({ load: 10, cores, slots: 1 }));
+    expect(workers("15, 1 slot")).toBe(testWorkers({ load: 15, cores, slots: 1 }));
+    expect(workers("38, 1 slot")).toBe(testWorkers({ load: 38, cores, slots: 1 }));
+    if (cores > 3) expect(workers("38, 1 slot")).toBeLessThan(cores - 1);
     const { testTimeout, hookTimeout } = testLimits({ load: 38 });
     expect(limits("38")[0]).toEqual(["core:unit", testTimeout, hookTimeout]);
     expect(limits("10")[0]).toEqual(["core:unit", BASE.testTimeout, BASE.hookTimeout]);
@@ -520,24 +555,19 @@ describe("vitest.config.mjs", () => {
   // RISA-1275: the check slots (else 2) share the cores even at a low load.
   it("shares the cores among the check slots, RISA_CHECK_SLOTS else 2", () => {
     const cores = poolCores();
-    expect(workers("4", { RISA_CHECK_SLOTS: "" })).toBe(testWorkers({ load: 4, cores, slots: 2 }));
-    expect(workers("4", { RISA_CHECK_SLOTS: "3" })).toBe(testWorkers({ load: 4, cores, slots: 3 }));
-    expect(workers("38", { RISA_CHECK_SLOTS: "2" })).toBe(testWorkers({ load: 38, cores, slots: 2 }));
+    expect(workers("4, slots unset")).toBe(testWorkers({ load: 4, cores, slots: 2 }));
+    expect(workers("4, 3 slots")).toBe(testWorkers({ load: 4, cores, slots: 3 }));
+    expect(workers("38, 2 slots")).toBe(testWorkers({ load: 38, cores, slots: 2 }));
   });
 
   // CI's test job: the runner's cores less one, over the load and the slots.
   it("runs RISA_TEST_WORKERS workers when it is set", () => {
-    expect(workers("38", { RISA_TEST_WORKERS: "3", RISA_CHECK_SLOTS: "2" })).toBe(3);
+    expect(workers("38, 3 workers set")).toBe(3);
   });
 
   it("raises them at a 1-minute load of 50 on the machine even while the 5-minute is low", () => {
-    const file = join(root, "loadavg-config");
-    writeFileSync(file, "50.00 14.00 8.00");
     const top = at(STEEP.max);
-    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file }))
-      expect([t, h]).toEqual([top.testTimeout, top.hookTimeout]);
-    writeFileSync(file, "3.00 4.00 5.00");
-    for (const [, t, h] of limits("", { RISA_LOAD_FILE: file }))
-      expect([t, h]).toEqual([BASE.testTimeout, BASE.hookTimeout]);
+    for (const [, t, h] of limits("busy")) expect([t, h]).toEqual([top.testTimeout, top.hookTimeout]);
+    for (const [, t, h] of limits("eased")) expect([t, h]).toEqual([BASE.testTimeout, BASE.hookTimeout]);
   });
 });

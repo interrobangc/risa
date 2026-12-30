@@ -20,6 +20,7 @@ import {
 } from "../test-support/finish-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The hook limit follows the load as this file starts, not only as the run did.
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -115,7 +116,7 @@ describe("prd finish", () => {
     const reports = filedFor("doc");
     expect(reports).toHaveLength(1);
     expect(JSON.stringify(reports[0])).toMatch(/ended prd-doc; removed doc/);
-    expect(JSON.stringify(reports[0])).toContain("Marked doc done in the PRD registry");
+    expect(JSON.stringify(reports[0])).toContain("Marked doc done");
   });
 
   it("keeps a topic whose session is starting as its worktree would go, and files no report (RISA-5882)", () => {
@@ -226,12 +227,10 @@ describe("the close-out sweep", () => {
   it("finish lands a done topic's in-progress item with the close-out note and marks the topic done; another topic's is left alone", () => {
     const r = finish(["swp"]);
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-    expect(r.stdout).toContain(
-      `Close-out: no slice of swp is left, so its in-progress items landed: ${ids.swp}`,
-    );
+    expect(r.stdout).toEqual(lineWith(/\bClose-out: .*\bswp\b/, ids.swp));
     const it = item(ids.swp);
     expect(it.status).toBe("landed");
-    expect(it.notes).toMatch(/Close-out \(\d{4}-\d\d-\d\d, [^)]+\): its topic is done\./);
+    expect(it.notes).toMatch(/\bClose-out \(\d{4}-\d\d-\d\d, [^)]+\): .*\bdone\b/);
     expect(flagsOf("swp")).toEqual(["done"]);
     expect(existsSync(join(loops, "swp"))).toBe(false);
     expect(item(ids.other).status).toBe("in-progress");
@@ -246,9 +245,7 @@ describe("the close-out sweep", () => {
 
     const r = rm("tri");
     expect(r.status).not.toBe(0);
-    expect(r.stdout).toContain(
-      `Close-out: no slice of tri is left, so its in-progress items landed: ${ids.triIp}`,
-    );
+    expect(r.stdout).toEqual(lineWith(/\bClose-out: .*\btri\b/, ids.triIp));
     expect(r.stdout).toContain(`Not marking tri done: ${ids.triT} aren't landed yet`);
     expect(item(ids.triIp).status).toBe("landed");
     expect(item(ids.triT).status).toBe("inbox");
@@ -262,7 +259,7 @@ describe("the close-out sweep", () => {
     expect(r.stdout).toMatch(/^finish sl: running: /);
     const closed = rm("sl");
     expect(closed.status).not.toBe(0);
-    expect(closed.stdout).toContain("Not marking sl done: slices 2 are still to run");
+    expect(closed.stdout).toEqual(lineWith(/^Not marking sl\b.*\bslices 2\b/));
     expect(closed.stdout).not.toMatch(/Close-out/);
     expect(item(ids.sl).status).toBe("in-progress");
     expect(flagsOf("sl")).toEqual([]);

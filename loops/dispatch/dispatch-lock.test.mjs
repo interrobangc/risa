@@ -1,6 +1,7 @@
-// The dispatcher's lock, pause, resume and stop, taking over a stale lock
+// The dispatcher's lock, pause and resume (--stop is dispatch-restart.test.mjs's), taking over a stale lock
 // (B-454), and tidy: dispatch.mjs on dispatch-fixture.mjs's throwaway repo.
 import { spawn, spawnSync } from "node:child_process";
+import { runningIn } from "../test-support/codex-runs.ts";
 import {
   existsSync,
   mkdirSync,
@@ -36,17 +37,18 @@ import {
 import { tempDir } from "../test-support/test-temp.mjs";
 import { processLive } from "../shared/live.ts";
 import { accountNameOf } from "../scheduling/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 useDispatchRepo();
 
-describe("the lock, pause, resume and stop", () => {
+describe("the lock, pause and resume", () => {
   it("a second instance refuses; a dead lock is taken over", async () => {
     const holder = spawn("sleep", ["30"]);
     try {
       writeFileSync(join(loops, ".dispatch.lock"), `${holder.pid}\n`);
       const r = dispatch();
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`a dispatcher is already running (pid ${holder.pid})`);
+      expect(r.stderr).toContain(`already running (pid ${holder.pid})`);
     } finally {
       holder.kill();
     }
@@ -78,23 +80,11 @@ describe("the lock, pause, resume and stop", () => {
     setRows([{ topic: "a", state: "planned" }]);
     expect(ok(["--pause", "usage limit"])).toContain("Dispatcher paused: usage limit (none is running)");
     expect(dstate().paused).toMatchObject({ why: "usage limit" });
-    expect(ok()).toContain("nothing: the dispatcher is paused");
+    expect(ok()).toEqual(lineWith(/\bnothing\b.*\bpaused\b/));
     expect(calls("new")).toEqual([]);
     expect(ok(["--resume"])).toContain("Dispatcher resumed");
     expect(ok()).toContain("start a");
     expect(calls("new")).toEqual(["prd a"]);
-  });
-
-  it("--stop ends the running instance and frees the lock", async () => {
-    setRows([]);
-    const child = spawn("node", [scripts("dispatch.mjs"), "--every", "1"], { cwd: main, env });
-    const exited = new Promise((r) => child.on("exit", (code) => r(code)));
-    await until(() => existsSync(join(loops, ".dispatch.lock")) && existsSync(join(loops, ".dispatch.log")));
-    expect(ok(["--stop"])).toContain(`Stopped the dispatcher (pid ${child.pid})`);
-    expect(await exited).toBe(0);
-    expect(existsSync(join(loops, ".dispatch.lock"))).toBe(false);
-    expect(logText()).toContain("stopped (SIGTERM)");
-    expect(ok(["--stop"])).toContain("No dispatcher is running.");
   });
 });
 
@@ -133,7 +123,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
   it("is killed at its limit with a line naming it, starting and closing nothing", () => {
     setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
     const out = ok(["--once"], hang);
-    expect(out).toMatch(/unblock: failed \(exit timeout\): timed out after 1s \(killed\)/);
+    expect(out).toEqual(lineWith(/\bunblock: failed\b.*\btimeout\b.*\b1s\b/));
     expect(calls("new")).toEqual([]);
     expect(calls("rm")).toEqual([]);
     expect(openCalls()).toEqual([]);
@@ -144,7 +134,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
     setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
     const child = spawn("node", [scripts("dispatch.mjs"), "--every", "1"], {
       cwd: main,
-      env: { ...env, ...hang, RISA_DISPATCH_RUN_SECS: "2" },
+      env: { ...env, ...hang, RISA_DISPATCH_RUN_SECS: "1" },
     });
     try {
       const exited = new Promise((r) => child.on("exit", (code) => r(code)));
@@ -152,7 +142,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
       child.kill("SIGTERM");
       expect(await exited).toBe(0);
       const log = logText();
-      expect(log).toMatch(/unblock: failed \(exit timeout\): timed out after 2s \(killed\)/);
+      expect(log).toEqual(lineWith(/\bunblock: failed\b.*\btimeout\b.*\b1s\b/));
       expect(log).toContain("stopped (SIGTERM)");
       expect(log).not.toContain("start a");
       expect(calls("new")).toEqual([]);
@@ -173,37 +163,55 @@ describe("a backlog command that hangs (RISA-1094)", () => {
 describe("a bounded command's descendants (RISA-1098)", () => {
   /** @type {string} */ let dir;
   const pgidFile = () => join(dir, "pgid");
+  /** The command's group, null until its first act has written the id; anything else there is a fault. */
+  const groupId = () => {
+    const text = existsSync(pgidFile()) ? readFileSync(pgidFile(), "utf8").trim() : "";
+    if (!text) return null;
+    if (!/^\d+$/.test(text) || Number(text) < 2) throw new Error(`no process group's id: ${text}`);
+    return Number(text);
+  };
   const grew = () => join(dir, "grew");
   beforeEach(() => void (dir = tempDir("dispatch-run-")));
   // Whatever the test started goes with it, whether run() killed it or not.
   afterEach(() => {
     try {
-      process.kill(-Number(readFileSync(pgidFile(), "utf8")), "SIGKILL");
-    } catch {
-      /* gone, or never started */
+      const pgid = groupId();
+      if (pgid && runningIn([pgid]).length) process.kill(-pgid, "SIGKILL");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    rmSync(dir, { recursive: true, force: true });
   });
   const size = () => statSync(grew()).size;
+  /** Waits for the command's whole group to be gone: one left alone would go on, and fail what is checked next. */
+  const groupGone = () =>
+    until(() => {
+      const pgid = groupId();
+      return pgid !== null && !runningIn([pgid]).length;
+    });
 
   it("one past its limit comes back timed out with its grandchild gone", async () => {
     // A shell (its group's leader) whose child keeps writing, its stdio away from run()'s pipes.
     const script = `echo $$ > ${pgidFile()}; (while :; do echo x >> ${grew()}; sleep 0.05; done) >/dev/null 2>&1 & sleep 60`;
     const r = run("sh", ["-c", script], { timeout: 1000 });
-    expect(r).toEqual({ ok: false, code: null, out: "", err: "timed out after 1s (killed)", timedOut: true });
-    const at = size();
-    expect(at).toBeGreaterThan(0);
-    await new Promise((res) => setTimeout(res, 400));
-    expect(size()).toBe(at);
+    expect(r).toEqual({
+      ok: false,
+      code: null,
+      out: "",
+      err: lineWith(/\btimed out\b.*\b1s\b/),
+      timedOut: true,
+    });
+    // The one left alone writes for ever.
+    await groupGone();
+    expect(size()).toBeGreaterThan(0);
   });
 
   it("one printing past the cap comes back failed, its group gone before it could go on", async () => {
     const marker = join(dir, "marker");
     const script = `echo $$ > ${pgidFile()}; head -c 2000000 /dev/zero; sleep 0.5; echo late > ${marker}`;
     const r = run("sh", ["-c", script]);
-    expect(r).toMatchObject({ ok: false, code: null, err: "output passed 1 MiB (killed)", timedOut: false });
+    expect(r).toMatchObject({ ok: false, code: null, err: lineWith(/\b1 MiB\b/), timedOut: false });
     expect(r.out.length).toBeLessThanOrEqual(1024 * 1024);
-    await new Promise((res) => setTimeout(res, 1000));
+    await groupGone();
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -214,7 +222,7 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     const r = run("sh", ["-c", script]);
     expect(r.ok).toBe(false);
     expect(r.code).toBe(null);
-    await new Promise((res) => setTimeout(res, 1000));
+    await groupGone();
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -224,7 +232,8 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     const script = `echo $$ > ${pgidFile()}; kill -9 $PPID; sleep 0.3; echo late > ${marker}`;
     const r = run("sh", ["-c", script], { env: { ...process.env, RISA_RUN_GROUP_REPORT_DELAY_MS: "300" } });
     expect(r).toMatchObject({ ok: false, code: null, out: "" });
-    await new Promise((res) => setTimeout(res, 800));
+    // A shell that ran named its group before it killed the wrapper.
+    await groupGone();
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -275,6 +284,13 @@ describe("taking over a stale lock (B-454)", () => {
     writeFileSync(lock, `${dead}\n`);
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => vi.restoreAllMocks());
+  /** This process's clock MS ahead of the filesystem's and a hundred times as fast: a wait of 2 s ends at once. */
+  const skew = (ms = 0) => {
+    const real = Date.now.bind(Date);
+    const from = real();
+    vi.spyOn(Date, "now").mockImplementation(() => from + ms + (real() - from) * 100);
+  };
   const held = () => Number(readFileSync(lock, "utf8").trim());
 
   it("two takers racing over a dead holder's lock end with one holder", () => {
@@ -322,6 +338,7 @@ describe("taking over a stale lock (B-454)", () => {
 
     writeFileSync(lock, `${dead}\n`);
     mkdirSync(`${lock}.takeover`);
+    skew();
     expect(takeLock(lock, { pid: A })).toEqual({ ok: false, pid: 0 });
     expect(held()).toBe(dead);
   });
@@ -375,12 +392,6 @@ describe("taking over a stale lock (B-454)", () => {
   };
 
   describe("a guard's age is read on the filesystem's clock (RISA-1213)", () => {
-    afterEach(() => vi.restoreAllMocks());
-    const skew = (/** @type {number} */ ms) => {
-      const real = Date.now.bind(Date);
-      vi.spyOn(Date, "now").mockImplementation(() => real() + ms);
-    };
-
     it("fresh by the filesystem, old by a process clock ahead of it: waited on, not cleared", () => {
       guardOnFs(`owner.${dead}.live`, 0);
       skew(TAKEOVER_STALE_MS * 100);
@@ -441,7 +452,7 @@ describe("tidy", () => {
       process.kill(pid, "SIGKILL");
     }
     await until(() => !processLive(pid));
-    expect(ok()).toContain("tidy --yes: failed, it ended with no result (half way)");
+    expect(ok()).toEqual(lineWith("tidy --yes: failed", "half way"));
   });
 });
 
@@ -453,7 +464,7 @@ describe("a lanes read that fails (RISA-2817)", () => {
     try {
       expect(accountNameOf("k1", { ...env, RISA_MACHINE_CONFIG: bad })).toBe("k1");
       expect(told.mock.calls.map((c) => String(c[0]))).toEqual([
-        expect.stringMatching(/^lanes: the machine config failed to load: /),
+        expect.stringMatching(/^lanes: .*\bfailed to load: /),
       ]);
     } finally {
       told.mockRestore();

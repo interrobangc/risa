@@ -116,8 +116,11 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
       );
       takers.push(p);
     }
-    await sleep(POLLS);
-    expect(readdirSync(waiting)).toHaveLength(1);
+    await until(
+      () => readdirSync(waiting).length === 1,
+      10_000,
+      () => `waiting: ${readdirSync(waiting)}`,
+    );
 
     x.child.stdin.end();
     await until(

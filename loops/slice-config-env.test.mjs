@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 describe("a found config from the PRD worktree, in a slice worktree", () => {
   let root = "";
@@ -99,6 +99,9 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
     const r = run(slice, [process.execPath, join(main, "loops/commands/cli.ts"), "check", "--quick", "t"], {
       ...found(),
       HOOK_MARK: mark,
+      // No turn among the machine's checks, nor a wait for its load.
+      RISA_LEASE_ROOT: join(root, "leases"),
+      RISA_LOAD_GATE: "off",
     });
     expect(readFileSync(mark, "utf8")).toContain("the slice's check: slice");
     expect(r.out).not.toContain("sample check");
@@ -115,13 +118,16 @@ describe("a found config from the PRD worktree, in a slice worktree", () => {
 // Another project's sessions folder doesn't stick (RISA-1910): a session's shell carries
 // its project's RISA_SESSIONS_DIR (`<repo>/.loops/.sessions`), and a risa command run in
 // another project's checkout read that project's sessions ("backlog is already live"). Two
-// sample repos A and B, both in a temp machine config; A's backlog session is live.
+// sample repos A and B, both in a temp machine config; B's backlog session is live.
 describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
   let root = "";
   let a = "";
   let b = "";
-  // The live sessions' pid: this test's own, alive while it runs.
+  // Live for each session: this process, and for a second one of the same project a child of it, as
+  // young as its record: an older process under a record's pid counts as another's.
   const live = process.pid;
+  /** @type {ReturnType<typeof spawnGroup>} */
+  let second;
   const envFor = (/** @type {string} */ sessions) => {
     const env = {
       ...process.env,
@@ -153,41 +159,39 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
     root = realpathSync(tempDir("sessions-env-"));
     a = join(root, "alpha");
     b = join(root, "bravo");
-    for (const repo of [a, b]) {
-      makeRepo(repo);
-      copyBacklog(repo, { cli: false });
-    }
+    makeRepo(b);
+    copyBacklog(b, { cli: false });
+    // Of A only its config and records are read.
+    mkdirSync(a);
+    copyFileSync(join(b, "risa.json"), join(a, "risa.json"));
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: a }, { path: b }] }));
     // A fake osascript: no tab opens.
     mkdirSync(join(root, "bin"));
     mkdirSync(join(root, "iTerm.app"));
     writeFileSync(join(root, "bin/osascript"), "#!/bin/sh\nexit 0\n");
     chmodSync(join(root, "bin/osascript"), 0o755);
+    second = spawnGroup("sleep", ["300"], { stdio: "ignore" });
     const started = new Date().toISOString();
-    record(a, "backlog", { pid: live, started, kind: "backlog" });
     record(a, "prd-alphaonly", { pid: live, started });
+    record(b, "backlog", { pid: second.pid, started, kind: "backlog" });
     record(b, "prd-bravoonly", { pid: live, started });
   });
-  afterAll(() => removeTemp(root));
+  afterAll(() => {
+    second?.stopGroup();
+    removeTemp(root);
+  });
 
-  it("risa status in B lists B's sessions only; risa open backlog there doesn't call it live", () => {
+  // A pinned folder stays: commands/here.test.mjs.
+  it("risa status in B lists B's sessions only; risa open backlog there finds B's own live", () => {
     const sessions = join(a, ".loops/.sessions");
     const status = risa(b, ["status", "--json"], sessions);
     expect(status.status, status.out).toBe(0);
-    expect(JSON.parse(status.out).sessions.map((/** @type {any} */ s) => s.name)).toEqual(["prd-bravoonly"]);
-    expect(risa(b, ["open", "backlog"], sessions).out).not.toContain("already live");
-    // In A itself, A's live backlog is refused.
-    expect(risa(a, ["open", "backlog"], sessions).out).toContain("backlog is already live");
-  });
-
-  it("a RISA_SESSIONS_DIR outside any .loops/.sessions is a pin and stays", () => {
-    const pin = join(root, "pinned-sessions");
-    mkdirSync(pin);
-    writeFileSync(
-      join(pin, "prd-pinned.json"),
-      JSON.stringify({ pid: live, started: new Date().toISOString() }),
-    );
-    const status = risa(b, ["status", "--json"], pin);
-    expect(JSON.parse(status.out).sessions.map((/** @type {any} */ s) => s.name)).toEqual(["prd-pinned"]);
+    expect(
+      JSON.parse(status.out)
+        .sessions.map((/** @type {any} */ s) => s.name)
+        .sort(),
+    ).toEqual(["backlog", "prd-bravoonly"]);
+    const open = risa(b, ["open", "backlog"], sessions);
+    expect(open.out).toContain("backlog is already live");
   });
 });

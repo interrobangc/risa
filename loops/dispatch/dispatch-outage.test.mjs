@@ -6,8 +6,11 @@
 // hub (freshHub: a test Postgres database, else a `pglite:` folder), reached through hubCall's child. Projects,
 // machines and asks are fictional.
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { moveAsks } from "../attention/asks-import.ts";
 import { entries, put } from "../attention/asks-queue.ts";
@@ -37,6 +40,11 @@ import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { hubOutage, runLoop } from "./loop.ts";
 import { URGENT_TOPIC } from "../scheduling/door.ts";
+
+/** Node's own loader, as the fixture's ok(): Vitest's would transform the copy's six hundred modules first. */
+const load = createRequire(import.meta.url);
+// The live hub's calls run in this process; a dead one's stay a child.
+afterAll(inProcHub());
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -74,6 +82,10 @@ const call = (/** @type {string} */ op, /** @type {any} */ args) =>
 /** A dead hub's call: HubDown. */
 const dead = (/** @type {string} */ op, /** @type {any} */ args) =>
   hubCall(op, args, { env: { ...process.env, RISA_HUB_URL: DEAD } });
+/** The same answer with no child to find it: for the ticks after the first case that meets the dead hub itself. */
+const downNow = () => {
+  throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { name: "HubDown" });
+};
 /** A hub on an older schema: HubOld. */
 const old = () => {
   throw Object.assign(new Error("the hub's schema is 3, this release needs 4"), { name: "HubOld" });
@@ -100,7 +112,7 @@ beforeEach(() => {
   writeFileSync(join(main, "risa.json"), `${JSON.stringify({ ...sample, name }, null, 2)}\n`);
 });
 afterEach(async () => {
-  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = undefined;
+  load(scripts("attention/asks-store.ts")).storeHooks.hub = undefined;
   process.chdir(cwd);
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
@@ -108,16 +120,16 @@ afterEach(async () => {
 
 /** The copy's store calls FN. */
 const useHub = async (/** @type {(op: string, args?: any) => any} */ fn) => {
-  (await import(scripts("attention/asks-store.ts"))).storeHooks.hub = fn;
+  load(scripts("attention/asks-store.ts")).storeHooks.hub = fn;
 };
 /** One tick in this process, the hub dead unless EXTRA says; its result. */
 const tick = async (/** @type {any} */ opts = {}, /** @type {Record<string, string>} */ extra = {}) => {
-  const { pathsOf, tick: run } = await import(scripts("dispatch.mjs"));
+  const { pathsOf, tick: run } = load(scripts("dispatch.mjs"));
   const e = { ...env, ...base(), ...extra, RISA_CONFIG: process.env.RISA_CONFIG };
   return run(pathsOf(main, e), { env: e, say: () => {}, releases: () => [], outage: null, ...opts });
 };
-/** The fixture's asks moved to the live hub from galley, then the hub dead to the copy's store. */
-async function markFixture() {
+/** The fixture's asks moved to the live hub from galley, then the hub ANSWERs as a dead one to the copy's store. */
+async function markFixture(answer = downNow) {
   mkdirSync(asks, { recursive: true });
   const r = moveAsks(asks, {
     env: { ...process.env, RISA_HUB_URL: hub },
@@ -125,7 +137,7 @@ async function markFixture() {
     jobRelease: () => null,
   });
   expect(r).toMatchObject({ moved: true });
-  await useHub(dead);
+  await useHub(answer);
 }
 const usageDir = () => join(loops, ".usage");
 /** A current 5-hour reading at PERCENT, from a session of its own. */
@@ -153,7 +165,7 @@ describe("the outage tick", () => {
   it(
     "on a machine with no hub set says so once, naming hub.url, and starts nothing",
     async () => {
-      const { NO_HUB_LINE } = await import(scripts("dispatch/gather-tick.ts"));
+      const { NO_HUB_LINE } = load(scripts("dispatch/gather-tick.ts"));
       await markFixture();
       setRows([{ topic: "a", state: "planned" }]);
       expect(NO_HUB_LINE).toContain("hub.url");
@@ -169,7 +181,7 @@ describe("the outage tick", () => {
   it(
     "starts, plans, hotfixes, reopens and asks nothing, writes the heartbeat, says its line once; the hub back, a full tick",
     async () => {
-      await markFixture();
+      await markFixture(dead);
       worktree("d", "prd/d");
       deadRecord("prd-d", { kind: "prd", topic: "d" });
       setRows([
@@ -184,11 +196,12 @@ describe("the outage tick", () => {
         JSON.stringify([{ id: "RISA-5", status: "triaged", type: "bug", title: "x", prd: URGENT_TOPIC }]),
       );
       const extra = { STUB_ITEMS: items };
-      const { HUB_DOWN_LINE, HUB_OLD_LINE } = await import(scripts("dispatch.mjs"));
+      const { HUB_DOWN_LINE, HUB_OLD_LINE } = load(scripts("dispatch.mjs"));
 
       const first = await tick({}, extra);
       expect(first.action).toBe("none");
       expect(said(first, HUB_DOWN_LINE)).toBe(1);
+      await useHub(downNow);
       expect(openCalls()).toEqual([]);
       expect(calls("new")).toEqual([]);
       expect(calls("prd").filter((c) => c.startsWith("hotfix"))).toEqual([]);
@@ -233,7 +246,7 @@ describe("the outage tick", () => {
       record("hotfix-h", hand.pid, { managed: false, kind: "hotfix" });
       const r = await tick({}, watchOn);
       expect(r.lines.join("\n")).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}`));
-      expect(r.lines.join("\n")).not.toContain("filing the report failed");
+      expect(r.lines.join("\n")).not.toEqual(lineWith(/\breport\b.*\bfailed\b/));
       const queued = entries(asks);
       expect(queued).toHaveLength(1);
       expect(queued[0].doc).toMatchObject({ kind: "report", session: "dispatch-usage" });

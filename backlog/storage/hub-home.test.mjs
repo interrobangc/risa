@@ -195,6 +195,7 @@ const same = (/** @type {Side} */ side, /** @type {string} */ text) =>
 /** @type {Side} */ let hubSide;
 /** @type {Side} the git-form copy: the same seed with no switch */ let gitForm;
 /** @type {string} each test's folder, the same path for every test */ let caseBase;
+/** @type {{ url: string, drop: () => Promise<void> }} the hub holding the texts, copied for each test */ let templateHub;
 /** @type {string} the case's sides as made once, copied to caseBase for each test */ let template;
 
 /** Each of LIST on both sides, in order. @param {string[][]} list */
@@ -285,23 +286,27 @@ beforeAll(async () => {
   writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: hubSide.dir, work: true }] }));
   template = join(root, "case-template");
   cpSync(caseBase, template, { recursive: true });
-}, scaledWait(180_000));
-afterAll(() => {
-  ownHub?.();
-  removeTemp(root);
-});
-
-beforeEach(async () => {
-  rmSync(caseBase, { recursive: true, force: true });
-  cpSync(template, caseBase, { recursive: true });
-  ({ url: hubUrl, drop: dropHub } = await freshHub(join(caseBase, "hub")));
-  const db = await connect(hubUrl);
+  templateHub = await freshHub(join(root, "template-hub"));
+  const db = await connect(templateHub.url);
   try {
     await OPS["backlog.import"](db, { project: "sample", ...toRows(FORM, texts) });
     await OPS["backlog.confirm"](db, { project: "sample" });
   } finally {
     await db.end();
   }
+}, scaledWait(180_000));
+afterAll(async () => {
+  ownHub?.();
+  await templateHub?.drop();
+  removeTemp(root);
+});
+
+beforeEach(async () => {
+  rmSync(caseBase, { recursive: true, force: true });
+  cpSync(template, caseBase, { recursive: true });
+  ({ url: hubUrl, drop: dropHub } = await freshHub(join(caseBase, "case-hub"), undefined, {
+    template: templateHub.url,
+  }));
 });
 
 afterEach(() => dropHub());
@@ -841,22 +846,20 @@ describe("a moved project's trunk and reads", () => {
 
 describe("a moved project without its hub", () => {
   it(
-    "a dead hub: reads end in one line, exit 69, nothing from the frozen files",
+    "a dead hub: a read ends in one line, exit 69, nothing from the frozen files",
     async () => {
-      for (const args of [["list"], ["prd", "list", "--json"]]) {
-        const r = await backlog(hubSide, args, { env: { RISA_HUB_URL: DEAD_HUB } });
-        expect(r.status).toBe(69);
-        expect(r.out).toBe("");
-        expect(r.err).toMatch(/^backlog: .*\bdown\b/);
-      }
+      const r = await backlog(hubSide, ["list"], { env: { RISA_HUB_URL: DEAD_HUB } });
+      expect(r.status).toBe(69);
+      expect(r.out).toBe("");
+      expect(r.err).toMatch(/^backlog: .*\bdown\b/);
     },
     scaledWait(120_000),
   );
 
   it(
-    "no hub configured: list and add end in the no-hub line, exit 69",
+    "no hub configured: a read of the items or the topics, and add, end in the no-hub line, exit 69",
     async () => {
-      for (const args of [["list"], ["add", "bug", "Fence post leans"]]) {
+      for (const args of [["list"], ["prd", "list", "--json"], ["add", "bug", "Fence post leans"]]) {
         const r = await backlog(hubSide, args, { env: { RISA_HUB_URL: "" } });
         expect(r).toEqual({
           status: 69,

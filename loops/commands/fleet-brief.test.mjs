@@ -1,13 +1,17 @@
 // The fleet brief (fleet-brief.ts, RISA-794): the basis, the due rule and the prompt as
-// unit cases, and `risa fleet brief` run as its CLI against a temp bare repo standing in
+// unit cases, and `risa fleet brief` through the fleet's front (in this process, the first run and one
+// on changed digests as processes of their own) against a temp bare repo standing in
 // for the inbox store, with a stub Claude CLI (RISA_CLAUDE_BIN) that records its arguments
 // and input. A temp machine config, usage folder and clone folders per machine; never
 // ~/.risa, never a real Claude. All projects, machines and items are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
+import { createRequire } from "node:module";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 import {
   BRIEF_FILE,
@@ -30,6 +34,11 @@ import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { listHubRecords } from "../store/hub-kinds.ts";
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
@@ -218,24 +227,28 @@ describe("briefPrompt", () => {
 
   it("past the cap, drops the item lists first, saying so", () => {
     const many = Object.fromEntries(
-      Array.from({ length: 30 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 40 })]),
+      Array.from({ length: 18 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 40 })]),
     );
     const big = briefPrompt({ digests: many, now: NOW });
     expect(Buffer.byteLength(big)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
     expect(big).toContain("item list");
     expect(big).not.toContain("Sweep shelf");
-    expect(big).toContain("## Project farm29");
+    expect(big).toContain("## Project farm17");
   });
 
   it("cuts the projects' data, never the ledger, when all else is as short as it gets (RISA-5884)", () => {
     const many = Object.fromEntries(
-      Array.from({ length: 400 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 1 })]),
+      Array.from({ length: 6 }, (_, i) => {
+        const d = digest(`farm${i}`, { items: 1 });
+        // Rows are never cut: these alone pass the cap.
+        return [`farm${i}`, { ...d, rows: Array.from({ length: 200 }, () => d.rows).flat() }];
+      }),
     );
     const at = "2026-12-01T09:00:00.000Z";
     const prefs = [1, 2, 3].map((i) => ({ id: `p${i}`, text: "é".repeat(3000), scope: "all", at }));
     const big = briefPrompt({ digests: many, ledgerText: ledgerOf(prefs), now: NOW });
     expect(Buffer.byteLength(big)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
-    expect(big).not.toContain("## Project farm99\n");
+    expect(big).not.toContain("## Project farm5\n");
     expect(prefsIn(big)).toEqual([expect.objectContaining({ id: "p3", text: prefs[2].text })]);
     expect(big).toContain("2 older");
   });
@@ -311,11 +324,13 @@ const env = {
   RISA_USAGE_DIR: usage,
   STUB_CALLS: calls,
 };
-const brief = (/** @type {string[]} */ args = [], over = {}) =>
-  spawnSync("node", [FLEET, "--main", main, "brief", ...args], {
-    encoding: "utf8",
-    env: { ...env, ...over },
-  });
+/** The command as a process of its own. */
+const briefChild = () => spawnSync("node", [FLEET, "--main", main, "brief"], { encoding: "utf8", env });
+const brief = async (/** @type {string[]} */ args = [], over = {}) => {
+  const how = { cwd: process.cwd(), env: { ...env, ...over } };
+  const { status, out, err } = await runInProc(FLEET, ["--main", main, "brief", ...args], how);
+  return { status, stdout: out, stderr: err };
+};
 /** The brief as the hub holds it. */
 const stored = () => {
   const [row] = listHubRecords({ kind: "fleet-brief", env });
@@ -323,8 +338,8 @@ const stored = () => {
 };
 
 describe("risa fleet brief", () => {
-  it("writes the first brief with one stub run (Sonnet, no tools, the prompt on stdin)", () => {
-    const r = brief();
+  it("writes the first brief with one stub run (Sonnet, no tools, the prompt on stdin)", async () => {
+    const r = briefChild();
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(callCount()).toBe(1);
@@ -357,17 +372,9 @@ describe("risa fleet brief", () => {
     expect(r.stdout).toContain("bakery-a7: which shelf.");
   });
 
-  it("a second run calls no stub and prints the stored text under the unchanged line", () => {
-    const r = brief();
-    expect(r.status).toBe(0);
-    expect(callCount()).toBe(1);
-    expect(r.stdout.split("\n")[0]).toMatch(/^brief written \d+s ago(?=.*mac-a)(?=.*nothing has changed)/);
-    expect(r.stdout).toContain("Write 0.");
-  });
-
   it("writes again after one digest's row changes, with the previous brief in the prompt", async () => {
     await putDigest("orchard", { state: "running" });
-    const r = brief();
+    const r = briefChild();
     expect(r.status).toBe(0);
     expect(callCount()).toBe(2);
     expect(r.stdout.split("\n")[0]).toMatch(/^brief written now(?=.*mac-a)(?=.*changed)/);
@@ -375,18 +382,18 @@ describe("risa fleet brief", () => {
     expect(stored()?.text).toContain("Write 1.");
   });
 
-  it("--force writes with nothing changed", () => {
-    const r = brief(["--force"]);
+  it("--force writes with nothing changed", async () => {
+    const r = await brief(["--force"]);
     expect(r.status).toBe(0);
     expect(callCount()).toBe(3);
     expect(r.stdout.split("\n")[0]).toMatch(/^brief written now(?=.*mac-a)(?=.*--force)/);
     expect(stored()?.text).toContain("Write 2.");
   });
 
-  it("a failing stub, and one that prints nothing, write nothing and exit 1 with the old text marked", () => {
+  it("a failing stub, and one that prints nothing, write nothing and exit 1 with the old text marked", async () => {
     const before = stored();
     for (const mode of ["fail", "empty"]) {
-      const r = brief(["--force"], { STUB_MODE: mode });
+      const r = await brief(["--force"], { STUB_MODE: mode });
       expect(r.status).toBe(1);
       const line = r.stdout.split("\n")[0];
       expect(line).toMatch(
@@ -400,35 +407,35 @@ describe("risa fleet brief", () => {
     expect(callCount()).toBe(5);
   });
 
-  it("a limited drain state refuses without calling the stub", () => {
+  it("a limited drain state refuses without calling the stub", async () => {
     const limited = join(root, "usage-limited");
     mkdirSync(limited);
     markStalled(limited, "prd-bakery-1", { error: "limited", resetsAt: Date.now() + 3_600_000 });
-    const r = brief(["--force"], { RISA_USAGE_DIR: limited });
+    const r = await brief(["--force"], { RISA_USAGE_DIR: limited });
     expect(r.status).toBe(1);
     expect(r.stdout.split("\n")[0]).toMatch(/^brief not written: .*usage is limited/);
     expect(callCount()).toBe(5);
   });
 
-  it("a second fictional machine reads the brief the first wrote", () => {
-    const r = brief([], { RISA_MACHINE_NAME: "mac-b", RISA_INBOX_STORE: join(root, "mac-b-clones") });
+  it("a run with nothing changed calls no stub and prints the stored text, on a second fictional machine too", async () => {
+    const r = await brief([], { RISA_MACHINE_NAME: "mac-b", RISA_INBOX_STORE: join(root, "mac-b-clones") });
     expect(r.status).toBe(0);
     expect(callCount()).toBe(5);
-    expect(r.stdout.split("\n")[0]).toMatch(/^brief written \d+s ago(?=.*mac-a)(?=.*nothing has changed)/);
+    expect(r.stdout.split("\n")[0]).toEqual(lineWith(/\b\d+s ago\b/, "mac-a", /\bnothing\b.*\bchanged\b/));
     expect(r.stdout).toContain("Write 2.");
   });
 
-  it("the ranks and ledger records move the basis", () => {
+  it("the ranks and ledger records move the basis", async () => {
     writer.write(LEDGER_FILE, () => '{"v":1,"seq":1,"prefs":[]}\n', "ledger", { log: () => {} });
     writer.write(RANKS_FILE, () => '{"v":1,"seq":1,"ranks":[]}\n', "ranks", { log: () => {} });
-    const r = brief();
+    const r = await brief();
     expect(r.status).toBe(0);
     expect(callCount()).toBe(6);
     expect(readFileSync(join(calls, "5.stdin"), "utf8")).toContain('"prefs":[]');
   });
 
-  it("a bad option is a usage error", () => {
-    expect(brief(["--bogus"]).status).toBe(2);
+  it("a bad option is a usage error", async () => {
+    expect((await brief(["--bogus"])).status).toBe(2);
   });
 });
 
