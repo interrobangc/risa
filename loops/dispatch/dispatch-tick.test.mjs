@@ -60,22 +60,32 @@ describe("pidAlive", () => {
     expect(pidAlive(ended)).toBe(false);
   });
 
-  it("reads a pid reaped between kill 0 and ps as gone (RISA-3715)", async () => {
-    // sh waits on the sleep, so it reaps it once killed; the fake ps kills it, waits
-    // for the reap, then finds no process (exit 1, empty), as a real ps racing a reap.
-    const pid = await pidFrom('sleep 60 & echo $! > "$1"; wait');
-    const bin = testTempDir("dispatch-tick-ps-");
-    writeFileSync(
-      join(bin, "ps"),
-      '#!/bin/sh\nfor a; do p=$a; done\nkill -9 "$p"\nn=0\nwhile kill -0 "$p" 2>/dev/null && [ $n -lt 200 ]; do sleep 0.05; n=$((n+1)); done\nexit 1\n',
-    );
-    chmodSync(join(bin, "ps"), 0o755);
-    const path = process.env.PATH;
-    process.env.PATH = `${bin}:${path}`;
+  it("reads a pid reaped between kill 0 and ps as gone (RISA-3715)", () => {
+    // A stand-in ps and kill: a real reap could outlast pidAlive's own 2 s for ps on a loaded machine (RISA-6016).
+    const cp = createRequire(import.meta.url)("node:child_process");
+    const real = cp.spawnSync;
     onTestFinished(() => {
-      process.env.PATH = path;
+      cp.spawnSync = real;
+      syncBuiltinESMExports();
+      vi.restoreAllMocks();
     });
+    let reaped = false;
+    /** @type {string[]} */ const asked = [];
+    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      asked.push(`kill ${pid} ${signal}`);
+      if (reaped) throw Object.assign(new Error("kill ESRCH"), { code: "ESRCH" });
+      return true;
+    });
+    // The zombie goes as ps looks, which finds no process: exit 1, nothing printed.
+    cp.spawnSync = (/** @type {string} */ cmd, /** @type {string[]} */ args) => {
+      asked.push([cmd, ...args].join(" "));
+      reaped = true;
+      return { status: 1, stdout: "", stderr: "" };
+    };
+    syncBuiltinESMExports();
+    const pid = 900000001;
     expect(pidAlive(pid)).toBe(false);
+    expect(asked).toEqual([`kill ${pid} 0`, expect.stringMatching(/^ps .*900000001$/), `kill ${pid} 0`]);
   });
 });
 
