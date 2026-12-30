@@ -25,7 +25,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 ## Where the question goes
 
 - **Nobody watches your tab** (your prompt says so): always `risa ask`.
-- **The user talks to you there** (the main backlog session, the inbox, a session they asked for as interactive, their own hotfix): ask in the tab, as below.
+- **The user talks to you there** (the main backlog session, the inbox, a lead, a session they asked for as interactive, their own hotfix): ask in the tab, as below.
 - **A researcher or an extra backlog session they didn't ask for as interactive:** send your question to the main backlog session, as your prompt says. When the user writes in your session, answer them there; later questions still go through it.
 - **A planner, orchestrator or builder,** attended or not: always `risa ask`.
 
@@ -35,7 +35,7 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 
 1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
 2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you. **On Codex,** with no background runs, send the question as a message while your turn is still open, then run `sleep 30` in the foreground, and only then end the turn or go on to step 3.
-3. **No answer when it wakes you:** file it with `risa ask`, as below. Make it stand alone, because they may see only that. One that is filed already (another session's, that you relay) needs no second filing.
+3. **No answer when it wakes you:** file it at once, with no evidence file and no skeptic: `risa ask --unanswered --topic <t> --question "<text>" --option "<a>" --option "<b>" --recommend "<a>" --waits` (or `--defaults`: _What silence means_, below). Make it stand alone, because they may see only that. Then go on with _Once it is filed_. One that is filed already (another session's, that you relay) needs no second filing.
 4. **A message from them in between cancels the filing:** answer that instead, and ask again at the end of your answer if the question still stands.
 5. **"Step me through these"** (or the like) gets one question at a time, in text, the next as soon as they answer.
 6. **In away mode, file it at once.**
@@ -47,7 +47,7 @@ The question is text. One the user doesn't answer goes to the list of asks, whic
 
    `risa ask --topic <t> --question "<text>" --option "<a>" --option "<b>" --recommend "<a>" --defaults --evidence <file>`
 
-   This is an ask's whole skeptic step: `risa skeptic run --kind <land|plan|stall|hard|code>` is for the other skeptics. **On Codex**, with no background tasks, run it in the foreground with a tool timeout above 10 minutes.
+   This is an ask's whole skeptic step (none for one the user left unanswered _In the tab_): `risa skeptic run --kind <land|plan|stall|hard|code>` is for the other skeptics. **On Codex**, with no background tasks, run it in the foreground with a tool timeout above 10 minutes.
 
 3. **Read what it says:**
    - **an id and a push or relay line:** the question is filed. Go on with _Once it is filed_.

@@ -9,6 +9,8 @@
 import "../config/config-or-exit.ts";
 import { dropEmptyMailbox, pickupPass, watch } from "../messaging/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { heldHub } from "../store/hub-worker.ts";
+import { holdHub } from "../store/tick-hub.ts";
 import { pickupFacts } from "./pickup-facts.ts";
 
 if (isMain(import.meta.url)) {
@@ -31,6 +33,7 @@ if (isMain(import.meta.url)) {
       console.error("usage: message-pickup.mjs pass --main <main>");
       process.exit(2);
     }
+    holdHub(heldHub);
     await pickupPass({ main: at, facts: pickupFacts });
     process.exit(0);
   }
@@ -42,6 +45,8 @@ if (isMain(import.meta.url)) {
     console.error("usage: message-pickup.mjs watch --main <main> [--auto]");
     process.exit(2);
   }
+  // Every hub call of its life over one connection: a Node for each took most of a pickup (RISA-5302).
+  holdHub(heldHub);
   await watch({ main, facts: pickupFacts, auto });
   process.exit(0);
 }

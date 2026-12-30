@@ -110,7 +110,8 @@ function otherThan(request: SessionRequest, up: RequestSession): string | null {
   const words = (role: string | undefined, interactive: boolean) =>
     `${interactive ? "an interactive" : "an unmarked"} ${role ?? "backlog session"}`;
   const is = words(up.role, userFacing(up));
-  const asked = words(request.role, request.interactive === true);
+  const { session: name, kind, role, interactive = false } = request;
+  const asked = words(role, userFacing({ name, kind, role, interactive }));
   return is === asked
     ? null
     : `\`${request.remote}\` is already live as ${is}, not ${asked}: it is left as it is; end it first, or ask under another name`;

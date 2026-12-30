@@ -6,13 +6,18 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
-- **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing
 - **A high load alone no longer keeps a lane from starting:** over twice the cores, the dispatcher looks at the machine, and starts one lane at a time while the CPU was at least 20% idle over the last minute or more and memory is free. A load over six times the cores still holds everything, whatever `RISA_LOAD_BUSY` allows, and so does a reading it can't make. Its log line gives the numbers. No lane count changes, and checks wait for the load as before. A project does nothing (RISA-6015)
 - **`risa browser --changed` asks for no check where only the Risa pin moved** (`package.json`, `pnpm-lock.yaml`), whatever the project's rules say of those files. A project does nothing (RISA-6072)
 
 ### Changes a project may need to act on
 
 - **A heavy check typed straight into a session's shell is refused,** in every project, for Claude and Codex sessions alike: a type check, a build, a whole lint or formatting, a folder of tests, and the checks the config names. The refusal gives the line that queues it (`risa job start -- <the command>`). Tests and lint on files named one by one, `risa`'s own checks, and what jobs, landings, hooks and scripts start underneath run as before; so does a command that can't be read, and a headless slice's. A project whose own light check is refused (`pnpm format:check`) names it in its config's `commands.light`, once its pin reads that key (RISA-6020)
+
+## v0.63.1
+
+### Other changes
+
+- **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing
 
 ## v0.63.0
 

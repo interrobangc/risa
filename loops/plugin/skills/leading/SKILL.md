@@ -25,8 +25,8 @@ For a lead `risa session leads` calls not chartered. The user opens your chat fo
 - **Pick the next step from the charter and the record:** the one that moves the area most towards _Done when_.
 - **Ask the coordinator** with the goal, the reason and what you already know, one ask a message. It chooses how: a hotfix, an item, a topic, a session.
 - **New work still gets its own card,** which the user answers. Never answer one, and never call your charter their yes to it.
-- **What the charter doesn't let you decide** goes to the user through the backlog session, with your recommendation. Carry on with the rest meanwhile.
-- **News goes the same way,** when something they would want to know has changed: what moved, what is next. Never a running commentary.
+- **What the charter doesn't let you decide** goes to the user in your chat, as `risa:asking` says, with your recommendation. Carry on with the rest meanwhile.
+- **News goes in your chat too,** when something they would want to know has changed: what moved, what is next. Never a running commentary.
 
 ## The record
 
@@ -39,7 +39,7 @@ When the user corrects or changes something in your chat, repeat it in one line.
 
 ## The end
 
-- **_Done when_ is met:** tell the user through the backlog session what moved and what is left open, put the same in the record, then run `risa bye`.
+- **_Done when_ is met:** tell the user in your chat what moved and what is left open, put the same in the record, then run `risa bye`.
 - **The user says "bye":** the last line in the record, then `risa bye`, with no report.
 - **The coordinator or the backlog session closed you:** its message says so, with the user's words. Finish the step in hand, bring the record up to date, then `risa bye`.
 

@@ -8,7 +8,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { connect } from "./hub-db.ts";
 import { heldHub } from "./hub-worker.ts";
-import { IDLE_MS, heldOrOwn, hubCallNow, withHeldHub } from "./tick-hub.ts";
+import { IDLE_MS, heldOrOwn, holdHub, hubCallNow, withHeldHub } from "./tick-hub.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 
@@ -55,6 +55,23 @@ describe.skipIf(!SERVER)("a tick's hub calls", { timeout: scaledWait(60_000) }, 
     expect(pids(0)).toEqual([]);
     // Outside one, a child of its own answers and leaves none.
     expect(call()).toEqual(NONE);
+    expect(pids(0)).toEqual([]);
+  });
+
+  it("of a process that holds one share it over its turns, until it is let go (RISA-5302)", async () => {
+    const drop = holdHub(heldHub);
+    try {
+      call();
+      const first = pids(1);
+      expect(first).toHaveLength(1);
+      await new Promise((turn) => setImmediate(turn));
+      // One held inside it ends with nothing dropped.
+      withHeldHub(heldHub, () => call());
+      expect(call()).toEqual(NONE);
+      expect(pids(1)).toEqual(first);
+    } finally {
+      drop();
+    }
     expect(pids(0)).toEqual([]);
   });
 
