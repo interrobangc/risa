@@ -142,7 +142,7 @@ describe("a Codex session's mail", CASE, () => {
     await wait(() => shown(s.message(cut.id)), "the message shown");
     const given = [...s.texts("turn/start"), ...s.texts("turn/steer")];
     expect(given.filter((t) => t.includes(SECRET))).toHaveLength(1);
-    expect(s.logged("mail of a dead driver given back")).toMatchObject([{ messages: [cut.id] }]);
+    expect(s.logged("mail left claimed given back")).toMatchObject([{ messages: [cut.id] }]);
   });
 
   it("stays for the next session when the record names another pid past the slack: this one ends", async () => {
@@ -357,6 +357,40 @@ describe("a claim a companion before this one left", CASE, () => {
     });
     await wait(() => logged.includes("mail claim not settled"), "the failed look");
     rmSync(marker);
+    await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
+    expect(listMessages(box)[0].deliveredAt).toBeFalsy();
+    await c.end();
+  });
+
+  it("is settled only once released, though its lock was left by the companion killed at that", async () => {
+    const main = testTempDir("cm-");
+    const box = sessionMailbox(main, NAME);
+    const { id } = createMessage(box, {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: SECRET,
+      session: NAME,
+    });
+    const startedMs = Date.now() - 1_000;
+    const at = Date.now();
+    const [claimed] = markDelivered(box, [id], at);
+    writeFileSync(join(box, `.${id}.shown-${stampGen(claimed)}`), "1\n");
+    /** @type {any[]} */ const said = [];
+    /** @type {string[]} */ const logged = [];
+    const c = companion({
+      cli: "codex",
+      env: { RISA_SESSIONS_DIR: join(main, ".loops", ".sessions") },
+      say: (s) => said.push(s),
+      log: (event) => logged.push(event),
+      pollMs: 20,
+    });
+    const text = { id: "t1", note: { ids: [id], at, who: null }, state: /** @type {const} */ ("held") };
+    c.hear({ tell: "hello", session: NAME, pid: 1, startedMs, idle: false, due: false, texts: [text] });
+    await wait(() => logged.includes("mail claim not released"), "the refused release");
+    await sleep(100);
+    expect(said.filter((s) => s.say === "settled")).toEqual([]);
+    const stale = (Date.now() - CLAIM_STALE_MS) / 1000 - 1;
+    utimesSync(join(box, `.${id}.shown-${stampGen(claimed)}`), stale, stale);
     await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
     expect(listMessages(box)[0].deliveredAt).toBeFalsy();
     await c.end();

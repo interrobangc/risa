@@ -3,7 +3,6 @@
 // is written to the draft file (`{run, n, text, at}`, `n` the turn it will be) at most every DRAFT_MS, each write
 // told (ONDRAFT); the agent message's completion appends its turn and removes the draft. A draft or turn that fails
 // to write is logged; the session goes on.
-import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   appendTurn,
@@ -55,32 +54,11 @@ export function turnsOf({
   onDraft: () => void;
 }): { delta(p: AgentMessageDeltaNotification): void; completed(p: ItemCompletedNotification): void } {
   const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
-  /**
-   * The next turn number of RUN: the state's counter, seeded on first use past the file's lines of the run (one of an
-   * older driver has no number and counts by its place), and on a thread gone on with past the clock too (resumedAt).
-   */
+  /** The next turn number of RUN: the state's counter, begun at 0, or by the clock on a thread gone on with. */
   const nextN = (run: string): number => {
-    const kept = state.nextN?.[run];
-    if (kept !== undefined) return kept;
-    let torn = 0;
-    let first = 0;
-    let next = run === spec.threadId ? resumedAt() : 0;
-    const lines = existsSync(turnsFile) ? readFileSync(turnsFile, "utf8").split("\n") : [];
-    for (const [i, l] of lines.entries()) {
-      if (!l.trim()) continue;
-      try {
-        const line = JSON.parse(l) as { run?: string; n?: number };
-        if (line.run === run) next = Math.max(next, line.n ?? next) + 1;
-      } catch {
-        // fallback: a torn line is no turn of this run
-        if (!torn) first = i + 1;
-        torn++;
-      }
-    }
-    if (torn) log("turns line torn", { file: turnsFile, run, torn, first });
-    // Kept in memory (saved with the next turn), so the drafts before it don't read the file again.
-    state.nextN = { ...state.nextN, [run]: next };
-    return next;
+    // Kept in memory (saved with the next turn), so the drafts before it have its number too.
+    state.nextN ??= {};
+    return (state.nextN[run] ??= run === spec.threadId ? resumedAt() : 0);
   };
 
   // The draft (the header's): each agent item's text so far; the one last added to is written.

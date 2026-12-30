@@ -109,8 +109,8 @@ class Mail {
   private over = false;
   /** When a look may hand over again, ms. */
   againAt = 0;
-  /** Claims made before this, ms, that nobody was shown are a dead driver's: each look frees them until none is left. 0: done. */
-  private leftBefore = 0;
+  /** Claims still to be released: those of a message that IS one, stamped at a time. Each look tries, until none is left. */
+  private owed: { is: (m: any, at: number) => boolean; done?: () => void }[] = [];
 
   private readonly box: () => string;
   private readonly env: NodeJS.ProcessEnv;
@@ -137,7 +137,7 @@ class Mail {
     try {
       const dir = this.box();
       if (!mayHold(dir)) return [];
-      this.freeLeft(dir);
+      this.freeOwed(dir);
       const list = listMessages(dir).filter(
         (m) => !m.deliveredAt && !isShownTo(m, who) && !this.handed.has(String(m.id)),
       );
@@ -154,20 +154,23 @@ class Mail {
 
   /** The driver began at MS: a claim from before it, its message shown to nobody, was cut off with its driver. */
   startedAt(ms: number) {
-    this.leftBefore = ms;
+    this.owed.push({ is: (_, at) => at < ms });
   }
 
-  /** Releases those claims, so their messages are handed over after all (RISA-6043). */
-  private freeLeft(dir: string) {
-    if (!this.leftBefore) return;
-    const left = listMessages(dir).filter(
-      (m) => !m.shownTo?.length && Date.parse(m.deliveredAt ?? "") < this.leftBefore,
-    );
-    // One not released (the dead one's lock on it is still fresh) is tried again by the next look.
-    const released = left.length ? releaseDelivered(dir, left) : [];
-    if (released.length)
-      this.log("mail of a dead driver given back", { messages: released.map((m) => String(m.id)) });
-    if (released.length === left.length) this.leftBefore = 0;
+  /** Releases what is owed, so its messages are handed over after all (RISA-6043). */
+  private freeOwed(dir: string) {
+    if (!this.owed.length) return;
+    const claims = listMessages(dir).filter((m) => m.deliveredAt && !m.shownTo?.length);
+    this.owed = this.owed.filter(({ is, done }) => {
+      const left = claims.filter((m) => is(m, Date.parse(m.deliveredAt)));
+      // One whose lock a killed companion left is free once that is stale: a later look's.
+      const released = left.length ? releaseDelivered(dir, left).map((m) => String(m.id)) : [];
+      for (const id of released) this.handed.delete(id);
+      if (released.length) this.log("mail left claimed given back", { messages: released });
+      if (released.length < left.length) return true;
+      done?.();
+      return false;
+    });
   }
 
   /** What became of the text ID, as the driver says. */
@@ -186,16 +189,24 @@ class Mail {
     return new Promise((resolve) => this.waiting.set(id, resolve));
   }
 
-  /** Releases CLAIMED, so the hook, a watch or a later look delivers them. */
-  private release(dir: string, claimed: any[], ids: string[]) {
+  /**
+   * Releases CLAIMED, the claim TEXT stamped AT, so the hook, a watch or a later look delivers them, and settles TEXT.
+   * What can't be released now is owed, the driver keeping its note of TEXT until it is.
+   */
+  private release(dir: string, claimed: any[], { ids, at }: Claim, text: string) {
+    let released: string[] = [];
+    let error: { error?: string } = {};
     try {
-      const released = releaseDelivered(dir, claimed).map((m) => String(m.id));
-      for (const id of released) this.handed.delete(id);
-      if (released.length < ids.length)
-        this.log("mail claim not released", { messages: ids.filter((id) => !released.includes(id)) });
+      released = releaseDelivered(dir, claimed).map((m) => String(m.id));
     } catch (e) {
-      this.log("mail claim not released", { messages: ids, error: errorOf(e) });
+      error = { error: errorOf(e) };
     }
+    for (const id of released) this.handed.delete(id);
+    const done = () => this.say({ say: "settled", id: text });
+    const left = claimed.map((m) => String(m.id)).filter((id) => !released.includes(id));
+    if (!left.length) return done();
+    this.log("mail claim not released", { messages: left, ...error });
+    this.owed.push({ is: (m, stamped) => ids.includes(String(m.id)) && stamped === at, done });
   }
 
   private shown(dir: string, claimed: any[], who: Who | null, ids: string[]) {
@@ -238,7 +249,7 @@ class Mail {
       this.againAt = Date.now() + retryMs;
       if (this.failures === 1)
         this.log("mail not handed over", { messages: ids, error: outcome.error, retryMs });
-      this.release(dir, claimed, ids);
+      return this.release(dir, claimed, claim, text);
     } else {
       const after = this.failures ? { after: this.failures } : {};
       this.log("mail handed over", { messages: ids, via: outcome.via, ...after });
@@ -277,8 +288,8 @@ class Mail {
     if ("error" in outcome) {
       // What was never claimed is free as it is.
       for (const id of ids) if (!mine.includes(id)) this.handed.delete(id);
-      if (mine.length) this.release(dir, claimed, mine);
       this.log("mail given back", { messages: mine, why: outcome.error });
+      return this.release(dir, claimed, text.note as Claim, text.id);
     } else this.shown(dir, claimed, who, mine);
     this.say({ say: "settled", id: text.id });
   }

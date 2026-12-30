@@ -364,10 +364,9 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
   }
   const waitFor = (/** @type {() => unknown} */ what) =>
     vi.waitFor(what, { timeout: WAIT * 1000, interval: 100 });
-  const settled = async (n) => {
-    await waitFor(() => expect(sent("turn/start").length).toBeGreaterThanOrEqual(n));
-    expect(await until("idle")).toBe("idle");
-  };
+  /** Waits for the driver's turn N to be over: its state names it from its start on. */
+  const settled = (n) =>
+    waitFor(() => expect(driverState()).toMatchObject({ turnId: `turn-${n}`, status: "idle" }));
   /** The driver ended by SIGNAL, its files left as they are. */
   const end = async (signal) => {
     const { pid } = record();
@@ -416,7 +415,7 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     ]);
     const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
-    await settled(3);
+    await settled(2);
     await t.scan();
     expect(await t.turns()).toEqual([
       ...FIRST,
@@ -442,7 +441,7 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     cue([talk(next, "turn-1", "a brief", "a brief", "Read."), talk(next, "turn-2", MAIL, null, "Sealed.")]);
     const r = session(["--", "--model", "gpt-test", "a brief"], { FAKE_THREAD_ID: next });
     expect(r.status, r.stderr).toBe(0);
-    await settled(3);
+    await settled(2);
     await t.scan();
     expect(await t.turns()).toEqual([
       ...FIRST,
@@ -455,23 +454,27 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     expect(mailGiven().map((m) => m.params.threadId)).toEqual([next]);
   });
 
-  it("is shown on after a driver of an older release, which had numbered it from 0 again", async () => {
-    const t = tender("cellar-older");
+  it.each([
+    ["a count of an older release, which began again at 0, a turn of that count unsent", true],
+    ["a state that is broken, the turns file gone", false],
+  ])("is shown on after a driver that left %s", async (_how, isOlder) => {
+    const t = tender(`cellar-older-${isOlder}`);
     cue([first]);
     launched();
     await settled(1);
     await t.scan();
     await end("SIGKILL");
     await t.scan();
-    // What the older one left: a count far below the hub's, and turns the hub took for ones it has.
-    const state = JSON.parse(readFileSync(headlessFile("state.json"), "utf8"));
-    writeFileSync(headlessFile("state.json"), JSON.stringify({ ...state, nextN: { [THREAD]: 1 } }));
-    const low = { run: THREAD, n: 0, role: "user", text: "unseen", at: new Date().toISOString() };
-    writeFileSync(headlessFile("turns.jsonl"), JSON.stringify(low) + "\n");
+    expect(existsSync(headlessFile("turns.jsonl"))).toBe(false);
+    if (isOlder) {
+      writeFileSync(headlessFile("state.json"), JSON.stringify({ ...driverState(), nextN: { [THREAD]: 1 } }));
+      const low = { run: THREAD, n: 0, role: "user", text: "unseen", at: new Date().toISOString() };
+      writeFileSync(headlessFile("turns.jsonl"), JSON.stringify(low) + "\n");
+    } else writeFileSync(headlessFile("state.json"), "{");
     cue([talk(THREAD, "turn-1", "carry on", "carry on", "Corked.")]);
     const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
-    await settled(2);
+    await settled(1);
     await t.scan();
     expect(await t.turns()).toEqual([
       ...FIRST,

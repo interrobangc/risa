@@ -1,7 +1,18 @@
 // A Codex session's driver files (offload-codex-app-server-1): the spec it starts from, the state file it writes
 // and the control socket's path limit. Node built-ins only, so the adapter (adapters/codex.ts) reads them without
 // loading the driver (driver.ts) and what it imports.
-import { appendFileSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join } from "node:path";
 import type { Effort } from "../../config/machine.ts";
 
@@ -66,7 +77,7 @@ export interface DriverState {
   status: DriverStatus;
   /** Why the driver ended, or the last request that failed. */
   error?: string;
-  /** The next turn number `n` per run (thread id), kept across relaunches; a run with none is seeded from the turns file. */
+  /** The next turn number `n` per run (thread id), kept across relaunches; a run with none begins at 0, or by the clock (turns.ts). */
   nextN?: Record<string, number>;
   /** The companion kept dying and is given up: the session goes on without it. */
   companion?: "gone";
@@ -171,9 +182,23 @@ export interface TurnLine {
   at: string;
 }
 
+const NEWLINE = 0x0a;
+
+/** What ends the last line of the file FD is open on, "" for a whole one: a write cut off by a kill costs itself alone. */
+export function tornEnd(fd: number): string {
+  const { size } = fstatSync(fd);
+  const last = Buffer.alloc(1);
+  return size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE ? "\n" : "";
+}
+
 /** Appends TURN to FILE as one JSON line (the file is created, and kept across relaunches). */
 export function appendTurn(file: string, turn: TurnLine): void {
-  appendFileSync(file, JSON.stringify(turn) + "\n");
+  const fd = openSync(file, "a+");
+  try {
+    appendFileSync(fd, `${tornEnd(fd)}${JSON.stringify(turn)}\n`);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** The session's draft file (offload-hub-turns-3): the agent message being written, its text so far. */
