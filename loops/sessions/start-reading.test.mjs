@@ -8,6 +8,7 @@ import { chatOf } from "../commands/shared-asks.ts";
 import { sharedOf } from "../commands/shared-facts.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { hubCall } from "../store/hub.ts";
+import { hubMailbox } from "../test-support/hub-mailbox-fixture.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { MAX_BYTES, readsOf, sessionStart, startReading } from "./start-reading.ts";
@@ -144,6 +145,7 @@ it("a backlog session's start finds out nothing of a project that shares its cha
   await new Promise((done) => hub.listen(0, "127.0.0.1", () => done(null)));
   onTestFinished(() => void hub.close());
   const { port } = /** @type {import("node:net").AddressInfo} */ (hub.address());
+  const url = `postgres://u:p@127.0.0.1:${port}/none`;
   const root = testTempDir("session-start-");
   const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   const store = { repo: join(root, "store.git") };
@@ -153,9 +155,7 @@ it("a backlog session's start finds out nothing of a project that shares its cha
     mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
     runShort("git", ["init", "-q", main]);
     writeFileSync(join(main, ".loops", ".asks", ".on-hub"), "");
-    mkdirSync(join(main, ".loops", ".messages"));
-    const moved = { v: 1, project: name, machine: "galley" };
-    writeFileSync(join(main, ".loops", ".messages", ".on-hub"), JSON.stringify(moved));
+    hubMailbox(main, { url, key: join(root, "machine.key"), project: name, machine: "galley" });
     writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name, inbox: store, ...more }));
     return main;
   };
@@ -170,7 +170,7 @@ it("a backlog session's start finds out nothing of a project that shares its cha
     ...{ RISA_SESSION_NAME: "backlog", RISA_SESSIONS_DIR: sessions, RISA_MACHINE_CONFIG: machine },
     ...{ RISA_CONFIG: join(main, "risa.json"), RISA_HUB_CONNECT_SECS: "1" },
     ...{ RISA_SESSION_PID: String(process.pid), RISA_ASKS_DIR: "" },
-    RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none`,
+    RISA_HUB_URL: url,
   }))
     vi.stubEnv(name, value);
   onTestFinished(() => void vi.unstubAllEnvs());
