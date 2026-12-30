@@ -6,7 +6,7 @@ import { copyFixture, removeTemp, runShort, tempDir } from "../loops/test-suppor
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
+import { gitInit, refIn, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED, candidateName, candidatePrs, runCandidate } from "./candidate.mjs";
 import { EXIT, exitFor } from "./ci-io.mjs";
 
@@ -52,10 +52,12 @@ const git = (/** @type {string[]} */ ...commands) => {
   }
   return out;
 };
+/** Read from the files of the clone, with no git started (RISA-3698). */
+const refHere = (/** @type {string} */ ref) => refIn(join(repo, ".git"), ref);
 const commit = (/** @type {string} */ subject, /** @type {string} */ file, /** @type {string} */ text) => {
   writeFileSync(join(repo, file), text);
   git(["add", file], ["commit", "-q", "-m", subject]);
-  return git(["rev-parse", "HEAD"]);
+  return refHere("HEAD");
 };
 const pushAll = () => git(["push", "-q", "origin", "dev", "staging"]);
 const onDev = () => git(["checkout", "-q", "dev"]);
@@ -89,7 +91,7 @@ const deps = {
   exitFor,
 };
 const candidate = (/** @type {string[]} */ ...argv) => runCandidate(argv, /** @type {any} */ (io()), deps);
-const remoteTip = (/** @type {string} */ branch) => git(["rev-parse", `refs/remotes/origin/${branch}`]);
+const remoteTip = (/** @type {string} */ branch) => refHere(`refs/remotes/origin/${branch}`);
 const BRANCH = "rc/20261123-1030";
 
 // The fixture: origin a bare repository in a new temp directory, repo its clone.
@@ -170,13 +172,13 @@ describe("the fixture", () => {
 describe("candidate cut", () => {
   eachOwnRepo("fresh");
   it("cuts dev's tip with staging merged, the tree exactly dev's, opens the PR and run, and refuses a second", async () => {
-    const dev = git(["rev-parse", "dev"]);
+    const dev = refHere("refs/heads/dev");
     expect(await candidate("cut")).toBe(0);
     const tip = remoteTip(BRANCH);
     expect(git(["rev-parse", `${tip}^{tree}`])).toBe(git(["rev-parse", "dev^{tree}"]));
     expect(git(["rev-list", "--parents", "-n", "1", tip]).split(" ").slice(1)).toEqual([
       dev,
-      git(["rev-parse", "origin/staging"]),
+      refHere("refs/remotes/origin/staging"),
     ]);
     expect(git(["log", "-1", "--format=%s", tip])).toBe(`chore(release): merge staging into ${BRANCH}`);
     const create = ghCalls.find((c) => c[1] === "create");
@@ -209,11 +211,11 @@ describe("candidate cut", () => {
     expect(await candidate("cut")).toBe(REFUSED);
     expect(lines.join("\n")).toContain(only.slice(0, 8));
     expect(ghCalls.some((c) => c[1] === "create")).toBe(false);
-    expect(run(repo, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${BRANCH}`]).ok).toBe(false);
+    expect(remoteTip(BRANCH)).toBe("");
   });
 
   it("refuses an older commit that lacks a fix staging took from dev", async () => {
-    const older = git(["rev-parse", "dev"]);
+    const older = refHere("refs/heads/dev");
     const fixed = commit("fix: newer", "a.txt", "newer\n");
     git(["checkout", "-q", "staging"], ["cherry-pick", "-x", fixed]);
     onDev();
@@ -293,7 +295,7 @@ describe("candidate fix", () => {
     commit("test: part two", "g.txt", "g\n");
     onDev();
     git(["merge", "-q", "--no-ff", "-m", "fix(area): landing", "topic"], ["push", "-q", "origin", "dev"]);
-    const landing = git(["rev-parse", "dev"]);
+    const landing = refHere("refs/heads/dev");
     expect(await candidate("fix", landing)).toBe(0);
     const tip = remoteTip(BRANCH);
     expect(git(["show", "--format=", "--name-only", tip]).split("\n").sort()).toEqual(["f.txt", "g.txt"]);
@@ -331,7 +333,7 @@ describe("candidate fix", () => {
 describe("candidate status", () => {
   eachOwnRepo("cut", { reads: true });
   it("shows the commit, base and verdict", async () => {
-    const dev = git(["rev-parse", "dev"]);
+    const dev = refHere("refs/heads/dev");
     verdict = { kind: "green" };
     lines = [];
     expect(await candidate("status")).toBe(0);

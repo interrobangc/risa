@@ -75,3 +75,19 @@ export const remoteUrls = (/** @type {string} */ repo) =>
     readFileSync(join(repo, ".git/config"), "utf8").matchAll(/^\s*(?:push)?url = (.*)$/gim),
     (m) => m[1],
   );
+
+/**
+ * The commit REF (a full name, or HEAD) of the git folder DIR points at, read from its files with no
+ * git started; "" for none, as `rev-parse --verify --quiet` prints (RISA-3698).
+ * @param {string} dir @param {string} ref @returns {string}
+ */
+export function refIn(dir, ref) {
+  const loose = join(dir, ref);
+  if (existsSync(loose)) {
+    const text = readFileSync(loose, "utf8").trim();
+    return text.startsWith("ref: ") ? refIn(dir, text.slice(5)) : text;
+  }
+  const packed = join(dir, "packed-refs");
+  const lines = existsSync(packed) ? readFileSync(packed, "utf8").split("\n") : [];
+  return lines.find((l) => l.endsWith(` ${ref}`))?.split(" ")[0] ?? "";
+}
