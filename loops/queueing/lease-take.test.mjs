@@ -240,7 +240,7 @@ describe("a kind's numbers", SLOW, () => {
     writeFileSync(kinds, JSON.stringify({ mill: { slots: 2, waitSecs: 0, usual: ["breaks.mjs"] } }));
     const waited = await take("mill");
     expect(waited.slot).toBeNull();
-    expect(waited.said).toMatch(/the usual times aren't known: .*ended by SIGKILL/);
+    expect(waited.said).toMatch(/usual times .*ended by SIGKILL/);
     expect(waited.said).toContain("Expected wait: unknown");
     expect((await take("loom")).slot).toBe(1);
     expect((await take("loom", { RISA_LOOM_WAIT: "0" })).slot).toBeNull();

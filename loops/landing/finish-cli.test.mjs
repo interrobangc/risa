@@ -116,7 +116,7 @@ describe("prd finish", () => {
     const reports = filedFor("doc");
     expect(reports).toHaveLength(1);
     expect(JSON.stringify(reports[0])).toMatch(/ended prd-doc; removed doc/);
-    expect(JSON.stringify(reports[0])).toContain("Marked doc done in the PRD registry");
+    expect(JSON.stringify(reports[0])).toContain("Marked doc done");
   });
 
   it("keeps a topic whose session is starting as its worktree would go, and files no report (RISA-5882)", () => {

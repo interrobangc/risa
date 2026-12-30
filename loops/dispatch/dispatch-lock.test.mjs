@@ -1,6 +1,6 @@
 // The dispatcher's lock, pause and resume (--stop is dispatch-restart.test.mjs's), taking over a stale lock
 // (B-454), and tidy: dispatch.mjs on dispatch-fixture.mjs's throwaway repo.
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -47,7 +47,7 @@ describe("the lock, pause and resume", () => {
       writeFileSync(join(loops, ".dispatch.lock"), `${holder.pid}\n`);
       const r = dispatch();
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`a dispatcher is already running (pid ${holder.pid})`);
+      expect(r.stderr).toContain(`already running (pid ${holder.pid})`);
     } finally {
       holder.kill();
     }
@@ -162,35 +162,36 @@ describe("a backlog command that hangs (RISA-1094)", () => {
 describe("a bounded command's descendants (RISA-1098)", () => {
   /** @type {string} */ let dir;
   const pgidFile = () => join(dir, "pgid");
+  /** The command's group, null until its first act has written the id; anything else there is a fault. */
+  const groupId = () => {
+    const text = existsSync(pgidFile()) ? readFileSync(pgidFile(), "utf8").trim() : "";
+    if (!text) return null;
+    if (!/^\d+$/.test(text) || Number(text) < 2) throw new Error(`no process group's id: ${text}`);
+    return Number(text);
+  };
+  /** Whether group PGID has a process that still runs: one that has ended and waits to be reaped is none. */
+  const groupRuns = (/** @type {number} */ pgid) =>
+    execFileSync("ps", ["-A", "-o", "pgid=,stat="], { encoding: "utf8" })
+      .split("\n")
+      .map((l) => l.trim().split(/\s+/))
+      .some(([group, stat]) => Number(group) === pgid && !stat.startsWith("Z"));
   const grew = () => join(dir, "grew");
   beforeEach(() => void (dir = tempDir("dispatch-run-")));
   // Whatever the test started goes with it, whether run() killed it or not.
   afterEach(() => {
     try {
-      process.kill(-Number(readFileSync(pgidFile(), "utf8")), "SIGKILL");
-    } catch {
-      /* gone, or never started */
+      const pgid = groupId();
+      if (pgid && groupRuns(pgid)) process.kill(-pgid, "SIGKILL");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-    rmSync(dir, { recursive: true, force: true });
   });
   const size = () => statSync(grew()).size;
   /** Waits for the command's whole group to be gone: one left alone would go on, and fail what is checked next. */
   const groupGone = () =>
     until(() => {
-      // Its first act is to write its id: with none there yet, nothing is known of it.
-      const pgid = existsSync(pgidFile()) ? Number(readFileSync(pgidFile(), "utf8")) : 0;
-      if (!pgid) return false;
-      if (!Number.isInteger(pgid) || pgid < 2) throw new Error(`no process group's id: ${pgid}`);
-      try {
-        process.kill(-pgid, 0);
-        return false;
-      } catch (e) {
-        const { code } = /** @type {NodeJS.ErrnoException} */ (e);
-        // macOS says EPERM of a group whose last process has ended and isn't reaped yet.
-        if (code === "ESRCH") return true;
-        if (code === "EPERM" && process.platform === "darwin") return false;
-        throw e;
-      }
+      const pgid = groupId();
+      return pgid !== null && !groupRuns(pgid);
     });
 
   it("one past its limit comes back timed out with its grandchild gone", async () => {
@@ -462,7 +463,7 @@ describe("a lanes read that fails (RISA-2817)", () => {
     try {
       expect(accountNameOf("k1", { ...env, RISA_MACHINE_CONFIG: bad })).toBe("k1");
       expect(told.mock.calls.map((c) => String(c[0]))).toEqual([
-        expect.stringMatching(/^lanes: the machine config failed to load: /),
+        expect.stringMatching(/^lanes: .*\bfailed to load: /),
       ]);
     } finally {
       told.mockRestore();

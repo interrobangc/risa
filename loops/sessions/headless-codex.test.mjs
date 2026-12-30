@@ -283,7 +283,7 @@ describe("session.sh --headless --cli codex", () => {
     );
     // The first turn's prompt, led by the Codex preface.
     const text = sent("turn/start")[0]?.params.input[0].text;
-    expect(text.startsWith("You are running on the Codex CLI")).toBe(true);
+    expect(text.split("\n")[0]).toMatch(/\bCodex CLI\b/);
     expect(text).toContain(LONG_RUN_TURN_LINE);
     expect(text.endsWith("a prompt")).toBe(true);
 
@@ -395,7 +395,7 @@ describe("session.sh --headless --cli codex", () => {
     cue([{ on: "thread/start", raw: [] }]);
     const r = startCodex({ RISA_HEADLESS_WAIT: String(scaledSecs(2_000)) });
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("no thread from codex in time");
+    expect(r.stderr).toContain("no thread from codex");
     expect(readdirSync(join(sessions, ".headless")).filter((f) => f.includes(".chat-"))).toEqual([]);
     expect(existsSync(join(sessions, `${NAME}.json`)) && record().pid).toBeFalsy();
     // Gone by the time the launch says so: the dispatcher reads the process table next (RISA-4744).

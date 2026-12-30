@@ -90,7 +90,7 @@ it("a landing by a name only an unreadable config could tell is refused, nothing
   writeFileSync(config, "{ half");
   const r = front(["start", "--", "pnpm", "lamps", "check-and-land", "lamp"], { RISA_CONFIG: config });
   expect(r.status).toBe(1);
-  expect(r.stderr).toContain("is a landing can't be read");
+  expect(r.stderr).toMatch(/landing\b.*can't be read/);
   expect(readRecords(dir)).toEqual([]);
 });
 

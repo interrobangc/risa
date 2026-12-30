@@ -220,7 +220,7 @@ describe("load runs and the shared check slots", SLOW, () => {
     const at = (l) => ({ RISA_LEASE_CORES: String(CORES), RISA_LEASE_LOAD: `${l}.00`, RISA_LOAD_BUSY: "" });
     const LIGHT = at(LIGHT_PER_CORE * CORES - 1);
     const OVER = at(LIGHT_PER_CORE * CORES + 1);
-    const STANDS_IN = /took load-free check slot 3, standing in for the load run/;
+    const STANDS_IN = /check slot 3, standing in\b/;
     const queued = (p) => soon(() => p.err.includes("Expected wait"));
     const endAll = async (...all) => {
       for (const p of all) p.end();

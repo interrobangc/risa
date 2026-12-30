@@ -27,6 +27,7 @@ import { copyBacklog } from "./test-support/test-backlog-files.mjs";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { copyLoops, copyLoopsFolders, loopsCopyFilter } from "./test-support/test-loops-files.mjs";
 import { removeTemp, tempDir } from "./test-support/test-temp.mjs";
+import { namesOf } from "./config/names.ts";
 import { lineWith } from "./test-support/line-with.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -91,7 +92,7 @@ describe("the machine config's headless", () => {
   it("accepts plan and slice, and refuses hotfix", () => {
     expect(machineProblems({ repos: [], headless: ["plan", "slice"] })).toEqual([]);
     expect(machineProblems({ repos: [], headless: ["hotfix"] })).toEqual([
-      lineWith(/^headless: .*\bplan, prd, slice and side\b/),
+      lineWith(/^headless: /, ...namesOf("headless")),
     ]);
   });
 });

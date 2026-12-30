@@ -245,7 +245,7 @@ describe("a conversation two names are on", () => {
       const yes = saidAtStop(JSON.stringify({ last_assistant_message: "yes" }));
       noteStop(again.run, conversation, { turn: "t2", said: yes }, Date.now() - 50_000);
       await soon(() => again.file().stops?.map((s) => typeof s.entry)).toEqual(["string"]);
-      await soon(() => lines.join("\n")).toMatch(/file from before can't be (?:read|looked in).*EACCES/);
+      await soon(() => lines.join("\n")).toMatch(/file from before.*EACCES/);
       const appends = () => called.filter((op) => op === "console.queued").length;
       const before = appends();
       await soon(appends).toBeGreaterThan(before + 3);

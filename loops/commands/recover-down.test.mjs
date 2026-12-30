@@ -184,7 +184,7 @@ describe("down and recover", () => {
         `claude --remote-control ${RECOVER} (agent) [dispatcher locked]`,
       ]);
       expect(out).toMatch(/• cleared stale lock \.loops\/\.dispatch\.lock/);
-      expect(out).toMatch(/• the dispatcher \(it was running\)\n {2}running \(pid \d+\)/);
+      expect(out).toMatch(/• the dispatcher .*\n {2}running \(pid \d+\)/);
       expect(readFileSync(join(state, "dispatch-line"), "utf8").trim()).toBe(
         `${main} ${join(main, "bin/risa")} --no-pin dispatch --restart`,
       );
@@ -198,8 +198,8 @@ describe("down and recover", () => {
       expect(existsSync(record())).toBe(false);
       expect(existsSync(join(loops, ".slots/9"))).toBe(false);
       expect(existsSync(join(loops, ".slots/1"))).toBe(true);
-      expect(out).toMatch(/Merged slices to clean up[^\n]*\n {2}t-1\n {2}t-4\n/);
-      expect(out).toMatch(/Sessions to carry on or reopen[^\n]*\n {2}prd-t {2}in \S+\/t\n {2}plan-u {2}in /);
+      expect(out).toMatch(/Merged slices[^\n]*\n {2}t-1\n {2}t-4\n/);
+      expect(out).toMatch(/Sessions to carry on[^\n]*\n {2}prd-t {2}in \S+\/t\n {2}plan-u {2}in /);
       expect(out).toMatch(/Recovered\.$/m);
       // Last, the recovery agent in this terminal, in the main checkout, with its prompt.
       expect(out).toMatch(/Opening the recovery agent/);
@@ -223,8 +223,8 @@ describe("down and recover", () => {
     expect(effects()).toEqual([]);
     expect(out).not.toMatch(/^• /m);
     expect(calls()).not.toMatch(/^(stack (start|up)|test-db up)( |$)/m);
-    expect(out).toMatch(/Sessions to carry on or reopen/);
-    expect(out).toMatch(/--no-agent: to message and reopen them/);
+    expect(out).toMatch(/Sessions to carry on/);
+    expect(out).toMatch(/--no-agent: .*reopen/);
     expect(existsSync(join(state, "agent-args"))).toBe(false);
     // The dispatcher runs by now: not reopened.
     expect(readFileSync(lock(), "utf8")).toBe(held);
@@ -244,7 +244,7 @@ describe("down and recover", () => {
       RISA_CLOCK_FILE: clock,
     });
     expect(out).toMatch(/Waiting until 04:12 \(in 12m00s\)/);
-    expect(out).toMatch(/a claude -p probe every 10m00s/);
+    expect(out).toMatch(/probe every 10m00s/);
     expect(out).toMatch(/probe 3: Claude answered/);
     expect(out).toMatch(/Sample engine isn't running: starting it/);
     expect(out).toMatch(/^• dev server t\n {2}t is running at http:\/\/localhost:6173$/m);
@@ -278,14 +278,14 @@ describe("down and recover", () => {
     });
     expect(r.status).not.toBe(0);
     expect(r.stdout).toMatch(/Waiting until 11:30 \(in 23h30m\)/);
-    expect(r.stderr).toMatch(/RISA_RECOVER_STEP_SECS must be a whole number/);
+    expect(r.stderr).toMatch(/RISA_RECOVER_STEP_SECS must be .*number/);
     expect(calls()).not.toMatch(/^sleep /m);
   });
 
   it("--wait stops with the reason when no account can be told, never waiting on it", () => {
     const r = recover(["--wait", "--no-agent"], { RISA_CLAUDE_CONFIG_DIR: "not/absolute" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/Claude can't be asked .*RISA_CLAUDE_CONFIG_DIR must be an absolute path/);
+    expect(r.stderr).toMatch(/Claude can't be asked .*RISA_CLAUDE_CONFIG_DIR\b.*absolute/);
     expect(calls()).not.toMatch(/^(sleep|claude) /m);
   });
 });

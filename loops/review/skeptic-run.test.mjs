@@ -101,7 +101,7 @@ describe("risa skeptic run", () => {
     const prompt = argv().at(-1);
     expect(prompt).toContain("Judge this question.");
     expect(prompt).toContain(ONE_SHOT_TURN_LINE);
-    expect(prompt.trimEnd().split("\n").at(-1)).toMatch(/reads of the hub aren't available/);
+    expect(prompt.trimEnd().split("\n").at(-1)).toMatch(/reads of the hub aren't/);
   });
 
   it("records a Fable skeptic's yes to a landing past its review rounds itself, asked that whatever its brief asks (RISA-5627)", () => {

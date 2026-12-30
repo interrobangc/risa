@@ -113,7 +113,7 @@ describe("stillFinishes", () => {
     );
     const { left, lines } = still({ ...picked, decision: told });
     expect(left).toBeNull();
-    expect(lines.join()).toMatch(/whether extra is live can't be told: ps failed/);
+    expect(lines.join()).toMatch(/\bextra is live can't be told: ps failed/);
   });
 
   it("keeps the act that is still the same, and a report as it was", () => {
@@ -371,7 +371,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       writeFileSync(hook, TURNS);
       const turns = { RECORD: record, SESSION: session, NODE_OPTIONS: `--import=${hook}` };
       const late = await c.dispatch(["--once"], turns);
-      expect(late.stdout).toMatch(/finish: doc left as it is.*whether prd-doc is live can't be told/);
+      expect(late.stdout).toMatch(/finish: doc left.*prd-doc is live can't be told/);
       expect([kept("doc"), kept("code")], late.stdout + late.stderr).toEqual([true, false]);
     },
   );

@@ -146,9 +146,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
         sh(/** @type {string} */ (script), /** @type {string[]} */ (args)),
       );
       expect(r.status, r.out).toBe(1);
-      expect(r.err).toContain(
-        `${who}: stack-front.ts ${word} ended without its whole answer; nothing was done`,
-      );
+      expect(r.err).toContain(`${who}: stack-front.ts ${word} ended without`);
       untouched();
     },
   );

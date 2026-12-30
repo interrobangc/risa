@@ -478,14 +478,14 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       git("checkout", "-qb", "prd/checks");
       const planned = { "plans/checks-plan.md": planWith("planned") };
       const spec = commit({ ...planned, [CHECK]: "export {};\n", "e2e/fixtures.mjs": "export {};\n" });
-      const ran = ["candidate", `a changed browser check (${CHECK})`];
+      const ran = ["candidate", lineWith("browser check", `(${CHECK})`)];
       expect(await propose(spec, "prd/checks")).toEqual(ran);
       expect(await propose(spec, "hotfix/checks")).toEqual(ran);
       git("checkout", "-q", "main");
       git("merge", "-q", "--no-ff", "-m", "land", "prd/checks");
       git("checkout", "-q", "prd/checks");
       const gone = commit({ [CHECK]: null });
-      expect(await propose(gone, "prd/checks")).toEqual(["integration", `the browser harness (${CHECK})`]);
+      expect(await propose(gone, "prd/checks")).toEqual(["integration", lineWith("harness", `(${CHECK})`)]);
       git("checkout", "-q", "main");
       git("reset", "-q", "--hard", "HEAD^");
       git("checkout", "-q", "prd/wave");
@@ -496,7 +496,7 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
         "components",
         lineWith("components", "last wave", "full"),
       ]);
-      const own = ["full", "a file no rule covers (lib/c.mjs)"];
+      const own = ["full", lineWith("(lib/c.mjs)")];
       // As today: a hotfix/ branch, data without waveTier.
       expect(await propose(over, "hotfix/wave")).toEqual(own);
       expect(await propose(over, "prd/wave", { dir: bare })).toEqual(own);

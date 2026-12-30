@@ -315,7 +315,7 @@ if (process.argv[1]?.endsWith("/backlog-front.ts")) setInterval(() => existsSync
       };
       const r = spawnSync("node", args, opts); // raw-child: synchronous, ended by its own timeout
       expect([r.status, r.stdout]).toEqual([1, ""]);
-      expect(r.stderr).toMatch(new RegExp(`pid ${pid}\\).*it starts again by itself, under the same pid`));
+      expect(r.stderr).toMatch(new RegExp(`pid ${pid}\\).*under the same pid`));
       expect(lockHolder(lock)).toBe(pid);
       // A heartbeat that read the state before the request came writes it back without: the restart still stands.
       writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ ...dstate(), stopRequest: null }));
@@ -398,7 +398,7 @@ syncBuiltinESMExports();
         await until(() => !alive(pid), "the old one's end");
       } else {
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain("it starts again by itself");
+        expect(r.stderr).toMatch(/\bstarts again\b/);
         await until(() => dstate().code.at !== before.at, "its new start");
         expect([lockHolder(lock), dstate().code.pid]).toEqual([pid, pid]);
         // Marked before its new code loads: whoever is stopping the start it found stuck lets this one be.
@@ -460,7 +460,7 @@ console.log("up");`;
       };
       const r = spawnSync("node", [join(main, "loops/dispatch.mjs"), "--restart"], opts); // raw-child: synchronous, ended by its own timeout
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("none was started: run this again once it has exited");
+      expect(r.stderr).toContain("none was started");
       expect(alive(child.pid)).toBe(true);
       expect(calls("pnpm")).toEqual([]);
       // It ignores TERM: the cleanup would wait its whole 10 s for it.
@@ -564,15 +564,19 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       // A start clears the mark; --stop's TERM says who sent it.
       const next = await start();
       expect(dstate().stopped).toBeNull();
-      expect(dispatch(["--stop"]).stdout).toContain(`Stopped the dispatcher (pid ${next.pid})`);
+      const stopped = dispatch(["--stop"]);
+      expect([stopped.status, stopped.stdout]).toEqual([0, lineWith(`(pid ${next.pid})`)]);
       expect(await next.exited).toBe(0);
       expect(logText()).toContain("stopped (SIGTERM) by --stop");
       expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM", by: "--stop" });
       expect(dstate().stopRequest).toBeNull();
       expect(existsSync(lock)).toBe(false);
-      // Stopped again: a success that names none.
+      // Stopped again: a success that says there is none, naming no pid.
       const again = dispatch(["--stop"]);
-      expect([again.status, again.stdout]).toEqual([0, expect.not.stringMatching(/pid \d/)]);
+      expect([again.status, again.stdout]).toEqual([
+        0,
+        expect.stringMatching(/^(?!.*pid \d)no dispatcher\b/i),
+      ]);
     },
     scaledWait(60_000),
   );

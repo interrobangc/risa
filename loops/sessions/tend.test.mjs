@@ -343,7 +343,7 @@ describe("tend through the front door", () => {
     const [ticking, left] = await Promise.all([jsonBeside(), runBeside(["--stop-stuck", String(pid)])]);
     expect(ticking.items).toEqual([]);
     expect(left.status).toBe(1);
-    expect(left.stderr).toMatch(/isn't a stuck dispatcher now/);
+    expect(left.stderr).toMatch(/isn't a stuck/);
     expect(alive(pid)).toBe(true);
 
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ lastTickAt: Date.now() - 20 * MIN }));

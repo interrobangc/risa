@@ -321,7 +321,7 @@ describe("risa init", () => {
     expect(r.stdout).toContain("kept docs/preferences.md (already there)");
     expect(r.stdout).toContain("kept plans/fixes-rules.md (already there)");
     expect(r.stdout).toContain("wrote docs/planner.md");
-    expect(r.stdout).toMatch(/docs\/preferences\.md \(paths\.preferences\) has no never list/);
+    expect(r.stdout).toMatch(/docs\/preferences\.md \(paths\.preferences\) .*\bnever list/);
     expect(r.stdout).toMatch(/docs\/notes\.md: no role names it/);
     // Read as the brief reads it: by the order's first line, whatever a later one says (RISA-5889).
     const later = "- **Default on silence:** x. Never (`--waits`): money. (a, 2026-01-02)";

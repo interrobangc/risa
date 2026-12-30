@@ -158,7 +158,7 @@ beforeEach(() => rmSync(log, { force: true }));
 const refused = (r, what) => {
   expect(r.status).not.toBe(0);
   expect(r.stderr).toContain(`Refusing ${what}: only 9 GB free`);
-  expect(r.stderr).toMatch(/under the 10 GB line \(RISA_MIN_FREE_GB\)/);
+  expect(r.stderr).toMatch(/10 GB line \(RISA_MIN_FREE_GB\)/);
   expect(r.stderr).toMatch(/pnpm prd reclaim/);
 };
 

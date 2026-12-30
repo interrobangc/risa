@@ -213,7 +213,7 @@ describe("ask --evidence", () => {
     writeFileSync(join(notes, note), JSON.stringify({ ...JSON.parse(left), since: since.toISOString() }));
     utimesSync(join(notes, note), since, since);
     const r = await withEvidence("ask\nIt costs money.\n", undefined, out);
-    expect(r.stderr).toContain("the coordinator isn't told of the outage");
+    expect(r.stderr).toContain("coordinator isn't told");
     expect(reports()).toBe(2);
     expect(mail()).toHaveLength(before + 1);
     expect(JSON.parse(readFileSync(join(notes, note), "utf8")).told).toBe(true);

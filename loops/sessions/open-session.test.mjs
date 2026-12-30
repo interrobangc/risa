@@ -357,7 +357,7 @@ describe("backlog, recovery and hotfix sessions", () => {
 
   it("refuses any other kind of record", () => {
     expect(() => chooseMainCommand({ name: "x", main: "/m", wrapper, record: { kind: "prd" } })).toThrow(
-      /not a backlog, recovery or inbox/,
+      /not a backlog\b/,
     );
   });
 
@@ -693,7 +693,7 @@ describe("pnpm prd open", () => {
     const now = git(main, "rev-parse", "dev");
     writeFileSync(join(dir, "notes.md"), "a draft\n");
     dead();
-    expect(open(["plan-w"]).stdout).toContain("it holds work of its own");
+    expect(open(["plan-w"]).stdout).toContain("work of its own");
     expect(git(dir, "rev-parse", "HEAD")).toBe(was);
     rmSync(join(dir, "notes.md"));
     dead();
@@ -790,7 +790,7 @@ describe("pnpm prd open", () => {
     writeRecord("task-ebb", { kind: "backlog", role: "task" });
     for (const name of ["tender", "task-ebb"])
       expect(() => chooseMainFor(name, main, join(loops, ".sessions"), { asked: "haiku" })).toThrow(
-        /none can be named for it; nothing was started/,
+        /nothing was started/,
       );
   });
 

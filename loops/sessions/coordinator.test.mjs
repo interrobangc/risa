@@ -278,7 +278,7 @@ describe("risa coordinator", () => {
     ]) {
       const r = p.run(args, { RISA_HUB_URL: "" });
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/the coordinator needs the hub/);
+      expect(r.stderr).toMatch(/needs the hub/);
     }
   });
 

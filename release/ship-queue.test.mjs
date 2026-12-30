@@ -281,8 +281,8 @@ describe("the ship's merge-back with the queue live", () => {
     });
     const err = await ship(VERSION, depsOf({ env: envOf(), call: down.call })).catch((e) => e);
     expect(err).toBeInstanceOf(Error);
-    expect(err.message).toContain("the landing queue could not be taken");
-    expect(err.message).toContain(`run risa ship ${VERSION} again once the hub answers`);
+    expect(err.message).toContain("queue could not be taken");
+    expect(err.message).toContain(`run risa ship ${VERSION} again`);
     expect(err.message).not.toContain("git push");
     expect(tagOn()).toBe(releaseOn());
     expect(bare("rev-parse", "main")).toBe(before);

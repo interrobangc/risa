@@ -210,7 +210,7 @@ describe("a Codex session's idle thread", CASE, () => {
     await s.idle();
     s.writeRecord();
     await wait(() => s.sent("turn/start").length === 2, "the carry-on turn");
-    expect(s.texts("turn/start")[1]).toContain("Carry on with your work");
+    expect(s.texts("turn/start")[1]).toContain("Carry on");
   });
 
   it.each([

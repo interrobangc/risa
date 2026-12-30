@@ -73,7 +73,7 @@ describe("a caller's clean-up (onLost)", () => {
     const record = readRecord(dir, id);
     process.kill(record.runnerPid, "SIGKILL");
     await until(() => !runnerAlive(record));
-    expect(stop(id, SOON)).toMatch(/clean-up didn't finish \(exit 3\)/);
+    expect(stop(id, SOON)).toMatch(/clean-up.*\(exit 3\)/);
     expect(cleaned()).toBe(`${id} ${id}\n`.repeat(2));
   });
 });

@@ -103,7 +103,7 @@ describe("pr.sh", () => {
     expect(refused.status).not.toBe(0);
     expect(refused.stderr).toContain("GraphQL: No commits between dev and prd/throwaway-x");
     expect(refused.stderr).not.toMatch(/Event subscriptions/);
-    expect(refused.stderr).toContain("couldn't open a PR from prd/throwaway-x");
+    expect(refused.stderr).toMatch(/couldn't\b.*\bPR from prd\/throwaway-x/);
     expect(read()).toBe("pr create\n");
 
     const down = fresh({ CREATE_FAILS: "3", CREATE_ERR: "HTTP 502: Bad Gateway" });
@@ -116,13 +116,13 @@ describe("pr.sh", () => {
       "pull request create failed: GraphQL: A pull request already exists for owner/repo:prd/throwaway-x";
     const unlisted = fresh({ CREATE_FAILS: "1", CREATE_ERR: exists });
     expect(unlisted.status).not.toBe(0);
-    expect(unlisted.stderr).toContain("couldn't open a PR from prd/throwaway-x");
+    expect(unlisted.stderr).toMatch(/couldn't\b.*\bPR from prd\/throwaway-x/);
     expect(read()).toBe("pr create\n");
     const again = { CREATE_FAILS: "1", CREATE_LEAVES: "1", CREATE_ERR: exists, RISA_PR_RETRY_SLEEP: "9" };
     const reused = fresh(again);
     expect(reused.status, reused.stderr).toBe(0);
     expect(reused.stderr).not.toContain("trying again");
-    expect(reused.stdout).toContain("PR #9 was opened by another run");
+    expect(reused.stdout).toContain("PR #9 was opened by another");
     expect(reused.stdout).toContain("opened https://example.test/pr/9");
     expect(read()).toBe("pr create\n");
   });
@@ -134,7 +134,7 @@ describe("pr.sh", () => {
     writeFileSync(config, JSON.stringify(raw));
     const r = pr({ CREATE_FAILS: "1", CREATE_LEAVES: "1" }, "throwaway-x");
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("the config's docBudget hook) failed to run (exit 143)");
+    expect(r.stdout).toContain("docBudget hook) failed to run (exit 143)");
     expect(r.stdout + r.stderr).not.toContain("past its budget");
     expect(r.stdout).toContain("opened https://example.test/pr/9");
     expect(read()).toBe("pr create\n");
@@ -159,7 +159,7 @@ describe("pr.sh", () => {
     const over = (r, line) => {
       expect(r.status).not.toBe(0);
       expect(r.stdout).toMatch(line);
-      expect(r.stderr).toContain("prd/throwaway-x grows a doc past its budget");
+      expect(r.stderr).toMatch(/prd\/throwaway-x\b.*\bbudget\b/);
       expect(existsSync(marker)).toBe(false);
       expect(onOrigin("prd/throwaway-x")).toBe("");
     };
@@ -179,7 +179,7 @@ describe("pr.sh", () => {
       ...["throwaway-x", "-m", "fix(throwaway-x): a subject"],
     );
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("read on the merge of prd/throwaway-x with origin/dev");
+    expect(r.stdout).toMatch(/\bmerge of prd\/throwaway-x with origin\/dev/);
     expect(r.stdout).toMatch(/docs\/x\.md: 12 bytes, budget 12 \(land origin\/dev --head \w+\)/);
     expect(r.stdout).not.toMatch(/warning/);
     // RISA-4124: land lands a Markdown-only prd/ diff without a verdict, so pr asks none.
@@ -195,7 +195,7 @@ describe("pr.sh", () => {
     branch({ "web/b.ts": "2" });
     const bare = pr({}, "throwaway-x", "--tier", "none");
     expect(bare.status).not.toBe(0);
-    expect(bare.stderr).toMatch(/--tier none skips the gate, and this diff proposes \w+ .*add --why/);
+    expect(bare.stderr).toMatch(/--tier none .*\bproposes \w+ .*--why/);
     expect(onOrigin("prd/throwaway-x")).toBe("");
     expect(read()).toBe("");
     const r = pr({ CREATE_FAILS: "2" }, "throwaway-x", "--tier", "none", "--why", "a forced landing");

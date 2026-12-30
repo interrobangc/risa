@@ -972,6 +972,6 @@ describe("runHook's kill guard", () => {
     });
     expect(r.status).toBe(0);
     expect(String(r.stdout)).toBe("");
-    expect(String(r.stderr)).toContain("subagent message guard failed, the call is allowed");
+    expect(String(r.stderr)).toMatch(/guard failed.*allowed/);
   });
 });

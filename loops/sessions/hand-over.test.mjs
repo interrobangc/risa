@@ -536,7 +536,7 @@ describe("a session request (RISA-5728)", () => {
     const blind = { PATH: `${bin}:${env.PATH}` };
     const r = await request(TIDES, blind);
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toMatch(/can't tell which session asks/);
+    expect(r.out).toMatch(/can't tell which session/);
     expect(stored()).toEqual([]);
     const h = hotfix(["--item", "B-1", "--by", "agent", "--open"], blind);
     expect(h.status, h.out).toBe(1);

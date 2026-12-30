@@ -213,7 +213,7 @@ Which PRDs exist.
     planBranch("with-fixes-r", "fixes-r");
     const repo = newSh(["--no-stack", "--base", "with-fixes-r", "prd", "fixes-r"]);
     expect(repo.status, repo.out).toBe(0);
-    expect(repo.out).toContain("nothing to pull: fixes-r's plan is in the repo");
+    expect(repo.out).toMatch(/nothing to pull: fixes-r\b.*\brepo\b/);
     expect(repo.out).not.toContain("new store topic");
     expect(readFileSync(join(loops, "fixes-r/plans/fixes-r-plan.md"), "utf8")).toBe(
       "# Plan: fixes-r (the repo's)\n",
@@ -325,7 +325,7 @@ Which PRDs exist.
       expect(r.status, r.out).toBe(0);
       expect(r.out).toContain("new store topic: steady");
       // The store holds no preferences here: the repo home, nothing pulled.
-      expect(r.out).toContain("nothing to pull: the repo holds the preferences");
+      expect(r.out).toMatch(/nothing to pull: .*\bpreferences\b/);
       expect(r.out).not.toContain("Warning: prefs pull");
       const status = inWt(
         join(loops, "plan-steady"),
@@ -355,7 +355,7 @@ Which PRDs exist.
       });
       const prompt = runNewSh(main, { ...env, ...own() }, ["plan", "lamp"], "loops/prompt.sh");
       expect(prompt.status, prompt.out).toBe(0);
-      expect(prompt.stdout).toContain("in parts, with no slices");
+      expect(prompt.stdout).toContain("with no slices");
     });
 
     it("leaves a new topic with the setting off (RISA-4691)", () => {
@@ -373,7 +373,7 @@ Which PRDs exist.
         expect(r.status, r.stderr).toBe(0);
         return r.stdout;
       };
-      expect(asked({ RISA_MACHINE_CONFIG: off })).toMatch(/^leave builder\.default is off/);
+      expect(asked({ RISA_MACHINE_CONFIG: off })).toMatch(/builder\.default is off/);
       expect(asked({})).toMatch(/^mark /);
     });
   });

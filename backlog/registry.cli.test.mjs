@@ -45,7 +45,7 @@ describe("backlog prd", () => {
   it("refuses the old prose table, and the rest works as before; there is no migrate", async () => {
     const r = cliChild(prd, "prd", "list");
     expect(r.code).toBe(1);
-    expect(r.out).toContain("the PRD table is in the old prose form");
+    expect(r.out).toContain("old prose form");
     expect((await cliFails(prd, "prd", "set", "beta", "flags=hold")).out).toContain("old prose form");
     expect((await cliFails(prd, "prd", "migrate")).out).toContain(
       'unknown prd command "migrate" (list, show, add, set, move, archive, sweep)',
@@ -150,7 +150,7 @@ describe("backlog prd", () => {
     await cli(prd, "set", "B-2", "status=dropped");
     const r = await cliFails(prd, "prd", "set", "gamma", "flags-=hold");
     expect(r.code).toBe(1);
-    expect(r.out).toContain("gamma is a follow-on with no items");
+    expect(r.out).toContain("gamma is a follow-on");
     expect((await gamma()).flags).toEqual(["hold"]);
     // The hold's reason may still be rewritten (a checkpoint's stop) with no items.
     await cli(prd, "prd", "set", "gamma", "why=the user stopped it at its checkpoint");

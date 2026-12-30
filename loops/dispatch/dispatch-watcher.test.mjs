@@ -126,7 +126,7 @@ describe("the tick keeps the watcher alive", () => {
   it("starts one on the lead when none is live", async () => {
     const out = await tickWith({ home: leadIs(), watcher });
     expect(watcher.spawned).toEqual([main]);
-    expect(out).toContain("messages: started the watcher (pid 4242)");
+    expect(out).toMatch(/^messages: started .*\(pid 4242\)/m);
     expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
   });
 
@@ -149,7 +149,7 @@ describe("the tick keeps the watcher alive", () => {
     const out = await tickWith({ home: leadIs(), watcher });
     expect(watcher.killed).toEqual([]);
     expect(watcher.spawned).toEqual([]);
-    expect(out).toContain(`messages: no watcher started: pid ${pid} holds its lock`);
+    expect(out).toMatch(new RegExp(`no watcher started: pid ${pid}\\b.*lock`));
     rmSync(watchLockOf(main));
     await tickWith({ home: leadIs(), watcher });
     expect(watcher.spawned).toEqual([main]);
@@ -197,7 +197,7 @@ describe("the tick keeps the watcher alive", () => {
       it(`starts one as the lead does when the lead is ${where}: one mode`, async () => {
         const out = await tickWith({ home: leadIs(opts), watcher });
         expect(watcher.spawned).toEqual([main]);
-        expect(out).toContain("messages: started the watcher (pid 4242)");
+        expect(out).toMatch(/^messages: started .*\(pid 4242\)/m);
         expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(STORE);
       });
 

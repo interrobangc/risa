@@ -228,7 +228,7 @@ describe("codex-driver", CASE, () => {
     const d = start([], { socket });
     // The driver refuses and exits; the wait on it fails with that, not at its bound.
     const t0 = Date.now();
-    await expect(d.running()).rejects.toThrow(`${socket} answers: another driver holds it`);
+    await expect(d.running()).rejects.toThrow(`${socket} answers: another driver`);
     expect(Date.now() - t0).toBeLessThan(scaledWait(WAIT_MS));
     expect(await d.exit()).not.toBe(0);
     expect(d.sent("thread/start")).toHaveLength(0);

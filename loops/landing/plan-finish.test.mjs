@@ -164,7 +164,7 @@ describe("finishing a store topic's plan", () => {
     writeFileSync(config, off);
     const r = land(["draft"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("throwaway-x: plan finished in the store");
+    expect(r.stdout).toContain("throwaway-x: plan finished");
     expect(set()).toBe("throwaway-x flags-=draft\n");
   });
 

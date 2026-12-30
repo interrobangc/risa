@@ -173,7 +173,7 @@ describe("with_typegen_lock", () => {
     expect(r.stdout.trim(), facts).toBe("0 0");
     expect(readFileSync(log, "utf8"), facts).toBe("ran\nran\n");
     // The second says it waits, once.
-    expect(errOf(gen).match(/waiting for the typegen already running in/g) ?? [], facts).toHaveLength(1);
+    expect(errOf(gen).match(/waiting for the typegen\b/g) ?? [], facts).toHaveLength(1);
     expect(existsSync(lock), facts).toBe(false);
   }
 

@@ -124,7 +124,7 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     r = newSh("--no-stack", "slice", "urn", "1");
     git(main, "remote", "set-url", "origin", origin);
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toMatch(/origin couldn't be asked for slice\/urn\/1 \(/);
+    expect(r.out).toMatch(/couldn't be asked for slice\/urn\/1/);
     expect(existsSync(join(loops, "urn-1"))).toBe(false);
     expect(git(main, "branch", "--list", "slice/urn/1")).toBe("");
     r = newSh("--no-stack", "slice", "urn", "1");

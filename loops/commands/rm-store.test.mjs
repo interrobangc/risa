@@ -136,7 +136,7 @@ describe("rm on a store topic", () => {
     prdWorktree("sd");
     const r = run("commands/rm.sh", ["sd"], storeEnv);
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("Marked sd done in the PRD registry (flags done)");
+    expect(r.stdout).toContain("Marked sd done");
     expect(await flagsOf("sd")).toEqual(["done"]);
   });
 

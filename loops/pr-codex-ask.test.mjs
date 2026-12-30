@@ -88,14 +88,14 @@ describe("landing/pr.sh's Codex ask", () => {
     expect(carried.status, carried.stderr).toBe(0);
     expect(comments()).toEqual([]);
     expect(carried.stdout).toEqual(lineWith(/no new Codex review/, /codex: clean on \w+/));
-    expect(carried.stdout).not.toContain("a new push needs a Codex review");
+    expect(carried.stdout).not.toContain("a new push needs");
 
     adds({ "web/c.ts": "3" });
     const r = pr(reviewed, "throwaway-x");
     expect(r.status, r.stderr).toBe(0);
     expect(comments()).toEqual(["pr comment 7"]);
-    expect(r.stdout).toContain("asked Codex to review PR #7");
-    expect(r.stdout).toContain("a new push needs a Codex review");
+    expect(r.stdout).toMatch(/^.*\basked Codex\b.*#7\b/m);
+    expect(r.stdout).toContain("a new push needs");
     expect(r.stdout).not.toMatch(/the verdict carries \(/);
     expect(r.stdout).not.toContain(NO_ASK);
   });
@@ -125,7 +125,7 @@ describe("landing/pr.sh's Codex ask", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     expect(comments()).toEqual(["pr comment https://example.test/pr/8"]);
-    expect(r.stderr).toContain("couldn't ask Codex to review https://example.test/pr/8");
+    expect(r.stderr).toMatch(/couldn't ask\b.*https:\/\/example\.test\/pr\/8/);
   });
 
   it("asks nothing for tooling and a role doc alone, and names the code review that gates it (RISA-5872)", () => {

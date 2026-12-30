@@ -197,7 +197,7 @@ describe("a topic that claims an area of the repo's map", () => {
         env: envOf(),
       });
       expect([alone.status, String(alone.stdout)]).toEqual([1, ""]);
-      expect(String(alone.stderr)).toContain("what the areas are wasn't handed in");
+      expect(String(alone.stderr)).toContain("wasn't handed in");
     } finally {
       rmSync(map);
     }

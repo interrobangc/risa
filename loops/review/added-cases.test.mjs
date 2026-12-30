@@ -263,6 +263,25 @@ it("tells the tables of two functions apart, though both go by one name", () => 
   expect(told(file('"a"', '"x"'), file('"a", "b"', '"x"'))).toHaveLength(2);
 });
 
+it("tells two functions of one name apart, each in a suite of its own", () => {
+  const file = (made, data) => [
+    'describe("s", () => {',
+    "  function register() {",
+    `    const ROWS = [${made}];`,
+    '    it.each(ROWS)("row %s", () => {});',
+    "  }",
+    "});",
+    'describe("t", () => {',
+    "  function register() {",
+    `    const ROWS = [${data}];`,
+    "    return ROWS;",
+    "  }",
+    "});",
+  ];
+  expect(told(file('"a"', '"x"'), file('"a"', '"x", "y"'))).toEqual([]);
+  expect(told(file('"a"', '"x"'), file('"a", "b"', '"x"'))).toHaveLength(1);
+});
+
 it("finds the row of a table in a function that makes the cases itself, whatever its form", () => {
   const list = (names) => names.map((n) => `"${n}"`).join(", ");
   const forms = {

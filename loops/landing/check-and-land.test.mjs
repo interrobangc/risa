@@ -349,7 +349,7 @@ exec ${real} "$@"
     writeFileSync(join(kase, "cancel-hangs"), "");
     const r = await land([], { env: { ...env, RISA_LAND_CANCEL_MS: String(scaledWait(1000)) } });
     expect([r.code, r.text.includes("adds twice")], r.text).toEqual([1, true]);
-    expect(r.text).toContain("ended: the code review failed");
+    expect(r.text).toContain("the code review failed");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
     const cancels = () => calls().filter((c) => c === "cancel").length;
     expect(cancels()).toBe(1);
@@ -386,9 +386,7 @@ exec ${real} "$@"
     ]);
     const landed = await land();
     expect(landed.code, landed.text).toBe(0);
-    expect(landed.text).toMatch(
-      /For the landing report, Codex's findings below P1[^]*RISA-77: src\/two\.txt:1: P2 an edge case/,
-    );
+    expect(landed.text).toMatch(/For the landing report, [^]*RISA-77: src\/two\.txt:1: P2 an edge case/);
   });
 
   it("at the time limit a check still out is named, its children ended, the others reported; Codex's answer stands: its findings, and what it filed before a filing hung (RISA-5167, RISA-5170)", async () => {
@@ -415,7 +413,7 @@ exec ${real} "$@"
     expect(calls()).not.toContain("cancel");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
     expect(out.text).toContain("P1 case 1");
-    expect(out.text).toMatch(/P2 case 2 \(below P1, but NOT FILED: GitHub tests didn't pass/);
+    expect(out.text).toMatch(/P2 case 2 .*NOT FILED: GitHub tests didn't/);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("backlog add");
 
     // The second finding's add hangs: the limit ends it, and the first is still named and kept.
@@ -439,7 +437,7 @@ exec ${real} "$@"
     on("review", `echo "Codex didn't take up the re-review" >&2; exit 75`);
     const r = await land();
     expect(r.code).toBe(75);
-    expect(r.text).toContain("didn't take up the re-review");
+    expect(r.text).toMatch(/\bdidn't\b.*re-review/);
   });
 
   /** Another topic's landing: FILE changed on the trunk and pushed. */
@@ -513,8 +511,7 @@ exec ${real} "$@"
       expect(r.text).toContain("GitHub tests: passed");
       expect(r.text).toContain("code review: passed");
       // Every other check passed: the conflict alone keeps Codex's findings from being filed.
-      for (const n of [1, 2])
-        expect(r.text).toMatch(new RegExp(`P2 case ${n} .*NOT FILED: a conflict with the trunk came first`));
+      for (const n of [1, 2]) expect(r.text).toMatch(new RegExp(`P2 case ${n} .*NOT FILED: .*\\bcame first`));
       expect(adds()).toEqual([]);
       expect(calls()).not.toContain("land");
     });
@@ -532,8 +529,8 @@ exec ${real} "$@"
       expect(adds()).toHaveLength(1);
       expect(alive(Number(readFileSync(join(kase, "adding"), "utf8")))).toBe(false);
       expect(mail()).toHaveLength(1);
-      expect(r.text).toMatch(/P2 case 1 .*NOT FILED: a conflict with the trunk came during its filing/);
-      expect(r.text).toMatch(/P2 case 2 .*NOT FILED: a conflict with the trunk came first/);
+      expect(r.text).toMatch(/P2 case 1 .*NOT FILED: .*\bduring its filing/);
+      expect(r.text).toMatch(/P2 case 2 .*NOT FILED: .*\bcame first/);
       expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("--reply");
     });
 

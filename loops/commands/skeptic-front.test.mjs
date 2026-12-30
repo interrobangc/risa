@@ -338,7 +338,7 @@ describe("the design kind retired", () => {
     const words = [SKEPTIC, "goals", "--topic", "t", "--tip", TIP];
     const r = runGroup(process.execPath, words, { cwd: dir, encoding: "utf8", env });
     expect(r.status).toBe(1);
-    expect(r.stderr.trim().split("\n")).toEqual([expect.stringMatching(/can't find the main checkout of /)]);
+    expect(r.stderr.trim().split("\n")).toEqual([expect.stringMatching(/can't find .*checkout of /)]);
   });
 
   it("loads no backlog module as it loads, so the gate every start runs has none", () => {

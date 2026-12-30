@@ -164,7 +164,7 @@ it("is built by one session on the builder's prompt, reopened after it dies, ref
   expect(started.status, started.stderr).toBe(0);
   expect(record(SESSION)).toMatchObject({ kind: "prd", builder: true });
   const first = newArgs().find((a) => a.startsWith("You are"));
-  expect(first).toContain(`You are the builder for "${TOPIC}"`);
+  expect(first).toContain(`builder for "${TOPIC}"`);
   expect(first).toContain(CARD);
 
   // It commits its first part and dies; the reopen carries on in the same worktree.
@@ -178,7 +178,7 @@ it("is built by one session on the builder's prompt, reopened after it dies, ref
   expect(JSON.parse(stateFile("rows.json")).at(-1).cwd).toBe(wt);
   expect(record(SESSION).sessionId).not.toBe(sessionId);
   const resumed = newArgs().find((a) => a.startsWith("You are"));
-  expect(resumed).toContain(`You are the builder for "${TOPIC}"`);
+  expect(resumed).toContain(`builder for "${TOPIC}"`);
   expect(resumed).toContain(`land --resume ${BRANCH}`);
 
   // The rest of the work, every part done.

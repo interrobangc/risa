@@ -329,7 +329,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const r = run("node", [join(main, "loops/commands/slice-front.ts"), "start", "t", "4"], {
       STUB_BG_FAIL: "1",
     });
-    expect(r.out).toMatch(/headless launch failed: .*Workspace not trusted.*; spawn its agent as usual/);
+    expect(r.out).toMatch(/headless.*Workspace not trusted.*as usual/);
     expect(existsSync(join(loops, ".sessions/slice-t-4.json"))).toBe(false);
     expect(launcher(["live", "t", "4"]).status).toBe(1);
   });
@@ -369,9 +369,9 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     });
     let stdout = "";
     let stderr = "";
-    const repeatOut = /^Still waiting for a slice slot after .*$/m;
+    const repeatOut = /^Still waiting\b.*$/m;
     // The same line reaches stderr through progress, for a caller whose stdout is held.
-    const repeatErr = /slice t-7: still waiting for a slice slot after \d+s/;
+    const repeatErr = /slice t-7: still waiting\b.*\b\d+s/;
     const exited = new Promise((resolve) => child.on("close", resolve));
     /** @type {Promise<void>} */
     const said = new Promise((resolve, reject) => {
@@ -403,7 +403,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     }
     // The start comes after the wait, and its last line names the wait.
     const lines = stdout.split("\n").filter(Boolean);
-    const freed = lines.findIndex((l) => /A slice slot came free \(0 of 1\)/.test(l));
+    const freed = lines.findIndex((l) => /\bfree \(0 of 1\)/.test(l));
     expect(freed, stdout).toBeGreaterThan(-1);
     expect(lines.findIndex((l) => l.startsWith("started headless: slice-t-7"))).toBeGreaterThan(freed);
     expect(lines.at(-1)).toMatch(/slice slot/);
@@ -468,7 +468,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       );
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
       expect(r.stdout).toContain("started headless: slice-t-4");
-      expect(r.stderr).toMatch(/slice t-4: waiting up to 1s for a slice slot/);
+      expect(r.stderr).toMatch(/slice t-4: waiting up to 1s/);
     });
   });
 

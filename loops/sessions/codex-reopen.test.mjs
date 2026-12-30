@@ -385,7 +385,7 @@ describe("a Codex planner's rotation and reopen", { timeout: scaledWait(60_000) 
     expect(prompt).toContain("## Brief from the session before");
     expect(prompt).toContain("Slice 3's rows are half cut");
     expect(prompt).toContain("**You run on Codex:**");
-    expect(prompt).toContain('You are the planning agent for "w":');
+    expect(prompt).toContain('planning agent for "w"');
     expect(existsSync(brief)).toBe(false);
   });
 

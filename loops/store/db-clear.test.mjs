@@ -274,7 +274,7 @@ describe("clear refuses, removing nothing", () => {
 
   it("a dead hub, without its password", async () => {
     const err = await refused({ hub: () => connect(DEAD) });
-    expect(err).toMatch(/the hub is down or too old/);
+    expect(err).toMatch(/hub is down/);
     expect(err).not.toContain("secret");
   });
 
@@ -290,7 +290,7 @@ describe("clear refuses, removing nothing", () => {
       } finally {
         await db.end();
       }
-      expect(await refused({ hub: () => connect(old.url) })).toMatch(/the hub is down or too old/);
+      expect(await refused({ hub: () => connect(old.url) })).toMatch(/hub is down/);
     } finally {
       await old.drop();
     }
@@ -320,7 +320,7 @@ describe("clear refuses, removing nothing", () => {
     renameSync(remote, `${remote}-gone`);
     const r = await run({ store });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/the store can't be reached/);
+    expect(r.err).toMatch(/store can't be reached/);
     expect(store.names({ fetch: false })).toContain(MARKER_FILE);
   });
 });

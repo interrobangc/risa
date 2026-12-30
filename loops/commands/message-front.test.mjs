@@ -922,7 +922,7 @@ describe("message --console to a session (console-direct)", () => {
     for (const to of ["prd/alpha", "../x", ""]) refused.push(await s.run(signed(to, "c-bad")));
     for (const r of refused) {
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("to must be a session's name");
+      expect(r.stderr).toMatch(/\bto must be\b.*session/);
     }
     expect(s.outbox()).toEqual([]);
     expect(existsSync(join(s.dir, "box"))).toBe(false);

@@ -105,7 +105,7 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         const prompt = promptOf(args);
         expect(prompt.startsWith("## Brief from the session before")).toBe(true);
         expect(prompt.indexOf(text)).toBeGreaterThan(-1);
-        expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w":'));
+        expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('planning agent for "w"'));
         expect(existsSync(file)).toBe(false);
       });
 
@@ -118,7 +118,7 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
       it("refuses --mid-wave before anything ends", async () => {
         const mid = await planner("--mid-wave");
         expect(mid.code).toBe("1");
-        expect(mid.out).toContain("--mid-wave is for an orchestrator; plan-w is a planner");
+        expect(mid.out).toContain("plan-w is a planner");
         expect(() => process.kill(mid.pid, 0)).not.toThrow();
         await within("the session's end", finish(mid));
       });

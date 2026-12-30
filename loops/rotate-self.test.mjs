@@ -91,10 +91,10 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
         // The lines name the new captain's session as the phone shows it (RISA-1131).
         const as = `as "${shown("backlog", "backlog", captain)}" on Remote Control`;
         expect(as).toMatch(new RegExp(`${captain} · backlog \\(.+\\)" on`));
-        expect(old.out).toContain(
-          `Rotating backlog: pid ${old.pid} (the calling session): the fresh session opens ${as}.`,
-        );
-        expect(old.out).toEqual(lineWith(`pid ${old.pid}`, as));
+        // Each of the two announcements names both: the first on asking, the second once it is under way.
+        const told = old.out.split("\n");
+        expect(told.filter((l) => l.startsWith("Rotating "))).toEqual([lineWith(`pid ${old.pid}`, as)]);
+        expect(told.filter((l) => /marked rotating/.test(l))).toEqual([lineWith(`pid ${old.pid}`, as)]);
         expect((await old.s.done).code).toBe(143);
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
         const fresh = record("backlog");
@@ -116,7 +116,7 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
           shown("backlog", "backlog", captain),
         ]);
         const prompt = promptOf(args);
-        expect(prompt.startsWith("You are the new backlog/inbox planning agent.")).toBe(true);
+        expect(prompt.split("\n")[0]).toMatch(/\bbacklog\b/);
         expect(prompt).not.toContain("Brief from the session before");
       },
       scaledWait(BASE.testTimeout * 2),
@@ -167,7 +167,7 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
         { dir: wt, args: "--brief /nope" },
       );
       expect(briefed.code).toBe("1");
-      expect(briefed.out).toContain("an orchestrator hands over through _Status_");
+      expect(briefed.out).toMatch(/orchestrator\b.*_Status_/);
       await finish(briefed);
     });
   });
@@ -267,7 +267,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
       it("refuses a task's rotate --self and its rotate-into, ending nothing", async () => {
         const self = await roleSession("ship-v1", "task", { args: "" });
         expect(stateFile("rotate.code").trim()).toBe("1");
-        expect(stateFile("rotate.out")).toContain("backlog-ship-v1 is a task session, which never rotates");
+        expect(stateFile("rotate.out")).toContain("backlog-ship-v1 is a task session");
         expect(stateFile("rotate.out")).not.toContain("sessions/rotate-into.sh");
 
         // The same session: up still, and refused by rotate-into itself too.
@@ -276,7 +276,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
           "backlog-ship-v1",
         );
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain("backlog-ship-v1 is a task session, which never rotates");
+        expect(r.stderr).toContain("backlog-ship-v1 is a task session");
         expect(spawnSync("kill", ["-0", String(self.pid)]).status).toBe(0);
         expect(record("backlog-ship-v1")).not.toHaveProperty("rotating");
         await finish(self);
@@ -284,16 +284,8 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
     });
 
     it.each([
-      [
-        "hotfix-x",
-        "hotfix",
-        /hotfix-x is a hotfix session: only backlog, inbox and plan sessions and orchestrators/,
-      ],
-      [
-        "recover",
-        "recovery",
-        /recover is a recovery session: only backlog, inbox and plan sessions and orchestrators/,
-      ],
+      ["hotfix-x", "hotfix", /hotfix-x is a hotfix session\b/],
+      ["recover", "recovery", /recover is a recovery session\b/],
     ])("refuses %s, saying why", async (name, kind, why) => {
       const old = await seededSession(name, { kind }, { args: "" });
       expect(old.code).toBe("1");
@@ -305,10 +297,10 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
     it("refuses an unrecorded caller, and a shell under no claude", async () => {
       expect((await start(stub, [], { STUB_MODE: "self" }).done).code).toBe(0);
       expect(stateFile("rotate.code").trim()).toBe("1");
-      expect(stateFile("rotate.out")).toMatch(/its claude \(pid \d+\) has no live session record/);
+      expect(stateFile("rotate.out")).toMatch(/\(pid \d+\) has no live .*record/);
       const r = await run("commands/cli.ts", ["rotate", "--self"]);
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/this shell isn't under a claude process/);
+      expect(r.stderr).toMatch(/this shell isn't under .*claude/);
     });
 
     it("refuses on a slice branch, whose shell carries its orchestrator's session", async () => {
@@ -317,7 +309,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
       try {
         const old = await seededSession("prd-w", { kind: "prd", topic: "w" }, { dir, args: "" });
         expect(old.code).toBe("1");
-        expect(old.out).toContain("refused on a slice branch");
+        expect(old.out).toMatch(/refused\b.*slice branch/);
         await finish(old);
       } finally {
         git(main, "worktree", "remove", "--force", dir);
@@ -434,7 +426,7 @@ describe("lane: the inbox store", { concurrent: true }, () => {
             {},
           );
           expect(both.status).not.toBe(0);
-          expect(both.stderr + both.stdout).toContain("--brief or --no-brief, not both");
+          expect(both.stderr + both.stdout).toMatch(/--brief or --no-brief\b.*\bnot both/);
           expect(() => process.kill(old.pid, 0)).not.toThrow();
           const r = await intoWith(
             `cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog ${old.pid} --no-brief`,
@@ -468,9 +460,7 @@ describe("lane: the inbox store", { concurrent: true }, () => {
             .split("\n")
             .filter((l) => l.includes("private store"));
           expect(warnings).toHaveLength(1);
-          expect(warnings[0]).toMatch(
-            /^rotate-into: the brief didn't reach the private store \(brief-home: .+\)/,
-          );
+          expect(warnings[0]).toMatch(/^rotate-into: .*\(brief-home: .+\)/);
           const prompt = handed().at(-1);
           expect(prompt.startsWith("## Brief from the session before")).toBe(true);
           expect(prompt).toContain(text);

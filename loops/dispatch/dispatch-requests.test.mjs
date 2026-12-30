@@ -159,9 +159,7 @@ describe("the session-request tick", () => {
     // The prompt is the last word.
     const prompt = args.at(-1);
     expect(prompt).toMatch(/## Brief from the session before[\s\S]*Fictional task: sort the reminders/);
-    expect(prompt.indexOf("Fictional task")).toBeLessThan(
-      prompt.indexOf("You are the extra backlog session"),
-    );
+    expect(prompt.indexOf("Fictional task")).toBeLessThan(prompt.search(/\bextra backlog session\b/));
     expect(record("backlog-reminders")).toMatchObject({
       kind: "backlog",
       managed: true,
@@ -252,7 +250,7 @@ describe("the session-request tick", () => {
     // The tender (queue-tender) is its own kept kind: off here, so every open counts. The kept
     // backlog kind has no live record, so it opens under its own name; the named one never does.
     const kept = { RISA_KEEP_SESSIONS: "on", RISA_TENDER: "off", RISA_MAX_BACKLOG_SESSIONS: "1" };
-    expect(ok(["--once"], kept)).toContain("1 backlog sessions are live, the limit is 1");
+    expect(ok(["--once"], kept)).toMatch(/\b1 backlog sessions.*\blimit is 1\b/);
     expect(openCalls()).toEqual([["backlog"]]);
     for (const name of ["one", "gone"]) expect(launchesOf(name)).toEqual([]);
   });

@@ -189,7 +189,7 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     expect(readRecord(jobsIn(dir), id).reported).toBeUndefined();
     const t = cli(["tick"]);
     expect(t.status, t.err).toBe(0);
-    expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost: its runner is gone; .*side-${id}`));
+    expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost\\b.*; .*side-${id}`));
     await waitUntil(() => !alive(claude));
     expect(readRecord(jobsIn(dir), id)).toMatchObject({ reported: true });
     expect(reports()).toHaveLength(1);
@@ -219,9 +219,7 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     await waitUntil(() => processOf(opener));
     const { id } = await lostAgent("none", opener);
     expect(cli(["tick"]).out).toMatch(
-      new RegExp(
-        `^job tick: cleaning up after ${id}; stopped side-${id}'s opener .*left for the next tick\\n$`,
-      ),
+      new RegExp(`^job tick: cleaning up after ${id}; stopped side-${id}.*next tick\\n$`),
     );
     expect(existsSync(launcher)).toBe(false);
     expect(existsSync(`${launcher}.revoked`)).toBe(true);

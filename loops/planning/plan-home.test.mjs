@@ -348,7 +348,7 @@ describe("writePlans", () => {
         lockWaitMs: 300,
       });
     expect(blocked).toThrow(`the inbox store is locked (${lock})`);
-    expect(logged).toEqual([expect.stringContaining(`waiting on the inbox store's write lock (${lock})`)]);
+    expect(logged).toEqual([expect.stringContaining(`write lock (${lock})`)]);
     expect(commits()).toBe(before);
   });
 

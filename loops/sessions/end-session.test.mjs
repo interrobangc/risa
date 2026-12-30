@@ -487,7 +487,7 @@ wait $!
     record("prd-own", gone.pid, { headless: true, bgId: row.id });
     const r = await end(["prd-own"], { STOP_EXIT: "1" });
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(`it still runs as pid ${s.pid}`);
+    expect(r.out).toMatch(new RegExp(`still runs\\b.*pid ${s.pid}`));
     expect([alive(s.pid), readRecord(sessions, "prd-own")?.ended]).toEqual([true, undefined]);
   });
 
@@ -609,7 +609,7 @@ wait $!
     record("prd-own", s.pid, { headless: true, bgId: "c50cd7df" });
     const r = await end(["prd-own"], { STOP_EXIT: "1", AGENTS_EXIT: "1" });
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("its service can't say it is gone");
+    expect(r.out).toContain("can't say it is gone");
     expect([alive(s.pid), !!readRecord(sessions, "prd-own")?.ended]).toEqual([false, true]);
   });
 

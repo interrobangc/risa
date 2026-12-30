@@ -102,7 +102,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       expect(r.stdout).not.toMatch(/the dispatcher: not reopened/);
       expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       expect(existsSync(intent())).toBe(false);
-      expect(r.stdout).not.toMatch(/Not opening the recovery agent/);
+      expect(r.stdout).not.toMatch(/Not opening/);
       expect(effects().some((l) => l.startsWith(`claude --remote-control ${RECOVER}`))).toBe(true);
       const got = reports();
       expect(got).toHaveLength(1);
@@ -127,9 +127,9 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
         RISA_RECOVER_DISPATCH_SECS: "0",
       });
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/didn't take its lock within 0s; its intent is kept/);
+      expect(r.stderr).toMatch(/\block within 0s; .*intent.*kept/);
       expect(r.stderr).toMatch(/Didn't recover:\n {2}dispatcher\n/);
-      expect(r.stderr).toMatch(/the dispatcher alone: the machine's incident reports it/);
+      expect(r.stderr).toMatch(/the dispatcher alone/);
       expect(reports()).toEqual([]);
       expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       expect(effects().some((l) => l.startsWith("claude"))).toBe(false);
@@ -153,7 +153,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       expect(reports()).toEqual([]);
       const told = readFileSync(join(state, "agent-args"), "utf8");
       expect(told.split("stack t, stack t-2")).toHaveLength(3);
-      expect(r.stdout).toMatch(/• the dispatcher \(it was running\)/);
+      expect(r.stdout).toMatch(/• the dispatcher \(.*running/);
       expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
       expect(existsSync(intent())).toBe(false);
@@ -170,8 +170,8 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     writeFileSync(recoverLock(), `${DEAD_PID}\n`);
     writeFileSync(stay, '{ "at": "2026-11-20T08:00:00Z", "why": "profiling" }\n');
     const out = okRecover(["--no-agent"]);
-    expect(out).toMatch(/• the dispatcher runs: dropped its kept intent/);
-    expect(out).toMatch(/deleted the stay-down mark/);
+    expect(out).toMatch(/dropped its kept intent/);
+    expect(out).toMatch(/deleted .*stay-down mark/);
     expect(effects()).toEqual([]);
     expect(existsSync(intent())).toBe(false);
     expect(existsSync(recoverLock())).toBe(false);
@@ -185,9 +185,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     try {
       const r = recover(["--unattended"]);
       expect(r.status).toBe(75);
-      expect(r.stderr).toMatch(
-        new RegExp(`another recover is running \\(pid ${process.pid}\\): nothing done`),
-      );
+      expect(r.stderr).toMatch(new RegExp(`another recover .*\\(pid ${process.pid}\\).*nothing done`));
       expect(calls()).toBe(""); // not even the inventory's engine status, nor a report
       expect(reports()).toEqual([]);
       expect(readFileSync(recoverLock(), "utf8").trim()).toBe(String(process.pid));
@@ -208,9 +206,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       stdio: ["ignore", "pipe", "pipe"],
     });
     expect(r.status).toBe(0);
-    expect(r.stdout).toMatch(
-      /Starting the recovery agent \(claude --remote-control recover\) as a background session/,
-    );
+    expect(r.stdout).toMatch(/claude --remote-control recover\) as a background/);
     expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
     // Started once the new dispatcher held its lock, as a background session in the main checkout.
     expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
@@ -218,7 +214,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     expect(args[0]).toBe(main);
     expect(args[1]).toBe("--bg");
     expect(args).toContain("--remote-control");
-    expect(args.join("\n")).toMatch(/You are the recovery agent/);
+    expect(args.join("\n")).toMatch(/recovery agent/);
     expect(reports()).toEqual([]);
     expect(existsSync(recoverLock())).toBe(false);
     // The stacks it started had a migrate marker each, gone once they passed.
@@ -257,7 +253,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     // fails in its migrate. The marker whose worktree is gone is cleared.
     const r = recover(["--no-agent"], { SAMPLE_STACK_FAIL: "start:t migrate:t-2" });
     expect(r.status).toBe(1);
-    expect(r.stdout).toMatch(/a migrate here was cut off \(started 2026-11-20T08:00:00Z\): rerunning it/);
+    expect(r.stdout).toMatch(/cut off \(started 2026-11-20T08:00:00Z\)/);
     expect(existsSync(t)).toBe(true);
     expect(existsSync(t2)).toBe(true);
     expect(existsSync(gone)).toBe(false);

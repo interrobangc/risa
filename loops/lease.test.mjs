@@ -391,10 +391,7 @@ describe("pnpm prd check's check lease", SLOW, () => {
       // or a lease just freed (a racing taker's) with another taker's waiting mark
       // ahead of it in the queue (RISA-3961: CI's run 0 said the second and the case
       // waited 20 s for a third "all taken" it never prints).
-      const waiting = (r) =>
-        /All 2 check leases are taken; waiting|A check lease is free, but an earlier waiter is ahead in the queue; waiting/.test(
-          r.err,
-        );
+      const waiting = (r) => /All 2 check leases\b.*waiting|earlier waiter\b.*waiting/.test(r.err);
       // A taker that announced a wait can take on its next poll: one that found a slot
       // "(being taken)" by a racer that then yielded to the queue (RISA-3961: CI's run
       // 50329056830, run 2 waited, then "Took check lease 2"), so the count is of those

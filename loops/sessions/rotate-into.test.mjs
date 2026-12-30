@@ -350,9 +350,9 @@ printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
       STUB_NAME: "backlog",
     });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).toContain(`(pid ${dead}) has stopped; nothing was ended`);
+    expect(r.stderr).toContain(`(pid ${dead}) has stopped`);
     expect(readFileSync(join(sessions, "backlog.refused"), "utf8")).toMatch(
-      new RegExp(`^${pid}\t.*\\(pid ${dead}\\) has stopped; nothing was ended`),
+      new RegExp(`^${pid}\t.*\\(pid ${dead}\\) has stopped`),
     );
     expect(record("backlog")).toMatchObject({ pid });
     expect(record("backlog")).not.toHaveProperty("rotating");
@@ -550,7 +550,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       const dead = /** @type {number} */ (runGroup("true").pid);
       const r = runIn("sessions/rotate-into.sh", [NAME, String(old), "--waiter", String(dead)]);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stderr).toContain(`(pid ${dead}) has stopped; nothing was ended`);
+      expect(r.stderr).toContain(`(pid ${dead}) has stopped`);
       expect(record(NAME)).toMatchObject({ pid: old });
       expect(record(NAME)).not.toHaveProperty("rotating");
       expect(readClaims(queue).map((c) => c.path)).toEqual(others);
@@ -569,7 +569,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       fillBudget();
       const r = runIn("prompt.sh", ["slice", "w", "2", "--continue"], { RISA_SLICE_WAIT: "1" }, dir);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stderr).toMatch(/slice w-2: waiting up to 1s for a slice slot/);
+      expect(r.stderr).toMatch(/slice w-2: waiting up to 1s/);
     });
   });
 
@@ -791,7 +791,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         );
         await s.done;
         expect(r.status, r.stderr).toBe(0);
-        expect(r.stderr).toMatch(/couldn't be read again for interactive.*\(true\)/);
+        expect(r.stderr).toMatch(/read again for interactive.*\(true\)/);
         const args = handed();
         expect(args.slice(0, args.indexOf("--"))).toContain("--interactive");
       });

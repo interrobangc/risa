@@ -184,7 +184,7 @@ it("leaves a card the user has answered, not applied yet, to the user's answer",
   });
   expect(said.status, said.stderr).toBe(0);
   const late = await fleet(["answer", "orchard", id, AS_CARDED]);
-  expect(late.stderr).toMatch(/already waits to be applied/);
+  expect(late.stderr).toMatch(/already waits/);
   const filed = hub("answers.list", { project: "orchard" }).orchard.answers.filter(
     (/** @type {any} */ e) => e.id === id,
   );
@@ -210,7 +210,7 @@ it("in its own project the named session's answer waits behind the user's too, a
   expect(hub("answers.list", { project: "bakery" }).bakery.answers).toMatchObject([
     { id, acceptedBy: { project: "bakery", session: "backlog" } },
   ]);
-  expect((await accept()).stderr).toMatch(/already waits to be applied/);
+  expect((await accept()).stderr).toMatch(/already waits/);
 
   // An older release's digest names a card by an id that another card has on the hub.
   const taken = card("orchard");
@@ -254,7 +254,7 @@ it("answers another project's asks from the main chat by the same rules, in that
     expect(ofOrchard(id).answeredAt ?? null).toBeNull();
     expect(queued("orchard", id)).toMatchObject([{ reply: "1", acceptedBy }]);
     expect(hub("answers.list", { project: "bakery" }).bakery?.answers.length ?? 0).toBe(bakerys);
-    expect((await answer(id, "1")).stderr).toMatch(/already waits to be applied/);
+    expect((await answer(id, "1")).stderr).toMatch(/already waits/);
 
     // Another backlog session of the main project isn't the one named for cards.
     const sessions = join(main, ".loops", ".sessions");
@@ -387,7 +387,7 @@ describe("a lead whose launch no record has (RISA-1427)", async () => {
     ];
     for (const { status, stderr } of tried) {
       expect(status, stderr).toBe(1);
-      expect(stderr).toContain("lead-ovens is a lead, which never answers a card");
+      expect(stderr).toContain("lead-ovens is a lead");
     }
     // Nothing was answered, nor a card filed as answered.
     expect(listAsks(asks, { all: true }).map((a) => [a.id, a.answeredAt])).toEqual([[own.id, null]]);

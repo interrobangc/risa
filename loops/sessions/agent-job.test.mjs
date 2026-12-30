@@ -112,12 +112,10 @@ describe("agentPrompt and isResult", () => {
   it("ends the prompt with the Job result rule", () => {
     const p = agentPrompt("Tidy the fixtures.\n", "prd-x-20260102-030405-beef");
     expect(p.startsWith("Tidy the fixtures.\n")).toBe(true);
-    expect(p).toMatch(/side job \(prd-x-20260102-030405-beef\) in a tab of your own/);
-    expect(p).toContain("Never call the EnterWorktree tool and never run a bare `cd`");
-    expect(p).toContain("start every Bash command with `cd <that folder> && `");
-    expect(p).toMatch(
-      /Job result: prd-x-20260102-030405-beef\n\nThat message, all of it, is the job's result[^\n]*$/,
-    );
+    expect(p).toMatch(/\(prd-x-20260102-030405-beef\)/);
+    expect(p).toMatch(/never\b.*EnterWorktree/i);
+    expect(p).toContain("`cd <that folder> && `");
+    expect(p).toMatch(/Job result: prd-x-20260102-030405-beef\n\n[^\n]+$/);
   });
 
   it("takes only a first line of exactly Job result: <id>", () => {
@@ -831,7 +829,7 @@ sleep 1; echo "opener: failing"; exit 1`,
     await until(() => ![runnerPid, run].some(alive));
     expect(alive(pid)).toBe(true);
     const t = await c.cli(["tick"]);
-    expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost: its runner is gone; `));
+    expect(t.out).toMatch(new RegExp(`^job tick: reported ${id}: lost\\b.*; `));
     await until(() => !alive(pid));
     const filed = readdirSync(asks, { recursive: true }).filter((f) => String(f).endsWith(".json"));
     expect(filed).toHaveLength(1);

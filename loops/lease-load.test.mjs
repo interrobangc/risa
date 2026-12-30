@@ -106,7 +106,7 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     const [quietPolls, earlyPolls, slicePolls] = ["quiet", "quiet-early", "quiet-slice"].map(pollLog);
     const q = quiet("quiet", { ...extra, ...quietPolls.env });
     await until(
-      () => q.err.includes("waiting for the 1-minute load"),
+      () => /waiting\b.*1-minute load/.test(q.err),
       10_000,
       () => q.err,
     );
@@ -122,7 +122,7 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     setLoad(load, "7.00 18.00 20.00\n");
     const slice = start(["hold", "check", "--label", "slice check"], { ...extra, ...slicePolls.env });
     await until(
-      () => slice.err.includes("A quiet run holds new check takes off"),
+      () => slice.err.includes("A quiet run holds"),
       10_000,
       () => slice.err,
     );
@@ -208,7 +208,7 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
       RISA_LEASE_EXPECT: "10",
     });
     await until(
-      () => holdLine(short) || short.err.includes("A quiet run holds new check takes off"),
+      () => holdLine(short) || short.err.includes("A quiet run holds"),
       10_000,
       () => short.err,
     );
@@ -227,7 +227,7 @@ describe("a quiet run gets a quiet machine (RISA-4065)", SLOW, () => {
     });
     expect(await q.exit).toBe(0);
     expect(q.seen()).toBe("40.00 0");
-    expect(q.err).toMatch(/past its ceiling .* at a 1-minute load of 40\.00/);
+    expect(q.err).toMatch(/past its ceiling .* 40\.00/);
   });
 });
 
@@ -296,7 +296,7 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     });
     await until(() => slices.every((p) => p.err.includes("Expected wait")));
     const land = check("landing", order, { ...extra, [PRIORITY_VAR]: "1" });
-    await until(() => land.err.includes("waiting as a landing's check"));
+    await until(() => land.err.includes("as a landing's check"));
     // A slice's round that began before the landing queued could still claim the freed slot
     // past it (RISA-3332): wait for two beats of each slice, so its next round began after.
     const beat = (p) => {

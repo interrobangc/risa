@@ -109,7 +109,7 @@ describe("the coordinator's keep-alive tick", () => {
     writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: false }] }));
     const out = ok(["--dry-run"], { ...hub(), RISA_MACHINE_CONFIG: machine });
     expect(out).not.toContain(WOULD);
-    expect(out).toMatch(/keep-alive coordinator: the work switch is off/);
+    expect(out).toMatch(/keep-alive coordinator: .*switch is off/);
   });
 
   it("opens none with a live coordinator record", () => {

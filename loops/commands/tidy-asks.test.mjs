@@ -250,12 +250,10 @@ describe("tidy-cli.ts and a moved asks folder", () => {
       mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
       writeFileSync(join(main, ".loops", ".asks", "a1.json"), '{"id":"a1","text":"Mine."}\n');
       writeFileSync(join(dir, IMPORTING), `${process.pid} live`);
-      expect(ok(env, ["--yes"])).toMatch(/: a move is running: left for the next run$/m);
+      expect(ok(env, ["--yes"])).toMatch(/: a move is running\b.*next run$/m);
       expect(files(dir)).toEqual(["a1.json"]);
       rmSync(join(dir, IMPORTING));
-      expect(ok({ ...env, RISA_HUB_URL: DEAD }, ["--yes"])).toMatch(
-        /: the hub can't be read: left for the next run$/m,
-      );
+      expect(ok({ ...env, RISA_HUB_URL: DEAD }, ["--yes"])).toMatch(/: the hub can't be read\b.*next run$/m);
       expect(files(dir)).toEqual(["a1.json"]);
       expect(ok(env, ["--yes"])).toMatch(/^removed asks .*elsewhere.* \(1 sent ask file\)$/m);
       expect(files(dir)).toEqual([]);

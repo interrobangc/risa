@@ -41,6 +41,7 @@ import {
   loops,
   copyHub,
 } from "./dispatch-fixture.mjs";
+import { namesOf } from "../config/names.ts";
 import { lineWith } from "../test-support/line-with.ts";
 
 describe("the machine config's headless", () => {
@@ -49,7 +50,7 @@ describe("the machine config's headless", () => {
     expect(machineProblems({ repos: [], headless: ["plan", "prd"] })).toEqual([]);
     for (const bad of [["backlog"], "plan"])
       expect(machineProblems({ repos: [], headless: bad })).toEqual([
-        lineWith(/^headless: .*\bplan, prd, slice and side\b/),
+        lineWith(/^headless: /, ...namesOf("headless")),
       ]);
   });
 });

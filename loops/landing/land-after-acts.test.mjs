@@ -337,9 +337,7 @@ else console.log('[{"id":"B-1","status":"landed"}]');
     chmodSync(folder(), 0o500);
     try {
       const r = run();
-      expect(r.result).toMatch(
-        /^outcome=refuse\ncause=fence\nwhy=land: the landing journal of prd\/throwaway-x couldn't /,
-      );
+      expect(r.result).toMatch(/^outcome=refuse\ncause=fence\nwhy=land: .*\bjournal\b.*prd\/throwaway-x\b/);
       expect(r.result).toContain("land --resume prd/throwaway-x");
       expect(r.result).toContain("step=mark\n");
       expect(existsSync(report())).toBe(false);

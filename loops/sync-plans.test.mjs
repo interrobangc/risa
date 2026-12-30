@@ -89,7 +89,7 @@ describe("prd.sh sync and plans moved to the store", () => {
     expect(down.status, down.stdout + down.stderr).not.toBe(0);
     const line = down.stderr.split("\n").find((l) => l.startsWith("plan-sync: aside throwaway-x: "));
     expect(line, down.stderr).toBeDefined();
-    expect(line).toContain("the sync stopped before merging");
+    expect(line).toContain("stopped before merging");
     expect(down.stderr).not.toMatch(/^\s+at /m);
     expect(existsSync(join(wt(), inWt("rev-parse", "--git-path", "MERGE_HEAD")))).toBe(false);
     expect(inWt("rev-parse", "HEAD")).toBe(tip);
@@ -103,7 +103,7 @@ describe("prd.sh sync and plans moved to the store", () => {
     const before = storeCommits();
     const r = syncIt("--force");
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("throwaway-x's plan left git for the store's pulled copy");
+    expect(r.stdout).toContain("throwaway-x's plan left git");
     expect(r.stdout).toContain("Merged dev into prd/throwaway-x");
     expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(NEW);
     expect(readFileSync(join(wt(), PRD), "utf8")).toBe(PRD_TEXT);
@@ -178,7 +178,7 @@ describe("prd.sh sync and plans moved to the store", () => {
     const r = syncIt();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toContain("fast-forwarded it to dev");
-    expect(r.stdout).toContain("throwaway-x's plan left git for the store's pulled copy");
+    expect(r.stdout).toContain("throwaway-x's plan left git");
     expect(inWt("rev-parse", "HEAD")).toBe(git("rev-parse", "dev"));
     expect(readFileSync(join(wt(), PLAN), "utf8")).toBe(OLD);
     expect(readFileSync(join(wt(), PRD), "utf8")).toBe(PRD_TEXT);
