@@ -26,6 +26,7 @@ import { FIXTURE_CONFIG, sampleFoldersConfig } from "./config-fixture.mjs";
 import { GH_CI, GH_RUNS } from "./gh-runs.ts";
 import { BASE, poolCores, scaledWait } from "./test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, runShort, spawnGroup, tempDir } from "./test-temp.mjs";
+import { freshHub, linkHubClients } from "./test-hub.ts";
 import { ENTRY_POINTS, backlogFiles, copyBacklog } from "./test-backlog-files.mjs";
 
 export { GH_CI, GH_RUNS };
@@ -192,6 +193,39 @@ export function usePreparedLandRepo(prepare, { queue = false } = {}) {
     { queue },
   );
   afterAll(() => removeTemp(prepared));
+}
+
+/**
+ * Each test's own hub, for a landing of a project with a private store (its journal and landing line are on the
+ * hub): call it after useLandRepo or usePreparedLandRepo, in the same block. The hub is the process's and so its
+ * children's, on a machine named galley.
+ */
+export function useLandHub() {
+  const names = ["RISA_HUB_URL", "RISA_MACHINE_NAME", "RISA_LAND_QUEUE_FILE"];
+  let base, dropBase, drop, was;
+  const dir = tempDir("land-hub-");
+  beforeAll(async () => {
+    ({ url: base, drop: dropBase } = await freshHub(join(dir, "hub")));
+  });
+  afterAll(async () => {
+    await dropBase?.();
+    removeTemp(dir);
+  });
+  beforeEach(async () => {
+    was = names.map((name) => [name, process.env[name]]);
+    let url;
+    ({ url, drop } = await freshHub(join(root, "hub"), undefined, { template: base }));
+    linkHubClients(root);
+    Object.assign(process.env, { RISA_HUB_URL: url, RISA_MACHINE_NAME: "galley" });
+    // PGlite's folder is one process's at a time (landWith, above).
+    if (url.startsWith("pglite:")) process.env.RISA_LAND_QUEUE_FILE ??= join(root, "land-queue.json");
+  });
+  afterEach(async () => {
+    for (const [name, value] of was)
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    await drop();
+  });
 }
 
 /**

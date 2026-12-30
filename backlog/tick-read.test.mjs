@@ -9,7 +9,6 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { loadConfig } from "../loops/config/config.ts";
 import { withDeadline } from "../loops/shared/deadline.ts";
 import { storeFor } from "../loops/store/private-store-write.ts";
-import { servedFromHub } from "../loops/store/served.ts";
 import { FIXTURE_CONFIG } from "../loops/test-support/config-fixture.mjs";
 import { testTempDir } from "../loops/test-support/test-temp.mjs";
 import { listedItems } from "./command-items.ts";
@@ -84,7 +83,7 @@ it("starts no process but git, for every read and a sweep", () => {
   expect(hubItems().find((/** @type {any} */ i) => i.id === "B-2").status).toBe("landed");
 });
 
-it("gives each git call of a topic's items, and of where the journal is, no more than its caller's time has left (RISA-5694)", () => {
+it("gives each git call of a topic's items no more than its caller's time has left (RISA-5694)", () => {
   // A clone this process has not read yet, so that nothing of it is cached.
   const clones = testTempDir("tick-read-clones-");
   cpSync(side.clones, clones, { recursive: true });
@@ -99,7 +98,6 @@ it("gives each git call of a topic's items, and of where the journal is, no more
     expect(limits).not.toEqual([]);
     return Math.max(...limits);
   };
-  expect(most(() => servedFromHub({ config: config.config, env, strict: true }))).toBeLessThanOrEqual(25_000);
   expect(most(() => topicItems(config, side.dir, "garden", { env }))).toBeLessThanOrEqual(25_000);
 });
 

@@ -99,12 +99,13 @@ describe("claimIn", () => {
   beforeAll(async () => {
     ({ url, drop: dropHub } = await freshHub(join(root, "claim-hub")));
   }, scaledWait(60_000));
-  const envOf = (/** @type {string} */ name) => ({
-    PATH: process.env.PATH ?? "",
-    HOME: join(root, name, "home"),
-    RISA_CONFIG: SAMPLE_CONFIG,
-    RISA_HUB_URL: url,
-  });
+  const envOf = (/** @type {string} */ name) =>
+    toolChildEnv({
+      PATH: process.env.PATH ?? "",
+      HOME: join(root, name, "home"),
+      RISA_CONFIG: SAMPLE_CONFIG,
+      RISA_HUB_URL: url,
+    });
 
   /** One machine's claimIn in its own process. */
   const racer = (/** @type {string} */ name) =>
@@ -114,7 +115,7 @@ describe("claimIn", () => {
       const r = claimIn(null, { project: "orchard", topic: "cider-press", machine: ${JSON.stringify(name)} });
       console.log(JSON.stringify(r.holder));`;
       const child = spawnGroup("node", ["--input-type=module", "-e", code], {
-        env: toolChildEnv(envOf(name)),
+        env: envOf(name),
       });
       let out = "";
       let err = "";

@@ -10,6 +10,7 @@ import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { USAGE } from "./fleet-front.ts";
 import { STALE_MS, formatFleet } from "./fleet-text.ts";
 import { MAX_ROW_LANES } from "../scheduling/caps.ts";
@@ -20,6 +21,8 @@ import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-"));
 afterAll(() => removeTemp(root));
+const { url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub"));
+afterAll(dropHub);
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 
 /** A folder at ROOT/DIR holding a risa.json of CONFIG. */
@@ -97,6 +100,7 @@ const writeDigest = (
   const { lines } = digestStep({
     store: writer,
     project,
+    env: { ...process.env, RISA_HUB_URL: hubUrl },
     now,
     build: () =>
       digestOf({
@@ -155,6 +159,7 @@ const env = toolChildEnv({
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
   RISA_MACHINE_CONFIG: machineConfig("machine.json", [bakery, cellar]),
   RISA_INBOX_STORE: join(root, "reader-clones"),
+  RISA_HUB_URL: hubUrl,
 });
 const fleet = (/** @type {string[]} */ args, over = {}, main = bakery) =>
   spawnSync("node", [FLEET, "--main", main, ...args], { encoding: "utf8", env: { ...env, ...over } });

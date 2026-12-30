@@ -27,6 +27,7 @@ import {
   commit,
   GH_CI,
   GH_RUNS,
+  useLandHub,
   usePreparedLandRepo,
 } from "../test-support/land-fixture.mjs";
 
@@ -475,36 +476,39 @@ describe("landing/land.sh in the landing queue: local landings", () => {
     expect(entries()).toEqual([]);
   });
 
-  it("a store topic's plan landing with nothing committed never joins", () => {
-    const store = join(root, "store.git");
-    spawnSync("git", ["init", "-q", "--bare", store]);
-    const cfg = JSON.parse(readFileSync(config, "utf8"));
-    writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
-    const REAL = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
-    commit(
-      {
-        "loops/commands/backlog-front.ts": `import { spawnSync } from "node:child_process";
+  describe("of a project with a private store", () => {
+    useLandHub();
+    it("a store topic's plan landing with nothing committed never joins", () => {
+      const store = join(root, "store.git");
+      spawnSync("git", ["init", "-q", "--bare", store]);
+      const cfg = JSON.parse(readFileSync(config, "utf8"));
+      writeFileSync(config, JSON.stringify({ ...cfg, inbox: { repo: store, planning: true } }, null, 2));
+      const REAL = new URL("../commands/backlog-front.ts", import.meta.url).pathname;
+      commit(
+        {
+          "loops/commands/backlog-front.ts": `import { spawnSync } from "node:child_process";
 const a = process.argv.slice(2);
 if (a[0] === "plans" && a[1] === "status") console.log("saved");
 else if (a[0] === "plans") process.exit(spawnSync("node", [${JSON.stringify(REAL)}, ...a], { stdio: "inherit" }).status ?? 1);
 else console.log("[]");
 `,
-      },
-      "the stub backlog",
-    );
-    git("worktree", "add", "-q", "-b", "plan/throwaway-p", join(repo, ".loops", "plan-throwaway-p"), "dev");
-    const r = landPlan();
-    expect(r.status, out(r)).toBe(0);
-    expect(r.stdout).toContain("plan/throwaway-p has nothing more to land");
-    expect(out(r)).not.toContain("landing queue");
-    expect(queue()).toBe(null);
-    const clones = readdirSync(join(root, "clones"));
-    expect(clones).toHaveLength(1);
-    expect(
-      execFileSync("git", ["-C", join(root, "clones", clones[0]), "remote", "get-url", "origin"], {
-        encoding: "utf8",
-      }).trim(),
-    ).toBe(store);
+        },
+        "the stub backlog",
+      );
+      git("worktree", "add", "-q", "-b", "plan/throwaway-p", join(repo, ".loops", "plan-throwaway-p"), "dev");
+      const r = landPlan();
+      expect(r.status, out(r)).toBe(0);
+      expect(r.stdout).toContain("plan/throwaway-p has nothing more to land");
+      expect(out(r)).not.toContain("landing queue");
+      expect(queue()).toBe(null);
+      const clones = readdirSync(join(root, "clones"));
+      expect(clones).toHaveLength(1);
+      expect(
+        execFileSync("git", ["-C", join(root, "clones", clones[0]), "remote", "get-url", "origin"], {
+          encoding: "utf8",
+        }).trim(),
+      ).toBe(store);
+    });
   });
 
   it("a push origin refuses once (a backlog commit landed meanwhile) syncs, pushes again and origin holds the merge", () => {

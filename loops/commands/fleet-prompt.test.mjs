@@ -1,7 +1,7 @@
 // The backlog prompt's fleet block (./fleet-prompt-lines.ts, RISA-794): two throwaway
 // repos of fictional projects (bakery and orchard) on one temp machine config and a temp
-// bare repo standing in for the inbox store, holding both digests, a ledger and ranks
-// for bakery. Each renders `prompt.sh backlog` from the store's last fetched copy; with
+// bare repo standing in for the inbox store, holding a ledger and ranks for bakery, both digests
+// on a hub. Each renders `prompt.sh backlog` from the hub and the store's last fetched copy; with
 // no digest or no store the render is byte-equal to one whose block's command prints
 // nothing. Never ~/.risa, never the network. All projects, machines and words are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
 import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
 import { sectionOf } from "../shared/headings.ts";
@@ -18,11 +18,15 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { freshHub, linkHubClients, setDigest } from "../test-support/test-hub.ts";
 
 const compileCache = useCompileCache();
 
 const root = realpathSync(tempDir("fleet-prompt-"));
 afterAll(() => removeTemp(root));
+linkHubClients(root);
+const { url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub"));
+afterAll(dropHub);
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const cmd = sample.tool.prd;
 
@@ -51,16 +55,14 @@ const bareStore = (/** @type {string} */ name) => {
 };
 const { remote, store } = bareStore("store.git");
 const digest = (/** @type {string} */ project, /** @type {string[]} */ topics) =>
-  digestText(
-    digestOf({
-      project,
-      machine: "mac-a",
-      now: Date.now(),
-      facts: { rows: topics.map((topic) => ({ topic, state: "planned", flags: [], after: [], waiting: 0 })) },
-    }),
-  );
-store.write("bakery.status.json", () => digest("bakery", ["bakery-1", "bakery-2"]), "digest bakery", quiet);
-store.write("orchard.status.json", () => digest("orchard", ["orchard-1"]), "digest orchard", quiet);
+  digestOf({
+    project,
+    machine: "mac-a",
+    now: Date.now(),
+    facts: { rows: topics.map((topic) => ({ topic, state: "planned", flags: [], after: [], waiting: 0 })) },
+  });
+await setDigest(hubUrl, digest("bakery", ["bakery-1", "bakery-2"]));
+await setDigest(hubUrl, digest("orchard", ["orchard-1"]));
 const { ledger } = addPref(parseLedger(null), {
   text: "Bread before the holidays.",
   scope: "bakery",
@@ -96,7 +98,9 @@ ranks = setRank(ranks, {
 }).ranks;
 store.write(RANKS_FILE, () => renderRanks(ranks), "ranks", quiet);
 
-// A store with no digest: an inbox file and a ranks file only.
+// A fleet with no digest: a hub of its own, and a store of an inbox file and a ranks file only.
+const emptyHub = await freshHub(join(root, "empty-hub"));
+afterAll(emptyHub.drop);
 const empty = bareStore("empty.git");
 empty.store.write("pantry.md", () => "# pantry\n", "seed", quiet);
 empty.store.write(RANKS_FILE, () => renderRanks(ranks), "ranks", quiet);
@@ -130,6 +134,7 @@ const env = childEnv({
   RISA_MACHINE_NAME: "mac-a",
   RISA_MACHINE_CONFIG: machineConfig("machine.json", [bakery, orchard]),
   RISA_INBOX_STORE: clones,
+  RISA_HUB_URL: hubUrl,
 });
 // The render reads the last fetched copy: fetch it once, as the message watcher would.
 storeFor(remote, { env }).names();
@@ -233,7 +238,10 @@ describe("the backlog prompt's fleet block", () => {
   });
 
   it("a store with no digest, and no store, render byte-equal to the block printing nothing", () => {
-    const pantryEnv = { RISA_MACHINE_CONFIG: machineConfig("pantry.json", [pantry, loner]) };
+    const pantryEnv = {
+      RISA_MACHINE_CONFIG: machineConfig("pantry.json", [pantry, loner]),
+      RISA_HUB_URL: emptyHub.url,
+    };
     const withEmpty = render(pantry, pantryEnv);
     expect(withEmpty).toBe(stubbed(pantry, pantryEnv));
     expect(withEmpty).not.toContain("The fleet");
@@ -248,7 +256,7 @@ describe("the backlog prompt's fleet block", () => {
     expect(alone).not.toContain("messages --wait");
   });
 
-  it("makes no network call: a rank pushed after the last fetch isn't shown, and a moved remote still renders", () => {
+  it("asks no store over the network: a rank pushed after the last fetch isn't shown, and a moved remote still renders", () => {
     const before = render(bakery);
     store.write(
       RANKS_FILE,

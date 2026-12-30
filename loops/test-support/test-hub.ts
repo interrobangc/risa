@@ -4,7 +4,9 @@
 // risa_hub_test_p<pid>_…, outside test-db.mjs's worktree prefix (risa_test_), carrying the
 // pid of the process that made it: `risa tidy` drops it once that process is gone, never
 // while it is alive.
-import { cpSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { connect, migrate } from "../store/hub-db.ts";
 import { hubDbName } from "./test-db.mjs";
 
@@ -124,6 +126,36 @@ export async function setClaims(url: string, claims: Record<string, any>[]): Pro
       );
   } finally {
     await db.end();
+  }
+}
+
+/** The hub at URL holds DIGEST as its project's, in place of an earlier one. */
+export async function setDigest(
+  url: string,
+  digest: { project: string } & Record<string, any>,
+): Promise<void> {
+  const db = await connect(url);
+  try {
+    await db.query("delete from records where kind = 'digest' and key = $1", [digest.project]);
+    await db.query(
+      "insert into records (kind, key, record, at) values ('digest', $1, $2::text::jsonb, now())",
+      [digest.project, JSON.stringify(digest)],
+    );
+  } finally {
+    await db.end();
+  }
+}
+
+/** The hub client packages at their real folders (pnpm's versioned copies), which an install beside the run never relinks. */
+const HUB_CLIENTS = ["postgres", "@electric-sql/pglite"];
+const NODE_MODULES = fileURLToPath(new URL("../../node_modules", import.meta.url));
+
+/** Puts the hub client packages where a copy of loops/ under DIR resolves them: DIR's own node_modules. */
+export function linkHubClients(dir: string): void {
+  for (const name of HUB_CLIENTS) {
+    const link = join(dir, "node_modules", name);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(realpathSync(join(NODE_MODULES, name)), link);
   }
 }
 

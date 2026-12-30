@@ -9,9 +9,9 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
-import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import { questionHash, recordVerdict, useRecord } from "../review/door.ts";
+import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
@@ -19,32 +19,28 @@ import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-hard-"));
 afterAll(() => removeTemp(root));
+const { url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub"));
+afterAll(dropHub);
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
 
-// The home dispatchers' digests: bakery (bakery-1) and orchard (flavor-3, flavor-4), on "work".
-const writer = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "digest-clones") } });
+// The home dispatchers' digests, on the hub: bakery (bakery-1) and orchard (flavor-3, flavor-4), on "work".
 const publish = (/** @type {string} */ project, /** @type {string[]} */ topics) =>
-  writer.write(
-    `${project}.status.json`,
-    () =>
-      digestText(
-        digestOf({
-          project,
-          machine: "mac-a",
-          account: "work",
-          now: Date.now(),
-          facts: {
-            rows: topics.map((topic) => ({ topic, state: "planned", flags: [], after: [], waiting: 0 })),
-          },
-        }),
-      ),
-    `digest ${project}`,
-    { log: () => {} },
+  setDigest(
+    hubUrl,
+    digestOf({
+      project,
+      machine: "mac-a",
+      account: "work",
+      now: Date.now(),
+      facts: {
+        rows: topics.map((topic) => ({ topic, state: "planned", flags: [], after: [], waiting: 0 })),
+      },
+    }),
   );
-publish("bakery", ["bakery-1"]);
-publish("orchard", ["flavor-3", "flavor-4"]);
+await publish("bakery", ["bakery-1"]);
+await publish("orchard", ["flavor-3", "flavor-4"]);
 
 // The skeptic store: hard records, the question Fable answered.
 const skepticDir = join(root, "skeptic");
@@ -94,6 +90,7 @@ const ENV = toolChildEnv({
   RISA_MACHINE_CONFIG: machineConfig,
   RISA_MACHINE_NAME: "mac-a",
   RISA_INBOX_STORE: join(root, "mac-a", "clones"),
+  RISA_HUB_URL: hubUrl,
   RISA_SESSION: "backlog",
   RISA_SKEPTIC_DIR: skepticDir,
 });
