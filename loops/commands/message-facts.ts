@@ -314,7 +314,7 @@ export function sendFacts(
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
     chatOf: () => {
       const shared = sharedOf(main, env);
-      return shared.on && !backlogLiveIn(sessionsDirFor(main, env)) ? shared.main : null;
+      return shared.on ? shared.main : null;
     },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;

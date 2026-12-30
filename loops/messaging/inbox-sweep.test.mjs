@@ -123,7 +123,7 @@ describe("the inbox sweep", () => {
     expect(calls).toEqual([{ session: SESSION, ids: [kept.id] }]);
   });
 
-  it("gives a coordinator back what it sent a backlog chat that closed before reading it (RISA-5878)", async () => {
+  it("gives a coordinator back what it sent its backlog chat just before the project shared another's (RISA-5878)", async () => {
     const main = testTempDir("inbox-sweep-");
     const dir = sessionMailbox(main, "coordinator", {});
     const from = { project: "sample", machine: "beta", session: "coordinator" };

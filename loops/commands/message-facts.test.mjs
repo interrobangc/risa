@@ -257,14 +257,14 @@ describe("a send with no address, to the own project", () => {
   });
 });
 
-it("the chat a project shares is named only while no backlog session of its own is live here (RISA-5878)", () => {
+it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {
   const chatOf = () => sendFacts(main, { env }).chatOf();
   expect(chatOf()).toBeNull();
   vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
   onTestFinished(() => void vi.mocked(sharedOf).mockReset());
   expect(chatOf()).toBe("mill");
   session("backlog", { kind: "backlog" });
-  expect(chatOf()).toBeNull();
+  expect(chatOf()).toBe("mill");
 });
 
 describe("the command's --to", () => {

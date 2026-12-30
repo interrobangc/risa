@@ -56,8 +56,8 @@ export type SendFacts = Naming & {
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
-   * The project whose backlog session is this own project's too, while none of its own is live here; null: it has
-   * its own. Asked only of its coordinator's send to `backlog`, which would come back to that coordinator unseen.
+   * The project whose backlog session is this own project's too; null: it has its own. Its own old chat, while that
+   * closes, isn't written to either: it may end before it reads. Asked only of its coordinator's send to `backlog`, which would come back to that coordinator unseen.
    */
   chatOf: () => string | null;
   /**
@@ -199,7 +199,7 @@ function sendWork(
     const chat = facts.chatOf();
     if (chat)
       throw new MessageError(
-        `not sent: ${project} shares ${chat}'s backlog session and has none of its own: write to it with \`${toolCmd.prd} message ${chat} --to backlog "<text>"\``,
+        `not sent: ${project} shares ${chat}'s backlog session: write to it with \`${toolCmd.prd} message ${chat} --to backlog "<text>"\``,
       );
   }
   const message = {
