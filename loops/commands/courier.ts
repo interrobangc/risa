@@ -68,7 +68,7 @@ async function project(name: string, what: string, env: NodeJS.ProcessEnv): Prom
   if (what === "off") {
     const { changed, ended } = await hub("console.switch", { project: name, on: false });
     console.log(
-      `${name}: phone chat ${changed ? "switched off" : "was off already: nothing changed"}` +
+      `${name}: phone chat ${changed ? "switched off" : `was off already${ended ? "" : ": nothing changed"}`}` +
         (ended ? `; ${messages(ended)} nobody had picked up ended as not delivered` : ""),
     );
     return 0;
@@ -112,7 +112,7 @@ async function main([word = "", ...more]: string[], env: NodeJS.ProcessEnv): Pro
     try {
       return await project(name, what, env);
     } catch (e) {
-      console.error(`${name}: phone chat's switch can't be reached: ${e instanceof Error ? e.message : e}`);
+      console.error(`${name}: phone chat's switch failed: ${e instanceof Error ? e.message : e}`);
       return 1;
     }
   const command = Object.hasOwn(commands, word) ? commands[word] : undefined;

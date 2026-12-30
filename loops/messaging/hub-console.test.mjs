@@ -147,6 +147,7 @@ describe("console.switch", () => {
     await expect.poll(() => heard).toContain(project);
     await stop?.();
     await expect(call("console.switch", { project, on: "off" })).rejects.toThrow("neither true nor false");
+    await expect(call("console.switch", { project, on: null })).rejects.toThrow("neither true nor false");
   });
 });
 

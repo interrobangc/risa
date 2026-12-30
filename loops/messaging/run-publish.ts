@@ -24,8 +24,6 @@ const STOP_MS = 2_000;
 const READ_BYTES = 1024 * 1024;
 /** How long after a Stop its answer may still come to the file, and how long a file is left alone before it counts as over. */
 const SETTLE_MS = 10_000;
-/** How long a conversation is left alone once its project was found switched off: the courier's next pass is due by then. */
-const OFF_MS = 5_000;
 /** A hub call out longer than this holds every conversation up. */
 const HELD_UP_MS = 2_000;
 
@@ -127,6 +125,7 @@ export function startPublisher(
     connect,
     call: hubCall,
     projects,
+    passMs,
     tickMs = TICK_MS,
     now = Date.now,
   }: {
@@ -137,6 +136,8 @@ export function startPublisher(
     call: (db: Db, op: CourierOp, args: any) => Promise<any>;
     /** The projects switched on, with their folders, as the courier's last pass knew them. */
     projects: () => Project[];
+    /** How often the courier passes: by then a project switched off is out of PROJECTS. */
+    passMs: number;
     tickMs?: number;
     now?: () => number;
   },
@@ -368,7 +369,7 @@ export function startPublisher(
       if (answer.refused === "off") {
         // Switched off since the courier's last pass, whose next one ends this. On again, the hub is asked anew.
         f.stored = null;
-        f.retryAt = now() + OFF_MS;
+        f.retryAt = now() + passMs;
         return false;
       }
       const { owner } = answer;

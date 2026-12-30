@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { freshHub } from "../test-support/test-hub.ts";
-import { envelope, switchedProject, takeAsk } from "./console-fixture.ts";
+import { appendAsk, envelope, switchedProject, takeAsk } from "./console-fixture.ts";
 
 const SERVER = process.env.RISA_TEST_PG_URL ?? "";
 const ROUNDS = 10;
@@ -14,15 +14,17 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
   let a;
   /** @type {any} */
   let b;
+  /** @type {any} */
+  let c;
   /** @type {() => Promise<void>} */
   let drop = async () => {};
   beforeAll(async () => {
     const hub = await freshHub("", SERVER);
     drop = hub.drop;
-    [a, b] = await Promise.all([connect(hub.url), connect(hub.url)]);
+    [a, b, c] = await Promise.all([connect(hub.url), connect(hub.url), connect(hub.url)]);
   });
   afterAll(async () => {
-    await Promise.all([a?.end(), b?.end()]);
+    await Promise.all([a?.end(), b?.end(), c?.end()]);
     await drop();
   });
 
@@ -86,7 +88,7 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
       const [, taken] = await Promise.all([
         OPS["console.switch"](a, { project, on: false }),
         OPS["console.take"](b, takeAsk(project)),
-        OPS["console.send"](b, racing),
+        OPS["console.send"](c, racing),
       ]);
       const got = new Set(taken.messages.map((/** @type {any} */ m) => m.id));
       for (const e of [sent, racing])
@@ -94,20 +96,38 @@ describe.skipIf(!SERVER)("two callers of the console's mailbox", () => {
     }
   });
 
-  it("a send that found the project on is ended by the switch to off that waits for it", async () => {
+  /** WORK done in a transaction of b's that has read the switch and is still open as a's switch to off comes: its answer. */
+  async function offDuring(/** @type {string} */ project, /** @type {(t: any) => Promise<unknown>} */ work) {
+    const [{ pid }] = await a.query("select pg_backend_pid() as pid");
+    /** @type {Promise<any>} */
+    let off = Promise.resolve();
+    await b.tx(async (/** @type {any} */ t) => {
+      // As every release reads it, with no lock of its own.
+      await t.query("select 1 from console_projects where project = $1", [project]);
+      off = OPS["console.switch"](a, { project, on: false });
+      off.catch(() => {});
+      const waits = "select pg_backend_pid() = any(pg_blocking_pids($1::int)) as yes";
+      await expect.poll(async () => (await t.query(waits, [pid]))[0].yes, { timeout: 8_000 }).toBe(true);
+      await work({ ...b, query: t.query.bind(t), tx: (/** @type {any} */ f) => f(t) });
+    });
+    return off;
+  }
+
+  it("a switch to off waits for a send that found the project on, and ends its message", async () => {
     const project = await switchedProject(a);
     const e = envelope({ project });
-    let off = Promise.resolve(/** @type {any} */ (null));
-    await b.tx(async (/** @type {any} */ t) => {
-      // The send's own transaction, held open once it has written its row.
-      await OPS["console.send"]({ query: t.query.bind(t), tx: (/** @type {any} */ f) => f(t) }, e);
-      off = OPS["console.switch"](a, { project, on: false });
-      await expect
-        .poll(async () => (await t.query("select 1 from pg_locks where not granted")).length)
-        .toBeGreaterThan(0);
-    });
-    expect(await off).toEqual({ changed: true, ended: 1 });
+    expect(await offDuring(project, (t) => OPS["console.send"](t, e))).toEqual({ changed: true, ended: 1 });
     expect((await OPS["console.lookup"](a, e)).state).toBe("refused");
+  });
+
+  it("a switch to off waits for an append that found the project on, and its conversation isn't caught up after", async () => {
+    const project = await switchedProject(a);
+    const ask = appendAsk(project, { to: 10, end: true });
+    await offDuring(project, (t) => OPS["run_turns.append"](t, ask));
+    const { [ask.conversation]: log } = await OPS["run_turns.positions"](a, {
+      conversations: [ask.conversation],
+    });
+    expect(log).toMatchObject({ position: 10, caughtUp: false });
   });
 
   it("two names binding one conversation: one owner, told to both", async () => {

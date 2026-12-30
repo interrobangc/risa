@@ -395,6 +395,7 @@ export async function runCourier(
     connect,
     call: hubCall,
     projects: () => switched,
+    passMs,
     ...(now ? { now } : {}),
   });
   const door = await listenCourier(answer, { env, log });

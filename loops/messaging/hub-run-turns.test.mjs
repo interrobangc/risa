@@ -171,6 +171,23 @@ describe("which table serves a conversation", () => {
     expect(await storeOf(conversation)).toBe("run_turns");
   });
 
+  it("is the old one for an open conversation once its project is off, until it is on and at the end again", async () => {
+    const project = await switchedProject(db);
+    const ask = appendAsk(project, { to: 10, end: true });
+    const over = appendAsk(project, { conversation: `over-${project}`, to: 10, end: true, closedAt: ago(0) });
+    await append(ask);
+    await append(over);
+    expect(await storeOf(ask.conversation)).toBe("run_turns");
+    await call("console.switch", { project, on: false });
+    expect(await append({ ...ask, from: 10, to: 20 })).toEqual({ refused: "off" });
+    expect(await storeOf(ask.conversation)).toBe("session_turns");
+    expect(await storeOf(over.conversation)).toBe("run_turns");
+    await call("console.switch", { project });
+    expect(await storeOf(ask.conversation)).toBe("session_turns");
+    await append({ ...ask, from: 10, to: 20 });
+    expect(await storeOf(ask.conversation)).toBe("run_turns");
+  });
+
   it("moves nowhere for entries that are no list", async () => {
     const project = await switchedProject(db);
     const ask = appendAsk(project, { to: 10, end: true });

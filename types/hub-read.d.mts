@@ -395,7 +395,8 @@ export interface CourierRow {
  * Which store to read, for each conversation one and never both: this one once its `run_logs` row has a
  * `caught_up_at`, else `session_turns`. But `session_turns` too while that row has a `closed_at` and `session_turns`
  * has a turn of the conversation (its `run`) with an `at` after it: someone resumed it by hand, outside Risa, and
- * only `session_turns` follows it until a run of Risa's holds it again.
+ * only `session_turns` follows it until a run of Risa's holds it again. Switching a project off empties
+ * `caught_up_at` of its open conversations, so they are read in `session_turns` until it is on and caught up again.
  */
 export interface RunTurnRow {
   seq: number;

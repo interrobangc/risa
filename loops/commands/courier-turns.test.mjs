@@ -278,8 +278,10 @@ it("switched off in mid-run it ends with no fault told, and on again all said me
   expect(called.filter((op) => op === "run_turns.append")).toHaveLength(appends);
   expect(await textsOf(m)).toEqual(["one"]);
   expect(lines.filter((l) => /isn't published|publishing failed|pass failed/.test(l))).toEqual([]);
+  expect((await logOf(scout.conversation)).caught_up_at).toBeNull();
   await call(db, "console.switch", { project: m.project });
   await soon(() => textsOf(m)).toEqual(["one", "two"]);
+  await soon(async () => (await logOf(scout.conversation)).caught_up_at).not.toBeNull();
 });
 
 describe.runIf(process.env.RISA_TEST_PG_URL)("the process", () => {

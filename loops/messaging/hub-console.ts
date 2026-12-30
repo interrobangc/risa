@@ -18,7 +18,8 @@
 // - console.queued({ projects }): what waits in them, and which are switched on.
 // - console.expire(), courier.beat({ machine, … }), courier.last({ machine }).
 // - console.switch({ project, on }): the project's messages take this path (ON left out: they do), or no longer.
-//   Off, what still waits for it is refused in the same transaction; a claimed message stays as it is.
+//   Off, what still waits for it is refused in the same transaction and its open conversations are no longer caught up
+//   in run_logs, so a reader goes back to session_turns; a claimed message stays as it is.
 // - console.switched({ project }): since when it is on, and what waits.
 import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
@@ -154,13 +155,14 @@ const beatRuns = async (t: Tx, { project, name }: Owner, but = ""): Promise<Cour
 /** The words a program without phone chat is refused with. */
 export const noChatWords = (program: string) => `${program} agents can't take chat yet`;
 
+/** How long a switch to off waits for the sends and appends under way; then it fails, nothing changed. */
+const OFF_WAIT_MS = 10_000;
 /** What a message still waiting is refused with as its project is switched off. */
 const OFF_WORDS = "phone chat was switched off for this project before anyone picked it up";
 
 /** Why E's message can't be taken at all, or null. */
 async function refusal(t: Tx, e: ConsoleEnvelope): Promise<string | null> {
-  // Held until this send commits: a switch to off waits for it, and so finds its message among those it ends.
-  const [on] = await t.query("select 1 from console_projects where project = $1 for share", [e.project]);
+  const [on] = await t.query("select 1 from console_projects where project = $1", [e.project]);
   if (!on) return "this project doesn't take phone chat this way yet";
   if (e.text.length > MAX_CONSOLE_TEXT)
     return `too long: ${e.text.length} characters, and a message takes at most ${MAX_CONSOLE_TEXT}`;
@@ -443,10 +445,16 @@ export type Switched = { changed: boolean; ended: number };
 
 async function switchTo(db: Db, a: any): Promise<Switched> {
   need("console.switch", a, "project");
-  const on = a.on ?? true;
+  const on = a.on === undefined ? true : a.on;
   if (typeof on !== "boolean") throw new Error("console.switch: on is neither true nor false");
   await needConsole(db);
   return db.tx(async (t) => {
+    if (!on) {
+      // Each send and append, an older release's too, has read this table and so holds it until it commits: none under
+      // way is missed below, and one that comes later finds the project off.
+      await t.exec(`set local lock_timeout = ${OFF_WAIT_MS}`);
+      await t.exec("lock table console_projects in access exclusive mode");
+    }
     const rows = await t.query(
       on
         ? "insert into console_projects (project) values ($1) on conflict (project) do nothing returning project"
@@ -461,6 +469,16 @@ async function switchTo(db: Db, a: any): Promise<Switched> {
            where project = $1 and state = 'queued' returning project`,
           [a.project, OFF_WORDS],
         );
+    if (!on) {
+      // What is said from now on is in session_turns alone. A closed conversation is whole here, and one resumed since
+      // is told by its later turns there.
+      const left = await t.query(
+        `update run_logs set caught_up_at = null
+         where project = $1 and caught_up_at is not null and closed_at is null returning project`,
+        [a.project],
+      );
+      if (left.length) await t.query("select pg_notify('run_turns', $1)", [a.project]);
+    }
     await notify(t, [...rows, ...ended]);
     return { changed: rows.length > 0, ended: ended.length };
   });

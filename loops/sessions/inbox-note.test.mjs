@@ -46,11 +46,12 @@ describe("a mail note's words (the inbox sweep posts them)", () => {
   };
   const ADVICE = "Messages from other projects' backlog sessions";
 
-  it("says how to answer the console where a message came through it, and nowhere else", () => {
-    const answers = (/** @type {string} */ note) => note.includes("from the console with");
-    expect(answers(messagesNote([signed, peer], 0, Date.now(), KEY))).toBe(true);
+  it("says how to answer a message from the console, and a wait's note asks for no answer", () => {
+    const answers = (/** @type {string} */ note) => note.includes("message --reply <id>");
+    expect(answers(messagesNote([signed], 0, Date.now(), KEY))).toBe(true);
     expect(answers(sessionNote([signed], 0, Date.now(), KEY))).toBe(true);
-    expect(answers(messagesNote([peer], 0, Date.now(), KEY))).toBe(false);
+    const wait = { ...peer, via: "wait" };
+    expect(answers(sessionNote([wait], 0, Date.now(), KEY, () => true))).toBe(false);
   });
 
   it("gives a console message that verifies under the key as the user's word, not under the advice header", () => {
