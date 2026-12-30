@@ -10,7 +10,7 @@ import { adapterFor, programOf } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { COORDINATOR } from "./coordinator-live.ts";
 import { programFor } from "./program-choice.ts";
-import { releaseMarks, scriptLoops } from "./release-script.ts";
+import { modelByWords, releaseMarks, scriptLoops } from "./release-script.ts";
 import { RequestsDown, readAllRequests, requestModel } from "./request-store.ts";
 import type { SessionRequest } from "./request-store.ts";
 
@@ -20,7 +20,7 @@ export const askerOf = (r: SessionRequest): string | null =>
 
 /** The command that files R again. */
 export const retryCommand = (r: SessionRequest) =>
-  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief ? " --brief <file>" : ""}${r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
+  `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief ? " --brief <file>" : ""}${r.modelAsked || r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
 
 /** What came of a request, for its asker. */
 export type RequestOutcome = "opened" | "ended" | "refused" | "failed" | "up";
@@ -78,10 +78,11 @@ export function requestLine({
   const role = r.role ? ` --role ${r.role}` : "";
   const words = program.startWords({ model: r.model, remote: r.remote }).map(sh).join(" ");
   const cli = other ? ` --cli ${other}` : "";
+  const by = modelByWords(wrapper, r.modelAsked ? "asked" : undefined);
   // The prompt is rendered in a checked assignment first: as an argument, a failing
   // "$(…)" doesn't stop the wrapper, so a task with a bad brief would open with none.
   // The line execs the wrapper itself, which exits once the background session is listed.
-  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role}${mark} --managed --headless${cli} -- ${words} "$prompt"`;
+  return `cd ${sh(main)} && prompt="$(${prompt})" && exec ${sh(wrapper)} ${r.session} --kind backlog${role}${mark} --managed${by} --headless${cli} -- ${words} "$prompt"`;
 }
 
 /** `s` in at most `n` characters, its end cut to an ellipsis. */

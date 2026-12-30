@@ -69,8 +69,9 @@ echo "Reopened in the background."
 const PROMPT_SH = "#!/usr/bin/env bash\n";
 // session.sh: records its arguments. A background launch (--headless: a start, or a wake's
 // --headless --resume, wake.ts) starts unless STUB_SESSION_FAIL, failing as headless.ts
-// does; any other call fails at once, silent.
+// does; any other call fails at once, silent. It names --model-by, as a release that takes it does.
 const SESSION_SH = `#!/usr/bin/env bash
+# takes --model-by
 echo "$*" >> "$STUB_STATE/session.calls"
 [[ " $* " == *" --headless "* ]] || exit 1
 [[ -z \${STUB_SESSION_FAIL:-} ]] || { echo "headless: $1 didn't start headless: no row in time" >&2; exit 1; }

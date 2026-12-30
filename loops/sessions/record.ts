@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ModelBy } from "../roles/door.ts";
 import { processOf } from "../shared/processes.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { PAST_STALE_MS, underLock } from "../shared/update-record.ts";
@@ -31,6 +32,8 @@ export type SessionRecord = {
   lastUp?: string;
   command?: string;
   model?: string;
+  /** Who chose `model` (roles/describe.ts judges it): a person or a program that named it, or its topic's row; none: neither, or a session from before the mark. */
+  modelBy?: ModelBy;
   remote?: string;
   dir?: string;
   auto?: boolean;

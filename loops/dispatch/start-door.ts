@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { topicFolder } from "../shared/topic-folder.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
+import type { Machine } from "../config/machine.ts";
 import { Refusal, programOf } from "../providers/door.ts";
-import { countsAs, describe } from "../roles/door.ts";
-import { landerSetting, orchestratorModel } from "../build/door.ts";
+import { settingFacts } from "../build/door.ts";
 import { spendGo, writeGo } from "../scheduling/door.ts";
 import type { PickFacts } from "../scheduling/door.ts";
-import { programFor, releaseCommand, releaseScript } from "../sessions/door.ts";
-import type { LaunchFound, SessionRecord } from "../sessions/door.ts";
+import { releaseCommand, releaseScript, startChoice } from "../sessions/door.ts";
+import type { LaunchFound, SessionRecord, StartChoice } from "../sessions/door.ts";
 import { SETUP_TIMEOUT_MS } from "./cadence.ts";
 import { launchBin } from "./launch-bin.ts";
 import { adoptLaunched, removeStart } from "./launch-left.ts";
@@ -61,7 +61,7 @@ export interface StartDoor extends StepDoor {
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The project's config, or null when it doesn't load (the orchestrator's model: today's). */
+/** The project's config, or null when it doesn't load. */
 function configOrNull(env: NodeJS.ProcessEnv) {
   try {
     return loadConfig({ env }).config;
@@ -82,24 +82,26 @@ function machineOrNull(env: NodeJS.ProcessEnv) {
 }
 
 /**
- * A planner's model: its row's. An orchestrator's: lander-model.ts's answer for its row (RISA-1884); an
- * unflagged row keeps the usual one, so only the record's `landerBack` goes in.
+ * What a start of ROW's topic as KIND runs on (sessions' startChoice), by its row and its RECORD from before this
+ * start: closing a topic drops the record, so one that is there means the work goes on. Throws a Refusal for a
+ * model no program runs.
  */
-export function modelOf(
+export function choiceOf(
   kind: Job["kind"],
   row: Row | undefined,
   record: SessionRecord | null,
-  env: NodeJS.ProcessEnv,
-) {
-  if (kind === "plan") return describe("plan", { when: "open", flags: row?.flags }).model.claude ?? "";
-  return orchestratorModel({
-    when: "open",
-    row,
-    config: configOrNull(env),
-    machine: machineOrNull(env),
-    record: record ? { landerBack: record.landerBack } : null,
-  });
+  { config, machine }: { config: Record<string, any> | null; machine: Machine | null },
+): StartChoice {
+  const facts =
+    kind === "prd" ? settingFacts({ row, config, machine, record }) : { flags: row?.flags, record };
+  return startChoice({ kind, when: "open", ...facts, machine });
 }
+
+/** The two configs a choice is made by, read now. */
+export const choiceConfigs = (env: NodeJS.ProcessEnv) => ({
+  config: configOrNull(env),
+  machine: machineOrNull(env),
+});
 
 /** The real door of a start on FACTS; PLACED: the claim of the topic placed this tick, null when it is another's or none. */
 export function startDoor(facts: DoorFacts, placed: PlacedClaim | null): StartDoor {
@@ -138,22 +140,17 @@ export function startDoor(facts: DoorFacts, placed: PlacedClaim | null): StartDo
     spendGo: (topic) => spendGo(p.waveGo, topic),
     keepGo: (topic, go) => writeGo(p.waveGo, topic, go),
     launch({ kind, topic, dir }, row, record) {
-      const model = modelOf(kind, row, record, env);
-      const machine = machineOrNull(env);
-      // The program follows the model a setting names for the start, else the machine's entry for the role;
-      // a model no program runs refuses the start, said and counted as any failed one. Every kind launches
+      // A model no program runs refuses the start, said and counted as any failed one. Every kind launches
       // in the background.
-      const asked =
-        kind === "prd" ? landerSetting({ row, config: configOrNull(env), machine, record }) : undefined;
-      let agent: ReturnType<typeof programFor>;
+      let agent: StartChoice;
       try {
-        agent = programFor({ role: countsAs(kind).machine, asked, machine });
+        agent = choiceOf(kind, row, record, choiceConfigs(env));
       } catch (e) {
         if (!(e instanceof Refusal)) throw e;
         return { ok: false, said: e.message, why: e.message, cli: programOf(null) };
       }
       const wrapper = releaseScript(bin, "session.sh");
-      const line = sessionLine({ kind, topic, dir, wrapper, model, agent, headless: true });
+      const line = sessionLine({ kind, topic, dir, wrapper, agent, headless: true });
       const r = run("bash", ["-c", line], { cwd: p.main, timeout: launchLimit() });
       const why = (r.err || r.out).split("\n").pop() || `exit ${r.code ?? "timeout"}`;
       return { ok: r.ok, said: resultOf(r), why, cli: agent.cli };

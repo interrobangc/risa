@@ -193,7 +193,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // A small follow-up of a topic runs on that topic's builder model (RISA-5242).
   // Its program follows that model too: a topic built on another program's model is followed there.
   if (follows && !modelGiven) {
-    model = followModel(follows, backlog, env);
+    model = followModel(follows, h.main, backlog, env);
     program = programOn(model);
   }
   // With no --item, a rerun restores the item its record names, and that runs the same
@@ -308,12 +308,14 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     return (r.stdout ?? "").replace(/\n+$/, "");
   };
   const words = program.words({ model, permissionMode: pmode, remote: session });
+  const markWords = modelGiven ? ["--model-by", "asked"] : [];
   const sessionArgs = (headless: string[]): string[] => [
     session,
     "--kind",
     "hotfix",
     "--topic",
     name,
+    ...markWords,
     ...headless,
     "--alone",
     "start",
@@ -356,7 +358,7 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   const promptVars = Object.entries(program.promptEnv)
     .map(([k, v]) => `${k}=${v} `)
     .join("");
-  const flags = program.flags.map((f) => `${f} `).join("");
+  const flags = [...markWords, ...program.flags].map((f) => `${f} `).join("");
   const promptLine = `"$(${promptVars}${promptSh} hotfix ${name} ${q(fix || "<the fix>")})"`;
   put(
     1,

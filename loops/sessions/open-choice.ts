@@ -4,13 +4,13 @@
 //
 //   - a prd, plan or hotfix worktree's session is a background one (session.sh --headless, `claude --bg`):
 //     fresh, with the resume prompt:
-//       prd:  cd <dir> && loops/sessions/session.sh prd-<topic> [--auto] [--managed] --headless -- --model <orchestratorModelFor's> --permission-mode <p> --remote-control prd-<topic> \
+//       prd:  cd <dir> && loops/sessions/session.sh prd-<topic> [--auto] [--managed] [--model-by asked|row] --headless -- --model <its model> --permission-mode <p> --remote-control prd-<topic> \
 //               "$(loops/prompt.sh orchestrator <topic> --resume [--auto])"
-//       plan: the same with plan-<topic>, the planner's model (opus, or fable for a `design-fable` row) and "$(loops/prompt.sh plan <topic> [--auto])"
-//       hotfix: the same with hotfix-<name>, the recorded model and "$(loops/prompt.sh hotfix <name>)"
+//       plan: the same with plan-<topic>, the planner's model and "$(loops/prompt.sh plan <topic> [--auto])"
+//       hotfix: the same with hotfix-<name>, its model and "$(loops/prompt.sh hotfix <name>)"
 //   - a backlog or recovery session, always fresh in the main checkout (it holds
 //     many conversations, so --continue could resume the wrong one), on its
-//     recorded model; a researcher as a researcher (--role, its own prompt); a task is refused.
+//     recorded model (kept-model.ts); a researcher as a researcher (--role, its own prompt); a task is refused.
 //   - the tender (the lane-keeping session, kind and name `tender`), always fresh
 //     in the main checkout under the Remote Control name `tender`, on
 //     RISA_TENDER_MODEL (default sonnet) whatever the record says:
@@ -50,12 +50,8 @@
 // with any `lander` mark (fix-lander, PRD _The switch_): the closer after a lander wave, or a
 // restart of it, starts fresh with the resume prompt, never the conversation the start ended.
 //
-// An orchestrator's model (orchestratorModelFor, build/lander-model.ts, RISA-1884): opus for a record
-// with `landerBack` (a wave handed back); else its row's answer (read time-limited, as
-// plannerModelFor reads a planner's: a `lander` row takes the project's `lander.model` or the
-// machine's `sessions.landerModel`, and with neither set is as a row without the flag; a
-// `builder-fable` row takes Fable, RISA-5141); else, or when the row can't be read, the recorded
-// model, else opus.
+// The model and program of a fresh session are the one choice every start asks (start-choice.ts), by the record
+// and what its topic's row says; a resumed conversation keeps its record's.
 //
 // session.sh is named by absolute path from the checkout running the opener, so
 // a worktree older than the wrapper (not yet synced with dev) still reopens.
@@ -87,7 +83,7 @@
 // mark starts fresh):
 //   cd <dir> && <this checkout>/loops/sessions/session.sh <session> --headless --cli codex --resume [--auto] [--managed] -- "<prompt>"
 // Without one, live it is refused; dead, mode `fresh`, headless, on
-// Codex with the role's model (its `agents` entry's, else the record's),
+// that program with the role's model (its `agents` entry's, else the record's),
 // the prompt rendered for Codex (RISA_AGENT_CLI=codex), the carry-on prompt on top with
 // --carry-on:
 //   cd <dir> && <this checkout>/loops/sessions/session.sh <session> [--auto] [--managed] --headless --cli codex -- --model <m> "$([<carry-on>;] RISA_AGENT_CLI=codex loops/prompt.sh …)"
@@ -101,24 +97,23 @@
 import { execFileSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { scriptLoops } from "./release-script.ts";
+import { modelByWords, scriptLoops } from "./release-script.ts";
 import { isHeadless, readRecord } from "./record.ts";
-import { accountChoice, accountEnv, accountsProgram, adapterFor, programOf } from "../providers/door.ts";
+import { accountChoice, accountEnv, accountsProgram, adapterFor } from "../providers/door.ts";
 import { AGENT_CLI_VAR } from "./agent-cli.ts";
 import { keptStart } from "./kept-model.ts";
-import { programFor } from "./program-choice.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import { CAPTAIN_SESSION, pickCaptain } from "./captain.ts";
 import { inboxDirOf } from "./inbox-place.ts";
-import { countsAs, describe, topicOfName } from "../roles/door.ts";
+import { countsAs, topicOfName } from "../roles/door.ts";
 import { pendingPid } from "./start-claim.ts";
 import { recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
-import type { Machine } from "../config/machine.ts";
+import { startChoice } from "./start-choice.ts";
+import type { RowAsk, RowFacts, StartChoice } from "./start-choice.ts";
 import { branchKinds, configIn, loadConfig, toolCmd } from "../config/config.ts";
 import {
   DEFAULT_PERMISSION_MODE,
-  landerModelOf,
   loadMachineConfig,
   permissionModeOf,
   tenderToolsOf,
@@ -187,18 +182,8 @@ export type HeadlessFacts = {
 export type OpenFacts = {
   /** Whether the plan of TOPIC in the worktree DIR says run-through in its _Status_. */
   runsThrough: (dir: string, topic: string) => boolean;
-  /** The model TOPIC's planner opens on, MAIN its main checkout. */
-  plannerModel: (topic: string, main: string) => string | undefined;
-  /** TOPIC's registry row in MAIN's backlog (a hub read time-limited), else null. */
-  row: (topic: string, main: string, o: { config: Record<string, any>; env: NodeJS.ProcessEnv }) => unknown;
-  /** The model an orchestrator opens again on, by its row, its record and the two keys (build/lander-model.ts). */
-  orchestratorModel: (facts: {
-    when: "reopen";
-    row?: unknown;
-    config?: unknown;
-    machine?: Machine | null;
-    record?: { model?: string; landerBack?: number } | null;
-  }) => string;
+  /** What the session's topic's row says of its model. */
+  rowFacts: (ask: RowAsk) => RowFacts;
 };
 
 /** What chooseCommand and chooseMainCommand choose. */
@@ -215,8 +200,8 @@ export type Choice = {
 };
 
 /**
- * orchestrator: a prd session's model (orchestratorModelFor), plannerModel: a planner's
- * (plannerModelFor); neither given, what agent roles says for the record.
+ * CHOOSE: what a fresh session runs on (start-choice.ts), asked only for one; not given, by the record alone.
+ * FRESH: never the saved conversation (a model named now, which a resume can't take).
  */
 export function chooseCommand({
   dir,
@@ -224,12 +209,11 @@ export function chooseCommand({
   runThrough: statusAuto,
   record = null,
   wrapper = ownSessionSh,
-  plannerModel = undefined,
-  orchestrator = undefined,
+  choose = (kind) => startChoice({ kind, when: "reopen", record }),
+  fresh = false,
   carryOn = false,
   headless = undefined,
   permissionMode = DEFAULT_PERMISSION_MODE,
-  programModel = undefined,
 }: {
   dir: string;
   branch: string;
@@ -241,6 +225,7 @@ export function chooseCommand({
     lander?: string;
     idleEnd?: unknown;
     model?: string;
+    modelBy?: SessionRecord["modelBy"];
     session?: string;
     headless?: unknown;
     sessionId?: string;
@@ -249,13 +234,11 @@ export function chooseCommand({
     pid?: number;
   } | null;
   wrapper?: string;
-  plannerModel?: string | undefined;
-  orchestrator?: string | undefined;
+  choose?: (kind: string) => StartChoice;
+  fresh?: boolean;
   carryOn?: boolean;
   headless?: HeadlessFacts | undefined;
   permissionMode?: string;
-  /** The model of a record on another program than the default one: its role's on the machine, else the record's. */
-  programModel?: string | undefined;
 }): Choice {
   const kindOf = branchKinds().kindOf(branch);
   const name = kindOf && kindOf !== "slice" ? branchKinds().nameOf(branch, kindOf) : null;
@@ -268,16 +251,7 @@ export function chooseCommand({
   const session = `${kind}-${topic}`;
   const auto = statusAuto || record?.auto === true;
   const managed = record?.managed === true;
-  const program = adapterFor(record);
-  const other = program.id !== DEFAULT_PROGRAM;
-  // The planner's and the orchestrator's are read with their row, by the caller.
-  const given = { plan: plannerModel, prd: orchestrator, hotfix: undefined }[kind];
-  const model = other
-    ? (programModel ?? record?.model)
-    : (given ??
-      describe(kind, { when: "reopen", recorded: { provider: DEFAULT_PROGRAM, model: record?.model } }).model
-        .claude);
-  const words = shWords(program.startWords({ model, permissionMode, remote: session }));
+  const ran = adapterFor(record);
   // The prompt script beside the wrapper: the tool's own, which the project doesn't have.
   const ps = sh(join(scriptLoops(wrapper), "prompt.sh"));
   const prompt =
@@ -286,68 +260,66 @@ export function chooseCommand({
       : kind === "hotfix"
         ? `${ps} hotfix ${sh(topic)}`
         : `${ps} plan ${sh(topic)}${auto ? " --auto" : ""}`;
-  // A rotation cut short, a lander mark or an idle end (RISA-5242): never the old conversation.
-  const freshOnly = !!record?.rotating || !!record?.lander || !!record?.idleEnd;
+  // A rotation cut short, a lander mark or an idle end (RISA-5242), or a model named: never the old conversation.
+  const freshOnly = fresh || !!record?.rotating || !!record?.lander || !!record?.idleEnd;
   const flags = `${auto ? " --auto" : ""}${managed ? " --managed" : ""}`;
-  const cli = other ? ` --cli ${sh(program.id)}` : "";
-  const asked = `${other ? `${AGENT_CLI_VAR}=${sh(program.id)} ` : ""}${prompt}`;
-  if (!program.can.attach) {
-    // A record with its thread resumes through headless.ts's resume (the runner's): a live driver
-    // takes the prompt as input, a dead one is replaced by a driver resuming the thread. A rotation
-    // cut short or a lander mark starts afresh when dead, as for any other.
-    if (record?.sessionId && (headless?.live || !freshOnly))
-      return {
-        session,
-        kind,
-        topic,
-        auto,
-        managed,
-        mode: "resume" as const,
-        headless: true as const,
-        // Its driver takes the prompt as input: the session is at work in its checkout.
-        ...(headless?.live ? { live: true as const } : {}),
-        command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${asked})"`}`,
-      };
-    if (headless?.live)
-      throw new Error(
-        `open: ${session} is live on ${program.label}${record?.pid ? ` (pid ${record.pid})` : ""} with no thread to send input to`,
-      );
-    if (!model) throw new Error(`open: ${session} is a ${program.label} record with no model to start it on`);
-    const text = carryOn ? `printf '%s\\n\\n' ${sh(carryOnPrompt(kind, topic))}; ${asked}` : asked;
-    return {
-      session,
-      kind,
-      topic,
-      auto,
-      managed,
-      mode: "fresh" as const,
-      headless: true as const,
-      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless${cli} -- ${words}"$(${text})"`,
-    };
-  }
   const base = { session, kind, topic, auto, managed };
-  if (headless?.live) {
-    if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
-    return { ...base, mode: "attach" as const, command: headless.attachLine };
-  }
-  const own =
-    !freshOnly &&
-    !!record?.sessionId &&
-    !!headless?.transcript &&
-    !!headless.configDir &&
-    headless.configDir === record.configDir;
-  if (own)
+  /** The words that name a program other than the default one, and its prompt. */
+  const on = (id: string) => {
+    const other = id !== DEFAULT_PROGRAM;
+    return {
+      other,
+      cli: other ? ` --cli ${sh(id)}` : "",
+      asked: `${other ? `${AGENT_CLI_VAR}=${sh(id)} ` : ""}${prompt}`,
+    };
+  };
+  const carried = carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : null;
+  /** The conversation gone on with, on its record's program and own model. */
+  const resumed = () => {
+    const { cli, asked } = on(ran.id);
     return {
       ...base,
       mode: "resume" as const,
       headless: true as const,
-      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carryOn && kind !== "hotfix" ? sh(carryOnPrompt(kind, topic)) : `"$(${asked})"`}`,
+      command: `cd ${sh(dir)} && ${sh(wrapper)} ${session} --headless${cli} --resume${flags} -- ${carried ?? `"$(${asked})"`}`,
     };
+  };
+  if (!ran.can.attach) {
+    // A record with its thread resumes through headless.ts's resume (the runner's): a live driver
+    // takes the prompt as input, a dead one is replaced by a driver resuming the thread. A rotation
+    // cut short or a lander mark starts afresh when dead, as for any other.
+    if (record?.sessionId && (headless?.live || !freshOnly))
+      // Live, its driver takes the prompt as input: the session is at work in its checkout.
+      return { ...resumed(), ...(headless?.live ? { live: true as const } : {}) };
+    if (headless?.live)
+      throw new Error(
+        `open: ${session} is live on ${ran.label}${record?.pid ? ` (pid ${record.pid})` : ""} with no thread to send input to`,
+      );
+  } else {
+    if (headless?.live) {
+      if (!headless.attachLine) throw new Error(`open: ${session} is live headless, but has no attach line`);
+      return { ...base, mode: "attach" as const, command: headless.attachLine };
+    }
+    const own =
+      !freshOnly &&
+      !!record?.sessionId &&
+      !!headless?.transcript &&
+      !!headless.configDir &&
+      headless.configDir === record.configDir;
+    if (own) return resumed();
+  }
+  const choice = choose(kind);
+  const program = adapterFor(choice);
+  const { other, cli, asked } = on(program.id);
+  if (other && !choice.model)
+    throw new Error(`open: ${session} has no model to start it on ${program.label} on`);
+  const words = shWords(program.startWords({ model: choice.model, permissionMode, remote: session }));
+  const text = other && carried ? `printf '%s\\n\\n' ${carried}; ${asked}` : asked;
   return {
     ...base,
     mode: "fresh" as const,
     headless: true as const,
-    command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags} --headless${cli} -- ${words}"$(${asked})"`,
+    command: `cd ${sh(dir)} && ${sh(wrapper)} ${session}${flags}${modelByWords(wrapper, choice.by)} --headless${cli} -- ${words}"$(${text})"`,
   };
 }
 
@@ -376,6 +348,7 @@ export function chooseMainCommand({
   permissionMode = DEFAULT_PERMISSION_MODE,
   project = basename(main),
   tenderTools = null,
+  asked = null,
 }: {
   name: string;
   main: string;
@@ -385,6 +358,7 @@ export function chooseMainCommand({
     interactive?: boolean;
     managed?: boolean;
     model?: string;
+    modelBy?: SessionRecord["modelBy"];
     remote?: string;
     dir?: string;
     cli?: string;
@@ -396,6 +370,8 @@ export function chooseMainCommand({
   permissionMode?: string;
   project?: string;
   tenderTools?: string | null;
+  /** The model named for this start. */
+  asked?: string | null;
 }): Choice {
   const kind = record.kind ?? "";
   const asks = MAIN_PROMPTS[kind];
@@ -423,14 +399,12 @@ export function chooseMainCommand({
         `cd ${sh(main)} && ${sh(resolve(scriptLoops(wrapper), "..", "bin", "risa"))} --no-pin inbox --dir ${sh(inboxDir ?? inboxDirOf(record))}` +
         `${managed ? " --managed" : ""} --headless`,
     };
-  // It stays on its record's program (program-choice.ts): one on another than the default one opens again
-  // there, on its recorded model, its prompt rendered for that program. The inbox, above, follows its
-  // setting's model at every start (the inbox arm).
-  const { program, gets, model } = keptStart(kind, record, { env, tools: tenderTools });
+  // It stays on its record's program and model unless one is named now (start-choice.ts), its prompt rendered
+  // for that program. The inbox, above, follows its setting's model at every start (the inbox arm).
+  const { program, only, model, by } = keptStart(kind, record, { env, tools: tenderTools, asked });
   const other = program.id !== DEFAULT_PROGRAM;
   const tender = kind === "tender";
   const coordinator = kind === COORDINATOR;
-  const only = gets.tools[DEFAULT_PROGRAM]?.only;
   if (other && !model)
     throw new Error(`open: ${name} is a ${program.label} record with no model to start it on`);
   const cli = other ? ` --cli ${sh(program.id)}` : "";
@@ -457,7 +431,7 @@ export function chooseMainCommand({
     managed,
     headless: true as const,
     command:
-      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${role ? ` --role ${sh(role)}` : ""}${mark}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""} --headless${cli} -- ` +
+      `cd ${sh(main)} && ${sh(wrapper)} ${sh(name)} --kind ${kind}${role ? ` --role ${sh(role)}` : ""}${mark}${managed ? " --managed" : ""}${tender || coordinator ? " --alone start" : ""}${modelByWords(wrapper, by)} --headless${cli} -- ` +
       `${shWords(program.startWords({ model, permissionMode, only, remote }))}"$(${captained ? `RISA_CAPTAIN=${sh(remote)} ` : ""}${forProgram}${sh(join(scriptLoops(wrapper), "prompt.sh"))} ${words})"`,
   };
 }
@@ -504,75 +478,6 @@ export function chooseMainFor(
     tenderTools: tenderToolsOf(machine),
     ...(project ? { project } : {}),
   });
-}
-
-/** The project's config in MAIN, else ENV's (loadConfig), else null. */
-function configOrNull(main: string, env: NodeJS.ProcessEnv) {
-  try {
-    const file = configIn(main);
-    return loadConfig(file ? { path: file, env } : { env }).config;
-  } catch (e) {
-    console.error(
-      `open-session: the project config didn't load: ${e instanceof Error ? e.message : String(e)}`,
-    );
-    return null;
-  }
-}
-
-/** ROW's flags but `lander`, as the backlog prints them; none for a row that didn't read. */
-function otherFlags(row: unknown): string[] {
-  const flags = row && typeof row === "object" ? (row as { flags?: unknown }).flags : null;
-  return Array.isArray(flags) ? flags.map(String).filter((f) => !/^lander\b/.test(f)) : [];
-}
-
-/**
- * The model TOPIC's orchestrator reopens on (build/lander-model.ts, RISA-1884). The row is read
- * (ROW) only when the answer can depend on it: never for a record with `landerBack`. Its flags
- * may name the model (RISA-5141), so no setting spares the read; with neither `lander.model` nor
- * the machine's `sessions.landerModel` set, its `lander` flag doesn't count. A read that throws
- * gives the answer of a row with no flags: the record's model, else opus.
- * config and machine default to the project's and the machine's.
- */
-export function orchestratorModelFor(
-  topic: string,
-  main: string,
-  record: { model?: string; landerBack?: number } | null,
-  {
-    config,
-    machine,
-    row: readRow,
-    orchestratorModel,
-    env = process.env,
-  }: Pick<OpenFacts, "row" | "orchestratorModel"> & {
-    config?: Record<string, any> | null;
-    machine?: Machine | null;
-    env?: NodeJS.ProcessEnv;
-  },
-) {
-  if (record?.landerBack != null) return orchestratorModel({ when: "reopen", record });
-  const cfg = config === undefined ? configOrNull(main, env) : config;
-  let mach = machine;
-  if (mach === undefined)
-    try {
-      mach = loadMachineConfig({ env });
-    } catch (e) {
-      console.error(
-        `open-session: the machine config didn't load: ${e instanceof Error ? e.message : String(e)}`,
-      );
-      mach = null;
-    }
-  let row = null;
-  try {
-    if (cfg) row = readRow(topic, main, { config: cfg, env });
-  } catch (e) {
-    console.error(
-      `open-session: ${topic}'s registry row didn't read: ${e instanceof Error ? e.message : String(e)}`,
-    );
-    row = null;
-  }
-  // With neither key set a lander row is as any other here: its record's model counts, as before.
-  if (!cfg?.lander?.model && !landerModelOf(mach)) row = { flags: otherFlags(row) };
-  return orchestratorModel({ when: "reopen", row, config: cfg, machine: mach, record });
 }
 
 /** The main checkout of DIR's repository: its first worktree. */
@@ -630,19 +535,6 @@ export function sessionBranch(dir: string, branch: string) {
   return topic ? branchKinds().branch("plan", topic) : "";
 }
 
-/** The model a session of KIND on PROVIDER, not the default program, opens again on: its role's on MACHINE, else the one RECORDED. */
-const programModelOf = (
-  provider: string,
-  kind: string,
-  machine: Machine | null,
-  recorded: string | undefined,
-) =>
-  describe(kind, {
-    when: "reopen",
-    machine: programFor({ role: countsAs(kind).machine, recorded: { cli: provider }, machine }),
-    recorded: { provider, model: recorded },
-  }).model[provider];
-
 /** Reads the worktree's facts (branch, transcript, session record), takes the rest of FACTS, and chooses. */
 export function chooseFor(
   dir: string,
@@ -671,13 +563,10 @@ export function chooseFor(
     branch,
     runThrough: facts.runsThrough(dir, topic),
     record,
-    ...(kind === "plan" ? { plannerModel: facts.plannerModel(topic, main) } : {}),
-    ...(kind === "prd" ? { orchestrator: orchestratorModelFor(topic, main, record, facts) } : {}),
+    choose: () =>
+      startChoice({ kind, when: "reopen", ...facts.rowFacts({ kind, topic, main, record }), machine }),
     carryOn,
     permissionMode: permissionModeOf(machine),
-    ...(programOf(record) !== DEFAULT_PROGRAM
-      ? { programModel: programModelOf(programOf(record), kind, machine, record?.model) }
-      : {}),
     headless: headlessFacts(`${kind}-${topic}`, record, dir, kind, main, sessions, projects),
   });
 }

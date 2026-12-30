@@ -7,15 +7,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  chooseCommand,
-  chooseFor,
-  chooseMainCommand,
-  chooseMainFor,
-  orchestratorModelFor,
-} from "./open-choice.ts";
+import { chooseCommand, chooseFor, chooseMainCommand, chooseMainFor } from "./open-choice.ts";
 import { openFacts } from "../commands/open-front.ts";
 import { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
+import { startChoice } from "./start-choice.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
 import { adapterFor, keepFleetMode } from "../providers/door.ts";
@@ -545,15 +540,19 @@ describe("choosing the command", () => {
     );
   });
 
-  it("a project config that won't parse leaves an open-session: line on stderr and the open goes on", () => {
+  it("a project config that won't parse leaves a line on stderr and the open goes on", () => {
     const main = realpathSync(testTempDir("open-session-bad-config-"));
     writeFileSync(join(main, "risa.json"), "{ not json");
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(orchestratorModelFor("t", main, { model: "fable" }, { ...openFacts, machine: null })).toBe(
-        "fable",
-      );
-      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/^open-session: .*not JSON/m);
+      // What put it on its model isn't known, so it keeps it.
+      const record = { model: "fable", modelBy: /** @type {const} */ ("row") };
+      const row = openFacts.rowFacts({ kind: "prd", topic: "t", main, record });
+      expect(startChoice({ kind: "prd", when: "reopen", ...row })).toMatchObject({
+        model: record.model,
+        by: "row",
+      });
+      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/^start: .*not JSON/m);
     } finally {
       err.mockRestore();
     }
@@ -711,6 +710,33 @@ describe("pnpm prd open", () => {
       expect(choose("plan-v").command).toContain(
         "--model opus --permission-mode auto --remote-control plan-v",
       );
+    } finally {
+      rmSync(join(main, "plans/backlog.md"), { force: true });
+    }
+  });
+
+  it("a fresh one keeps the model it was asked for, leaves a row's once its flag is off, and says who chose it", () => {
+    mkdirSync(join(loops, ".sessions"), { recursive: true });
+    const of = (/** @type {Record<string, unknown>} */ rec) => {
+      const file = join(loops, ".sessions", "plan-v.json");
+      writeFileSync(file, JSON.stringify({ kind: "plan", topic: "v", ...rec }));
+      return choose("plan-v").command;
+    };
+    mkdirSync(join(main, "plans"), { recursive: true });
+    const table = (/** @type {string} */ flags) =>
+      writeFileSync(
+        join(main, "plans/backlog.md"),
+        `# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`v\` | ${flags} | — | — | — |\n`,
+      );
+    try {
+      table("design-fable");
+      expect(of({ model: "haiku", modelBy: "asked" })).toContain(
+        "--model-by asked --headless -- --model haiku ",
+      );
+      expect(of({ model: "haiku" })).toContain("--model-by row --headless -- --model fable ");
+      table("—");
+      expect(of({ model: "fable", modelBy: "row" })).toContain("plan-v --headless -- --model opus ");
+      expect(of({ model: "haiku" })).toContain("plan-v --headless -- --model haiku ");
     } finally {
       rmSync(join(main, "plans/backlog.md"), { force: true });
     }

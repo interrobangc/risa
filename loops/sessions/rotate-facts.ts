@@ -38,9 +38,11 @@ import { processIdOf } from "./chat-run.ts";
 import { liveState, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_PROGRAM } from "../config/names.ts";
-import { adapterFor } from "../providers/door.ts";
-import { programFor } from "./program-choice.ts";
-import { countsAs, describe, nameOf, readName } from "../roles/door.ts";
+import type { Machine } from "../config/machine.ts";
+import { Refusal, adapterFor, programOf } from "../providers/door.ts";
+import { startChoice } from "./start-choice.ts";
+import type { RowAsk, RowFacts, StartChoice } from "./start-choice.ts";
+import { describe, nameOf, readName } from "../roles/door.ts";
 
 /** The most a brief may be: it travels as one argument, and a failed start would come after the old session ended. */
 export const BRIEF_MAX_BYTES = 64 * 1024;
@@ -145,12 +147,14 @@ const quoted = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 /** Shell assignments for an eval, one a line. */
 const assignments = (vars: [string, string][]) => vars.map(([k, v]) => `${k}=${quoted(v)}`).join("\n");
 
-/** What planning knows of a session's topic, handed in by rotate-into.sh's front (commands/rotate-front.ts). */
+/** What other areas know of a session's topic, handed in by rotate-into.sh's front (commands/rotate-front.ts). */
 export type IntoGiven = {
   /** Whether the plan of TOPIC, in its worktree under LOOPS, says run-through in its _Status_. */
   runsThrough: (loops: string, topic: string) => Promise<boolean>;
-  /** The flags of TOPIC's row in MAIN, which choose its planner's model and its orchestrator's. */
-  plannerFlags: (topic: string, main: string) => Promise<string[]>;
+  /** What a planner's or an orchestrator's topic's row says of its model. */
+  rowFacts: (ask: RowAsk) => Promise<RowFacts>;
+  /** The machine config, asked for only when an entry of it can count. */
+  machine: () => Machine | null;
 };
 
 /**
@@ -158,8 +162,9 @@ export type IntoGiven = {
  * the records' folder it was read from. Shell assignments, one a line: kind, topic and slice_n (what the
  * session's name says); hands_off (how that kind hands off, roles/door.ts; empty: it doesn't, or no kind has
  * such a name, and nothing else is read); rec_found (1 when NAME has a record) and rec_<field> (FACT_FIELDS,
- * a field absent: empty); rec_process (the process it is of, chat-run.ts processIdOf); agent_cli and agent_label (the program an orchestrator or a planner goes on with,
- * when not the default one: its id and its name); live_pid (the live session's pid: read only when the
+ * a field absent: empty); rec_process (the process it is of, chat-run.ts processIdOf); agent_cli and agent_label (the program the fresh session runs on,
+ * when not the default one: its id and its name); model_by (who chose its model, for its record); start_why (why no program
+ * runs the model it would go on with); live_pid (the live session's pid: read only when the
  * script asks for it, needsLive, else empty); plan_auto (1 when an orchestrator's plan's _Status_ says
  * run-through); brief_why (why --brief can't lead a prompt); start_words (an array: its program's words for
  * the model an orchestrator, a planner or a backlog session goes on with, none for that CLI's own default,
@@ -190,9 +195,17 @@ export async function rotateInto(
   const out: [string, string][] = [...named, ["rec_found", record ? "1" : ""]];
   out.push(["rec_process", record ? processIdOf(record as SessionRecord) : ""]);
   for (const k of FACT_FIELDS) out.push([`rec_${k}`, fieldText(record, k)]);
-  const cli = programKept(record, kind);
-  const program = cli === DEFAULT_PROGRAM ? null : adapterFor(cli);
+  let choice: StartChoice = { cli: DEFAULT_PROGRAM };
+  let why = "";
+  try {
+    choice = await nextOn(record, { kind, topic, main, handsOff }, given);
+  } catch (e) {
+    if (!(e instanceof Refusal)) throw e;
+    why = e.message;
+  }
+  const program = choice.cli === DEFAULT_PROGRAM ? null : adapterFor(choice);
   out.push(["agent_cli", program?.id ?? ""], ["agent_label", program?.label ?? ""]);
+  out.push(["model_by", choice.by ?? ""], ["start_why", why]);
   let live = "";
   if (needsLive(record, old, kind)) {
     const s = liveState(record);
@@ -202,12 +215,7 @@ export async function rotateInto(
   const auto = handsOff === "status" && topic ? await given.runsThrough(loops, topic) : false;
   out.push(["plan_auto", auto ? "1" : ""]);
   out.push(["brief_why", (brief && briefProblem(brief)) || ""]);
-  // A planner's row counts only with no recorded model; an orchestrator's flag wins over one (RISA-5141).
-  const flags =
-    (handsOff === "plan" || handsOff === "status") && topic
-      ? { read: () => given.plannerFlags(topic, main), first: handsOff === "status" }
-      : undefined;
-  const words = adapterFor(cli).startWords({ model: await modelText(record, kind, flags), remote: REMOTE });
+  const words = adapterFor(choice).startWords({ model: choice.model, remote: REMOTE });
   return {
     sessions: dir,
     text: `${assignments(out)}\nstart_words=(${words.map(quoted).join(" ")})`,
@@ -215,47 +223,21 @@ export async function rotateInto(
 }
 
 /**
- * The program RECORD's session goes on with: its own, whatever its kind (program-choice.ts). The inbox
- * alone follows its setting's model at each start (the inbox arm), so its record's program isn't kept.
+ * What the fresh session goes on with (start-choice.ts), by the old one's RECORD and its topic's row. The inbox
+ * follows its setting's model at each start (the inbox arm), and a slice's launcher picks its own model.
  */
-const programKept = (record: Record<string, unknown> | null, kind: string): string =>
-  kind === "inbox" ? DEFAULT_PROGRAM : programFor({ role: null, recorded: record ?? {} }).cli;
-
-/** The model RECORD's session of KIND goes on with, or "": its CLI's own default, or a kind whose start picks its own. */
-async function modelText(
+async function nextOn(
   record: Record<string, unknown> | null,
-  kind: string,
-  rowFlags: { read: () => Promise<string[]>; first: boolean } | undefined,
-): Promise<string> {
-  if (kind !== "prd" && kind !== "plan" && kind !== "backlog") return "";
-  const recorded = fieldText(record, "model");
-  const provider = programKept(record, kind);
-  const named = provider !== DEFAULT_PROGRAM;
-  let flags: string[] = [];
-  let machine;
-  // Each loaded only where the answer turns on it: a rotation's start stays light.
-  if (rowFlags && !named && (rowFlags.first || !recorded))
-    try {
-      flags = await rowFlags.read();
-    } catch (e) {
-      console.error(`rotate: the row's flags didn't read: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  if (named)
-    try {
-      const { loadMachineConfig } = await import("../config/machine.ts");
-      // The role's entry counts only where it is this program's: a session never goes on under another's model.
-      machine = programFor({
-        role: countsAs(kind).machine,
-        recorded: { cli: provider },
-        machine: loadMachineConfig(),
-      });
-    } catch (e) {
-      console.error(
-        `rotate: the ${provider} model didn't read: ${e instanceof Error ? e.message : String(e)}`,
-      );
-    }
-  const facts = { when: "rotate" as const, flags, recorded: { provider, model: recorded } as const, machine };
-  return describe(kind, facts).model[provider] ?? "";
+  s: { kind: string; topic: string | null | undefined; main: string; handsOff: string },
+  given: IntoGiven,
+): Promise<StartChoice> {
+  if (s.handsOff === "line") return { cli: DEFAULT_PROGRAM };
+  if (s.handsOff === "branch") return { cli: programOf(record) };
+  const its = record as SessionRecord | null;
+  const row = s.topic
+    ? await given.rowFacts({ kind: s.kind, topic: s.topic, main: s.main, record: its })
+    : { record: its };
+  return startChoice({ kind: s.kind, when: "rotate", ...row, machine: given.machine });
 }
 
 /** A row of a plan's _Status_ table, as planning reads it. */

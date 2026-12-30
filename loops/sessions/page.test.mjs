@@ -191,8 +191,16 @@ describe("sessions' page", () => {
     for (const f of modules) {
       const code = codeIn(textOf(f));
       expect(code, f).not.toMatch(/--(?:permission-mode|remote-control|tools)\b/);
-      // `--model` is a risa command's own option there.
-      if (!["agent-job.ts", "request-store.ts", "request-text.ts", "session-command.ts"].includes(f))
+      // `--model` is a risa command's own option there, or `--model-by`, session.sh's.
+      if (
+        ![
+          "agent-job.ts",
+          "release-script.ts",
+          "request-store.ts",
+          "request-text.ts",
+          "session-command.ts",
+        ].includes(f)
+      )
         expect(code, f).not.toMatch(/--model\b/);
     }
   });

@@ -1,9 +1,10 @@
 // A release's session scripts are found in either layout (RISA-2085).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
+import { modelByWords, releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
 
 /** A loops folder holding FILES (paths from it). @param {string[]} files */
 const loopsWith = (...files) => {
@@ -54,6 +55,15 @@ describe("releaseAsk", () => {
   ])("gives %s", (_, files, expected) => {
     const dir = loopsWith(...files);
     expect(releaseAsk(dir)).toBe(join(dir, expected));
+  });
+});
+
+describe("modelByWords", () => {
+  it("names who chose the model to this release's wrapper, and nothing to an older one, which refuses the option", () => {
+    const own = fileURLToPath(new URL("./session.sh", import.meta.url));
+    expect(modelByWords(own, "asked").trim().split(" ")).toEqual(["--model-by", "asked"]);
+    expect(modelByWords(own, undefined)).toBe("");
+    expect(modelByWords(join(loopsWith("sessions/session.sh"), "sessions/session.sh"), "asked")).toBe("");
   });
 });
 

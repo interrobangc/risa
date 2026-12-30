@@ -238,11 +238,10 @@ describe("build's page", () => {
     expect(spelling(/["'`]slice-\$\{(?!process)/)).toEqual([]);
     // A session's record is sessions' to read: build hands it on whole, and asks its facts (sessionFacts, hookSession).
     const fields = /(?<![-\w])record\??\.\w|\bRISA_SESSION_(?:NAME|ID|PID)\b/;
-    // The lander, as it arrived from dispatch (rewrite-lander-19, a move): its mark and model in a session's
-    // record (`lander`, `landerBack`, `model`: existing data); lander-start.ts names the wave's record so, and
+    // The lander, as it arrived from dispatch (rewrite-lander-19, a move): its mark in a session's
+    // record (`lander`, `landerBack`: existing data); lander-start.ts names the wave's record so, and
     // lander-wake.ts reads who resolves from RISA_SESSION_NAME.
     expect(spelling(fields)).toEqual([
-      "loops/build/lander-model.ts",
       "loops/build/lander-start.ts",
       "loops/build/lander-store.ts",
       "loops/build/lander-wake.ts",

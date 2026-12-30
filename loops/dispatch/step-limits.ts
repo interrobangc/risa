@@ -1,7 +1,6 @@
 // The usage limits as steps of the tick (RISA-5075), before the pick: the drain each session is judged by and the
 // account swap (scheduling's rules, on drain-reading.ts's facts), the account a start takes, and the dead sessions
 // that wait for the resume.
-import { landerSetting } from "../build/door.ts";
 import { loadConfig } from "../config/config.ts";
 import { loadMachineConfig } from "../config/machine.ts";
 import {
@@ -31,7 +30,7 @@ import { loginsOf } from "./login-check.ts";
 import type { KeepOpenFacts } from "./keep-alive.ts";
 import { limitMet, modelLimitWhere, opensAt } from "./model-limit.ts";
 import type { FleetDigest } from "./project-load.ts";
-import { modelOf } from "./start-door.ts";
+import { choiceConfigs, choiceOf } from "./start-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 type Paths = StepFacts["p"];
@@ -39,8 +38,8 @@ type Gathered = StepFacts["g"];
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
- * Into FACTS the program with an account of its own that each kind's role runs on, and each topic whose
- * orchestrator's model a setting names, as its launch chooses it (start-door.ts, RISA-5425): judged by that
+ * Into FACTS the program with an account of its own that each kind's role runs on, and that of each topic whose
+ * orchestrator or planner starts on another one (null: on the accounts), as its launch chooses it (start-door.ts, RISA-5425): judged by that
  * program's drain and login.
  */
 function readPrograms(g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
@@ -55,31 +54,34 @@ function readPrograms(g: Gathered, env: NodeJS.ProcessEnv, say: Say) {
   };
   const machine = tried("machine", () => loadMachineConfig({ env }));
   const config = tried("project", () => loadConfig({ env }).config);
-  /** The program of WHAT's start; undefined for a model no program runs: its start says so, and its drain is the default one's. */
-  const programOn = (what: string, kind: "prd" | "plan", asked?: string) => {
+  const refused = new Set<string>();
+  /** The program of WHAT's start, as CHOICE says; undefined for a model no program runs: its start says so, and its drain is the default one's. */
+  const programOn = (what: string, choice: () => { cli: string }) => {
     try {
-      return onOwnAccount(programFor({ role: countsAs(kind).machine, asked, machine }).cli)?.id ?? null;
+      return onOwnAccount(choice().cli)?.id ?? null;
     } catch (e) {
       if (!(e instanceof Refusal)) throw e;
-      say(`drain: ${what}: ${e.message}`);
+      // A machine's entry refused for a kind is refused for each of its topics: said once.
+      if (!refused.has(e.message)) say(`drain: ${what}: ${e.message}`);
+      refused.add(e.message);
       return undefined;
     }
   };
   for (const kind of ["prd", "plan"] as const) {
-    const own = programOn(kind, kind);
+    const own = programOn(kind, () => programFor({ role: countsAs(kind).machine, machine }));
     if (own) facts.ownKinds[kind] = own;
-  }
-  for (const row of facts.rows ?? []) {
-    const record = g.records.find((r) => r.name === `prd-${row.topic}`)?.record ?? null;
-    const asked = landerSetting({ row, config, machine, record });
-    const own = asked ? programOn(row.topic, "prd", asked) : undefined;
-    if (own !== undefined) facts.ownTopics = { ...facts.ownTopics, [row.topic]: own };
+    for (const row of facts.rows ?? []) {
+      const name = `${kind}-${row.topic}`;
+      const record = g.records.find((r) => r.name === name)?.record ?? null;
+      const its = programOn(name, () => choiceOf(kind, row, record, { config, machine }));
+      if (its !== undefined && its !== (own ?? null)) facts.ownTopics = { ...facts.ownTopics, [name]: its };
+    }
   }
 }
 
 /**
- * The programs whose login a start or a reopen here may need, by FACTS: the kinds', the topics' whose setting
- * names one, and those recorded for the sessions of a worktree here, which stay on theirs when opened again.
+ * The programs whose login a start or a reopen here may need, by FACTS: the kinds', the topics' that start on
+ * another, and those recorded for the sessions of a worktree here, which stay on theirs when opened again.
  */
 export function programsInUse(
   facts: Pick<Gathered["facts"], "ownKinds" | "ownTopics" | "worktrees" | "sessions">,
@@ -256,7 +258,7 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
       if (!watched || ownProgram(g.facts, kind, topic) !== null) return undefined;
       const row = (g.facts.rows ?? []).find((r) => r.topic === topic);
       const record = (g.records ?? []).find((r) => r.name === `${kind}-${topic}`)?.record ?? null;
-      return modelOf(kind, row, record, env);
+      return choiceOf(kind, row, record, choiceConfigs(env)).model;
     };
     /** The limit of MODEL on the account a session of KIND opens on where none is picked for it. */
     const spentAt = (kind: "prd" | "plan", model: string | undefined) =>

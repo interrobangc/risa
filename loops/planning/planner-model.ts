@@ -1,48 +1,20 @@
-// The model a topic's planner opens on: what agent roles says for its registry row's flags
-// (roles/table.ts). `plan` and the opener ask here. The registry is read through the backlog's door.
-//
-// CLI: node planner-model.ts <topic> <main checkout>   prints the model
-import { isMain } from "../shared/is-main.mjs";
-import { loadConfig, loadConfigOrExit } from "../config/config.ts";
-import { backlogDoor, rolesDoor } from "./on-call.ts";
+// The flags of a topic's row that choose its planner's and its builder's model (roles/table.ts), read for a
+// start, which goes on when they can't be.
+import { rowFlags } from "./builder-topic.ts";
 
-/**
- * TOPIC's row's flags in MAIN's live registry; none when it can't be read.
- * @param main the project's main checkout
- * @param opts the config (default: loadConfig's) and the env the store's clones are found by
- */
-export function plannerFlags(
+/** TOPIC's row's flags in MAIN's live registry (CONFIG: default loadConfig's); null, said on stderr, when it can't be read. */
+export function flagsOrNull(
   topic: string,
   main: string,
-  {
-    config,
-    env = process.env,
-  }: { config?: Record<string, any>; env?: Record<string, string | undefined> } = {},
-): string[] {
+  { config, env = process.env }: { config?: Record<string, any>; env?: NodeJS.ProcessEnv } = {},
+): string[] | null {
   try {
-    const rows = backlogDoor()
-      .readBacklog(config ?? loadConfig({ env }).config, main, { env })
-      .topics();
-    return rows.find((r) => r.topic === topic)?.flags ?? [];
+    return rowFlags(topic, main, env, config);
   } catch (e) {
-    // fallback: an unread row has no flags, so the planner's usual model, said aloud
+    // fallback: an unread row is told apart from one with no flags, and leaves the model as it is
     console.error(
       `planner-model: ${topic}'s row didn't read, so its flags don't count: ${e instanceof Error ? e.message : String(e)}`,
     );
-    return [];
+    return null;
   }
-}
-
-/** The Claude model TOPIC's planner opens on, fresh or again, from MAIN's live registry. */
-export const plannerModelFor = (...args: Parameters<typeof plannerFlags>): string =>
-  rolesDoor().describe("plan", { when: "open", flags: plannerFlags(...args) }).model.claude ?? "";
-
-if (isMain(import.meta.url)) {
-  loadConfigOrExit("planner-model");
-  const [topic, main] = process.argv.slice(2);
-  if (!topic || !main) {
-    console.error("usage: planner-model.ts <topic> <main checkout>");
-    process.exit(2);
-  }
-  console.log(plannerModelFor(topic, main));
 }

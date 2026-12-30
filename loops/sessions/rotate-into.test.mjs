@@ -161,7 +161,7 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
     // file's compile cache (rotate-fixture.mjs), so its starts are cold. A managed session here: a by-hand
     // one staying so, on opus with no model recorded, is the cases' after it.
     it("marks rotating, ends the old session, and starts the fresh resume prompt under the same name, managed and the model (RISA-1109) carried over, not run-through; the launch drops the name's brief (RISA-4104)", async () => {
-      const { s, pid } = await seededPrd({ managed: true, model: "fable" });
+      const { s, pid } = await seededPrd({ managed: true, model: "fable", modelBy: "asked" });
       // Left from before: rotate-into never touches an orchestrator's, session.sh's launch drops it.
       const brief = join(loops, ".briefs", "prd-w.md");
       mkdirSync(join(loops, ".briefs"), { recursive: true });
@@ -181,6 +181,8 @@ printf '%s\\n' "$PWD" "$RISA_SESSIONS_DIR" >"$STUB_STATE/session-at"
       expect(fresh).not.toHaveProperty("ended");
       expect(fresh).not.toHaveProperty("exit");
       expect(fresh).toMatchObject({ kind: "prd", topic: "w", auto: false, managed: true, headless: "true" });
+      // The model it was asked for stays so at the next hand-over too.
+      expect(fresh).toMatchObject({ model: "fable", modelBy: "asked" });
       expect(existsSync(brief)).toBe(false);
       // Fresh, the same name, the resume prompt; not run-through.
       const args = newArgs();

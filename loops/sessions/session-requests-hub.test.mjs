@@ -125,10 +125,12 @@ describe("session requests on the hub", () => {
     const steps = join(root, "steps.md");
     writeFileSync(steps, "Plan edit: tides slice 2 adds: the tide table\n\n1. Read the charts.\n");
     const r = as("mac-a", () =>
-      createRequest(dir, { name: "tides", role: "task", brief: steps, from: "backlog" }),
+      createRequest(dir, { name: "tides", role: "task", model: "sonnet", brief: steps, from: "backlog" }),
     );
     expect(r).toMatchObject({ state: "pending", machine: "mac-a", role: "task", model: "sonnet" });
     const stamped = as("mac-a", () => stampRequest(dir, r.id));
+    // That the model was asked for goes with it, though it is the role's usual one.
+    expect(stamped.modelAsked).toBe(true);
     expect(readFileSync(stamped.brief, "utf8")).toBe(readFileSync(steps, "utf8"));
     as("mac-a", () => settleRequest(dir, r.id, { state: "opened" }));
     const pending = as("mac-a", () => createRequest(dir, { name: "reefs" }));

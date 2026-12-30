@@ -79,4 +79,4 @@ export { planCli } from "./plan-check.ts";
 export type { RunningRead } from "./plan-check.ts";
 export { builderDefault, markBuilder } from "./builder-default.ts";
 export { builderTopic, rowFlags, topicFlags } from "./builder-topic.ts";
-export { plannerFlags, plannerModelFor } from "./planner-model.ts";
+export { flagsOrNull } from "./planner-model.ts";

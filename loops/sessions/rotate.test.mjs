@@ -903,51 +903,64 @@ describe("a background session ends through its job, and a resumed retired one s
   });
 });
 
-describe("the model a rotation goes on with (rotateInto, RISA-5141)", () => {
+describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)", () => {
   afterEach(() => vi.unstubAllEnvs());
-  /** The start words of NAME's rotation, its record RECORD and its row's flags FLAGS; `reads`: how often the row was read. */
+  /** The facts of NAME's rotation, its record RECORD, its row's flags FLAGS (null: unread) and the machine's AGENTS. */
   const rotated = async (
     /** @type {string} */ name,
-    /** @type {Record<string, unknown>} */ rec,
-    /** @type {string[]} */ flags,
+    /** @type {any} */ rec,
+    /** @type {string[] | null} */ flags,
+    /** @type {any} */ agents = {},
   ) => {
     const dir = testTempDir("rotate-model-");
     vi.stubEnv("RISA_SESSIONS_DIR", dir);
     writeFileSync(join(dir, `${name}.json`), JSON.stringify(rec));
-    let reads = 0;
     const { text } = await rotateInto("/m", "/m/.loops", [name, "1"], {
       runsThrough: async () => false,
-      plannerFlags: async () => {
-        reads++;
-        return flags;
-      },
+      rowFacts: async ({ record }) => ({ flags, record }),
+      machine: () => /** @type {any} */ ({ repos: [], path: "", agents }),
     });
-    return { words: /^start_words=\((.*)\)$/m.exec(text)?.[1] ?? "", reads };
+    const of = (/** @type {string} */ f) => new RegExp(`^${f}=(.*)$`, "m").exec(text)?.[1] ?? "";
+    const bare = (/** @type {string} */ f) => of(f).replace(/^'|'$/g, "");
+    return { words: of("start_words"), cli: bare("agent_cli"), by: bare("model_by"), why: bare("start_why") };
   };
 
-  it("a builder-fable topic's session goes on with Fable, whatever it ran on", async () => {
-    for (const model of ["opus", "fable", undefined])
-      expect((await rotated("prd-crust", { model }, ["builder", "builder-fable"])).words).toContain(
-        "'--model' 'fable'",
-      );
+  it("goes on with the row's model and says so, and leaves it once the row's flag is taken off", async () => {
+    const ran = { model: "opus" };
+    expect(await rotated("prd-crust", ran, ["builder-fable"])).toMatchObject({
+      words: expect.stringContaining("'--model' 'fable'"),
+      by: "row",
+    });
+    const off = await rotated("prd-crust", { model: "fable", modelBy: "row" }, []);
+    expect(off).toMatchObject({ words: expect.stringContaining("'--model' 'opus'"), by: "" });
+    // A row that didn't read took nothing off.
+    const unread = await rotated("prd-crust", { model: "fable", modelBy: "row" }, null);
+    expect(unread).toMatchObject({ words: expect.stringContaining("'--model' 'fable'"), by: "row" });
   });
 
-  it("a topic without the flag goes on as before: its recorded model, Fable set by hand too, else opus", async () => {
-    expect((await rotated("prd-crust", { model: "sonnet" }, ["builder"])).words).toContain(
-      "'--model' 'sonnet'",
-    );
-    expect((await rotated("prd-crust", { model: "fable" }, [])).words).toContain("'--model' 'fable'");
-    expect((await rotated("prd-crust", {}, ["builder"])).words).toContain("'--model' 'opus'");
+  it("keeps the model it was asked for, over the row's, for an orchestrator, a planner and a backlog session", async () => {
+    for (const [name, kind] of [
+      ["prd-crust", "prd"],
+      ["plan-crust", "plan"],
+      ["backlog-crust", "backlog"],
+    ])
+      expect(
+        await rotated(name, { kind, model: "sonnet", modelBy: "asked" }, ["builder-fable", "design-fable"]),
+      ).toMatchObject({ words: expect.stringContaining("'--model' 'sonnet'"), by: "asked" });
   });
 
-  it("a planner's and a backlog session's are untouched by the flag, a planner's row unread once it has a model", async () => {
-    const plan = await rotated("plan-crust", { model: "sonnet" }, ["builder-fable"]);
-    expect(plan).toMatchObject({ reads: 0 });
-    expect(plan.words).toContain("'--model' 'sonnet'");
-    expect((await rotated("plan-crust", {}, ["builder-fable"])).words).toContain("'--model' 'opus'");
-    const backlog = await rotated("backlog", { kind: "backlog", model: "sonnet" }, ["builder-fable"]);
-    expect(backlog).toMatchObject({ reads: 0 });
-    expect(backlog.words).toContain("'--model' 'sonnet'");
+  it("goes to the program of the row's model, whatever it ran on, and back to the machine's when the flag goes", async () => {
+    const agents = { orchestrator: { cli: "codex", model: "gpt-role" } };
+    const on = await rotated("prd-crust", { cli: "codex", model: "gpt-old" }, ["builder-fable"], agents);
+    expect(on).toMatchObject({ cli: "", words: expect.stringContaining("'--model' 'fable'") });
+    const off = await rotated("prd-crust", { model: "fable", modelBy: "row" }, [], agents);
+    expect(off).toMatchObject({ cli: "codex", words: expect.stringContaining("'--model' 'gpt-role'") });
+  });
+
+  it("names a machine entry no program runs, before anything is ended", async () => {
+    const agents = { orchestrator: { model: "warble-3" } };
+    const { why } = await rotated("prd-crust", { model: "fable", modelBy: "row" }, [], agents);
+    expect(why).toContain("warble-3");
   });
 });
 

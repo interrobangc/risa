@@ -164,8 +164,10 @@ export function holdStarts(
 ) {
   for (const kind of ["prd", "plan", "hotfix"]) {
     // Kept for a kind on its own program while a topic of it opens on these accounts (RISA-5425).
-    if (facts.ownKinds[kind] && !(kind === "prd" && Object.values(facts.ownTopics ?? {}).includes(null)))
-      continue;
+    const here = Object.entries(facts.ownTopics ?? {}).some(
+      ([name, own]) => own === null && name.startsWith(`${kind}-`),
+    );
+    if (facts.ownKinds[kind] && !here) continue;
     const why = startHeld(logins, kind, kind === "hotfix" ? undefined : other);
     if (why) facts.loginHeld = { ...facts.loginHeld, [kind]: why };
   }

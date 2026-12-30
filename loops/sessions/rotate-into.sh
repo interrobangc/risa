@@ -61,7 +61,7 @@
 # 3. Starts the fresh session headless (`session.sh <name> --headless`) in its folder: an
 #    orchestrator with the resume prompt (prompt.sh orchestrator <topic> --resume), plus --auto
 #    when the record or the plan's _Status_ says run-through, --managed when the record is the
-#    dispatcher's, and the record's model (none, opus): always fresh, never --continue.
+#    dispatcher's, and its model (below): always fresh, never --continue.
 #    session.sh clears rotating as it starts. The brief (a backlog session's or a planner's)
 #    is deleted, and the store's copy dropped, only once the start succeeded. A start that
 #    fails clears rotating and exits 1, naming it and `open` to start it again, the brief
@@ -79,13 +79,14 @@
 # its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
 # session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
 # (prompt.sh plan <topic>, --auto when the record was run-through), --managed when
-# the record is the dispatcher's, on the record's model (none: its row's)
+# the record is the dispatcher's, on its model (below)
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
 # under "Brief from the session before".
-# A session whose record names another program (cli codex; an orchestrator, a planner or a backlog
-# session, codex-adapter-4) rotates that program's way: step 2 is `headless.ts stop` (its run's process tree), step 3
-# `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts model:
-# the machine's `agents` entry, else the record's; neither, no --model: Codex's default,
+# The fresh session's model and program are the one choice every start asks (start-choice.ts), by the old
+# one's record and its topic's row, and its record says who chose it (session.sh --model-by).
+# A session whose record names another program (cli codex; codex-adapter-4) is ended that program's way, by
+# `headless.ts stop` (its run's process tree). One that goes on with another program starts as
+# `session.sh <name> --headless --cli codex` with the role's model (none known, no --model: Codex's default,
 # RISA-4044), no Remote Control name (Codex has none) and the prompt rendered with
 # RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
 set -euo pipefail
@@ -114,7 +115,7 @@ if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]];
 else
   facts=$(node "$bin/commands/rotate-front.ts" facts "$main" "$loops" "$@") || facts=""
 fi
-kind="" topic="" slice_n="" hands_off="" start_words=()
+kind="" topic="" slice_n="" hands_off="" model_by="" start_why="" start_words=()
 eval "$facts"
 [[ -z $facts || -n $hands_off ]] || die "$usage"
 shift 2
@@ -139,6 +140,7 @@ while (($#)); do
   shift
 done
 [[ -n $facts ]] || die "rotate-into: couldn't read $name's record; nothing was ended"
+[[ -z $start_why ]] || die "rotate-into: $start_why; nothing was ended"
 [[ -z $waiter || $waiter =~ ^[0-9]+$ ]] || die "rotate-into: --waiter takes a pid ($waiter)"
 [[ -z $brief || -z $no_brief ]] || die "rotate-into: --brief or --no-brief, not both"
 [[ -z $captain || $name == backlog ]] || die "rotate-into: --captain is for the main backlog session, not $name"
@@ -436,7 +438,7 @@ if [[ $kind == backlog ]]; then
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
@@ -458,4 +460,4 @@ else
   args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
 fi
-start_fresh "$name" "$@" --headless ${agent_cli:+--cli "$agent_cli"} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
+start_fresh "$name" "$@" ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

@@ -86,6 +86,8 @@ export type SessionRequest = {
   /** What an extra backlog session is for (REASONS). */
   for?: string;
   model: string;
+  /** `--model` named it, the usual one too: the session keeps it (start-choice.ts). */
+  modelAsked?: true;
   brief: string | null;
   from: string | null;
   requestedAt: string;
@@ -387,6 +389,7 @@ export function createRequest(
   const words = {
     ...(interactive ? { interactive } : {}),
     ...(reason ? { for: reason } : {}),
+    ...(model ? { modelAsked: true as const } : {}),
     from: from || null,
     requestedAt: at,
     ...(asked ? { askedAt: at, state: "asked" as const } : { state: "pending" as const }),

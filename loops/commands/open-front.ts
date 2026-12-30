@@ -7,12 +7,11 @@
 // Exits 2 on a bad call, 1 when nothing can be opened, its reason on stderr.
 import "./open-config.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { readBacklog } from "../../backlog/door.ts";
-import { orchestratorModel } from "../build/door.ts";
-import { planFileIn, plannerModelFor, runsThrough } from "../planning/door.ts";
+import { planFileIn, runsThrough } from "../planning/door.ts";
 import { chooseFor, chooseMainFor } from "../sessions/door.ts";
 import type { OpenFacts } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { rowFacts } from "./start-facts.ts";
 
 /** The facts of a topic's session the other areas have. */
 export const openFacts: OpenFacts = {
@@ -20,12 +19,7 @@ export const openFacts: OpenFacts = {
     const plan = planFileIn(dir, topic, "plan");
     return existsSync(plan) && runsThrough(readFileSync(plan, "utf8"));
   },
-  plannerModel: plannerModelFor,
-  row: (topic, main, { config, env }) =>
-    readBacklog(config, main, { env })
-      .topics()
-      .find((r) => r.topic === topic) ?? null,
-  orchestratorModel,
+  rowFacts: (ask) => rowFacts(ask),
 };
 
 if (isMain(import.meta.url)) {
