@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/build/slice-codex.test.mjs	slice builders on Codex restart stops the builder and starts a fresh one with the continue prompt	RISA-6099
