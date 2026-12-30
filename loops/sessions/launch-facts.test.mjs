@@ -3,10 +3,11 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adapterFor } from "../providers/door.ts";
+import { launchSettings } from "../providers/claude/settings.ts";
 import { keepFleetMode } from "../providers/fleet-mode.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { swapNotice } from "./context-hook.ts";
 import { hookDecision } from "./context-reminder.ts";
 import { inboxEvent } from "./inbox-socket.ts";
@@ -114,6 +115,34 @@ describe("a session's launch", () => {
           `${kind} ${event}`,
         ).toBe(true);
     }
+  });
+
+  it("tells a background coordinator past its limit, by the settings it is started with (RISA-4767)", () => {
+    const pid = 99_999_999;
+    const launch = gather("coordinator", { background: true });
+    const s = launchSettings(launch, /** @type {any} */ (env), { background: true });
+    const at = new Date().toISOString();
+    writeFileSync(join(root, "coordinator.json"), JSON.stringify({ pid, kind: "coordinator", started: at }));
+    const transcript = join(root, "coordinator.jsonl");
+    const usage = { input_tokens: 900_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    writeFileSync(
+      transcript,
+      `${JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-6", usage } })}\n`,
+    );
+    const said = commands(s, "PostToolUse").map(
+      (/** @type {string} */ command) =>
+        runGroup("sh", ["-c", command], {
+          encoding: "utf8",
+          input: JSON.stringify({ hook_event_name: "PostToolUse", transcript_path: transcript }),
+          env: {
+            ...launch.env,
+            ...s.env,
+            PATH: process.env.PATH,
+            RISA_SESSION_PID: String(pid),
+          },
+        }).stdout,
+    );
+    expect(said.join("\n")).toMatch(/additionalContext/);
   });
 
   it("where it has no hooks of its own, each it is given notes the session's socket", () => {
