@@ -26,8 +26,11 @@ export function keepConsole(main: string, raw: string, now = Date.now()): () => 
   return () => rmSync(file, { force: true });
 }
 
-/** What MAIN's folder keeps of sends that were cut off, oldest first, each with when it was read and the way to let it go. */
-export function leftConsole(main: string, now = Date.now()): { raw: string; at: string; drop: () => void }[] {
+/** What MAIN's folder keeps of sends that were cut off, oldest first, each with its own id, when it was read and the way to let it go. */
+export function leftConsole(
+  main: string,
+  now = Date.now(),
+): { id: string; raw: string; at: string; drop: () => void }[] {
   const dir = keptDir(main);
   let names: string[];
   try {
@@ -39,14 +42,15 @@ export function leftConsole(main: string, now = Date.now()): { raw: string; at: 
   const left = names.flatMap((name) => {
     const [, at, pid] = NAME.exec(name) ?? [];
     if (!at || (processLive(Number(pid)) && now - Number(at) < SEND_MS)) return [];
-    return [{ at: Number(at), file: join(dir, name) }];
+    return [{ id: name.replace(/\.json$/, ""), at: Number(at), file: join(dir, name) }];
   });
   return left
     .sort((a, b) => a.at - b.at)
-    .flatMap(({ at, file }) => {
+    .flatMap(({ id, at, file }) => {
       try {
         return [
           {
+            id,
             raw: readFileSync(file, "utf8"),
             at: new Date(at).toISOString(),
             drop: () => rmSync(file, { force: true }),

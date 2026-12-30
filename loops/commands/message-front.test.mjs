@@ -782,7 +782,11 @@ describe("message --console to a session (console-direct)", () => {
       said,
       left: (/** @type {string} */ raw, at = Date.now()) =>
         writeFileSync(join(dir, `${at}-${gone}-${"0".repeat(12)}.json`), raw),
-      tick: () => here(s.env, () => (sendKept(s.main, (l) => said.push(l), s.env), "")),
+      /** One tick, asking HUB once more whatever outage the last one met. */
+      tick: (/** @type {((op: string) => any) | undefined} */ hub) => {
+        rmSync(join(cacheDir(s.env), HUB_STATE), { force: true });
+        return here(s.env, () => (sendKept(s.main, (l) => said.push(l), s.env, hub), ""));
+      },
       names: () => readdirSync(dir),
     };
   };
@@ -819,22 +823,53 @@ describe("message --console to a session (console-direct)", () => {
   it("one refused by the next tick is told to the backlog session once, as a claim where its signature is none", async () => {
     const s = studio();
     const kept = keptOf(s);
+    const nobodys = claimedOn("mac-b", "studio", "beta");
     for (let i = 0; i < 2; i++) {
       kept.left(signed("plan-alpha"));
-      await kept.tick();
+      await kept.tick(nobodys);
     }
     const [told, ...more] = s.outbox();
     expect(told).toMatchObject({ to: "studio", session: "backlog" });
     expect(told?.text).toMatch(/unverified.*plan-alpha has ended.*a fictional note for plan-alpha$/);
     expect(more).toEqual([]);
-    kept.left(signed("plan-alpha").slice(0, 40));
+    // One cut off as it was kept, its notice sent by a tick that ended before it let the message go.
+    const at = Date.now();
+    for (let i = 0; i < 2; i++) {
+      kept.left(signed("plan-alpha").slice(0, 40), at);
+      await kept.tick(nobodys);
+    }
+    const cut = s.outbox().filter((m) => m.text.includes("Ask the user to send it again"));
+    expect(cut).toHaveLength(1);
+    expect(kept.names()).toEqual([]);
+  });
+
+  it("one for a topic another machine runs waits for a hub that is down, then goes there", async () => {
+    const s = studio();
+    const kept = keptOf(s);
+    kept.left(signed("plan-alpha"));
     await kept.tick();
-    expect(
-      s
-        .outbox()
-        .map((m) => m.text)
-        .join(),
-    ).toContain("Ask the user to send it again");
+    expect(kept.said.join()).toContain("stays kept");
+    expect([kept.names().length, s.outbox()]).toEqual([1, []]);
+    await kept.tick(claimedOn("mac-b", "studio", "alpha"));
+    expect(kept.names()).toEqual([]);
+    expect(s.outbox()).toMatchObject([{ session: "plan-alpha", via: "console" }]);
+  });
+
+  it("one sent before the lead open now was is refused, though it was only kept after", async () => {
+    const s = studio();
+    const kept = keptOf(s);
+    const lead = {
+      ...{ project: "studio", area: "tides", session: "lead-tides", request: "r2" },
+      // After signed()'s sentAt, before the message was kept.
+      ...{ openedAt: "2026-11-30T10:00:05.000Z", at: "2026-11-30T10:00:05.000Z" },
+    };
+    const hub = (/** @type {string} */ op) => {
+      if (op === "records.list") return [{ key: "studio/tides", record: lead }];
+      throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
+    };
+    kept.left(signed("lead-tides"));
+    await kept.tick(hub);
+    expect(s.outbox()).toMatchObject([{ session: "backlog" }]);
     expect(kept.names()).toEqual([]);
   });
 
