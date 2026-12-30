@@ -118,6 +118,9 @@ describe("a hand-over's verdict", () => {
       };
       expect(standingClose(facts, "fixes-urgent")).toBeNull();
       expect(handOverGo(facts, "fixes-urgent", null)).toBeNull();
+      // On a live declared wait it has nothing to start: the lane goes free.
+      const waited = { "RISA-5": "wait j1 (time)" };
+      expect(standingClose({ ...facts, waited }, "fixes-urgent")).toMatch(/^nothing it could start: /);
     });
 
     it("closes a standing one under a dispatcher pause, unless its items are claimed (RISA-2859)", () => {

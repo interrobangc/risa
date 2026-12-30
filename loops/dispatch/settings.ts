@@ -89,7 +89,7 @@ export function setWaveGo(p: Paths, topic: string, { by, why }: { by: string; wh
     writeGo(p.waveGo, topic, go);
     line =
       topic === URGENT_TOPIC
-        ? `${topic}: starts with one item waiting and needs no go; this one, ${goText(go)}, only starts it again where it is parked`
+        ? `${topic}: starts with one item waiting and needs no go; this one, ${goText(go)}, only starts it again where it is parked or was ended idle`
         : `${topic}: one wave below the wave minimum (${waveMinOf(p.waveMin).min}) on ${goText(go)}`;
   }
   log([line], now);

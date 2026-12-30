@@ -5,6 +5,7 @@ import { mkdirSync, readlinkSync, rmSync, rmdirSync, statSync, symlinkSync } fro
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { backlogIds } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { codeOf, libChild } from "./arms-checkout.ts";
 import { backlogConfig } from "./backlog-config.ts";
@@ -281,6 +282,13 @@ export function readItem(
   return { itemId, title, notes, claimed };
 }
 
+/**
+ * The note that claims an item for the hotfix SESSION, started by WHO: it names this machine too, whose worktrees
+ * alone tell whether the hotfix is gone (scheduling/urgent-hotfix.ts strandedClaims).
+ */
+export const claimNote = (session: string, who: string, env: Record<string, string | undefined>): string =>
+  `Hotfix ${session} opened by ${who} on ${machineName(env)}`;
+
 /** Files SESSION's urgent item, started by WHO, titled by FIX's first line: what the backlog said, and whether it has no topic. */
 export function fileItem(
   session: string,
@@ -288,6 +296,7 @@ export function fileItem(
   fix: string,
   backlog: Backlog,
   backlogCmd: string,
+  env: Record<string, string | undefined>,
 ): { out: string; untopiced: boolean } {
   let title = fix.split("\n")[0] ?? "";
   if ([...title].length > 100) title = `${[...title].slice(0, 99).join("")}…`;
@@ -300,7 +309,7 @@ export function fileItem(
       "--status",
       "in-progress",
       "--note",
-      `Hotfix ${session} opened by ${who}`,
+      claimNote(session, who, env),
       "--anyway",
     ]);
   let add = file(["--prd", "fixes-urgent"]);

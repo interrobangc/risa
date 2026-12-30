@@ -17,6 +17,7 @@
 // (.loops/.hotfix-items) and the sessions records. A dead holder is a pid that has exited. No output
 // is compared as text. What the item's checks, its claim and a failed start do on a real
 // backlog is ../hotfix-cmd.test.mjs's, and not repeated here.
+import { machineName } from "../config/machine-name.ts";
 import {
   existsSync,
   lstatSync,
@@ -82,14 +83,20 @@ const ADD = (/** @type {string} */ title, by = "agent") => [
   "--status",
   "in-progress",
   "--note",
-  `Hotfix hotfix-x opened by ${by}`,
+  `Hotfix hotfix-x opened by ${by} on ${machineName()}`,
   "--anyway",
 ];
 /** The same item filed with no topic, where the project has no fixes-urgent row (RISA-3127). */
 const ADD_BARE = (/** @type {string} */ title, by = "agent") =>
   ADD(title, by).filter((a) => a !== "--prd" && a !== "fixes-urgent");
 /** The item taken, by BY. */
-const SET = (by = "agent") => ["set", ID, "status=in-progress", "--note", `Hotfix hotfix-x opened by ${by}`];
+const SET = (by = "agent") => [
+  "set",
+  ID,
+  "status=in-progress",
+  "--note",
+  `Hotfix hotfix-x opened by ${by} on ${machineName()}`,
+];
 const KINDS = { kind: "hotfix", topic: "x" };
 const BY_USER = { "hotfix-x": { ...KINDS, by: "user" } };
 /** The record of a hotfix by BY with the urgent item it filed. */

@@ -4,7 +4,8 @@
 //
 //   - urgentWaiting(facts): the urgent items waiting: triaged ones, and an in-progress one a
 //     hotfix claimed (its note `Hotfix hotfix-<name> opened by <who>`, prd.sh hotfix --item)
-//     whose worktree is gone: a stranded claim counts as waiting again.
+//     whose worktree is gone: a stranded claim counts as waiting again. Only the machine the note
+//     names (`on <machine>`) can tell that its worktree is gone; on any other it is still claimed.
 //   - strandedClaims(facts): those stranded claims alone; the pick counts them startable for a
 //     planned urgent row, whose waiting count has only triaged items (RISA-2175).
 //   - hotfixLanes(facts): the live hotfix-urgent-* worktrees whose session opened: with
@@ -29,11 +30,19 @@ export type UrgentFacts = {
   worktrees?: { name: string; branch: string }[];
   /** None given, the urgent row's waitingIds stand for the waiting ones. */
   urgentItems?: UrgentItem[];
+  /** This machine's name; none given, every claim is judged by the worktrees here. */
+  machine?: string;
 };
 
 /** The hotfixes an item's notes say claimed it (prd.sh hotfix --item's note). */
-export const claimedBy = (notes = "") =>
-  [...notes.matchAll(/Hotfix hotfix-([a-z0-9-]+) opened by /g)].map((m) => m[1]);
+export const claimedBy = (notes = "") => claimsIn(notes).map((c) => c.name);
+
+/** The same with the machine each was opened on; null: a note from before it was named. */
+const claimsIn = (notes = "") =>
+  [...notes.matchAll(/Hotfix hotfix-([a-z0-9-]+) opened by (?:.* on (\S+))?/g)].map((m) => ({
+    name: m[1] as string,
+    machine: m[2] ?? null,
+  }));
 
 const liveNames = (facts: UrgentFacts) => new Set((facts.worktrees ?? []).map((w) => w.name));
 
@@ -53,13 +62,14 @@ export function strandedClaims(facts: UrgentFacts): string[] {
   return (facts.urgentItems ?? []).filter(isStranded).map((i) => i.id);
 }
 
-/** Whether an item is a stranded claim: in progress, and every hotfix that claimed it gone. */
+/** Whether an item is a stranded claim: in progress, every hotfix that claimed it opened on this machine and gone. */
 const strandedTest = (facts: UrgentFacts) => {
   const live = liveNames(facts);
   return (i: UrgentItem) => {
     if (i.status !== "in-progress") return false;
-    const by = claimedBy(i.notes);
-    return by.length > 0 && by.every((n) => !live.has(`hotfix-${n}`));
+    const by = claimsIn(i.notes);
+    const here = (machine: string | null) => !machine || !facts.machine || machine === facts.machine;
+    return by.length > 0 && by.every((c) => here(c.machine) && !live.has(`hotfix-${c.name}`));
   };
 };
 

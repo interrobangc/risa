@@ -66,6 +66,16 @@ describe("the urgent items and their hotfixes", () => {
     }
   });
 
+  it("leaves a claim to the machine its hotfix was opened on (RISA-6003)", () => {
+    const item = claimed("RISA-5", "urgent-5");
+    const f = facts({ urgentItems: [{ ...item, notes: `${item.notes} on galley` }] });
+    expect(strandedClaims({ ...f, machine: "galley" })).toEqual(["RISA-5"]);
+    expect(strandedClaims({ ...f, machine: "pantry" })).toEqual([]);
+    const idle = { ...f, rows: [urgentRow({ state: "idle", waiting: 0 })] };
+    expect(pick({ ...idle, machine: "pantry" }).action).toBe("none");
+    expect(pick({ ...idle, machine: "galley" })).toMatchObject({ action: "start", topic: URGENT_TOPIC });
+  });
+
   it("with no items given, reads the row's waiting ids", () => {
     expect(urgentWaiting({ rows: [urgentRow({ waitingIds: ["RISA-7"] })] })).toEqual(["RISA-7"]);
   });

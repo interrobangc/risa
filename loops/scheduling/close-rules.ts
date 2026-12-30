@@ -72,6 +72,8 @@ export function standingClose(
     caps: { ...caps, prds: Infinity, fixesMin: 0 },
     // Only the urgent topic's own items: another's stranded claim would start first here.
     waveGo: facts.waveGo,
+    waited: facts.waited,
+    machine: facts.machine,
     urgentItems: topic === URGENT_TOPIC ? facts.urgentItems : undefined,
   });
   if (!(solo.action === "start" && solo.topic === topic)) return `nothing it could start: ${whyOf(solo)}`;
@@ -84,6 +86,8 @@ export function standingClose(
     landed,
     caps,
     waveGo: facts.waveGo,
+    waited: facts.waited,
+    machine: facts.machine,
     urgentItems: facts.urgentItems,
   });
   if (topic !== URGENT_TOPIC && all.topic === URGENT_TOPIC && all.action === "start")
