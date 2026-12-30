@@ -39,9 +39,6 @@ const TOOL_WORDS: Record<string, RegExp> = {
   biome: /^(?:check|lint|ci|format)$/,
   dprint: /^(?:check|fmt)$/,
 };
-/** The options of BEFORE's words whose next word is their value. */
-const BEFORE_VALUED =
-  /^(?:-[uCksnIPLdEfoa]|--(?:unset|chdir|kill-after|signal|adjustment|max-args|max-procs|max-lines|delimiter|replace|format|output))$/;
 /** A shell's words before a command. */
 const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 /** Risa's commands that wait their turn themselves. */
@@ -71,7 +68,11 @@ export function commandsOf(text: string): string[][] {
       word = (word ?? "") + text.slice(i, to);
       i = to - 1;
     } else if (c === "\\") word = (word ?? "") + (text[++i] ?? "");
-    else if (/[;&|\n(){}]/.test(c) && !(c === "&" && /[<>]/.test(text[i - 1] ?? ""))) {
+    else if (
+      (/[;&|\n()]/.test(c) && !(c === "&" && /[<>]/.test(text[i - 1] ?? ""))) ||
+      // A brace groups commands only as a word of its own: not in `{}` or `{a,b}`.
+      (/[{}]/.test(c) && word === null && /^(?:$|[\s;)&|])/.test(text.slice(i + 1, i + 2)))
+    ) {
       end();
       if (out.at(-1)!.length) out.push([]);
     } else if (/\s/.test(c)) end();
@@ -94,7 +95,7 @@ type Ground = {
   dirs: (string | null)[];
 };
 
-const DIRTY = /[*?$]/;
+const DIRTY = /[*?${]/;
 /** A file by its name alone, where nothing can be looked up. */
 const NAMED_TEST = /[\w-]\.\w[\w.-]*\.[cm]?[jt]sx?$/;
 
@@ -212,10 +213,15 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
   if (/^\w+=/.test(first) || KEYWORD.test(first)) return again(args);
   if (BEFORE.test(first)) {
-    const i = args.findIndex(
-      (a, n) => !/^(?:-|[\d.]+[smhd]?$|\w+=)/.test(a) && !BEFORE_VALUED.test(args[n - 1] ?? ""),
-    );
-    return i < 0 ? null : again(args.slice(i));
+    // A word after an option may be its value or the command (`timeout -s TERM eslint`, `caffeinate -s
+    // eslint`): it is read as the command, and so is the next, until one that follows no option.
+    const readings: Weight[] = [];
+    for (const [i, word] of args.entries()) {
+      if (/^(?:-|[\d.]+[smhd]?$|\w+=)/.test(word)) continue;
+      readings.push(again(args.slice(i)));
+      if (!args[i - 1]?.startsWith("-")) break;
+    }
+    return together(readings);
   }
   const program = first.split("/").at(-1)!;
   if (SHELL.test(first)) {
