@@ -92,6 +92,45 @@ describe("what stands in a worktree held for its removal", () => {
     expect(lookIn(sessions, { folder, began: rm })).toEqual({ why: `side-job is starting (pid ${pid})` });
   });
 
+  it("keeps it for a Codex session whose start was cut off before its record was written (RISA-5990)", () => {
+    const { sessions, folder, rm } = made();
+    const files = join(sessions, ".headless");
+    mkdirSync(files);
+    const driver = (/** @type {string} */ name) => {
+      const spec = join(files, `${name}.codex.spec.json`);
+      writeFileSync(spec, JSON.stringify({ env: {} }));
+      const held = ["-e", "setInterval(() => {}, 1000)", spec];
+      return Number(spawnGroup(process.execPath, held, { stdio: "ignore" }).pid);
+    };
+    // Its start's claim, the wrapper gone, is all that names this one.
+    const wrapper = starting(sessions, "side-job", folder);
+    process.kill(wrapper, "SIGKILL");
+    const until = Date.now() + 10_000;
+    while (processOf(wrapper) && Date.now() < until)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({ up: [], recorded: false });
+    const pid = driver("side-job");
+    // No thread named yet, it may be one all the same.
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({
+      why: expect.stringContaining("side-job may run with no record"),
+    });
+    writeFileSync(join(files, "side-job.codex.state.json"), JSON.stringify({ pid, threadId: "th-1" }));
+    const why = `side-job runs with no record of it, its start cut off (pid ${pid})`;
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({ why });
+    expect(lookIn(sessions, { folder, began: rm, own: pid })).toHaveProperty("up");
+    // A former session's record isn't its; its own is.
+    writeRecord(sessions, "side-job", { pid: 999_999, started: new Date(0).toISOString(), dir: folder });
+    expect(lookIn(sessions, { folder, began: rm })).toEqual({ why });
+    writeRecord(sessions, "side-job", { pid });
+    expect(lookIn(sessions, { folder, began: rm })).not.toEqual({ why });
+    // The worktree's own session is known by its name alone, its claim let go.
+    const own = driver("prd-t");
+    writeFileSync(join(files, "prd-t.codex.state.json"), JSON.stringify({ pid: own, threadId: "th-2" }));
+    expect(lookIn(sessions, { folder, names: ["prd-t"], began: rm })).toEqual({
+      why: `prd-t runs with no record of it, its start cut off (pid ${own})`,
+    });
+  });
+
   it("keeps it for a session being rotated, whoever asks", () => {
     const { sessions, folder, rm } = made();
     const was = up(true);

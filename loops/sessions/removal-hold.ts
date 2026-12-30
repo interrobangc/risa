@@ -10,9 +10,11 @@
 // another pid asks nobody, so rm looks again just before the folder goes.
 import { mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
-import { START_ROUNDING_MS, processOf } from "../shared/processes.ts";
+import { findUnhosted } from "../providers/door.ts";
+import { START_ROUNDING_MS, processOf, processTable } from "../shared/processes.ts";
 import { isHosted, liveState, rotatingNow } from "./liveness.ts";
 import {
+  launchFolder,
   liveDirRefusal,
   processIdOf,
   readRecord,
@@ -39,8 +41,8 @@ function resolved(dir: string): string {
 }
 const within = (dir: string, folder: string) => dir === folder || dir.startsWith(folder + sep);
 
-/** The claims in SESSIONS whose files end in END and whose process may run, by the name before it. */
-function claimsIn(sessions: string, end: string) {
+/** The claims in SESSIONS whose files end in END, by the name before it, and whether the process of each may run. */
+function allClaims(sessions: string, end: string) {
   let files: string[];
   try {
     files = readdirSync(sessions).filter((f: string) => f.endsWith(end));
@@ -52,8 +54,26 @@ function claimsIn(sessions: string, end: string) {
     const { claim, unread } = claimFile(join(sessions, f));
     // No word of what it holds is no word that it holds nothing.
     if (unread) throw new Error(`the claim ${f} can't be read (${unread})`);
-    return claim && claimRuns(claim) ? [{ name: f.slice(0, -end.length), claim }] : [];
+    return claim ? [{ name: f.slice(0, -end.length), claim, runs: claimRuns(claim) }] : [];
   });
+}
+/** Those whose process may run. */
+const claimsIn = (sessions: string, end: string) => allClaims(sessions, end).filter(({ runs }) => runs);
+
+/**
+ * The session of one of NAMES that runs with no record of its process, its start cut off before that was written
+ * (RISA-5990), in words, or null. Only of a program with no service: any other's is found by its folder.
+ */
+function unrecorded(sessions: string, folder: string, names: string[], own?: number): string | null {
+  if (!names.length) return null;
+  const table = processTable();
+  for (const name of names) {
+    const found = findUnhosted({ name, cwd: folder, files: launchFolder(sessions), homes: [], table });
+    if (found.state === "unknown") return `${name} may run with no record (${found.cause})`;
+    if (found.state === "live" && found.pid !== own && found.pid !== readRecord(sessions, name)?.pid)
+      return `${name} runs with no record of it, its start cut off (pid ${found.pid})`;
+  }
+  return null;
 }
 
 /** The removal under way of the worktree DIR is in, in words, or null. */
@@ -145,7 +165,8 @@ export function lookIn(
   const at = resolved(folder);
   const mine = (name: string, dir: unknown) =>
     names.includes(name) || (typeof dir === "string" && !!dir && within(resolved(dir), at));
-  const starts = claimsIn(sessions, STARTING).filter(({ name, claim }) => mine(name, claim.dir));
+  const claims = allClaims(sessions, STARTING).filter(({ name, claim }) => mine(name, claim.dir));
+  const starts = claims.filter(({ runs }) => runs);
   const starting = starts.find(({ claim }) => claim.pid !== closer);
   if (starting) return { why: `${starting.name} is starting (pid ${starting.claim.pid})` };
   // Read after the claims: a start drops its claim only once its record is written.
@@ -164,6 +185,10 @@ export function lookIn(
   // All asked first: a program's service may take seconds to answer below, and a rotation gives up meanwhile.
   const rotating = records.find(({ name, record }) => rotatingNow(sessions, name, record));
   if (rotating) return { why: `${rotating.name} is being rotated` };
+  // By a claim its dead start left, too: that may be all there is of it.
+  const called = new Set([...names, ...claims.map((c) => c.name), ...records.map((r) => r.name)]);
+  const lost = unrecorded(sessions, at, [...called], own);
+  if (lost) return { why: lost };
   const since = began - START_ROUNDING_MS;
   const up: string[] = [];
   for (const { name, record } of records) {

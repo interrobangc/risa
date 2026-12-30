@@ -24,6 +24,7 @@
     "currentAccount",
     "currentAccountOf",
     "findLaunch",
+    "findUnhosted",
     "fleetLock",
     "fleetModeNow",
     "followsCurrent",
