@@ -2,18 +2,18 @@
 // under a check lease (`risa lease run`), whoever started it and whatever its prompt says, so that a
 // builder's whole lint, types or folders of tests never run beside the queue. Light ones (the changed
 // code's own test files, lint on the files changed) start at once.
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, loadConfig } from "../config/config.ts";
 import { JobRefusal } from "../jobs/door.ts";
 import { type Lease, listLeases } from "../queueing/door.ts";
-import { mainOrHere } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { leaseRoot } from "../shared/lease-root.ts";
+import { leaseRoot, machineLeases } from "../shared/lease-root.ts";
 import { machineConfigPath } from "../shared/machine-path.ts";
 import { noted } from "../shared/noted-run.ts";
-import { processOf, startOf } from "../shared/processes.ts";
+import { processProbe, startOf } from "../shared/processes.ts";
 import { shellWord } from "../shared/rerun-words.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { type HeavyProject, LEASE_KINDS, checkWeight } from "../testing/door.ts";
@@ -21,6 +21,7 @@ import { type HeavyProject, LEASE_KINDS, checkWeight } from "../testing/door.ts"
 type Env = Record<string, string | undefined>;
 
 const LEASE_RUN = fileURLToPath(new URL("../lease-run.sh", import.meta.url));
+const LIB = fileURLToPath(new URL("../shared/lib.sh", import.meta.url));
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -85,8 +86,28 @@ const heldNow = (root: string, env: Env): Lease[] =>
     (l) => l.role === "holder" && l.alive,
   );
 
+/** Whether ENV puts its leases in a checkout's own folder: it names none, and has no machine config. */
+const inCheckout = (env: Env) => !env.RISA_LEASE_ROOT && machineLeases(env) === null;
+
+/**
+ * The main checkout lease-run.sh takes its leases in, run in CWD: shared/lib.sh's own answer, asked of it,
+ * since it may be the tool's checkout and not CWD's (RISA-5847).
+ */
+function shellMain(env: Env, cwd: string): string {
+  const ask = 'lib_base_only=1; source "$1" >&2; printf %s "$main"';
+  const r = spawnSync("bash", ["-c", ask, "lease-main", LIB], {
+    ...{ cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    env: env as NodeJS.ProcessEnv,
+  });
+  if (r.status === 0) return r.stdout;
+  throw new JobRefusal(
+    `where the check leases are can't be told: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}`,
+  );
+}
+
 /** Where ENV's leases are, for a command in CWD. */
-const rootFor = (env: Env, cwd: string) => resolve(cwd, leaseRoot(mainOrHere(cwd), env));
+const rootFor = (env: Env, cwd: string) =>
+  resolve(cwd, leaseRoot(inCheckout(env) ? shellMain(env, cwd) : "", env));
 
 /** The check lease ENV's caller, in CWD, runs under, while its holder still has it: one given back mid-run covers nothing. */
 export function callersLease(env: Env, cwd: string): Lease | null {
@@ -155,11 +176,17 @@ export function queuedThen(args: string[], env: Env, cwd: string, rearm = false)
 if (isMain(import.meta.url)) {
   const [root = "", pid, started, waiter, since] = process.argv.slice(3);
   const lease = heldNow(root, process.env).some((l) => `${l.pid}` === pid && `${l.started}` === started);
-  const there = lease && processOf(Number(waiter)) !== null;
-  const at = there ? startOf(Number(waiter)) : null;
-  if (there && (at === null || since === "null"))
+  const wait = lease ? processProbe(Number(waiter)) : null;
+  const at = wait?.state === "running" ? startOf(Number(waiter)) : null;
+  const unread =
+    wait?.state === "unknown"
+      ? wait.cause
+      : wait?.state === "running" && (at === null || since === "null")
+        ? "no start time"
+        : null;
+  if (unread)
     console.error(
-      `job: the start of its wait, pid ${waiter}, can't be read: it takes a lease of its own, not its caller's`,
+      `job: its wait, pid ${waiter}, can't be read (${unread}): it takes a lease of its own, not its caller's`,
     );
   process.exit(at !== null && `${at}` === since ? 0 : 1);
 }
