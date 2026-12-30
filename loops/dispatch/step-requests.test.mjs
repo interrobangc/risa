@@ -10,9 +10,9 @@ const request = { id: "r1", kind: "backlog", name: "loaf", session: "backlog-loa
 
 /**
  * @param {{ action?: string, asker?: string, askedAt?: string, answers?: Parameters<typeof fakeDoor>[0],
- *   fault?: { act: string, error: Error } }} given
+ *   fault?: { act: string, error: Error }, own?: object }} given
  */
-const act = ({ action = "open", asker = "backlog", askedAt = "", answers = {}, fault }) => {
+const act = ({ action = "open", asker = "backlog", askedAt = "", answers = {}, fault, own = {} }) => {
   const { door, calls } = fakeDoor(answers);
   /** @type {string[]} */
   const said = [];
@@ -23,7 +23,7 @@ const act = ({ action = "open", asker = "backlog", askedAt = "", answers = {}, f
   };
   const d = /** @type {any} */ ({
     action,
-    request: { ...request, from: asker, ...(askedAt ? { askedAt } : {}) },
+    request: { ...request, ...own, from: asker, ...(askedAt ? { askedAt } : {}) },
     why: "the limit is reached",
   });
   const acted = actOnRequest(d, NOW, { ...door, ...failing }, (l) => void said.push(l));
@@ -54,7 +54,7 @@ describe("a session request", () => {
       act({ ...given, askedAt }).calls.filter(([name]) => name === "tell");
     const refused = told({ answers: { unopened: "the name is taken" } });
     expect(refused).toHaveLength(1);
-    expect(String(refused[0])).toContain("the name is taken");
+    expect(refused[0]?.[2]).toEqual({ outcome: "refused", why: "the name is taken" });
     expect(told({ action: "serve" })).toHaveLength(1);
     expect(told({})).toEqual([]);
   });
@@ -63,6 +63,46 @@ describe("a session request", () => {
     const { calls, names } = act({ action: "serve" });
     expect(names).toEqual(["settleRequest", "notice"]);
     expect(calls[0]?.[2]).toMatchObject({ state: "opened", confirmed: true });
+  });
+
+  describe("for a lead (RISA-1427)", () => {
+    const own = { role: "lead", name: "tides", session: "lead-tides", remote: "lead - tides" };
+
+    it("has its row put before its session opens, and taken back when it doesn't", () => {
+      const { names, calls } = act({ own });
+      expect(names).toEqual(["stampRequest", "putLead", "writeRecord", "open", "settleRequest", "notice"]);
+      expect(calls[2]).toMatchObject(["writeRecord", "lead-tides", { leadRequest: "r1" }]);
+      const failed = act({ own, answers: { unopened: "no wrapper" } });
+      expect(failed.names).toEqual([
+        "stampRequest",
+        "putLead",
+        "writeRecord",
+        "open",
+        "dropLead",
+        "settleRequest",
+        "notice",
+      ]);
+    });
+
+    it("isn't opened when its row can't be put, and says when the row may be left", () => {
+      const { calls, names } = act({ own, answers: { unput: "the hub is down", undropped: "no answer" } });
+      expect(names).not.toContain("open");
+      const settled = /** @type {any} */ (calls.find(([name]) => name === "settleRequest")?.[2]);
+      expect(settled).toMatchObject({ state: "refused" });
+      expect(settled.why).toMatch(/the hub is down.*no answer.*session close lead-tides/);
+    });
+
+    it("is served only by the session of its own open lead", () => {
+      const served = (/** @type {string} */ leadRequest, othersLead = false) => {
+        const records = { "lead-tides": /** @type {any} */ ({ leadRequest }) };
+        const { calls } = act({ own, action: "serve", answers: { othersLead, records } });
+        return /** @type {any} */ (calls.find(([name]) => name === "settleRequest"))[2].state;
+      };
+      expect([served("r1"), served("r1", true), served("r0")]).toEqual(["opened", "refused", "refused"]);
+      // Up though its lead was closed: no late start of a refused one, which the watch would put its row for again.
+      const { calls } = act({ own, action: "serve", answers: { othersLead: true } });
+      expect(calls.find(([name]) => name === "settleRequest")?.[2]).toMatchObject({ closed: true });
+    });
   });
 
   it("whose opener's line can't be built, is neither stamped nor settled", () => {

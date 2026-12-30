@@ -72,6 +72,19 @@ describe("the start watch's plan", () => {
     expect(watchPlan(facts({ requests, sessions }), { retry: true }).up.map((r) => r.id)).toEqual(["r2"]);
   });
 
+  it("a lead refused is up after all only in the session it opened, and not once it was closed", () => {
+    const refused = { role: "lead", state: "refused", from: "coordinator" };
+    const requests = [
+      request("r1", "lead-ebb", refused),
+      request("r2", "lead-flow", refused),
+      request("r3", "lead-neap", { ...refused, closed: true }),
+    ];
+    const up = (/** @type {string} */ name, /** @type {string} */ leadRequest) =>
+      live(name, at(3), { role: "lead", leadRequest });
+    const sessions = [up("lead-ebb", "r1"), up("lead-flow", "r9"), up("lead-neap", "r3")];
+    expect(watchPlan(facts({ requests, sessions }), { retry: true }).up.map((r) => r.id)).toEqual(["r1"]);
+  });
+
   it("knows a confirmed one that is over already from one that is up", () => {
     const ended = { ...live("backlog-ebb", at(4)), live: false };
     ended.record = { ...ended.record, ended: at(3), exit: 0 };
@@ -94,7 +107,9 @@ describe("the start watch's act", () => {
   const act = (/** @type {any} */ given, { dryRun = false, inspected = true, answers = {} } = {}) => {
     const { door, calls } = fakeDoor(answers);
     /** @type {string[]} */ const lines = [];
-    const acted = actOnWatch(given, { inspected, now: NOW, dryRun }, door, (l) => lines.push(l));
+    const acted = actOnWatch({ left: [], untold: [], ...given }, { inspected, now: NOW, dryRun }, door, (l) =>
+      lines.push(l),
+    );
     return { acted, lines, calls };
   };
 
@@ -124,7 +139,50 @@ describe("the start watch's act", () => {
     });
     const told = calls.filter(([name]) => name === "tell");
     expect(told.map(([, id]) => id)).toEqual(["r5", "r8", "r7"]);
-    expect(told.map(([, , text]) => / is up/.test(text))).toEqual([true, false, false]);
+    expect(told.map(([, , text]) => ["opened"].includes(/** @type {any} */ (text).outcome))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("takes back the row of a lead given up, keeps one opened again, and puts one that came up after all (RISA-1427)", () => {
+    const own = { role: "lead" };
+    const up = { ...own, from: "coordinator", state: "refused" };
+    const plan = {
+      up: [request("r1", "lead-ebb", up)],
+      due: [
+        { action: "retry", request: request("r2", "lead-flow", own), why: "no session" },
+        { action: "fail", request: request("r3", "lead-neap", own), why: "twice" },
+      ],
+    };
+    const { calls } = act(plan);
+    const rows = calls.filter(([name]) => name === "putLead" || name === "dropLead");
+    expect(rows).toEqual([
+      ["putLead", "r1"],
+      ["dropLead", "r3"],
+    ]);
+  });
+
+  it("a lead's row that can't be put again is tried the next tick, and nobody is told it is up before", () => {
+    const up = [request("r1", "lead-ebb", { role: "lead", from: "coordinator", state: "refused" })];
+    const { calls } = act({ up, due: [] }, { answers: { unput: "the hub is down" } });
+    expect(calls).toEqual([["putLead", "r1"]]);
+  });
+
+  it("tells again of an outcome an earlier tick was cut off from telling", () => {
+    const left = request("r1", "backlog-ebb", { askedAt: at(9), confirmedAt: at(1), untold: "opened" });
+    const { untold, due } = watchPlan(facts({ requests: [left] }), { retry: true });
+    expect([untold.map((r) => r.id), due]).toEqual([["r1"], []]);
+    const { calls, acted } = act({ untold, up: [], due });
+    expect([calls, acted]).toEqual([[["tell", "r1", { outcome: "opened", why: undefined }]], true]);
+    expect(act({ untold, up: [], due }, { dryRun: true }).calls).toEqual([]);
+  });
+
+  it("tells of what another machine left untold, once it has taken it", () => {
+    const left = [request("r1", "lead-ebb", { askedAt: at(30), machine: "skiff", untold: "opened" })];
+    expect(act({ left, up: [], due: [] }).calls.map(([name]) => name)).toEqual(["takeUntold", "tell"]);
+    expect(act({ left, up: [], due: [] }, { answers: { taken: true } }).calls).toHaveLength(1);
   });
 
   it("notes a notice that failed on its request", () => {

@@ -36,6 +36,10 @@ describe("a process line", () => {
     expect(backlogRemoteOf("claude You could pass `--remote-control backlog`")).toBeNull();
   });
 
+  it("reads a lead's", () => {
+    expect(backlogRemoteOf("claude --remote-control lead - tides You are")).toBe("lead-tides");
+  });
+
   it("reads a captain's Remote Control name as the main backlog session's", () => {
     expect(backlogRemoteOf("claude --model opus --remote-control Picard You are")).toBe("backlog");
     expect(backlogRemoteOf("claude --remote-control=Kirk")).toBe("backlog");
@@ -45,6 +49,25 @@ describe("a process line", () => {
 });
 
 describe("the decision", () => {
+  it("counts no lead toward the limit, and holds none by it (RISA-1427)", () => {
+    const names = ["backlog", "backlog-a", "researcher-b", "lead-tides", "lead-piers"];
+    const sessions = names.map((n) => live(n));
+    const max = 4;
+    expect(decide({ requests: [req("r1", "c")], sessions, max })).toMatchObject({ action: "open" });
+    const full = [...sessions, live("task-d")];
+    expect(decide({ requests: [req("r1", "c")], sessions: full, max }).action).toBe("refuse");
+    const lead = req("r1", "locks", { role: "lead", session: "lead-locks", remote: "lead - locks" });
+    expect(decide({ requests: [lead], sessions: full, max }).action).toBe("open");
+  });
+
+  it("a lead's process may be another project's of the same area: only a record here serves its request", () => {
+    const lead = req("r1", "tides", { role: "lead", session: "lead-tides", remote: "lead - tides" });
+    const processes = ["claude --remote-control lead - tides You are"];
+    expect(decide({ requests: [lead], processes }).action).toBe("open");
+    const sessions = [live("lead-tides", { role: "lead" })];
+    expect(decide({ requests: [lead], processes, sessions }).action).toBe("serve");
+  });
+
   it("takes the oldest pending request", () => {
     const d = decide({ requests: [req("r1", "old"), req("r2", "new")] });
     expect(d).toMatchObject({ action: "open", request: { id: "r1" } });

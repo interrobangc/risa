@@ -1,5 +1,6 @@
 // The dispatcher's session-request tick: dispatch.mjs on dispatch-fixture.mjs's
 // throwaway repo, each request's line launched in the background as the tick runs it.
+import { takeRequest } from "./step-requests.ts";
 import {
   copyFileSync,
   existsSync,
@@ -326,6 +327,28 @@ describe("a served request's recheck", () => {
     });
     return { stored: JSON.parse(readFileSync(join(p.requests, `${r.id}.json`), "utf8")), read };
   };
+
+  it("a lead's own launch that came to nothing doesn't hold its name against its retry", () => {
+    const p = pathsOf(join(at, "again"));
+    mkdirSync(p.sessions, { recursive: true });
+    const openedAt = now - 60_000;
+    writeFileSync(p.state, JSON.stringify({ keepAlive: { "lead-tides": { deaths: 0, openedAt } } }));
+    const facts = /** @type {any} */ ({
+      p,
+      g: { facts: { now, work: null }, records: [], processes: () => new Map() },
+      env: { RISA_PROCESS_FILE: "" },
+    });
+    const r = createRequest(p.requests, { name: "tides", role: "lead", model: "opus", now });
+    const file = join(p.requests, `${r.id}.json`);
+    const would = () => {
+      /** @type {string[]} */ const said = [];
+      takeRequest(facts, true, [], /** @type {any} */ ({}), (l) => said.push(l));
+      return said.join();
+    };
+    expect(would()).toContain("would refuse");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), retried: 1 }));
+    expect(would()).toContain("would open");
+  });
 
   it("serves a request whose session's record still reads live", () => {
     const { stored, read } = tick("still", "live");

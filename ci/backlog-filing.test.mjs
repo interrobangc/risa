@@ -1,13 +1,17 @@
 // `risa backlog ci-file` (./backlog-filing.ts) through its front, on a project whose backlog is on the trunk: the finds and
 // the quarantine list in one commit. Off the trunk the list is a commit of its own: the store's and
 // the hub's homes test that (backlog/storage/store-home.test.mjs, hub-home.test.mjs). What becomes of
-// each find is filing.mjs's tests'. Each call starts the command, most of this file's time, so a run's
-// finds go in one call wherever the cases don't need two (RISA-3698).
+// each find is filing.mjs's tests'. The first case starts the command, its finds on stdin; the rest run it
+// in this process, as Node's start was most of this file's time (RISA-3698).
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runBacklog } from "../backlog/door.ts";
 import { loadConfig } from "../loops/config/config.ts";
+import { inProcess } from "../loops/test-support/in-process.ts";
+import { refIn } from "../loops/test-support/git-init.mjs";
 import { removeTemp, runGroup, runShort, tempDir } from "../loops/test-support/test-temp.mjs";
+import { ciFile } from "./backlog-filing.ts";
 
 const CLI = new URL("../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const env = { ...process.env, BACKLOG_BY: "", GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test" };
@@ -17,20 +21,28 @@ const git = (cwd, ...args) => {
   if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
   return String(r.stdout).trim();
 };
-/** `backlog ARGS` in REPO with INPUT on stdin. */
-const command = (
+/** The commit of dev in the git folder DIR, read with no git started (RISA-3698). */
+const tip = (/** @type {string} */ dir) => refIn(dir, "refs/heads/dev");
+/** `backlog ARGS` in REPO with INPUT on stdin, as the command by itself. */
+const command = (/** @type {string} */ repo, /** @type {string[]} */ args, input = "") => {
+  const r = runGroup("node", [CLI, ...args], { cwd: repo, encoding: "utf8", env, input });
+  return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
+};
+/** The same in this process, OVER in its environment. */
+const here = async (
   /** @type {string} */ repo,
-  /** @type {string[]} */ args,
+  /** @type {string[]} */ argv,
   input = "",
   /** @type {Record<string, string>} */ over = {},
 ) => {
-  const r = runGroup("node", [CLI, ...args], {
-    cwd: repo,
-    encoding: "utf8",
-    env: { ...env, ...over },
-    input,
-  });
-  return { status: r.status, out: String(r.stdout).trim(), err: String(r.stderr).trim() };
+  const own = { ...env, ...over };
+  const words = { "ci-file": (/** @type {any} */ w) => ciFile(w, () => input) };
+  const call = async () => {
+    const config = loadConfig({ env: own });
+    (await runBacklog({ config, argv, env: own, here: repo, words })).end();
+  };
+  const r = await inProcess(call, { env: own, cwd: repo });
+  return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
 };
 
 describe("backlog ci-file", () => {
@@ -46,11 +58,12 @@ describe("backlog ci-file", () => {
   /** @type {string} */ let dir;
   /** @type {string} */ let repo;
   /** @type {string} */ let origin;
-  const file = (/** @type {any[]} */ findings, /** @type {string[]} */ ...flags) => {
-    const r = command(repo, ["ci-file", ...flags], JSON.stringify({ findings }));
+  const answer = (/** @type {{ status: number | null, out: string, err: string }} */ r) => {
     if (r.status !== 0) throw new Error(`ci-file: ${r.err}`);
     return JSON.parse(r.out);
   };
+  const file = async (/** @type {any[]} */ findings, /** @type {string[]} */ ...flags) =>
+    answer(await here(repo, ["ci-file", ...flags], JSON.stringify({ findings })));
   const count = (ref = "dev") => Number(git(repo, "rev-list", "--count", ref));
   const list = () => git(repo, "show", `HEAD:${LIST}`);
   beforeAll(() => {
@@ -78,7 +91,7 @@ describe("backlog ci-file", () => {
 
   it("files and quarantines in one commit, followed by a push", () => {
     const before = count();
-    const out = file([flake], "--push");
+    const out = answer(command(repo, ["ci-file", "--push"], JSON.stringify({ findings: [flake] })));
     expect(out).toMatchObject({ filed: [{ key: "k1", id: "B-1", created: true }], pushed: true });
     expect(count()).toBe(before + 1);
     expect(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n").sort()).toEqual([
@@ -86,7 +99,7 @@ describe("backlog ci-file", () => {
       LIST,
     ]);
     expect(list()).toContain(`${FILE}\tone\tB-1`);
-    expect(git(origin, "rev-parse", "dev")).toBe(git(repo, "rev-parse", "dev"));
+    expect(tip(origin)).toBe(tip(join(repo, ".git")));
     expect(readFileSync(join(repo, LIST), "utf8")).toContain("B-1");
   });
 
@@ -96,9 +109,15 @@ describe("backlog ci-file", () => {
     }));
     /** @type {string} */ let head;
     /** @type {any[]} */ let filed;
-    beforeAll(() => {
-      head = git(repo, "rev-parse", "HEAD");
-      const out = file([{ ...flake, note: "flaked once more" }, b, c, { ...c, note: "flaked again" }, d]);
+    beforeAll(async () => {
+      head = tip(join(repo, ".git"));
+      const out = await file([
+        { ...flake, note: "flaked once more" },
+        b,
+        c,
+        { ...c, note: "flaked again" },
+        d,
+      ]);
       expect(out.pushed).toBe(null);
       filed = out.filed;
     });
@@ -125,40 +144,40 @@ describe("backlog ci-file", () => {
       ]);
     });
 
-    it("a running topic with the list among its hot files keeps its flake off it, noted (RISA-2658)", () => {
+    it("a running topic with the list among its hot files keeps its flake off it, noted (RISA-2658)", async () => {
       const { id } = filed[4];
       git(repo, "worktree", "add", "-q", "-b", "prd/orchard", join(dir, "orchard"));
-      const r = command(repo, ["claim", id, "--as", "prd/orchard"]);
+      const r = await here(repo, ["claim", id, "--as", "prd/orchard"]);
       expect(r.status, r.err).toBe(0);
-      const out = file([{ ...d, quarantine: { file: FILE, name: "five" } }]);
+      const out = await file([{ ...d, quarantine: { file: FILE, name: "five" } }]);
       expect(out.held).toEqual([expect.objectContaining({ id, topic: "orchard" })]);
       expect(list()).not.toContain(id);
     });
   });
 
-  it("a done item's entry leaves on the next write, whose push is never forced onto a diverged origin", () => {
-    expect(command(repo, ["set", "B-1", "status=dropped"]).status).toBe(0);
+  it("a done item's entry leaves on the next write, whose push is never forced onto a diverged origin", async () => {
+    expect((await here(repo, ["set", "B-1", "status=dropped"])).status).toBe(0);
     const other = join(dir, "other");
     git(dir, "clone", "-q", "-b", "dev", origin, other);
     git(other, "config", "user.email", "test@example.com");
     git(other, "config", "user.name", "Test");
     git(other, "commit", "-q", "--allow-empty", "-m", "elsewhere");
     git(other, "push", "-q", "origin", "dev");
-    const theirs = git(other, "rev-parse", "HEAD");
-    const out = file([], "--push");
+    const theirs = tip(join(other, ".git"));
+    const out = await file([], "--push");
     expect(out).toMatchObject({ removed: [`${FILE}\tone\tB-1`], pushed: false });
     expect(list()).not.toContain("B-1");
     expect(readFileSync(join(repo, LIST), "utf8")).not.toContain("B-1");
-    expect(git(origin, "rev-parse", "dev")).toBe(theirs);
+    expect(tip(origin)).toBe(theirs);
   });
 
-  it("is refused where the config names no list, with nothing filed", () => {
+  it("is refused where the config names no list, with nothing filed", async () => {
     const { paths, ...rest } = loadConfig().config;
     const { quarantine: _none, ...others } = paths;
     const config = join(dir, "no-list.json");
     writeFileSync(config, JSON.stringify({ ...rest, paths: others }));
     const before = count();
-    const r = command(repo, ["ci-file"], JSON.stringify({ findings: [flake] }), { RISA_CONFIG: config });
+    const r = await here(repo, ["ci-file"], JSON.stringify({ findings: [flake] }), { RISA_CONFIG: config });
     expect([r.status, r.out]).toEqual([1, ""]);
     expect(r.err).toContain("no quarantine list");
     expect(count()).toBe(before);

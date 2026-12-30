@@ -3,7 +3,7 @@
 // Not while limited: a rotation, or its question's helper, opens a claude.
 import { statSync } from "node:fs";
 import { getAsk } from "../attention/door.ts";
-import { briefProblem, contextDirOf, limitsFor, sizeRecord } from "../sessions/door.ts";
+import { LEAD_ROLE, briefProblem, contextDirOf, isLead, limitsFor, sizeRecord } from "../sessions/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { CONTEXT_OPTIONS, CONTEXT_SESSION, commandUnder, contextDecision } from "./dispatch-context.ts";
 import type { ContextAction, ContextEntry, RotationGates } from "./dispatch-context.ts";
@@ -28,6 +28,7 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
     name: r.name,
     pid: r.record.pid ?? 0,
     kind: r.record.kind,
+    role: r.record.role,
     topic: r.record.topic,
     managed: r.record.managed === true,
     live: r.live,
@@ -35,9 +36,12 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
   }));
   const live = sessions.filter((s) => s.live);
   const asked = Object.values(entries).flatMap((e) => (e.askId ? [e.askId] : []));
+  const sizes = Object.fromEntries(live.map((s) => [s.name, sizeRecord(dir, s.name, s.pid)]));
+  // A lead that was nudged is rotated with no question.
+  const nudged = (s: (typeof live)[number]) => isLead(s) && !!sizes[s.name]?.nudgeDeliveredAt;
   // The process table only when a rotation could follow; unreadable holds every rotation.
   const running = new Set<string>();
-  if (asked.length) {
+  if (asked.length || live.some(nudged)) {
     let table: ReturnType<typeof g.processes> | null = null;
     try {
       table = g.processes();
@@ -51,13 +55,13 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
   // A backlog session's brief, when it could be used: a bad one is no brief, never a failed rotation.
   const briefs: Record<string, number> = {};
   for (const s of live) {
-    if (s.kind !== "backlog" || !entries[s.name]?.askId) continue;
+    if (s.kind !== "backlog" || !(entries[s.name]?.askId || nudged(s))) continue;
     const file = briefFileOf(p.sessions, s.name);
     if (!briefProblem(file)) briefs[s.name] = statSync(file).mtimeMs;
   }
   return {
     sessions,
-    sizes: Object.fromEntries(live.map((s) => [s.name, sizeRecord(dir, s.name, s.pid)])),
+    sizes,
     entries,
     asks: Object.fromEntries(asked.map((id) => [id, getAsk(p.asks, id)])),
     running,
@@ -67,13 +71,14 @@ function readContext({ p, g, env, handed }: StepFacts, gates: RotationGates, say
     // The inbox session has no hard limit of its own (RISA-1270): its follow-up starts at
     // the orchestrator's, as a backlog session's does.
     inboxLimit: limitsFor("inbox", { env }).hard ?? limit,
+    leadLimit: limitsFor(LEAD_ROLE, { env }).hard ?? limit,
     waitMs: positive(env.RISA_CONTEXT_NUDGE_MIN, 15) * 60_000,
     now: g.facts.now,
     gates,
   };
 }
 
-type Facts = Pick<ContextFacts, "entries" | "limit" | "now"> & { dryRun: boolean };
+type Facts = Pick<ContextFacts, "entries" | "now"> & { dryRun: boolean };
 
 /** Files A's question, then notes it and pushes it. */
 function askOne(a: Extract<ContextAction, { type: "ask" }>, door: StepDoor, say: Say) {
@@ -108,7 +113,13 @@ function rotateOne(a: Rotation, { entries, now }: Facts, door: StepDoor, say: Sa
           ...(a.type === "rotate-backlog" ? { brief: a.brief } : {}),
         });
   const reported = entries[a.session]?.reported === true;
-  note(a.session, { triedAt: now, gated: undefined, ...(refused === null ? {} : { reported: true }) });
+  // A lead had no question, so no entry with its pid.
+  note(a.session, {
+    pid: a.pid,
+    triedAt: now,
+    gated: undefined,
+    ...(refused === null ? {} : { reported: true }),
+  });
   if (refused === null) return say(`context: ${a.session} rotating`);
   say(`context: rotating ${a.session} was refused: ${refused}`);
   if (!reported)
@@ -123,7 +134,7 @@ type Note = (session: string, fields: Partial<ContextEntry>) => void;
 
 /** Applies ACTIONS in order through DOOR, or says what it would on a dry run. Returns whether it did anything. */
 export function actOnContext(actions: ContextAction[], facts: Facts, door: StepDoor, say: Say): boolean {
-  const { entries, limit, now, dryRun } = facts;
+  const { entries, now, dryRun } = facts;
   const note: Note = (session, fields) =>
     door.update((s) => {
       s.context = { ...s.context, [session]: { ...s.context?.[session], ...fields } as ContextEntry };
@@ -141,7 +152,7 @@ export function actOnContext(actions: ContextAction[], facts: Facts, door: StepD
       const fresh = entries[a.session]?.gated !== a.why;
       if (dryRun || fresh) say(`context: ${a.session} isn't rotated here: ${a.why}`);
       if (dryRun || !fresh) continue;
-      note(a.session, { gated: a.why });
+      note(a.session, { pid: a.pid, gated: a.why });
       acted = true;
       continue;
     }
@@ -155,7 +166,7 @@ export function actOnContext(actions: ContextAction[], facts: Facts, door: StepD
       door.update((s) => void delete s.context?.[a.session]);
       say(`context: ${a.session} cleared`);
     } else if (a.type === "nudge") {
-      door.nudge({ session: a.session, pid: a.pid, limit, now });
+      door.nudge({ session: a.session, pid: a.pid, limit: a.limit, now });
       say(`context: ${a.session} nudged`);
     } else if (a.type === "answered") {
       note(a.session, { answer: a.answer });
@@ -174,8 +185,8 @@ export const contextStep: Step<{ gates: RotationGates }> = {
   step(facts, { gates }, say) {
     if (facts.env.RISA_CONTEXT_WATCH === "off") return false;
     const read = readContext(facts, gates, say);
-    const { entries, limit, now } = read;
-    const act = { entries, limit, now, dryRun: facts.mode.dryRun };
+    const { entries, now } = read;
+    const act = { entries, now, dryRun: facts.mode.dryRun };
     return actOnContext(contextDecision(read), act, stepDoor(facts), say);
   },
 };

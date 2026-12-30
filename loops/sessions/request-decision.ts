@@ -3,7 +3,7 @@
 // and how one is settled or withdrawn. The dispatcher gathers the facts, its own among them (the start
 // grace, why the work switch holds everything), and acts; the requests are request-store.ts's.
 //
-// The limit (RISA_MAX_BACKLOG_SESSIONS, 4) counts every live backlog-kind session: recorded, rotating
+// The limit (RISA_MAX_BACKLOG_SESSIONS, 4) counts every live backlog-kind session but a lead: recorded, rotating
 // within the grace, opened by hand (a claude process under a backlog Remote Control name), or just opened
 // and not up yet. With the repo's work switch off a pending request is refused, saying so, and nothing
 // opens. A request whose session is up already (a live record or process of its name) is served by it:
@@ -14,7 +14,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adapters } from "../providers/door.ts";
 import { CAPTAINS, CAPTAIN_SESSION, userFacing } from "./captain.ts";
-import { ROTATING_GRACE_MS, START_CONFIRM_MS } from "./liveness.ts";
+import { areaOf, isLead } from "./lead-name.ts";
+import { ROTATING_GRACE_MS, START_CONFIRM_MS, WATCH_LATE_MS } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { DEFAULT_MAX_BACKLOG_SESSIONS, RequestError } from "./request-error.ts";
 import { withRequestLock } from "./request-lock.ts";
@@ -34,7 +35,7 @@ export type RequestSession = {
 };
 
 /**
- * The session name behind a claude process's backlog, researcher or task Remote Control name, or
+ * The session name behind a claude process's backlog, researcher, lead or task Remote Control name, or
  * null. A captain's name (captain.ts) is the main session's: `backlog`.
  */
 export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
@@ -44,17 +45,26 @@ export function backlogRemoteOf(args: string, env?: NodeJS.ProcessEnv) {
   if (CAPTAINS.some((c) => new RegExp(`^(?:${MACHINE_TAG})?${c}(?=\\s|$)`).test(named)))
     return CAPTAIN_SESSION;
   const m = new RegExp(
-    `^(?:${PERSONA_TAG})?(?:${MACHINE_TAG})?(?:(backlog|researcher|task)(?: - |-)([a-z0-9]+(?:-[a-z0-9]+)*)|backlog)(?=\\s|$)`,
+    `^(?:${PERSONA_TAG})?(?:${MACHINE_TAG})?(?:(backlog|researcher|lead|task)(?: - |-)([a-z0-9]+(?:-[a-z0-9]+)*)|backlog)(?=\\s|$)`,
   ).exec(named);
   if (!m) return null;
   return m[1] && m[2] ? sessionNameOf(m[2], m[1]) : CAPTAIN_SESSION;
+}
+
+/**
+ * The backlog-kind session the process ARGS is, or null. The processes are the machine's, and areas are each project's own:
+ * a lead's process is another project's as well as not, so this project's records alone tell of its leads.
+ */
+function runningName(args: string, env?: NodeJS.ProcessEnv) {
+  const name = backlogRemoteOf(args, env);
+  return name && areaOf(name) === null ? name : null;
 }
 
 /** The backlog names a live record or a running process holds: sessions up now, not just starting or rotating. */
 function upBacklog(sessions: RequestSession[], processes: string[], env?: NodeJS.ProcessEnv) {
   const up = new Set(sessions.filter((s) => s.kind === "backlog" && s.live).map((s) => s.name));
   for (const args of processes) {
-    const name = backlogRemoteOf(args, env);
+    const name = runningName(args, env);
     if (name) up.add(name);
   }
   return up;
@@ -84,7 +94,7 @@ function liveBacklog({
   }
   const running: Map<string, number> = new Map();
   for (const args of processes) {
-    const name = backlogRemoteOf(args, env);
+    const name = runningName(args, env);
     if (name) running.set(name, (running.get(name) ?? 0) + 1);
   }
   for (const [name, n] of running) held.set(name, Math.max(held.get(name) ?? 0, n));
@@ -156,8 +166,9 @@ export function requestDecision({
     return { action: "serve", request, why: `served by the live \`${request.remote}\`` };
   if (held.has(request.session))
     return { action: "refuse", request, why: `\`${request.remote}\` is already live` };
-  const count = [...held.values()].reduce((a, b) => a + b, 0);
-  if (count >= max)
+  // A lead takes none of the places: each was opened on the user's word, to stay (RISA-1427).
+  const count = [...held].reduce((n, [name, holds]) => (areaOf(name) ? n : n + holds), 0);
+  if (count >= max && !isLead(request))
     return { action: "refuse", request, why: `${count} backlog sessions are live, the limit is ${max}` };
   return { action: "open", request, why: `${count} of ${max} backlog sessions live` };
 }
@@ -167,9 +178,6 @@ const secondOf = (at: string | undefined) => Math.floor(Date.parse(at ?? "") / 1
 
 /** How long a session's record must live to confirm its start (or end with exit 0 sooner). */
 export const CONFIRM_LIVED_MS = 60_000;
-
-/** Past this from openingAt a no-record miss is never reopened: the watch ran late. */
-export const WATCH_LATE_MS = 15 * 60_000;
 
 export type WatchRecord = { name: string; record: SessionRecord; live: boolean };
 
@@ -182,6 +190,8 @@ export type WatchDecision = {
   why: string;
   /** Confirmed, and over already: it started, and isn't up now. */
   ended?: true;
+  /** What its asker is to be told of it (the step's). */
+  untold?: SessionRequest["untold"];
 };
 
 /**
@@ -305,12 +315,12 @@ export function applyWatch(dir: string, decisions: WatchDecision[], now: number 
     )
       continue;
     if (d.action === "confirm")
-      writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString() });
+      writeRequest(dir, file, { ...current, confirmedAt: new Date(now).toISOString(), untold: d.untold });
     else if (d.action === "retry") {
       // Its old stamp goes too: pending again, the reopen stamps it afresh (RISA-3790).
       const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
       writeRequest(dir, file, { ...rest, state: "pending", retried: 1 });
-    } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, now });
+    } else settleRequest(dir, d.request.id, { state: "failed", why: d.why, untold: d.untold, now });
     done.push(d);
   }
   return done;
@@ -331,13 +341,20 @@ function applyWatchHub(hub: Hub, dir: string, decisions: WatchDecision[], now: n
           secondOf(current.openingAt) !== secondOf(d.request.openingAt)
         )
           return null;
-        if (d.action === "confirm") return { ...current, confirmedAt: new Date(now).toISOString() };
+        if (d.action === "confirm")
+          return { ...current, confirmedAt: new Date(now).toISOString(), untold: d.untold };
         if (d.action === "retry") {
           const { doneAt: _done, why: _why, openingAt: _opening, ...rest } = current;
           return { ...rest, state: "pending", retried: 1 };
         }
         failed = true;
-        return { ...current, state: "failed", why: d.why, doneAt: new Date(now).toISOString() };
+        return {
+          ...current,
+          state: "failed",
+          why: d.why,
+          untold: d.untold,
+          doneAt: new Date(now).toISOString(),
+        };
       });
     } catch (e) {
       // A row gone, or another machine's (never this watch's to settle), is left as it is.
@@ -358,12 +375,16 @@ export function settleRequest(
     state,
     why,
     noticeFailed,
+    untold,
+    closed,
     confirmed = false,
     now = Date.now(),
   }: {
     state: "opened" | "refused" | "failed" | "cancelled";
     why?: string;
     noticeFailed?: string;
+    untold?: SessionRequest["untold"];
+    closed?: true;
     /** opened and confirmed at once: served by its session already live (RISA-4453) */
     confirmed?: boolean;
     now?: number;
@@ -374,6 +395,8 @@ export function settleRequest(
     state,
     ...(why ? { why } : {}),
     ...(noticeFailed ? { noticeFailed } : {}),
+    ...(untold ? { untold } : {}),
+    ...(closed ? { closed } : {}),
     ...(confirmed ? { confirmedAt: new Date(now).toISOString() } : {}),
     doneAt: new Date(now).toISOString(),
   });

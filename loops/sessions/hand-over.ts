@@ -38,6 +38,8 @@ export type Send = (message: {
   session: string | null;
   to: string;
   env: Env;
+  /** The caller's own id for it: sent again under it, it is the same message. */
+  storeId?: string;
 }) => string;
 
 const require = createRequire(import.meta.url);

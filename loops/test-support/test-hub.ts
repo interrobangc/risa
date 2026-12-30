@@ -161,7 +161,8 @@ export function linkHubClients(dir: string): void {
 
 /**
  * A stand-in for the hub's `records` (records.put, records.list, records.delete) in memory, for a test's injected
- * `hub`: its call, its rows as records.list gives them, and SET, a row whatever its text says.
+ * `hub`: its call, its rows as records.list gives them, and SET, a row whatever its text says. A put given `ifAt`
+ * compares it with the time inside the row it would replace.
  */
 export function recordsHub() {
   const rows = new Map<string, { kind: string; key: string; record: any }>();
@@ -170,9 +171,17 @@ export function recordsHub() {
     [...rows.values()].filter((r) => r.kind === kind).map(({ key, record }) => ({ key, record }));
   const set = (kind: string, key: string, record: any) => void rows.set(id(kind, key), { kind, key, record });
   const hub = (op: string, a: any) => {
-    if (op === "records.put") return (set(a.kind, a.key, a.record), { written: true });
+    if (op === "records.put") {
+      const was = rows.get(id(a.kind, a.key))?.record.at ?? null;
+      if (a.ifAt !== undefined && a.ifAt !== was) return { written: false };
+      return (set(a.kind, a.key, a.record), { written: true });
+    }
     if (op === "records.list") return list(a.kind);
-    if (op === "records.delete") return { deleted: rows.delete(id(a.kind, a.key)) ? "deleted" : null };
+    if (op === "records.delete") {
+      const at = rows.get(id(a.kind, a.key))?.record.at;
+      if (a.ifAt !== undefined && a.ifAt !== at) return { deleted: null };
+      return { deleted: rows.delete(id(a.kind, a.key)) ? "deleted" : null };
+    }
     throw new Error(`the stand-in hub has no ${op}`);
   };
   return { hub, list, set };

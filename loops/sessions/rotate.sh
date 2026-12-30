@@ -72,7 +72,7 @@
 # captain's name: captain.ts); --brief puts the file at the top of the
 # new prompt (a file it can't use is refused before anything ends, and the file
 # is deleted once read). --brief-path prints where to write one. A backlog-<name>
-# whose record has role researcher reopens the same way, as a researcher (rotate-into.sh
+# whose record has role researcher or lead reopens the same way, as one (rotate-into.sh
 # reads the role); one with role task is refused: a task never rotates. The inbox
 # session reopens fresh the same way in its own directory, on Opus at low
 # effort (prd.sh inbox), with no brief: what it handles is on origin/dev. An
@@ -324,7 +324,7 @@ if [[ -n $self ]]; then
     backlog)
       [[ -z $mid_wave ]] || refuse "rotate --self: --mid-wave is for an orchestrator; $self_name is a backlog session"
       # The record's role (session-roles, RISA-2082): a task is one short known run and never
-      # rotates; a researcher reopens as a backlog session does, rotate-into carrying its role.
+      # rotates; a researcher and a lead reopen as a backlog session does, rotate-into carrying its role.
       self_role=$(node "$bin/sessions/sessions.ts" get "$self_name" role 2>/dev/null) || self_role=""
       [[ $self_role != task ]] ||
         refuse "rotate --self: $self_name is a task session, which never rotates (one short known run, like a hotfix): finish the step in flight, tell the coordinator what is left (with none live, $prd_cmd ask --report), and end with $prd_cmd bye; nothing was ended"
@@ -351,8 +351,8 @@ if [[ -n $self ]]; then
       remote=$title
       [[ -n $remote ]] || remote=$(record_remote "$self_name")
       as=$(shown "$self_name" backlog "${remote:-$self_name}")
-      if [[ $self_role == researcher ]]; then
-        echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a fresh researcher opens${as:- under the same name}."
+      if [[ $self_role == researcher || $self_role == lead ]]; then
+        echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: a fresh $self_role opens${as:- under the same name}."
       elif [[ -n $as ]]; then
         echo "Rotating $self_name: pid $self_pid (the calling session)${brief:+, with a brief}: the fresh session opens$as."
       else

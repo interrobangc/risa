@@ -43,9 +43,9 @@ interface Applying {
   topicOf: (branch: string) => string;
 }
 
-/** `ci-file`: the findings filed, the quarantine list tidied; its JSON summary on stdout. */
-export async function ciFile(w: WordRun): Promise<void> {
-  const { findings = [] } = JSON.parse(readFileSync(0, "utf8") || "{}");
+/** `ci-file`: the findings of INPUT (stdin) filed, the quarantine list tidied; its JSON summary on stdout. */
+export async function ciFile(w: WordRun, input = () => readFileSync(0, "utf8")): Promise<void> {
+  const { findings = [] } = JSON.parse(input() || "{}");
   const list: string | undefined = w.config.paths.quarantine;
   if (!list) throw new BacklogError("ci-file: the project config names no quarantine list");
   const filing = await w.trunkFiling();

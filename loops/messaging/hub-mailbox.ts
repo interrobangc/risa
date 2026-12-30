@@ -81,7 +81,7 @@ const COLUMNS = "m.id, m.record, m.num, m.verified, m.shown_at, m.shown_to, m.sh
 
 /** A filed row as its mailbox record. */
 function mailOf(r: any) {
-  const { from, to, text, sentAt, via, console: signed, session, inReplyTo, storeId } = json(r.record);
+  const { from, to, text, sentAt, via, console: signed, session, inReplyTo, lead, storeId } = json(r.record);
   return {
     id: `m${r.num}`,
     hubId: r.id,
@@ -95,6 +95,7 @@ function mailOf(r: any) {
     ...(signed ? { console: signed } : {}),
     ...(session ? { session } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
+    ...(lead ? { lead } : {}),
     ...(typeof r.verified === "boolean" ? { verified: r.verified } : {}),
     deliveredAt: isoOrNull(r.shown_at),
     shownTo: json(r.shown_to),

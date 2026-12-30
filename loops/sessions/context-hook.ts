@@ -40,10 +40,11 @@ import { denyDialog } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
-import { contextDirOf, limitsFor, remindMsOf, sessionSize } from "./context-size.ts";
+import { contextDirOf, limitsFor, limitsOfRecord, remindMsOf, sessionSize } from "./context-size.ts";
 import { recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 import { say } from "./hook-say.ts";
 import { inboxEvent, recordInbox } from "./inbox-socket.ts";
+import { isLead } from "./lead-name.ts";
 import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { sawSwap, swapNow } from "./swap-seen.ts";
@@ -279,7 +280,7 @@ function sizeReminder(
   const swap = loop ? null : swapNotice(session, name, sessions, env, facts.storeTopic, inbox);
   const id = c.agent;
   const file = loop ? join(dir, ".agents", name, `${id}.json`) : join(dir, `${name}.json`);
-  const limits = limitsFor(session.kind, { env });
+  const limits = limitsOfRecord(session, { env });
   let said: { message: string | null; reason: Reason | null } = { message: null, reason: null };
   updateRecord(file, (current) => {
     // A new session under this name: its old agents' records go too.
@@ -295,7 +296,8 @@ function sizeReminder(
       hard: limits.hard ?? limitsFor("prd", { env }).hard ?? undefined,
       remindMs: remindMsOf(env),
       loop,
-      backlog,
+      backlog: backlog && !isLead(session),
+      lead: isLead(session),
       inbox,
       tender,
       coordinator,
@@ -376,6 +378,7 @@ export function swapNotice(
       inbox,
       lane: Boolean(lane),
       builder: session.builder === true,
+      lead: isLead(session),
     });
     return line ? { at, line } : null;
   } catch (e) {

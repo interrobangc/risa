@@ -73,6 +73,11 @@ When the user says so, or the context watch asks:
 - **Written** with `risa research append <topic> "<text>"` (or `--from <file>`, a file outside the repository) and `risa research edit <topic> --from <file>`. **Read** with `risa research list` and `risa research show <topic>`.
 - **A topic is an index note linking subpage notes.** The index `<topic>` holds a short summary and one line per subpage, naming it. Each subpage is its own note, `<topic>-<sub>` (lowercase words and dashes).
 - **Add a subpage** when a thread grows past a few paragraphs, and its line in the index in the same turn.
+- **What a lead can be opened on:** when the research is done, or the user means to put a lead on the area, write the subpage `<topic>-outputs`, with these `##` headings:
+  - _Goal_: what the user wants, in their words, quoted and dated.
+  - _Findings_: each with its evidence, and how sure you are.
+  - _Ruled out_: what won't work or isn't wanted, and why.
+  - _First bets_: what to try first, in order.
 
 ## At a checkpoint
 

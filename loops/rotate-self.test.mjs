@@ -214,6 +214,16 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         expect(promptOf(newArgs())).toContain('You are the researcher "lab"');
       });
 
+      it("rotates a lead under its name and role, with no sign-off, which would close it (RISA-1427)", async () => {
+        const lead = { kind: "backlog", role: "lead", model: "opus", remote: "lead - lab" };
+        const old = await seededSession("lead-lab", lead, { args: "" });
+        await rotatedInto("lead-lab");
+        expect((await old.s.done).code).toBe(143);
+        expect(record("lead-lab")).toMatchObject({ kind: "backlog", role: "lead" });
+        expect(record("lead-lab").pid).not.toBe(old.pid);
+        expect(record("lead-lab")).not.toHaveProperty("bye");
+      });
+
       it("refuses a task's rotate --self and its rotate-into, ending nothing", async () => {
         const self = await roleSession("ship-v1", "task", { args: "" });
         expect(stateFile("rotate.code").trim()).toBe("1");

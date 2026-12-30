@@ -35,6 +35,7 @@ describe("every kind", () => {
       hotfix: ["hotfix", "ask-first", "bye"],
       inbox: ["inbox"],
       orchestrator: ["orchestrator", "prefs-line", "code-review", "bye", "attended", "ask-first"],
+      lead: ["lead"],
       plan: ["plan", "bye"],
       recover: ["recover", "bye"],
       researcher: ["researcher"],

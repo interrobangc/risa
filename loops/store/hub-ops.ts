@@ -278,6 +278,7 @@ export const RECORD_KINDS = [
   "fleet-brief",
   "account-mode",
   "away-mode",
+  "area-lead",
 ];
 
 /** NAME's kind, the hub checked to hold the records table first. */
@@ -337,7 +338,7 @@ async function listRecords(db: Db, a: any) {
 }
 
 /** The kinds records.delete may delete a row of: a retired project's or machine's, or a lifted dispatch pause. */
-const DELETABLE_KINDS = ["digest", "machine", "dispatch-pause"];
+const DELETABLE_KINDS = ["digest", "machine", "dispatch-pause", "area-lead"];
 
 async function deleteRecord(db: Db, a: any) {
   const kind = await recordsKind(db, "records.delete", a);

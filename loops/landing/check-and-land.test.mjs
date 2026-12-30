@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
@@ -21,7 +21,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
-import { expectedOf } from "./check-prepare.ts";
+import { expectedOf, tookLine } from "./check-prepare.ts";
 import { landingLive } from "./landing-tree.ts";
 import { tellClash } from "./trunk-watch.ts";
 
@@ -155,6 +155,12 @@ beforeEach(() => {
       RISA_MAIN: main,
     },
   };
+});
+
+// A case's stubs go here, never at its end: this runs after a timeout too.
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 const tip = () => git(wt, "rev-parse", "HEAD");
@@ -305,6 +311,33 @@ describe("side by side", () => {
     expect(Object.fromEntries(checks)).toEqual({
       ...{ "code review": "passed", "GitHub tests": "failed", Codex: "failed", landCheck: "failed" },
     });
+  });
+
+  it("the GitHub tests and Codex are started before the earlier reviews are gone through", async () => {
+    const go = { kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 };
+    recordVerdict(env.RISA_SKEPTIC_DIR, go);
+    commit(wt, "src/two.txt", "two, again\n");
+    // Git, asked first of the reviewed commit, holds the landing until both have begun, or its time is up.
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const seen = join(kase, "seen");
+    const until = Math.ceil(scaledWait(5_000) / 100);
+    const holds = `#!/bin/bash
+if [[ " $* " == *" cat-file -e ${go.tip}^{commit} "* && ! -e ${seen} ]]; then
+  for ((i = 0; i < ${until}; i++)); do
+    grep -q "^tests start" "$CASE/calls" && grep -q "^review " "$CASE/calls" && break
+    sleep 0.1
+  done
+  cp "$CASE/calls" ${seen}
+fi
+exec ${real} "$@"
+`;
+    writeFileSync(join(at, "bin/git"), holds, { mode: 0o755 });
+    vi.stubEnv("PATH", env.PATH);
+    vi.stubEnv("CASE", kase);
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(readFileSync(seen, "utf8")).toMatch(/^tests start$/m);
+    expect(readFileSync(seen, "utf8")).toMatch(/^review /m);
   });
 
   it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled; one that fails after the tests cancels nothing (RISA-5770)", async () => {
@@ -1275,11 +1308,65 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
   });
 
+  /** In a lease's script: drops its words up to the command's, and fails when no -- parts them. */
+  const TO_COMMAND = 'while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; [ $# -gt 0 ] || exit 9; shift';
+
+  it("says how long it took, and its wait for a lease alone, however short and of a check that failed too (RISA-5849, RISA-5959)", async () => {
+    expect(tookLine("static check", 40, 0)).toMatch(/40 s$/);
+    expect(tookLine("static check", 4, 4)).toBe(null);
+    // The clock stands still but for two moments: 40 s go by while the branch's changes are read, before
+    // the lease is asked for, and 20 s from there to the check's end. Its turn came 4 s after the asking.
+    const start = 1_800_000_000;
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const slow = `#!/bin/sh
+case "$*" in *"diff --name-only --no-renames "*...HEAD) touch "$CASE/own-read" ;; esac
+exec "${real}" "$@"
+`;
+    writeFileSync(join(at, "bin/git"), slow, { mode: 0o755 });
+    on(
+      "lease",
+      `${TO_COMMAND}; : > "$4"
+perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked"; exit 2`,
+    );
+    const past = (/** @type {string} */ mark) => existsSync(join(kase, mark));
+    vi.spyOn(Date, "now").mockImplementation(
+      () => (start + (past("checked") ? 60 : past("own-read") ? 40 : 0)) * 1000,
+    );
+    const lines = [];
+    // What the step's start is: nothing read the branch's changes before it.
+    const early = [];
+    const out = (/** @type {string} */ line) => {
+      lines.push(line);
+      if (line === "check-and-land: static check") early.push(past("own-read"));
+    };
+    expect((await land([], { out })).code).toBe(1);
+    expect(early).toEqual([false]);
+    expect(lines.find((l) => l.includes("static check: took"))).toMatch(/took 60 s, 4 s of it waiting/);
+  });
+
+  it("leaves its wait out of what a slow look-up of the open PR says of its time (RISA-5960)", async () => {
+    git(wt, "push", "-q", "origin", "prd/t");
+    writeFileSync(join(kase, "pr-open"), "");
+    const slow = GH.replace('"pr list")', '"pr list") touch "$CASE/looked";');
+    writeFileSync(join(at, "bin/gh"), slow, { mode: 0o755 });
+    // The clock stands still but for the look-up, which takes 40 s. Its turn, by its mark, came a minute
+    // after it asked, so any of that wait counted in the look-up's time shows.
+    const start = 1_800_000_000;
+    on("lease", `${TO_COMMAND}; "$@" && perl -e 'utime ${start + 60}, ${start + 60}, shift' "$4"`);
+    vi.spyOn(Date, "now").mockImplementation(
+      () => (start + (existsSync(join(kase, "looked")) ? 40 : 0)) * 1000,
+    );
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(calls()).not.toContain("pr");
+    expect(r.text).toMatch(/^check-and-land: pr: took 40 s$/m);
+  });
+
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
     // The mark its command makes once its turn has come, put back 100 s: the time is read from that alone.
     on(
       "lease",
-      `printf '%s\\n' "$*" >> "$CASE/leased"; while [ "$1" != -- ]; do shift; done; shift
+      `printf '%s\\n' "$*" >> "$CASE/leased"; ${TO_COMMAND}
 [ ! -e "$4" ] || exit 9; "$@"; rc=$?; perl -e 'utime time - 100, time - 100, shift' "$4"; exit $rc`,
     );
     await land(["--stop-at-ready"]);

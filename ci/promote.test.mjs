@@ -7,7 +7,7 @@ import { copyFixture, removeTemp, tempDir } from "../loops/test-support/test-tem
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { gitInit, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
+import { gitInit, refIn, remoteUrls, withOldGit } from "../loops/test-support/git-init.mjs";
 import { REFUSED } from "./candidate.mjs";
 import { EXIT, main } from "./ci.mjs";
 import { applyFindings } from "./filing.mjs";
@@ -64,11 +64,10 @@ const git = (/** @type {string[]} */ ...commands) => {
 const commit = (/** @type {string} */ subject, /** @type {string} */ file) => {
   writeFileSync(join(repo, file), `${subject}\n`);
   git(["add", file], ["commit", "-q", "-m", subject]);
-  return git(["rev-parse", "HEAD"]);
+  return refIn(join(repo, ".git"), "HEAD");
 };
-// Read straight from the bare repository: an ls-remote per read spawned an upload-pack (RISA-3698).
-const onOrigin = (/** @type {string} */ ref) =>
-  run(join(root, "origin.git"), ["rev-parse", "--verify", "--quiet", `refs/heads/${ref}`]).out;
+// Read from the bare repository's files, with no git started (RISA-3698).
+const onOrigin = (/** @type {string} */ ref) => refIn(join(root, "origin.git"), `refs/heads/${ref}`);
 
 /** What GitHub does: refuses a moved head, else makes a merge commit on staging. */
 function ghMerge(/** @type {string[]} */ args) {

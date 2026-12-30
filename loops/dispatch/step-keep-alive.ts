@@ -8,7 +8,15 @@ import { MAX_QUICK_DEATHS, keepAliveDecision, keepOpenStale } from "./keep-alive
 import type { KeepDecision, KeepOpenFacts, ToldLimit } from "./keep-alive.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { Refusal } from "../providers/door.ts";
-import { inboxDirOf, inboxUntrusted, keptModel, programFor, recordChangedAt } from "../sessions/door.ts";
+import {
+  areaOf,
+  inboxDirOf,
+  inboxUntrusted,
+  keptModel,
+  programFor,
+  recordChangedAt,
+} from "../sessions/door.ts";
+import { leadFields } from "./lead-door.ts";
 import { startHeld } from "./login-check.ts";
 import type { Logins } from "./login-check.ts";
 import {
@@ -24,6 +32,7 @@ import { modelLimitOn, modelLimitWhere } from "./model-limit.ts";
 import { readState } from "./state.ts";
 import { sayAsked, stepDoor } from "./step-door.ts";
 import type { StepDoor } from "./step-door.ts";
+import type { KeptLead } from "./step-area-leads.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 /** Whether the untrusted inbox (WHY, null: it opens) is to be reported, or its last report forgotten. Pure. */
@@ -99,22 +108,32 @@ type Earlier = {
   vacant: boolean;
   /** The project shares the main backlog chat, so none of its own is kept. */
   shared: boolean;
+  /** The open leads of areas, each kept as the backlog session is; none when they weren't read. */
+  leads?: KeptLead[];
 };
 /** What the keep-alive did: the kinds it opens this tick, for the session requests, and what it decided of each. */
 export type Kept = { acted: boolean; opening: string[]; decisions: KeepDecision[] };
 
+/** The kind whose account and model session KIND opens on: a lead's, the backlog's. */
+const opensAs = (kind: string) => (areaOf(kind) === null ? kind : "backlog");
+
 /** Each kept kind that isn't this machine's to open, by why (another machine leads, the inbox's own lease), and each whose login is out. */
-function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld }: Earlier) {
+function unreadyOf(kinds: string[], notLead: string | null, { logins, inboxHeld, leads = [] }: Earlier) {
   const unready: Record<string, string> = {};
   // The inbox kind reads the inbox lease alone, the backlog kind the project's (RISA-1079). A session this
   // machine keeps is left running when the lease moves away: it only stops being reopened here.
   // The tender tends this project's lanes, so it waits with the backlog kind (queue-tender),
   // and the coordinator reads this project's mailbox, so it waits too (agent-roles).
   if (notLead) unready.backlog = unready[TENDER_KIND] = unready[COORDINATOR_KIND] = notLead;
+  // A lead is the project's too, and only one machine's at a time.
+  for (const { lead, elsewhere } of leads) {
+    const why = notLead ?? elsewhere;
+    if (why) unready[lead.session] = why;
+  }
   if (inboxHeld) unready.inbox = inboxHeld;
   const loginOut: Record<string, string> = {};
   for (const kind of kinds) {
-    const why = startHeld(logins, kind);
+    const why = startHeld(logins, opensAs(kind));
     if (why) loginOut[kind] = why;
   }
   return { unready, loginOut };
@@ -133,7 +152,10 @@ function recordUnread(dir: string, kind: string) {
 /** What the decision is made from. */
 function readKept({ p, g, env, mode }: StepFacts, earlier: Earlier): Parameters<typeof keepAliveDecision>[0] {
   const { drain } = earlier;
-  const kinds = keptKinds(env, { hub: hubConfigured(env), shared: earlier.shared });
+  const kinds = [
+    ...keptKinds(env, { hub: hubConfigured(env), shared: earlier.shared }),
+    ...(earlier.leads ?? []).map(({ lead }) => lead.session),
+  ];
   return {
     kinds,
     ...unreadyOf(kinds, mode.notLead, earlier),
@@ -175,6 +197,7 @@ type Facts = {
   spent: (kind: string) => Spent | null;
   /** The limits told of already. */
   told?: ToldLimit[];
+  leads?: KeptLead[];
 };
 
 /**
@@ -214,7 +237,7 @@ function tellSpent(kind: string, limit: Spent, door: StepDoor, say: Say, now: nu
 /** Opens D's session, unless it came up or the account moved since the facts were read. Whether it tried. */
 function openOne(
   { kind, deaths = 0 }: KeepDecision,
-  { now, tick, spent, told }: Facts,
+  { now, tick, spent, told, leads }: Facts,
   door: StepDoor,
   say: Say,
 ) {
@@ -229,9 +252,16 @@ function openOne(
     say(`  ${kind}: nothing opened (${stale})`);
     return false;
   }
+  // Closed, or given up by its request's own watch, since the tick read it.
+  const lead = leads?.find((l) => l.lead.session === kind)?.lead;
+  const gone = lead ? door.takeLead(lead, now) : null;
+  if (gone) {
+    say(`  ${kind}: nothing opened (${gone})`);
+    return false;
+  }
   // Read before the open: the session's new process clears the stall its last one left.
   const limit = spent(kind);
-  door.recordKept(kind);
+  door.recordKept(kind, lead);
   door.update((s) => void (s.keepAlive = { ...s.keepAlive, [kind]: { deaths, openedAt: now } }));
   const { ok, said } = door.openKept(kind);
   // A launch that failed keeps the entry just written (RISA-4117): past the start grace the
@@ -270,14 +300,18 @@ export function actOnKept(decisions: KeepDecision[], facts: Facts, door: StepDoo
 }
 
 /** The limit of each kept kind's own model where it opens; one that can't be read is SAID, and holds up no open. */
-function spentOf({ p, g, env }: StepFacts, say: Say): Facts["spent"] {
+function spentOf({ p, g, env }: StepFacts, leads: KeptLead[], say: Say): Facts["spent"] {
   const { now } = g.facts;
   return (kind) => {
     try {
-      const record = g.records.find((r) => r.name === kind)?.record ?? null;
-      const recorded = typeof record?.account === "string" ? record.account : null;
-      const model = keptModel(kind, record, { env, machine: loadMachineConfig({ env }) });
-      return modelLimitWhere({ p, kind, model, recorded, current: envAccount(env), env, now });
+      const lead = leads.find((l) => l.lead.session === kind)?.lead;
+      const last = g.records.find((r) => r.name === kind)?.record ?? null;
+      const record = lead ? { ...last, ...leadFields(lead, last) } : last;
+      const as = opensAs(kind);
+      const recorded =
+        record && "account" in record && typeof record.account === "string" ? record.account : null;
+      const model = keptModel(as, record, { env, machine: loadMachineConfig({ env }) });
+      return modelLimitWhere({ p, kind: as, model, recorded, current: envAccount(env), env, now });
     } catch (e) {
       say(`  ${kind}: its model's limit wasn't read: ${e instanceof Error ? e.message : String(e)}`);
       return null;
@@ -314,7 +348,8 @@ export const keepAliveStep: Step<Earlier, Kept> = {
     const opening = decisions.filter((d) => d.action === "open").map((d) => d.kind);
     if (dryRun) return { acted: false, opening, decisions };
     const told = readTold(facts, say);
-    const act = { now: facts.g.facts.now, tick: earlier.tick, spent: spentOf(facts, say), told };
+    const { tick, leads = [] } = earlier;
+    const act = { now: facts.g.facts.now, tick, spent: spentOf(facts, leads, say), told, leads };
     return { acted: actOnKept(decisions, act, stepDoor(facts), say), opening, decisions };
   },
 };

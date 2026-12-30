@@ -28,6 +28,8 @@ Each rule prevents a mistake already made once.
 - Which names other live sessions wear: the caller hands in the held names. _Mistake: the prompts' `flavor-line.ts` imported `sessions/captain.ts`._
 - Jobs and sandboxes. _Mistake: a planner job's role rule lived in `job-agent.ts` (RISA-3754)._
 
+**A lead** owns one area for the user until it is closed, and changes nothing itself: it asks the coordinator, and reaches the user through the backlog session (RISA-1427). It runs as a backlog-kind session, told from the others by the role in its record, with a planner's context limits. No kin of the machine that leads a project.
+
 **Whom a person attends** turns on facts for three: a hotfix by its starter, a researcher and an extra backlog session by their mark (`attended`, RISA-5728).
 
 **Others must never:** decide by a role's name. A model, a limit, a tool list, "tender and coordinator count as backlog", a name's prefix: each is asked of describe. _Mistakes: model tables copied into five areas; a test for `plan-` scattered through dispatch and `bye.ts`._ Nor compose a role's prompt themselves, nor tell a session's role by its prompt's opening words. And the base never imports this area: the role and flavor names are data it collects.
@@ -90,7 +92,7 @@ Kept as they are, each answer in the table under the occasion that tells them ap
 - `role.ts`: the same as a process, for shell callers: every fact by argument, or a session's name.
 - `prefs-home.ts`, `prefs-copy.ts`: where the preferences doc lives, and its copy in a worktree.
 - `persona.ts`: the flavor packs, who a session is given the names already worn, its label, and its line, whose words are `persona.md`.
-- `prompt.ts`: a kind's prompt from its facts: the standing roles' (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, task, hotfix) and the topic roles' (planner, orchestrator, builder, slice). A prompt holds who the session is, its rules and guards and when to open each skill; the steps are the skills' (`loops/plugin/skills`), and each kind has a word limit (`loops/commands/prompt-size.test.mjs`).
+- `prompt.ts`: a kind's prompt from its facts: the standing roles' (backlog and its guide, inbox, recovery, tidy, tender, coordinator, researcher, lead, task, hotfix) and the topic roles' (planner, orchestrator, builder, slice). A prompt holds who the session is, its rules and guards and when to open each skill; the steps are the skills' (`loops/plugin/skills`), and each kind has a word limit (`loops/commands/prompt-size.test.mjs`).
 - `compose.ts`: how a prompt is put together: its values, the sections it chose, and the rules several share.
 - `kinds/`: each kind's facts and the sections they turn on.
 - `words/`: each kind's words, and `shared.md`, the rules several print.

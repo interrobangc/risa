@@ -72,6 +72,17 @@ describe("hookDecision", () => {
     expect(hookDecision(null, { ...facts, size: 150_000, hard: 100_000 }).reason).toBeNull();
   });
 
+  it("tells a lead each step in its own words, the backlog's urgent one unlike it", () => {
+    const told = (/** @type {number} */ size) =>
+      hookDecision(null, { ...facts, size, urgent: 200_000, hard: 250_000, lead: true });
+    expect([170_000, 210_000, 260_000].map((n) => told(n).reason)).toEqual([
+      why("soft", "lead", 170_000, 160_000, 250_000),
+      why("urgent", "lead", 210_000, 200_000, 250_000),
+      why("hard", "lead", 260_000, 250_000, 250_000),
+    ]);
+    expect(told(260_000).message).toContain(`${toolCmd.prd} rotate --self`);
+  });
+
   it("drops the hard watch and any nudge once back between the limits", () => {
     const hard = { pid: PID, firstOverAt: iso(NOW), hardOverAt: iso(NOW), nudgeAt: iso(NOW) };
     const d = hookDecision(hard, { ...facts, size: 200_000 });

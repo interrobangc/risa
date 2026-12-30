@@ -5,6 +5,7 @@
 // the others too, and cancels the GitHub run this try asked for (RISA-5770): the next tip needs them all anew.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { codeNextRound } from "../review/door.ts";
 import { groupAlive, killGroupNow } from "../shared/run-group.ts";
 import { type CheckAnswer, type CheckFinding, failed, notRun, passed, readAnswer } from "./check-answer.ts";
@@ -162,6 +163,8 @@ export async function sideBySide(
   /** The code review passed on the user's word alone, which `land` is then told. */
   let onTheirWord = false;
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
+    // What it reads first holds this process: the other checks are started before it (RISA-5958).
+    await nextTurn();
     const go = codeGo(f.records, topic, tip, trunk, a.dir);
     const { round, goals } = go.record ?? {};
     onTheirWord = !go.ok && f.byUser && codeNextRound(f.records, topic, tip, a.dir) === 4;

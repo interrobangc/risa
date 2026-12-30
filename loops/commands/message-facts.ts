@@ -21,6 +21,7 @@ import type {
 import { can } from "../providers/door.ts";
 import { nameOf, readName, topicOfName } from "../roles/door.ts";
 import {
+  areaOf,
   backlogLiveIn,
   callerSession,
   coordinatorLiveIn,
@@ -33,6 +34,7 @@ import {
   sessionsDirFor,
   sessionsDirOf,
   sliceIdle,
+  leadOf as areaLeadOf,
 } from "../sessions/door.ts";
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
@@ -40,7 +42,7 @@ import { sharedOf } from "./shared-facts.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
-import { heldHere } from "./pickup-facts.ts";
+import { heldHere, leadsOpen } from "./pickup-facts.ts";
 
 // What only a send or a wait asks for loads on its call: a listing of the mail (`messages`, `messages
 // --held`) is mostly the time its modules take to load (RISA-5323).
@@ -182,7 +184,11 @@ function leadFor(
  * command, else null; null too for one that takes posted mail (an `inboxSocket`, or a Codex
  * record: a live one is its driver's, offload-last-hop-4).
  */
-export function addressFacts(main: string, own: boolean, env: Env): Omit<AddressFacts, "elsewhere"> {
+export function addressFacts(
+  main: string,
+  own: boolean,
+  env: Env,
+): Omit<AddressFacts, "elsewhere" | "openLead"> {
   const sessions = own ? sessionsDirFor(main, env) : sessionsDirOf(main);
   const facts = sessionFacts(sessions);
   const live = new Set(facts.seats.filter((s) => s.live).map((s) => s.name));
@@ -292,6 +298,7 @@ export function sendFacts(
         const topic = topicInName(name, naming);
         return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
       },
+      openLead: (name) => leadsOpen(project, env, { hub, log })(name) !== false,
     }),
     renamed: (there, project, name) => {
       const own = topicOfName(name, "backlog");
@@ -309,7 +316,15 @@ export function sendFacts(
       return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
-    chatOf: () => {
+    leadRequest: (project, name, at) => {
+      const area = areaOf(name);
+      if (area === null) return undefined;
+      const lead = areaLeadOf(project, area, { env: env as NodeJS.ProcessEnv, hub, log });
+      const later = lead && at !== null && Date.parse(lead.openedAt) > Date.parse(at);
+      return !lead || later ? null : lead.request;
+    },
+    chatOf: (session) => {
+      if (session !== "coordinator" && areaOf(session) === null) return null;
       const shared = sharedOf(main, env);
       return shared.on ? shared.main : null;
     },

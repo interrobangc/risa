@@ -311,6 +311,7 @@ describe("a plan-edit task (RISA-3098)", () => {
       sessionCommand(["request", "task", "tides", "--interactive", "--brief", brief], {
         plans: never,
         send: never,
+        topics: never,
       }),
     ).rejects.toThrow(/no --interactive/);
     vi.unstubAllEnvs();
@@ -584,10 +585,20 @@ describe("the command", () => {
     ]);
   });
 
+  it("files no lead it refuses: with no hub to keep it, no brief, or the mark", () => {
+    const brief = join(root, "lead-brief.md");
+    writeFileSync(brief, "Fictional area.\n");
+    for (const args of [["--brief", brief], [], ["--brief", brief, "--interactive"]]) {
+      const r = cli("request", "lead", "tides", ...args);
+      expect([r.status, r.stderr], args.join(" ")).toEqual([2, expect.stringContaining("pnpm prd:")]);
+    }
+    expect(readRequests(dir)).toEqual([]);
+  });
+
   it("refuses an unknown role with the usage", () => {
     const r = cli("request", "scribe", "ok");
     expect(r.status).toBe(2);
-    expect(r.stderr).toContain("request backlog|researcher|task <name>");
+    expect(r.stderr).toContain("request backlog|researcher|lead|task <name>");
   });
 
   it("lists a settled request's failed notice", () => {

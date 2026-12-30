@@ -39,7 +39,7 @@ export const callerIdentity = (main: string, env: Env): string | null =>
   sessionAbove(env.RISA_SESSIONS_DIR || sessionsDirOf(main));
 
 /** A calling session: what its record says, and its own project's main checkout; null: none that can be found. */
-export type Calling = Talker & { main: string | null };
+export type Calling = Talker & { main: string | null; leadRequest?: string };
 
 /** The main checkout whose records are in DIR, else MAIN. */
 const mainOf = (dir: string, main: string) =>

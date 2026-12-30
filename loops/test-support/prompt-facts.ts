@@ -90,6 +90,12 @@ const RESEARCHER: Own<"researcher"> = {
   interactive: true,
   hub: true,
 };
+const LEAD: Own<"lead"> = {
+  area: "ovens",
+  brief: null,
+  notes: { charter: "lead-charter-bakery--ovens", standing: "lead-record-bakery--ovens" },
+  chat: "bakery",
+};
 export const WORN = { persona: { rank: "Admiral", name: "Morrow" }, flavor: "starfleet" };
 
 /** One kind's prompt: facts of its own, then of every kind's. */
@@ -113,6 +119,8 @@ export const inbox: Maker<"inbox"> = (extra, common) =>
   prompt("inbox", { ...COMMON, ...common, ...TRUNK_INBOX, ...extra });
 export const researcher: Maker<"researcher"> = (extra, common) =>
   prompt("researcher", { ...COMMON, ...common, ...RESEARCHER, ...extra });
+export const lead: Maker<"lead"> = (extra, common) =>
+  prompt("lead", { ...COMMON, ...common, ...LEAD, ...extra });
 export const task: Maker<"task"> = (extra, common) =>
   prompt("task", { ...COMMON, ...common, name: "ship-v1", brief: "Ship it.", ...extra });
 export const coordinator: Maker<"coordinator"> = (extra, common) =>
@@ -129,6 +137,7 @@ export const LEAST: Record<PromptKind, (common?: Partial<CommonFacts>) => Prompt
   coordinator: (common) => coordinator({}, common),
   hotfix: (common) => hotfix({}, common),
   inbox: (common) => inbox({}, common),
+  lead: (common) => lead({}, common),
   recover: (common) => prompt("recover", { ...COMMON, ...common }),
   researcher: (common) => researcher({}, common),
   task: (common) => task({}, common),

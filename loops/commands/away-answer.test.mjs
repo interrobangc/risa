@@ -84,6 +84,27 @@ describe("risa answer on a card in away mode", () => {
   });
 });
 
+it("refuses a lead every card, away mode on or off, even one given it to accept (RISA-1427)", () => {
+  for (const on of [true, false]) {
+    const root = testTempDir("away-lead-");
+    const env = { ...process.env, ...awayEnv(root, "lead-ovens", "lead-ovens", on) };
+    const main = join(root, "bakery");
+    const record = join(env.RISA_SESSIONS_DIR, "lead-ovens.json");
+    writeFileSync(record, JSON.stringify({ kind: "backlog", role: "lead" }));
+    for (const card of [true, null])
+      expect(() => awayMarks({ main, env, card, answer: AS_CARDED })).toThrow(AwayRefusal);
+    expect(() => awayMarks({ main, env, card: false, answer: AS_CARDED })).not.toThrow();
+  }
+});
+
+it("knows a lead by its name while no record tells of it", () => {
+  const root = testTempDir("away-lead-unknown-");
+  const env = { ...process.env, ...awayEnv(root, "lead-ovens", "lead-ovens", true) };
+  expect(() => awayMarks({ main: join(root, "bakery"), env, card: true, answer: AS_CARDED })).toThrow(
+    AwayRefusal,
+  );
+});
+
 it("marks any other question a session answers in away mode, which is no go of the user's", async () => {
   const { status, ask } = await answered("backlog", "1", { card: false, said: "bake them" });
   expect(status).toBe(0);

@@ -2,7 +2,7 @@
 //
 // Each kind has a soft, an urgent and a hard limit (limitsFor: 120k/175k/225k for an
 // orchestrator, 160k/200k/250k for a planner, 90k/125k and no hard for a backlog or inbox
-// session, 60k soft and 90k hard for the tender, 250k/325k and no hard for the coordinator, 175k
+// session, a planner's for a lead, 60k soft and 90k hard for the tender, 250k/325k and no hard for the coordinator, 175k
 // soft and 300k hard for a side agent, which a subagent is held to as well). A builder's session (a
 // `prd` one whose record has `builder`; RISA-4686) has none: its size is recorded only.
 //
@@ -34,6 +34,7 @@ import { readRecordFile } from "../shared/update-record.ts";
 import { listingOf, machineFlavor } from "./captain.ts";
 import type { Listing } from "./captain.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
+import { LEAD_ROLE, isLead } from "./lead-name.ts";
 import { passProbe, recordLive } from "./liveness.ts";
 import type { SessionRecord } from "./record.ts";
 import { sessionLabel } from "./session-names.ts";
@@ -77,16 +78,21 @@ export function limitsFor(
   const urgent = Math.min(Math.max(pick("urgent", "RISA_CONTEXT_URGENT_LIMIT"), soft), hard ?? Infinity);
   return { soft, urgent, hard };
 }
+/** The limits of the session of RECORD: its kind's (limitsFor), but a lead's its role's own, as its kind is the backlog's. */
+export const limitsOfRecord = (
+  record: { kind?: string; role?: string | null },
+  opts: Parameters<typeof limitsFor>[1] = {},
+) => limitsFor(isLead(record) ? LEAD_ROLE : record.kind, opts);
 /**
- * RECORD's limits as limitsFor gives its kind's, or none at all (both null) for a builder's
+ * RECORD's limits as limitsOfRecord gives them, or none at all (both null) for a builder's
  * session (`builder`, builder-topic.ts): its size is recorded and shown, never held to a limit.
  */
 export function recordLimits(
-  record: { kind?: string; builder?: unknown },
+  record: { kind?: string; role?: string | null; builder?: unknown },
   opts: Parameters<typeof limitsFor>[1] = {},
 ): { soft: number | null; hard: number | null } {
   if (record.builder === true) return { soft: null, hard: null };
-  const { soft, hard } = limitsFor(record.kind, opts);
+  const { soft, hard } = limitsOfRecord(record, opts);
   return { soft, hard };
 }
 export const remindMsOf = (env = process.env) => positive(env.RISA_CONTEXT_REMIND_MIN, 10) * MIN_MS;

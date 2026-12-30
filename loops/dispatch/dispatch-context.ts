@@ -26,12 +26,15 @@
 //   4. on "leave it", an unclear answer or a dismissal: nothing more until the
 //      session ends, even if it dips under the limit and crosses it again.
 //
+// An area's lead (a backlog session of role `lead`, RISA-1427) starts at its own hard limit, is nudged the same way
+// and is then rotated with no question, as its notes hold what the next one needs.
+//
 // A session that drops under the hard limit (unless left alone) or ends clears its
 // entry and dismisses its open question. The entry is `context` in the
 // dispatcher's state; its asks carry the session CONTEXT_SESSION, so the reopen
 // question's matching (session "dispatch") never sees them.
 import { awaitsAnswer } from "../attention/door.ts";
-import { kilo } from "../sessions/door.ts";
+import { isLead, kilo } from "../sessions/door.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../shared/dispatch-names.ts";
 import type { Handed } from "./handed.ts";
 
@@ -56,6 +59,7 @@ export type ContextSession = {
   name: string;
   pid: number;
   kind?: string;
+  role?: string;
   topic?: string;
   managed?: boolean;
   live: boolean;
@@ -63,11 +67,11 @@ export type ContextSession = {
 };
 export type ContextAction =
   | { type: "clear"; session: string; askId: string | null }
-  | { type: "nudge"; session: string; pid: number }
+  | { type: "nudge"; session: string; pid: number; limit: number }
   | { type: "ask"; session: string; pid: number; topic: string; text: string; recommend: string }
   | { type: "answered"; session: string; pid: number; answer: "rotate" | "leave"; askId: string }
   | { type: "hold"; session: string }
-  | { type: "gated"; session: string; why: string }
+  | { type: "gated"; session: string; pid: number; why: string }
   | { type: "rotate"; session: string; pid: number; topic: string }
   | { type: "rotate-backlog"; session: string; pid: number; topic: string; brief: boolean }
   | { type: "rotate-inbox"; session: string; pid: number; topic: string };
@@ -157,6 +161,7 @@ export type ContextDecisionFacts = {
   paused?: boolean;
   limit: number;
   inboxLimit?: number;
+  leadLimit?: number;
   waitMs: number;
   now: number;
   gates?: RotationGates;
@@ -171,7 +176,7 @@ function rotateNow(
 ): ContextAction {
   const { name: session, pid } = s;
   const gated = rotationGate(s.kind, gates, s.topic);
-  if (gated) return { type: "gated", session, why: gated };
+  if (gated) return { type: "gated", session, pid, why: gated };
   if (running.has(session)) return { type: "hold", session };
   if (s.kind === "inbox") return { type: "rotate-inbox", session, pid, topic };
   if (s.kind !== "backlog") return { type: "rotate", session, pid, topic };
@@ -180,10 +185,11 @@ function rotateNow(
   return { type: "rotate-backlog", session, pid, topic, brief };
 }
 
-/** What S, whose size REC says is over its limit, needs now; E: its entry. */
+/** What S, whose size REC says is over its LIMIT, needs now; E: its entry. */
 function overLimit(
   s: ContextSession,
   rec: any,
+  limit: number,
   e: ContextEntry | null,
   facts: Required<Pick<ContextDecisionFacts, "asks" | "running" | "briefs" | "waitMs" | "now" | "gates">>,
 ): ContextAction[] {
@@ -200,6 +206,9 @@ function overLimit(
     answer = ask?.answeredAt ? contextAnswer(ask.answer) : "leave";
     actions.push({ type: "answered", session, pid, answer, askId: e.askId });
   }
+  // A lead is asked nothing: its nudge given and its time up, it is rotated.
+  if (isLead(s) && rec.nudgeDeliveredAt && now - Date.parse(rec.nudgeDeliveredAt) >= waitMs)
+    answer = "rotate";
   if (answer === "leave") return actions;
   if (rec.keep && Date.parse(rec.keep.until) > now) return actions;
 
@@ -208,7 +217,7 @@ function overLimit(
     return actions;
   }
   if (rec.nudgeDeliveredAt) {
-    if (now - Date.parse(rec.nudgeDeliveredAt) >= waitMs)
+    if (!isLead(s) && now - Date.parse(rec.nudgeDeliveredAt) >= waitMs)
       actions.push({
         type: "ask",
         session,
@@ -218,14 +227,14 @@ function overLimit(
         recommend: contextDefault(s.kind),
       });
   } else if (!rec.nudgeAt && rec.hardOverAt && now - Date.parse(rec.hardOverAt) >= waitMs)
-    actions.push({ type: "nudge", session, pid });
+    actions.push({ type: "nudge", session, pid, limit });
   return actions;
 }
 
 /**
  * This tick's context actions, in the order to apply them. `briefs`: a session's usable brief
  * file, by when it was written (ms); `inboxLimit`: the inbox session's follow-up limit,
- * else `limit`; `gates`: what stops a rotation on this machine (rotationGate)
+ * else `limit`; `leadLimit`: a lead's; `gates`: what stops a rotation on this machine (rotationGate)
  */
 export function contextDecision({
   sessions,
@@ -237,6 +246,7 @@ export function contextDecision({
   paused = false,
   limit,
   inboxLimit = limit,
+  leadLimit = limit,
   waitMs,
   now,
   gates = {},
@@ -267,9 +277,9 @@ export function contextDecision({
     const session = s.name;
     const e = entries[session]?.pid === s.pid ? entries[session] : null;
     const rec = sizes[session]?.pid === s.pid ? sizes[session] : null;
-    const hard = s.kind === "inbox" ? inboxLimit : limit;
+    const hard = s.kind === "inbox" ? inboxLimit : isLead(s) ? leadLimit : limit;
     if (typeof rec?.size === "number" && rec.size > hard)
-      actions.push(...overLimit(s, rec, e, { asks, running, briefs, waitMs, now, gates }));
+      actions.push(...overLimit(s, rec, hard, e, { asks, running, briefs, waitMs, now, gates }));
     else if (e && e.answer !== "leave") actions.push({ type: "clear", session, askId: openAsk(e) });
   }
   return actions;
