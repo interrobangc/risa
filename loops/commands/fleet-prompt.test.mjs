@@ -17,6 +17,7 @@ import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { ROOT, copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { wordIn } from "./answer-word.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { freshHub, linkHubClients, setDigest } from "../test-support/test-hub.ts";
 
@@ -198,10 +199,16 @@ describe("the desk skill's fleet section", () => {
   it("answers another project's ask with the user's own words (RISA-5942)", () => {
     const answers = [...fleet.matchAll(/`risa fleet answer [^`]*/g)].map(([c]) => c);
     expect(answers.length).toBeGreaterThan(0);
-    // A flag of its own with words after it: what quotes hold is one argument, and none when blank.
-    const plain = (/** @type {string} */ c) =>
-      c.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => ((a ?? b).trim() ? "WORDS" : ""));
-    for (const c of answers) expect(plain(c)).toMatch(/ --said WORDS(\s|$)/);
+    // Its arguments as the shell splits them, read by the command's own reader (RISA-5994). The shell itself
+    // would take the text's <project> for a file. The words are quoted, so all of them are the flag's.
+    const argsOf = (/** @type {string} */ c) => c.match(/(?:[^\s"']|"[^"]*"|'[^']*')+/g) ?? [];
+    const plain = (/** @type {string} */ arg) => arg.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => a ?? b);
+    for (const c of answers) {
+      const typed = argsOf(c.slice(1));
+      const args = typed.map(plain);
+      expect(wordIn(args).word, c).toEqual({ said: expect.stringMatching(/\S/) });
+      expect(typed[args.indexOf("--said") + 1], c).toMatch(/^("[^"]*"|'[^']*')$/);
+    }
   });
 
   it("sets a budget only with the user as its source", () => {
