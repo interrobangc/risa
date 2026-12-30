@@ -335,15 +335,30 @@ describe("localTestPgUrl on a server that runs and doesn't answer (RISA-5886)", 
   it("a query is given up when the server took the connection and then says nothing", async () => {
     // To the client's first words: signed in, and ready for a query. Then nothing.
     const ready = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]);
+    /** @type {Error[]} */
+    const errors = [];
+    /** @type {(e?: Error) => void} */
+    let heard = () => {};
+    const asked = new Promise((done, fail) => (heard = (e) => (e ? fail(e) : done(null))));
     const mute = createServer((socket) => {
-      socket.on("error", () => {});
-      socket.once("data", () => socket.write(ready));
+      socket.on("error", (e) => {
+        errors.push(e);
+        heard(e);
+      });
+      socket.once("data", () => {
+        socket.once("data", () => heard());
+        socket.write(ready);
+      });
     });
     await new Promise((done) => mute.listen(0, "127.0.0.1", () => done(null)));
     onTestFinished(() => void mute.close());
     const { port } = /** @type {import("node:net").AddressInfo} */ (mute.address());
     const c = await pgClient(`postgres://u@127.0.0.1:${port}/none`, 60, 0.3);
-    await expect(c.query("select 1")).rejects.toMatchObject({ code: "QUERY_TIMEOUT" });
+    const givenUp = () => expect(c.query("select 1")).rejects.toMatchObject({ code: "QUERY_TIMEOUT" });
+    // On a busy machine the first may be given up while still connecting; the second starts on a server that has been asked.
+    await Promise.all([asked, givenUp()]);
+    await givenUp();
+    expect(errors).toEqual([]);
     await c.end();
   });
 
