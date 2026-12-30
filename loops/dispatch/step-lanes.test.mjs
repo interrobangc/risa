@@ -361,6 +361,7 @@ describe("the dispatcher's lane step (step-lanes.ts laneAccountsStep)", () => {
       machine: "mac-a",
       home: false,
       rows: [],
+      read: { rows: [] },
       claimed: null,
       env: tickEnv,
       now,

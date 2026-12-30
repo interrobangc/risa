@@ -136,7 +136,7 @@ const git = (/** @type {string} */ dir, /** @type {string[]} */ args) =>
  */
 function stepOn(
   /** @type {string} */ main,
-  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any }} */ {
+  /** @type {{ fleet: any, machine?: string, choice?: any, next?: any, room?: any, mode?: any, now?: number, pickWithout?: any, env?: any }} */ {
     fleet,
     machine = "galley",
     choice = START,
@@ -144,6 +144,7 @@ function stepOn(
     room = { ok: true, why: null },
     mode = {},
     now = NOW,
+    env = ENV,
     pickWithout = () => ({ choice: { action: "none", why: "nothing to do", reasons: [] } }),
   },
 ) {
@@ -154,7 +155,7 @@ function stepOn(
   const facts = {
     p: pathsOf(main, ENV),
     g: { facts: { now }, state: {}, gate: { busy: false } },
-    env: ENV,
+    env,
     mode: { dryRun: false, ...mode },
   };
   const earlier = {
@@ -163,6 +164,7 @@ function stepOn(
     machine,
     account: () => "work",
     room: (/** @type {string} */ topic) => (asked.push(topic), room),
+    backOn: () => "backup",
     next,
     pickWithout,
   };
@@ -175,7 +177,7 @@ function stepOn(
 describe("the claim-then-start step and the account a start opens on (RISA-1782)", () => {
   /** The step on a free machine with a fake fleet, the pick a start of oven-timer; ROOM: the account's verdict. */
   const tick = (/** @type {{ ok: boolean, why: string | null }} */ room, /** @type {any} */ given = {}) => {
-    const { next, plan, mode, damage, pickWithout, ...more } = given;
+    const { next, plan, mode, damage, pickWithout, env, ...more } = given;
     const main = realpathSync(tempDir("dispatch-claim-start-"));
     if (!plan) expect(git(main, ["init", "-q", "-b", "dev"]).status).toBe(0);
     else {
@@ -206,6 +208,7 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
       ...(next ? { next } : {}),
       ...(mode ? { mode } : {}),
       ...(pickWithout ? { pickWithout } : {}),
+      ...(env ? { env: env(main) } : {}),
     });
     rmSync(main, { recursive: true, force: true });
     return { ...r, claimed };
@@ -286,6 +289,98 @@ describe("the claim-then-start step and the account a start opens on (RISA-1782)
     expect(r.asked).toEqual([]);
     expect(r.claimed).toEqual([]);
     expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+  });
+
+  describe("a parked topic's return (RISA-6014)", () => {
+    const back = { action: "reopen", topic: "oven-timer", session: "prd-oven-timer", returns: true };
+    const next = { choice: { ...back, reasons: [] }, pickReasons: [], laneCare: false };
+    const ROOM = { ok: true, why: null };
+
+    it("is claimed as a start is, on the account its session launches on, and a crash's reopen isn't", () => {
+      const r = tick({ ok: false, why: "another account's" }, { next });
+      expect(r.claimed).toMatchObject([{ topic: "oven-timer", machine: "galley", account: "backup" }]);
+      expect(r.started).toMatchObject({ start: true, choice: back });
+      const { returns: _, ...crash } = next.choice;
+      expect(tick(ROOM, { next: { ...next, choice: crash } })).toMatchObject({
+        claimed: [],
+        started: { start: false, choice: crash },
+      });
+    });
+
+    it("waits while another project's lanes fill this machine", () => {
+      const env = (/** @type {string} */ main) => {
+        const sessions = join(main, "cellar", ".loops", ".sessions");
+        mkdirSync(sessions, { recursive: true });
+        const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+        const live = { kind: "prd", topic: "wine-rack", managed: true, pid: process.pid, started };
+        writeFileSync(join(sessions, "prd-wine-rack.json"), JSON.stringify(live));
+        const file = join(main, "machine.json");
+        writeFileSync(file, JSON.stringify({ lanes: 1, repos: [{ path: join(main, "cellar") }] }));
+        return { ...ENV, RISA_MACHINE_CONFIG: file };
+      };
+      const r = tick(ROOM, { next, env });
+      expect(r.claimed).toEqual([]);
+      expect(r.started).toMatchObject({ start: false, choice: { action: "none" } });
+      expect(r.started?.choice.why).toContain("the machine's lane cap is full (1 of 1)");
+    });
+
+    it("never shares a machine's last lane with another project's: the first one's launch counts from its check on", () => {
+      const root = realpathSync(tempDir("dispatch-claim-two-"));
+      const file = join(root, "machine.json");
+      const mains = ["bakery", "cellar"].map((name) => join(root, name));
+      writeFileSync(file, JSON.stringify({ lanes: 1, repos: mains.map((path) => ({ path })) }));
+      const record = (/** @type {string} */ main) => join(main, ".loops", ".sessions", "prd-oven-timer.json");
+      for (const main of mains) {
+        mkdirSync(join(main, ".loops", ".sessions"), { recursive: true });
+        const dead = { kind: "prd", topic: "oven-timer", managed: true, started: "2026-11-30T09:00:00Z" };
+        writeFileSync(record(main), JSON.stringify(dead));
+      }
+      const env = { ...ENV, RISA_MACHINE_CONFIG: file };
+      const run = (/** @type {string} */ main, /** @type {any} */ holder = (/** @type {any} */ c) => c) => {
+        const claimIn = (/** @type {unknown} */ _s, /** @type {any} */ c) => ({ holder: holder(c) });
+        return stepOn(main, { fleet: { claimIn }, next, env }).started;
+      };
+      const out = (/** @type {string} */ main) =>
+        "launchingAt" in JSON.parse(readFileSync(record(main), "utf8"));
+      // Its claim refused, the place is given back.
+      expect(run(mains[0], (/** @type {any} */ c) => ({ ...c, machine: "pantry" }))?.start).toBe(false);
+      expect(out(mains[0])).toBe(false);
+      expect(run(mains[0])?.start).toBe(true);
+      const second = run(mains[1]);
+      expect(second?.start).toBe(false);
+      expect(second?.choice.why).toContain("the machine's lane cap is full (1 of 1)");
+      expect(out(mains[1])).toBe(false);
+      // Its launch failed: the retry is let past its own mark, and the place is still no other's.
+      expect(run(mains[0])?.start).toBe(true);
+      expect(run(mains[1])?.start).toBe(false);
+      rmSync(root, { recursive: true, force: true });
+    });
+
+    it("is claimed after the tick's move of the lanes' accounts, so on the one its session launches on", () => {
+      const at = (/** @type {string} */ name) => LIST.findIndex((l) => l.name === name);
+      expect(at("lane accounts")).toBeGreaterThan(at("pick"));
+      expect(at("claim start")).toBeGreaterThan(at("lane accounts"));
+    });
+
+    it("over its account's budget takes its claim off the account, never drops it, and the next topic starts", () => {
+      const at = new Date(NOW).toISOString();
+      const claim = { project: "bakery", topic: "oven-timer", machine: "galley", account: "backup" };
+      const ours = { ...claim, at, renewedAt: at, state: "running" };
+      const theirs = { ...ours, project: "cellar", topic: "wine-rack", at: "2026-12-01T08:00:00.000Z" };
+      /** @type {any[]} */
+      const renewed = [];
+      const r = tick(ROOM, {
+        next,
+        budgetsNow: () => ({ v: 1, seq: 1, budgets: [{ id: "b1", account: "backup", lanes: 1 }] }),
+        claimsNow: () => ({ v: 1, claims: [theirs, ours] }),
+        overBudget,
+        dropIn: () => expect.unreachable("its worktree is here: the claim stays"),
+        renewIn: (/** @type {unknown} */ _s, /** @type {any} */ c) => (renewed.push(c), { written: 1 }),
+        pickWithout: () => ({ choice: { ...START, topic: "flour-scale" } }),
+      });
+      expect(renewed).toMatchObject([{ topic: "oven-timer", account: null }]);
+      expect(r.started).toMatchObject({ start: true, choice: { action: "start", topic: "flour-scale" } });
+    });
   });
 
   it("with an account it claims on that account and starts", () => {
@@ -742,6 +837,7 @@ describe("a checkout that takes no new work", () => {
         machine: "galley",
         lead: true,
         rows: [{ topic: "dough-log", state: "running" }],
+        read: { rows: [] },
         claimed: null,
       }),
       (l) => said.push(l),

@@ -20,9 +20,10 @@ import type {
   SliceFacts,
 } from "../build/door.ts";
 import { newRules } from "../build/door.ts";
-import { idleDownTopics, sessionsDirFor } from "../sessions/door.ts";
+import { sessionsDirFor } from "../sessions/door.ts";
 import { runEndable } from "../shared/ref-writer.ts";
 import { sh } from "../shared/shell-word.ts";
+import { parkedHere } from "./parked-lanes.ts";
 import { type Asked, Ended, captured } from "./rm-read.ts";
 
 // The programs a start runs, each by a path written out: the fixtures' walk of what a script reaches reads them here.
@@ -221,7 +222,7 @@ export function firstFacts(a: Asked, rest: string[], env: NodeJS.ProcessEnv): Ne
     prds: () => ({
       count: newRules().prdsHeld(
         count(a["prd-count"] ?? ""),
-        idleDownTopics(sessionsDirFor(a.main ?? "", env), a.loops ?? ""),
+        parkedHere(a.main ?? "", a.loops ?? "", sessionsDirFor(a.main ?? "", env)),
       ),
       max: newRules().prdCap(a["max-prds"] ?? ""),
       from: a["max-from"] ?? "",

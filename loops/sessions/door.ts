@@ -87,7 +87,7 @@ export type { LaunchedJob } from "./ended-jobs.ts";
 export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./idle-end.ts";
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
-export { runningLanes } from "./running-lanes.ts";
+export { launchOut, runningLanes } from "./running-lanes.ts";
 export { modelByWords, releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
 export { sweepMain } from "./tabs.ts";
 export { byHere } from "./written-by.ts";

@@ -157,6 +157,9 @@ function claimsHere(t: Taken) {
 /** The account TOPIC's start opens on by name; with no start to come, the current one's. */
 const accountFor = (t: Taken) =>
   t.results.opens?.nameOf ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
+/** The account TOPIC's reopened session launches on. */
+const backOnFor = (t: Taken) =>
+  t.results.opens?.backOn ?? (() => accountNameOf(need(t, "limits").acct.account, t.env));
 /** Whether TOPIC's start has an account with room here; with no start to come, it has. */
 const roomFor = (t: Taken) => t.results.opens?.room ?? (() => ({ ok: true, why: null }));
 /** The keep-alive is on, and the inbox's home here. */
@@ -296,6 +299,12 @@ const PICK: Line<Taken, Results>[] = [
     }),
     as: "next",
   },
+  // Before the claim: a parked topic's return is claimed on the account its session launches on after the move.
+  {
+    name: "lane accounts",
+    step: laneAccountsStep,
+    takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
+  },
   {
     // On every machine: the claim is the only lock. No store, or placement off: the start goes ahead unclaimed.
     name: "claim start",
@@ -303,7 +312,12 @@ const PICK: Line<Taken, Results>[] = [
     takes(t) {
       const { fleet } = t.given;
       const target = need(t, "claims").claimsTarget;
-      const here = { machine: need(t, "lead").me, account: accountFor(t), room: roomFor(t) };
+      const here = {
+        machine: need(t, "lead").me,
+        account: accountFor(t),
+        room: roomFor(t),
+        backOn: backOnFor(t),
+      };
       const how = { resume: null, lanes: need(t, "claims").lanes, workOff: null };
       const project = target?.project ?? "";
       // The claims are read anew: another machine may have claimed since the tick's start, and its lane counts,
@@ -346,7 +360,13 @@ const digestTakes = (t: Taken) => {
   if (!fleet) return null;
   const { account } = need(t, "limits").acct;
   const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
-  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, term: need(t, "lead").since };
+  return {
+    ...built,
+    toolRoot: t.given.toolRoot,
+    read: readOf(t),
+    caps: readOf(t).caps,
+    term: need(t, "lead").since,
+  };
 };
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
@@ -380,11 +400,6 @@ const BESIDE: Line<Taken, Results>[] = [
     takes: (t) => ({ home: Boolean(t.given.home), holds: need(t, "lead").holds }),
   },
   {
-    name: "lane accounts",
-    step: laneAccountsStep,
-    takes: (t) => ({ fleet: t.given.fleet, acct: need(t, "limits").acct }),
-  },
-  {
     name: "lane claims",
     step: laneClaimsStep,
     takes(t) {
@@ -392,8 +407,9 @@ const BESIDE: Line<Taken, Results>[] = [
       if (!read) return null;
       const { rows, worktrees } = t.g.facts;
       const { me: machine, holds } = need(t, "lead");
-      const here = { machine, lead: holds !== false, rows, worktrees };
-      return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), account: accountFor(t) };
+      const here = { machine, lead: holds !== false, rows, worktrees, read: readOf(t) };
+      const accounts = { account: accountFor(t), backOn: backOnFor(t) };
+      return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), ...accounts };
     },
   },
   // On every machine, paused or not: a lost machine's topic work is on origin within a tick (RISA-4171).
@@ -424,7 +440,11 @@ const BESIDE: Line<Taken, Results>[] = [
     acts: true,
   },
   // After the finish had its ticks (RISA-4392).
-  { name: "dead lanes", step: deadLaneStep, takes: (t) => ({ reasons: need(t, "next").pickReasons }) },
+  {
+    name: "dead lanes",
+    step: deadLaneStep,
+    takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t), claimed: claimedNow(t) }),
+  },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
   { name: "lane-idle", step: laneIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

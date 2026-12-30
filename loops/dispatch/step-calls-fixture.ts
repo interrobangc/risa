@@ -73,8 +73,11 @@ export const resumePrep = (
 export const deadLaneStep = (
   p: Paths,
   reasons: Reason[],
-  { now, facts, ...how }: Call & { now: number; facts?: object },
-) => void call(deadLane, { p, g: { facts: { now, ...facts } } as Gathered }, { reasons }, how);
+  { now, facts, claimed = null, ...how }: Call & { now: number; facts?: object; claimed?: string | null },
+) => {
+  const g = { facts: { now, rows: [], ...facts } } as unknown as Gathered;
+  void call(deadLane, { p, g }, { reasons, read: g.facts, claimed }, how);
+};
 
 export const tenderWaitStep = (p: Paths, { now, ...how }: Call & { now: number }) =>
   call(tenderWait, { p, g: at(now) }, {}, how) === true;

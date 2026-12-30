@@ -21,7 +21,7 @@ import {
   startAccountOf,
   worktreeOf,
 } from "../scheduling/door.ts";
-import { programFor } from "../sessions/door.ts";
+import { programFor, readRecord } from "../sessions/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 import { readReadings } from "../usage/door.ts";
 import { accountStateAt, accountsNow, autoSwapOf, drainOf, swapOf } from "./drain-reading.ts";
@@ -233,6 +233,8 @@ export type StartAccount = {
   modelHeld: (topic: string, kind: "prd" | "plan") => string | null;
   /** Its name, a planner's own where KIND says a plan; null when no account has room, or for a pinned one without a name here; where accounts aren't chosen, the current account's. */
   nameOf: (topic: string, kind?: "prd" | "plan") => string | null;
+  /** The name of the account a session of TOPIC's that is reopened launches on: its record's, else the one any launch takes. */
+  backOn: (topic: string) => string;
   /** Whether TOPIC's start has an account with room here, and why not. */
   room: (topic: string) => { ok: boolean; why: string | null };
   /** The one picked so far, none asked for now. */
@@ -338,6 +340,12 @@ export const startAccountStep: Step<{ fleet: FleetDigest | null; acct: AccountsN
         const on = of(topic, kind);
         if (on && ("none" in on || "unlisted" in on)) return null;
         return openedOf(on)?.account.name ?? accountNameOf(acct.account, env);
+      },
+      backOn(topic) {
+        // Read now: the lane accounts' step may have moved it this tick.
+        const recorded = readRecord(p.sessions, `prd-${topic}`)?.account;
+        const at = { main: p.main, kind: "prd" as const, current: acct.account, env };
+        return accountNameOf(opensAt({ ...at, recorded: recorded ? String(recorded) : null }), env);
       },
       room(topic) {
         const on = of(topic);
