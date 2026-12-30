@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, onTestFinished } from "vitest";
-import { KEY_TEXT, envelope } from "../messaging/console-fixture.ts";
+import { KEY_TEXT, envelope, switchOn } from "../messaging/console-fixture.ts";
 import { runCourier } from "../messaging/courier.ts";
 import { askCourier } from "../messaging/door.ts";
 import type { CourierFacts } from "../messaging/door.ts";
@@ -64,7 +64,7 @@ export async function machine({ key = true, on = true } = {}) {
     RISA_CONSOLE_DIR: join(home, "console"),
     RISA_HUB_URL: hub.url,
   });
-  if (on) await OPS["console.switch"](db, { project });
+  if (on) await switchOn(db, project);
   const sessions = sessionsDirOf(main);
   mkdirSync(sessions, { recursive: true });
   /** A live session NAME and its hook's side; `file` is its run file. */
