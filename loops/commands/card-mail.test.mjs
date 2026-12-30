@@ -38,6 +38,16 @@ it("sends the card in full with the command that accepts it", async () => {
   expect(text).toContain(`answer ${asks[0].id} "Build it as carded"`);
 });
 
+it("says that the session which accepts cards sits idle (RISA-5824)", async () => {
+  // As the real send: it looks at the recipient only when asked to.
+  send.mockImplementation(({ resolve }) => ({
+    queued: false,
+    warning: resolve ? "taster is idle since noon" : null,
+  }));
+  const { r } = await file();
+  expect(r.stderr).toContain("taster is idle since noon");
+});
+
 it("sends nothing for another question, with none named, or while it is off", async () => {
   for (const how of [{ card: false }, { accepts: null }, { on: false }]) {
     expect((await file(how)).asks).toHaveLength(1);

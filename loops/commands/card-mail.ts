@@ -58,7 +58,11 @@ export function mailCard(ask: Ask, project: string, to: ProjectSession, send: Se
 export async function senderFrom(main: string, from: string | null, env: NodeJS.ProcessEnv): Promise<SendTo> {
   const { sendResult } = await import("./message-send.ts");
   return (to, text) => {
-    const r = sendResult({ main, project: to.project, to: to.session, text, session: from, env });
+    // Resolved, so that a session which sits idle, and mail doesn't wake, is said (RISA-5824).
+    const r = sendResult({
+      ...{ main, project: to.project, to: to.session, text, session: from, env },
+      resolve: true,
+    });
     return r.warning ?? (r.queued ? r.line : null);
   };
 }
