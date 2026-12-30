@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubDown, HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "./hub-db.ts";
 import { OPS, recordsSchema } from "./hub-ops.ts";
 import { listRecords, putRecord } from "./hub-records.ts";
-import { HUB_STATE, MARKER_FILE, markerText } from "./live-backend.ts";
+import { HUB_STATE } from "./live-backend.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -82,11 +82,8 @@ describe("the record operations on a hub below the records migration", () => {
 
 describe("the records module", () => {
   let stores = 0;
-  /** A fake store whose marker lists KINDS; a folder of its own, so the memo is its own. */
-  const storeWith = (/** @type {string[] | null} */ kinds) => ({
-    dir: `/fictional/store-${stores++}`,
-    read: (/** @type {string} */ f) => (f === MARKER_FILE && kinds ? markerText(kinds) : null),
-  });
+  /** A store with a folder of its own, so the memo is its own. */
+  const newStore = () => ({ dir: `/fictional/store-${stores++}` });
 
   /** A hub call that records its calls and answers records.list with ROWS. */
   const fakeHub = (rows = [{ key: "bakery", record: { project: "bakery" } }]) => {
@@ -104,33 +101,13 @@ describe("the records module", () => {
     return { lines, opts: { dir: testTempDir("hub-records-cache-"), log: (l) => lines.push(l), ...extra } };
   };
 
-  it("returns git and never calls the hub when the marker doesn't list the kind", () => {
+  it("a put writes and a list returns the rows", () => {
     const { calls, hub } = fakeHub();
     const { opts } = optsFor({ hub });
-    for (const store of [storeWith(null), storeWith(["claims", "machines"])]) {
-      expect(
-        putRecord({ store, markerKind: "digests", kind: "digest", key: "bakery", record: {}, ...opts }),
-      ).toEqual({
-        backend: "git",
-      });
-      expect(listRecords({ store, markerKind: "digests", kind: "digest", ...opts })).toEqual({
-        backend: "git",
-      });
-    }
-    expect(calls).toEqual([]);
-  });
-
-  it("on the hub, a put writes and a list returns the rows", () => {
-    const { calls, hub } = fakeHub();
-    const { opts } = optsFor({ hub });
-    const store = storeWith(["digests"]);
+    const store = newStore();
     const record = { project: "bakery" };
-    expect(
-      putRecord({ store, markerKind: "digests", kind: "digest", key: "bakery", record, at: T0, ...opts }),
-    ).toEqual({ written: true });
-    expect(listRecords({ store, markerKind: "digests", kind: "digest", ...opts })).toEqual({
-      rows: [{ key: "bakery", record }],
-    });
+    putRecord({ store, kind: "digest", key: "bakery", record, at: T0, ...opts });
+    expect(listRecords({ store, kind: "digest", ...opts })).toEqual([{ key: "bakery", record }]);
     expect(calls).toEqual([
       { op: "records.put", args: { kind: "digest", key: "bakery", record, at: T0 } },
       { op: "records.list", args: { kind: "digest" } },
@@ -144,13 +121,9 @@ describe("the records module", () => {
       throw new HubDown("no answer from the fictional hub");
     };
     const { lines, opts } = optsFor({ hub, now: Date.parse(T0) });
-    const store = storeWith(["machines"]);
-    expect(() =>
-      putRecord({ store, markerKind: "machines", kind: "machine", key: "galley", record: {}, ...opts }),
-    ).toThrow(HubDown);
-    expect(() => listRecords({ store, markerKind: "machines", kind: "machine", fresh: 0, ...opts })).toThrow(
-      HubDown,
-    );
+    const store = newStore();
+    expect(() => putRecord({ store, kind: "machine", key: "galley", record: {}, ...opts })).toThrow(HubDown);
+    expect(() => listRecords({ store, kind: "machine", fresh: 0, ...opts })).toThrow(HubDown);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/machines/);
     expect(readdirSync(opts.dir)).toEqual([HUB_STATE]);
@@ -161,17 +134,17 @@ describe("the records module", () => {
       throw new HubOld(5, 6);
     };
     const { opts } = optsFor({ hub });
-    const store = storeWith(["digests"]);
-    expect(() => listRecords({ store, markerKind: "digests", kind: "digest", ...opts })).toThrow(HubDown);
+    const store = newStore();
+    expect(() => listRecords({ store, kind: "digest", ...opts })).toThrow(HubDown);
   });
 
   it("remembers a list for fresh ms, none with fresh 0, and forgets it on a put", () => {
     const { calls, hub } = fakeHub();
     const now = Date.parse(T0);
     const { opts } = optsFor({ hub });
-    const store = storeWith(["digests"]);
+    const store = newStore();
     const listAt = (/** @type {number} */ at, fresh = 5_000) =>
-      listRecords({ store, markerKind: "digests", kind: "digest", ...opts, now: at, fresh });
+      listRecords({ store, kind: "digest", ...opts, now: at, fresh });
     const lists = () => calls.filter((c) => c.op === "records.list").length;
 
     listAt(now);
@@ -186,7 +159,6 @@ describe("the records module", () => {
     expect(lists()).toBe(3);
     putRecord({
       store,
-      markerKind: "digests",
       kind: "digest",
       key: "bakery",
       record: {},
@@ -198,8 +170,7 @@ describe("the records module", () => {
 
     // Another store's list is its own.
     listRecords({
-      store: storeWith(["digests"]),
-      markerKind: "digests",
+      store: newStore(),
       kind: "digest",
       ...opts,
       now: now + 9_500,

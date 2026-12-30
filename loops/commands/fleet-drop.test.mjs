@@ -8,10 +8,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
-import { storeFor } from "../store/private-store-write.ts";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { OPS, recordsSchema } from "../store/hub-ops.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -97,18 +95,12 @@ const IDENTITY = {
 };
 const ago = (/** @type {number} */ min) => new Date(Date.now() - min * 60_000).toISOString();
 
-/** A checkout whose store (a fresh remote) has a marker listing KINDS; its fleet CLI. */
-function checkout(/** @type {string} */ name, /** @type {string[]} */ kinds, /** @type {string} */ hubUrl) {
+/** A checkout with a store (a fresh remote) of its own; its fleet CLI. */
+function checkout(/** @type {string} */ name, /** @type {string} */ hubUrl) {
   const base = join(root, name);
   const remote = join(base, "store.git");
   mkdirSync(base, { recursive: true });
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
-  storeFor(remote, { env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(base, "writer") } }).write(
-    MARKER_FILE,
-    () => markerText(kinds),
-    "fixture marker",
-    { log: () => {} },
-  );
   const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
   const dir = join(base, "bakery");
   mkdirSync(dir, { recursive: true });
@@ -157,44 +149,18 @@ describe("fleet machines drop and fleet digest drop", () => {
       await put(db, "digest", "scullery", { v: 1, project: "scullery", machine: "scullery", at: old }, old);
       await put(db, "digest", "cellar", { v: 1, project: "cellar", machine: "galley", at: old }, old);
       await put(db, "digest", "bakery", { v: 1, project: "bakery", machine: "galley", at: fresh }, fresh);
-      await OPS["claims.import"](db, {
-        v: 1,
-        claims: [
-          {
-            project: "cellar",
-            topic: "cask-log",
-            machine: "scullery",
-            account: null,
-            at: old,
-            renewedAt: old,
-            state: "running",
-          },
-        ],
+      await OPS["claims.edit"](db, {
+        project: "cellar",
+        edit: "claim",
+        args: { topic: "cask-log", machine: "scullery", at: old },
       });
     });
   }, 60_000);
 
   it(
-    "refuses a kind not on the hub as a store file, calling no hub",
-    () => {
-      const fleet = checkout("git-only", ["claims"], DEAD);
-      for (const args of [
-        ["machines", "drop", "scullery"],
-        ["digest", "drop", "scullery"],
-      ]) {
-        const r = fleet(args);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toMatch(/store file/);
-        expect(r.stderr).not.toMatch(/hub can't serve/);
-      }
-    },
-    scaledWait(60_000),
-  );
-
-  it(
     "drops a stale row and keeps a fresh one, leaving claims and the other kind alone",
     async () => {
-      const fleet = checkout("on-hub", ["claims", "digests", "machines"], url);
+      const fleet = checkout("on-hub", url);
 
       let r = fleet(["machines", "drop", "galley"]);
       expect(r.status).toBe(1);
@@ -234,7 +200,7 @@ describe("fleet machines drop and fleet digest drop", () => {
 
       r = fleet(["machines", "drop", "scullery"], { RISA_HUB_URL: DEAD });
       expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/hub can't serve the machines/);
+      expect(r.stderr).toMatch(/hub can't serve the machine records/);
     },
     scaledWait(120_000),
   );
@@ -242,7 +208,7 @@ describe("fleet machines drop and fleet digest drop", () => {
   it(
     "is a usage error with no name or two, and for digest without drop",
     () => {
-      const fleet = checkout("usage", ["claims", "digests", "machines"], DEAD);
+      const fleet = checkout("usage", DEAD);
       for (const args of [
         ["machines", "drop"],
         ["machines", "drop", "a", "b"],

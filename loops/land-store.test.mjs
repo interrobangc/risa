@@ -12,9 +12,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { cloneName } from "./store/private-store-read.ts";
 import { storeFor } from "./store/private-store-write.ts";
-import { root, repo, config, git, commit, useLandRepo } from "./test-support/land-fixture.mjs";
+import { root, repo, config, git, commit, useLandHub, useLandRepo } from "./test-support/land-fixture.mjs";
 
 useLandRepo();
+useLandHub();
 
 const REAL_BACKLOG = new URL("./commands/backlog-front.ts", import.meta.url).pathname;
 const IDENTITY = {

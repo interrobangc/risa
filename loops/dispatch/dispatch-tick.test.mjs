@@ -414,7 +414,7 @@ describe("the digest's backlog read (RISA-3734)", () => {
   /** @type {any[]} */ let digests;
   /** The project's ranks the tick's overlay reads (null: none). */
   /** @type {any} */ let ranks;
-  /** This machine leads, or with AWAY another does; the fleet's digest step the real one, its store a recorder. */
+  /** This machine leads, or with AWAY another does; the fleet's digest step the real one, its hub a recorder. */
   const leadIs = (away = false) =>
     leadDoor(
       {
@@ -428,13 +428,13 @@ describe("the digest's backlog read (RISA-3734)", () => {
   const fleet = {
     targetOf: () => ({
       project: "fictional",
-      store: { write: (_file, edit) => (digests.push(JSON.parse(edit(null))), "c0ffee") },
+      store: {},
     }),
     charterOf: () => null,
     ranksNow: () => ranks,
     applyRanks,
     digestOf,
-    digestStep,
+    digestStep: (o) => digestStep({ ...o, hub: (_op, { record }) => void digests.push(record) }),
     digestBuilds,
   };
   /** One in-process tick at SECS past T0; the backlog reads it made, as their options. */

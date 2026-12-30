@@ -95,7 +95,7 @@ export function setBudget(
   if (!account) throw new FleetError("a budget needs an account");
   if (!accounts.includes(account))
     throw new FleetError(
-      `no digest names account ${account}${accounts.length ? ` (the digests name ${accounts.join(", ")})` : " (no digest is in the inbox store)"}`,
+      `no digest names account ${account}${accounts.length ? ` (the digests name ${accounts.join(", ")})` : " (no digest is on the hub)"}`,
     );
   if (!(Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_ROW_LANES))
     throw new FleetError(

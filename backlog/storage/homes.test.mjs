@@ -328,7 +328,7 @@ if (isMainThread) appendFileSync(${JSON.stringify(file)}, process.argv[1] + "\\n
           ])
         ).map((r) => r.pid);
       const held = heldHub();
-      const read = () => held.call("claims.export", null, { env: { ...process.env, RISA_HUB_URL: url } });
+      const read = () => held.call("claims.list", null, { env: { ...process.env, RISA_HUB_URL: url } });
       read();
       const first = await pids();
       expect(first).toHaveLength(1);

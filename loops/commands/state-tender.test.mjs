@@ -49,7 +49,7 @@ function world() {
   return { home, env };
 }
 
-const KINDS = ["account", "activity", "job", "presence", "session-record", "tender"];
+const KINDS = ["account", "activity", "dispatcher", "job", "presence", "session-record", "tender"];
 const kindsOf = (/** @type {{ kind: string }[]} */ facts) => [...new Set(facts.map((f) => f.kind))].sort();
 
 it("`facts` prints this machine's facts once, as JSON, and needs no hub", () => {

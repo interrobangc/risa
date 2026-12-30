@@ -10,13 +10,11 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFi
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { storeFor as inboxStoreFor } from "../store/private-store-write.ts";
 import { moveAsks, moveNote, restartList, strayAsks } from "./asks-import.ts";
 import { IMPORTING, ON_HUB } from "./asks-store.ts";
 import { createAsk, getAsk, listAsks } from "./door.ts";
 import { readMarker } from "./asks-store.ts";
 import { toolCmd } from "../config/config.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { leadScene } from "../test-support/test-lead.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
@@ -44,22 +42,10 @@ const broken = join(root, "broken.git");
 let hub = "";
 let dropHub = async () => {};
 
-/** The store REPO's FILE as TEXT, written from a writer clone of its own. */
-const put = (/** @type {string} */ repo, /** @type {string} */ file, /** @type {string} */ text) =>
-  inboxStoreFor(repo, { env: { RISA_INBOX_STORE: join(root, "writer") } }).write(
-    file,
-    () => text,
-    `edit ${file}`,
-    {
-      log: () => {},
-    },
-  );
-
 beforeAll(async () => {
   ({ url: hub, drop: dropHub } = await freshHub(join(root, "hub")));
   for (const repo of [inbox, broken]) execFileSync("git", ["init", "-q", "--bare", "-b", "main", repo]);
-  // The claims are on the hub, so the lease is in use: galley leads orchard and pantry.
-  put(inbox, MARKER_FILE, markerText(["claims"]));
+  // galley leads orchard and pantry.
   for (const project of ["orchard", "pantry"]) await leadScene(hub, { project, machine: "galley" });
   mkdirSync(join(root, "home"));
   vi.stubEnv("HOME", join(root, "home"));

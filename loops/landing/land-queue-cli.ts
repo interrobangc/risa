@@ -124,7 +124,6 @@ export async function main(
     err?: (s: string) => void;
     call?: Function;
     config?: Record<string, any>;
-    store?: any;
     live?: boolean;
     retry?: RetryOpts;
   } = {},
@@ -167,7 +166,7 @@ export async function main(
       throw e;
     }
   const project = named ?? storeNameOf(config!);
-  const live = io.live ?? (named ? true : queueLive({ config, store: io.store, env }));
+  const live = io.live ?? (named ? true : queueLive({ config, env }));
   const call = io.call ?? defaultCall(env);
   const base = { project, env, call, live };
   const ask = call as (op: string, args?: any) => any;

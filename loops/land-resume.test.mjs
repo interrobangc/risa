@@ -18,7 +18,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "./store/private-store-write.ts";
 import { loadConfig } from "./config/config.ts";
 import { journalOf } from "./landing/journal-store.ts";
-import { MARKER_FILE, markerText } from "./store/live-backend.ts";
 import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { freshHub } from "./test-support/test-hub.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -35,8 +34,6 @@ const HUB_CLIENTS = ["postgres", "@electric-sql/pglite"].map((name) => [
   name,
   realpathSync(join(NODE_MODULES, name)),
 ]);
-/** A store whose last fetched marker lists claims: the project is hub-backed. */
-const MARKED = { read: (f) => (f === MARKER_FILE ? markerText(["claims"]) : null) };
 
 describe("landing/land.sh --resume", () => {
   const board = () => join(root, "notices");
@@ -366,7 +363,7 @@ describe("landing/land.sh --resume", () => {
       expect(git("rev-list", "--merges", "--count", "dev")).toBe("1");
     });
   });
-  // Slice 7 (landing-queue-3): a project whose inbox store serves claims from the hub keeps
+  // Slice 7 (landing-queue-3): a project with an inbox store keeps
   // its journal on the hub (freshHub), never in the landing folder.
   describe("on a hub-backed project", () => {
     const hubRoot = tempDir("land-resume-hub-");
@@ -379,7 +376,7 @@ describe("landing/land.sh --resume", () => {
     afterAll(() => dropHub());
     afterAll(() => removeTemp(hubRoot));
     const hubRecord = (b) =>
-      journalOf({ config: loadConfig().config, store: MARKED, env: { ...process.env, ...onHub } }).get(b);
+      journalOf({ config: loadConfig().config, env: { ...process.env, ...onHub } }).get(b);
     const folderRecords = () =>
       existsSync(join(root, "landing"))
         ? readdirSync(join(root, "landing")).filter((f) => f.endsWith(".json"))
@@ -392,14 +389,14 @@ describe("landing/land.sh --resume", () => {
         mkdirSync(dirname(link), { recursive: true });
         symlinkSync(dir, link);
       }
-      // The inbox store, its marker listing claims, fetched into the clones land reads.
+      // The inbox store, fetched into the clones land reads.
       const store = join(root, "store.git");
       runGroup("git", ["init", "-q", "--bare", store]);
       const clones = join(root, "clones");
       storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
-        [MARKER_FILE],
-        () => ({ [MARKER_FILE]: markerText(["claims"]) }),
-        "the marker",
+        ["README.md"],
+        () => ({ "README.md": "the fixture store\n" }),
+        "fixture",
         { log: () => {} },
       );
       const raw = JSON.parse(readFileSync(config, "utf8"));

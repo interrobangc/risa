@@ -22,11 +22,11 @@ import {
   renderBrief,
   writeBrief,
 } from "./fleet-brief.ts";
-import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import { markStalled } from "../usage/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
-import { freshHub } from "../test-support/test-hub.ts";
+import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { listHubRecords } from "../store/hub-kinds.ts";
 
@@ -204,22 +204,17 @@ describe("briefPrompt", () => {
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-brief-"));
 afterAll(() => removeTemp(root));
+const { url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub"));
+afterAll(dropHub);
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
 const writer = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "writer-clones") } });
 const putDigest = (/** @type {string} */ project, /** @type {Record<string, any>} */ opts = {}) =>
-  writer.write(
-    `${project}.status.json`,
-    () => digestText(digest(project, { now: Date.now(), ...opts })),
-    "digest",
-    {
-      log: () => {},
-    },
-  );
-putDigest("bakery");
-putDigest("orchard");
+  setDigest(hubUrl, digest(project, { now: Date.now(), ...opts }));
+await putDigest("bakery");
+await putDigest("orchard");
 
 const main = join(root, "bakery");
 mkdirSync(main, { recursive: true });
@@ -265,6 +260,7 @@ const env = {
   RISA_MACHINE_CONFIG: machineFile,
   RISA_MACHINE_NAME: "mac-a",
   RISA_INBOX_STORE: join(root, "mac-a-clones"),
+  RISA_HUB_URL: hubUrl,
   RISA_CLAUDE_BIN: stub,
   RISA_USAGE_DIR: usage,
   STUB_CALLS: calls,
@@ -274,7 +270,11 @@ const brief = (/** @type {string[]} */ args = [], over = {}) =>
     encoding: "utf8",
     env: { ...env, ...over },
   });
-const stored = () => parseBrief(writer.read(BRIEF_FILE));
+/** The brief as the hub holds it. */
+const stored = () => {
+  const [row] = listHubRecords({ kind: "fleet-brief", env });
+  return parseBrief(row ? JSON.stringify(row.record) : null);
+};
 
 describe("risa fleet brief", () => {
   it("writes the first brief with one stub run (Sonnet, no tools, the prompt on stdin)", () => {
@@ -321,8 +321,8 @@ describe("risa fleet brief", () => {
     expect(r.stdout).toContain("Write 0.");
   });
 
-  it("writes again after one digest's row changes, with the previous brief in the prompt", () => {
-    putDigest("orchard", { state: "running" });
+  it("writes again after one digest's row changes, with the previous brief in the prompt", async () => {
+    await putDigest("orchard", { state: "running" });
     const r = brief();
     expect(r.status).toBe(0);
     expect(callCount()).toBe(2);
@@ -340,7 +340,7 @@ describe("risa fleet brief", () => {
   });
 
   it("a failing stub, and one that prints nothing, write nothing and exit 1 with the old text marked", () => {
-    const before = writer.read(BRIEF_FILE);
+    const before = stored();
     for (const mode of ["fail", "empty"]) {
       const r = brief(["--force"], { STUB_MODE: mode });
       expect(r.status).toBe(1);
@@ -351,7 +351,7 @@ describe("risa fleet brief", () => {
           : /^brief not written: the writer returned nothing; the brief below is out of date/,
       );
       expect(r.stdout).toContain("Write 2.");
-      expect(writer.read(BRIEF_FILE)).toBe(before);
+      expect(stored()).toEqual(before);
     }
     expect(callCount()).toBe(5);
   });

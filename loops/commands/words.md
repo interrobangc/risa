@@ -189,7 +189,7 @@ The tail of a prompt cut at the size cap, `max` the cap in bytes: it ends the pr
 The backlog prompt's fleet rules (`loops/commands/fleet-prompt-lines.ts`'s `promptLines`); `cmd` is the tool's command.
 
 {{fragment rules}}
-- **The fleet** (every project's digest in the inbox store): `risa:desk`, _The fleet_ (`{{cmd}} doc desk`), before you answer about another project or about priorities across projects, or record either.
+- **The fleet** (every project's digest on the hub): `risa:desk`, _The fleet_ (`{{cmd}} doc desk`), before you answer about another project or about priorities across projects, or record either.
   - **The user's:** the answer to another project's ask; charters and the never list; an account's lanes, its budget and each project's share of it, which move only on their order. One you think should change is a question for them.
   - **Their words about priority** go into the ledger verbatim before anything acts on them.
   - **Yours to decide,** recorded and told to them: order within a project, holds, and what a ledger entry covers.

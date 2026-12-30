@@ -18,7 +18,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { entries, outboxDir } from "../messaging/outbox.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { heldOf, readerOf } from "./message-facts.ts";
 import { waitForMessages } from "../messaging/wait.ts";
 import { waitedSessionLive } from "../sessions/waited-session.ts";
@@ -460,7 +459,7 @@ function sampleStore(remote) {
       RISA_HUB_URL: DEAD,
     });
     const store = storeFor(bare, { env });
-    store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
+    store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
     storeTemplate = bare;
   }
   cpSync(storeTemplate, remote, { recursive: true });

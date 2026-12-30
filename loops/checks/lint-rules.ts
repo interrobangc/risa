@@ -594,8 +594,6 @@ export const KNOWN_EXCEPTIONS: Record<"run-group" | "fixture-copy" | "fixed-time
     "loops/commands/status-extra.test.mjs",
     "loops/scheduling/checkpoint-due.test.mjs",
     "loops/store/db-clear.test.mjs",
-    "loops/store/db-cutover-records.test.mjs",
-    "loops/store/db-cutover.test.mjs",
     "loops/planning/status-trim.test.mjs",
     "loops/sync-plans-quiet.test.mjs",
     "loops/sync-plans-trunk-config.test.mjs",

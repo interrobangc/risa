@@ -20,9 +20,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
-import { CLAIMS_CACHE, HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
-import { HubDown, HubOld, connect } from "../store/hub-db.ts";
-import { OPS } from "../store/hub-ops.ts";
+import { CLAIMS_CACHE, HUB_STATE } from "../store/live-backend.ts";
+import { HubDown, HubOld } from "../store/hub-db.ts";
 import { check, fenceRefusal, run } from "./land-fence.ts";
 import {
   root,
@@ -36,7 +35,7 @@ import {
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
-import { freshHub } from "../test-support/test-hub.ts";
+import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 
@@ -53,9 +52,6 @@ const claim = (topic, machine, extra = {}) => ({
 });
 const listOf = (...claims) => ({ v: 1, claims });
 
-/** A fake store: FILES by name, its last fetched copy. */
-const fakeStore = (files) => ({ read: (f) => files[f] ?? null });
-const onHub = fakeStore({ [MARKER_FILE]: markerText(["claims"]) });
 const BASE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
 const withStore = { ...BASE, inbox: { repo: "/nowhere/store.git" } };
 
@@ -99,23 +95,24 @@ describe("check", () => {
 
   it("passes plan/ and hotfix/ branches without asking the hub", () => {
     for (const b of ["plan/x", "hotfix/x"])
-      expect(check({ branch: b, env, hub: noHub, store: onHub, config: withStore })).toEqual({
+      expect(check({ branch: b, env, hub: noHub, config: withStore })).toEqual({
         ok: true,
         line: "",
       });
   });
 
-  it("passes a config with no inbox store, and a marker without claims, without asking the hub", () => {
-    expect(check({ branch: "prd/x", env, hub: noHub, store: onHub, config: BASE }).ok).toBe(true);
-    const messagesOnly = fakeStore({ [MARKER_FILE]: markerText(["messages"]) });
-    expect(check({ branch: "prd/x", env, hub: noHub, store: messagesOnly, config: withStore }).ok).toBe(true);
-    expect(check({ branch: "prd/x", env, hub: noHub, store: fakeStore({}), config: withStore }).ok).toBe(
-      true,
-    );
+  it("passes a config with no inbox store without asking the hub", () => {
+    expect(check({ branch: "prd/x", env, hub: noHub, config: BASE }).ok).toBe(true);
+  });
+
+  it("refuses at once on a machine with no hub set, naming hub.url", () => {
+    const r = check({ branch: "prd/x", env, config: withStore });
+    expect(r.ok).toBe(false);
+    expect(r.line).toContain("hub.url");
   });
 
   it("passes no row for the topic, this machine's running row and another machine's landed row", () => {
-    const go = (list) => check({ branch: "prd/x", env, hub: hubOf(list), store: onHub, config: withStore });
+    const go = (list) => check({ branch: "prd/x", env, hub: hubOf(list), config: withStore });
     expect(go(listOf(claim("y", "pantry", { fence: 3 })))).toEqual({ ok: true, line: "" });
     expect(go(listOf(claim("x", "galley", { fence: 4 }))).ok).toBe(true);
     expect(go(listOf(claim("x", "pantry", { fence: 5, state: "landed" }))).ok).toBe(true);
@@ -127,7 +124,6 @@ describe("check", () => {
       branch: "prd/x",
       env,
       hub: hubOf(listOf(claim("x", "pantry", { fence: 7 }))),
-      store: onHub,
       config: withStore,
     });
     expect(r.ok).toBe(false);
@@ -154,7 +150,6 @@ describe("check", () => {
         hub: hubOf(() => {
           throw err();
         }),
-        store: onHub,
         config: withStore,
       });
       expect(r.ok).toBe(false);
@@ -176,7 +171,7 @@ describe("check", () => {
       slept = [];
     });
     const go = (answer) =>
-      check({ branch: "prd/x", env, hub: hubOf(answer), store: onHub, config: withStore, retry: retry() });
+      check({ branch: "prd/x", env, hub: hubOf(answer), config: withStore, retry: retry() });
 
     it("passes once the hub answers, after a line a retry", () => {
       let n = 0;
@@ -243,12 +238,7 @@ describe("land.sh's landing check", () => {
 
   /** Sets the hub's claims to CLAIMS (every row replaced). */
   const hubClaims = async (...claims) => {
-    const db = await connect(hubUrl);
-    try {
-      await OPS["claims.import"](db, listOf(...claims));
-    } finally {
-      await db.end();
-    }
+    await setClaims(hubUrl, claims);
   };
 
   let env = {};
@@ -270,14 +260,14 @@ describe("land.sh's landing check", () => {
       mkdirSync(dirname(link), { recursive: true });
       symlinkSync(dir, link);
     }
-    // The inbox store, its marker listing claims, fetched into the clones land reads.
+    // The inbox store, fetched into the clones land reads.
     const store = join(root, "store.git");
     spawnSync("git", ["init", "-q", "--bare", store]);
     const clones = join(root, "clones");
     storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
-      [MARKER_FILE],
-      () => ({ [MARKER_FILE]: markerText(["claims"]) }),
-      "the marker",
+      ["README.md"],
+      () => ({ "README.md": "the fixture store\n" }),
+      "fixture",
       { log: () => {} },
     );
     const raw = JSON.parse(readFileSync(config, "utf8"));
@@ -286,7 +276,7 @@ describe("land.sh's landing check", () => {
     mkdirSync(join(root, "hook"));
     writeFileSync(
       join(root, "hook", "gh"),
-      `#!/usr/bin/env bash\nif [[ "$1 $2" == "api graphql" && -n "$MOVE_CLAIM" ]]; then node "${HUB_OPS}" <<< "$MOVE_CLAIM" > /dev/null; fi\nexec "${join(root, "bin", "gh")}" "$@"\n`,
+      `#!/usr/bin/env bash\nif [[ "$1 $2" == "api graphql" && -n "$MOVE_CLAIM" ]]; then while read -r op; do node "${HUB_OPS}" <<< "$op" > /dev/null; done <<< "$MOVE_CLAIM"; fi\nexec "${join(root, "bin", "gh")}" "$@"\n`,
     );
     chmodSync(join(root, "hook", "gh"), 0o755);
     writeFileSync(join(root, "gh-ci.mjs"), GH_CI);
@@ -344,7 +334,12 @@ describe("land.sh's landing check", () => {
     "refuses at the second call when the claim moves after the first, leaving no journal to resume",
     async () => {
       await hubClaims(claim("throwaway-x", "galley"));
-      const moved = JSON.stringify({ op: "claims.import", args: listOf(claim("throwaway-x", "pantry")) });
+      const edit = (edit, args = {}) =>
+        JSON.stringify({
+          op: "claims.edit",
+          args: { project: "fixture", edit, args: { topic: "throwaway-x", ...args } },
+        });
+      const moved = `${edit("drop")}\n${edit("claim", { machine: "pantry", at: AT })}`;
       let r = land([], { MOVE_CLAIM: moved });
       // The first call passed: land read the PR (where the claim moved) before refusing.
       expect(r.stdout).toContain("codex: ");

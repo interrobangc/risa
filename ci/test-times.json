@@ -978,8 +978,6 @@
     "loops/store/console-delivery.test.mjs": 0,
     "loops/store/db-clear.test.mjs": 14.4,
     "loops/store/db-cli.test.mjs": 1.6,
-    "loops/store/db-cutover-records.test.mjs": 2.9,
-    "loops/store/db-cutover.test.mjs": 2.5,
     "loops/store/db-drill.test.mjs": 4.7,
     "loops/store/db-dump.test.mjs": 1.1,
     "loops/store/db-reader-status.test.mjs": 0.1,

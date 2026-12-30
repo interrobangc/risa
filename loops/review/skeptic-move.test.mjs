@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { readSkepticRates } from "../cost/skeptic-rates.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { MARKER_FILE, defaultHub, markerText } from "../store/live-backend.ts";
+import { defaultHub } from "../store/live-backend.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -81,9 +81,9 @@ beforeAll(async () => {
   clones = join(root, "clones");
   runGroup("git", ["init", "-q", "--bare", "-b", "main", store]);
   storeFor(store, { env: { RISA_INBOX_STORE: clones } }).writeFiles(
-    [MARKER_FILE],
-    () => ({ [MARKER_FILE]: markerText(["claims"]) }),
-    "the marker",
+    ["README.md"],
+    () => ({ "README.md": "the fixture store\n" }),
+    "fixture",
     { log: () => {} },
   );
 });

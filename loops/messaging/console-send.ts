@@ -24,8 +24,6 @@ export type ConsoleFacts = Naming & {
   records: () => ReadonlyMap<string, SessionSeen>;
   /** Whether another machine runs TOPIC. */
   claimed: (topic: string) => boolean;
-  /** Whether E, thrown by `claimed`, says the claims can't be read. */
-  claimsUnread: (e: unknown) => boolean;
   /** The machine that leads this project (fleet's lease), or null: nobody, or no lease in use. Never throws. */
   lead: () => string | null;
 };
@@ -160,16 +158,6 @@ export function consoleTo(
   return file(target.kind === "backlog" ? backlogMailbox(facts.main) : ownMailbox(facts.main, env));
 }
 
-/** consoleTarget over FACTS; claims that can't be read are said as such, never "no other machine runs it". */
-function targetOf(to: string, facts: ConsoleFacts): ConsoleTarget {
-  const records = facts.records();
-  try {
-    return consoleTarget(to, { records, claimed: facts.claimed }, facts);
-  } catch (e) {
-    if (!facts.claimsUnread(e)) throw e;
-    const why = records.has(to) ? "has ended on this machine" : "has no record on this machine";
-    throw new MessageError(
-      `not filed: ${to} ${why}, and the fleet claims can't be read to look for it on another: ${(e as Error).message}`,
-    );
-  }
-}
+/** consoleTarget over FACTS. */
+const targetOf = (to: string, facts: ConsoleFacts): ConsoleTarget =>
+  consoleTarget(to, { records: facts.records(), claimed: facts.claimed }, facts);

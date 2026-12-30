@@ -1,7 +1,6 @@
 // A lead for a test (fleet-reconciler, RISA-1333): who leads a project, set without a dispatcher's tick. On a
 // hub, leadScene writes the lease row; with no hub, leadDoor gives fleet's door with the tick's answer fixed,
-// for a tick handed its `home` door. A project whose claims aren't on the hub has no lease at all: a test that
-// only needs "one machine" sets nothing.
+// for a tick handed its `home` door.
 import { connect } from "../store/hub-db.ts";
 import type { LeadAnswer } from "../fleet/door.ts";
 
@@ -33,15 +32,16 @@ export const ledBy = (machine: string): LeadAnswer => ({ holds: false, machine }
 export const leadsHere: LeadAnswer = { holds: true, since: "2026-12-01T09:00:00.000Z", took: false };
 
 /**
- * DOOR (fleet's) with the lead fixed: ANSWERS by lease name (a project, or `inbox`), any other name with no
- * lease in use (null). The dry run's read (leadsNow) says the same, for a tick whose work switch is on.
+ * DOOR (fleet's) with the lead fixed: ANSWERS by lease name (a project, or `inbox`), any other name led
+ * here. The dry run's read (leadsNow) says the same, for a tick whose work switch is on.
  */
 export function leadDoor<D extends object>(
   door: D,
   answers: Record<string, LeadAnswer>,
   me = "this-machine",
 ): D {
-  const of = (project: string): LeadAnswer => (Object.hasOwn(answers, project) ? answers[project] : null);
+  const of = (project: string): LeadAnswer =>
+    Object.hasOwn(answers, project) ? answers[project] : leadsHere;
   return {
     ...door,
     leadTick: ({ project }: { project: string }) => of(project),
@@ -50,14 +50,15 @@ export function leadDoor<D extends object>(
     leadsNow: () => {
       const rows: Record<string, unknown> = {};
       for (const [project, a] of Object.entries(answers)) {
-        if (a === null || !("machine" in a) || !a.machine) continue;
+        if (!("machine" in a) || !a.machine) continue;
         rows[project] = { project, machine: a.machine, since: "", renewedAt: "", lapsed: false };
       }
       return rows;
     },
     leadOf: (project: string) => {
-      const a = of(project);
-      return a && "machine" in a ? a.machine : a && "holds" in a ? me : null;
+      if (!Object.hasOwn(answers, project)) return null;
+      const a = answers[project];
+      return "machine" in a ? a.machine : "holds" in a ? me : null;
     },
   };
 }

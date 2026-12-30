@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { listRecords, readRecord, recordStep } from "./journal-files.ts";
 import { decide, LOCAL_STEPS, main, PR_STEPS } from "./land-journal.ts";
 
@@ -163,10 +162,9 @@ describe("the record", () => {
 });
 
 // RISA-4185: `has` exits 1 for "no record", so a crash must never exit 1: here the config's
-// store name can't be read (its inbox file not a string) once the store serves the hub.
+// store name can't be read (its inbox file not a string).
 describe("the command", () => {
   it("a crash exits 3, never `has`'s 1", () => {
-    const onHub = { read: (f) => (f === MARKER_FILE ? markerText(["claims"]) : null) };
     const config = {
       ...loadConfig({ path: FIXTURE_CONFIG, env: {} }).config,
       inbox: { repo: "/nowhere/store.git", file: 5 },
@@ -174,7 +172,6 @@ describe("the command", () => {
     const errs = [];
     const code = main(["has", "--branch", "prd/fictional-topic"], {
       config,
-      store: onHub,
       env: { ...process.env, RISA_MACHINE_NAME: "galley" },
       err: (s) => void errs.push(s),
       out: () => {},

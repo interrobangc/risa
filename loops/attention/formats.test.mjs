@@ -12,7 +12,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { answerAsk, createAsk, dismissAsk, getAsk, settleAsk } from "./asks.ts";
 import { ON_HUB, drainQueue } from "./asks-store.ts";
-import { addAnswer, parseAnswers, renderAnswers } from "./answers.ts";
+import { addAnswer, parseAnswers } from "./answers.ts";
 import { runReport } from "./report.ts";
 import { signalReport } from "./signal.ts";
 
@@ -244,9 +244,9 @@ describe("an answer given elsewhere", () => {
   const digest = { project: "oven", asks: [ask] };
   const given = { project: "oven", id: "a1", kind: "answer", reply: "2", by: ANSWER.by, now: T + 60_000 };
 
-  it("holds in the store's file the fields v0.41.0 wrote", () => {
-    const file = renderAnswers(addAnswer(parseAnswers(null), digest, given));
-    expect(JSON.parse(file)).toEqual({ v: 1, seq: 1, answers: [ANSWER] });
+  it("holds the fields v0.41.0 wrote", () => {
+    const now = addAnswer(parseAnswers(null), digest, given);
+    expect(JSON.parse(JSON.stringify(now))).toEqual({ v: 1, seq: 1, answers: [ANSWER] });
     const old = JSON.stringify({ v: 1, seq: 1, answers: [{ ...ANSWER, applied: APPLIED }] });
     expect(parseAnswers(old)).toEqual(JSON.parse(old));
   });

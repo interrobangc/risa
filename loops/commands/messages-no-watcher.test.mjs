@@ -14,7 +14,7 @@ import { cloneName } from "../store/private-store-read.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { HubDown } from "../store/hub-db.ts";
-import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { HUB_STATE } from "../store/live-backend.ts";
 import { sentList } from "./message-send.ts";
 import { PICKUP_DOWN_SEC, PICKUP_SEC, nextPassSec, pickupPass } from "../messaging/pickup.ts";
 import { watchLockOf } from "../messaging/watch-lock.ts";
@@ -27,7 +27,6 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: "Fleet Test",
   GIT_COMMITTER_EMAIL: "fleet@example.invalid",
 };
-const quiet = () => {};
 
 /** The store every case copies: its folder and bare repo, messages on the hub. */
 /** @type {{ dir: string, remote: string }} */ let template;
@@ -38,8 +37,7 @@ beforeAll(() => {
   const store = storeFor(remote, {
     env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") },
   });
-  // --sent reads the marker until every send goes through the hub.
-  store.write(MARKER_FILE, () => markerText(["messages"]), "marker", { log: quiet });
+  store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
   template = { dir, remote };
 });
 afterAll(() => template && removeTemp(template.dir));
@@ -55,7 +53,7 @@ function copyStore(/** @type {string} */ dir) {
   return remote;
 }
 
-/** Project sample on machine alpha, its store's marker listing messages; a peer
+/** Project sample on machine alpha, messages on the hub; a peer
  * project (fleetpeer) with its main here too. */
 function project() {
   const dir = testTempDir("messages-no-watcher-");
@@ -96,6 +94,15 @@ function project() {
   return { dir, main, peerMain, env, watcherUp, stateDir: join(dir, "state") };
 }
 
+/** The pickup's facts, where its mail goes read from HUB. */
+const factsOn = (/** @type {(op: string, args?: any) => any} */ hub) => ({
+  ...pickupFacts,
+  where: (/** @type {Parameters<typeof pickupFacts.where>} */ ...[store, name, env]) =>
+    pickupFacts.where(store, name, env, hub),
+});
+/** The fake hub's leads: alpha leads sample, so it takes the mail that names no session. */
+const LEADS = { ready: true, leads: [{ project: "sample", machine: "alpha", lapsed: false }] };
+
 const row = (/** @type {string} */ id, /** @type {string} */ text) => ({
   id,
   from: { project: "other", machine: "beta", session: "backlog" },
@@ -115,6 +122,7 @@ describe("risa messages with no pickup watcher", () => {
     let down = false;
     const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
       if (down) throw new HubDown("connection refused");
+      if (op === "leads.list") return LEADS;
       if (op === "messages.untaken") {
         const gone = new Set(taken.flat());
         return { records: rows.filter((m) => !gone.has(m.id)), imported: rows.map((m) => m.id) };
@@ -130,7 +138,7 @@ describe("risa messages with no pickup watcher", () => {
     const pass = () =>
       pickupPass({
         main: p.main,
-        facts: pickupFacts,
+        facts: factsOn(hub),
         env: p.env,
         hub,
         stateDir: p.stateDir,
@@ -177,6 +185,7 @@ describe("risa messages with no pickup watcher", () => {
     let untaken = 0;
     let always = false;
     const hub = (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "leads.list") return LEADS;
       if (op === "messages.untaken") {
         if (always || ++untaken === 1)
           throw new HubDown(
@@ -190,7 +199,7 @@ describe("risa messages with no pickup watcher", () => {
     const pass = () =>
       pickupPass({
         main: p.main,
-        facts: pickupFacts,
+        facts: factsOn(hub),
         env: p.env,
         hub,
         stateDir: p.stateDir,

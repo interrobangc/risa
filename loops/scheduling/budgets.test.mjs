@@ -7,7 +7,6 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
 import {
   accountsOf,
   dropBudget,
@@ -19,9 +18,10 @@ import {
   sharesOf,
 } from "./budgets.ts";
 import { BUDGET_FILE, MAX_ROW_LANES } from "./caps.ts";
-import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import { FleetError } from "./ledger.ts";
 import { parseRanks, setRank } from "../../backlog/door.ts";
+import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -104,7 +104,7 @@ describe("the budgets codec", () => {
       refused(() =>
         setBudget(none, { account: "x", lanes: 1, why: "w", source: "user", by: BY }, { accounts: [] }),
       ),
-    ).toBe("no digest names account x (no digest is in the inbox store)");
+    ).toBe("no digest names account x (no digest is on the hub)");
     expect(refused(() => set(none, { lanes: 0 }))).toBe(
       `personal: a budget's lanes is a whole number from 1 to ${MAX_ROW_LANES}, not 0`,
     );
@@ -181,43 +181,39 @@ describe("the budgets codec", () => {
 const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-budget-"));
 afterAll(() => removeTemp(root));
+const { url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub"));
+afterAll(dropHub);
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
 
-// The home dispatchers' digests: bakery on mac-a (one lane running) and orchard on mac-b
+// The home dispatchers' digests, on the hub: bakery on mac-a (one lane running) and orchard on mac-b
 // (two running), both on the account "personal".
-const writer = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "digest-clones") } });
 const publish = (
   /** @type {string} */ project,
   /** @type {string} */ machine,
   /** @type {number} */ running,
 ) =>
-  writer.write(
-    `${project}.status.json`,
-    () =>
-      digestText(
-        digestOf({
-          project,
-          machine,
-          account: "personal",
-          now: Date.now(),
-          facts: {
-            rows: Array.from({ length: running }, (_, i) => ({
-              topic: `${project}-${i + 1}`,
-              state: "running",
-              flags: [],
-              after: [],
-              waiting: 0,
-            })),
-          },
-        }),
-      ),
-    `digest ${project}`,
-    { log: () => {} },
+  setDigest(
+    hubUrl,
+    digestOf({
+      project,
+      machine,
+      account: "personal",
+      now: Date.now(),
+      facts: {
+        rows: Array.from({ length: running }, (_, i) => ({
+          topic: `${project}-${i + 1}`,
+          state: "running",
+          flags: [],
+          after: [],
+          waiting: 0,
+        })),
+      },
+    }),
   );
-publish("bakery", "mac-a", 1);
-publish("orchard", "mac-b", 2);
+await publish("bakery", "mac-a", 1);
+await publish("orchard", "mac-b", 2);
 
 /** A fictional machine NAME with a checkout of PROJECT in the fleet; its CLI. */
 const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
@@ -242,6 +238,7 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
     RISA_MACHINE_CONFIG: config,
     RISA_MACHINE_NAME: name,
     RISA_INBOX_STORE: join(root, name, "clones"),
+    RISA_HUB_URL: hubUrl,
     RISA_SESSION: "backlog",
   });
   return (/** @type {string[]} */ args) =>

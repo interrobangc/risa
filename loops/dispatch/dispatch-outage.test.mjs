@@ -151,6 +151,22 @@ const watchOn = { RISA_USAGE_WATCH: "" };
 
 describe("the outage tick", () => {
   it(
+    "on a machine with no hub set says so once, naming hub.url, and starts nothing",
+    async () => {
+      const { NO_HUB_LINE } = await import(scripts("dispatch/gather-tick.ts"));
+      await markFixture();
+      setRows([{ topic: "a", state: "planned" }]);
+      expect(NO_HUB_LINE).toContain("hub.url");
+      const first = await tick({}, { RISA_HUB_URL: "" });
+      expect(first.lines.filter((l) => l === NO_HUB_LINE)).toHaveLength(1);
+      expect((await tick({}, { RISA_HUB_URL: "" })).lines).not.toContain(NO_HUB_LINE);
+      expect(openCalls()).toEqual([]);
+      expect(calls("new")).toEqual([]);
+    },
+    CASE_MS,
+  );
+
+  it(
     "starts, plans, hotfixes, reopens and asks nothing, writes the heartbeat, says its line once; the hub back, a full tick",
     async () => {
       await markFixture();

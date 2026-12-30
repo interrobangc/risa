@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { leadScene } from "../test-support/test-lead.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -65,8 +64,7 @@ const local = (/** @type {string} */ name, /** @type {string} */ path) => ({
 });
 
 // The store: a temp bare repo holding inbox files for the first repo (sample.md) and
-// for sample-peer and gamma (gamma.md: the inbox stem of the gamma-app repo here), its claims
-// on the hub; the hub's leases name another machine for sample-peer and this one for gamma.
+// for sample-peer and gamma (gamma.md: the inbox stem of the gamma-app repo here); the hub's leases name another machine for sample-peer and this one for gamma.
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
 const storeEnv = {
@@ -83,7 +81,6 @@ for (const [file, text] of [
   ["sample.md", "# sample\n"],
   ["sample-peer.md", "# sample-peer\n"],
   ["gamma.md", "# gamma\n"],
-  [MARKER_FILE, markerText(["claims"])],
 ])
   store.write(file, () => text, `seed ${file}`, { log: () => {} });
 store.files(); // the clone holds the last fetched copy, which peersOf reads

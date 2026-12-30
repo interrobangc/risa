@@ -87,10 +87,9 @@ type Earlier = {
 /**
  * This machine's claims on the project's topics (scheduling's laneStep), a lane live while its worktree is here
  * or its plan worktree is (a planner's claim), or it is CLAIMED, this tick's start; on the LEAD, a landed claim
- * goes once its row reads done. With `claims` on the
- * hub (the re-claim, fleet-state-2-3), a topic this machine runs (runningHere over WORKTREES, the tick's list)
- * with no claim row for the project is claimed again as a start claims; in git mode none is. No store write on
- * a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
+ * goes once its row reads done. The re-claim
+ * (fleet-state-2-3): a topic this machine runs (runningHere over WORKTREES, the tick's list) with no claim row
+ * for the project is claimed again as a start claims. No write on a dry run. A lane's claim follows its record's account (RISA-1782): one the lane accounts' step moved this
  * tick is renewed onto the new account now, due or not. A down topic's names no account (RISA-5570).
  */
 export const laneClaimsStep: Step<Earlier, void, Facts> = {
@@ -100,7 +99,7 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
   step({ p, g, env, mode: { dryRun } }, earlier, say) {
     const { fleet, target, claims, machine, lead, rows, claimed, worktrees = [], account } = earlier;
     if (!fleet?.laneStep || !fleet.renewIn || !fleet.landIn || !fleet.dropIn) return;
-    const { renewIn, landIn, dropIn, claimIn, runningHere, liveBackend } = fleet;
+    const { renewIn, landIn, dropIn, claimIn, runningHere } = fleet;
     const now = g.facts.now;
     const { project } = target;
     const config = loadConfig({ env }).config;
@@ -111,10 +110,9 @@ export const laneClaimsStep: Step<Earlier, void, Facts> = {
       .map((c) => c.topic)
       .filter((t) => t === claimed || existsSync(join(p.loops, t)) || existsSync(join(p.loops, `plan-${t}`)));
     const at = new Date(now).toISOString();
-    const onHub = Boolean(claimIn && runningHere && liveBackend?.(target.store, "claims") === "hub");
     const held = new Set(claims.claims.filter((c) => c.project === project).map((c) => c.topic));
     const unclaimed =
-      onHub && runningHere
+      claimIn && runningHere
         ? runningHere({
             worktrees,
             rows,

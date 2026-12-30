@@ -86,10 +86,9 @@ export const sweep = ({
 
 /**
  * Where PROJECT's mail goes, as this machine reads it now (messaging's Where): it leads when the lease
- * names it, or no lease is in use (one machine: all of it is here); a session's holder is the machine whose
+ * names it; a session's holder is the machine whose
  * running claim holds its topic, an orchestrator's or a planner's, the claims read once, when first asked.
- * Throws when the leads, the claims or the store's marker can't be read: an unread marker is no "one
- * machine" (RISA-5486).
+ * Throws when the leads or the claims can't be read.
  */
 export function whereOf(
   store: Parameters<PickupFacts["where"]>[0],
@@ -101,7 +100,7 @@ export function whereOf(
   const leads = leadsNow({ store, env, hub });
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
   return {
-    lead: leads === null || leads[project]?.machine === machine,
+    lead: leads[project]?.machine === machine,
     holderOf: (session) =>
       claimHolder(
         () => (claims ??= claimsNow({ store, env: env as NodeJS.ProcessEnv, machine, hub }).claims),

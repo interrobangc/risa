@@ -160,7 +160,7 @@ export const storeName = (config: Record<string, any>): string =>
 /**
  * One pickup of PROJECT's mail from the hub (pickupFromHub, its only route): no store is read
  * or written. A dry run reads and prints, writing neither side. FACTS says which sessions live on
- * this machine (asked only when a row names a session, or an empty session folder is found), NOW the time in ms, WHERE which rows are this machine's (deliver-here.ts; default: one machine alone); a function is asked once the hub has answered, just before the rows are filed. HUB is the hub call
+ * this machine (asked only when a row names a session, or an empty session folder is found), NOW the time in ms, WHERE which rows are this machine's (deliver-here.ts; default: one machine alone); a function is asked once the hub has answered with rows to file, just before they are filed. HUB is the hub call
  * (default: hubCall with this machine's hub URL), STATEDIR viaHub's state folder (default
  * ~/.risa). A hub call that returns a promise makes the result one.
  */
@@ -714,7 +714,8 @@ function pickRows({
         env,
         liveSessions,
         now,
-        where: typeof where === "function" ? where() : where,
+        // Asked only when there is mail to place: a pass with none makes no call for the lead.
+        where: !good.length ? ALONE : typeof where === "function" ? where() : where,
         machine,
         moved: !!moved,
         dryRun,

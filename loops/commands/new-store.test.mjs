@@ -9,6 +9,7 @@
 // Apart from new.test.mjs, so the two run side by side (RISA-5599).
 // Tests ./new.sh
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -18,11 +19,14 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_NAME } from "../config/config.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { BRANCH } from "../store/private-store-read.ts";
+import { hubCall } from "../store/hub.ts";
+import { ROOT } from "../test-support/test-backlog-files.mjs";
+import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { copyFixture, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -238,9 +242,27 @@ Which PRDs exist.
 
   describe("a planner's start (RISA-1280)", () => {
     const skeptic = () => join(root, "skeptic");
-    const own = () => ({ RISA_SKEPTIC_DIR: skeptic(), RISA_HUB_URL: "" });
+    // The starts are stamped on the hub, the project having a private store.
+    /** @type {Awaited<ReturnType<typeof freshHub>>} */ let hub;
+    let hubRoot = "";
+    beforeAll(async () => {
+      hubRoot = tempDir("new-sh-store-hub-");
+      hub = await freshHub(join(hubRoot, "hub"));
+    });
+    afterAll(async () => {
+      await hub.drop();
+      removeTemp(hubRoot);
+    });
+    beforeEach(() => {
+      linkHubClients(root);
+      cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
+      writeFileSync(join(main, ".git/info/exclude"), "db/migrations/\n");
+    });
+    const own = () => ({ RISA_SKEPTIC_DIR: skeptic(), RISA_HUB_URL: hub.url });
+    const starts = (/** @type {string} */ op, /** @type {any} */ args) =>
+      hubCall(op, { project: "sample", ...args }, { env: { ...process.env, RISA_HUB_URL: hub.url } });
     const rmSh = (name) => runNewSh(main, { ...env, ...own() }, [name], "loops/commands/rm.sh");
-    const stamp = (topic) => readFileSync(join(skeptic(), `plan-start-${topic}`), "utf8");
+    const stamp = (topic) => starts("skeptic.planStartOf", { topic });
 
     it("checks a store topic out detached at the trunk, no plan branch, its row a draft, the start stamped (RISA-1280)", () => {
       const r = newSh(["plan", "s"], own());
@@ -254,7 +276,7 @@ Which PRDs exist.
       expect(git(wt, "status", "--porcelain")).toBe("");
       // Not builder: its stored plan has slices (RISA-4691).
       expect(flagsOf("s")).toEqual(["draft"]);
-      expect(stamp("s")).not.toBe("");
+      expect(stamp("s")).toEqual(expect.any(String));
     });
 
     it("refuses to remove a detached checkout with an unsaved plan edit, removes it once saved, and a reopen keeps the stamp and the one draft flag", () => {
@@ -264,8 +286,7 @@ Which PRDs exist.
       const pulled = inWt(wt, "loops/commands/backlog-front.ts", "plans", "pull", "q");
       expect(pulled.status, `${pulled.stdout}${pulled.stderr}`).toBe(0);
       const first = "2026-01-05T08:00:00.000Z";
-      mkdirSync(skeptic(), { recursive: true });
-      writeFileSync(join(skeptic(), "plan-start-q"), first);
+      starts("skeptic.planStart", { topic: "q", at: first });
 
       const path = join(wt, "plans/q-plan.md");
       writeFileSync(path, `${STORE_Q_PLAN}\nan unsaved line\n`);
@@ -320,7 +341,7 @@ Which PRDs exist.
       expect(status.stdout.trim()).not.toBe("saved");
       expect(status.stdout).toContain("plans save steady");
       expect(flagsOf("steady")).toEqual(["standing"]);
-      expect(existsSync(join(skeptic(), "plan-start-steady"))).toBe(false);
+      expect(stamp("steady")).toBeNull();
     });
 
     it("marks a new topic's row builder, with nothing set, and its prompt asks for parts (RISA-4691)", () => {

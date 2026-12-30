@@ -34,10 +34,12 @@ import {
   useDispatchRepo,
   worktree,
 } from "../dispatch/dispatch-fixture.mjs";
-import { CLAIMS_FILE, claimTopic, parseClaims, renderClaims } from "../scheduling/claim-rules.ts";
-import { claimsNow } from "../scheduling/claims.ts";
+import { claimTopic } from "../scheduling/claim-rules.ts";
 import { ledBy, leadDoor } from "../test-support/test-lead.ts";
 import * as door from "./door.ts";
+
+/** @type {import("../scheduling/claim-rules.ts").Claims} */
+const NO_CLAIMS = { v: 1, claims: [] };
 
 describe("the tick on a machine that isn't the lead", () => {
   useDispatchRepo();
@@ -60,28 +62,17 @@ describe("the tick on a machine that isn't the lead", () => {
   let cwd;
   /** @type {NodeJS.ProcessEnv} */
   let tickEnv;
+  let claims = NO_CLAIMS;
   const usageDir = () => join(fixtureLoops, ".usage");
   /** A stopped background session's config folder: the one its kind gets under the tick's HOME. */
   const AT_HOME = { configDir: join(root, "home", ".claude") };
 
-  /** The store's FILE as TEXT, written from a writer clone of its own. */
-  const put = (/** @type {string} */ file, /** @type {string} */ text) =>
-    storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "writer") } }).write(
-      file,
-      () => text,
-      `edit ${file}`,
-      { log: () => {} },
-    );
-
   beforeAll(() => {
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
     const at = "2026-11-29T11:00:00.000Z";
-    const alpha = claimTopic(parseClaims(null), { project: PROJECT, topic: "alpha", machine: ME, at }).claims;
+    const alpha = claimTopic(NO_CLAIMS, { project: PROJECT, topic: "alpha", machine: ME, at }).claims;
     // delta: a claimed lane whose session here is its planner (plan-delta).
-    put(
-      CLAIMS_FILE,
-      renderClaims(claimTopic(alpha, { project: PROJECT, topic: "delta", machine: ME, at }).claims),
-    );
+    claims = claimTopic(alpha, { project: PROJECT, topic: "delta", machine: ME, at }).claims;
   });
   afterAll(() => removeTemp(root));
   beforeEach(() => {
@@ -127,15 +118,11 @@ describe("the tick on a machine that isn't the lead", () => {
     )
   );
   /**
-   * A stand-in fleet module: the temp store as the target, no digest, and the real claims read after a fetch
-   * (each case reads through a new clone; on git the claims read is the last fetched copy).
+   * A stand-in fleet module: the temp store as the target, no digest, and the claims given.
    */
   const fleet = () => ({
     targetOf: home.targetOf,
-    claimsNow: (/** @type {Parameters<typeof claimsNow>[0]} */ o) => {
-      o.store.read(CLAIMS_FILE);
-      return claimsNow(o);
-    },
+    claimsNow: () => claims,
     charterOf: () => null,
     digestOf: (/** @type {any} */ i) => i,
     digestStep: (/** @type {any} */ o) => ({ lines: [], state: o.state ?? {} }),
