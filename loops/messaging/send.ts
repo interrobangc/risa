@@ -28,7 +28,7 @@ import {
   sessionMailbox,
 } from "./messages.ts";
 import type { NewMessage } from "./messages.ts";
-import { drain, entries, outboxDir, publishKey, put } from "./outbox.ts";
+import { drain, entries, outboxDir, publishKey, putAgain } from "./outbox.ts";
 import type { DrainResult } from "./outbox.ts";
 import { routeFor, storeNameFor } from "./route.ts";
 import type { RouteFacts } from "./route.ts";
@@ -288,7 +288,7 @@ export function sendViaHub(
   const key = machineKey(opts.env);
   const published = publishKey(key, message.from.machine, { ...opts, dir: opts.stateDir ?? dirname(dir) });
   const rest = (): Sent | Promise<Sent> => {
-    put(signEnvelope(message, key.privateKey), { dir });
+    putAgain(signEnvelope(message, key.privateKey), { dir });
     const drained = () => drainLine(message.to, where, { dir, ...opts });
     const noted = onQueued?.();
     return noted ? noted.then(drained) : drained();

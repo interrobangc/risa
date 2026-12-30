@@ -68,8 +68,8 @@ export function readRules(
   if (!never) throw new SkepticError(`${prefsPath} has no never list to brief from`, "never-list-missing");
   return {
     preferences: preferences.trim(),
-    // The line's list ends with its own period; the briefs add theirs (RISA-2315).
-    neverList: never.replace(/\.+$/, ""),
+    // Less its own period: the briefs add theirs (RISA-2315).
+    neverList: never,
     whatToAsk: section("planner", "What to ask", config, root).split("**Unattended**")[0].trim(),
     fixesRules: fixes.split("\n").slice(1).join("\n").trim(),
     // The slice rules, the project's additions merged in (RISA-2117): both reviews embed their sections.

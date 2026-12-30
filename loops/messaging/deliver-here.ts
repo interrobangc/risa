@@ -3,7 +3,7 @@
 // sessions live here. No machine is a project's home: a topic's mail goes to the machine that runs the topic,
 // a standing session's to where it is live, and only the mail nobody is named for is the lead's.
 //
-//   a `keep` row                          its sender's machine, live or not
+//   a `keep` row                          its sender's machine, live or not; one for an area's lead: as any other session
 //   a topic's orchestrator or planner     the machine whose running claim holds the topic; with no claim,
 //                                         a machine where that session is live
 //   `backlog`, `coordinator`              a machine where that session is live; none: it stays on the hub
@@ -16,7 +16,8 @@
 // A row nobody took in SESSION_KEEP_MS is dropped by the lead, when it is for a named session or is a `keep`
 // row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader. Nor is one for the
 // open lead of an area (RISA-1427), which comes back. One that names its lead's request is that lead's alone: with
-// another lead of the area open, under the same session name, it is delivered to nobody.
+// another lead of the area open, under the same session name, it is delivered to nobody. A closed lead may still be
+// up here under that name while its replacement is open on another machine: it takes no mail but its own (RISA-5970).
 
 /** How long a session-addressed row no machine has taken is kept. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
@@ -31,6 +32,7 @@ export type Row = {
   from?: { machine?: string };
   sentAt?: string;
   lead?: string | null;
+  via?: string | null;
 };
 
 /** Whether ROW is addressed to a recorded session other than the backlog. */
@@ -50,6 +52,8 @@ export type Where = {
   shared: boolean | null;
   /** The request of the area's open lead SESSION; false: it is none; null: it may be, the leads unread. Unset: no session is. */
   leadOpen?: (session: string) => string | false | null;
+  /** The request of the lead live here as SESSION; null: what is live is no lead, by its record; undefined: SESSION is no lead's name. Unset: none is. */
+  leadHere?: (session: string) => string | null | undefined;
 };
 
 /** One machine alone, or a reader with nothing to go on: it leads, and no claim names a holder. */
@@ -114,6 +118,28 @@ export function forOtherLead(row: Row, { leadOpen }: Pick<Where, "leadOpen">): b
   return open === null ? null : open !== false && open !== row.lead;
 }
 
+const NONE_LIVE: ReadonlySet<string> = new Set();
+
+/**
+ * Whether ROW goes to an area's lead, wherever that one is up. A wait's word is no such row: it is for the session here
+ * that declared the wait, whichever lead that was.
+ */
+export const isForLead = (row: Row, { leadHere }: Pick<Where, "leadHere">): boolean =>
+  !!row.session && row.via !== "wait" && leadHere?.(row.session) !== undefined;
+
+/**
+ * ROW as an area's lead's, and the sessions of LIVE that may take it: none when what is up here under its name is
+ * another than the lead it is for, the one it names, else the open one. It goes where that lead is, so a `keep` row
+ * isn't its sender's machine's. null: which lead is open can't be told. A row for any other session is as it was.
+ */
+function forLead(row: Row, live: ReadonlySet<string>, { leadOpen, leadHere }: Where) {
+  if (!row.session || !isForLead(row, { leadHere })) return { row, live };
+  const here = leadHere?.(row.session);
+  const meant = row.lead || leadOpen?.(row.session);
+  if (meant === null) return null;
+  return { row: { ...row, keep: false }, live: meant && meant !== here ? NONE_LIVE : live };
+}
+
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */
 export function deliverSteps(
   rows: Row[],
@@ -124,13 +150,16 @@ export function deliverSteps(
     where = ALONE,
   }: { live: ReadonlySet<string>; now: number; machine?: string; where?: Where },
 ): ("copy" | "leave" | "drop")[] {
-  return rows.map((row) => {
-    if (where.shared === null && row.session === "backlog") return "leave";
-    const other = forOtherLead(row, where);
+  return rows.map((given) => {
+    if (where.shared === null && given.session === "backlog") return "leave";
+    const other = forOtherLead(given, where);
     if (other === null) return "leave";
-    if (other) return where.lead || live.has(row.session ?? "") ? "drop" : "leave";
+    if (other) return where.lead || live.has(given.session ?? "") ? "drop" : "leave";
+    const led = forLead(given, live, where);
+    if (!led) return "leave";
+    const { row } = led;
     const holder = row.keep !== true && forSession(row) ? where.holderOf(row.session ?? "") : null;
-    if (deliverHere({ row, machine, holder, live, lead: where.lead })) return "copy";
+    if (deliverHere({ row, machine, holder, live: led.live, lead: where.lead })) return "copy";
     return dropDue({ row, lead: where.lead, now, leadOpen: where.leadOpen }) ? "drop" : "leave";
   });
 }

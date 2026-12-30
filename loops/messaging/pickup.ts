@@ -98,7 +98,15 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
-import { ALONE, SESSION_KEEP_MS, deliverSteps, forOtherLead, forReader, forSession } from "./deliver-here.ts";
+import {
+  ALONE,
+  SESSION_KEEP_MS,
+  deliverSteps,
+  forOtherLead,
+  forReader,
+  forSession,
+  isForLead,
+} from "./deliver-here.ts";
 import type { Where } from "./deliver-here.ts";
 import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
@@ -119,10 +127,16 @@ export type PickupFacts = {
    * Where PROJECT's mail goes, by STORE (deliver-here.ts Where): whether this machine leads it, and the
    * machine whose running claim holds a session's topic. Throws when the claims can't be read.
    */
-  where: (store: ReturnType<typeof storeFor>, project: string, env: Env) => Omit<Where, "shared">;
+  where: (
+    store: ReturnType<typeof storeFor>,
+    project: string,
+    env: Env,
+  ) => Omit<Where, "shared" | "leadHere">;
   /** Whether the project whose main checkout is MAIN shares the main backlog chat. Throws when it can't be told. */
   shared: (main: string, env: Env) => boolean;
   liveSessions: LiveSessions;
+  /** The request of the lead whose record MAIN holds as SESSION (deliver-here.ts Where); unset: no session is a lead. */
+  leadHere?: (main: string, session: string) => string | null | undefined;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
   /** Tells each live session of MAIN the mail it reads; how is not messaging's to know. Never throws. */
@@ -135,6 +149,13 @@ export type PickupFacts = {
     backoff: Backoff;
   }) => Promise<unknown>;
 };
+
+/** READ, where the mail goes, with whose lead is up in MAIN: what a pass and the watcher both hand the pickup. */
+export const whereIn = (
+  main: string,
+  facts: Pick<PickupFacts, "leadHere">,
+  read: Omit<Where, "leadHere">,
+): Where => ({ ...read, leadHere: (session) => facts.leadHere?.(main, session) });
 
 /** On the hub: seconds between pickups with no notification. */
 export const PICKUP_SEC = 60;
@@ -250,6 +271,8 @@ function sortEntries(
   const copied: string[] = [];
   const dropped: string[] = [];
   const otherLead = new Set<string>();
+  /** The dropped ones that were for a lead: none is for its sender's own mailbox, `keep` or not. */
+  const ledIds = new Set<string>();
   entries.forEach((m, i) => {
     const who = `${m.from.project} on ${m.from.machine}`;
     const step = steps[i];
@@ -261,6 +284,7 @@ function sortEntries(
       );
       if (!dryRun) dropped.push(m.id);
       if (why === OTHER_LEAD) otherLead.add(m.id);
+      if (isForLead(m, where)) ledIds.add(m.id);
       return;
     }
     if (dryRun) {
@@ -306,7 +330,7 @@ function sortEntries(
       out(`pickup: ${m.id} from ${who} was in the mailbox already`);
     }
   });
-  return { delivered, already, copied, dropped, otherLead, boxed };
+  return { delivered, already, copied, dropped, otherLead, ledIds, boxed };
 }
 
 /** F applied to V, or to what V resolves to. */
@@ -736,7 +760,7 @@ function pickRows({
           const m = byId.get(id);
           if (s.otherLead.has(id)) return { m, reason: OTHER_LEAD };
           const why =
-            m.keep === true
+            m.keep === true && !s.ledIds.has(id)
               ? `it was for ${m.from.machine}'s own mailbox`
               : `${m.session} is unknown or has ended`;
           return { m, reason: `no machine took it within 24 hours: ${why}` };
@@ -1006,7 +1030,8 @@ export async function pickupPass({
   };
   try {
     const store = storeFor(where.repo, { env: penv });
-    const mine = () => ({ ...facts.where(store, project, penv), shared: facts.shared(main, penv) });
+    const mine = () =>
+      whereIn(main, facts, { ...facts.where(store, project, penv), shared: facts.shared(main, penv) });
     const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,

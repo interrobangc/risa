@@ -62,6 +62,8 @@ export type KeepEntry = {
   stopped?: boolean;
   /** When the account swap ended it (scheduling's swapActions). */
   swapped?: number;
+  /** An area's lead's: the request that opened the lead it is of (step-area-leads.ts). */
+  request?: string;
 };
 export type KeepState = Record<string, KeepEntry>;
 export type KeepSession = {

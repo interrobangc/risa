@@ -10,6 +10,7 @@ import {
   areaOf,
   coordinatorLiveIn,
   inboxTargets,
+  isLead,
   openLeads,
   sessionFacts,
   sessionsDirFor,
@@ -37,6 +38,13 @@ export const liveSessions = (
       .seats.filter((s) => s.live)
       .map((s) => s.name),
   );
+
+/** The request of the lead MAIN's record of SESSION is of; null: no lead's, or none that can be read; undefined: SESSION is no lead's name. */
+export function leadHere(main: string, session: string): string | null | undefined {
+  if (areaOf(session) === null) return undefined;
+  const record = sessionFacts(sessionsDirOf(main), { names: [session] }).recordOf(session);
+  return (isLead(record) && record?.leadRequest) || null;
+}
 
 /**
  * LIST's reports left to the tender now, and the rest, by the records of MAIN's checkout: read only when
@@ -115,7 +123,7 @@ export function whereOf(
   project: string,
   env: Record<string, string | undefined>,
   hub?: (op: string, args?: any) => any,
-): Omit<Where, "shared"> {
+): Omit<Where, "shared" | "leadHere"> {
   const machine = machineName(env as NodeJS.ProcessEnv);
   const leads = leadsNow({ store, env, hub });
   const isOpen = leadsOpen(project, env, { hub });
@@ -147,6 +155,7 @@ export const pickupFacts: PickupFacts = {
   where: whereOf,
   shared: sharesNow,
   liveSessions,
+  leadHere,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,
   sweep,

@@ -88,7 +88,7 @@ function home() {
   };
   const store = storeFor(remote, { env });
   store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
-  const run = () =>
+  const run = (/** @type {import("./deliver-here.ts").Where | undefined} */ where = undefined) =>
     pickup({
       main,
       project: "sample",
@@ -97,6 +97,7 @@ function home() {
       hub,
       stateDir: join(dir, "state"),
       liveSessions: () => new Set(),
+      where,
     });
   return { run };
 }
@@ -134,6 +135,15 @@ describe("the hub's pickup", () => {
     // A second pickup drops nothing more and sends no second notice.
     await p.run();
     expect(await notices()).toHaveLength(1);
+  });
+
+  it("says a closed lead has ended, of a row kept for its sender's machine too (RISA-5970)", async () => {
+    const p = home();
+    const lost = { ...row({ session: "lead-tides", ago: SESSION_KEEP_MS + 60_000 }), keep: true };
+    await OPS["messages.sync"](db, { entries: [lost] });
+    const leads = { leadOpen: () => /** @type {const} */ (false), leadHere: () => null };
+    await p.run({ lead: true, holderOf: () => null, shared: false, ...leads });
+    expect((await stateOf(lost.id)).drop_reason).toMatch(/lead-tides is unknown or has ended/);
   });
 
   it("sends a bad signature's notice to the sender the row claims", async () => {

@@ -5,7 +5,7 @@
 //   ~/.risa/outbox/<id>.json   one message record { id, from, to, text, sentAt } per file,
 //                              `syncedAt` added (never sent) once the hub accepted it
 //
-// put(record, { dir }) writes one file per message id (a temp file renamed into place).
+// put(record, { dir }) writes one file per message id (a temp file renamed into place); putAgain leaves one sent again the lead it was for.
 // entries({ dir }) reads them, oldest sent first. drain({ dir, hub, log, now, env }) first
 // sends the entries sent within KEEP_MS in one `messages.sync` through viaHub, stamping
 // `syncedAt` on each the hub answers it accepted (its row may later be taken and deleted),
@@ -28,7 +28,15 @@
 // The id is the one messages.ts newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
@@ -80,21 +88,62 @@ type Hub = (op: string, args?: any) => any;
 /** What viaHub answers: the hub down, or its result. */
 type HubAnswer = { down: boolean; result?: any; change?: string };
 
-/** Keep RECORD in the outbox, replacing an entry with its id. */
-export function put(
-  record: { id: string; to: string; sentAt: string } & Record<string, any>,
-  { dir = outboxDir() }: { dir?: string } = {},
-): void {
+type Entry = { id: string; to: string; sentAt: string } & Record<string, any>;
+
+/** RECORD written beside the outbox's entries, then given to PLACE to put at its name; no temp file is left. */
+function written(record: Entry, dir: string, place: (tmp: string, file: string) => void): void {
   if (typeof record?.id !== "string" || !record.id) throw new Error("outbox: a record needs its id");
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
   try {
-    renameSync(tmp, join(dir, fileOf(record.id)));
+    place(tmp, join(dir, fileOf(record.id)));
   } catch (e) {
     gone(tmp);
     throw e;
   }
+}
+
+/** Keep RECORD in the outbox, replacing an entry with its id. */
+export const put = (record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void =>
+  written(record, dir, renameSync);
+
+/** The entry in FILE; null: none is there, or what is there is no entry. Throws when it can't be read. */
+function entryIn(file: string): Record<string, any> | null {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  try {
+    const r = JSON.parse(text);
+    return typeof r?.id === "string" ? r : null;
+  } catch {
+    // fallback: a torn file is never sent, so it gives way
+    return null;
+  }
+}
+
+/**
+ * Keep RECORD, a message that may be sent again, in the outbox: it replaces the entry with its id that waits there, but
+ * stays for the lead that one was for. By now another may be open under the same session name (RISA-5970).
+ */
+export function putAgain(record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void {
+  written(record, dir, (tmp, file) => {
+    try {
+      linkSync(tmp, file);
+      return gone(tmp);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+    const waiting = entryIn(file);
+    if (waiting && waiting.lead !== record.lead)
+      // Unsigned, so the record's signature still holds.
+      writeFileSync(tmp, `${JSON.stringify({ ...record, lead: waiting.lead }, null, 2)}\n`);
+    renameSync(tmp, file);
+  });
 }
 
 /**
