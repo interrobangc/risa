@@ -635,9 +635,10 @@ export function usage(n: Names): string {
     check-and-land … --by-user   past round-3 blockers, where no review is left to run: the code review passes on
                               the user's word, the other checks still run
     check-and-land … --order <p-id>   the same on a standing order of the user's (fleet prefs) in place of their
-                              word: refused unless it holds and the coordinator (skeptic record … --action past-rounds)
-                              and a Fable skeptic (skeptic run … --past-rounds) each recorded a yes to the tip, asked
-                              again before the merge; a topic's only; it files the user's report itself
+                              word: refused unless it holds, is marked as such an order (fleet prefer past-rounds)
+                              and the coordinator (skeptic record … --action past-rounds) and a Fable skeptic
+                              (skeptic run … --past-rounds) each recorded a yes to the tip, asked again before the
+                              merge; a hotfix's too; it files the user's report itself
     land --queue              the project's landing queue: one line an entry, in order; or that it is empty
                               (this project lands through it); or no queue (no hub)
     land --resume <branch>    a landing cut off midway: finish it if it merged, else undo it (land again);

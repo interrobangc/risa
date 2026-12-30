@@ -4,9 +4,10 @@
 // base alone: it loads with the door, and where no backlog/ is beside loops/. Pure: the command reads the
 // store and runs these on the tip's copy in one store write.
 //
-//   fleet-ledger.json: { v: 1, seq, prefs: [{ id, text, scope, at, by, droppedAt }] }
+//   fleet-ledger.json: { v: 1, seq, prefs: [{ id, text, scope, at, by, droppedAt, pastRounds? }] }
 //
-// A pref's `scope` is a project's name or `all`; a dropped pref keeps its entry, with droppedAt set.
+// A pref's `scope` is a project's name or `all`; a dropped pref keeps its entry, with droppedAt set. `pastRounds`,
+// true or absent: the entry is an order that work past its review rounds may land on (RISA-5766).
 
 import { parseListFile } from "../shared/list-file.ts";
 import type { By } from "../shared/written-by.ts";
@@ -26,7 +27,15 @@ export class FleetError extends Error {
   }
 }
 
-export type Pref = { id: string; text: string; scope: string; at: string; by: By; droppedAt: string | null };
+export type Pref = {
+  id: string;
+  text: string;
+  scope: string;
+  at: string;
+  by: By;
+  droppedAt: string | null;
+  pastRounds?: true;
+};
 export type Ledger = { v: 1; seq: number; prefs: Pref[] };
 export type Digests = Record<string, Record<string, any>>;
 
@@ -81,17 +90,24 @@ export function addPref(
   return { ledger: { v: RECORDS_V, seq, prefs: [...ledger.prefs, pref] }, pref };
 }
 
-/**
- * LEDGER with entry ID marked dropped (its entry kept). Pure. Refused: no such entry, or
- * one already dropped.
- */
-export function dropPref(ledger: Ledger, id: string, now?: number): { ledger: Ledger; pref: Pref } {
+/** LEDGER with its live entry ID as CHANGE makes it. Refused: no such entry, or one dropped. */
+function changePref(ledger: Ledger, id: string, change: Partial<Pref>): { ledger: Ledger; pref: Pref } {
   const old = ledger.prefs.find((p) => p.id === id);
   if (!old)
     throw new FleetError(
       `no preference ${id}${ledger.prefs.length ? ` (there are ${ledger.prefs.map((p) => p.id).join(", ")})` : " (there are none)"}`,
     );
   if (old.droppedAt) throw new FleetError(`${id} was dropped already, at ${old.droppedAt}`);
-  const pref = { ...old, droppedAt: iso(now) };
+  const pref = { ...old, ...change };
   return { ledger: { ...ledger, prefs: ledger.prefs.map((p) => (p === old ? pref : p)) }, pref };
 }
+
+/**
+ * LEDGER with entry ID marked dropped (its entry kept). Pure. Refused: no such entry, or
+ * one already dropped.
+ */
+export const dropPref = (ledger: Ledger, id: string, now?: number) =>
+  changePref(ledger, id, { droppedAt: iso(now) });
+
+/** LEDGER with entry ID marked as an order that work past its review rounds may land on. Pure. Refused as dropPref. */
+export const markPastRounds = (ledger: Ledger, id: string) => changePref(ledger, id, { pastRounds: true });

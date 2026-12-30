@@ -280,6 +280,15 @@ describe("the records through the store, from mac-a and mac-b", () => {
     expect({ prefs: ok(macA, ["prefs", "--json"]), head: head() }).toEqual(before);
     const next = `p${JSON.parse(before.prefs).length + 1}`;
     expect(ok(macA, ["prefer", "Bread first."])).toBe(`recorded ${next} (all): "Bread first."\n`);
+    // Marked as an order to land on, it says so in the list (RISA-5766).
+    ok(macB, ["prefer", "past-rounds", next]);
+    const line = (/** @type {string} */ id) =>
+      ok(macA, ["prefs"])
+        .split("\n")
+        .find((l) => l.startsWith(`${id} `));
+    expect(line(next)).toContain("for landings past the review rounds");
+    expect(line("p1")).not.toContain("review rounds");
+    expect(macA(["prefer", "past-rounds"]).status).toBe(2);
     expect(ok(macA, ["prefer", "drop", next])).toBe(`dropped ${next}: "Bread first."\n`);
   });
 });
