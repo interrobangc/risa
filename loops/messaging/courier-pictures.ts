@@ -42,6 +42,12 @@ export type Pictures = {
   stop(): Promise<void>;
 };
 
+/**
+ * Whether E, the database's answer to a call, says nothing of the call itself: it was cancelled (as a send that ran out
+ * of time closes the connection they share), or the database was busy, out of room or stopping (SQLSTATE's classes).
+ */
+const isPassing = (e: unknown) => /^(08|40|53|55|57)/.test(String((e as { code?: unknown })?.code ?? ""));
+
 export function startPictures({
   env,
   signal,
@@ -62,6 +68,7 @@ export function startPictures({
   const settled = new Map<string, Settled>();
   let wanted: QueuedRow[] = [];
   let wakeUp = () => {};
+  const isWanted = (row: QueuedRow) => wanted.some((r) => r.id === row.id);
   /** Nothing is left to fetch, and none failed. */
   let isIdle = false;
   /** Waits MS, or with none until there is something to fetch; the stop ends either. */
@@ -108,11 +115,13 @@ export function startPictures({
         if (signal.aborted) throw e;
         const wait = await link.lost(e);
         // The hub answered, with a fault of the call's own: the same one would fail again.
-        if (wait === null && isAsked) return lost(row, n, e);
+        if (wait === null && isAsked && !isPassing(e)) return lost(row, n, e);
         const line = `the pictures that wait can't be fetched: ${why(e)}`;
         if (line !== told) log(line);
         told = line;
         await rest(wait ?? RETRY_MS);
+        // Cancelled, expired or its session gone meanwhile: the others' turn.
+        if (!isWanted(row)) throw new Error("it is no longer wanted", { cause: e });
         continue;
       }
       link.served();
@@ -151,6 +160,7 @@ export function startPictures({
       try {
         for (let n = 0; n < row.pictures.length && !signal.aborted; n++) paths.push(await settle(row, n));
       } catch (e) {
+        if (!isWanted(row)) continue;
         // The stop: what is left is fetched again by the next courier.
         if (!signal.aborted) log(`the pictures of message ${row.id} weren't fetched: ${why(e)}`);
         await rest(RETRY_MS);

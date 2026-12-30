@@ -82,11 +82,16 @@ describe("a message with pictures", () => {
       "insert into machine_facts values ('pantry', 'tender', 'tender', $1::text::jsonb, now(), now() + interval '1 hour')",
       "update machine_facts set fact = $1::text::jsonb where machine = 'pantry'",
     ],
+    [
+      "worktree plan-a of pantry",
+      "insert into machine_facts values ('pantry', 'dispatcher', '/mill', jsonb_build_object('pin', '9.0.0', 'worktrees', jsonb_build_array($1::text::jsonb || '{\"name\": \"plan-a\"}')), now(), now() + interval '1 hour')",
+      "delete from machine_facts where kind = 'dispatcher' and $1::text is not null",
+    ],
   ])(
     "is refused while %s runs a release whose dump copies pictures; a text isn't",
     async (who, add, move) => {
       const project = await switchedProject(db);
-      const on = (/** @type {string} */ release) => [JSON.stringify({ release })];
+      const on = (/** @type {string} */ release) => [JSON.stringify({ release, pin: release })];
       await db.query(add, on("0.64.9"));
       const m = pictured([png()], { project });
       const { state, reason } = await send(m);

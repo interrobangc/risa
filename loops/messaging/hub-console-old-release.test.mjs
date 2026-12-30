@@ -84,7 +84,7 @@ await db.end();
 console.log(JSON.stringify({ queued: rows.map((r) => [r.id, r.to]), given: got.messages.map((m) => m.id) }));
 `;
 
-it("a courier of v0.63.1, which knows no pictures, never takes a message with some, and gives those after it", async () => {
+it("a courier of v0.63.1, which knows no pictures, takes neither a message with some nor one sent after it", async () => {
   const old = unpackRelease("v0.63.1");
   onTestFinished(() => removeTemp(old));
   const files = ["-c", 'git -C "$1" archive "$2" db | tar -x -C "$3"', "unpack", REPO, "v0.63.1", old];
@@ -108,13 +108,13 @@ it("a courier of v0.63.1, which knows no pictures, never takes a message with so
   expect(JSON.parse(r.stdout)).toEqual({
     queued: [
       [e.id, null],
-      [later.id, "scout"],
+      [later.id, null],
     ],
-    given: [later.id],
+    given: [],
   });
   const db = await connect(hub.url);
   const { messages } = await consoleOps["console.take"](db, takeAsk("bakery", { ready: [e.id] }));
   const [row] = await db.query("select recipient from fleet_read.console_mail where id = $1", [e.id]);
   await db.end();
-  expect([messages, row.recipient]).toEqual([[e], "scout"]);
+  expect([messages, row.recipient]).toEqual([[e, later], "scout"]);
 });

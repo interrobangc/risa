@@ -3,7 +3,7 @@
 // played by the test. The files are fictional.
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { png } from "../messaging/console-fixture.ts";
 import { MAX_CONSOLE_ID } from "../messaging/console-send.ts";
 import { courierSocket } from "../messaging/door.ts";
@@ -87,7 +87,11 @@ describe("a message with pictures", () => {
     await m.start({
       seam: async (on, op, args) => {
         // The first piece comes, the next is cut off.
-        if (op === "console.picture" && args.from > 0 && cuts++ < 3) throw new HubDown("the line is slow");
+        if (op === "console.picture" && args.from > 0 && cuts++ < 3)
+          // The last as one that a send's own time-out cancelled.
+          throw cuts < 3
+            ? new HubDown("the line is slow")
+            : Object.assign(new Error("canceling statement due to user request"), { code: "57014" });
         return call(on, op, args);
       },
     });
@@ -97,6 +101,29 @@ describe("a message with pictures", () => {
     const [text] = await scout.take();
     expect(filesIn(text)).toEqual([large]);
     expect(cuts).toBeGreaterThan(3);
+  });
+
+  it("holds up no other's once it is cancelled, however its own calls fail", async () => {
+    const m = await machine();
+    const cook = await m.session("cook");
+    await m.session("scout");
+    let id = "";
+    let tries = 0;
+    await m.start({
+      seam: async (on, op, args) => {
+        if (op === "console.picture" && args.id === id && ++tries) throw new HubDown("the line is down");
+        return call(on, op, args);
+      },
+    });
+    id = `${m.project}-failing`;
+    await m.sendPictures([LOAF], { id });
+    await soon(() => tries > 0).toBe(true);
+    await m.sendPictures([BUN], { to: "cook" });
+    const [{ sent_at }] = await db.query("select sent_at from console_mail where id = $1", [id]);
+    const gone = { id, project: m.project, sentAt: new Date(sent_at).toISOString() };
+    expect(await call(db, "console.cancel", gone)).toMatchObject({ state: "cancelled" });
+    await soon(cook.flag).toBe(true);
+    expect(filesIn((await cook.take())[0])).toEqual([BUN]);
   });
 
   it("is taken whole by a session's hook when it is the largest there can be", async () => {
@@ -126,6 +153,11 @@ describe("a message with pictures", () => {
         await t.query(LOCK, [m.project]);
         await released;
       });
+      onTestFinished(async () => {
+        go();
+        await held;
+        await holder.end();
+      });
       const { called } = await m.start({
         connectTo: () => connect(hub.url),
         seam: async (on, op, args) => {
@@ -142,8 +174,6 @@ describe("a message with pictures", () => {
       expect(await cook.take({}, ANSWER_MS)).toEqual(["for the cook"]);
       expect(scout.flag()).toBe(false);
       go();
-      await held;
-      await holder.end();
       await soon(scout.flag).toBe(true);
     },
   );

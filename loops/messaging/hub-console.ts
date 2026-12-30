@@ -121,8 +121,8 @@ async function notify(t: Tx, rows: { project: string }[]) {
     await t.query("select pg_notify('console', $1)", [project]);
 }
 
-/** Whom row R is for: one with pictures says it apart, as a courier of an older release must not take it. */
-const toOf = (r: any): string | null => r.picture_recipient ?? r.recipient;
+/** Whom row R is for: one that a courier of an older release must not take says it apart. */
+const toOf = (r: any): string | null => r.addressee ?? r.recipient;
 
 const standing = (r: any): Standing => ({
   state: r.state,
@@ -210,15 +210,16 @@ async function send(db: Db, a: any): Promise<Standing> {
     }
     const why = await refusal(t, e, a.data);
     const pictures = e.pictures ? JSON.stringify(e.pictures) : null;
-    const sent = [e.id, e.version, e.path, e.project, pictures ? null : e.to, e.text, e.sentAt, e.sig];
+    const isApart = pictures !== null || (await pics.waitsApart(t, e));
+    const sent = [e.id, e.version, e.path, e.project, isApart ? null : e.to, e.text, e.sentAt, e.sig];
     // A second attempt at the same moment waits here for the first to commit, then reads its row.
     const [made] = await t.query(
       `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at,
-         pictures, picture_recipient)
+         pictures, addressee)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text, case when $10::text is not null then now() end,
          $11::text::jsonb, $12)
        on conflict (id) do nothing returning *`,
-      [...sent, why ? "refused" : "queued", why, pictures, pictures ? e.to : null],
+      [...sent, why ? "refused" : "queued", why, pictures, isApart ? e.to : null],
     );
     if (made && !why && e.pictures) await pics.putPictures(t, e.id, a.data);
     if (made) await notify(t, [made]);
@@ -321,7 +322,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
     // A second taker waits for these rows, then finds them claimed and passes them over.
     const rows = await t.query(
       `select id, text, pictures from console_mail
-       where project = $1 and coalesce(picture_recipient, recipient) = $2 and state = 'queued'
+       where project = $1 and coalesce(addressee, recipient) = $2 and state = 'queued'
          and sent_at > now() - make_interval(hours => $3)
        order by queued_at, id limit $4 for update`,
       [a.project, a.name, WAIT_HOURS, TAKE_ROWS],
@@ -457,7 +458,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
     [asked],
   );
   const rows = await db.query(
-    `select id, project, recipient, picture_recipient, queued_at, pictures from console_mail
+    `select id, project, recipient, addressee, queued_at, pictures from console_mail
      where state = 'queued' and sent_at > now() - make_interval(hours => $2)
        and project in (select jsonb_array_elements_text($1::text::jsonb)) order by queued_at, id`,
     [asked, WAIT_HOURS],
