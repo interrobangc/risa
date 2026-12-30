@@ -24,7 +24,7 @@ export const retryCommand = (r: SessionRequest) =>
   `${toolCmd.prd} session request ${r.role ?? "backlog"} ${r.name}${r.interactive ? " --interactive" : ""}${r.for ? ` --for ${r.for}` : ""}${r.brief || isLead(r) ? " --brief <file>" : ""}${r.modelAsked || r.model !== requestModel(r.role) ? ` --model ${r.model}` : ""}`;
 
 /** What came of a request, for its asker. */
-export type RequestOutcome = "opened" | "ended" | "refused" | "failed" | "up";
+export type RequestOutcome = NonNullable<SessionRequest["untold"]>;
 
 /**
  * The mailbox message for a request's asker (askerOf): opened (its session is up), ended (it started, and is

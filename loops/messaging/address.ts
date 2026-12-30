@@ -108,20 +108,23 @@ export function resolveTo(
 }
 
 /** What READ says of the lead NAME; a MessageError when it can't be read, never "no live session". */
-function leadRead(name: string, read: (name: string) => boolean): boolean {
+function leadRead<T>(name: string, read: (name: string) => T): T {
   try {
     return read(name);
   } catch (e) {
     const why = e instanceof Error ? e.message : String(e);
-    throw new MessageError(
-      `not sent: ${name} isn't live here, and whether it is an open lead can't be read from the hub: ${why}`,
-    );
+    throw new MessageError(`not sent: whether ${name} is an open lead can't be read from the hub: ${why}`);
   }
 }
 
-/** Refuses a send to NAME, in a project with no checkout here, when it is a lead's that ISCLOSED says is closed. */
-export function refuseClosedLead(name: string, isClosed: (name: string) => boolean): void {
-  if (leadRead(name, isClosed)) throw new MessageError(`not sent: ${name} is no open lead there`);
+/** The request of the open lead NAME, by REQUESTOF; undefined: NAME is no lead's. Refuses a send to one that is closed. */
+export function openLeadOf(
+  name: string,
+  requestOf: (name: string) => string | null | undefined,
+): string | undefined {
+  const request = leadRead(name, requestOf);
+  if (request === null) throw new MessageError(`not sent: ${name} is no open lead there`);
+  return request;
 }
 
 /**

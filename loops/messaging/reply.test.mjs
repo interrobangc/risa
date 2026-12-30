@@ -58,12 +58,14 @@ describe("a reply", () => {
         reply(
           { id, text: "Proofed", session: "tender", ...c.opts },
           { dir: c.who.dir, folder: null },
-          factsOf({ closedLead: (_project, name, at) => closed && !!at && name === "lead-tides" }),
+          factsOf({
+            leadRequest: (_project, name, at) => (at && name === "lead-tides" && !closed ? "r1" : null),
+          }),
         );
       await expect(answer(true)).rejects.toThrow(/no open lead/);
       expect([c.sent(), c.open()]).toEqual([[], [id]]);
       await answer(false);
-      expect(c.sent()).toHaveLength(1);
+      expect(c.sent()).toMatchObject([{ session: "lead-tides", lead: "r1" }]);
     }
   });
 

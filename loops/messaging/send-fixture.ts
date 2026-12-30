@@ -50,7 +50,7 @@ export const factsOf = (given: Partial<SendFacts> = {}): SendFacts => ({
   address: never("an address"),
   renamed: () => null,
   defaultTo: () => null,
-  closedLead: () => false,
+  leadRequest: () => undefined,
   chatOf: () => null,
   reader: () => ({ lead: "alpha" }),
   ...given,

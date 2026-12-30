@@ -14,6 +14,8 @@ import {
 } from "../sessions/door.ts";
 import { readRequest } from "../sessions/request-store.ts";
 import { HARBOUR, leadProject } from "../test-support/lead-fixture.ts";
+import { entries, listMessages, outboxDir, sessionMailbox } from "../messaging/door.ts";
+import { createMessage } from "../messaging/messages.ts";
 import { leadDoor } from "./lead-door.ts";
 
 const NOW = Date.now();
@@ -39,7 +41,7 @@ const opened = (/** @type {string} */ area) => {
   settleRequest(dir, r.id, { state: "opened", now: NOW });
   return readRequest(dir, r.id);
 };
-const door = () => leadDoor({ ...process.env }, dir);
+const door = () => leadDoor({ ...process.env }, { requests: dir, main: made.main });
 const row = (/** @type {string} */ area) => leadOf(HARBOUR, area, { env: made.env });
 
 describe("a lead closed before it was confirmed", () => {
@@ -53,6 +55,25 @@ describe("a lead closed before it was confirmed", () => {
     expect(door().putLead({ ...r, retried: undefined }, NOW)).toEqual(expect.any(String));
     expect(row("tides")).toBeNull();
   });
+});
+
+it("a lead opens with none of the mail an earlier one of its area left unread", () => {
+  const box = sessionMailbox(made.main, "lead-weirs", made.env);
+  const from = { project: HARBOUR, machine: "galley", session: "backlog" };
+  for (const lead of ["r-earlier", undefined])
+    createMessage(box, {
+      from,
+      to: HARBOUR,
+      session: "lead-weirs",
+      text: `for ${lead}`,
+      lead,
+      storeId: `s-${lead}`,
+    });
+  opened("weirs");
+  expect(listMessages(box).map((m) => m.text)).toEqual(["for undefined"]);
+  // Its sender hears that nobody read it.
+  const told = entries({ dir: outboxDir(process.env) }).filter((e) => e.inReplyTo === "s-r-earlier");
+  expect(told).toMatchObject([{ to: HARBOUR, session: "backlog" }]);
 });
 
 describe("the keep-alive's opening of a lead", () => {

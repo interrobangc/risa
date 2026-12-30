@@ -15,7 +15,8 @@
 //
 // A row nobody took in SESSION_KEEP_MS is dropped by the lead, when it is for a named session or is a `keep`
 // row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader. Nor is one for the
-// open lead of an area (RISA-1427), which comes back.
+// open lead of an area (RISA-1427), which comes back. One that names its lead's request is that lead's alone: with
+// another lead of the area open, under the same session name, it is delivered to nobody.
 
 /** How long a session-addressed row no machine has taken is kept. */
 export const SESSION_KEEP_MS = 24 * 60 * 60_000;
@@ -24,7 +25,13 @@ export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 export const STANDING = new Set(["backlog", "coordinator"]);
 
 /** A row as the decision reads it. */
-export type Row = { session?: string | null; keep?: boolean; from?: { machine?: string }; sentAt?: string };
+export type Row = {
+  session?: string | null;
+  keep?: boolean;
+  from?: { machine?: string };
+  sentAt?: string;
+  lead?: string | null;
+};
 
 /** Whether ROW is addressed to a recorded session other than the backlog. */
 export const forSession = (m: Row | null | undefined): boolean =>
@@ -41,8 +48,8 @@ export type Where = {
    * null: not known, so whose a row for `backlog` is isn't either, and it is left on the hub.
    */
   shared: boolean | null;
-  /** Whether SESSION is an area's open lead; null: it may be, the leads unread. Unset: no session is. */
-  leadOpen?: (session: string) => boolean | null;
+  /** The request of the area's open lead SESSION; false: it is none; null: it may be, the leads unread. Unset: no session is. */
+  leadOpen?: (session: string) => string | false | null;
 };
 
 /** One machine alone, or a reader with nothing to go on: it leads, and no claim names a holder. */
@@ -100,6 +107,13 @@ export function dropDue({
   return !row.session || leadOpen(row.session) === false;
 }
 
+/** Whether ROW was for a lead of an area that is closed, another one being open; null: that can't be told now. */
+export function forOtherLead(row: Row, { leadOpen }: Pick<Where, "leadOpen">): boolean | null {
+  if (!row.lead || !row.session || !leadOpen) return false;
+  const open = leadOpen(row.session);
+  return open === null ? null : open !== false && open !== row.lead;
+}
+
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */
 export function deliverSteps(
   rows: Row[],
@@ -112,6 +126,9 @@ export function deliverSteps(
 ): ("copy" | "leave" | "drop")[] {
   return rows.map((row) => {
     if (where.shared === null && row.session === "backlog") return "leave";
+    const other = forOtherLead(row, where);
+    if (other === null) return "leave";
+    if (other) return where.lead || live.has(row.session ?? "") ? "drop" : "leave";
     const holder = row.keep !== true && forSession(row) ? where.holderOf(row.session ?? "") : null;
     if (deliverHere({ row, machine, holder, live, lead: where.lead })) return "copy";
     return dropDue({ row, lead: where.lead, now, leadOpen: where.leadOpen }) ? "drop" : "leave";

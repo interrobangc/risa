@@ -85,12 +85,25 @@ describe("dropDue", () => {
   it("keeps an open lead's row, and any while the leads are unread; a closed one's goes after a day (RISA-1427)", () => {
     const row = { session: "lead-tides", sentAt: ago(48 * HOUR) };
     const due = (/** @type {boolean | null} */ open) =>
-      dropDue({ row, lead: true, now: NOW, leadOpen: () => open });
+      dropDue({ row, lead: true, now: NOW, leadOpen: () => open && "r1" });
     expect([due(true), due(null), due(false)]).toEqual([false, false, true]);
-    const leadOpen = (/** @type {string} */ s) => s === "lead-tides";
+    const leadOpen = (/** @type {string} */ s) => s === "lead-tides" && "r1";
     const where = { lead: true, holderOf: () => null, shared: false, leadOpen };
     const rows = [row, { ...row, session: "lead-old" }];
     expect(deliverSteps(rows, { live: none, now: NOW, machine: "galley", where })).toEqual(["leave", "drop"]);
+  });
+
+  it("gives a row to the lead it was for alone, never to a later one of the area (RISA-1427)", () => {
+    const live = new Set(["lead-tides"]);
+    const row = { session: "lead-tides", sentAt: ago(HOUR), lead: "r1" };
+    const step = (/** @type {string | false | null} */ open, given = { live, lead: true }) => {
+      const where = { lead: given.lead, holderOf: () => null, shared: false, leadOpen: () => open };
+      return deliverSteps([row], { live: given.live, now: NOW, machine: "galley", where })[0];
+    };
+    // Closed with no other open, it is still up, and reads that it was closed.
+    expect([step("r1"), step(false), step("r2"), step(null)]).toEqual(["copy", "copy", "drop", "leave"]);
+    expect(step("r2", { live: none, lead: true })).toBe("drop");
+    expect(step("r2", { live: none, lead: false })).toBe("leave");
   });
 
   it("never drops a backlog's, a coordinator's or an unaddressed row: it waits for its reader", () => {

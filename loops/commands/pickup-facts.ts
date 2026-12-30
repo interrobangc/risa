@@ -88,18 +88,20 @@ export const sweep = ({
   });
 
 /**
- * Whether a session is an area's open lead in PROJECT, by name: the leads are read from the hub once, and only for a name
+ * The request of the area's open lead in PROJECT a session is, by its name; false: it is none. The leads are read from the hub once, and only for a name
  * that can be one's. Throws when they can't be read.
  */
 export function leadsOpen(
   project: string,
   env: Record<string, string | undefined>,
   opts: { hub?: (op: string, args?: any) => any; log?: (line: string) => void } = {},
-): (session: string) => boolean {
-  let open: Set<string> | null = null;
+): (session: string) => string | false {
+  let open: Map<string, string> | null = null;
   const read = () =>
-    new Set(openLeads(project, { ...opts, env: env as NodeJS.ProcessEnv }).map((l) => l.session));
-  return (session) => areaOf(session) !== null && (open ??= read()).has(session);
+    new Map(
+      openLeads(project, { ...opts, env: env as NodeJS.ProcessEnv }).map((l) => [l.session, l.request]),
+    );
+  return (session) => (areaOf(session) !== null && (open ??= read()).get(session)) || false;
 }
 
 /**

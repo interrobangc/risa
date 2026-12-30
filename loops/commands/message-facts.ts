@@ -298,7 +298,7 @@ export function sendFacts(
         const topic = topicInName(name, naming);
         return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
       },
-      openLead: leadsOpen(project, env, { hub, log }),
+      openLead: (name) => leadsOpen(project, env, { hub, log })(name) !== false,
     }),
     renamed: (there, project, name) => {
       const own = topicOfName(name, "backlog");
@@ -316,11 +316,12 @@ export function sendFacts(
       return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
-    closedLead: (project, name, at) => {
+    leadRequest: (project, name, at) => {
       const area = areaOf(name);
-      if (area === null) return false;
+      if (area === null) return undefined;
       const lead = areaLeadOf(project, area, { env: env as NodeJS.ProcessEnv, hub, log });
-      return !lead || (at !== null && Date.parse(lead.openedAt) > Date.parse(at));
+      const later = lead && at !== null && Date.parse(lead.openedAt) > Date.parse(at);
+      return !lead || later ? null : lead.request;
     },
     chatOf: (session) => {
       if (session !== "coordinator" && areaOf(session) === null) return null;

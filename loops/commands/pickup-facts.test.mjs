@@ -58,7 +58,7 @@ describe("leadsOpen (RISA-1427)", () => {
     const lead = { project: "harbour", area: "tides", session: "lead-tides", model: "opus", request: "r1" };
     putLead({ ...lead, openedAt: "2027-01-15T12:00:00.000Z" }, { hub, env });
     const open = leadsOpen("harbour", env, { hub });
-    expect([open("lead-tides"), open("lead-piers")]).toEqual([true, false]);
+    expect([open("lead-tides"), open("lead-piers")]).toEqual(["r1", false]);
     expect(leadsOpen("mill", env, { hub })("lead-tides")).toBe(false);
   });
 

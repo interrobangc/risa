@@ -216,6 +216,7 @@
     "stopHeadless",
     "sweepMain",
     "takeOver",
+    "takeUntold",
     "tenderLiveIn",
     "userFacing",
     "waitCommand",

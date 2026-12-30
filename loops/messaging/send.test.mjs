@@ -136,14 +136,14 @@ describe("a send's address", () => {
   it("of a closed lead in a project known to the store alone is refused, and named when it can't be read (RISA-1427)", () => {
     const s = sender();
     const given = { project: "faraway", text: TEXT, resolve: true, ...s.opts };
-    const closedLead = (/** @type {string} */ project, /** @type {string} */ name) =>
-      project === "faraway" && name === "lead-piers";
-    expect(() => send({ ...given, to: "lead-piers" }, factsOf({ closedLead }))).toThrow(/no open lead/);
-    const unread = factsOf({ closedLead: never("the leads") });
+    const leadRequest = (/** @type {string} */ project, /** @type {string} */ name) =>
+      project === "faraway" && name === "lead-piers" ? null : "r1";
+    expect(() => send({ ...given, to: "lead-piers" }, factsOf({ leadRequest }))).toThrow(/no open lead/);
+    const unread = factsOf({ leadRequest: never("the leads") });
     expect(() => send({ ...given, to: "lead-piers" }, unread)).toThrow(/can't be read/);
     expect(s.sent()).toEqual([]);
-    send({ ...given, to: "lead-tides" }, factsOf({ closedLead }));
-    expect(s.sent()).toMatchObject([{ session: "lead-tides" }]);
+    send({ ...given, to: "lead-tides" }, factsOf({ leadRequest }));
+    expect(s.sent()).toMatchObject([{ session: "lead-tides", lead: "r1" }]);
   });
 
   it.each(["alpha", "beta"])(

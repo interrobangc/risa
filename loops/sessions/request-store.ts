@@ -317,7 +317,12 @@ function readFolder(dir: string) {
 /** Deletes requests settled over KEEP_SETTLED_MS ago, and their briefs. */
 export function prune(dir: string, now: number) {
   for (const r of readFolder(dir)) {
-    if (r.state === "asked" || r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS))
+    if (
+      r.state === "asked" ||
+      r.state === "pending" ||
+      r.untold ||
+      !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS)
+    )
       continue;
     if (r.brief) gone(r.brief);
     gone(join(dir, `${r.id}.json`));
@@ -547,6 +552,22 @@ export function takeOver(dir: string, id: string, now: number): string | null {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   return state === "failed" || state === "cancelled" ? `its request ${id} was ${state}` : null;
+}
+
+/**
+ * Takes the request ID to this machine while its asker has still to be told of UNTOLD, which the machine it was opened on
+ * is no more there to do. Whether it did.
+ */
+export function takeUntold(dir: string, id: string, untold: SessionRequest["untold"]): boolean {
+  const hub = hubOf(dir);
+  if (!hub) return false;
+  try {
+    const next = (current: any) => (current.untold === untold ? current : null);
+    return changeRow(hub, dir, id, next, { own: false, take: true }) !== null;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
 }
 
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */

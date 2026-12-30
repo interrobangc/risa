@@ -10,6 +10,8 @@ import {
   remoteNameOf,
   takeOver,
 } from "../sessions/door.ts";
+import { clearOtherLeads, sessionMailbox } from "../messaging/door.ts";
+import { thisMachine } from "../store/live-backend.ts";
 import type { AreaLead, SessionRecord } from "../sessions/door.ts";
 import type { StepDoor, WatchDue } from "./step-door.ts";
 
@@ -28,19 +30,35 @@ export interface LeadDoor {
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** The door's part, on the hub ENV names, with the requests in the folder REQUESTS. */
-export function leadDoor(env: NodeJS.ProcessEnv, requests: string): Pick<StepDoor, keyof LeadDoor> {
+/** The door's part, on the hub ENV names, with the requests in the folder REQUESTS and the mailboxes of the checkout MAIN. */
+export function leadDoor(
+  env: NodeJS.ProcessEnv,
+  { requests, main }: { requests: string; main: string },
+): Pick<StepDoor, keyof LeadDoor> {
+  /** Null once SESSION's mailbox here holds nothing an earlier lead of the area left unread for REQUEST's; else why not. */
+  const mailCleared = (session: string, request: string): string | null => {
+    try {
+      clearOtherLeads(sessionMailbox(main, session, env), request, {
+        project: leadsProject(env),
+        machine: thisMachine(env),
+        env,
+      });
+      return null;
+    } catch (e) {
+      return `the mail an earlier lead of the area left can't be cleared: ${wordsOf(e)}`;
+    }
+  };
   return {
     putLead({ id, name, session, model, retried, openingAt }, now) {
       try {
         // Tried before, it has its row already: without one it was closed meanwhile, or a stop came before it was put.
         if (retried || openingAt)
           return leadOf(leadsProject(env), name, { env })?.request === id
-            ? null
+            ? mailCleared(session, id)
             : `${name}'s lead was closed since it was asked for, or its first start was cut off: ask again if it is still wanted`;
         const openedAt = new Date(now).toISOString();
         const lead = { project: leadsProject(env), area: name, session, model, request: id, openedAt };
-        return putLead(lead, { env }) ? null : `${name} has another open lead`;
+        return putLead(lead, { env }) ? mailCleared(session, id) : `${name} has another open lead`;
       } catch (e) {
         return `its row couldn't be put on the hub, so nothing would bring it back: ${wordsOf(e)}`;
       }
@@ -54,11 +72,11 @@ export function leadDoor(env: NodeJS.ProcessEnv, requests: string): Pick<StepDoo
       }
     },
     ownsLead: ({ id, name }) => leadOf(leadsProject(env), name, { env })?.request === id,
-    takeLead({ project, area, request }, now) {
+    takeLead({ project, area, session, request }, now) {
       try {
         // The row first: with the hub down it says so at once.
         if (leadOf(project, area, { env })?.request !== request) return "it was closed meanwhile";
-        return takeOver(requests, request, now);
+        return mailCleared(session, request) ?? takeOver(requests, request, now);
       } catch (e) {
         return `whether it is still open can't be read: ${wordsOf(e)}`;
       }

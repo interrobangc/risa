@@ -14,7 +14,7 @@
 //   RECORD (and MACHINE, given one: the row is that machine's from then on) (its state the row's) only while the row's state is STATE and its changedAt
 //   CHANGEDAT, its changedAt moved past both the clock and the old one: { won: true, row }; else
 //   { won: false, row: the row as it stands, or null when gone }.
-// - requests.prune({ project, before }): deletes PROJECT's settled rows (never one asked or pending) whose
+// - requests.prune({ project, before }): deletes PROJECT's settled rows (never one asked or pending, nor one whose asker has still to be told: `untold`) whose
 //   record's doneAt is before BEFORE (an ISO time); returns the ids deleted.
 //
 // Each refuses a missing project (and machine, id or record where named) and answers HubOld
@@ -134,7 +134,7 @@ async function pruneRequests(db: Db, a: any) {
   await needRequests(db);
   const rows = await db.query(
     `delete from session_requests
-     where project = $1 and state not in ('asked', 'pending')
+     where project = $1 and state not in ('asked', 'pending') and record->>'untold' is null
        and record->>'doneAt' ~ '^\\d{4}-\\d\\d-\\d\\dT' and (record->>'doneAt')::timestamptz < $2::timestamptz
      returning id`,
     [project, new Date(before).toISOString()],

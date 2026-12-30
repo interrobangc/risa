@@ -112,6 +112,8 @@ export type NewMessage = {
   console?: { id: string; to: string; sentAt: string; sig: string };
   session?: string | null;
   inReplyTo?: string | null;
+  /** The request of the area's lead it is for: a later lead of the area, under the same session name, is another reader. */
+  lead?: string | null;
   hubId?: string | number | null;
   verified?: boolean;
   now?: number;
@@ -425,7 +427,7 @@ export function localId(
  */
 export function localRecord(
   dir: string,
-  { from, text, sentAt, storeId, via, console: signed, inReplyTo, now }: NewMessage,
+  { from, text, sentAt, storeId, via, console: signed, inReplyTo, lead, now }: NewMessage,
 ) {
   const at = movedBox(dir);
   if (!at) throw new MessageError(`${dir} is not on the hub: its messages are files (createMessage)`);
@@ -442,6 +444,7 @@ export function localRecord(
     ...(via ? { via } : {}),
     ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
+    ...(lead ? { lead } : {}),
   };
 }
 
@@ -638,7 +641,7 @@ function writeTmp(dir: string, tmp: string, body: string): void {
 /**
  * Put a message in the mailbox; returns the stored record, or null (writing
  * nothing) when a message with its storeId, or its console id, is already there.
- * `via`, `console`, `session`, `inReplyTo`, `hubId` and `verified` are kept when given (a
+ * `via`, `console`, `session`, `inReplyTo`, `lead`, `hubId` and `verified` are kept when given (a
  * console message, one for a session, a reply, a hub row's and whether its signature checked).
  * A moved mailbox (movedBox) is refused: its mail is delivered through the hub.
  */
@@ -654,6 +657,7 @@ export function createMessage(
     console: signed,
     session,
     inReplyTo,
+    lead,
     hubId,
     verified,
     now,
@@ -685,6 +689,7 @@ export function createMessage(
     ...(signed ? { console: { id: signed.id, to: signed.to, sentAt: signed.sentAt, sig: signed.sig } } : {}),
     ...(session ? { session } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
+    ...(lead ? { lead } : {}),
     ...(hubId != null ? { hubId } : {}),
     ...(typeof verified === "boolean" ? { verified } : {}),
   };

@@ -107,7 +107,7 @@ describe("the start watch's act", () => {
   const act = (/** @type {any} */ given, { dryRun = false, inspected = true, answers = {} } = {}) => {
     const { door, calls } = fakeDoor(answers);
     /** @type {string[]} */ const lines = [];
-    const acted = actOnWatch({ untold: [], ...given }, { inspected, now: NOW, dryRun }, door, (l) =>
+    const acted = actOnWatch({ left: [], untold: [], ...given }, { inspected, now: NOW, dryRun }, door, (l) =>
       lines.push(l),
     );
     return { acted, lines, calls };
@@ -177,6 +177,12 @@ describe("the start watch's act", () => {
     const { calls, acted } = act({ untold, up: [], due });
     expect([calls, acted]).toEqual([[["tell", "r1", { outcome: "opened", why: undefined }]], true]);
     expect(act({ untold, up: [], due }, { dryRun: true }).calls).toEqual([]);
+  });
+
+  it("tells of what another machine left untold, once it has taken it", () => {
+    const left = [request("r1", "lead-ebb", { askedAt: at(30), machine: "skiff", untold: "opened" })];
+    expect(act({ left, up: [], due: [] }).calls.map(([name]) => name)).toEqual(["takeUntold", "tell"]);
+    expect(act({ left, up: [], due: [] }, { answers: { taken: true } }).calls).toHaveLength(1);
   });
 
   it("notes a notice that failed on its request", () => {

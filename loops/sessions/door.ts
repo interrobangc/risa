@@ -183,6 +183,7 @@ export const remoteNameOf = onCall(requestStoreModule, "remoteNameOf");
 export const sessionNameOf = onCall(requestStoreModule, "sessionNameOf");
 export const stampRequest = onCall(requestStoreModule, "stampRequest");
 export const takeOver = onCall(requestStoreModule, "takeOver");
+export const takeUntold = onCall(requestStoreModule, "takeUntold");
 
 const requestDecisionModule = (): typeof import("./request-decision.ts") => require("./request-decision.ts");
 export const applyWatch = onCall(requestDecisionModule, "applyWatch");

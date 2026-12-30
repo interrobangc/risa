@@ -32,6 +32,8 @@ type Answers = {
   unput?: string;
   undropped?: string;
   othersLead?: boolean;
+  /** Whether another machine told of a request meanwhile. */
+  taken?: boolean;
   /** Why an open lead may not open again after all. */
   leadGone?: string;
   /** Whether a session's turn holds a phone message. */
@@ -112,6 +114,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
       due
     ),
     markRequest: (id, fields) => noted("markRequest", id, fields),
+    takeUntold: (id) => (noted("takeUntold", id), answers.taken !== true),
     stampRequest: (id) => noted("stampRequest", id),
     openerOf: (r) => () => (noted("open", r.session), answers.unopened ?? null),
     sessionState: (session) => (noted("sessionState", session), answers.state ?? "live"),

@@ -10,7 +10,7 @@ import {
   checkTo,
   notLiveWarning,
   orchestratorIn,
-  refuseClosedLead,
+  openLeadOf,
   resolveTo,
 } from "./address.ts";
 import type { AddressFacts, Naming } from "./address.ts";
@@ -63,10 +63,11 @@ export type SendFacts = Naming & {
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
-   * Whether NAME is a lead's of PROJECT and no such lead is open; one opened after AT, the time of the message a reply
-   * answers, is another. Throws when that can't be read.
+   * The request of the open lead NAME of PROJECT, which a message to it carries; null: that lead is closed, one opened
+   * after AT, the time of the message a reply answers, being another; undefined: NAME is no lead's. Throws when that
+   * can't be read.
    */
-  closedLead: (project: string, name: string, at: string | null) => boolean;
+  leadRequest: (project: string, name: string, at: string | null) => string | null | undefined;
   /**
    * The project whose backlog session is this own project's too, for a message SESSION sends; null: it has its own, or
    * SESSION's mail to it may go by the coordinator. Its own old chat, while that closes, isn't written to either: it may
@@ -194,10 +195,6 @@ function sendWork(
     throw new MessageError(
       `not sent: no session ${to} is up here, and ${goesBy} is, which had that name if it is the same researcher: write to it with \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\``,
     );
-  // A reply, or a name in a project with no checkout here, is resolved nowhere, but a closed lead is known by the hub: its
-  // mail would wait for a later lead of the area.
-  if (to != null && (!resolve || route.kind === "store"))
-    refuseClosedLead(to, (name) => facts.closedLead(project, name, askedAt));
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
     const address = facts.address(route.main, project);
@@ -214,6 +211,9 @@ function sendWork(
     if (quiet)
       warning = `${to} is idle since ${quiet.since}: nothing reads its mailbox until it is woken. SendMessage to it, or ${quiet.restart}`;
   }
+  // A closed lead's mail would wait for a later lead of the area, so it is refused; an open one's names that lead, as it
+  // may be closed before it reads it. A reply, or a name in a project with no checkout here, is asked of here alone.
+  const lead = to == null ? undefined : openLeadOf(to, (name) => facts.leadRequest(project, name, askedAt));
   const now = hubOpts.now ?? Date.now();
   const addressed = to ?? (project === routes.self ? facts.defaultTo(text) : null);
   if (session && addressed === "backlog" && project === routes.self) {
@@ -231,6 +231,8 @@ function sendWork(
     sentAt: new Date(now).toISOString(),
     ...(addressed != null ? { session: addressed } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
+    // Not signed, as `keep` isn't: a machine on an earlier release checks the signature of the fields it knows.
+    ...(lead ? { lead } : {}),
   };
   const go = (reader: Reader): SendResult | Promise<SendResult> => {
     const sent = sendViaHub(message, whereRead(addressed, reader), { ...hubOpts, hub: sendHub, now, env });

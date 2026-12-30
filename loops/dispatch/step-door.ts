@@ -22,6 +22,7 @@ import {
   findLaunched,
   liveState,
   markRequest,
+  takeUntold,
   nextCaptain,
   readRecord,
   recordLive,
@@ -164,6 +165,8 @@ export interface StepDoor extends LeadDoor {
   notice(text: string, now: number): void;
   /** Writes the watch's decisions; returns those written. */
   applyWatch(due: WatchDue[], now: number): WatchDue[];
+  /** Takes the request ID here to tell its asker of UNTOLD, another machine having left it; whether it did. */
+  takeUntold(id: string, untold: Request["untold"]): boolean;
   markRequest(id: string, fields: Parameters<typeof markRequest>[2]): void;
   /** Marks request ID as being opened now; throws a request's error when it was cancelled meanwhile. */
   stampRequest(id: string, now: number): void;
@@ -390,11 +393,12 @@ function requestDoor({
   env,
 }: DoorFacts): Pick<
   StepDoor,
-  "applyWatch" | "markRequest" | "stampRequest" | "openerOf" | "sessionState" | "settleRequest"
+  "applyWatch" | "markRequest" | "takeUntold" | "stampRequest" | "openerOf" | "sessionState" | "settleRequest"
 > {
   return {
     applyWatch: (due, now) => applyWatch(p.requests, due, now),
     markRequest: (id, fields) => void markRequest(p.requests, id, fields),
+    takeUntold: (id, untold) => takeUntold(p.requests, id, untold),
     stampRequest: (id, now) => void stampRequest(p.requests, id, now),
     openerOf(request) {
       const wrapper = releaseScript(launchBin({ main: p.main, env }), "session.sh");
@@ -493,7 +497,7 @@ export function stepDoor(facts: DoorFacts): StepDoor {
     ...rotationDoor(facts),
     ...sessionDoor(facts),
     ...requestDoor(facts),
-    ...leadDoor(env, p.requests),
+    ...leadDoor(env, p),
     hotfix: (h, now, say) => openHotfix(p, h, { bin: launchBin({ main: p.main, env }), tell, out: say, now }),
     tellOnce: (key, text, now, say) => tellOnce(p, key, text, { tell, out: say, now }),
     mail: (text, to) => tell(text, to),
