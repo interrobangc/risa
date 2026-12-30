@@ -21,6 +21,7 @@ import {
   digestHashes,
   digestOf,
   digestStep,
+  digestsNow,
   digestText,
   parseDigest,
   statusFileFor,
@@ -389,8 +390,8 @@ describe("digestDue", () => {
   });
 
   it("says a project shares the main backlog chat only when it does, and a change of it is urgent", () => {
-    const shared = digestOf(input({ shared: true }));
-    expect([shared.shared, "shared" in d]).toEqual([true, false]);
+    const shared = digestOf(input({ shared: true, sharedWith: "oven" }));
+    expect([shared.shared, shared.sharedWith, "shared" in d]).toEqual([true, "oven", false]);
     const sharing = { on: true, main: "oven", at: NOW };
     expect(parseDigest(digestText(digestOf(input({ shared: true, sharing }))), "f")).toMatchObject({
       sharing,
@@ -426,6 +427,20 @@ describe("digestStep against a temp bare store", () => {
     reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
   });
   afterAll(() => removeTemp(root));
+
+  it("digestsNow reads the fetched copy, or as asked the current one, and fails where it can't be had", () => {
+    const other = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-c") } });
+    const put = (/** @type {string} */ at) =>
+      store.write("mill.status.json", () => JSON.stringify({ v: 1, project: "mill", at }), "mill", {
+        log: () => {},
+      });
+    const atOf = (current = false) => /** @type {any} */ (digestsNow({ store: other, current }).mill)?.at;
+    put("one");
+    expect([atOf(), atOf(true)]).toEqual([undefined, "one"]);
+    put("two");
+    expect([atOf(), atOf(true), atOf()]).toEqual(["one", "two", "two"]);
+    expect(() => digestsNow({ store: { ...other, renew: () => false }, current: true })).toThrow(/fetched/);
+  });
 
   /** One step at NOW+MS with the digest INPUT builds; how often build ran. */
   const step = (/** @type {any} */ state, /** @type {number} */ ms, over = {}, opts = {}) => {

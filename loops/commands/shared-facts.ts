@@ -24,3 +24,12 @@ export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
     repos: reposWithTool(env),
   });
 }
+
+/**
+ * sharedOf's yes or no for a checkout that has a config. One gone for a moment, as while the checkout is updated, is
+ * an answer nobody has, never a no: it throws.
+ */
+export function sharesNow(main: string, env?: Env): boolean {
+  if (!configIn(main)) throw new Error(`no project config in ${main}`);
+  return sharedOf(main, env).on;
+}

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createMessage, ownMailbox } from "../messaging/messages.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { sweep } from "./pickup-facts.ts";
+import { pickupFacts, sweep } from "./pickup-facts.ts";
 
 describe("the sweep", () => {
   it("leaves the coordinator a report the tender holds until its window ends", async () => {
@@ -42,4 +42,8 @@ describe("the sweep", () => {
     await run({ RISA_REPORT_MIN: "0" });
     expect(calls).toEqual([["/coordinator.sock", expect.stringContaining(String(report?.id))]]);
   });
+});
+
+it("whether a checkout whose config is gone for a moment shares the chat isn't known", () => {
+  expect(() => pickupFacts.shared(testTempDir("pickup-facts-"), {})).toThrow(/no project config/);
 });

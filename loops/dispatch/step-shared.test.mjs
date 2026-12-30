@@ -16,12 +16,22 @@ const dispatcher = () => {
   /** @type {Map<string, any>} */ const rows = new Map();
   const tick = (
     /** @type {any} */ shared,
-    { now = NOW, digest = true, fails = "", term = "", published = /** @type {any} */ (OFF) } = {},
+    {
+      now = NOW,
+      digest = true,
+      fails = "",
+      term = "",
+      published = /** @type {any} */ (OFF),
+      unread = false,
+    } = {},
   ) => {
     const door = {
       update: (/** @type {(s: any) => void} */ fn) => fn(state),
       digest: () => (did.push("digest"), digest),
-      published: () => published,
+      published: () => {
+        if (unread) throw new Error("no digests");
+        return published;
+      },
       send: (/** @type {any} */ m) => {
         if (m.project === fails) throw new Error("refused");
         did.push(`${m.project}/${m.to}`);
@@ -119,13 +129,8 @@ describe("a change of the shared backlog chat", () => {
 
     it("keeps nothing of its own where what was published can't be read", () => {
       const d = dispatcher();
-      const unread = /** @type {any} */ ({
-        get published() {
-          throw new Error("no digests");
-        },
-      });
-      expect(() => d.tick(ON, { term: "t1", ...unread })).toThrow("no digests");
-      expect(d.state).toEqual({});
+      expect(() => d.tick(ON, { term: "t1", unread: true })).toThrow("no digests");
+      expect([d.did, d.state]).toEqual([[], {}]);
     });
   });
 

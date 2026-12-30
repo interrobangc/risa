@@ -86,6 +86,7 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
     prefix: idPrefixOf(config),
     down: [...downTopics(g.facts)],
     shared: telling?.on ?? on,
+    ...(main ? { sharedWith: main } : {}),
     ...(telling && main ? { sharing: { ...telling, main } } : {}),
   });
 }

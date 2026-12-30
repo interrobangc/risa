@@ -166,11 +166,12 @@ describe("the backlog", () => {
   });
 });
 
-it("a backlog session carries the projects that share it, an extra one too", () => {
+it("a backlog session carries the projects that share it, the relay the main one's alone", () => {
   const main = backlog({ sharing: ["mill", "well"] });
-  expect(main.sections).toEqual(["backlog", "sharing", "bye"]);
+  expect(main.sections).toEqual(["backlog", "sharing", "sharing-relay", "bye"]);
   const extra = backlog({ sharing: ["mill"], extra: "rye" });
-  expect(extra.sections).toContain("sharing");
+  expect(extra.sections).toEqual(expect.arrayContaining(["sharing", "sharing-read"]));
+  expect(extra.sections).not.toContain("sharing-relay");
 });
 
 describe("the backlog's guide", () => {

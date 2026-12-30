@@ -7,10 +7,10 @@
 // digestOf (pure) builds the digest from the facts the tick already gathered:
 //
 //   { v: 1, project, machine, account, release, running, at, dispatcher: { paused, drain, cap },
-//     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, sharing?, cut }
+//     usage, lanes: { running, cap }, next, rows, asks, items, charter, shared?, sharedWith?, sharing?, cut }
 //
 // `shared` (agent-roles-2): true while the project shares the main backlog chat (config's shared-backlog.ts), else
-// absent: the one fact by which that chat knows its projects. `sharing`: a change of it that not all who must
+// absent: the one fact by which that chat knows its projects. `sharedWith`: the main project then. `sharing`: a change of it that not all who must
 // know have been told, so that a machine that takes the lead goes on with it.
 //
 // `items` (RISA-1268): `{ prefix, max, counts, list }`, `prefix` the project's id prefix
@@ -151,6 +151,8 @@ export type Digest = {
   charter: { text: string; cut: boolean } | null;
   /** The project shares the main backlog chat (config's shared-backlog.ts); no field when it doesn't. */
   shared?: true;
+  /** The store name of the project whose chat it shares; with `shared` alone. */
+  sharedWith?: string;
   /** A change of `shared` not yet told whole: which way, the main project it is told to and when it was first seen. */
   sharing?: Sharing;
   cut: string[];
@@ -179,6 +181,7 @@ export function digestOf({
   all = null,
   down = [],
   shared = false,
+  sharedWith,
   sharing,
 }: {
   project: string;
@@ -198,6 +201,7 @@ export function digestOf({
   all?: Record<string, any>[] | null;
   /** the project shares the main backlog chat */
   shared?: boolean;
+  sharedWith?: string;
   sharing?: Sharing;
 }): Digest {
   const rows = (facts.rows ?? [])
@@ -279,7 +283,7 @@ export function digestOf({
       typeof charter === "string"
         ? { text: charter.slice(0, CHARTER_CAP), cut: charter.length > CHARTER_CAP }
         : null,
-    ...(shared ? { shared } : {}),
+    ...(shared ? { shared, ...(sharedWith ? { sharedWith } : {}) } : {}),
     ...(sharing ? { sharing } : {}),
     cut: [],
   };
@@ -553,11 +557,12 @@ export function targetOf(config: Record<string, any>, env: Record<string, string
 /**
  * The digests by project, as the fleet view reads them: the hub's rows when the store's
  * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
- * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
+ * copy (no fetch; with CURRENT fetched first, and an Error where it can't be). A digest that doesn't read is left out. HUB, ENV and LOG go to
  * listRecords (its defaults when absent).
  */
 export function digestsNow({
   store,
+  current = false,
   hub,
   env,
   log,
@@ -565,12 +570,21 @@ export function digestsNow({
   store: {
     names: (opts?: { fetch?: boolean }) => string[];
     read: (file: string, opts?: { fetch?: boolean }) => string | null;
+    renew?: () => boolean;
   };
+  current?: boolean;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, Digest> {
-  const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
+  const list = () => listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
+  let listed = list();
+  if (current && "backend" in listed) {
+    if (store.renew?.() === false)
+      throw new Error("the digests as they are now can't be read: the store can't be fetched");
+    // The fetched marker may have moved them to the hub.
+    listed = list();
+  }
   if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
   const out: Record<string, Digest> = {};
   for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {

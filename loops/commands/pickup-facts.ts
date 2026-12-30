@@ -18,7 +18,7 @@ import type { Daemon, HoldersWatch, Post } from "../sessions/door.ts";
 import { heldReports, reportMinOf } from "../attention/door.ts";
 import { processLive } from "../shared/live.ts";
 import { claimHolder } from "./claim-holder.ts";
-import { sharedOf } from "./shared-facts.ts";
+import { sharesNow } from "./shared-facts.ts";
 
 /**
  * The names of the sessions MAIN's records hold live on this machine (a record whose pid
@@ -113,7 +113,7 @@ export function whereOf(
 
 export const pickupFacts: PickupFacts = {
   where: whereOf,
-  shared: (main, env) => sharedOf(main, env).on,
+  shared: sharesNow,
   liveSessions,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,

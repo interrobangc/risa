@@ -84,6 +84,7 @@ export function backlog(c: Composer, facts: BacklogFacts): Prompt {
   }
   if (facts.sharing.length) {
     c.choose("sharing");
+    c.choose(facts.extra ? "sharing-read" : "sharing-relay");
     c.fill({ sharing_list: facts.sharing.join(", ") });
   }
   if (facts.paths.preferences) c.switch("prefs-doc");

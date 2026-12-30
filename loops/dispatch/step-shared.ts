@@ -10,7 +10,7 @@ import { onHub } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { sharedBacklog, wantsShared } from "../config/shared-backlog.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
-import { reposWithTool, toolRepo } from "../config/tool-repo.ts";
+import { reposWithTool } from "../config/tool-repo.ts";
 import { mailMoved } from "../messaging/door.ts";
 import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
@@ -176,15 +176,13 @@ export const sharedStep: Step<DigestEarlier & { shared: SharedBacklog | null }, 
       digest: () => writeDigestNow(facts, earlier, say),
       published() {
         const store = earlier.fleet.targetOf(config, env)?.store;
-        const digest = store ? earlier.fleet.digestsNow?.({ store, env })[project] : undefined;
+        const digest = store ? earlier.fleet.digestsNow?.({ store, env, current: true })[project] : undefined;
         if (digest?.sharing) {
           const { on, main, at } = digest.sharing;
           return { on: !on, main, telling: { on, at } };
         }
-        const on = digest?.shared === true;
-        // Asked only where it is told: a machine with no such repo is in nobody's way.
-        const main = on ? toolRepo(reposWithTool(env)) : null;
-        return { on, ...(main ? { main: storeNameOf(main.config) } : {}) };
+        // Its main project by name: this machine may have no repo of it.
+        return digest?.shared ? { on: true, main: digest.sharedWith } : { on: false };
       },
       send,
     };
