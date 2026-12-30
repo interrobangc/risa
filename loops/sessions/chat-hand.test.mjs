@@ -271,7 +271,7 @@ describe("the guard on question dialogs", () => {
   /** scout, a session of KIND (null: no record), by the copy AWAY; its dialog at the real script: whether it was denied. */
   async function dialog(
     /** @type {string | null} */ kind,
-    { away = /** @type {any} */ (null), input = {}, name = "scout", fault = false } = {},
+    { away = /** @type {any} */ (null), input = {}, name = "scout", fault = false, hub = DOWN } = {},
   ) {
     const root = testTempDir("dialog-guard");
     const sessions = join(root, ".loops", ".sessions");
@@ -294,7 +294,7 @@ describe("the guard on question dialogs", () => {
         TMPDIR: root,
         RISA_CONFIG: FIXTURE_CONFIG,
         PATH: process.env.PATH,
-        RISA_HUB_URL: DOWN,
+        RISA_HUB_URL: hub,
         RISA_SESSIONS_DIR: sessions,
         RISA_SESSION_NAME: name,
         RISA_SESSION_ID: "launch-1",
@@ -339,8 +339,12 @@ describe("the guard on question dialogs", () => {
       dialog("backlog", { name: "backlog", away: off, input: { agent_id: "ab12" } }),
     ];
     expect(await Promise.all(refused)).toEqual([true, true, true]);
-    const let_ = [dialog("backlog", { name: "backlog", away: off }), dialog(null, { away: off })];
+    const let_ = [dialog("backlog", { name: "backlog", hub: "" }), dialog(null, { away: off })];
     expect(await Promise.all(let_)).toEqual([false, false]);
+  });
+
+  it("refuses the user's own chat while a hub that is down can't say whether they write from the console", async () => {
+    expect(await dialog("backlog", { name: "backlog", away: { ...AWAY, on: false } })).toBe(true);
   });
 
   it("refuses the user's own chat, saying so, with the hub down and no copy that can be read", async () => {

@@ -264,8 +264,7 @@ function consoleDenial(
   try {
     if (unread !== null) throw new Error(unread);
     const session = { sessions: dir, name, pid: Number(record.pid) };
-    const mains = (loadMachineConfig({ env: opts.env })?.repos ?? []).map((repo) => repo.path);
-    const at = writingFromConsole(guardHub(opts), session, mains);
+    const at = writingFromConsole(guardHub(opts), session, opts.env ?? process.env);
     return (
       at &&
       `The user is writing from the console (last at ${at}), which doesn't show a question dialog: one would stop this session until it is answered in this tab. ${INSTEAD()} A dialog may open again once they type in this tab.`

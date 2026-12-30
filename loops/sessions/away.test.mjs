@@ -4,7 +4,6 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { withHand } from "../providers/claude/settings.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
@@ -238,7 +237,7 @@ describe("while the user writes from the console", () => {
       const hub = (/** @type {string} */ op) => (op === "console.lastSent" ? lastSent() : []);
       return denyDialog({ subagent: false, env }, { hub, dir: main }) !== "";
     };
-    return { main, refused };
+    return { main, env, refused };
   };
 
   it("refuses a dialog until they type in the session's own tab, never typed in included", () => {
@@ -252,15 +251,17 @@ describe("while the user writes from the console", () => {
     expect(refused(down)).toBe(true);
   });
 
-  it("knows of a message a checkout keeps as a file, for 2 hours", () => {
-    const { main, refused } = bakery(null);
-    const file = (/** @type {string} */ text, /** @type {number} */ now, via = "console") =>
-      createMessage(sessionMailbox(main, "scout", {}), { ...{ from: by, to: "bakery", text, via, now } });
-    file("is the oven hot?", Date.now() - 3 * 60 * 60_000);
-    file("from a peer", Date.now(), "");
-    expect(refused()).toBe(false);
-    file("and now?", Date.now() - 60 * 60_000);
-    expect(refused()).toBe(true);
+  it("goes by what this machine noted where no hub is, for 2 hours", () => {
+    const { main, env, refused } = bakery(null);
+    const alone = () => denyDialog({ subagent: false, env: { ...env, RISA_HUB_URL: "" } }) !== "";
+    const noted = (/** @type {number} */ minutes) =>
+      writeFileSync(join(main, ".risa", "console-wrote.json"), JSON.stringify({ at: ago(minutes) }));
+    mkdirSync(join(main, ".risa"));
+    expect(alone()).toBe(false);
+    noted(150);
+    expect(alone()).toBe(false);
+    noted(60);
+    expect([alone(), refused()]).toEqual([true, true]);
   });
 });
 

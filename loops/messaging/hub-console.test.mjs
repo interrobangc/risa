@@ -50,6 +50,8 @@ it("console.lastSent tells the user's newest console message by either path, and
     );
   await mail("peer", at(-60_000));
   await mail("long-ago", at(-3 * HOUR), { via: "console" });
+  await mail("forged", at(-60_000), { via: "console" });
+  await db.query("update messages set dropped_at = now(), drop_reason = 'bad signature' where id = 'forged'");
   expect(await last()).toBeNull();
   const sentAt = at(-HOUR);
   await mail("typed", sentAt, { via: "console" });

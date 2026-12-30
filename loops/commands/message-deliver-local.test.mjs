@@ -29,6 +29,7 @@ import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { hereCall, listHere } from "../test-support/hub-mailbox-fixture.ts";
+import { denyDialog } from "../sessions/door.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { leadScene } from "../test-support/test-lead.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -238,6 +239,34 @@ it("in a checkout not moved each is a file, and nothing is sent", async () => {
   expect(listMessages(sessionMailbox(main, "prd-menu", {}))).toMatchObject([{ inReplyTo: id }]);
   expect(entries({ dir: outboxDir(env) })).toEqual([]);
   expect(await rows()).toEqual([]);
+});
+
+it("in a checkout not moved a message that verifies keeps question dialogs shut on another machine, an unsigned claim none (RISA-6062)", async () => {
+  // The hub is the file's: what earlier tests sent from the console goes.
+  const db = await connect(hub.url);
+  await db.query("delete from messages").finally(() => db.end());
+  const consoleDir = join(main, "console");
+  mkdirSync(consoleDir);
+  const there = join(main, "there", ".loops", ".sessions");
+  mkdirSync(there, { recursive: true });
+  writeFileSync(join(there, "backlog.json"), JSON.stringify({ kind: "backlog", pid: process.pid }));
+  const beta = {
+    ...env,
+    HOME: join(main, "there"),
+    RISA_MACHINE_NAME: "beta",
+    RISA_SESSIONS_DIR: there,
+    RISA_SESSION_NAME: "backlog",
+  };
+  const refusal = () => denyDialog({ subagent: false, env: beta });
+  const send = (/** @type {Buffer} */ key, /** @type {string} */ id) => {
+    writeFileSync(join(consoleDir, "console.key"), key.toString("hex"));
+    consoleTo(main, fromConsole("backlog", id), { env: { ...env, RISA_CONSOLE_DIR: consoleDir } });
+  };
+  send(Buffer.alloc(32, 8), "c/claim");
+  expect(refusal()).toBe("");
+  send(CONSOLE_KEY, "c/user");
+  expect(refusal()).toContain("The user is writing from the console");
+  expect(listMessages(backlogMailbox(main))).toHaveLength(2);
 });
 
 describe("a console message for the backlog or coordinator, by the project's lead (RISA-4454)", () => {
