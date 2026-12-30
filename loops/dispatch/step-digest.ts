@@ -9,7 +9,6 @@ import { accountNameOf, downTopics } from "../scheduling/door.ts";
 import type { Pick as DispatchPick } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
-import type { SharedBacklog } from "../config/shared-backlog.ts";
 import type { DigestState } from "../fleet/door.ts";
 import type { FleetDigest } from "./project-load.ts";
 import { readState, updateState } from "./state.ts";
@@ -23,8 +22,8 @@ type Facts = Pick<StepFacts, "p" | "g" | "env" | "handed"> & { mode: Pick<Mode, 
  */
 export type DigestEarlier = {
   fleet: FleetDigest;
-  /** Whether the project shares the main backlog chat; null: not read this tick. */
-  shared?: SharedBacklog | null;
+  /** Whether the project shares the main backlog chat. */
+  shared?: boolean;
   machine: string;
   choice: DispatchPick;
   account: string | null;
@@ -84,7 +83,7 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
     charter: fleet.charterOf(p.main, config),
     prefix: idPrefixOf(config),
     down: [...downTopics(g.facts)],
-    shared: shared?.on === true,
+    shared: shared === true,
   });
 }
 

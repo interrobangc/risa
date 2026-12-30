@@ -9,7 +9,7 @@ import { onHub } from "../attention/door.ts";
 import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { sharedBacklog, wantsShared } from "../config/shared-backlog.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
-import { configuredRepos, toolRepo } from "../config/tool-repo.ts";
+import { reposWithTool, toolRepo } from "../config/tool-repo.ts";
 import { mailMoved } from "../messaging/door.ts";
 import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
@@ -28,7 +28,7 @@ function readShared({ p, env }: Pick<StepFacts, "p" | "env">): SharedBacklog {
     config,
     hub: hubConfigured(env),
     onHub: onHub(p.asks) && mailMoved(p.main),
-    repos: configuredRepos(env),
+    repos: reposWithTool(env),
   });
 }
 
@@ -163,7 +163,10 @@ export function tellShared(
 }
 
 /** While this machine leads the project, as its digest is the lead's to write. */
-export const sharedStep: Step<DigestEarlier & { shared: SharedBacklog; term: string | null }, void> = {
+export const sharedStep: Step<
+  Omit<DigestEarlier, "shared"> & { shared: SharedBacklog; term: string | null },
+  void
+> = {
   name: "shared backlog",
   runs: ({ dryRun, hubDown }) => !dryRun && !hubDown,
   fails: "said",
@@ -174,11 +177,12 @@ export const sharedStep: Step<DigestEarlier & { shared: SharedBacklog; term: str
     const send = dispatcherSend(p, env, handed.send);
     const door: SharedDoor = {
       update: (fn) => updateState(p.state, fn),
-      digest: () => writeDigestNow(facts, earlier, say),
+      digest: () => writeDigestNow(facts, { ...earlier, shared: earlier.shared.on }, say),
       published() {
         const store = earlier.fleet.targetOf(config, env)?.store;
         const on = store ? earlier.fleet.digestsNow?.({ store, env })[project]?.shared === true : false;
-        const main = toolRepo(configuredRepos(env));
+        // Asked only where it is told: a machine with no such repo is in nobody's way.
+        const main = on ? toolRepo(reposWithTool(env)) : null;
         return { on, ...(main ? { main: storeNameOf(main.config) } : {}) };
       },
       send,

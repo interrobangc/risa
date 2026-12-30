@@ -35,12 +35,14 @@ export type Run = (words: string[]) => Promise<Ran>;
 
 const SERVES = "session start serves the coordinator, a backlog session, a hotfix and a planner";
 
-/** The backlog chat's note in the store's research; a project's own is `<it>-<project>` (the skill desk). */
+/** The backlog chat's note in the store's research; a project's own is ownNotes' (the skill desk). */
 const NOTES = "backlog-notes";
+/** PROJECT's own: its store name in small letters, `-` for all a note's name can't hold (research.ts TOPIC). */
+const ownNotes = (project: string) => `${NOTES}-${project.toLowerCase().replace(/[^a-z0-9-]/g, "-")}`;
 
 /** Of the notes LISTED (`research list`: the name, a tab, the rest), the chat's own and those of SHARED. */
 export function chatNotes(listed: string, shared: string[]): string[] {
-  const wanted = new Set([NOTES, ...shared.map((project) => `${NOTES}-${project}`)]);
+  const wanted = new Set([NOTES, ...shared.map(ownNotes)]);
   return listed
     .split("\n")
     .map((line) => line.split("\t")[0] ?? "")

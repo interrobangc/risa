@@ -208,6 +208,17 @@ describe("the pickup of a moved checkout", () => {
       expect(await untaken()).toHaveLength(2);
     });
 
+    it("goes by the setting as it is once the hub has answered", async () => {
+      await send(message("a peer's", { session: "backlog" }));
+      let shared = false;
+      const answered = (/** @type {string} */ op, /** @type {any} */ args) => {
+        shared = true;
+        return hub(op, args);
+      };
+      await take({ hub: answered, where: () => where(shared), liveSessions: chair });
+      expect(await mail("")).toEqual(["m1 a peer's"]);
+    });
+
     it("moves no mail filed before the key changed, either way", async () => {
       const both = () => new Set(["backlog", "coordinator"]);
       const one = async (/** @type {string} */ text, /** @type {boolean} */ shared) => {
@@ -379,6 +390,46 @@ describe("a moved checkout's outbox", () => {
   });
 
   it(
+    "leaves a backlog row to a watcher that knows whether the project shares the chat, the lead unread or not",
+    async () => {
+      withStore();
+      await send(message("a peer's", { session: "backlog" }));
+      const lock = join(main, ".loops", ".dispatch.lock");
+      writeFileSync(lock, `${process.pid}\n`);
+      const term = process.listeners("SIGTERM");
+      const exits = process.listeners("exit");
+      const opened = async () => ({ ...db, end: async () => {} });
+      let reads = 0;
+      let live = ["backlog", "coordinator"];
+      const facts = {
+        ...pickupFacts,
+        liveSessions: () => new Set(live),
+        where: () => {
+          throw new Error("no lease");
+        },
+        shared: () => {
+          if (!reads++) throw new Error("no config");
+          return true;
+        },
+      };
+      const running = watch({ main, facts, env, connect: opened, hub });
+      try {
+        const by = Date.now() + scaledWait(5000);
+        while ((await untaken()).length && Date.now() < by) await new Promise((r) => setTimeout(r, 50));
+        expect(await mail("")).toEqual(["m1 a peer's"]);
+        expect(await mail("backlog")).toEqual([]);
+      } finally {
+        live = [];
+        unlinkSync(lock);
+        await running;
+        for (const l of process.listeners("SIGTERM")) if (!term.includes(l)) process.off("SIGTERM", l);
+        for (const l of process.listeners("exit")) if (!exits.includes(l)) process.off("exit", l);
+      }
+    },
+    scaledWait(30_000),
+  );
+
+  it(
     "is drained by the watcher of a machine that doesn't lead, which leaves the project's row to the lead",
     async () => {
       withStore();
@@ -389,7 +440,7 @@ describe("a moved checkout's outbox", () => {
       const exits = process.listeners("exit");
       // The watcher's connection is the file's own; closing it must not close that.
       const opened = async () => ({ ...db, end: async () => {} });
-      const facts = { ...pickupFacts, where: () => ({ lead: false, holderOf: () => null, shared: false }) };
+      const facts = { ...pickupFacts, where: () => ({ lead: false, holderOf: () => null }) };
       const running = watch({ main, facts, env, connect: opened, hub });
       try {
         const by = Date.now() + scaledWait(5000);

@@ -57,9 +57,9 @@ describe("readsOf", () => {
 
   it("a backlog chat others share reads its notes where there are any, and names the projects' own", () => {
     const listed =
-      "backlog-notes\t2026-12-01\tThe chat\nbacklog-notes-mill\t2026-12-02\tMill\nbacklog-notes-gone\t\t\nrye\t\t\n";
-    const notes = chatNotes(listed, ["mill", "well"]);
-    expect(notes).toEqual(["backlog-notes", "backlog-notes-mill"]);
+      "backlog-notes\t2026-12-01\tThe chat\nbacklog-notes-mill\t2026-12-02\tMill\nbacklog-notes-gone\t\t\nbacklog-notes-oven-works\t\t\nrye\t\t\n";
+    const notes = chatNotes(listed, ["mill", "well", "Oven_Works"]);
+    expect(notes).toEqual(["backlog-notes", "backlog-notes-mill", "backlog-notes-oven-works"]);
     for (const session of ["backlog", "backlog-trim"])
       expect(commands(session, "backlog", { notes })).toContain("research show backlog-notes");
     const closing = (/** @type {string[]} */ some) =>

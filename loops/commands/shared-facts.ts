@@ -4,13 +4,13 @@ import { asksDirOf, onHub } from "../attention/door.ts";
 import { configIn, loadConfig } from "../config/config.ts";
 import { sharedBacklog, wantsShared } from "../config/shared-backlog.ts";
 import type { SharedBacklog } from "../config/shared-backlog.ts";
-import { configuredRepos } from "../config/tool-repo.ts";
+import { reposWithTool } from "../config/tool-repo.ts";
 import { mailMoved } from "../messaging/door.ts";
 import { hubConfigured } from "../store/hub-outage.ts";
 
 type Env = Record<string, string | undefined>;
 
-/** Whether the project whose main checkout is MAIN is shared, by that checkout's config as it is now. */
+/** Whether the project whose main checkout is MAIN is shared, by that checkout's config as it is now. Throws when it can't be told. */
 export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
   const path = configIn(main);
   if (!path) return { on: false };
@@ -21,6 +21,6 @@ export function sharedOf(main: string, env: Env = process.env): SharedBacklog {
     config,
     hub: hubConfigured(env as NodeJS.ProcessEnv),
     onHub: onHub(asksDirOf(main, env)) && mailMoved(main),
-    repos: configuredRepos(env),
+    repos: reposWithTool(env),
   });
 }

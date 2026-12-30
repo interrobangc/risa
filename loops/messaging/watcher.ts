@@ -245,22 +245,36 @@ export async function watch({
   if (auto) recordWatchedInbox({ loops }, inboxKey(where));
   /** Whether the last read of where the mail goes failed, so its line is said once an outage. */
   let whereFailed = false;
-  /** Whether the project shared the main backlog chat at the last read: it still does while none gets through. */
-  let lastShared = false;
+  /** Whether the project shared the main backlog chat at the last read: it still does while none gets through. null: not read yet. */
+  let lastShared: boolean | null = null;
+  let sharedFailed = false;
+  const sharedNow = (): boolean | null => {
+    try {
+      lastShared = facts.shared(main, env);
+      sharedFailed = false;
+    } catch (e) {
+      if (!sharedFailed)
+        log(
+          `whether ${project} shares the main backlog chat can't be read (${e instanceof Error ? e.message : String(e)}): ${lastShared === null ? "leaving its backlog's mail on the hub" : "going by the last read"}`,
+        );
+      sharedFailed = true;
+    }
+    return lastShared;
+  };
   /** Which rows are this machine's now; unread: only its live sessions', and nothing dropped. */
   const whereNow = (): Where => {
+    const shared = sharedNow();
     try {
-      const w = facts.where(store, project, env, main);
+      const w = facts.where(store, project, env);
       whereFailed = false;
-      lastShared = w.shared;
-      return w;
+      return { ...w, shared };
     } catch (e) {
       if (!whereFailed)
         log(
           `the lead and the claims can't be read (${e instanceof Error ? e.message : String(e)}): taking this machine's live sessions' mail only`,
         );
       whereFailed = true;
-      return { lead: false, holderOf: () => null, shared: lastShared };
+      return { lead: false, holderOf: () => null, shared };
     }
   };
   log(`watching ${project}'s messages in ${where.repo} every ${every}s, pid ${process.pid}`);
@@ -397,7 +411,7 @@ export async function watch({
             env,
             hub: call,
             liveSessions: facts.liveSessions,
-            where: whereNow(),
+            where: whereNow,
           });
         } catch (e) {
           log(`the pickup from the hub failed: ${e instanceof Error ? e.message : String(e)}`);

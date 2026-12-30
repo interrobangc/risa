@@ -27,8 +27,18 @@ export function mainChatLive(store: string, { env = process.env, hub }: Asking =
   }
 }
 
-/** mainChatLive for the project of the asks folder DIR; null when it doesn't share the chat: its own records say. */
+/**
+ * mainChatLive for the project of the asks folder DIR; null when it doesn't share the chat: its own records say. One
+ * that shares it with a chat that can't be found now has nobody to relay either. Never throws.
+ */
 export function sharedChatLive(dir: string, { env = process.env, hub }: Asking = {}): boolean | null {
-  const shared = sharedOf(factsPaths(dir, env).main, env);
+  let shared;
+  try {
+    shared = sharedOf(factsPaths(dir, env).main, env);
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    console.error(`which backlog chat this project shares can't be read, so it counts as away: ${why}`);
+    return false;
+  }
   return shared.on ? mainChatLive(shared.main, { env, hub }) : null;
 }

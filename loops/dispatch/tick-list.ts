@@ -129,9 +129,13 @@ export const choiceOf = (t: Pick<Taken, "results">): DispatchPick =>
   t.results.worded ?? t.results.started?.choice ?? need(t, "next").choice;
 
 const nothing = () => ({});
-/** Whether the project shares the main backlog chat; not read this tick (a config that didn't load): as last told. */
-const sharedNow = ({ results, g }: Pick<Taken, "results" | "g">): boolean =>
-  results.shared?.on ?? g.state.shared?.on === true;
+/** Whether the project shares the main backlog chat, and whose; not read this tick (a config that didn't load): as last told. */
+const sharedAs = ({ results, g }: Pick<Taken, "results" | "g">): SharedBacklog | null => {
+  if (results.shared) return results.shared;
+  const { on, main } = g.state.shared ?? {};
+  return on && main ? { on, main } : null;
+};
+const sharedNow = (t: Pick<Taken, "results" | "g">): boolean => sharedAs(t)?.on === true;
 const readOf = (t: Taken): PickFacts => t.results.read ?? t.g.facts;
 const drainOf = (t: Taken) => ({ drain: need(t, "limits").drain });
 const gatesOf = (t: Taken) => ({ gates: need(t, "claims").gates });
@@ -177,7 +181,7 @@ const BEFORE: Line<Taken, Results>[] = [
   { name: "hold", step: holdStep, takes: ({ given: { releases, hub } }) => ({ releases, hub }) },
   { name: "due defaults", step: dueDefaultsStep, takes: nothing },
   { name: "asks tidy", step: tidyAsksStep, takes: nothing },
-  { name: "ask fallback", step: fallbackStep, takes: (t) => ({ shared: t.results.shared ?? null }) },
+  { name: "ask fallback", step: fallbackStep, takes: (t) => ({ shared: sharedAs(t) }) },
   { name: "answers", step: answeredStep, takes: nothing },
   { name: "counts", step: countsStep, takes: nothing },
   { name: "keep-alive answers", step: keptAnswersStep, takes: nothing },
@@ -336,7 +340,7 @@ const digestTakes = (t: Taken) => {
   if (!fleet) return null;
   const { account } = need(t, "limits").acct;
   const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
-  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, shared: t.results.shared ?? null };
+  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, shared: sharedNow(t) };
 };
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
@@ -347,8 +351,9 @@ const BESIDE: Line<Taken, Results>[] = [
     name: "shared backlog",
     step: sharedStep,
     takes(t) {
-      const built = t.results.shared ? digestTakes(t) : null;
-      return built && { ...built, term: need(t, "lead").since };
+      const { shared } = t.results;
+      const built = shared ? digestTakes(t) : null;
+      return shared && built ? { ...built, shared, term: need(t, "lead").since } : null;
     },
   },
   { name: "digest", step: digestStep, takes: digestTakes },

@@ -455,6 +455,20 @@ describe("watchAsks", () => {
       theirs.down.clear();
       const back = await run(dir, ["listening", () => (theirs.file("mill"), "notified")]);
       expect(back.out).toEqual(["mill/a2"]);
+      // Back in the midst of that watch, its question is in the record it left.
+      expect((await run(dir, [() => (theirs.file("mill"), "notified")])).out).toEqual(["mill/a3"]);
+    });
+
+    it("keeps what was told of one that comes back during a watch from the next watch too", async () => {
+      const { dir } = folder();
+      await run(dir, [() => (theirs.file("bakery"), "notified")]);
+      theirs.down.add("bakery");
+      const again = await run(dir, [
+        () => (theirs.down.clear(), "timeout"),
+        () => (theirs.file("mill"), "notified"),
+      ]);
+      expect(again.out).toEqual(["mill/a1"]);
+      expect((await run(dir, [() => (theirs.file("mill"), "notified")])).out).toEqual(["mill/a2"]);
     });
 
     it("goes on with the others while its own can't be read, and tells its own once they can", async () => {

@@ -532,10 +532,11 @@ export async function watchAsks(
       if (!r) continue;
       last = r;
       const s = seen as Set<string>;
+      // One of a project first read since the start, told by an earlier watch, isn't new: here or to the next watch.
+      for (const { id } of r.asks) if (before?.has(id)) s.add(id);
       const woke = r.asks
         .filter((a: any) => !held(a, r.facts, at))
-        // One of a project first read since the start, told by an earlier watch, isn't new.
-        .filter((a: any) => (!s.has(a.id) && !before?.has(a.id)) || (!overdue.has(a.id) && due(a, at)));
+        .filter((a: any) => !s.has(a.id) || (!overdue.has(a.id) && due(a, at)));
       if (woke.length) return done(woke.map((a: any) => a.id));
     }
   } finally {

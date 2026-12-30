@@ -103,8 +103,8 @@ const ORDER = [
 /** A line's `takes` on RESULTS, in a tick given GIVEN. */
 const takes = (/** @type {string} */ name, /** @type {object} */ results, /** @type {any} */ more = {}) => {
   const line = LIST.find((l) => l.name === name);
-  const { given = {}, env = {}, acted = [], facts = {} } = more;
-  const g = { facts: { rows: [], worktrees: [], ...facts } };
+  const { given = {}, env = {}, acted = [], facts = {}, state = {} } = more;
+  const g = { state, facts: { rows: [], worktrees: [], ...facts } };
   return line?.takes(/** @type {any} */ ({ given, env, g, results, acted: new Set(acted) }));
 };
 const claims = {
@@ -223,6 +223,21 @@ describe("the tick's list", () => {
     // The landed claims go on the lead alone; the unblock is the lead's, or anyone's with no lease in use.
     expect(takes("lane claims", { ...follows, ...results }, { given })).toMatchObject({ lead: false });
     expect(takes("unblock", follows, { given })).toMatchObject({ holds: false });
+  });
+
+  it("goes by what was last told of the shared chat on a tick that couldn't read it (RISA-1426)", () => {
+    const lead = { holds: true, me: "Ada" };
+    const results = { ...next({ action: "none" }), lead, limits: { acct: { account: "a" } }, claims };
+    const more = {
+      given: { home: {}, fleet: { digestStep: () => {} } },
+      state: { shared: { on: true, main: "oven" } },
+    };
+    expect(takes("digest", results, more)).toMatchObject({ shared: true });
+    expect(takes("ask fallback", results, more)).toEqual({ shared: { on: true, main: "oven" } });
+    expect(takes("shared backlog", results, more)).toBeNull();
+    const read = { ...results, shared: { on: false } };
+    expect(takes("digest", read, more)).toMatchObject({ shared: false });
+    expect(takes("shared backlog", read, more)).toMatchObject({ shared: { on: false } });
   });
 
   it("takes one act for the choice, the last one made of it", () => {

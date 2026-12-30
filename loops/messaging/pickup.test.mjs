@@ -620,7 +620,8 @@ describe("a pass by the facts it is handed", () => {
         return { taken: args.ids?.length ?? 0 };
       },
       facts: {
-        where: () => ({ lead, holderOf: () => null, shared: false }),
+        where: () => ({ lead, holderOf: () => null }),
+        shared: () => false,
         dispatcherLive: () => false,
         liveSessions: () => new Set(["prd-tarts"]),
         sweep: async (a) => void told.push(a.main),

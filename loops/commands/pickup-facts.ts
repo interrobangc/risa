@@ -89,20 +89,18 @@ export const sweep = ({
  * names it, or no lease is in use (one machine: all of it is here); a session's holder is the machine whose
  * running claim holds its topic, an orchestrator's or a planner's, the claims read once, when first asked.
  * Throws when the leads, the claims or the store's marker can't be read: an unread marker is no "one
- * machine" (RISA-5486). SHARED: whether the project shares the main backlog chat (sharedOf).
+ * machine" (RISA-5486).
  */
 export function whereOf(
   store: Parameters<PickupFacts["where"]>[0],
   project: string,
   env: Record<string, string | undefined>,
   hub?: (op: string, args?: any) => any,
-  shared = false,
-): Where {
+): Omit<Where, "shared"> {
   const machine = machineName(env as NodeJS.ProcessEnv);
   const leads = leadsNow({ store, env, hub });
   let claims: { project: string; topic: string; machine: string; state: string }[] | null = null;
   return {
-    shared,
     lead: leads === null || leads[project]?.machine === machine,
     holderOf: (session) =>
       claimHolder(
@@ -114,7 +112,8 @@ export function whereOf(
 }
 
 export const pickupFacts: PickupFacts = {
-  where: (store, project, env, main) => whereOf(store, project, env, undefined, sharedOf(main, env).on),
+  where: whereOf,
+  shared: (main, env) => sharedOf(main, env).on,
   liveSessions,
   // Its own check: a zombie and another user's process both count as running.
   dispatcherLive: (main) => dispatcherHere(main, { alive: processLive }).alive,

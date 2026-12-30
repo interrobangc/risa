@@ -108,7 +108,7 @@ Two charters conflict and the ledger doesn't settle it; a call would stop a runn
 
 A project whose config sets `backlog.shared` keeps no backlog session: the main project's serves it. The user decides that, per project.
 
-**Its notes come first,** in the private store. What holds for that project alone goes into `backlog-notes-<project>`, what holds for every project into `backlog-notes`. For each of the two:
+**Its notes come first,** in the private store. What holds for that project alone goes into `backlog-notes-<project>` (the project's name in small letters, with `-` for any other character than a letter or a digit), what holds for every project into `backlog-notes`. For each of the two:
 
 1. `risa research show <note> > <was>`, a file of its own (left empty where there is no note yet).
 2. Merge by hand into one text with each fact once. A newer word replaces an older one. Where two projects' notes disagree, keep both, each tagged with its project.
@@ -116,7 +116,7 @@ A project whose config sets `backlog.shared` keeps no backlog session: the main 
 
 Delete the chat's original notes nowhere. A project that joins later is merged the same way over what is there.
 
-**Then, in the project's own chat:** finish its unread mail (`risa messages`), have `"shared": true` committed under `backlog` in its config, and end with "bye". Its coordinator and the main project's backlog session are told by themselves, and its open questions show in the main one's `risa asks --short`.
+**Then, in the project's own chat:** finish its unread mail (`risa messages`). Its questions and its mail must be on the hub, or the key counts as off: in its main checkout, once, `risa asks --move` and `risa messages --move` (each says why when it refuses, and does nothing where it is done already). Then have `"shared": true` committed under `backlog` in its config, and end with "bye". Its coordinator and the main project's backlog session are told by themselves, and its open questions show in the main one's `risa asks --short`.
 
 **The way back:** take the key out, and the dispatcher opens the project's own backlog session again. Take it out before the project goes back to an older release too: that one doesn't know the key.
 

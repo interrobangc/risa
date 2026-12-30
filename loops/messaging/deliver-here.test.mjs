@@ -89,6 +89,16 @@ describe("dropDue", () => {
 });
 
 describe("deliverSteps", () => {
+  it("leaves a backlog's row alone while whether the project shares the chat isn't known", () => {
+    const where = { lead: true, holderOf: () => null, shared: null };
+    const rows = [
+      { session: "backlog", keep: true, from: { machine: "galley" } },
+      { session: "coordinator" },
+    ];
+    const live = new Set(["backlog", "coordinator"]);
+    expect(deliverSteps(rows, { live, now: NOW, machine: "galley", where })).toEqual(["leave", "copy"]);
+  });
+
   it("decides each row in order, asking the holder only for a named session's", () => {
     /** @type {string[]} */
     const asked = [];
