@@ -100,6 +100,12 @@ describe("readLoadGate and the words", () => {
     expect(say({ expected: 4 })).toMatch(/BUSY/);
   });
 
+  it("says that every start waits over the ceiling, whatever the setting", () => {
+    const say = (load) => sayGate(loadGate({ load, cores: 10, env: { RISA_LOAD_BUSY: "90" } }));
+    expect(say(61)).toMatch(/over 60, .*every start waits$/);
+    expect(say(60)).toMatch(/not busy$/);
+  });
+
   it("its process prints one line for scripts", () => {
     writeFileSync(join(dir, "load"), "1 9 1\n");
     const env = {

@@ -95,6 +95,8 @@ export function sayGate(g: Gate, waits = ""): string {
   if (g.load === null) return `load gate: can't read the load; not busy (threshold ${against})`;
   if (g.small && g.load > g.threshold)
     return `load gate: 5-minute load ${fmt(g.load)} over ${against}, but this is small${g.expected === null ? "" : ` (about ${fmt(g.expected)}s)`}: no wait`;
+  if (g.load > g.ceiling)
+    return `load gate: 5-minute load ${fmt(g.load)} over ${fmt(g.ceiling)}, the most anything starts on: every start waits`;
   return g.busy
     ? `load gate: 5-minute load ${fmt(g.load)} over ${against}: BUSY${waits && `, ${waits}`}`
     : `load gate: 5-minute load ${fmt(g.load)} against ${against}: not busy`;

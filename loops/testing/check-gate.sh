@@ -53,6 +53,7 @@ check_gate() {
   unset RISA_CHECK_GATE RISA_CHECK_GATE_LIST RISA_CHECK_GATE_START RISA_LOAD_CHECK_EXPECT RISA_LOAD_CHECK_SHORT
   [[ $lane == full || $lane == light || $lane == ceiling ]] || return 0
   load_ceiling_wait "the check's tests" "${RISA_LOAD_WAIT:-600}" "$start"
+  [[ -z $load_gave_up ]] || start_over_told check "$load_gave_up"
   if [[ $lane == ceiling ]] || ((load_waited > 0)); then
     check_gate_record
     return 0

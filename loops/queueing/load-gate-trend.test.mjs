@@ -38,6 +38,7 @@ function wait(next, one, { unread, env: more = {}, start, lane = "light", setup 
     source "${LIB}"
     source "${GATE}"
     clock=1000 i=0
+    start_over_told() { echo "told: $*"; }
     date() { echo "$clock"; }
     sleep() { clock=$((clock + $1)); }
     load() { ${unread ? `if ((i >= ${unread})); then echo "not a load" > "$RISA_LOAD_FILE"; return; fi;` : ""} echo "${loads}" > "$RISA_LOAD_FILE"; }
@@ -50,7 +51,15 @@ function wait(next, one, { unread, env: more = {}, start, lane = "light", setup 
   const r = runGroup("bash", ["-c", script], {
     cwd: dir,
     encoding: "utf8",
-    env: { ...env, TMPDIR: CACHE, RISA_LOAD_FILE: file, RISA_LOAD_BUSY: "30", ...gate, ...more },
+    env: {
+      ...env,
+      TMPDIR: CACHE,
+      RISA_LOAD_FILE: file,
+      RISA_LOAD_BUSY: "30",
+      RISA_LEASE_ROOT: join(dir, "leases"),
+      ...gate,
+      ...more,
+    },
   });
   expect(r.status).toBe(0);
   const [, waited, gated, end] = r.stdout.match(/waited=(\d+) gated=(\S*) end=(.*)/) ?? [];
@@ -120,6 +129,8 @@ describe("the load's ceiling", () => {
     );
     expect(r.waited).toBe(120);
     expect(r.out).toContain("starting the check's tests anyway");
+    // Told where it is seen, not in the check's log alone.
+    expect(r.out).toContain("told: check the 5-minute load 90, over 60, after 120s");
   });
 
   it("waits on through an unread load, and holds no small check nor any with the gate off", () => {
@@ -144,6 +155,45 @@ describe("the load's ceiling", () => {
         { start: over, env: { RISA_LOAD_GATE: "off" } },
       ).waited,
     ).toBe(0);
+  });
+});
+
+// Held together, they would raise the load again by starting together.
+describe("the turns of those that waited over the ceiling", () => {
+  /** NAMES' waits over it, on one machine, their loads down at 1015; when each started, in order. */
+  const starts = (names, { max = 600, down = true } = {}) => {
+    const root = testTempDir("load-turns");
+    return names.map((name) => {
+      const r = wait(
+        (i) => (down ? `${i} < 1 ? 90 : 45` : "90"),
+        (i) => (down ? `${i} < 1 ? 95 : 44` : "95"),
+        {
+          start: "busy 90 30 10 60",
+          // Each run's clock starts anew, so an earlier turn's mark stays for the next run.
+          setup: "check_gate_beat() { tick; }; rmdir() { :; }",
+          env: { RISA_LEASE_ROOT: join(root, "leases"), RISA_LOAD_WAIT: String(max) },
+        },
+      );
+      expect(r.out, name).toContain("starting the check's tests");
+      return r.waited;
+    });
+  };
+
+  it("come one in each half minute once the load is down", () => {
+    const at = starts(["a", "b", "c", "d"]);
+    const turns = at.map((s) => Math.floor((1000 + s) / 30));
+    expect(new Set(turns).size).toBe(4);
+    expect(Math.max(...at)).toBeLessThan(15 + 4 * 30);
+  });
+
+  it("come one in each half minute at the limit too, and no later than five minutes past it", () => {
+    const at = starts(["a", "b", "c"], { max: 60, down: false });
+    expect(new Set(at.map((s) => Math.floor((1000 + s) / 30))).size).toBe(3);
+    const many = starts(
+      Array.from({ length: 13 }, (_, i) => `${i}`),
+      { max: 60, down: false },
+    );
+    expect(Math.max(...many)).toBeLessThanOrEqual(60 + 300 + 15);
   });
 });
 

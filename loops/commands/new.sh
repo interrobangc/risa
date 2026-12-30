@@ -220,7 +220,8 @@ slice_slot_wait() {
   [[ ${RISA_LOAD_GATE:-} != off && ${RISA_LEASES:-} != off ]] || return 0
   slice_load=$(RISA_LOAD_LANE=light load_gate)
   load_wait_tick=slice_claim_tick load_ceiling_wait "slice $topic-$n" "${RISA_SLICE_WAIT:-1800}" "$slice_load"
-  ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load")
+  ((load_waited == 0)) || slice_waits+=("${load_waited}s for the load${load_gave_up:+, still over the most anything starts on}")
+  [[ -z $load_gave_up ]] || start_over_told "slice" "$topic-$n: $load_gave_up"
 }
 
 # Every refusal before the worktree, in the order they have always been checked (build's newFirst): the
