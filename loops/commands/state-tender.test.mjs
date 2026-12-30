@@ -1,18 +1,16 @@
 // The state tender's front (commands/state-tender.ts) as its process: `run` publishes a fictional
 // machine's facts to a test hub with the real scanners until it is stopped, `facts` prints the same kinds
 // once, and any other word is refused.
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
 import { lockHolder } from "../shared/pid-lock.ts";
 import { connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { tellStuck } from "./stuck-turns.ts";
 
 const FRONT = join(import.meta.dirname, "state-tender.ts");
 
@@ -122,28 +120,4 @@ it("refuses any other word with the usage, exit 2", () => {
   const r = runGroup(process.execPath, [FRONT, "tend"], { env, encoding: "utf8", limit: 60 });
   expect(r.status).toBe(2);
   expect(String(r.stderr)).toMatch(/^usage: .*state-tender\.ts run\|facts/);
-});
-
-it("turns that stay off the hub are one report a day from each machine in their project", async () => {
-  const { home, env } = world();
-  const repo = join(home, "bakery");
-  const { inbox: _, ...config } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
-  writeFileSync(join(repo, "risa.json"), JSON.stringify({ ...config, name: "bakery" }));
-  const what = {
-    project: "bakery",
-    session: "oven",
-    file: join(home, "oven.jsonl"),
-    why: "refused",
-    since: 0,
-  };
-  const repos = new Map([["bakery", repo]]);
-  const day = 24 * 60 * 60_000;
-  const other = { ...env, RISA_MACHINE_NAME: "scullery" };
-  const tell = (/** @type {any} */ over, /** @type {any} */ by) =>
-    tellStuck({ ...what, kind: "aside", ...over }, { repos, env, ...by });
-  for (const by of [{ now: day }, { now: day + 1 }, { now: 2 * day }, { now: day, env: other }])
-    expect(await tell({}, by)).toBe(true);
-  const asks = readdirSync(join(repo, ".loops", ".asks")).filter((f) => /^a\d+\.json$/.test(f));
-  expect(asks).toHaveLength(3);
-  expect(await tell({ project: "gone" }, { now: day })).toBe(false);
 });

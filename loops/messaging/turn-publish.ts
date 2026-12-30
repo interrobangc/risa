@@ -40,9 +40,6 @@
 //   told to LOG and leaves the rest going. Returns { sent: turns sent, failed: sources that
 //   failed }.
 //
-// - A source that fails for ten minutes on end for a reason of its own is told once through TELLSTUCK
-//   (turn-stuck.ts, RISA-6070). STUCK is the caller's as CURSORS is.
-//
 // - Drafts (offload-hub-turns-3, RISA-4208): each scan, after a live Codex source's turns and in
 //   an attempt of its own (RISA-4308), its draft file (`turnFiles.draft`) is read; a text differing
 //   from the cursor's draft goes to `turns.draft` and is remembered. The cursor's draft is unknown
@@ -59,8 +56,6 @@ import { dirname, join } from "node:path";
 import { adapterFor, adapters, unknownProgram } from "../providers/door.ts";
 import type { RunTurn } from "../providers/door.ts";
 import { HubOld } from "../store/hub-db.ts";
-import { stuckNotes } from "./turn-stuck.ts";
-import type { Held, Stuck, StuckTurns } from "./turn-stuck.ts";
 
 type Draft = { run: string; n: number; text: string };
 
@@ -291,38 +286,29 @@ function asidePath(source: Source): string {
   }
 }
 
-/** A gone Codex session's turns file renamed aside: its new path, and whether there was one to move. */
-function moveAside(source: Source): { aside: string; moved: boolean } {
+/**
+ * A gone Codex session's turns file renamed aside, its cursor (with its sent draft) moved with it,
+ * and its draft file removed; a missing turns file leaves only the cursor to drop, or, with a sent
+ * draft, to move. No hub call.
+ */
+function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): void {
+  const source = cursor.source!;
   const aside = asidePath(source);
+  let moved = true;
   try {
     renameSync(source.file, aside);
   } catch (e) {
     // fallback: no turns file (never written, or already set aside) leaves nothing to read
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    return { aside, moved: false };
+    moved = false;
   }
-  return { aside, moved: true };
-}
-
-/**
- * A gone Codex session's cursor (with its sent draft) moved to its turns file ASIDE, and its draft file removed; one
- * that wasn't MOVED, missing, leaves only the cursor to drop, or, with a sent draft, to move. No hub call.
- */
-function dropGone(
-  key: string,
-  cursor: Cursor,
-  cursors: Map<string, Cursor>,
-  { aside, moved }: { aside: string; moved: boolean },
-): void {
-  const source = cursor.source!;
+  rmSync(ownFiles(source).draft(dirname(source.file), source.session), { force: true });
   cursors.delete(key);
   // With no file, a sent or unknown draft still needs its clear: the cursor names the aside path for the aside pass.
   if (moved || cursor.draft !== null) {
     const asideSource = { ...source, file: aside, aside: true };
     cursors.set(keyOf(asideSource), { ...cursor, source: asideSource });
   }
-  // Last: were it to fail with the cursor in place, a new session's file would be read from there.
-  rmSync(ownFiles(source).draft(dirname(source.file), source.session), { force: true });
 }
 
 /**
@@ -400,12 +386,9 @@ export async function publishTurns({
   dirs: allDirs,
   unread = new Set(),
   at = Date.now(),
-  now = Date.now(),
   machine,
   cursors,
   refused = new Set(),
-  stuck = new Map(),
-  tellStuck = async () => true,
   call,
   log = (line: string) => console.error(line),
 }: {
@@ -414,23 +397,16 @@ export async function publishTurns({
   /** The projects, as SCANNED and DIRS name them, whose config failed to load this scan. */
   unread?: Set<string>;
   at?: number;
-  /** The clock now: AT stands still while the rows can't be made afresh. */
-  now?: number;
   machine: string;
   cursors: Map<string, Cursor>;
   /** The sessions whose refused draft clear or unknown program was logged, kept by the caller as CURSORS is. */
   refused?: Set<string>;
-  /** What fails on end, by its name in the log, kept by the caller as CURSORS is. */
-  stuck?: Map<string, Stuck>;
-  /** Tells the project of one, and answers whether it did; never throws. Not waited for. */
-  tellStuck?: (what: StuckTurns) => Promise<boolean>;
   call: Call;
   log?: (line: string) => void;
 }): Promise<{ sent: number; failed: number }> {
   const deps: Deps = { machine, cursors, refused, call, log };
   let sent = 0;
   let failed = 0;
-  const notes = stuckNotes({ stuck, tell: tellStuck, now });
   /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. Whether it went well. */
   const attempt = async (what: () => Promise<number>, who: string, verb = "not sent") => {
     try {
@@ -443,10 +419,6 @@ export async function publishTurns({
     }
   };
   const turnsOf = (s: Source) => `turns of ${s.project}/${s.session} (${s.file})`;
-  const kindOf = (s: Source & { aside?: boolean }) => (!turnFilesOf(s) ? "log" : s.aside ? "aside" : "live");
-  /** WHAT's answer, a failure of it noted as what keeps S's turns from the hub. */
-  const noting = <T>(s: Source, what: () => Promise<T> | T, kind: Held["kind"] = kindOf(s)) =>
-    notes.noting(turnsOf(s), { project: s.project, session: s.session, file: s.file, kind }, what);
 
   // An unread project's name may be only its folder's: nothing is sent or settled under it, and its
   // sources are known by their sessions folder (RISA-4431).
@@ -478,14 +450,9 @@ export async function publishTurns({
   /** The runs of SOURCE's turns not yet sent; null where they can't be read. */
   const runsOf = (source: Source) => {
     try {
-      const runs = new Set<string>();
-      // A read gives a part of a long file.
-      for (let from = cursors.get(keyOf(source))?.offset ?? 0; ;) {
-        const { turns, end } = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
-        for (const t of turns) runs.add(t.run);
-        if (end === from) return runs;
-        from = end;
-      }
+      const from = cursors.get(keyOf(source))?.offset ?? 0;
+      const { turns } = adapterFor(source).wrote.turns(source.file, { from, log: () => {} });
+      return new Set(turns.map((t) => t.run));
     } catch {
       // fallback: any run may be in it; the read that sends it says why it failed
       return null;
@@ -504,16 +471,18 @@ export async function publishTurns({
     behind.set(sessionOf(source), runs && new Set([...(before ?? []), ...runs]));
   };
   for (const [project, sessions] of dirs) {
-    const file = join(sessions, ".headless");
-    const who = `turns files of ${project} (${file})`;
-    const list = () => {
-      const scanned = projects.has(project);
-      discoverTurns(project, sessions, { scanned, at, live, cursors, found: asides });
-      return 0;
-    };
     const isListed = await attempt(
-      () => notes.noting(who, { project, file, kind: "folder" }, list),
-      who,
+      async () => {
+        discoverTurns(project, sessions, {
+          scanned: projects.has(project),
+          at,
+          live,
+          cursors,
+          found: asides,
+        });
+        return 0;
+      },
+      `turns files of ${project} (${join(sessions, ".headless")})`,
       "not read",
     );
     if (!isListed) unlisted.add(project);
@@ -527,7 +496,7 @@ export async function publishTurns({
     else if (!turnFilesOf(source)) gone.push(source);
     else
       await attempt(async () => {
-        dropGone(key, cursor, cursors, await noting(source, () => moveAside(source), "ended"));
+        setAside(key, cursor, cursors);
         return 0;
       }, turnsOf(source));
   }
@@ -541,16 +510,14 @@ export async function publishTurns({
   for (const [key, cursor] of cursors)
     if (cursor.source?.aside && !asides.has(key)) asides.set(key, { ...cursor.source, aside: true });
   for (const source of asides.values()) {
-    // An older file may be in a folder that wasn't read.
-    const unseen = unlisted.has(source.project) || unreadDirs.has(source.sessions ?? "");
-    if (unseen || mustWait(source)) {
+    if (mustWait(source)) {
       leaveBehind(source);
       continue;
     }
     await attempt(async () => {
       let n: number;
       try {
-        n = await noting(source, () => publishOne(source, deps));
+        n = await publishOne(source, deps);
       } catch (e) {
         leaveBehind(source);
         throw e;
@@ -577,14 +544,14 @@ export async function publishTurns({
 
   for (const source of gone)
     await attempt(async () => {
-      const n = await noting(source, () => publishOne(source, deps));
+      const n = await publishOne(source, deps);
       cursors.delete(keyOf(source));
       return n;
     }, turnsOf(source));
 
   for (const source of live.values()) {
     if (turnFilesOf(source) && (unlisted.has(source.project) || mustWait(source))) continue;
-    await attempt(() => noting(source, () => publishOne(source, deps)), turnsOf(source));
+    await attempt(() => publishOne(source, deps), turnsOf(source));
     if (turnFilesOf(source))
       await attempt(
         async () => {

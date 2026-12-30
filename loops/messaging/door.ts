@@ -56,7 +56,6 @@ export { deliverLocal, send, sendResult, sendResultHere } from "./send.ts";
 export type { Leader, Reader, SendFacts, SendResult } from "./send.ts";
 export { publishTurns } from "./turn-publish.ts";
 export type { Cursor } from "./turn-publish.ts";
-export type { Stuck, StuckTurns } from "./turn-stuck.ts";
 export { OUTBOX, checkoutHere, clearOtherLeads, entries, outboxDir } from "./outbox.ts";
 export type { PickupFacts } from "./pickup.ts";
 export { deliverHere, dropDue } from "./deliver-here.ts";

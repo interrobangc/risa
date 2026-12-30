@@ -11,7 +11,7 @@ import { drainLineFor, planOf } from "../scheduling/door.ts";
 import { runTender, tenderFacts, tenderFault } from "../fleet/door.ts";
 import type { Scanners } from "../fleet/door.ts";
 import { publishTurns } from "../messaging/door.ts";
-import type { Cursor, Stuck } from "../messaging/door.ts";
+import type { Cursor } from "../messaging/door.ts";
 import {
   activityRows,
   presenceFacts,
@@ -28,13 +28,11 @@ import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
 import { rankScan } from "./ask-rank-scan.ts";
 import { providerUsageScan } from "./provider-usage-scan.ts";
 import { tryArgs, tryRanked } from "./state-tender-try.ts";
-import { tellStuck } from "./stuck-turns.ts";
 
 /** The real scanners. The turn publisher's cursors, the processes' account folders and what the accounts' programs said of their limits are kept for their life: one set per tender. KEEP false: a scan that writes nothing on this machine. */
 export function scanners({ keep = true } = {}): Scanners {
   const cursors = new Map<string, Cursor>();
   const refused = new Set<string>();
-  const stuck = new Map<string, Stuck>();
   const seen = new Map();
   return {
     sessions: (o) => scanSessions({ ...o, seen, keep }),
@@ -66,8 +64,6 @@ export function scanners({ keep = true } = {}): Scanners {
         dirs: new Map([...repos].map(([project, path]) => [project, sessionsDirOf(path)])),
         cursors,
         refused,
-        stuck,
-        tellStuck: (what) => tellStuck(what, { repos }),
       }),
     ranked: rankScan,
     usage: keep ? providerUsageScan() : async () => {},

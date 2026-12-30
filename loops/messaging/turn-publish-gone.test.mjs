@@ -1,10 +1,10 @@
 // The turn publisher's gone rule (loops/messaging/turn-publish.ts, RISA-4304, RISA-4307) on one
 // freshHub for the file: a failed scan loses no session, and a gone Codex session is set aside
 // before any hub call. Projects, machines, sessions and runs are fictional.
-import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HubDown, HubOld, connect } from "../store/hub-db.ts";
+import { HubOld, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { publishTurns } from "./turn-publish.ts";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -140,109 +140,6 @@ describe("publishTurns' gone rule", () => {
     expect(await pr.scan(pr.rows, { call: once })).toMatchObject({ sent: 2, failed: 0 });
     expect(await pr.stored()).toHaveLength(2);
     expect(pr.asides()).toEqual([]);
-  });
-
-  /** A call whose appends fail. */
-  const failingAppend = async (/** @type {string} */ op, /** @type {any} */ args) => {
-    if (op === "turns.append") throw new Error("hub down");
-    return call(op, args);
-  };
-
-  it("reads a new session's file from its start though the old one's draft file couldn't be removed", async () => {
-    const pr = project();
-    writeFileSync(pr.turns, pr.line("thr-1", 0, "Old."));
-    await pr.scan(pr.rows);
-    // A folder in its place isn't removed as a file is.
-    mkdirSync(pr.draft);
-    expect(await pr.scan([])).toMatchObject({ failed: 1 });
-    rmSync(pr.draft, { recursive: true });
-    writeFileSync(
-      pr.turns,
-      pr.line("thr-2", 0, "A new cask, filled and sealed.") + pr.line("thr-2", 1, "Done."),
-    );
-    expect(await pr.scan(pr.rows)).toEqual({ sent: 2, failed: 0 });
-  });
-
-  it("holds a later file back for a turn far into the one before it", async () => {
-    const pr = project();
-    writeFileSync(
-      pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl"),
-      pr.line("thr-1", 0, "Racked.") +
-        pr.line("thr-1", 1, "x".repeat(9 * 1024 * 1024)) +
-        pr.line("thr-2", 0, "Corked."),
-    );
-    writeFileSync(pr.turns, pr.line("thr-2", 900, "Sold."));
-    let fails = 1;
-    const once = async (/** @type {string} */ op, /** @type {any} */ args) =>
-      (op === "turns.append" && fails-- > 0 ? failingAppend : call)(op, args);
-    expect(await pr.scan(pr.rows, { call: once })).toMatchObject({ sent: 0, failed: 1 });
-    expect(await pr.scan(pr.rows)).toMatchObject({ sent: 4, failed: 0 });
-  });
-
-  it("sends no file set aside while the folder can't be listed: an older one may be in it", async () => {
-    const pr = project();
-    writeFileSync(pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl"), pr.line("thr-1", 0, "Racked."));
-    writeFileSync(pr.turns, "");
-    await pr.scan(pr.rows, { call: failingAppend });
-    writeFileSync(pr.turns, pr.line("thr-1", 900, "Corked."));
-    chmodSync(pr.headless, 0o300);
-    try {
-      expect(await pr.scan([])).toMatchObject({ sent: 0, failed: 1 });
-    } finally {
-      chmodSync(pr.headless, 0o700);
-    }
-    expect(await pr.scan([], { unread: new Set([pr.name]) })).toEqual({ sent: 0, failed: 0 });
-    expect(await pr.scan([])).toEqual({ sent: 2, failed: 0 });
-  });
-
-  it("stores a turn with half a character in it", async () => {
-    const pr = project();
-    writeFileSync(pr.turns, pr.line("thr-1", 0, "a\ud83db"));
-    expect(await pr.scan(pr.rows)).toEqual({ sent: 1, failed: 0 });
-    expect(await pr.stored()).toEqual(["thr-1 0 a\ufffdb"]);
-  });
-
-  it("tells once of a file whose send fails for ten minutes for a reason of its own, not of a hub that is out (RISA-6070)", async () => {
-    const pr = project();
-    // The hub keeps a turn's number in 31 bits.
-    writeFileSync(pr.turns, pr.line("thr-1", 2 ** 31, "Racked."));
-    const stuck = new Map();
-    /** @type {any[]} */
-    const told = [];
-    let tells = false;
-    const start = Date.now();
-    const scanAt = (/** @type {number} */ minute, /** @type {any} */ opts = {}) =>
-      pr.scan(pr.rows, {
-        now: start + minute * 60_000,
-        stuck,
-        tellStuck: async (/** @type {any} */ what) => {
-          told.push(what);
-          return tells;
-        },
-        ...opts,
-      });
-    const scans = async (/** @type {number[]} */ minutes, /** @type {any} */ opts = {}) => {
-      for (const m of minutes) expect(await scanAt(m, opts)).toMatchObject({ sent: 0, failed: 1 });
-    };
-    const out = async () => {
-      throw new HubDown("the hub is out");
-    };
-    await scans([0, 5, 10, 15], { call: out });
-    expect([told, stuck.size]).toEqual([[], 0]);
-    await scans([20, 25]);
-    expect(told).toEqual([]);
-    // A telling that failed is tried again ten minutes on, one that went well never.
-    await scans([30, 35]);
-    expect(told).toMatchObject([
-      { session: "cellar-cask", file: pr.turns, kind: "live", since: start + 20 * 60_000 },
-    ]);
-    tells = true;
-    await scans([40, 45, 50, 55]);
-    expect(told).toHaveLength(2);
-    // Sent at last, it is forgotten: the next failure counts from its own start.
-    writeFileSync(pr.turns, pr.line("thr-2", 0, "Corked."));
-    expect(await scanAt(56)).toMatchObject({ sent: 1, failed: 0 });
-    expect(stuck.size).toBe(0);
   });
 
   it("starts a new session of the same name from offset 0 and keeps its own draft when the old one's aside is sent", async () => {
