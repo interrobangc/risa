@@ -1,6 +1,6 @@
 // Which commands wait their turn for a check lease when a job starts them (RISA-5772).
 import { describe, expect, it } from "vitest";
-import { checkWeight, commandsOf } from "./heavy-command.ts";
+import { checkWeight, commandsOf, heavyRefusal } from "./heavy-command.ts";
 
 const SCRIPTS = /** @type {Record<string, string>} */ ({
   lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
@@ -158,4 +158,63 @@ describe("any other", () => {
       ["j"],
     ]);
   });
+});
+
+describe("a session's shell (RISA-6020)", () => {
+  const light = ["pnpm format:check", "make docs"];
+  const refusal = (/** @type {string} */ text) => heavyRefusal(text, { ...project, light }, "risa");
+
+  it.each([
+    // Words that only name a check.
+    "grep -rn 'pnpm typecheck' docs",
+    "echo pnpm typecheck",
+    'git commit -m "fix: pnpm lint and tsc --noEmit pass"',
+    "git commit -F - <<'EOF'\nfix: a lamp\n\npnpm typecheck\npnpm test\nEOF",
+    "cat > plan.md <<EOF\npnpm lint\nEOF\ngit add plan.md",
+    "cat <<-'A B' >> x.md\n\tpnpm lint\n\tA B\necho done",
+    "ls # then pnpm typecheck",
+    "git log <<< 'pnpm lint'",
+    // What can't be told.
+    'pnpm exec vitest run "$FILES"',
+    "pnpm exec eslint $(git diff --name-only)",
+    'eval "$CMD"',
+    "bash scripts/all.sh",
+    "echo 'unclosed && pnpm lint",
+    // Light, or queued already.
+    "pnpm exec vitest run apps/web/a.test.ts",
+    "pnpm exec eslint src/a.ts src/b.ts",
+    "risa job start -- pnpm typecheck",
+    "cd apps && risa job start --label types -- bash -c 'pnpm typecheck && pnpm lint'",
+    "risa check-and-land lamp -m 'feat: a lamp'",
+    "risa lease run -- pnpm lint",
+    // The project's own light ones, with what follows.
+    "pnpm format:check",
+    "pnpm format:check docs && make docs",
+  ])("runs %j", (text) => {
+    expect(refusal(text)).toBe("");
+  });
+
+  it.each([
+    ["pnpm typecheck", "risa job start -- pnpm typecheck"],
+    ["pnpm exec vitest run apps/web", "risa job start -- pnpm exec vitest run apps/web"],
+    [
+      "cd /work && pnpm exec tsc -b 2>&1 | tail -5",
+      "risa job start -- bash -c 'cd /work && pnpm exec tsc -b 2>&1 | tail -5'",
+    ],
+    ["CI=1 pnpm test", "risa job start -- bash -c 'CI=1 pnpm test'"],
+    ["cat <<EOF\nx\nEOF\npnpm lint", "risa job start -- bash -c 'cat <<EOF\nx\nEOF\npnpm lint'"],
+    // Queued by itself: a job refuses the two together.
+    ["pnpm lint && risa check-and-land lamp", "risa job start -- pnpm lint"],
+  ])("refuses %j with the line that queues it", (text, line) => {
+    expect(refusal(text)).toContain(`\n  ${line}\n`);
+  });
+
+  it("goes by the whole word of a light check, and by none the project doesn't name", () => {
+    expect(refusal("pnpm format:check-all && pnpm lint")).not.toBe("");
+    expect(heavyRefusal("pnpm format:check", project, "risa")).not.toBe("");
+  });
+});
+
+it("a job starts the project's own light check at once (RISA-6020)", () => {
+  expect(checkWeight(["pnpm", "format:check"], { ...project, light: ["pnpm format:check"] })).toBe("light");
 });

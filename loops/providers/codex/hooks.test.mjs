@@ -155,6 +155,23 @@ describe("Codex hook input", () => {
     expect(runHook(JSON.stringify(codexInput("PreToolUse", "ls")), {})).toBe("");
   });
 
+  // RISA-6020: a heavy check waits in the check queue, whatever program types it.
+  it("a PreToolUse heavy check is denied, in the folder it is typed in, and runs with leases off", () => {
+    const root = realpathSync(testTempDir("codex-hooks-heavy-"));
+    writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: { types: "tsc --noEmit" } }));
+    const typed = (/** @type {string} */ command, env = {}) =>
+      runHook(JSON.stringify(codexInput("PreToolUse", command, { cwd: root })), {
+        RISA_CONFIG: join(root, "none.json"),
+        ...env,
+      });
+    expect(JSON.parse(typed("pnpm types")).hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("job start -- pnpm types\n"),
+    });
+    expect(typed("pnpm other")).toBe("");
+    expect(typed("pnpm types", { RISA_LEASES: "off" })).toBe("");
+  });
+
   it("a PostToolUse through the `-c` table's command, with a job's session env, writes the job's heartbeat", () => {
     const root = realpathSync(testTempDir("codex-hooks-beat-"));
     const loops = join(root, "main", ".loops");

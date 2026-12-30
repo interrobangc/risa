@@ -4,6 +4,14 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A heavy check typed straight into a session's shell is refused,** in every project, for Claude and Codex sessions alike: a type check, a build, a whole lint or formatting, a folder of tests, and the checks the config names. The refusal gives the line that queues it (`risa job start -- <the command>`). Tests and lint on files named one by one, `risa`'s own checks, and what jobs, landings, hooks and scripts start underneath run as before; so does a command that can't be read, and a headless slice's. A project whose own light check is refused (`pnpm format:check`) names it in its config's `commands.light`, once its pin reads that key (RISA-6020)
+
+### Other changes
+
+- **`risa browser --changed` asks for no check where only the Risa pin moved** (`package.json`, `pnpm-lock.yaml`), whatever the project's rules say of those files. A project does nothing (RISA-6072)
+
 ## v0.63.0
 
 ### Changes a project may need to act on

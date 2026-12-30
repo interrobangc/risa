@@ -32,6 +32,7 @@ function turn(
     startWatch: vi.fn(),
     sliceHandoff: vi.fn(),
     storeTopic: vi.fn(() => true),
+    heavyCheck: vi.fn((/** @type {string} */ command) => (command === "fictional-types" ? "Queue it." : "")),
     failedLine: vi.fn((/** @type {string} */ why) => `Fictional end: ${why}`),
   };
   const env = childEnv({
@@ -105,6 +106,40 @@ describe("the context watch on the facts it is handed", () => {
         /** @type {unknown[]} */ (t.facts.startWatch.mock.calls[0])[2]
       );
       expect(hookTurn(JSON.stringify(input), t.facts, env, NOW).output).toBe("");
+      expect(said.mock.calls.join("")).toContain("fictional fault");
+    } finally {
+      said.mockRestore();
+    }
+  });
+
+  it("refuses a heavy check typed into the shell, asked for its command and folder (RISA-6020)", () => {
+    const bash = (/** @type {string} */ command) => ({
+      ...{ hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "b1", cwd: "/work" },
+      tool_input: { command },
+    });
+    const t = turn("prd-acme", "prd", 1000, bash("fictional-types"));
+    expect(t.facts.heavyCheck.mock.calls[0]?.slice(0, 2)).toEqual(["fictional-types", "/work"]);
+    expect(JSON.parse(t.output).hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: "Queue it.",
+    });
+    // Nothing is asked of a call that has ended.
+    expect(turn("prd-acme", "prd", 1000, bash("ls")).asked).toEqual({ startWatch: 1, heavyCheck: 1 });
+    expect(turn("prd-acme", "prd", 1000, { ...bash("ls"), hook_event_name: "PostToolUse" }).asked).toEqual({
+      startWatch: 1,
+      wake: 1,
+    });
+  });
+
+  it("lets the call go when the check queue's guard fails, saying so", () => {
+    const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      const input = { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } };
+      const t = turn("prd-acme", "prd", 1000, input);
+      t.facts.heavyCheck.mockImplementation(() => {
+        throw new Error("fictional fault");
+      });
+      expect(hookTurn(JSON.stringify(input), t.facts, childEnv({}), NOW).output).toBe("");
       expect(said.mock.calls.join("")).toContain("fictional fault");
     } finally {
       said.mockRestore();

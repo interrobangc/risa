@@ -3,6 +3,8 @@
 // lint on files named one by one, and formatting them. Heavy: any of these that names a folder, a filter or
 // nothing, a type check, a build, and the project's own whole checks. Only the command's words are
 // read, with the scripts of the package it runs in: what a script file of its own starts isn't known.
+// A session's own shell is held to the same (RISA-6020): heavyRefusal, for the hook on its calls.
+import { shellWord } from "../shared/rerun-words.ts";
 
 /** What the judge asks of the project. */
 export type Project = {
@@ -12,6 +14,10 @@ export type Project = {
   isFile: (path: string, dir: string) => boolean;
   /** The project's own whole checks, as typed (its config's `check`, `staticCheck` and the like). */
   whole: string[];
+  /** The project's own light checks, as typed (its config's `commands.light`): never heavy, whatever follows them. */
+  light?: string[];
+  /** Whether a run on what a variable or a substitution names passes for light: what it names can't be read here. */
+  lenient?: boolean;
 };
 
 /** More files than this named to one run aren't the changed code's own tests. */
@@ -44,10 +50,20 @@ const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 /** Risa's commands that wait their turn themselves. */
 const OWN_TURN = /^(?:check|check-and-land|land|browser|lease)$/;
 
-/** TEXT's simple commands, each its words with their quotes gone; an operator of the shell ends one. */
+/** The heredoc opened by the `<<` before AT in TEXT: the line that ends it, whether tabs may stand before that (`<<-`), and where its word ends. */
+function heredocAt(text: string, at: number): { ends: string; tabs: boolean; after: number } {
+  const m = /^(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])*)/.exec(text.slice(at))!;
+  return { ends: m[2]!.replace(/['"\\]/g, ""), tabs: m[1] === "-", after: at + m[0].length };
+}
+
+/**
+ * TEXT's simple commands, each its words with their quotes gone; an operator of the shell ends one. A comment
+ * and a heredoc's body are no commands.
+ */
 export function commandsOf(text: string): string[][] {
   const out: string[][] = [[]];
   let word: string | null = null;
+  let docs: { ends: string; tabs: boolean }[] = [];
   const end = () => {
     if (word !== null) out.at(-1)!.push(word);
     word = null;
@@ -68,7 +84,28 @@ export function commandsOf(text: string): string[][] {
       word = (word ?? "") + text.slice(i, to);
       i = to - 1;
     } else if (c === "\\") word = (word ?? "") + (text[++i] ?? "");
-    else if (
+    else if (c === "#" && word === null) {
+      const line = text.indexOf("\n", i);
+      i = (line < 0 ? text.length : line) - 1;
+    } else if (text.startsWith("<<<", i)) {
+      word = (word ?? "") + "<<<";
+      i += 2;
+    } else if (text.startsWith("<<", i)) {
+      const doc = heredocAt(text, i + 2);
+      docs.push(doc);
+      i = doc.after - 1;
+    } else if (c === "\n" && docs.length) {
+      end();
+      if (out.at(-1)!.length) out.push([]);
+      for (const { ends, tabs } of docs)
+        for (let line: string | null = null; line !== ends && i < text.length;) {
+          const next = text.indexOf("\n", i + 1);
+          line = text.slice(i + 1, next < 0 ? text.length : next);
+          if (tabs) line = line.replace(/^\t+/, "");
+          i = next < 0 ? text.length : next;
+        }
+      docs = [];
+    } else if (
       (/[;&|\n()]/.test(c) && !(c === "&" && /[<>]/.test(text[i - 1] ?? ""))) ||
       // A brace groups commands only as a word of its own: not in `{}` or `{a,b}`.
       (/[{}]/.test(c) && word === null && /^(?:$|[\s;)&|])/.test(text.slice(i + 1, i + 2)))
@@ -102,6 +139,7 @@ const NAMED_TEST = /[\w-]\.\w[\w.-]*\.[cm]?[jt]sx?$/;
 /** Whether WORD names one file: it is there, and for a test run (whose words pick every path that has them, `page.test.ts` one in each folder) has its folder. */
 function isOneFile(word: string, { project, dirs }: Ground, tests: boolean): boolean {
   const path = word.replace(/:\d+$/, "");
+  if (project.lenient && /[$`]/.test(path)) return true;
   if (DIRTY.test(path) || (tests && !/[^./][^/]*\//.test(path))) return false;
   return dirs.some((dir) => (dir === null ? NAMED_TEST.test(path) : project.isFile(path, dir)));
 }
@@ -208,6 +246,7 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
+  if (project.light?.some((w) => `${text} `.startsWith(`${w.trim()} `))) return "light";
   if (project.whole.some((w) => w.trim() === text)) return "heavy";
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
@@ -269,3 +308,25 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
 /** What CMD, a command's words typed in PROJECT, is. */
 export const checkWeight = (cmd: string[], project: Project): Weight =>
   weightOf(cmd, { project, dirs: [""] }, 0);
+
+/**
+ * Why a session's shell may not run COMMAND in PROJECT itself, or "": it has a heavy check, which waits its turn
+ * in the machine's check queue. The words give the line that queues it, on RISA, the command's name here.
+ */
+export function heavyRefusal(command: string, project: Project, risa: string): string {
+  const judge = { ...project, lenient: true };
+  const weight = weigh(command, { project: judge, dirs: [""] }, 0);
+  if (weight !== "heavy" && weight !== "mixed") return "";
+  const queued = (words: string[]) => `${risa} job start -- ${words.map(shellWord).join(" ")}`;
+  const why = `Not run: a heavy check (a type check, a build, a whole lint, a folder of tests) waits its turn in the machine's check queue, never straight in a shell.`;
+  const own = `Tests and lint on files named one by one run here. A check of the project's that is light goes in its config's \`commands.light\`.`;
+  const parts = commandsOf(command);
+  if (weight === "mixed") {
+    const heavy = parts.filter((words) => weightOf(words, { project: judge, dirs: [""] }, 0) === "heavy");
+    const lines = heavy.map((words) => `  ${queued(words)}`);
+    return `${why} This line also has a command that waits its own turn, so queue the heavy part by itself:\n${lines.join("\n")}\n${own}`;
+  }
+  // One command of plain words is queued as it is; any other through a shell, with its own text.
+  const plain = parts.length === 1 && parts[0]!.join(" ") === command.trim() && !/[$`*?~<>=#]/.test(command);
+  return `${why} Run this instead, and read it by its job when it ends:\n  ${queued(plain ? parts[0]! : ["bash", "-c", command])}\n${own}`;
+}
