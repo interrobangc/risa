@@ -7,25 +7,24 @@ import { TEST_FILE } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS, ciListPaths, driftSkipped, migrationsFolder } from "./ci-paths.ts";
 
 /**
- * `diff-tree --stdin -z`'s OUT for the tree PAIRS, a line each as it was given them: the files that differ in
- * each. An answer starts with its own pair's line, looked for in turn: a file's name can't hold the id of the
- * tree that holds the file, so none is taken for one.
+ * `diff-tree --stdin --name-status -z`'s OUT for the tree PAIRS, a line each as it was given them: the files that
+ * differ in each. A file comes as its status, one letter, and its name, so no name is taken for a pair's line.
  */
 function changedIn(pairs: string[], out: string): string[][] {
+  const file = /[A-Z]\0([^\0]+)\0/y;
   let at = 0;
-  return pairs.map((pair, i) => {
+  const found = pairs.map((pair) => {
     if (!out.startsWith(pair, at)) throw new Error("git diff-tree's answer isn't in the order asked");
     at += pair.length;
-    const next = pairs[i + 1];
     const files: string[] = [];
-    while (at < out.length && !(next && out.startsWith(next, at))) {
-      const end = out.indexOf("\0", at);
-      if (end < 0) throw new Error("git diff-tree's answer ends midway");
-      files.push(out.slice(at, end));
-      at = end + 1;
+    for (file.lastIndex = at; ; at = file.lastIndex) {
+      const one = file.exec(out);
+      if (!one) return files;
+      files.push(one[1]!);
     }
-    return files;
   });
+  if (at !== out.length) throw new Error("git diff-tree's answer can't be read to its end");
+  return found;
 }
 
 /**
@@ -83,7 +82,7 @@ export function surelyStale(
     const pairs = were.map((tree) => `${tree} ${now}\n`);
     const changed = changedIn(
       pairs,
-      run(["diff-tree", "--stdin", "-r", "--name-only", "--no-renames", "-z"], pairs.join("")),
+      run(["diff-tree", "--stdin", "-r", "--name-status", "--no-renames", "-z"], pairs.join("")),
     );
     const skipped = new Set(driftSkipped());
     const unseen = (file: string) => code(file) && !skipped.has(file) && !TEST_FILE.test(file);

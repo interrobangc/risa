@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
@@ -155,6 +155,12 @@ beforeEach(() => {
       RISA_MAIN: main,
     },
   };
+});
+
+// A case's stubs go here, never at its end: this runs after a timeout too.
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 const tip = () => git(wt, "rev-parse", "HEAD");
@@ -328,12 +334,8 @@ exec ${real} "$@"
     writeFileSync(join(at, "bin/git"), holds, { mode: 0o755 });
     vi.stubEnv("PATH", env.PATH);
     vi.stubEnv("CASE", kase);
-    try {
-      const r = await land(["--stop-at-ready"]);
-      expect(r.code, r.text).toBe(0);
-    } finally {
-      vi.unstubAllEnvs();
-    }
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
     expect(readFileSync(seen, "utf8")).toMatch(/^tests start$/m);
     expect(readFileSync(seen, "utf8")).toMatch(/^review /m);
   });
@@ -1306,11 +1308,26 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
   });
 
-  it("says how long a slow step took, and how much of it was the wait for a lease (RISA-5849)", () => {
-    expect(tookLine("static check", 323, 41)).toMatch(/static check\b.*\b323 s.*\b282 s/);
-    expect(tookLine("pr", 74)).toMatch(/74 s$/);
-    expect(tookLine("static check", 40, 41)).toMatch(/40 s$/);
+  it("says how long a slow step took, and the wait for its lease alone, of a check that failed too (RISA-5849)", async () => {
+    expect(tookLine("static check", 323, 282)).toMatch(/static check\b.*\b323 s.*\b282 s/);
+    expect(tookLine("static check", 40, 1)).toMatch(/40 s$/);
     expect(tookLine("sync", 2)).toBe(null);
+    // 40 s go by before the check asks for its lease, and its command's mark says its turn came 20 s after that.
+    const real = Date.now.bind(Date);
+    let ahead = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + ahead);
+    on(
+      "lease",
+      `while [ "$1" != -- ]; do shift; done; : > "$5"
+perl -e 'utime time + 60, time + 60, shift' "$5"; exit 2`,
+    );
+    const lines = [];
+    const out = (/** @type {string} */ line) => {
+      lines.push(line);
+      if (line === "check-and-land: static check") ahead = 40_000;
+    };
+    expect((await land([], { out })).code).toBe(1);
+    expect(lines.find((l) => l.includes("static check: took"))).toMatch(/\b(19|20|21) s of it waiting/);
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
