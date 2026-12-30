@@ -207,7 +207,6 @@ import {
 } from "../attention/door.ts";
 import type { Ask, AsksAt, Word } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
-import { STUCK_IDLE_OPTIONS } from "../dispatch/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR, callerIdentity, factsPaths } from "../sessions/door.ts";
 import type { ProjectSession } from "../sessions/door.ts";
@@ -247,6 +246,10 @@ function answering(main: string): string | null {
     return fail(`${e instanceof Error ? e.message : String(e)}; nothing was answered`);
   }
 }
+
+/** Whether ANSWER ends an idle lane. The dispatcher's door loads for this alone, never as an ask starts. */
+const endsIdleLane = async (answer: string) =>
+  answer === (await import("../dispatch/door.ts")).STUCK_IDLE_OPTIONS[0];
 
 /**
  * `answer <id> <option…> [--said "<words>" | --order <p-id>]`, or `--settled`: from a session, the user's question
@@ -295,7 +298,7 @@ async function answer(argv: string[]) {
     ...marks,
     session,
     word,
-    closeOut: session !== null && kindOfName(session) === "tender" && picked === STUCK_IDLE_OPTIONS[0],
+    closeOut: session !== null && kindOfName(session) === "tender" && (await endsIdleLane(picked)),
     ...(settled ? { settled, by, coordinated } : {}),
   });
   const how = settled ? "settled" : marks.acceptedBy ? "accepted" : "answered";

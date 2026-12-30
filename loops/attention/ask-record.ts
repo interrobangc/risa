@@ -237,7 +237,7 @@ export const isUsers = (ask: Ask): boolean => needsUser(ask) || ask.card === tru
 export const noOrderOn = (name: string, card: boolean, answer: string): string | null => {
   const own = `it takes the user's own words (--said "<their words>")`;
   if (card) return `${name} is a card: a standing order alone never approves one; ${own}`;
-  return /^\s*tag v\d/i.test(answer)
+  return /^tag v\d+\.\d+\.\d+\S*$/i.test(answer.trim())
     ? `${name} proposes a release: a standing order alone never says yes to one; ${own}`
     : null;
 };
