@@ -61,6 +61,7 @@ const sameDir = (a: string, b: string): boolean => {
   try {
     return realpathSync(a) === realpathSync(b);
   } catch {
+    // fallback: a missing folder is no folder's double
     return false;
   }
 };

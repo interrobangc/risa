@@ -1,12 +1,4 @@
 {
-  "backlog/doctor.ts": 1,
-  "backlog/inbox/backlog-inbox.ts": 1,
-  "backlog/inbox/origin.ts": 4,
-  "backlog/moves/backlog-move.ts": 3,
-  "backlog/moves/backlog-to-hub.ts": 2,
-  "backlog/moves/inbox-move.ts": 3,
-  "backlog/run.ts": 2,
-  "backlog/statuses.ts": 1,
   "ci/backlog-calls.mjs": 1,
   "ci/blame.mjs": 1,
   "ci/ci-commits.mjs": 1,
@@ -104,6 +96,5 @@
   "loops/tooling-run.ts": 2,
   "loops/usage/collect.ts": 1,
   "loops/usage/cost-standing.ts": 6,
-  "loops/usage/limits.ts": 2,
-  "release/ship.ts": 2
+  "loops/usage/limits.ts": 2
 }

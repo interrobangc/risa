@@ -16,6 +16,7 @@ import * as fmt from "./items.ts";
 import { inboxStore, planningStore } from "../loops/config/config.ts";
 import type { loadConfig } from "../loops/config/config.ts";
 import { limitOf } from "../loops/shared/deadline.ts";
+import { gitMissingPath } from "../loops/shared/is-main.mjs";
 
 /** A project's config and the file it is from, as loadConfig gives them. */
 export type LoadedConfig = Pick<ReturnType<typeof loadConfig>, "config" | "path">;
@@ -160,6 +161,7 @@ const tryGit = (cwd: string, ...args: string[]): string | null => {
   try {
     return git(cwd, ...args);
   } catch {
+    // fallback: null is this call's contract: each caller handles a git that failed
     return null;
   }
 };
@@ -255,7 +257,11 @@ export function newRun(
     headText: (rel) => {
       try {
         return gitRaw(mainCheckout, ["show", `HEAD:${rel}`]);
-      } catch {
+      } catch (e) {
+        const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+        // A repo with no commit yet holds no file either.
+        if (!gitMissingPath(why) && !/^fatal: invalid object name '/m.test(why))
+          warn(`backlog: reading ${rel} at HEAD failed: ${why.split("\n").at(-1)}`);
         return null;
       }
     },
