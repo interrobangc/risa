@@ -178,7 +178,7 @@ export function startRule(facts: PickFacts, view: PickView) {
   const mayStart = planned.filter((r) => !startBlock(r) && !holds(r.topic, startKind(r)));
   const strong = mayStart.filter((r) => !short(r));
   // The urgent topic first, whatever its row; then row order.
-  const startPick = strong.find(urgent) ?? strong[0] ?? null;
+  const startPick = (strong.find(urgent) ?? strong[0] ?? null) as PickRow | null;
 
   return { unmet, startBlock, spent, planned, startPick };
 }
