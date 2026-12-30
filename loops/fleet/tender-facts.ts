@@ -21,7 +21,7 @@
 // their folder), for the turns.
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
+import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
@@ -29,11 +29,11 @@ import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { scanAccounts } from "./state-accounts.ts";
 import type { AccountScanners } from "./state-accounts.ts";
-import { runningRelease } from "./pin.ts";
 import type { Fact } from "./state-facts.ts";
 import { noteSigns, pruneTails, tailFacts } from "./tender-tails.ts";
 import type { Signs } from "./tender-tails.ts";
 import { message } from "./tender-text.ts";
+import { dispatcherFacts } from "./checkout-releases.ts";
 
 type Env = Record<string, string | undefined>;
 /** A live session as a scan sees it: its program's process and what it runs. */
@@ -264,51 +264,6 @@ export function recordFacts(
   return facts;
 }
 
-/** The release the dispatcher with command line ARGS runs, null when it doesn't run from a release's own folder. */
-export function dispatcherRelease(args: string | null, home: string): string | null {
-  const root = /(\/\S.*?)\/loops\/dispatch(?:\.mjs|\/main\.ts)(?:\s|$)/.exec(
-    args?.replace(/^\S+\s+/, "") ?? "",
-  )?.[1];
-  // A folder named by its version alone: a link's target may have moved since the dispatcher started.
-  return root && /^v?\d+\.\d+\.\d+/.test(basename(root)) ? runningRelease(root, home) : null;
-}
-
-/**
- * One `dispatcher` fact per checkout of CHECKOUTS, whoever leads its project: { project (its store name, else
- * CHECKOUTS'), store (whether it has a private store; null: its config doesn't load), pin (its config's
- * risaVersion), up, release (the running dispatcher's; null when it can't be told) }.
- */
-export function dispatcherFacts(
-  checkouts: Scanned["checkouts"],
-  configs: Map<string, Record<string, any> | null | false>,
-  dispatcher: Scanners["dispatcher"],
-  { home, log }: { home: string; log: (line: string) => void },
-): Fact[] {
-  return checkouts.map(([project, path]) => {
-    const config = configs.get(path);
-    let args: string | null | false;
-    try {
-      args = dispatcher(path);
-    } catch (e) {
-      log(
-        `the dispatcher of ${project} (${path}) couldn't be read, published as one of no known release: ${message(e)}`,
-      );
-      args = null;
-    }
-    return {
-      kind: "dispatcher",
-      key: path,
-      fact: {
-        project: config ? storeNameOf(config) : project,
-        store: config === false ? null : Boolean(config && inboxStore(config)),
-        pin: (config && config.risaVersion) || null,
-        up: args !== false,
-        release: args === false ? null : dispatcherRelease(args, home),
-      },
-    };
-  });
-}
-
 /**
  * This machine's facts, from SCANNERS.
  *   accounts: the account facts (scanAccounts), for tests; loadConfig: one repo's config load (tests
@@ -378,7 +333,7 @@ export function tenderFacts(
       ...[...repos].flatMap(([project, path]) =>
         recordFacts({ project, path, log }, scanners.sessionRecords),
       ),
-      ...dispatcherFacts(checkouts, configsByPath, scanners.dispatcher, { home, log }),
+      ...dispatcherFacts(checkouts, configsByPath, scanners.dispatcher, { home, env, log }),
       ...presence,
       ...tails,
     ],

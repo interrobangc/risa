@@ -27,8 +27,17 @@ export function processTable(): ProcTable {
   return table;
 }
 
-/** PID's command line; null when ps can't say. */
-export function commandLine(pid: number, ps: (args: string[]) => string = runPs): string | null {
+/** PID's command line; null when ps can't say, or gives no answer in 5 s. */
+export function commandLine(
+  pid: number,
+  ps = (args: string[]): string =>
+    execFileSync("ps", args, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5_000,
+      killSignal: "SIGKILL",
+    }),
+): string | null {
   try {
     return ps(["-ww", "-o", "args=", "-p", String(pid)]).trim() || null;
   } catch {

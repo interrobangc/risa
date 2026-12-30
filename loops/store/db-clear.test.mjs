@@ -178,7 +178,16 @@ describe("tooOld", () => {
   const checkout = (/** @type {string} */ machine, /** @type {Record<string, any>} */ fact) => ({
     machine,
     kind: "dispatcher",
-    fact: { project: "bakery", store: true, pin: FIRST, up: true, release: FIRST, ...fact },
+    fact: {
+      project: "bakery",
+      store: true,
+      pin: FIRST,
+      linked: FIRST,
+      worktrees: [],
+      up: true,
+      release: FIRST,
+      ...fact,
+    },
   });
 
   it("names a checkout off the lead on an older release, though the lead's digest and its own tender are new", () => {
@@ -200,6 +209,33 @@ describe("tooOld", () => {
       "bakery on scullery",
       "bakery on stable",
     ]);
+  });
+
+  it("names a checkout whose commands run an older release: a worktree's pin, or with no pin the machine's link", () => {
+    const pins = (/** @type {string | null} */ pin) => [{ name: "ovens", pin }];
+    const facts = [
+      tender("galley", FIRST),
+      checkout("attic", { worktrees: pins(OLDER) }),
+      checkout("barn", { pin: null, linked: OLDER }),
+      checkout("cellar", { pin: null, linked: null }),
+      checkout("dairy", { worktrees: pins(null), linked: OLDER }),
+      checkout("galley", { pin: null, worktrees: pins(null) }),
+      checkout("larder", { linked: OLDER, worktrees: pins(FIRST) }),
+      checkout("stable", { worktrees: null }),
+    ];
+    const old = of({ bakery: digest() }, {}, facts);
+    expect(old.map((l) => l.split(" (")[0])).toEqual(
+      ["attic", "barn", "cellar", "dairy", "stable"].map((m) => `bakery on ${m}`),
+    );
+    expect(old[0]).toMatch(/worktree ovens pins 0\.60\.2/);
+  });
+
+  it("names a machine whose tender last scanned it long ago: its facts are of then", () => {
+    const facts = [
+      { ...tender("galley", FIRST), fact: { release: FIRST, scanAgeMs: 4_000 } },
+      { ...tender("larder", FIRST), fact: { release: FIRST, scanAgeMs: 40 * 60_000 } },
+    ];
+    expect(of({ bakery: digest() }, {}, facts)).toEqual([expect.stringMatching(/^larder's.*40 min ago/)]);
   });
 
   it("names a configured project with a store and no digest", () => {

@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { inboxStore, planningStore } from "../config/config.ts";
+import { inboxStore, planningStore, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { digestsNow, runningRelease } from "../fleet/door.ts";
 import { claimsNow } from "../scheduling/door.ts";
@@ -55,7 +55,7 @@ export async function toStore(w: WordRun): Promise<void> {
     worktreeBranches: worktreeBranches(main),
     prefixes: config.branches.prefixes,
     claims: claimsOf(config),
-    project: config.name,
+    project: storeNameOf(config),
     rows: own.topics(),
   };
   const plans = {

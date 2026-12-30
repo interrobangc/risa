@@ -126,7 +126,7 @@ export function hubWatchStep(
     listening === "new" || named || s.lastPickup === undefined || now - s.lastPickup >= PICKUP_SEC * 1000;
   if (pick) s.lastPickup = now;
   const head = moved || listening === "new" || s.fetched === undefined || (s.fetched === false && pick);
-  s.fetched = true;
+  if (head) s.fetched = true;
   const due = [(s.lastPickup as number) + PICKUP_SEC * 1000];
   if (listening === "down" && s.retryAt !== undefined) due.push(s.retryAt);
   return { pickup: pick, head, connect, wait: Math.max(0, Math.min(...due) - now), state: s, line };

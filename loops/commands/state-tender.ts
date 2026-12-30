@@ -44,7 +44,11 @@ export function scanners({ keep = true } = {}): Scanners {
         yield { name, record, pending: readPending(dir, name) };
     },
     dispatcher(path) {
-      const { pid, alive } = dispatcherHere(path);
+      const { pid, alive } = dispatcherHere(path, {
+        unread: (file, e) => {
+          throw new Error(`${file}: ${e.message}`);
+        },
+      });
       return alive && pid !== null ? commandLine(pid) : false;
     },
     readings: ({ repos, accounts, now, env }) =>

@@ -2,7 +2,7 @@
 // from scanners handed in, and what is published when a read fails. The accounts' own facts are
 // state-accounts.test.mjs's, the tails' tender-tails.test.mjs's. The repos, sessions and machine are
 // fictional.
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
@@ -325,8 +325,34 @@ describe("tenderFacts dispatchers (RISA-1827)", () => {
         .filter((f) => f.kind === "dispatcher")
         .map((f) => [f.key, f.fact]);
     const started = `node ${release}/loops/dispatch.mjs --every 60 --service`;
-    const none = { project: "other", store: false, pin: null, up: false, release: null };
-    const mine = { project: "sample", store: true, pin: "0.61.0", up: true };
+    // The `risa` link's release, and a worktree still on an older pin than its main checkout's.
+    mkdirSync(join(release, "bin"));
+    writeFileSync(join(release, "bin/risa"), "");
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    symlinkSync(join(release, "bin/risa"), join(home, ".local/bin/risa"));
+    const ovens = join(sample, ".loops/ovens");
+    mkdirSync(ovens, { recursive: true });
+    writeFileSync(join(ovens, "risa.json"), JSON.stringify({ risaVersion: "0.60.0" }));
+    for (const [name, top] of [
+      ["ovens", ovens],
+      ["gone", join(sample, ".loops/gone")],
+    ]) {
+      mkdirSync(join(sample, ".git/worktrees", name), { recursive: true });
+      writeFileSync(join(sample, ".git/worktrees", name, "gitdir"), `${top}/.git\n`);
+    }
+    writeFileSync(join(release, "package.json"), JSON.stringify({ version: "0.60.0" }));
+    const linked = "0.60.0";
+    const none = {
+      project: "other",
+      store: false,
+      pin: null,
+      linked,
+      worktrees: [],
+      up: false,
+      release: null,
+    };
+    const worktrees = [{ name: "ovens", pin: "0.60.0" }];
+    const mine = { project: "sample", store: true, pin: "0.61.0", linked, worktrees, up: true };
     expect(said((p) => (p === sample ? started : false))).toEqual([
       [sample, { ...mine, release: "v0.60.0" }],
       [other, none],

@@ -51,6 +51,9 @@ export const CLEAR_KINDS: Record<string, FilesOf> = {
   marker: named(MARKER_FILE),
 };
 
+/** A tender whose last good scan is older says nothing of what runs now: it publishes its last facts again. */
+const SCAN_OLD_MS = 120_000;
+
 const isVersion = (release: unknown) => /^v?\d+\.\d+\.\d+/.test(String(release));
 
 /** An age in its largest whole unit: 40 min, 5 h, 3 d. */
@@ -76,8 +79,8 @@ type Fact = { machine: string; kind: string; fact: any };
  * (`release`) or whose dispatcher's own release (`running`, null from a checkout) is below it or missing, with
  * its digest's age at NOW, and each digest that doesn't read; by the MACHINES' records and the tender FACTS each
  * machine whose tender is below it, names no release or isn't there to say; and by the `dispatcher` FACTS, one a
- * checkout of each machine, each whose own pin or running dispatcher is below it (only the lead's is in the
- * digest), whose config doesn't load, or whose project has a store and no digest. A tender at FIRST or later
+ * checkout of each machine, each whose own pin (with none, its machine's `risa` link), worktree's pin or
+ * running dispatcher is below it (only the lead's is in the digest), whose config doesn't load, or whose project has a store and no digest. A tender at FIRST or later
  * publishes one for every checkout it is configured with, so none missing goes unsaid. Pure.
  */
 export function tooOld(
@@ -97,19 +100,30 @@ export function tooOld(
   const tenders = new Map(facts.filter((f) => f.kind === "tender").map((f) => [f.machine, f.fact]));
   const names = [...new Set([...machines.map((m) => m.key), ...tenders.keys()])].sort();
   const hosts = names.flatMap((name) => {
-    const why = tenders.has(name)
-      ? below("runs", tenders.get(name)?.release, first)
-      : "publishes nothing now";
+    const tender = tenders.get(name);
+    const why = !tenders.has(name)
+      ? "publishes nothing now"
+      : (below("runs", tender?.release, first) ??
+        (tender?.scanAgeMs > SCAN_OLD_MS ? `last scanned its machine ${ageOf(tender.scanAgeMs)} ago` : null));
     return why ? [`${name}'s state tender (${why})`] : [];
   });
+  /** What a command run in a checkout runs: its PIN's release, else the `risa` link's. */
+  const command = (pin: string | null, linked: string | null) =>
+    pin ? below("pins", pin, first) : below("pins none and its risa link runs", linked, first);
   const checkouts = facts
     .filter((f) => f.kind === "dispatcher")
     .flatMap(({ machine, fact }) => {
       if (fact.store === false) return [];
       const why = [
         fact.store === null ? "its config doesn't load, so what it pins can't be told" : null,
-        fact.pin ? below("pins", fact.pin, first) : null,
+        command(fact.pin, fact.linked),
         fact.up ? below("runs", fact.release, first) : null,
+        ...(fact.worktrees
+          ? fact.worktrees.map((w: { name: string; pin: string | null }) => {
+              const old = command(w.pin, fact.linked);
+              return old && `its worktree ${w.name} ${old}`;
+            })
+          : ["its worktrees' pins can't be told"]),
       ].filter(Boolean);
       return why.length ? [`${fact.project} on ${machine} (${why.join(", ")})`] : [];
     });

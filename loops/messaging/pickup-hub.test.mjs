@@ -414,8 +414,9 @@ describe("hubWatchStep", () => {
     expect(hubWatchStep(s, { ...up, now: later }).head).toBe(false);
     expect(hubWatchStep(s, { ...up, now: T + 1, moved: true }).head).toBe(true);
     const failed = { ...s, fetched: false };
-    expect(hubWatchStep(failed, { ...up, now: T + 1 }).head).toBe(false);
-    expect(hubWatchStep(failed, { ...up, now: later }).head).toBe(true);
+    const between = hubWatchStep(failed, { ...up, now: T + 1 });
+    expect(between.head).toBe(false);
+    expect(hubWatchStep(between.state, { ...up, now: later }).head).toBe(true);
   });
 
   it("doubles the wait after a lost connection, up to the cap", () => {
