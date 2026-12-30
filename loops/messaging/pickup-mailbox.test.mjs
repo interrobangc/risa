@@ -198,6 +198,26 @@ describe("the pickup of a moved checkout", () => {
       expect(await mail("backlog")).toEqual([]);
     });
 
+    it("asks now who is live, of those alone whose mail goes by it (RISA-6127)", async () => {
+      const asked = /** @type {string[]} */ ([]);
+      const liveNow = () => ({
+        has: (/** @type {string} */ name) => (asked.push(name), name === "backlog"),
+        any: () => true,
+      });
+      const tarts = { holderOf: (/** @type {string} */ s) => (s === "prd-tarts" ? "alpha" : null) };
+      await send(
+        message("a claim's", { session: "prd-tarts" }),
+        message("sent here", { session: "prd-jam", machine: "alpha", keep: true }),
+        message("a peer's", { session: "backlog" }),
+        message("nobody's here", { session: "prd-piers" }),
+      );
+      // What a look from a while ago says of the last one takes nothing.
+      const liveSessions = () => new Set(["prd-piers"]);
+      await take({ where: { ...where(false), ...tarts }, liveSessions, liveNow });
+      expect(await untaken()).toHaveLength(1);
+      expect(asked).toEqual(["backlog", "prd-piers"]);
+    });
+
     it("keeps it on the hub however long no coordinator is live, a kept one too", async () => {
       await send(
         message("a peer's", { session: "backlog" }),
@@ -405,6 +425,10 @@ describe("a moved checkout's outbox", () => {
       const facts = {
         ...pickupFacts,
         liveSessions: () => new Set(live),
+        liveNow: () => ({
+          has: (/** @type {string} */ name) => live.includes(name),
+          any: () => !!live.length,
+        }),
         where: () => {
           throw new Error("no lease");
         },

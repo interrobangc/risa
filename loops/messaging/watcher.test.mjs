@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
-import { watchSec, watch } from "./watcher.ts";
+import { slowTurn, watchSec, watch } from "./watcher.ts";
 
 const SCRIPT = fileURLToPath(new URL("../commands/message-pickup.ts", import.meta.url));
 const PROJECT = "pier";
@@ -51,6 +51,7 @@ describe("how long it stays up", () => {
     /** @type {() => boolean} */ dispatcher,
     /** @type {() => string[]} */ sessions,
     /** @type {() => void} */ swept = () => {},
+    /** @type {(() => boolean) | undefined} */ anyNow = undefined,
   ) => {
     config(false);
     await watch({
@@ -65,6 +66,7 @@ describe("how long it stays up", () => {
         shared: () => false,
         dispatcherLive: dispatcher,
         liveSessions: () => new Set(sessions()),
+        ...(anyNow && { liveNow: () => ({ has: () => false, any: anyNow }) }),
         sweep: async () => swept(),
       },
     });
@@ -91,6 +93,27 @@ describe("how long it stays up", () => {
     );
     expect([turns, asked]).toEqual([3, 1]);
   });
+
+  it("stays up on a session live as asked now, whatever a look from a while ago said (RISA-6127)", async () => {
+    let turns = 0;
+    await run(
+      () => false,
+      () => [],
+      () => void turns++,
+      () => turns < 3,
+    );
+    expect(turns).toBe(3);
+  });
+});
+
+it("a slow turn says what each step took, a quick one nothing (RISA-6127)", () => {
+  const steps = /** @type {[string, number][]} */ ([
+    ["pickup", 700],
+    ["sweep", 1600],
+  ]);
+  expect(slowTurn(100, steps)).toMatch(/1500.*pickup\D*600.*sweep\D*900/);
+  expect(slowTurn(100, steps.slice(0, 1))).toBeNull();
+  expect(slowTurn(100, [])).toBeNull();
 });
 
 describe("watchSec", () => {

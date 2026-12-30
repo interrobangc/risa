@@ -74,10 +74,11 @@ export type LiveState =
   | { state: "dead" }
   | { state: "unknown"; cause: string };
 
-/** liveState's options: NOW, STARTLESS, and PROBE and DAEMON standing in for ps and one read of the program's service (tests). */
+/** liveState's options: NOW, STARTLESS, FRESH (the program's service is asked since the records were read, no kept answer taken), and PROBE and DAEMON standing in for ps and one read of the program's service (tests). */
 export type LiveOpts = {
   now?: number;
   startless?: boolean;
+  fresh?: boolean;
   probe?: (pid: number, now: number) => ProcessState;
   daemon?: StateOpts["read"];
 };
@@ -102,7 +103,7 @@ function ownState(record: SessionRecord, p: ProcessState, now: number, startless
  */
 export function liveState(
   record: SessionRecord | null | undefined,
-  { now = Date.now(), startless = false, probe = processProbe, daemon }: LiveOpts = {},
+  { now = Date.now(), startless = false, fresh, probe = processProbe, daemon }: LiveOpts = {},
 ): LiveState {
   if (!record || record.ended || !record.pid) return { state: "dead" };
   const p = probe(record.pid, now);
@@ -116,6 +117,7 @@ export function liveState(
   const s = adapter.state(record, {
     pass: passOf.get(record),
     held,
+    fresh,
     probe: (pid) => probe(pid, now),
     read: daemon,
   });
@@ -139,10 +141,11 @@ export const DROPPED_MS = 60_000;
  * DROPPED_MS after it said dead, while the pid that answer rests on runs since its start: the one the service
  * moved the session to, where it did. Each call still looks at that process, and one gone asks the service at
  * once. So a session the service drops while its pid runs on reads live for up to LISTED_MS more, and one it
- * lists again dead for up to DROPPED_MS.
+ * lists again dead for up to DROPPED_MS, as is one with no process left. A record's own pid, start and service id are what an answer is kept for:
+ * a session that is new, or started again under its name, is asked about at once. FRESH asks now, and what is said is kept.
  */
 export function steadyState(clock: () => number = Date.now): typeof liveState {
-  const last = new Map<string, { until: number; said: LiveState; rests: SessionRecord }>();
+  const last = new Map<string, { until: number; said: LiveState; rests: SessionRecord | null }>();
   const keyOf = (r: SessionRecord) => `${r.bgId} ${r.pid} ${r.started}`;
   return (record, opts = {}) => {
     if (!record || record.ended || !record.pid || !isHosted(record)) return liveState(record, opts);
@@ -150,13 +153,13 @@ export function steadyState(clock: () => number = Date.now): typeof liveState {
     const runs = (r: SessionRecord) =>
       ownState(r, probe(r.pid as number, now), now, startless).state === "live";
     const kept = last.get(keyOf(record));
-    if (kept && clock() < kept.until && runs(kept.rests)) return kept.said;
+    if (kept && !opts.fresh && clock() < kept.until && (!kept.rests || runs(kept.rests))) return kept.said;
     const asked = clock();
     const said = liveState(record, opts);
     /** Keeps the answer for MS, for a caller that names the session by its record or by RESTS, where it runs. */
-    const keep = (ms: number, rests: SessionRecord) => {
+    const keep = (ms: number, rests: SessionRecord | null) => {
       const entry = { until: asked + ms, said, rests };
-      for (const r of [record, rests]) last.set(keyOf(r), entry);
+      for (const r of [record, rests]) if (r) last.set(keyOf(r), entry);
     };
     if (said.state === "live") {
       const { pid, startedMs } = said;
@@ -168,7 +171,10 @@ export function steadyState(clock: () => number = Date.now): typeof liveState {
     if (said.state === "unknown") return said;
     // The process it last ran as may run on, its row gone: the record's, or the one it was moved to.
     const rests = [record, kept?.rests].find((r) => r && runs(r));
-    if (rests) keep(DROPPED_MS, rests);
+    // One just started may not be in the program's list yet: asked again at the next call, so its mail isn't held.
+    const justStarted = now - Date.parse(record.started ?? "") < START_CONFIRM_MS;
+    // With none running there is no process to look at, and its record may stay unended for good (RISA-6127).
+    if (!justStarted) keep(DROPPED_MS, rests ?? null);
     else last.delete(keyOf(record));
     return said;
   };

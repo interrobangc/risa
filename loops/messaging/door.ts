@@ -58,7 +58,7 @@ export { publishTurns } from "./turn-publish.ts";
 export type { Cursor } from "./turn-publish.ts";
 export type { Stuck, StuckTurns } from "./turn-stuck.ts";
 export { OUTBOX, checkoutHere, clearOtherLeads, entries, outboxDir } from "./outbox.ts";
-export type { PickupFacts } from "./pickup.ts";
+export type { LiveNow, PickupFacts } from "./pickup.ts";
 export { deliverHere, dropDue } from "./deliver-here.ts";
 export type { Where } from "./deliver-here.ts";
 export { WAIT_ENDED_EXIT, endOnSignal, noneUnsure, orphanTest } from "./wait-end.ts";
