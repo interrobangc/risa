@@ -111,6 +111,8 @@ export const CHECK_VARS = [
   "RISA_LEASE_HELD",
   "RISA_LEASE_RUN",
   "RISA_LEASE_QUEUED",
+  // Where its leases are: a test that names no folder gets its fixture's, not the caller's (RISA-5846).
+  "RISA_LEASE_ROOT",
   "RISA_CHECK_STEPS",
   "RISA_CHECK_FILES",
   "RISA_CHECK_FILES_LIST",
