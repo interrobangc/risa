@@ -72,6 +72,10 @@ export function leadsKept(
     .map((lead) => ({ lead, elsewhere: elsewhere(lead.session) }));
 }
 
+/** Whether what the keep-alive remembers in ENTRY is of the open lead REQUEST (undefined: none is open). One that names no request is. */
+const isOf = (entry: { request?: string }, request: string | undefined): boolean =>
+  request !== undefined && (entry.request ?? request) === request;
+
 /**
  * Drops what the keep-alive remembers of each lead not in OPEN, the open leads' requests by session: a later lead of the
  * area starts anew, one opened while this machine was away too (RISA-5971). An entry that names no request (an older
@@ -83,11 +87,12 @@ export function forgetClosed(
   now: number,
   door: Pick<StepDoor, "settle" | "update">,
 ) {
-  for (const [session, { asked, request }] of Object.entries(keep)) {
+  for (const [session, entry] of Object.entries(keep)) {
     if (areaOf(session) === null) continue;
     const lead = open.get(session);
-    if (lead !== undefined && (request ?? lead) === lead) {
-      if (!request)
+    const { asked } = entry;
+    if (isOf(entry, lead)) {
+      if (!entry.request)
         door.update((s) => void (s.keepAlive?.[session] && (s.keepAlive[session].request = lead)));
       continue;
     }
@@ -96,15 +101,17 @@ export function forgetClosed(
   }
 }
 
-/** KEEP without what is another lead's than the open one of LEADS: a dry run, which forgets nothing, decides without it too. */
+/** KEEP without what is another lead's than the one of LEADS: a dry run, which forgets nothing, decides without it too. */
 export function keptOf<E extends { request?: string }>(
   keep: Record<string, E>,
   leads: KeptLead[],
 ): Record<string, E> {
   const requests = new Map(leads.map(({ lead }) => [lead.session, lead.request]));
-  const own = ([session, { request }]: [string, E]) =>
-    !request || (requests.get(session) ?? request) === request;
-  return Object.fromEntries(Object.entries(keep).filter(own));
+  return Object.fromEntries(
+    Object.entries(keep).filter(
+      ([session, entry]) => !requests.has(session) || isOf(entry, requests.get(session)),
+    ),
+  );
 }
 
 /** Says each session live here under an open lead's name that is no lead: it is left alone, and the lead waits. */
