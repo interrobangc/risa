@@ -90,8 +90,8 @@ export type FinishFacts = {
   itemsBlocked?: string[];
   /** those of them triaged (RISA-4392): follow-ups awaiting rehome, read as the blocked ones are; left out: none */
   itemsTriaged?: string[];
-  /** the recorded live ones; runs: the process each is, `<process>:<pid>`; moved: its program's service restarted it under a pid its record doesn't have yet */
-  sessions?: { name: string; pid: number; runs: string; moved?: boolean; heartbeats: Heartbeat[] }[];
+  /** the recorded live ones; runs: the process each is, `<process>:<pid>`; unheard: its program's service restarted it, and no heartbeat is that process's yet */
+  sessions?: { name: string; pid: number; runs: string; unheard?: boolean; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];
   /** live claude pids no record of the topic names, whose folder couldn't be read: they may work in the worktree */
@@ -144,7 +144,7 @@ export function finishPick<
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** The newest event in a session's heartbeat records, in ms (0: none). */
-const lastEvent = (hb: Heartbeat[]) =>
+export const lastEvent = (hb: Heartbeat[]) =>
   Math.max(
     0,
     ...hb.flatMap((r) =>
@@ -232,7 +232,7 @@ function waitsOf(facts: FinishFacts): string[] {
     );
   for (const s of facts.sessions ?? []) {
     const hb = s.heartbeats ?? [];
-    if (!hb.length && s.moved)
+    if (!hb.length && s.unheard)
       waits.push(`${s.name} was restarted (pid ${s.pid}) and hasn't been heard from since`);
     if (!hb.length) continue; // else a report reason (keptBy)
     const { call, idle, minutes } = idleOf(hb, now, idleMs);

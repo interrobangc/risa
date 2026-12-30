@@ -160,7 +160,14 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t9")]) expect(existsSync(p), p).toBe(true);
     expect(() => process.kill(Number(pid), 0)).not.toThrow();
     for (const d of [theirs, ours]) expect(readdirSync(d).filter((x) => x.endsWith(".removing"))).toEqual([]);
-    for (const p of [claim, join(ours, "prd-t9.json")]) rmSync(p);
+    rmSync(claim);
+    // One long up there, which the finish judged nothing of.
+    const theirsUp = join(theirs, "slice-t9-1.json");
+    writeFileSync(theirsUp, JSON.stringify({ kind: "slice", ...idle, dir: s.slice }));
+    const again = rmSides(["t9", `--judged=prd-t9:${pid}.${pid}:${pid}`]);
+    expect([again.status, existsSync(s.slice)], again.stderr).toEqual([3, true]);
+    expect(() => process.kill(Number(pid), 0)).not.toThrow();
+    for (const p of [theirsUp, join(ours, "prd-t9.json")]) rmSync(p);
   });
 
   it("refuses an unmerged side before anything in either repo is removed", () => {

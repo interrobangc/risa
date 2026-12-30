@@ -27,6 +27,7 @@ import { planFile } from "../planning/door.ts";
 import { oursIn } from "../providers/door.ts";
 import {
   heartbeatDirOf,
+  isHeadless,
   liveState,
   processIdOf,
   readHeartbeats,
@@ -38,8 +39,8 @@ import type { SessionRecord } from "../sessions/door.ts";
 import { msLeft, withDeadline } from "../shared/deadline.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { IDLE_MIN } from "./finish.ts";
-import type { FinishFacts, FinishWait } from "./finish.ts";
+import { IDLE_MIN, lastEvent } from "./finish.ts";
+import type { FinishFacts, Heartbeat, FinishWait } from "./finish.ts";
 import { run } from "./run.ts";
 import { runLimit } from "./worktrees.ts";
 
@@ -215,11 +216,23 @@ function workFacts(
   };
 }
 
-/** The pid RECORD's live session runs under: another than the record's where its program's service moved it. */
-function pidNow(record: SessionRecord, live: Parameters<typeof liveState>[1]): number {
+/** ps gives a process's start to the second. */
+const START_ROUNDING_MS = 2_000;
+
+/** Which process RECORD's live session NAME is, for the act to end that one alone, and what was heard from it. */
+function processNow(name: string, record: SessionRecord, live: LiveOf, heartbeatDir: string) {
   const now = liveState(record, live);
-  return now.state === "live" ? now.pid : Number(record.pid);
+  const pid = now.state === "live" ? now.pid : Number(record.pid);
+  const read: Heartbeat[] = readHeartbeats(heartbeatDir, (_, p) => p === pid, {
+    sessions: (s) => s === name,
+  });
+  // A service restarts its sessions, and a pid comes round again: what the process before it left says nothing of this one.
+  const since = isHeadless(record) && now.state === "live" ? now.startedMs - START_ROUNDING_MS : 0;
+  const heartbeats = read.filter((hb) => lastEvent([hb]) >= since);
+  const unheard = !heartbeats.length && (pid !== record.pid || read.length > 0);
+  return { name, pid, runs: `${processIdOf(record)}:${pid}`, unheard, heartbeats };
 }
+type LiveOf = Parameters<typeof liveState>[1];
 
 /** The topic's live sessions with their heartbeats, and the live claudes in DIR, its worktree, no record of it names. */
 function sessionsIn(
@@ -237,18 +250,9 @@ function sessionsIn(
   );
   const live = recorded.filter(({ record }) => recordLive(record as any, { ...opts.live, now }));
   const heartbeatDir = heartbeatDirOf(sessionsDir);
-  const sessions = live.map(({ name, record }) => {
-    const pid = pidNow(record, { ...opts.live, now });
-    return {
-      name,
-      pid,
-      // Which process it is, for the act to end that one alone.
-      runs: `${processIdOf(record)}:${pid}`,
-      moved: pid !== record?.pid,
-      // Its own: what the process before it left says nothing of this one.
-      heartbeats: readHeartbeats(heartbeatDir, (_, p) => p === pid, { sessions: (s) => s === name }),
-    };
-  });
+  const sessions = live.map(({ name, record }) =>
+    processNow(name, record as SessionRecord, { ...opts.live, now }, heartbeatDir),
+  );
   const pids = new Set(live.flatMap(({ record }, i) => [Number(record?.pid), sessions[i]?.pid]));
   const scan = dir
     ? oursIn(dir, { table: opts.table ?? processTable(), env, read: opts.cwds })

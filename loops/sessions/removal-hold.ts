@@ -11,7 +11,7 @@
 import { mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import { processOf } from "../shared/processes.ts";
-import { liveState, rotatingNow } from "./liveness.ts";
+import { isHosted, liveState, rotatingNow } from "./liveness.ts";
 import { liveDirRefusal, processIdOf, readRecordStrict, readRecords } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { claimFile, claimRuns, takeClaim } from "./start-claim.ts";
@@ -23,8 +23,9 @@ const STARTING = ".pending";
 function resolved(dir: string): string {
   try {
     return realpathSync(dir);
-  } catch {
-    // fallback: gone, or never there
+  } catch (e) {
+    if (!["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "")) throw e;
+    // Gone, or never there.
     const parent = dirname(dir);
     return parent === dir ? dir : join(resolved(parent), basename(dir));
   }
@@ -94,7 +95,9 @@ export type Look = {
   /** Sessions that are the worktree's by name, whatever folder their record gives. */
   names?: string[];
   /** The removal's pid: a session that opened since it began bars it. */
-  since: number;
+  began: number;
+  /** The look right after the hold, before it is known who asked: one that has just started is the next look's to judge, but where the caller JUDGED. */
+  first?: boolean;
   /** The pid of the session that asked for the removal itself. */
   own?: number;
   /** The process that closes one of NAMES, and holds its start while the removal runs (rotate.sh). */
@@ -113,7 +116,7 @@ export type Look = {
  */
 export function lookIn(
   sessions: string,
-  { folder, names = [], since, own, closer, judged, sure, known }: Look,
+  { folder, names = [], began: pid, first, own, closer, judged, sure, known }: Look,
 ): { why: string } | { up: string[]; recorded: boolean } {
   const at = resolved(folder);
   const mine = (name: string, dir: unknown) =>
@@ -124,8 +127,8 @@ export function lookIn(
   // Read after the claims: a start drops its claim only once its record is written.
   const closing = starts.map(({ name }) => name);
   if (closer && !closing.length) return { why: `its close (pid ${closer}) no longer holds its session` };
-  const began = processOf(since, Date.now())?.startedMs;
-  if (began === undefined) return { why: `when process ${since} began can't be read` };
+  const began = processOf(pid, Date.now())?.startedMs;
+  if (began === undefined) return { why: `when process ${pid} began can't be read` };
   if (judged)
     for (const name of names)
       try {
@@ -134,29 +137,36 @@ export function lookIn(
         return { why: `${name}'s record can't be read (${e instanceof Error ? e.message : String(e)})` };
       }
   const records = readRecords(sessions).filter(({ name, record }) => mine(name, record?.dir));
+  // All asked first: a program's service may take seconds to answer below, and a rotation gives up meanwhile.
+  const rotating = records.find(({ name, record }) => rotatingNow(sessions, name, record));
+  if (rotating) return { why: `${rotating.name} is being rotated` };
+  const since = began - START_ROUNDING_MS;
   const up: string[] = [];
   for (const { name, record } of records) {
-    if (rotatingNow(sessions, name, record)) return { why: `${name} is being rotated` };
-    const now = liveState(record);
+    const was = judged?.get(name);
+    const spared = (first && !judged) || was?.process === processIdOf(record) || closing.includes(name);
+    // Its record just written, it may not be in its service's list yet: that is no death.
+    if (!spared && !record.ended && record.pid !== own && msOf(record.opened) > since)
+      return { why: `${name} has just started (pid ${record.pid})` };
+    const now = liveState(endedSince(record, since) ? { ...record, ended: undefined } : record);
     if (now.state === "dead") continue;
     if (now.state === "unknown") {
       if (sure) return { why: `whether ${name} is live can't be told (${now.cause})` };
       continue;
     }
     const is = `${name}:${processIdOf(record)}:${now.pid}`;
-    const was = judged?.get(name);
     const expected = known
       ? known.includes(is)
       : !judged || (!!was && is === `${name}:${was.process}:${was.pid}`);
     if (!expected) return { why: `${name} has another session since (pid ${now.pid})` };
-    const late = openedAt(record) > began - START_ROUNDING_MS;
-    if (late && !known && !was && now.pid !== own && !closing.includes(name))
+    if (!spared && now.pid !== own && msOf(record.started) > since)
       return { why: `${name} has just started (pid ${now.pid})` };
     up.push(is);
   }
   return { up, recorded: records.length > 0 };
 }
 
-/** When RECORD's session came up: as its record was written, a launch having begun long before (sessions.ts set --release). */
-const openedAt = (record: SessionRecord) =>
-  Math.max(Date.parse(record.opened ?? "") || 0, Date.parse(record.started ?? "") || 0);
+const msOf = (time: string | undefined) => Date.parse(time ?? "") || 0;
+
+/** Whether RECORD's session, one its program's service runs, was ended since SINCE: a service that didn't list it then was asked for no stop, and may bring it back. */
+const endedSince = (record: SessionRecord, since: number) => isHosted(record) && msOf(record.ended) > since;

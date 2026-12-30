@@ -116,7 +116,7 @@ describe("a claude whose folder can't be read", () => {
     const beat = (/** @type {number} */ pid) =>
       writeFileSync(join(beats, `${pid}.json`), JSON.stringify({ pid, firstAt: long, lastEnd: long }));
     beat(A);
-    const startedMs = Date.now() - 1_000;
+    let startedMs = Date.now() - 1_000;
     const live = {
       probe: (/** @type {number} */ pid) =>
         pid === A ? { state: "gone" } : { state: "running", proc: { pid, startedMs } },
@@ -124,7 +124,10 @@ describe("a claude whose folder can't be read", () => {
     };
     const now = () => decide(() => new Map([[process.pid, "/elsewhere"]]), undefined, undefined, live);
     expect(now()).toMatchObject({ kind: "wait", why: expect.stringContaining("was restarted") });
+    // A pid comes round again: this one's heartbeat is from before its process.
     beat(process.pid);
+    expect(now()).toMatchObject({ kind: "wait", why: expect.stringContaining("was restarted") });
+    startedMs = Date.parse(long) - 1_000;
     expect(now()).toMatchObject({ kind: "act", judged: [`prd-sample:job.${A}:${process.pid}`] });
   });
 

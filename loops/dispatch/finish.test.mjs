@@ -146,7 +146,7 @@ describe("finishDecision", () => {
 
   it("waits on a session its service restarted, not heard from since, and reports none (RISA-5882)", () => {
     const s = { name: "prd-t", pid: 12, runs: "job.11:12", heartbeats: [] };
-    expect(finishDecision(facts({ sessions: [{ ...s, moved: true }] }))).toMatchObject({
+    expect(finishDecision(facts({ sessions: [{ ...s, unheard: true }] }))).toMatchObject({
       kind: "wait",
       why: expect.stringContaining("prd-t was restarted (pid 12)"),
     });

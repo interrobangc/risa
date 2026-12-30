@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { removalOf } from "../sessions/removal-hold.ts";
 import {
   git,
   plan,
@@ -220,20 +221,24 @@ describe("rm holds the worktree it removes", () => {
     GIT_CONFIG_VALUE_0: script("fsmonitor", `${lines}\nexit 1`).path,
   });
 
-  it("by its own process from its checks on, killed or not, and lets go at its end", async () => {
+  it("by its own process from its checks on, though its caller is killed, and lets go at its end", async () => {
     const t = made("held");
-    const seen = join(root, "hold-seen");
-    const go = join(root, "hold-go");
-    const wait = `cat "${t.hold}" > "${seen}"; while [ ! -e "${go}" ]; do sleep 0.1; done`;
-    const child = spawnGroup("bash", rmArgs([t.name]), {
+    const [seen, go, pid] = ["seen", "go", "pid"].map((n) => join(root, `hold-${n}`));
+    const wait = `echo > "${seen}"; while [ ! -e "${go}" ]; do sleep 0.1; done`;
+    const caller = `bash "$@" & echo $! > "${pid}"; wait`;
+    const child = spawnGroup("bash", ["-c", caller, "_", ...rmArgs([t.name])], {
       ...{ cwd: main, stdio: "ignore", env: { ...env, ...atStatus(wait) } },
     });
-    const ended = new Promise((done) => child.on("exit", done));
-    await vi.waitFor(() => expect(readFileSync(seen, "utf8")).toContain("\n"), scaledWait(30_000));
-    expect(JSON.parse(readFileSync(seen, "utf8")).pid).toBe(child.pid);
+    await vi.waitFor(() => expect(existsSync(seen)).toBe(true), scaledWait(30_000));
+    const gone = new Promise((done) => child.on("exit", done));
+    process.kill(Number(child.pid), "SIGKILL");
+    await gone;
+    expect(removalOf(sessions, t.dir)).toContain(`(pid ${readFileSync(pid, "utf8").trim()})`);
     writeFileSync(go, "");
-    expect(await ended).toBe(0);
-    expect([existsSync(t.dir), existsSync(t.hold)]).toEqual([false, false]);
+    await vi.waitFor(
+      () => expect([existsSync(t.dir), existsSync(t.hold)]).toEqual([false, false]),
+      scaledWait(60_000),
+    );
   });
 
   it("keeps it beside a start of any name in it, --force too, and lets go of nothing of that one's", () => {
@@ -297,8 +302,8 @@ describe("rm holds the worktree it removes", () => {
       "claude-stub",
       `[ "$1" != agents ] || echo '${row}'\n[ "$1" != stop ] || exec sleep 600`,
     );
-    const at = { RISA_CLAUDE_BIN: stub.path, RISA_DISPATCH_RUN_SECS: "5" };
-    const r = rm([t.name, `--judged=${t.name}:job.${s.pid}:${s.pid}`], at);
+    const judged = `--judged=${t.name}:job.${s.pid}:${s.pid}`;
+    const r = rm([t.name, judged, "--end-within=5"], { RISA_CLAUDE_BIN: stub.path });
     expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([1, true, false]);
     expect(r.stderr).toContain(`couldn't end ${t.name}; nothing was removed`);
   });
@@ -309,9 +314,12 @@ describe("rm holds the worktree it removes", () => {
     writeFileSync(t.record, JSON.stringify({ kind: "hotfix", dir: t.dir, ...other }));
     writeFileSync(join(t.dir, "wip.txt"), "a takeover's edit\n");
     const judged = (/** @type {{ pid: number }} */ s) => `--judged=${t.name}:${s.pid}.${s.pid}:${s.pid}`;
-    const forced = rm([t.name, judged(was), "--force"]);
-    expect([forced.status, existsSync(t.dir), existsSync(t.hold)], forced.stderr).toEqual([3, true, false]);
-    expect(forced.stderr).toContain(`${t.name} has another session since (pid ${other.pid})`);
+    // Its edits are no failure of the finish's: the session is asked about first.
+    for (const arg of [judged(was), `--judged=${t.name}`]) {
+      const r = rm([t.name, arg]);
+      expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([3, true, false]);
+      expect(r.stderr).toContain(`${t.name} has another session since (pid ${other.pid})`);
+    }
     // Its own refusals come before the session's end.
     const dirty = rm([t.name, judged(other)]);
     expect([dirty.status, existsSync(t.hold)], dirty.stderr).toEqual([1, false]);

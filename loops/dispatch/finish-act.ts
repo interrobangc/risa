@@ -24,7 +24,7 @@ type Finished = { ok: boolean; ended: string[]; report: string | null; filed: bo
  */
 function closeTopic(d: FinishDecision & { kind: "act" }, name: string, bash: Bash) {
   const judged = [nameOf("prd", d.topic), ...d.judged].map((s) => `--judged=${s}`);
-  const rm = bash("commands/rm.sh", [name, ...judged], removalLimit());
+  const rm = bash("commands/rm.sh", [name, ...judged, `--end-within=${runLimit() / 1000}`], removalLimit());
   const ended = d.end.filter((s) => rm.lines.includes(`rm: ended ${s}, judged idle`));
   const kept = rm.code === rmRules().RM_KEPT;
   const how = kept

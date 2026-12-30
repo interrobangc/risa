@@ -104,7 +104,8 @@
 # --from=<pid>: the home's rm, which held this side and hands it over.
 # --judged=<session>[:<process>:<pid>], one a session: the finish of a landed topic (dispatch/finish-act.ts) names each
 # session it found idle, or found none of. This rm ends them once every check has passed, that very process alone;
-# one that isn't it any more keeps the worktree, as above.
+# one that isn't it any more keeps the worktree, as above, and so does a live one of a side, which it judged none of.
+# --end-within=<seconds>: how long each of those ends may take.
 #
 #   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
@@ -121,7 +122,7 @@ source "$(dirname "$0")/stack-lib.sh"
 source "$(dirname "$0")/../sessions/end-own.sh"
 
 name=${1:?name}; shift
-force="" keep="" registry=1 replan="" held_by="" from="" judged=() judges=""
+force="" keep="" registry=1 replan="" held_by="" from="" end_within="" judged=() judges=""
 for a in "$@"; do
   case $a in
     --force) force=1 ;;
@@ -130,6 +131,7 @@ for a in "$@"; do
     --no-registry) registry="" ;;
     --held-by=*) held_by=${a#*=} ;;
     --from=*) from=${a#*=} ;;
+    --end-within=*) end_within=${a#*=} ;;
     --judged=*) judges=1 judged+=("${a#*=}") ;;
     *) echo "unknown option $a" >&2; exit 1 ;;
   esac
@@ -182,14 +184,15 @@ let_go() {
 }
 trap let_go EXIT
 # end_judged NAME:PROCESS:PID → ends that session, judged idle by rm's caller; another process's by now keeps the
-# worktree, and so does one that can't be ended, or not within the dispatcher's limit for one command (RISA-5585), which fails rm.
+# worktree, and so does one that can't be ended, or not within the seconds of --end-within (the dispatcher's limit for one command, RISA-5585), which fails rm.
 end_judged() {
   local who process pid ending watch p rc=0
   IFS=: read -r who process pid <<<"$1"
   RISA_SESSIONS_DIR=$records bash "$loops_lib_dir/sessions/end-session.sh" "$who" --judged "$process" "$pid" &
   ending=$!
   (
-    /bin/sleep "${RISA_DISPATCH_RUN_SECS:-120}"
+    [[ -n $end_within ]] || exit 0
+    /bin/sleep "$end_within"
     for p in $(pid_tree "$ending"); do kill -KILL "$p" || true; done
   ) </dev/null >/dev/null 2>&1 &
   watch=$!
@@ -321,7 +324,7 @@ fi
 # here, the home's worktree kept.
 side_rm() {
   (cd "$1" && env -u RISA_MAIN -u TRUNK -u RISA_SESSIONS_DIR RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" RISA_RM_HUB="$hub" \
-    bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry --from=$$ ${force:+--force})
+    bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry --from=$$ ${judges:+--judged=} ${force:+--force})
 }
 # side_failed RC DIR → ends this rm on a side's: kept for a session is no failure, here either.
 side_failed() {
@@ -391,7 +394,7 @@ slot=()
 if [[ -n $look ]]; then
   # A session its program's service brought back asked nobody: looked for once more, just before the folder goes.
   look_rc=0
-  node "$loops_lib_dir/commands/rm-checks.ts" look "$records" "$dir" $$ "$held_by" "$record $slice_record" "${up[*]-}" "$judges" || look_rc=$?
+  node "$loops_lib_dir/commands/rm-checks.ts" look "$records" "$dir" $$ "$held_by" "$end_self" "$record $slice_record" "${up[*]-}" "$judges" || look_rc=$?
   if ((look_rc != 0)); then
     [[ -z $mark ]] || session_record set "$record" removing= || true
     exit "$look_rc"

@@ -157,7 +157,7 @@ if (isMain(import.meta.url)) {
         let within;
         if (rest.at(-2) === "--in") [, within] = rest.splice(-2);
         // The write that ends a start is when its session came up (removal-hold.ts).
-        const opened = claimPid === undefined ? {} : { opened: new Date().toISOString() };
+        const opened = claimPid === undefined ? {} : { opened: true };
         if (!writeRecord(dir, name, { ...parseFields(rest), ...opened }, { ifPid })) {
           const pid = readRecord(dir, name)?.pid;
           fail(`set: ${name}'s record is pid ${pid ?? "none"}, not ${ifPid}; left as it is`, 3);

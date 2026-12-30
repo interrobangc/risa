@@ -373,6 +373,7 @@ type WriteOnly = { ifPid?: number; ifIdleEnd?: string; when?: (record: SessionRe
  * Merges FIELDS into NAME's record (undefined removes a key), written atomically.
  * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace;
  * one whose fields carry a `rotatingAt` too keeps that stamp (a live Codex reopen, headless.ts resume).
+ * `opened` is stamped as it is written, whatever is given: the wait for the lock is no part of a session's life (RISA-5882).
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session). With `ifIdleEnd`, only while the
  * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it. With
@@ -413,6 +414,7 @@ function merged(
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields)
     next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
+  if (fields.opened) next.opened = new Date().toISOString();
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
   const tmp = `${f}.${process.pid}.tmp`;
