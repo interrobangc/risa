@@ -14,8 +14,8 @@ import { readRecord, sessionsDirOf, writeRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 import { RequestError } from "./request-error.ts";
 
-/** Files a report in the name of SESSION, which the main backlog session relays. */
-export type Report = (session: string, text: string) => void | Promise<void>;
+/** Files a report in the name of SESSION, once under the key ONCE, which the main backlog session relays. */
+export type Report = (session: string, text: string, once: string) => void | Promise<void>;
 
 type Given = { main: string; env: NodeJS.ProcessEnv; send: () => Send | Promise<Send> };
 
@@ -65,13 +65,16 @@ export async function markSession(args: string[], { main, env, send }: Given): P
   const open = (now: SessionRecord | null) => !!now && !now.ended && !rotatingNow(dir, name, now);
   const refused = () =>
     new RequestError(
-      `${name} is handing over, or has ended or started anew just now: nothing was marked; run it again once it is up`,
+      `${name} is handing over, or has ended, started anew or been marked by another just now: nothing was marked; run it again once it is up`,
     );
   // One rotating past its grace is open only where its process is seen: its hand-over may have ended it.
   if (!open(record) || (record!.rotating && state !== "live")) throw refused();
   const words = interactive ? "interactive: it talks to the user itself" : "not interactive";
   const marked = record!.interactive === interactive;
   if (marked && !record!.markUntold) return console.log(`${name} is already ${words}`);
+  // As it was read: another's mark since has a message of its own.
+  const unchanged = (now: SessionRecord | null) =>
+    open(now) && now?.interactive === record!.interactive && now?.markUntold === record!.markUntold;
   const markUntold = (marked && record!.markUntold) || new Date().toISOString();
   if (
     !marked &&
@@ -79,7 +82,7 @@ export async function markSession(args: string[], { main, env, send }: Given): P
       dir,
       name,
       { interactive, markUntold, cameUnmarked: undefined },
-      { ifPid: record!.pid, when: open },
+      { ifPid: record!.pid, when: unchanged },
     )
   )
     throw refused();
@@ -132,11 +135,12 @@ export async function tellUnmarked(
     );
   const text = `${toolCmd.prd} session mark ${name} --interactive, on the user's word: it no longer talks to them itself. If they talk to it, ask them. It was opened before sessions were marked, and came out of its hand-over just now unmarked: its questions and findings now come through you.`;
   console.log(text);
-  if (!hasHub(env)) await report(name, text);
+  // The hand-over's own time: the same through a resume, and by either way.
+  const storeId = `session-unmarked-${name}-${Date.parse(record.cameUnmarked)}`;
+  if (!hasHub(env)) await report(name, text, storeId);
   else {
-    const storeId = `session-unmarked-${name}-${Date.parse(record.opened ?? record.started ?? "")}`;
     const to = { main, env, session: name, to: CAPTAIN_SESSION, storeId };
     console.log(sendWithin(to, text, await send()));
   }
-  forget(dir, name, "cameUnmarked", true);
+  forget(dir, name, "cameUnmarked", record.cameUnmarked);
 }

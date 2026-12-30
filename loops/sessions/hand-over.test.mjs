@@ -327,7 +327,7 @@ describe("a session's mark (RISA-5749)", () => {
     JSON.parse(readFileSync(join(loops, ".sessions", `${name}.json`), "utf8"));
   const marked = (/** @type {string} */ name) => recorded(name).interactive;
   const TIDES = "backlog-tides";
-  const LEFT_OUT = { role: "researcher", interactive: false, cameUnmarked: true };
+  const LEFT_OUT = { role: "researcher", interactive: false, cameUnmarked: "2026-12-30T09:00:00.000Z" };
 
   it("is set and taken back by the main backlog session, the coordinator or a terminal, and the session told", () => {
     record("backlog", "backlog");
@@ -431,8 +431,12 @@ describe("a session's mark (RISA-5749)", () => {
   it("left out with no hub is a report in the session's name, which the main backlog session relays", () => {
     record(TIDES, "backlog", { ...LEFT_OUT });
     const asks = join(root, "asks-hubless");
-    const r = session(["unmarked", TIDES], { RISA_HUB_URL: "", RISA_ASKS_DIR: asks });
-    expect(r.status, r.out).toBe(0);
+    // The second as after one cut off before the record said it was told: the same report.
+    for (let i = 0; i < 2; i++) {
+      record(TIDES, "backlog", { ...LEFT_OUT });
+      const r = session(["unmarked", TIDES], { RISA_HUB_URL: "", RISA_ASKS_DIR: asks });
+      expect(r.status, r.out).toBe(0);
+    }
     expect(sent()).toEqual([]);
     expect(listAsks(asks, { all: true })).toMatchObject([{ kind: "report", session: TIDES }]);
   });

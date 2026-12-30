@@ -54,8 +54,8 @@ export type SessionRecord = {
   interactive?: boolean;
   /** When `interactive` was changed on the user's word (session-mark.ts), while its session isn't known to have been told; its next start reads the mark itself. */
   markUntold?: string;
-  /** Its hand-over left it unmarked, from before there were marks, and the main backlog session isn't told yet (rotate-into.sh). */
-  cameUnmarked?: boolean;
+  /** When a hand-over started it unmarked, from before there were marks, while the main backlog session isn't told (rotate-into.sh); any other start clears it. */
+  cameUnmarked?: string;
   /** The request that opened this area's lead: whose row on the hub is its own (area-leads.ts). */
   leadRequest?: string;
   session?: string;
@@ -303,7 +303,7 @@ function keepEndedIndex(dir: string, ended: Record<string, string>): void {
   }
 }
 
-/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, interactive, cameUnmarked, plain, rotating: booleans; key=: removed). */
+/** The fields a set's key=value words give (pid, exit: numbers; auto, managed, builder, interactive, plain, rotating: booleans; key=: removed). */
 export function parseFields(words: string[]): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
   for (const w of words) {
@@ -319,8 +319,7 @@ export function parseFields(words: string[]): Record<string, unknown> {
       key === "plain" ||
       key === "rotating" ||
       key === "builder" ||
-      key === "interactive" ||
-      key === "cameUnmarked"
+      key === "interactive"
     )
       fields[key] = value === "true" || value === "1";
     else fields[key] = value;

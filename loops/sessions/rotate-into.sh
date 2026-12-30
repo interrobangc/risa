@@ -423,8 +423,7 @@ if [[ $kind == backlog ]]; then
   if [[ $name != backlog ]]; then
     mark=$(node "$bin/sessions/sessions.ts" get "$name" interactive) || mark=$rec_interactive
     [[ $mark != true ]] || interactive=1
-    # Said in the record, which its start keeps, for the command that tells of it (session-mark.ts tellUnmarked).
-    [[ -n $mark ]] || { came_unmarked=1; sessions set "$name" cameUnmarked=true > /dev/null || true; }
+    [[ -n $mark ]] || came_unmarked=1
   fi
   # The prompt names the captain (sessions/prompt-facts.ts personaFor); none drawn, no line.
   [[ $name != backlog || $remote == backlog ]] || export RISA_CAPTAIN=$remote
@@ -451,7 +450,7 @@ if [[ $kind == backlog ]]; then
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${came_unmarked:+--came-unmarked} ${managed:+--managed} ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.

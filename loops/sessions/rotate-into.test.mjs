@@ -756,7 +756,8 @@ echo "$*" >"$SLICE_STATE/prompt-args"
         expect(existsSync(told) ? readFileSync(told, "utf8") : "").toBe(
           interactive === undefined ? `unmarked ${name}\n` : "",
         );
-        expect(record(name)?.cameUnmarked).toBe(interactive === undefined ? true : undefined);
+        // Its start writes it in the fresh record, so no session comes out unmarked with nobody to tell (RISA-5756).
+        expect(args.includes("--came-unmarked")).toBe(interactive === undefined);
       });
 
       it("keeps a mark given while the old session was still ending (RISA-5749)", async () => {
