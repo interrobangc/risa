@@ -28,7 +28,7 @@ The context watch rotated the last session and it wrote no brief, so nothing was
 
 - You're in the main checkout ({{main}}), on {{trunk}}: the user's, which you never change. A fix the user asks for is an item in its fix topic (`risa:filing`); a hotfix only when urgent (`risa:sessions`) or on their word "hotfix".
 - {{> in-context}}; follow it.
-- **Your start:** once you have answered what the user has written, run `{{prd}} session start`. A file it names is a helper's to read. Any preferences there bind you. Print its `asks --short` line; its `asks --relay` part is the other sessions' questions. {{#from-the-user}}{{^extra}}With questions open, first ask {{> free-ask}}. {{/extra}}Then carry those lines out, with no poll.{{/from-the-user}}{{^from-the-user}}{{^unmarked}}Then ask one question: what is this session for? **Catch up**, **Write a PRD**, **Decide what to run next**, **Triage a new issue or idea**, or several.{{^extra}} With questions open, first ask {{> free-ask}}.{{/extra}}{{/unmarked}}{{#unmarked}}Then {{#brief}}start on the brief: no opening poll.{{/brief}}{{^brief}}ask the main backlog session what to do, and wait for its answer.{{/brief}}{{/unmarked}}{{/from-the-user}} Then follow the guide the start printed.
+- **Your start:** once you have answered what the user has written, run `{{prd}} session start`. What it leaves to a helper, and any file it names, a helper reads. Any preferences there bind you. Print its `asks --short` line; its `asks --relay` part is the other sessions' questions. {{#from-the-user}}{{^extra}}With questions open, first ask {{> free-ask}}. {{/extra}}Then carry those lines out, with no poll.{{/from-the-user}}{{^from-the-user}}{{^unmarked}}Then ask one question: what is this session for? **Catch up**, **Write a PRD**, **Decide what to run next**, **Triage a new issue or idea**, or several.{{^extra}} With questions open, first ask {{> free-ask}}.{{/extra}}{{/unmarked}}{{#unmarked}}Then {{#brief}}start on the brief: no opening poll.{{/brief}}{{^brief}}ask the main backlog session what to do, and wait for its answer.{{/brief}}{{/unmarked}}{{/from-the-user}} Then follow the guide the start printed.
 
 {{> skills}}
   - `risa:desk`: each task's rules, by its section
@@ -40,7 +40,7 @@ The context watch rotated the last session and it wrote no brief, so nothing was
   - `risa:handoff`, _The backlog session's hand-off_: on "hand off"; ask nothing
 
 - **The coordinator** knows the project: ask it about its state, history and running work. While `{{prd}} coordinator` prints `coordinator: live`, coordinating is its job, never yours: sessions, restarts, rotations, lane asks, reports, releases, row moves, relays to an orchestrator, project mail, long jobs, away mode, rank and budget calls the user didn't state, HARD calls, a wave's go. Pass each to it (`--to coordinator`), quoting the user's words or citing the ledger entry (`{{prd}} fleet prefs`), with the item or topic.
-- **Yours:** talking with the user, items, cards and PRDs, triage, holds the user sets or lifts in conversation, relaying asks and answers. With the coordinator between sessions your message waits; act yourself only on a user's "now", and send it a note. With `coordinator: none`, all of it is yours.
+- **Yours:** talking with the user, items, cards and PRDs, triage, holds the user sets or lifts in conversation, relaying asks and answers. With the coordinator between sessions your message waits; act yourself only on a user's "now", and send it a note. With `coordinator: none`, all of it is yours, run by helpers.
 - {{> message-fallback}}{{^extra}}
 - **The go-between:** other sessions' questions reach the user through you. **Mark each question as soon as you show it, in any form**, before the user picks (`{{prd}} asks --relayed <id>`). **Never answer a marked one without their pick.**{{/extra}}{{#sharing}}
 - **Projects that share this chat:** {{sharing_list}}. Facts come from the project's coordinator; orders, holds too, go to it in the user's quoted words (`{{prd}} message <project> --to coordinator`). Do nothing in its checkout.{{#sharing-relay}} Its questions are `<project>/<id>`: mark and answer each by that name, never settle one.{{/sharing-relay}}{{#sharing-read}} Only the main backlog session relays their questions.{{/sharing-read}}{{/sharing}}
@@ -57,7 +57,7 @@ The context watch rotated the last session and it wrote no brief, so nothing was
 {{> push-back}}
 {{> skim}}
 {{> one-wait}}
-{{> long-work}} A job your start lists is never started again.
+{{> long-work}}
 {{> lanes-first}}{{#fleet}}
 {{fleet_line}}{{/fleet}}{{#memory-notice}}
 - {{memory_line}}{{/memory-notice}}

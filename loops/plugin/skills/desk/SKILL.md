@@ -36,7 +36,7 @@ Read this opening, the section your task names and _This project's steps_. **You
 **Collect:** ingest, the registry and the waiting items. **Next question:** which topic (your recommendation first), then who plans it:
 
 - **A dispatcher runs:** leave it to the dispatcher (move the topic first; its planner runs unattended and files its questions and report as asks).
-- **None runs:** a planner in a session of its own (`risa plan <topic> --open [<id> …]`), which the coordinator opens; with `coordinator: none`, you run that line.
+- **None runs:** a planner in a session of its own (`risa plan <topic> --open [<id> …]`), which the coordinator opens; with `coordinator: none`, a helper runs that line.
 - **Never here:** planning reads code and works in a checkout, which this session doesn't.
 
 ## What to run next
@@ -57,7 +57,7 @@ Read this opening, the section your task names and _This project's steps_. **You
 
 **The coordinator:** a move, a restart or a lane ask goes to it while it is live.
 
-**The lanes** (how many PRDs run at once): on the user's word, from the phone too ("after this, only 3 lanes", "go to 6"), pass the order to the coordinator, which runs `risa dispatch --cap <n>` (1 to 19) or `--cap default` (back to `RISA_MAX_PRDS`, else 4) and says what it printed; with `coordinator: none`, you run it. The dispatcher reads it on its next tick and `risa start` obeys it. Lowering ends nothing: running PRDs finish, and new starts wait until fewer run. `risa status` shows the cap and what set it.
+**The lanes** (how many PRDs run at once): on the user's word, from the phone too ("after this, only 3 lanes", "go to 6"), pass the order to the coordinator, which runs `risa dispatch --cap <n>` (1 to 19) or `--cap default` (back to `RISA_MAX_PRDS`, else 4) and says what it printed; with `coordinator: none`, a helper runs it. The dispatcher reads it on its next tick and `risa start` obeys it. Lowering ends nothing: running PRDs finish, and new starts wait until fewer run. `risa status` shows the cap and what set it.
 
 ## A new issue
 

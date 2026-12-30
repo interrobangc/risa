@@ -88,23 +88,20 @@ export function readsOf(facts: {
   }
   if (kind === "backlog") {
     const relay = session === "backlog" ? [["asks", "--relay"]] : [];
-    const kept = notes.includes(NOTES) ? [["research", "show", NOTES]] : [];
     const own = notes.filter((n) => n !== NOTES);
+    // It replies before it looks anything up (RISA-5876): these are a helper's to read, so only named.
+    const lookups = [jobs, ...(notes.includes(NOTES) ? [["research", "show", NOTES]] : [])];
+    const named = lookups.map((words) => `\`${toolCmd.prd} ${words.join(" ")}\``).join(", ");
     return {
-      reads: [
-        away,
-        ["asks", "--short"],
-        ...relay,
-        jobs,
-        ...standing,
-        ...kept,
-        ["prompt", "backlog", "--guide"],
-      ],
-      ...(own.length
-        ? {
-            closing: `Before you act for one project, read its notes: \`${toolCmd.prd} research show <note>\` (${own.join(", ")}).`,
-          }
-        : {}),
+      reads: [away, ["asks", "--short"], ...relay, ...standing, ["prompt", "backlog", "--guide"]],
+      closing: [
+        `For a helper, which gives you the points: ${named}. A running job is never started again.`,
+        ...(own.length
+          ? [
+              `Before you act for one project, a helper reads its notes: \`${toolCmd.prd} research show <note>\` (${own.join(", ")}).`,
+            ]
+          : []),
+      ].join("\n"),
     };
   }
   if (kind === "hotfix") return { reads: [away, messages, jobs, ["doc", "hotfix"], ...standing] };

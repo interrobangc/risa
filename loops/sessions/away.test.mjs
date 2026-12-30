@@ -190,3 +190,24 @@ it("the guard refuses a dialog when neither the hub nor the copy can say whether
     "",
   );
 });
+
+it("the guard refuses where a config can't be read: the machine's, or the project's, which names the commands", () => {
+  const home = testTempDir("away-config-");
+  mkdirSync(join(home, ".risa"));
+  const { RISA_HUB_URL: _hub, RISA_MACHINE_CONFIG: _machine, ...bare } = process.env;
+  const denied = (/** @type {boolean} */ subagent, /** @type {any} */ opts = {}) =>
+    JSON.parse(denyDialog({ subagent, env: { ...bare, HOME: home } }, opts) || "null")?.hookSpecificOutput
+      .permissionDecision === "deny";
+  expect(denied(false)).toBe(false); // no machine config: no hub, so no away mode
+  writeFileSync(join(home, ".risa", "machine.json"), "{");
+  expect(denied(false)).toBe(true);
+  const project = process.env.RISA_CONFIG;
+  process.env.RISA_CONFIG = join(home, "gone.json");
+  try {
+    const hub = () => [{ key: "fleet", record: on(T0) }];
+    expect([true, false].map((subagent) => denied(subagent, { hub, dir: home }))).toEqual([true, true]);
+  } finally {
+    if (project === undefined) delete process.env.RISA_CONFIG;
+    else process.env.RISA_CONFIG = project;
+  }
+});

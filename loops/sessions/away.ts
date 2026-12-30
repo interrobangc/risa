@@ -19,6 +19,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
+import { loadMachineConfig } from "../config/machine.ts";
 import { COORDINATOR_KIND } from "../shared/dispatch-names.ts";
 import { underLock } from "../shared/update-record.ts";
 import type { By } from "../shared/written-by.ts";
@@ -132,7 +133,11 @@ function keepCopy(row: AwayMode, opts: AwayOpts): void {
 /** The hub's row, kept in the copy (the header). */
 export function refreshAway(opts: AwayOpts = {}): AwayMode | null {
   const { env = process.env } = opts;
-  if (!opts.hub && !backend().hubConfigured(env)) return null;
+  if (!opts.hub && !backend().hubConfigured(env)) {
+    // A machine config that can't be read reads as no hub there: here it is a fault, never "off".
+    if (env.RISA_HUB_URL === undefined) loadMachineConfig({ env });
+    return null;
+  }
   // Not through viaHub: a read this short that ran out must not call the hub down for everyone else, and another
   // call's failure a moment ago must not hide a switch set since (its quiet period): the hub is asked each time.
   const hub = opts.hub ?? backend().defaultHub(env, { timeoutMs: LIMIT_MS });
@@ -230,14 +235,14 @@ export function dialogRefusal({
   subagent: boolean;
   away: AwayMode | null;
 }): string | null {
-  const instead = subagent ? SUBAGENT() : INSTEAD();
+  const instead = () => (subagent ? SUBAGENT() : INSTEAD());
   if (away?.on) {
     const back = subagent ? "" : ` ${whenBack(session)}`;
-    return `Away mode is on since ${away.since}${away.why ? ` ("${away.why}")` : ""}: no session opens a question dialog, for anything. ${instead}${back}`;
+    return `Away mode is on since ${away.since}${away.why ? ` ("${away.why}")` : ""}: no session opens a question dialog, for anything. ${instead()}${back}`;
   }
-  if (subagent) return `Nobody watches a subagent, so it opens no question dialog. ${instead}`;
+  if (subagent) return `Nobody watches a subagent, so it opens no question dialog. ${instead()}`;
   if (session && !userFacing(session))
-    return `Nobody watches this session, so it opens no question dialog. ${instead}`;
+    return `Nobody watches this session, so it opens no question dialog. ${instead()}`;
   return null;
 }
 
@@ -259,7 +264,11 @@ export function denyDialog(
     why = dialogRefusal({ session: record && name ? { ...record, name } : null, subagent, away: row });
   } catch (e) {
     say("whether away mode is on couldn't be checked, so the question dialog is refused", e);
-    why = `Whether away mode is on couldn't be checked (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${subagent ? SUBAGENT() : INSTEAD()} If the user is writing to you now, ask them in plain text.`;
+    // Names no command: what they are called is in the project's config, which may be what can't be read.
+    const instead = subagent
+      ? "Put the question in what you hand back to the session that started you."
+      : "File the question instead, as the skill risa:asking says; if the user is writing to you now, ask them in plain text.";
+    why = `Whether away mode is on couldn't be checked (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${instead}`;
   }
   if (!why) return "";
   return JSON.stringify({

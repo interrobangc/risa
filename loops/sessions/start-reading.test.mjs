@@ -32,13 +32,7 @@ describe("readsOf", () => {
       "backlog prd list --pending",
       "backlog prefs show",
     ]);
-    const backlog = [
-      "away",
-      "asks --short",
-      "job list --mine",
-      "backlog prefs show",
-      "prompt backlog --guide",
-    ];
+    const backlog = ["away", "asks --short", "backlog prefs show", "prompt backlog --guide"];
     expect(commands("backlog-trim", "backlog")).toEqual(backlog);
     expect(commands("backlog", "backlog")).toEqual([
       ...backlog.slice(0, 2),
@@ -64,20 +58,20 @@ describe("readsOf", () => {
     ]);
   });
 
-  it("a backlog chat others share reads its notes where there are any, and names the projects' own", () => {
+  it("a backlog chat leaves its jobs and the notes there are to a helper, and names the projects' own", () => {
     const listed =
       "backlog-notes\t2026-12-01\tThe chat\nbacklog-notes-mill\t2026-12-02\tMill\nbacklog-notes-gone\t\t\nbacklog-notes-oven-works\t\t\nrye\t\t\n";
     const notes = chatNotes(listed, ["mill", "well", "Oven_Works"]);
     expect(notes).toEqual(["backlog-notes", "backlog-notes-mill", "backlog-notes-oven-works"]);
-    for (const session of ["backlog", "backlog-trim"])
-      expect(commands(session, "backlog", { notes })).toContain("research show backlog-notes");
+    expect(commands("backlog", "backlog", { notes })).toEqual(commands("backlog", "backlog"));
     const closing = (/** @type {string[]} */ some) =>
       /** @type {any} */ (
         readsOf({ session: "backlog", record: { kind: "backlog" }, prefs: true, notes: some })
       ).closing;
     expect(closing(notes)).toContain("backlog-notes-mill");
-    expect(closing(["backlog-notes"])).toBeUndefined();
-    expect(commands("backlog", "backlog").join()).not.toContain("research");
+    for (const helped of ["job list --mine", "research show backlog-notes"])
+      expect(closing(["backlog-notes"])).toContain(helped);
+    expect(closing([])).not.toContain("research");
   });
 
   it("a project with no preferences gets no read of them", () => {

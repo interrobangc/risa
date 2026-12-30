@@ -293,7 +293,8 @@ export function usage(n: Names): string {
                               slice worktrees (--mid-wave: on the user's word)
     session start             what your session reads first, in one command (the coordinator, a backlog session, a
                               hotfix, a planner): its messages or questions, its jobs, its role's doc and the
-                              preferences, each under its command; what is too long to print, in a file it names
+                              preferences, each under its command; what is too long to print, in a file it names;
+                              a backlog session's jobs and notes it only names, for a helper
     session request backlog|researcher|task <name> [--interactive] [--for triage|items|card|prd] [--brief <file>]
                               [--model <m>] [--now]   ask for
                               another backlog-kind session, <role>-<name> (Remote Control "<role> - <name>"),

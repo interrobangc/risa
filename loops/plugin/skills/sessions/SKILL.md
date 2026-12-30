@@ -42,7 +42,7 @@ Whoever opens it first checks that none is open on the same work: `risa status`,
 
 1. **At once:** the session is asked for, by name, interactive or not, and that it waits when no coordinator is live. "Asked for" isn't running.
 2. **The outcome comes to you as a message**, which your one wait (`risa wait any`) prints: tell the user it is up, or why not. Run no `session wait` for it. On a refusal or a failure, fix what it names and ask again.
-3. **Where the session opened directly** (`--now`, or no coordinator set up): `risa session wait <rN> --timeout 300`, in the background (`run_in_background`), then the same. A hotfix opened directly has no request to wait for: its command ends once its session is started, or says why not; confirm it with `risa status`, which lists `hotfix-<name>` as live.
+3. **Where the session opened directly** (`--now`, or no coordinator set up): `risa session wait <rN> --timeout 300`, in the background (`run_in_background`), then the same. A hotfix opened directly has no request to wait for: its command ends once its session is started, or says why not; confirm it with `risa status`, which lists `hotfix-<name>` as live. A backlog session has a helper run these waits and checks.
 
 Message a running one with `risa message <project> --to <its session> "<text>"`.
 

@@ -334,9 +334,9 @@ describe("the guard on question dialogs", () => {
   it("by day refuses a session nobody watches and any subagent, and lets the user's own chats ask", async () => {
     const off = { ...AWAY, on: false };
     const refused = [
-      dialog("plan"),
+      dialog("plan", { away: off }),
       dialog("slice", { away: off }),
-      dialog("backlog", { name: "backlog", input: { agent_id: "ab12" } }),
+      dialog("backlog", { name: "backlog", away: off, input: { agent_id: "ab12" } }),
     ];
     expect(await Promise.all(refused)).toEqual([true, true, true]);
     const let_ = [dialog("backlog", { name: "backlog", away: off }), dialog(null, { away: off })];

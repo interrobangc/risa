@@ -46,7 +46,7 @@ When the user says "hand off" (from the phone too), ask nothing: whether to writ
 
 ## A coordinator's hand-off
 
-It never rotates: no `risa rotate --self`, and no brief. When to hand off is its own call; no limit forces it. The two sizes below are the defaults: your project's `roles.coordinator.context` (`soft`, `urgent`) moves them.
+It never rotates: no `risa rotate --self`, and no brief. When to hand off is its own call; no limit forces it. The two sizes below are the defaults: your project or machine may move them, and the context watch's reminders name the ones in force.
 
 - **From 250k of context,** weigh it at each quiet point.
 - **Hand off when** a big piece has just finished, or the next one needs little of what you hold; when you re-read things you already knew, or miss or mix up details; when your context is mostly finished work.
