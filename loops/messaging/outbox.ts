@@ -5,7 +5,7 @@
 //   ~/.risa/outbox/<id>.json   one message record { id, from, to, text, sentAt } per file,
 //                              `syncedAt` added (never sent) once the hub accepted it
 //
-// put(record, { dir }) writes one file per message id (a temp file renamed into place); putNew keeps one already there.
+// put(record, { dir }) writes one file per message id (a temp file renamed into place); putAgain leaves one sent again the lead it was for.
 // entries({ dir }) reads them, oldest sent first. drain({ dir, hub, log, now, env }) first
 // sends the entries sent within KEEP_MS in one `messages.sync` through viaHub, stamping
 // `syncedAt` on each the hub answers it accepted (its row may later be taken and deleted),
@@ -108,21 +108,43 @@ function written(record: Entry, dir: string, place: (tmp: string, file: string) 
 export const put = (record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void =>
   written(record, dir, renameSync);
 
+/** The entry in FILE; null: none is there, or what is there is no entry. Throws when it can't be read. */
+function entryIn(file: string): Record<string, any> | null {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  try {
+    const r = JSON.parse(text);
+    return typeof r?.id === "string" ? r : null;
+  } catch {
+    // fallback: a torn file is never sent, so it gives way
+    return null;
+  }
+}
+
 /**
- * Keep RECORD in the outbox unless an entry with its id waits there: that one stays as it was, for whom it was, as the
- * hub keeps the first of an id. By now another lead may be open under the name it is for (RISA-5970).
+ * Keep RECORD, a message that may be sent again, in the outbox: it replaces the entry with its id that waits there, but
+ * stays for the lead that one was for. By now another may be open under the same session name (RISA-5970).
  */
-export const putNew = (record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void =>
+export function putAgain(record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void {
   written(record, dir, (tmp, file) => {
     try {
       linkSync(tmp, file);
+      return gone(tmp);
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      // A file that is no entry is never sent: it gives way.
-      if (!entries({ dir }).some((r) => r.id === record.id)) return renameSync(tmp, file);
     }
-    gone(tmp);
+    const waiting = entryIn(file);
+    if (waiting && waiting.lead !== record.lead)
+      // Unsigned, so the record's signature still holds.
+      writeFileSync(tmp, `${JSON.stringify({ ...record, lead: waiting.lead }, null, 2)}\n`);
+    renameSync(tmp, file);
   });
+}
 
 /**
  * The outbox's records, oldest sent first; a file that isn't one (half written, not JSON)

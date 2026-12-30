@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { RISA_SENDER, listMessages, sessionMailbox } from "./messages.ts";
-import { EXPIRY, KEEP_MS, drain, entries, put, putNew } from "./outbox.ts";
+import { EXPIRY, KEEP_MS, drain, entries, put, putAgain } from "./outbox.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 let n = 0;
@@ -84,17 +84,51 @@ describe("the outbox's expiry of an entry the hub doesn't hold", () => {
   });
 });
 
-it("a message sent again keeps the entry that waits, but not a torn file under its name (RISA-5970)", () => {
-  const dir = testTempDir("outbox-again-");
-  const entry = (/** @type {string} */ lead) => ({
-    id: "c1",
-    to: "bakery",
-    sentAt: "2027-01-15T12:00:00Z",
-    lead,
+describe("a message sent again while it waits (RISA-5970)", () => {
+  const entry = (/** @type {string | undefined} */ lead, text = "the kiln is hot") => ({
+    ...{ id: "c1", to: "bakery", sentAt: "2027-01-15T12:00:00Z", text },
+    ...(lead ? { lead } : {}),
   });
-  writeFileSync(join(dir, "c1.json"), "{ torn");
-  putNew(entry("r1"), { dir });
-  putNew(entry("r2"), { dir });
-  expect(entries({ dir })).toEqual([entry("r1")]);
-  expect(readdirSync(dir)).toEqual(["c1.json"]);
+  /** An outbox holding FILE under the message's name, then the message sent again for r2. */
+  const again = (/** @type {string} */ file) => {
+    const dir = testTempDir("outbox-again-");
+    writeFileSync(join(dir, "c1.json"), file);
+    putAgain(entry("r2", "again"), { dir });
+    expect(readdirSync(dir)).toEqual(["c1.json"]);
+    return entries({ dir });
+  };
+
+  it("is the new copy, for the lead the first one named, or for none where that named none", () => {
+    expect(again(JSON.stringify(entry("r1")))).toEqual([entry("r1", "again")]);
+    expect(again(JSON.stringify(entry(undefined)))).toEqual([entry(undefined, "again")]);
+    // A torn file is no entry.
+    expect(again("{ torn")).toEqual([entry("r2", "again")]);
+  });
+
+  it("with the first copy unread throws, and overwrites nothing", () => {
+    const dir = testTempDir("outbox-again-");
+    // A folder in its place can't be read, whoever runs this.
+    mkdirSync(join(dir, "c1.json"));
+    expect(() => putAgain(entry("r2"), { dir })).toThrow(/EISDIR/);
+    expect(readdirSync(dir)).toEqual(["c1.json"]);
+  });
+
+  it("is sent when the first copy had expired unsent, not dropped with it", async () => {
+    const { box, run, synced } = expired();
+    putAgain({ ...stale({ id: "old-1" }), sentAt: new Date().toISOString() }, { dir: box });
+    await run();
+    expect(synced()).toEqual(["old-1"]);
+  });
 });
+
+/** An outbox holding one entry past its week, and the ids its drain sends. */
+function expired() {
+  const box = join(testTempDir("outbox-again-"), "outbox");
+  put(stale({ id: "old-1" }), { dir: box });
+  /** @type {string[]} */ const ids = [];
+  const hub = (/** @type {string} */ _op, /** @type {any} */ args) => {
+    ids.push(...(args.entries ?? []).map((/** @type {any} */ e) => e.id));
+    return { accepted: ids, taken: [], held: [] };
+  };
+  return { box, synced: () => ids, run: async () => drain({ dir: box, hub, log: () => {} }) };
+}
