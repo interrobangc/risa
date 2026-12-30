@@ -200,7 +200,9 @@ describe("sourcing lib.sh", () => {
 
 it("pid_tree says a pgrep that failed, and nothing where none is found (RISA-6055)", () => {
   const tree = (/** @type {number} */ exit) =>
-    source(main, `pgrep() { return ${exit}; }; { pid_tree 41; echo "exit $?"; } 2>&1`).out;
-  expect(tree(1)).toBe("41\nexit 0\n");
-  expect(tree(3)).toMatch(/^41\n.*\b41\b.*\b3\b.*\nexit 0\n$/);
+    source(main, `pgrep() { return ${exit}; }; pid_tree 41 2>"$TMPDIR/said"; echo "$?|$(<"$TMPDIR/said")"`)
+      .out;
+  expect(tree(1)).toBe("41\n0|\n");
+  // The list holds processes alone.
+  expect(tree(3)).toMatch(/^41\n0\|.*\b41\b.*\b3\b.*\n$/);
 });
