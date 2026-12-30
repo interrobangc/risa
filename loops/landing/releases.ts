@@ -299,10 +299,13 @@ export function workBetween(
   const idsOf = (c: Commit) => [...new Set([...idsIn(c), ...owners(c.id)])];
   const commits = carried.filter((c) => !reverted.has(c.id) && !c.bookkeeping);
   const under = (merge: string, id: string) => brought.get(id)?.by.includes(merge) ?? false;
-  /** The commits MERGE brought that stand and are work: no merge, no revert. */
+  /** The commits MERGE brought that stand and are work: no merge, nor a revert but one that is an item's own work. */
   const workUnder = (merge: string) =>
     commits.filter(
-      (o) => o.parents.length < 2 && under(merge, o.id) && !takesBack(o.subject) && !takes.has(o.id),
+      (o) =>
+        o.parents.length < 2 &&
+        under(merge, o.id) &&
+        (asWork.has(o.id) || (!takesBack(o.subject) && !takes.has(o.id))),
     );
 
   const named = new Map<string, Named>();
@@ -317,13 +320,27 @@ export function workBetween(
     if (first.length) asWork.set(c.id, first);
     for (const id of idsOf(c)) namedBefore.add(id);
   }
+  /**
+   * The items C, a revert, is the work of. Of one before the range: those it has in the backlog, but for one whose
+   * work it took back, as an item keeps the newest commit naming it (hotfixNamed).
+   */
+  const workOf = (c: Commit): string[] => {
+    if (byId.has(c.id)) return asWork.get(c.id) ?? [];
+    if (!takesBack(c.subject) && !c.reverts.length) return [];
+    const undone = new Set(c.reverts.flatMap((id) => commitNamed(id) ?? []).flatMap(idsOf));
+    return owners(c.id).filter((id) => !undone.has(id));
+  };
   /** What C, a revert, leaves of such work: each item, and whether it is in; undoing goes by turns, however deep. */
   const workLeft = (c: Commit): [id: string, there: boolean][] => {
-    const own = asWork.get(c.id);
-    if (own) return own.map((id) => [id, true]);
-    const undone = c.reverts.flatMap((id) => byId.get(id) ?? []);
-    return undone.flatMap((u) => workLeft(u).map(([id, there]): [string, boolean] => [id, !there]));
+    const own = workOf(c);
+    const undone = c.reverts.flatMap((id) => byId.get(id) ?? commitNamed(id) ?? []).flatMap(workLeft);
+    return [
+      ...own.map((id): [string, boolean] => [id, true]),
+      ...undone.flatMap(([id, there]): [string, boolean][] => (own.includes(id) ? [] : [[id, !there]])),
+    ];
   };
+  /** Where an id was last taken out, by its name or by a commit. */
+  const outAt = new Map<string, number>();
   /** Where an id was last taken out by its name alone: its work before then is out, done anew since or not. */
   const outByName = new Map<string, number>();
   /** What a revert C takes back of work: each item of it; NONE known of a commit it takes back: `unsaid`. */
@@ -344,6 +361,7 @@ export function workBetween(
         for (const id of idsIn(byId.get(merge) as Commit)) if (!stand.has(id)) out.add(id);
       }
     }
+    for (const id of workOf(c)) out.delete(id);
     const noted = undone.length > 0 && undone.every((u) => u?.bookkeeping);
     return { out, noted, unsaid: work.length > 0 && !out.size };
   };
@@ -358,19 +376,25 @@ export function workBetween(
     const takeOut = (id: string, byName: boolean) => {
       named.delete(id);
       took.set(id, c.id);
+      outAt.set(id, at);
       if (byName) outByName.set(id, at);
     };
     for (const id of out) takeOut(id, false);
     const [said, own] = [idsIn(c), owners(c.id)];
     // Git's own revert of a revert: the work it names is in again, as it was.
     if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject))
-      for (const id of said) outByName.delete(id);
+      for (const id of said) {
+        outByName.delete(id);
+        outAt.delete(id);
+      }
     // Git's own revert of a merge that keeps its branch names the merge's items, whose work stays.
     const branchKept =
       takesBack(c.subject) &&
       unquoted(c.subject).inner !== c.subject &&
       c.reverts.some((id, n) => keepsBranch(c, n, byId.get(id) ?? commitNamed(id)));
-    const backIn = new Set(asWork.has(c.id) ? [] : workLeft(c).flatMap(([id, there]) => (there ? [id] : [])));
+    const backIn = new Set(
+      workLeft(c).flatMap(([id, there]) => (there && !workOf(c).includes(id) ? [id] : [])),
+    );
     const came = brought.get(c.id) as Brought;
     for (const id of new Set([...said, ...own])) {
       if (out.has(id) || branchKept || backIn.has(id)) continue;
@@ -395,12 +419,21 @@ export function workBetween(
   }
   /**
    * Whether C is work of items alone that a later revert took back by their ids: its commit isn't named, and is out
-   * too, a landing as what it brought. What names no item is of those the merges that brought it name. It stays out
-   * where an item is done anew: that is other work, breaking or not by itself.
+   * too. What names no item is of those the merges that brought it name. It stays out where an item is done anew:
+   * that is other work, breaking or not by itself. A landing's own words go once its items were all taken out since,
+   * by name or by commit, and nothing it brought of theirs stands.
    */
-  const takenBack = (c: Commit, at: number) => {
+  const takenBack = (c: Commit, at: number): boolean => {
     if (takesBack(c.subject)) return false;
     const own = idsOf(c);
+    if (c.parents.length > 1)
+      return (
+        own.length > 0 &&
+        own.every((id) => (outAt.get(id) ?? -1) > at) &&
+        !workUnder(c.id).some(
+          (o) => idsOf(o).some((id) => own.includes(id)) && !takenBack(o, commits.indexOf(o)),
+        )
+      );
     const of = own.length
       ? own
       : (brought.get(c.id)?.by ?? []).flatMap((merge) => idsIn(byId.get(merge) as Commit));

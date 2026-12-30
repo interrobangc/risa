@@ -310,6 +310,63 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now()).toContain("a milder crust");
   });
 
+  it("leaves a landing's words out once the fix it brought is reverted by git, and keeps them while another stands", () => {
+    for (const second of [false, true]) {
+      const { git, commit } = newRepo();
+      const now = () => workBetween("v0.1.0", "HEAD", { git, ids: IDS }).messages.join("\n");
+      git(["checkout", "-q", "-b", "side"]);
+      const fix = commit("fix(oven): a hotter crust (BAKE-2)");
+      if (second) commit("fix(oven): a thinner crust (BAKE-2)");
+      git(["checkout", "-q", "main"]);
+      git(["merge", "-q", "--no-ff", "-m", "feat(oven)!: land the crust (BAKE-2)", "side"]);
+      git(["revert", "--no-edit", fix]);
+      expect(now().includes("feat(oven)!: land the crust"), `a second fix: ${second}`).toBe(second);
+      git(["revert", "--no-edit", "HEAD"]);
+      expect(now()).toContain("feat(oven)!: land the crust");
+    }
+  });
+
+  it("keeps an item whose work is a revert where its landing brought the reverted commit too", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    const glaze = commit("feat(oven): glaze");
+    const back = commit(`revert(oven): remove glaze (BAKE-4)\n\nThis reverts commit ${glaze}.`);
+    commit("fix(oven): rise (BAKE-3)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "feat(oven): land both (BAKE-3, BAKE-4)", "side"]);
+    const items = () => [{ id: "BAKE-4", commit: back }];
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items }).sort()).toEqual(["BAKE-3", "BAKE-4"]);
+  });
+
+  it("leaves out an older release's revert that was an item's work, undone since, and what undid it is its own item's", () => {
+    const { git, commit } = newRepo();
+    const back = commit("revert(oven): remove glaze (BAKE-4)");
+    git(["tag", "v0.2.0"]);
+    git(["revert", "--no-edit", "HEAD"]);
+    const undo = git(["rev-parse", "HEAD"]).trim();
+    const glaze = { id: "BAKE-4", commit: back };
+    expect(itemsBetween("v0.2.0", "HEAD", { git, ids: IDS, items: () => [glaze] })).toEqual([]);
+    const items = () => [glaze, { id: "BAKE-5", commit: undo }];
+    for (const from of ["v0.1.0", "v0.2.0"])
+      expect(itemsBetween(from, "HEAD", { git, ids: IDS, items }), from).toEqual(["BAKE-5"]);
+  });
+
+  it("puts back an item whose fix an older release took back, once that revert is undone", () => {
+    const { git, commit } = newRepo();
+    const fix = commit("fix(oven): crust (BAKE-2)");
+    const undo = commit(`revert(oven): the crust waits (BAKE-2)\n\nThis reverts commit ${fix}.`);
+    git(["tag", "v0.2.0"]);
+    git([
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      `Revert "revert(oven): the crust waits (BAKE-2)"\n\nThis reverts commit ${undo}.`,
+    ]);
+    const items = () => [{ id: "BAKE-2", commit: undo }];
+    expect(itemsBetween("v0.2.0", "HEAD", { git, ids: IDS, items })).toEqual(["BAKE-2"]);
+  });
+
   it("counts a landing on the remote trunk that dev-sync merged into the local one", () => {
     const { git, commit } = newRepo();
     git(["checkout", "-q", "-b", "side"]);
