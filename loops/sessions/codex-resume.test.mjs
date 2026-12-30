@@ -12,17 +12,23 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMessage, sessionMailbox } from "../messaging/messages.ts";
+import { publishTurns } from "../messaging/turn-publish.ts";
+import { connect } from "../store/hub-db.ts";
+import { OPS } from "../store/hub-ops.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { endCodexRuns } from "../test-support/codex-runs.ts";
+import { endCodexRuns, runningIn } from "../test-support/codex-runs.ts";
 import { codexShim, fakeRecord } from "../test-support/fake-codex-app-server.ts";
+import { freshHub } from "../test-support/test-hub.ts";
 import { secs } from "../test-support/scaled-secs.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
+import { activityRows } from "./activity.ts";
+import { presenceFacts } from "./presence-facts.ts";
 
 const compileCache = useCompileCache();
 
@@ -70,11 +76,11 @@ function repo(dir, name) {
     if (existsSync(join(FIXTURE_CONFIG, "..", f))) copyFileSync(join(FIXTURE_CONFIG, "..", f), join(dir, f));
 }
 
-const session = (args) =>
+const session = (args, more = {}) =>
   runShort("bash", [join(tool, "loops/sessions/session.sh"), NAME, "--headless", "--cli", "codex", ...args], {
     cwd: project,
     encoding: "utf8",
-    env: { ...env, RISA_HEADLESS_WAIT: String(WAIT) },
+    env: { ...env, RISA_HEADLESS_WAIT: String(WAIT), ...more },
     limit: LIMIT,
   });
 const launch = () => session(["--", "--model", "gpt-test", "a prompt"]);
@@ -290,5 +296,198 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(sent("thread/resume").map((m) => m.params.threadId)).toEqual([THREAD]);
     expect(record().pid).toBe(driverState().pid);
     expect(record().pid).not.toBe(process.pid);
+  });
+});
+
+describe("a Codex session's conversation on the hub (RISA-6043)", () => {
+  let hub, db;
+  beforeAll(async () => {
+    hub = await freshHub(join(root, "hub"));
+    db = await connect(hub.url);
+  }, scaledWait(60_000));
+  afterAll(async () => {
+    await db?.end();
+    await hub?.drop();
+  });
+
+  /** Codex's turn TURN of THREADID on a text that HAS these words: it holds WORDS (null: Codex gives the text back itself) and the answers SAID, then ends. */
+  const talk = (threadId, turn, has, words, ...said) => ({
+    on: "turn/start",
+    has,
+    send: [
+      ...(words ? [{ type: "userMessage", id: `${turn}-u`, content: [{ type: "text", text: words }] }] : []),
+      ...said.map((text, i) => ({ type: "agentMessage", id: `${turn}-a${i}`, text })),
+    ]
+      .map((item) => ({ method: "item/completed", params: { threadId, turnId: turn, item } }))
+      .concat({ method: "turn/completed", params: { threadId, turn: { id: turn, status: "completed" } } }),
+  });
+
+  // A tender's scans, as commands/state-tender.ts makes them: `restart` is a new one, which remembers nothing.
+  function tender(name) {
+    let cursors = new Map();
+    const call = (op, args) => OPS[op](db, args);
+    return {
+      restart: () => void (cursors = new Map()),
+      async scan() {
+        const rows = activityRows(sessions, { jobs: { main: project } });
+        const facts = presenceFacts(rows, name, { machine: "galley", store: name, sessions: [] });
+        await call("facts.publish", { machine: "galley", facts, ttlSec: 600 });
+        const out = await publishTurns({
+          scanned: [[name, rows]],
+          dirs: new Map([[name, sessions]]),
+          // Every file is from before the rows.
+          at: Date.now() + 60_000,
+          machine: "galley",
+          cursors,
+          call,
+          log: () => {},
+        });
+        expect(out.failed).toBe(0);
+      },
+      /** The session's row in the console's list. */
+      listed: async () =>
+        (
+          await db.query("select session, run, presence from fleet_read.session_list where project = $1", [
+            name,
+          ])
+        ).map((r) => [r.session, r.run, r.presence]),
+      /** What the console shows of the session: run by run, in the order of their numbers. */
+      turns: async () =>
+        (
+          await db.query(
+            `select run, role, text from fleet_read.session_turns t where project = $1 and session = $2
+             order by (select min(seq) from fleet_read.session_turns f where f.project = t.project and f.run = t.run), n`,
+            [name, NAME],
+          )
+        ).map((r) => [r.run, r.role, r.text.includes(MAIL) ? "mail" : r.text]),
+    };
+  }
+  const waitFor = (/** @type {() => unknown} */ what) =>
+    vi.waitFor(what, { timeout: WAIT * 1000, interval: 100 });
+  /** Waits for the driver's turn N to be over: its state names it from its start on. */
+  const settled = (n) =>
+    waitFor(() => expect(driverState()).toMatchObject({ turnId: `turn-${n}`, status: "idle" }));
+  /** The driver ended by SIGNAL, its files left as they are. */
+  const end = async (signal) => {
+    const { pid } = record();
+    process.kill(-pid, signal);
+    await waitFor(() => expect(runningIn([pid])).toEqual([]));
+  };
+  const MAIL = "the lander is waiting";
+  const mail = () =>
+    createMessage(sessionMailbox(project, NAME), {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: MAIL,
+      session: NAME,
+    });
+  const mailGiven = () =>
+    [...sent("turn/start"), ...sent("turn/steer")].filter((m) => m.params.input[0].text.includes(MAIL));
+  const FIRST = [
+    [THREAD, "user", "a prompt"],
+    [THREAD, "assistant", "Racked."],
+    [THREAD, "assistant", "Topped."],
+  ];
+  const first = talk(THREAD, "turn-1", "a prompt", "a prompt", "Racked.", "Topped.");
+
+  it.each([
+    ["stopped for a restart", "SIGTERM"],
+    ["killed", "SIGKILL"],
+  ])("goes on in the same one after its driver was %s, its mail there once", async (_how, signal) => {
+    const t = tender(`cellar-${signal}`);
+    cue([first]);
+    launched();
+    await settled(1);
+    await t.scan();
+    expect([await t.turns(), await t.listed()]).toEqual([FIRST, [[NAME, THREAD, "idle"]]]);
+
+    await end(signal);
+    mail();
+    // The machine is back before the session is, with a tender of its own.
+    t.restart();
+    await t.scan();
+    await t.scan();
+    expect([await t.turns(), await t.listed()]).toEqual([FIRST, []]);
+
+    cue([
+      talk(THREAD, "turn-1", "carry on", "carry on", "Corked."),
+      talk(THREAD, "turn-2", MAIL, null, "Sealed."),
+    ]);
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    await settled(2);
+    await t.scan();
+    expect(await t.turns()).toEqual([
+      ...FIRST,
+      [THREAD, "user", "carry on"],
+      [THREAD, "assistant", "Corked."],
+      [THREAD, "user", "mail"],
+      [THREAD, "assistant", "Sealed."],
+    ]);
+    expect(await t.listed()).toEqual([[NAME, THREAD, "idle"]]);
+    expect(mailGiven()).toHaveLength(1);
+  });
+
+  it("handed over to a fresh session keeps what was said before, and its mail reaches the new one once", async () => {
+    const t = tender("cellar-fresh");
+    cue([first]);
+    launched();
+    await settled(1);
+    await t.scan();
+    await end("SIGTERM");
+    mail();
+
+    const next = "thread-next";
+    cue([talk(next, "turn-1", "a brief", "a brief", "Read."), talk(next, "turn-2", MAIL, null, "Sealed.")]);
+    const r = session(["--", "--model", "gpt-test", "a brief"], { FAKE_THREAD_ID: next });
+    expect(r.status, r.stderr).toBe(0);
+    await settled(2);
+    await t.scan();
+    expect(await t.turns()).toEqual([
+      ...FIRST,
+      [next, "user", "a brief"],
+      [next, "assistant", "Read."],
+      [next, "user", "mail"],
+      [next, "assistant", "Sealed."],
+    ]);
+    expect(await t.listed()).toEqual([[NAME, next, "idle"]]);
+    expect(mailGiven().map((m) => m.params.threadId)).toEqual([next]);
+  });
+
+  // NEXTN: the count its state holds, null for a broken one. UNSENT: whether its last turns are still in their file; "low": one numbered as an older release did.
+  it.each([
+    ["the low count of an older release, which began again at 0", 1, false],
+    ["the low count of an older release, and a turn of that count not yet sent", 1, "low"],
+    ["a broken state", null, false],
+    ["a broken state, and turns not yet sent", null, true],
+    ["a count past the clock, which was set back since", 2_000_000_000, false],
+  ])("is shown on after a driver that left %s", async (_how, nextN, isUnsent) => {
+    const t = tender(`cellar-left-${nextN}-${isUnsent}`);
+    cue([first]);
+    launched();
+    await settled(1);
+    if (isUnsent !== true) await t.scan();
+    await end("SIGKILL");
+    if (isUnsent !== true) await t.scan();
+    expect(existsSync(headlessFile("turns.jsonl"))).toBe(isUnsent === true);
+    if (isUnsent === "low") {
+      const low = { run: THREAD, n: 0, role: "user", text: "unseen", at: new Date().toISOString() };
+      writeFileSync(headlessFile("turns.jsonl"), JSON.stringify(low) + "\n");
+    }
+    const left = nextN === null ? "{" : JSON.stringify({ ...driverState(), nextN: { [THREAD]: nextN } });
+    writeFileSync(headlessFile("state.json"), left);
+    // Its companion was killed as it wrote the chat's file: that lock stands as the session is resumed.
+    mkdirSync(join(dirname(sessions), ".chat", NAME, "lock"), { recursive: true });
+    cue([talk(THREAD, "turn-1", "carry on", "carry on", "Corked.")]);
+    const r = resume("carry on");
+    expect(r.status, r.stderr).toBe(0);
+    await settled(1);
+    await t.scan();
+    expect(await t.turns()).toEqual([
+      ...FIRST,
+      [THREAD, "user", "carry on"],
+      [THREAD, "assistant", "Corked."],
+    ]);
+    if (nextN) expect(driverState().nextN[THREAD]).toBeGreaterThan(nextN);
   });
 });

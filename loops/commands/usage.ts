@@ -343,6 +343,9 @@ export function usage(n: Names): string {
                               safe way for a session to see it, never cat or a Read of the file
     courier status|off|on     this machine's courier, which brings phone chat to its sessions: its unit, release and
                               last beat; off removes the unit until on; run is what the unit runs
+    courier project <name> on|off|status   whether one project's phone chat goes by the couriers, on every
+                              machine: its messages come into the session's own conversation and its replies
+                              are read there; off ends the messages nobody picked up as not delivered
 
   Jobs (a long command that outlives its session, in the main checkout's .loops/.jobs; from any folder)
     job start [--label L] [--then "<cmd>"] [--at <time>] [--rearm] -- <cmd…>   start it under a runner of
@@ -524,7 +527,8 @@ export function usage(n: Names): string {
                               session \`to\` names (backlog, prd-<topic>, a slice's record…): its mailbox when it is
                               live here, else queued for the machine running it (backlog and coordinator: the
                               project's home; refused when the home can't be read); it reads as the user's only when
-                              it verifies (console.key)
+                              it verifies (console.key); in a project whose phone chat is on, only what
+                              phone chat can't carry comes this way; answered by --reply
     messages [--json]         this project's undone messages, oldest first: id, from project and machine, age, text
     messages --done <id>      mark one done
     messages --held [--json]  the reports the tender holds, marking nothing; --json: each one's id, from, sentAt,
@@ -729,7 +733,8 @@ export function summaries(n: Names): Record<string, string> {
     job: "a long command that outlives its session: start, run, wait, watch, list, stop",
     service: "a service the config declares: restart, stop, status",
     machine: "the machine config, every URL's password masked",
-    courier: "this machine's courier for phone chat: status, off, on",
+    courier:
+      "this machine's courier for phone chat: status, off, on; a project's phone chat: on, off, status",
     report: "send a tooling fault or an inefficiency to this project's backlog session",
     workspace: "the fleet folder: migrate the projects into it, add one",
     status: "every worktree, session, the dispatcher, leases, the load and the waits",

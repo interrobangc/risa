@@ -278,6 +278,11 @@ describe("the coordinator, the tender, a researcher and a task", () => {
     expect(rule).not.toBe("");
     expect(LEAST.coordinator().text).toContain(rule);
     expect(LEAST.hotfix().text).not.toContain(rule);
+    // Nor is it told the opposite beside it (RISA-6056): no persona's log, no user who follows along.
+    const persona = { persona: { rank: "Lieutenant", name: "Tilly" }, flavor: "starfleet" };
+    const { text, sections } = coordinator({ persona });
+    expect(sections).not.toContain("flavor");
+    expect(text).not.toMatch(/\b(captain's log|narration of|follows? (this|your|the) (tab|chat))\b/i);
   });
 
   it("a coordinator is told whose chat its project shares, and only then", () => {

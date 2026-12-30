@@ -126,6 +126,22 @@ describe("publishTurns' gone rule", () => {
     expect(pr.cursors.size).toBe(0);
   });
 
+  it("sends a resumed session's turns only after those its killed driver left, a failed send of them included (RISA-6043)", async () => {
+    const pr = project();
+    writeFileSync(pr.turns.replace(".turns.jsonl", ".turns.aside-1.jsonl"), pr.line("thr-1", 0, "Racked."));
+    writeFileSync(pr.turns, pr.line("thr-1", 900, "Corked."));
+    // The hub is down for the first append alone.
+    let fails = 1;
+    const once = async (/** @type {string} */ op, /** @type {any} */ args) => {
+      if (op === "turns.append" && fails-- > 0) throw new Error("hub down");
+      return call(op, args);
+    };
+    expect(await pr.scan(pr.rows, { call: once })).toMatchObject({ sent: 0, failed: 1 });
+    expect(await pr.scan(pr.rows, { call: once })).toMatchObject({ sent: 2, failed: 0 });
+    expect(await pr.stored()).toHaveLength(2);
+    expect(pr.asides()).toEqual([]);
+  });
+
   it("starts a new session of the same name from offset 0 and keeps its own draft when the old one's aside is sent", async () => {
     const pr = project();
     writeFileSync(pr.turns, pr.line("thr-3", 0, "Old."));

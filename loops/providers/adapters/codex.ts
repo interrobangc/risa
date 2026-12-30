@@ -286,6 +286,18 @@ function find({ name, files, table }: LeftLaunch): LaunchFound {
   };
 }
 
+/** The number after the last turn THREAD is known to have had, by SPEC and the state its driver left, read before that goes. */
+function numberedTo(spec: DriverSpec, thread: string): number {
+  let left = 0;
+  try {
+    left = readDriverState(spec.state)?.nextN?.[thread] ?? 0;
+  } catch (e) {
+    // fallback: what the spec was given at the resume before; the clock is past both but where it was set back
+    console.error(`codex: ${spec.session}'s last turn number isn't known: ${(e as Error).message}`);
+  }
+  return Math.max(spec.nextN ?? 0, left);
+}
+
 /**
  * SPEC written to SPECFILE, the driver started from it detached in its own process group (its
  * output appended to the spec's log), until its state file names the thread. A driver that names
@@ -490,6 +502,7 @@ export const adapter: Adapter = {
       ...spec,
       chatFile: launchId ? codexChatFile(files, name, launchId) : undefined,
       threadId: record.sessionId,
+      nextN: numberedTo(spec, record.sessionId),
       prompt,
       companion: record.companion ?? spec.companion,
     };

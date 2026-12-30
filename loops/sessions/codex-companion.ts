@@ -20,7 +20,9 @@
 // mailbox): the hook or a watch delivers them, or a later look, which waits a back-off (mailRetryMs: the poll,
 // doubled on each failure in a row up to MAIL_RETRY_MAX_MS); the first failure of a run is logged, the run's end
 // too. Before a claim the driver holds a note of it, so a companion started after one that died knows each claim
-// not settled: it releases what the driver never took, and marks shown what it did.
+// not settled: it releases what the driver never took, and marks shown what it did. Any other claim left with nobody
+// shown its message (its driver killed too, a release or a claim cut off) is given back by a look, by what the mailbox
+// says alone. Codex may have had that text; twice is better than never.
 //
 // Phone chat is codex-chat.ts's: the turns, a text it handed over, and a text whose held note is its own go there.
 //
@@ -98,10 +100,13 @@ const errorOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The session's messages: claimed, handed over by SAY and settled. The driver's outcomes come in through `heard`. */
 class Mail {
-  /** Handed over, or being so: never handed over again. */
-  private readonly handed = new Set<string>();
+  /** In the thread, as the driver said: never handed over again. */
+  private readonly given = new Set<string>();
+  /** Being handed over or settled now: whatever their claims look like, they are in hand. */
+  private readonly inHand = new Set<string>();
   private readonly waiting = new Map<string, (o: Outcome) => void>();
   private unread = "";
+  private unfreed = "";
   private failures = 0;
   /** The driver is gone: nothing more is tried again. */
   private over = false;
@@ -128,14 +133,46 @@ class Mail {
     this.log = opts.log;
   }
 
+  private isOurs(m: any): boolean {
+    return this.given.has(String(m.id)) || this.inHand.has(String(m.id));
+  }
+
+  /** The messages a look has to do with, in one read: those not claimed, and those claimed and shown to nobody. */
+  pending(): any[] {
+    return this.read((m) => !(m.deliveredAt && m.shownTo?.length) && !this.isOurs(m));
+  }
+
+  /**
+   * Gives back what is claimed, shown to nobody and not in hand, so this look hands it over: whoever claimed it was cut
+   * off (a driver or companion killed, a call whose answer was lost). Judged by what the mailbox says at each look; one
+   * that can't be given back yet (a dead one's lock stands) is a later look's.
+   */
+  freeStranded() {
+    const left = this.read((m) => m.deliveredAt && !m.shownTo?.length && !this.isOurs(m));
+    if (!left.length) return;
+    try {
+      const freed = releaseDelivered(this.box(), left).map((m) => String(m.id));
+      if (freed.length) this.log("mail left claimed given back", { messages: freed });
+      this.unfreed = "";
+    } catch (e) {
+      // fallback: tried again by the next look, which hands over what is free meanwhile
+      const error = errorOf(e);
+      if (error !== this.unfreed) this.log("mail left claimed not given back", { error });
+      this.unfreed = error;
+    }
+  }
+
   /** The messages not delivered, not shown to WHO and not handed over before. */
   fresh(who: Who | null): any[] {
+    return this.read((m) => !m.deliveredAt && !isShownTo(m, who) && !this.isOurs(m));
+  }
+
+  /** The mailbox's messages that are WANTED; none where it can't be read, which is logged once. */
+  private read(wanted: (m: any) => boolean): any[] {
     try {
       const dir = this.box();
       if (!mayHold(dir)) return [];
-      const list = listMessages(dir).filter(
-        (m) => !m.deliveredAt && !isShownTo(m, who) && !this.handed.has(String(m.id)),
-      );
+      const list = listMessages(dir).filter(wanted);
       this.unread = "";
       return list;
     } catch (e) {
@@ -167,7 +204,6 @@ class Mail {
   private release(dir: string, claimed: any[], ids: string[]) {
     try {
       const released = releaseDelivered(dir, claimed).map((m) => String(m.id));
-      for (const id of released) this.handed.delete(id);
       if (released.length < ids.length)
         this.log("mail claim not released", { messages: ids.filter((id) => !released.includes(id)) });
     } catch (e) {
@@ -175,11 +211,14 @@ class Mail {
     }
   }
 
-  private shown(dir: string, claimed: any[], who: Who | null, ids: string[]) {
+  /** Marks CLAIMED shown to WHO; false where it can't be: the driver keeps its note then, for the next companion to do it. */
+  private shown(dir: string, claimed: any[], who: Who | null, ids: string[]): boolean {
     try {
       markShown(dir, claimed, who);
+      return true;
     } catch (e) {
       this.log("mail not marked shown", { messages: ids, error: errorOf(e) });
+      return false;
     }
   }
 
@@ -190,6 +229,7 @@ class Mail {
     const at = Date.now();
     // Held by the driver before it is made: a companion started after this one died can tell the claim is ours.
     const claim: Claim = { ids: mail.map((m) => String(m.id)), at, who };
+    for (const id of claim.ids) this.inHand.add(id);
     this.say({ say: "hold", id: text, note: claim });
     let claimed: any[] = [];
     try {
@@ -197,9 +237,8 @@ class Mail {
     } catch (e) {
       this.log("mail not claimed", { error: errorOf(e) });
     }
-    if (!claimed.length) return this.say({ say: "settled", id: text });
+    if (!claimed.length) return this.settled(text, claim.ids);
     const ids = claimed.map((m) => String(m.id));
-    for (const id of ids) this.handed.add(id);
     let outcome: Outcome;
     try {
       const words = inboxText(claimed, this.env);
@@ -221,15 +260,26 @@ class Mail {
       this.log("mail handed over", { messages: ids, via: outcome.via, ...after });
       this.failures = 0;
       this.againAt = 0;
-      this.shown(dir, claimed, who, ids);
+      for (const id of ids) this.given.add(id);
+      if (!this.shown(dir, claimed, who, ids)) return this.letGo(claim.ids);
     }
+    this.settled(text, claim.ids);
+  }
+
+  /** TEXT is done with, its messages IDS no longer in hand: what became of each is as the mailbox says. */
+  private settled(text: string, ids: string[]) {
+    this.letGo(ids);
     this.say({ say: "settled", id: text });
+  }
+
+  private letGo(ids: string[]) {
+    for (const id of ids) this.inHand.delete(id);
   }
 
   /** Settles TEXT, which a companion before this one left: released when the driver never took it, else marked shown. */
   async recover(text: HandedText): Promise<void> {
     const { ids, at, who } = text.note as Claim;
-    for (const id of ids) this.handed.add(id);
+    for (const id of ids) this.inHand.add(id);
     let outcome: Outcome;
     if (text.state === "taking") outcome = await this.outcomeOf(text.id);
     else if (text.state === "taken") outcome = { via: text.via };
@@ -252,12 +302,13 @@ class Mail {
     }
     const mine = claimed.map((m) => String(m.id));
     if ("error" in outcome) {
-      // What was never claimed is free as it is.
-      for (const id of ids) if (!mine.includes(id)) this.handed.delete(id);
       if (mine.length) this.release(dir, claimed, mine);
       this.log("mail given back", { messages: mine, why: outcome.error });
-    } else this.shown(dir, claimed, who, mine);
-    this.say({ say: "settled", id: text.id });
+    } else {
+      for (const id of mine) this.given.add(id);
+      if (!this.shown(dir, claimed, who, mine)) return this.letGo(ids);
+    }
+    this.settled(text.id, ids);
   }
 }
 
@@ -331,7 +382,7 @@ export function companion({
   let looking = false;
   const lookOnce = async () => {
     // Who the mail is shown to waits for the record; a first pass with no one filters by delivery alone.
-    if (!mail.fresh(null).length && !(idle && due)) return;
+    if (!mail.pending().length && !(idle && due)) return;
     // A running look comes here only with mail pending: it may hand that over, and so reads the record afresh,
     // unless a failed hand-over's back-off still waits (RISA-4261).
     const fresh = idle || Date.now() >= mail.againAt;
@@ -341,6 +392,9 @@ export function companion({
       if (idle) say({ say: "over", why: says.end });
       return;
     }
+    // Only for the session's own driver: another's companion may hold one in hand. With no one to name, a message
+    // handed over is stamped as shown to nobody too, so none is told from a stranded one.
+    if (says.mine) mail.freeStranded();
     const list = mail.fresh(says.mine);
     if (list.length) {
       // A verdict reused for a back-off's look hands nothing over, though the back-off ran out meanwhile.

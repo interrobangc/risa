@@ -189,10 +189,15 @@ function resume(name: string, words: string[]) {
   const fields = program.resume(launched, prompt);
   // The one it had may have gone with its former process.
   if (fields.chat)
-    reserveRun(
-      { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId },
-      { program: program.id },
-    );
+    try {
+      reserveRun(
+        { sessions: defaultDir(), name, launch: record.launchId ?? record.sessionId },
+        { program: program.id },
+      );
+    } catch (e) {
+      // fallback: the session runs by now and must have its record; its own first event makes the file (bindRun)
+      console.error(`${name}'s chat isn't made yet: ${e instanceof Error ? e.message : String(e)}`);
+    }
   const woken = kept(fields);
   if (record.kind === "inbox" && program.can.hosted) keepInboxJob(defaultDir(), name, woken, fields.guessed);
   return woken;
