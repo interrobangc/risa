@@ -9,6 +9,7 @@
 // commit), refusing when the store's copy is no longer its base, and keeps the new
 // base. With the repo home (no `inbox.planning`, or a store without the doc) the doc is
 // the branch's file: `pull` writes nothing and `save` says to commit it on the branch.
+// Either home's `save` first checks that every order says what carries it (orders.ts).
 // `show` prints the doc by its home. A blob is git's id of the text, so no git runs in
 // the store here.
 import { execFileSync } from "node:child_process";
@@ -16,6 +17,8 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { planningStore } from "../config/config.ts";
+import { markFaults } from "./orders.ts";
+import type { Known } from "./orders.ts";
 import { prefsHome, prefsPath, prefsText } from "./prefs-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
 
@@ -78,6 +81,19 @@ function tracked(config: Config, dir: string) {
   }
 }
 
+/** The doc as DIR's HEAD has it, or null where it has none. */
+const committed = (config: Config, dir: string) =>
+  tracked(config, dir)
+    ? execFileSync("git", ["-C", dir, "show", `HEAD:${rel(config)}`], { encoding: "utf8" })
+    : null;
+
+/** Refuses TEXT, the doc after BEFORE, while an order in it doesn't say what carries it. */
+function checkMarks(before: string | null, text: string, known: Known) {
+  const faults = markFaults(before, text, known);
+  if (faults.length)
+    throw new PrefsError(["not saved: an order says what carries it", ...faults].join("\n  "));
+}
+
 /**
  * The store's copy of the doc into `<dir>/<paths.preferences>`, excluded from git, its
  * base kept. With the repo home, nothing. Refuses over a local copy that differs from
@@ -106,23 +122,30 @@ export function pull(config: Config, dir: string, { env = process.env }: Opts = 
 /**
  * The local copy, when it differs from its base, as one store commit; refuses when the
  * store's copy is no longer the base. Keeps the new base. With the repo home (and no
- * pull), says to commit the doc on the branch.
- * CONFIG: a valid config; DIR: the worktree; MESSAGE: the commit message.
+ * pull), says to commit the doc on the branch. With either, refuses a doc whose orders don't
+ * all say what carries them.
+ * CONFIG: a valid config; DIR: the worktree; MESSAGE: the commit message; KNOWN: whether what
+ * a new or changed order names is there.
  */
 export function save(
   config: Config,
   dir: string,
   message: string | undefined,
-  { env = process.env, log }: Opts = {},
+  { env = process.env, log, known }: Opts & { known: Known },
 ): Result {
   const base = readBase(dir);
-  if (base === null && prefsHome(config, { env }) === "repo")
+  if (base === null && prefsHome(config, { env }) === "repo") {
+    const mine = readLocal(localPath(config, dir));
+    if (mine !== null) checkMarks(committed(config, dir), mine, known);
     return {
       code: 0,
       lines: [`the preferences are in the repo: commit ${rel(config)} on the branch`],
     };
+  }
   if (base === null) throw new PrefsError("this worktree hasn't pulled the preferences: prefs pull first");
   const text = readLocal(localPath(config, dir));
+  // An unchanged copy may hold an order saved by a release that didn't ask for its mark.
+  if (text !== null && blob(text) === base) checkMarks(text, text, known);
   if (text === null || blob(text) === base)
     return { code: 0, lines: ["nothing to save: the preferences are saved"] };
   const planning = planningStore(config) as { repo: string };
@@ -131,6 +154,7 @@ export function save(
     (now) => {
       if ((now === null ? "-" : blob(now)) !== base)
         throw new PrefsError("the store's preferences changed since the pull: pull again and redo");
+      checkMarks(now, text, known);
       return text;
     },
     message || "docs(preferences): save the preferences",

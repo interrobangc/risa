@@ -38,7 +38,7 @@ import { loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import "../config/config-or-exit.ts";
-import { planAnswer, planFile } from "../planning/door.ts";
+import { planAnswer, planFile, withCopies } from "../planning/door.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** This release's own bin folder and command: a wake runs the same code as the tick. */
@@ -197,9 +197,11 @@ export const jobSteps = {
       run({ wave, topic, deps }: { wave: any; topic: string; deps: any }) {
         const file = planIn(topic, deps);
         if (!existsSync(file)) return { said: `no plan at ${file}: Status not written` };
-        const text = readFileSync(file, "utf8");
-        const next = writeStatusRows(text, { ...wave, state: "back" });
-        if (next !== text) writeFileSync(file, next);
+        withCopies(dirname(file), topic, () => {
+          const text = readFileSync(file, "utf8");
+          const next = writeStatusRows(text, { ...wave, state: "back" });
+          if (next !== text) writeFileSync(file, next);
+        });
         return { said: "Status rows written" };
       },
     },

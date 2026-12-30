@@ -38,6 +38,10 @@ export function modelOf(main: string, worktree: string, topic: string, n: string
   return redoModel(main, topic, n) ?? planModel(worktree, topic, n);
 }
 
+/** The slice's model where its plan's section can't be read: its rerun's, else that of a slice with no plan. */
+export const modelUnread = (main: string, topic: string, n: string) =>
+  redoModel(main, topic, n) ?? sliceModel();
+
 /**
  * Slice N's plan model as PRD holds it: the slice worktree's plan, else PRD's checkout's,
  * else the plan's home's, a repo topic's on the branch itself (the main checkout, on the trunk, has none).

@@ -12,6 +12,7 @@ import { isMain } from "../shared/is-main.mjs";
 import { heldHub } from "../store/hub-worker.ts";
 import { withHeldHub } from "../store/tick-hub.ts";
 import { sendNotices } from "./backlog-notices.ts";
+import { orderItems } from "./order-facts.ts";
 
 export type RestRow = {
   topic: string;
@@ -31,14 +32,19 @@ export const restRead = (...asked: Parameters<typeof readFor>) =>
 
 function readFor(main: string, topic: string, env: NodeJS.ProcessEnv = process.env): RestRead | null {
   const loaded = loadConfig({ path: configPath(env, main), env });
-  const { rows, notices } = sliceRead(loaded, main, topic, { env, planned: storeTopics, areas: areasIn });
+  const { rows, notices } = sliceRead(loaded, main, topic, {
+    env,
+    planned: storeTopics,
+    areas: areasIn,
+    orderItems,
+  });
   sendNotices(notices);
   if (!rows) return null;
   const items: RestRead["items"] = {};
   for (const t of rows.find((r) => r.topic === topic)?.after ?? []) {
     items[t] = null;
     try {
-      const read = topicItems(loaded, main, t, { env });
+      const read = topicItems(loaded, main, t, { env, orderItems });
       sendNotices(read.notices);
       items[t] = read.items;
     } catch (e) {

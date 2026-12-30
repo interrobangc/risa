@@ -71,12 +71,30 @@ describe("the brief", () => {
     ["land", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
     ["stall", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
     ["hard", ["intro", "job", "what-to-ask", "fix-rules", "evidence", "answer"]],
-    ["plan", ["intro", "job", "what-to-ask", "slice-rules", "commandments", "evidence", "answer"]],
+    ["plan", ["intro", "job", "what-to-ask", "orders", "slice-rules", "commandments", "evidence", "answer"]],
   ])("the %s brief has its job and its parts, in order", (kind, want) => {
     expect(names(kind)).toEqual(want);
     expect(partOf(kind, {}, "job").kind).toBe(kind);
     // A plan pass lists every fault (RISA-1551); no other brief asks it.
     expect(partOf(kind, {}, "answer").everyFault).toBe(kind === "plan");
+  });
+
+  it("a plan and a code brief have the project's own orders, the other projects' and which couldn't be read", () => {
+    const orders = {
+      projects: [{ project: "pond", orders: ["- **One pass:** ONE [risa: B-1]", "- **Quiet:** TWO"] }],
+      unread: [{ project: "hill", why: "NO-DOC" }],
+    };
+    const rules = { ...RULES, preferences: "OWN-ORDERS" };
+    const code = { principles: "p", plan: { topic: "t", text: "## Slice 1: x\n", prd: null }, code: CODE };
+    for (const [kind, input] of [
+      ["plan", {}],
+      ["code", code],
+    ]) {
+      const got = partOf(kind, { ...input, rules, orders }, "orders");
+      expect(got).toMatchObject({ projects: ["pond"], unread: ["hill"] });
+      for (const word of ["OWN-ORDERS", "ONE", "TWO", "NO-DOC"]) expect(got.text).toContain(word);
+      expect(partOf(kind, { ...input, rules }, "orders")).toMatchObject({ projects: [], unread: [] });
+    }
   });
 
   it("embeds the fix topics' rules in an ask brief only for a fix topic, and in the stall, land and hard briefs always", () => {
@@ -117,6 +135,7 @@ describe("the brief", () => {
       "slices",
       "diff",
       "what-to-ask",
+      "orders",
       "commandments",
       "evidence",
       "answer",
@@ -227,6 +246,17 @@ describe("the brief", () => {
     const bare = partOf("code", hotfix([]), "card");
     expect(bare.items).toBeUndefined();
     expect(bare.text).toContain("fix: the lamp");
+    // The words it was opened with stand below either; with none recorded nothing is said of them.
+    const opened = (its) => {
+      const input = hotfix(its);
+      input.code.hotfix.opening = "OPENING-WORDS";
+      return partOf("code", input, "card");
+    };
+    for (const its of [items, []]) {
+      expect(opened(its)).toMatchObject({ opening: true });
+      expect(opened(its).text).toContain("OPENING-WORDS");
+      expect(partOf("code", hotfix(its), "card")).not.toHaveProperty("opening");
+    }
   });
 
   it("a plan in parts brings the parts that read done, says when no part names an item, and asks for the card's goals", () => {
@@ -286,7 +316,7 @@ describe("the rules", () => {
       readFileSync(join(FIXTURE, "docs/preferences.md"), "utf8"),
     )[1];
 
-  it("reads the never list as the preferences doc has it, less its own period (RISA-2315)", () => {
+  it("reads the never list as the preferences doc has it, less its own period (RISA-2315), its order's mark on a line below", () => {
     expect(rules().neverList).toBe(preferencesNever().replace(/\.$/, ""));
     expect(preferencesNever().endsWith(".")).toBe(true);
     expect(rules().neverList.endsWith(".")).toBe(false);

@@ -140,7 +140,11 @@ function tickOnce(
   // machine the lead at the last tick (RISA-3734). A guess this tick proves wrong costs one read.
   const digest = (state: DispatchState, at: number) =>
     Boolean(fleet && home && state.lead?.holds !== false && fleet.digestBuilds?.(state.fleet, at));
-  const read = gatherTick(p, { dryRun, env, digest, backlogHub, sendNotices: handed.sendNotices }, out);
+  const read = gatherTick(
+    p,
+    { dryRun, env, digest, backlogHub, sendNotices: handed.sendNotices, orderItems: handed.orderItems },
+    out,
+  );
   if (read === null) return ended();
   const did = onFacts({ p, env, every, handed, tell, dryRun }, read, { given, results, keep, say: out });
   if (did.ended) return ended();

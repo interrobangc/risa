@@ -46,6 +46,7 @@ describe("the diff review record", () => {
       await stepWave("crust", f.deps);
       expect(f.agents).toHaveLength(1);
       expect(f.agents[0]).toMatchObject({ model: "sonnet", label: "review-crust-1", cwd: f.sliceDir });
+      expect(f.agents[0].prompt).toContain("ORDERS-HANDED-IN");
       expect(f.agents[0].env.PATH.split(":")[0]).toBe(BIN);
       expect(f.merged()).toBe(false);
       expect(f.review(["--verdict", "pass", "--why", "does what the item asks"])).toBe(0);

@@ -79,10 +79,12 @@
     "stampCard",
     "statusRows",
     "storeTopics",
+    "storedPlan",
     "topicFlags",
     "verifyCard",
     "whyNoGo",
     "withCard",
+    "withCopies",
     "writePlans",
     "writeRows",
     "writeWaveLine"

@@ -2,9 +2,8 @@
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (records.ts). What it is told is gathered by its callers (commands/review-facts.ts).
 import { isFixTopic } from "../shared/fix-topic.ts";
-import { liveHot, toolCmd } from "../config/config.ts";
+import { liveHot } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
-import { fragmentText, wordsAt } from "../shared/prompt-text.ts";
 import {
   cardIn,
   cardSection,
@@ -15,6 +14,8 @@ import {
   sliceSections,
 } from "../planning/door.ts";
 import type { RunningHot } from "../planning/door.ts";
+import { MAX_HINTS, brief, ordersText } from "./brief-words.ts";
+import type { OtherOrders } from "./brief-words.ts";
 import { GOAL_LINE, type Goal } from "./card-goals.ts";
 import { FINDING_LINE } from "./findings.ts";
 import { CODE_ROUNDS, DESIGN_RETIRED, FULL_SHA, SkepticError, roundError } from "./verdict-values.ts";
@@ -40,8 +41,9 @@ type CodeInput = {
   items?: ItemText[];
   /** a builder's landing with no PRD whose parts name no item */
   itemless?: boolean;
-  /** a hotfix's review: its commits' messages, which say what it set out to fix when it has no item */
-  hotfix?: { messages: string };
+  /** a hotfix's review: its commits' messages, which say what it set out to fix when it has no
+   * item, and the words it was opened with */
+  hotfix?: { messages: string; opening?: string };
   /** the card's goals, each to be answered, and the last review's answers to them */
   goals?: string[];
   earlierGoals?: Goal[];
@@ -60,6 +62,8 @@ type BriefInput = {
   refused?: string;
   code?: CodeInput;
   principles?: string;
+  /** a plan's or a code review's: the other projects' orders it is judged by beside the rules' own */
+  orders?: OtherOrders;
 };
 
 /**
@@ -75,18 +79,6 @@ const sliceRule = (sliceRules: string, heading: string) => {
     );
   return part.split("\n").slice(1).join("\n").trim();
 };
-
-/**
- * A part of the skeptics' briefs (loops/review/words.md), read when called: VALUES
- * filled in (every part may use `prd` and `max_hints`), the sections named in ON printed.
- */
-const brief = (name: string, values: Record<string, string | number> = {}, on: string[] = []) =>
-  fragmentText(name, wordsAt(new URL("./words.md", import.meta.url)), {
-    values: new Map(
-      Object.entries({ prd: toolCmd.prd, max_hints: MAX_HINTS, ...values }).map(([k, v]) => [k, String(v)]),
-    ),
-    on: new Set(on),
-  });
 
 /**
  * The slice-size check the plan brief carries beside the closed list: judgement only. Its counts (B-596: about 4 files, one Check file, a running
@@ -149,9 +141,6 @@ const ANSWER: Record<Kind, string> = {
   code: "go | blockers",
 };
 
-/** The most path hints (evidence lines starting `hint:`) a code brief prints. */
-export const MAX_HINTS = 10;
-
 /** The evidence with its path hints capped at MAX_HINTS, and a note of how many it dropped. */
 function capHints(evidence: string): { text: string; hints: number; dropped: number } {
   let hints = 0;
@@ -169,7 +158,8 @@ function capHints(evidence: string): { text: string; hints: number; dropped: num
  * and the send-back line, or the line saying it has none and when that is right.
  * Its `card`: the card's state ("answered", "not waited"), or "none". With ITEMS (a code brief of a
  * fix topic's builder, RISA-4689, or a hotfix) their texts stand where the card would: its `items` and,
- * of them, `unread`. A HOTFIX with no item has its commit messages there.
+ * of them, `unread`. A HOTFIX with no item has its commit messages there; the words it was opened with
+ * stand below either (`opening`).
  * @param topic @param prd the topic's PRD text
  */
 function cardBlock(
@@ -182,6 +172,7 @@ function cardBlock(
   itemless = false,
 ): BriefPart {
   const card = prd ? readCard(prd) : null;
+  const opening = hotfix?.opening?.trim();
   const on = [
     ...(card ? ["carded"] : []),
     ...(kind === "code" ? ["code"] : []),
@@ -190,23 +181,25 @@ function cardBlock(
     ...(prd && cardIn(prd) !== null ? ["unreadable"] : []),
     ...(items.length ? ["items"] : []),
     ...(hotfix ? ["hotfix"] : []),
+    ...(opening ? ["opening"] : []),
     ...(itemless ? ["itemless"] : []),
   ];
   const texts = items.map((it) =>
     "text" in it
       ? brief("item", { id: it.id, item_text: it.text.trim() })
-      : brief("item-unread", { id: it.id, why: it.why, backlog: toolCmd.backlog }),
+      : brief("item-unread", { id: it.id, why: it.why }),
   );
   const values = {
     topic,
     ...(card ? { card_section: cardSection(card, { unwaited: card.state === "not waited" }) } : {}),
     ...(items.length ? { item_texts: texts.join("\n\n") } : {}),
     ...(hotfix && !items.length ? { messages: hotfix.messages } : {}),
+    ...(opening ? { opening } : {}),
   };
   const named = items.length
     ? { items: items.map((it) => it.id), unread: items.filter((it) => "why" in it).map((it) => it.id) }
     : {};
-  const alone = itemless ? { itemless } : {};
+  const alone = { ...(itemless ? { itemless } : {}), ...(opening ? { opening: true } : {}) };
   return {
     part: "card",
     card: card?.state ?? "none",
@@ -215,6 +208,18 @@ function cardBlock(
     text: `\n${brief("card", values, on)}\n`,
   };
 }
+
+/** A plan or code brief's orders: `projects` and `unread` name the other projects', each only by its name. */
+const ordersBlock = (
+  rules: Rules,
+  others: OtherOrders = { projects: [], unread: [] },
+  plan = false,
+): BriefPart => ({
+  part: "orders",
+  projects: others.projects.map((p) => p.project),
+  unread: others.unread.map((u) => u.project),
+  text: `\n${ordersText(rules.preferences, others, { plan })}\n`,
+});
 
 /** A code brief's goals, numbered from 1, and what the last review answered (EARLIER). */
 const goalsBlock = (goals: string[], earlier: Goal[]): BriefPart => ({
@@ -327,6 +332,8 @@ export const joinParts = (parts: BriefPart[]) => parts.map((p) => p.text).join("
  *   code.hotfix: a hotfix's review: no plan, so no slices or parts
  *   code.goals: for a plan in parts with a card, the card's goals, and `earlierGoals` the answers of the
  *     review the diff starts past, blockers or a go
+ *   orders: a plan or code brief's: the other projects' orders (commands/order-facts.ts); the project's own
+ *     are its rules' preferences
  *   principles: the merged commandments (a plan or code brief's), or a note naming what was missing
  */
 export function skepticBrief(kind: Kind, input: BriefInput) {
@@ -336,14 +343,14 @@ export function skepticBrief(kind: Kind, input: BriefInput) {
 /**
  * The brief's parts, in order (skepticBrief's input): each named, with what it chose, so a
  * caller or a test reads the brief's shape, never its wording. The parts: "intro", "job" (its
- * `kind`), "what-to-ask", a plan's "slice-rules" and "commandments" (`given`: principles were
+ * `kind`), "what-to-ask", a plan's "orders" (`projects`, `unread`), "slice-rules" and "commandments" (`given`: principles were
  * passed), else "fix-rules" (`fixes`: the fix topics' rules embedded, or only the line saying
  * they don't bind), "evidence" (`hints` kept, `dropped`), a topic's "card" (`card`),
  * "last-round", "answer" (`everyFault`); a code brief's are codeBriefParts'.
  */
 export function briefParts(
   kind: Kind,
-  { evidence, rules, plan, earlier, refused, code, principles }: BriefInput,
+  { evidence, rules, plan, earlier, refused, code, principles, orders }: BriefInput,
 ): BriefPart[] {
   if ((kind as string) === "design") throw new SkepticError(DESIGN_RETIRED(), "retired");
   if (!JOB[kind])
@@ -353,7 +360,16 @@ export function briefParts(
     );
   if (!evidence?.trim()) throw new SkepticError("the evidence file is empty", "evidence");
   if (kind === "code")
-    return codeBriefParts({ evidence, rules, plan, earlier, refused, code: code as CodeInput, principles });
+    return codeBriefParts({
+      evidence,
+      rules,
+      plan,
+      earlier,
+      refused,
+      code: code as CodeInput,
+      principles,
+      orders,
+    });
   if (kind === "plan" && plan && !plan.topic)
     throw new SkepticError("a plan brief's topic: --topic <t>", "plan-topic");
   if (kind !== "plan" && kind !== "ask" && plan)
@@ -368,6 +384,7 @@ export function briefParts(
     { part: "intro", text: `${brief("intro")}\n\n` },
     { part: "job", kind, text: `${brief("job", { job: JOB[kind](rules, { plan }) })}\n\n` },
     { part: "what-to-ask", text: `${brief("what-to-ask", { what_to_ask: rules.whatToAsk })}\n` },
+    ...(review ? [ordersBlock(rules, orders, true)] : []),
     ...(review
       ? [...(plan?.parts ? [] : [planSliceRules(rules)]), commandmentsBlock(principles)]
       : [
@@ -449,7 +466,7 @@ export function codeParts(
  * A code review's brief parts (skeptic-placement): "intro", "job" (`kind` code, `round`), the "card", the card's "goals" (`goals`, `earlier`: how many),
  * "code-checks" (codeSliceRules), "slices" (`slices`: the numbers inlined; `all`: why every slice is,
  * "unread" or "unnamed", else null; a plan in parts has "parts" in its place: `parts` inlined, `others`
- * named; a hotfix has neither), "diff", "what-to-ask", "commandments", "evidence", "last-round", "answer",
+ * named; a hotfix has neither), "diff", "what-to-ask", "orders" (as a plan's), "commandments", "evidence", "last-round", "answer",
  * and past an answer that couldn't be read "refused", which says why.
  */
 function codeBriefParts({
@@ -460,6 +477,7 @@ function codeBriefParts({
   refused,
   code,
   principles,
+  orders,
 }: BriefInput & { code: CodeInput }): BriefPart[] {
   if (!plan?.topic) throw new SkepticError("a code brief names its topic: --topic <t>", "plan-topic");
   if (!FULL_SHA.test(code?.tip ?? ""))
@@ -529,6 +547,7 @@ function codeBriefParts({
       ])}\n\n`,
     },
     { part: "what-to-ask", text: `${brief("what-to-ask", { what_to_ask: rules.whatToAsk }, ["code"])}\n` },
+    ordersBlock(rules, orders),
     commandmentsBlock(principles),
     {
       part: "evidence",

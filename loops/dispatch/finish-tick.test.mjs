@@ -490,7 +490,7 @@ describe.concurrent("finishStep (dispatch.mjs)", () => {
       expect(await tick()).toEqual({ picked: expect.stringMatching(/reopen.*doc/), said: [] });
       expect(lists()).toEqual([]);
 
-      const outside = `const { gatherHere } = await import(${JSON.stringify(join(c.main, "loops/dispatch/door.ts"))}); gatherHere(${JSON.stringify(c.main)}, () => {});`;
+      const outside = `const { gatherHere } = await import(${JSON.stringify(join(c.main, "loops/dispatch/door.ts"))}); gatherHere(${JSON.stringify(c.main)}, { sendNotices: () => {}, orderItems: () => ({ items: new Map(), unread: [] }) });`;
       await c.node(["--input-type=module", "-e", outside], watched);
       expect(lists()).toEqual([expect.stringContaining("list --all --prd doc --json")]);
     },

@@ -47,6 +47,14 @@ What a slice agent without a tab gets after its prompt (slice-start.ts's `headle
 - Past your hard context limit, commit, write what is left to a file, then `risa rotate --self --brief <file>`: a fresh session goes on.
 {{/fragment}}
 
+What a slice that goes on is told in its prompt's place, where the plan in its worktree makes none (slice-start.ts's `launch`).
+
+{{fragment plan-unread}}
+You go on with slice {{n}} of {{topic}}, in {{worktree}}. Its prompt couldn't be made from the plan there: {{why}}
+
+Change no code yet. Put that section of the plan right first (the saved one: `{{backlog}} plans show {{topic}} plan`), or ask your orchestrator to. Then run `{{again}}` and go on by what it prints.
+{{/fragment}}
+
 The lander's wake (lander-wake.ts's `wakePrompt`). `brief` is the case's brief (the
 exception parts below); `slice` is on when the exception names one; `answered` when the
 user answered its ask, `answer` when that answer is there.
@@ -115,7 +123,8 @@ A step ended in a way the lander doesn't know (its evidence is in the state). Fi
 
 The lander's diff review (lander-review.ts's `reviewPrompt`). `id` and `title` are on when the
 item has one; `notes` when it has note lines, each given as a bullet; `criteria` when the plan
-names acceptance criteria.
+names acceptance criteria. `orders` is the user's standing orders, as the skeptics' briefs have them
+(review's `ordersText`), or nothing.
 
 {{fragment review}}
 Review the diff of slice {{n}} of {{topic}} before the lander merges it (Codex has no credits).
@@ -136,10 +145,16 @@ The plan names no acceptance criteria for it.
 
 The diff: `{{diff}}`
 
+{{orders}}
+
+## Your answer
+
 Answer three questions, reading only the diff and the files it touches:
 1. Does the diff do what the item asks, and nothing else?
 2. Is there an obvious bug?
 3. Is the regression test there?
+
+A broken order is a send-back only when it is a real fault of this slice; what an order says doesn't matter never is.
 
 Change nothing. End by running exactly one:
 `risa lander review {{topic}} {{n}} --head {{head}} --verdict pass|send-back --why "<at most {{why_max}} characters>"`

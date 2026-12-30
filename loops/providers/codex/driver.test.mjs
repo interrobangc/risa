@@ -67,7 +67,10 @@ describe("codex-driver", CASE, () => {
     expect(d.state()).toMatchObject({ status: "running", turnId: "turn-2" });
 
     d.cue([{ on: "turn/interrupt", send: [completed("turn-2", "interrupted")] }]);
-    expect(await d.ask({ op: "stop" })).toMatchObject({ ok: true });
+    // A stop meant for the driver before it on this socket ends nothing (RISA-5822).
+    expect(await d.ask({ op: "stop", pid: 1 })).toMatchObject({ ok: false });
+    expect(d.sent("turn/interrupt")).toEqual([]);
+    expect(await d.ask({ op: "stop", pid: d.state().pid })).toMatchObject({ ok: true });
     expect(await d.exit()).toBe(0);
     expect(d.sent("turn/interrupt")[0].params).toMatchObject({ turnId: "turn-2" });
     expect(existsSync(d.spec.socket)).toBe(false);

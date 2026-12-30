@@ -62,7 +62,7 @@ const landIdle = (/** @type {boolean} */ dryRun) => {
     },
     env: { ...process.env, RISA_RUN_LOG: join(root, "no-log.jsonl") },
     mode: { dryRun },
-    handed: { sendNotices: () => {} },
+    handed: { sendNotices: () => {}, orderItems: () => ({ items: new Map(), unread: [] }) },
   };
   /** @type {string[]} */ const lines = [];
   const open = { drain: { state: "normal" }, gates: {} };
@@ -73,7 +73,10 @@ const landIdle = (/** @type {boolean} */ dryRun) => {
 };
 
 it("reads the tick's own copy, and a claim pushed since once the store is fetched again", () => {
-  const items = topicItemsNow(main, () => {});
+  const items = topicItemsNow(main, {
+    sendNotices: () => {},
+    orderItems: () => ({ items: new Map(), unread: [] }),
+  });
   const claimed = claimedItemsOf(items);
   withTickMemo(() => {
     expect(storeNow(main)).toBe(true);

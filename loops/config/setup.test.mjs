@@ -20,6 +20,9 @@ import { checkPlanFor } from "../check-plan.mjs";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "./config.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { cli, ensureIgnores, initFiles, migratePlan, nvmrcProblem, withIgnores } from "./setup.ts";
+import { readRules } from "../review/door.ts";
+import { ordersIn } from "../roles/door.ts";
+import { markFaults } from "../roles/orders.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
@@ -280,6 +283,11 @@ describe("risa init", () => {
       expect(r.stdout).toContain(`wrote ${rel}`);
     expect(r.stdout).not.toMatch(/kept|no role names|add them/);
     expect(r.stdout).toContain("git add .risa plans docs");
+    // Its order has its mark, where the never list can still be read (RISA-5777).
+    const prefs = readFileSync(join(root, "docs/preferences.md"), "utf8");
+    expect(ordersIn(prefs).map((o) => o.mark?.kind)).toEqual(["code"]);
+    expect(markFaults(null, prefs, () => null)).toEqual([]);
+    expect(readRules(root, () => ({ file: "x", text: "# X\n\nx\n" })).neverList).toMatch(/^money/);
     const checked = spawnSync("node", [PROJECT_CHECK], {
       cwd: root,
       encoding: "utf8",

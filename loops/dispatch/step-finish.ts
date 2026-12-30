@@ -61,7 +61,7 @@ function readFinish({ p, g, env, handed, mode }: StepFacts, reported: string[], 
   );
   const topics = leftTopics(rows, trees, slots);
   const trunk = env.TRUNK || kinds.trunk;
-  const items = topicItemsNow(p.main, handed.sendNotices);
+  const items = topicItemsNow(p.main, handed);
   // One git gives no answer on waits, alone; where they all rest on that, one line says so (RISA-5617).
   // One the tick's facts have as unread isn't asked again. What fails here is added, for the pick.
   const seen = (g.facts.landedUnread ??= { topics: {}, asked: [] });
@@ -205,9 +205,8 @@ function decideAgain({ p, g, env, handed }: StepFacts, topic: string, reported: 
   if (!storeNow(p.main)) return null;
   sessionsMayHaveChanged();
   g.processes.stale();
-  const { sendNotices } = handed;
-  const { rows } = readBacklogOf(p.main, { open: true, sendNotices });
-  const items = topicItemsNow(p.main, sendNotices);
+  const { rows } = readBacklogOf(p.main, { open: true, ...handed });
+  const items = topicItemsNow(p.main, handed);
   const table = g.processes();
   const facts = gatherFinish(topic, { main: p.main, env, now: g.facts.now, reported, rows, items, table });
   return {
