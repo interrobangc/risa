@@ -191,9 +191,11 @@ import {
   resolveReply,
   waitAsk,
 } from "../attention/door.ts";
+import type { Ask } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR, factsPaths } from "../sessions/door.ts";
+import type { ProjectSession } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
@@ -225,7 +227,7 @@ const callerRole = (name: string | undefined) =>
  * `settled`), refused on a question marked as needing the user, save the dispatcher's stuck and context
  * ones from the coordinator, or from the backlog session while a coordinator is live.
  */
-function answer(argv: string[]) {
+async function answer(argv: string[]) {
   const settled = argv.includes("--settled");
   const [id, ...words] = argv.filter((w) => w !== "--settled");
   if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
@@ -243,12 +245,29 @@ function answer(argv: string[]) {
         answer: resolveReply(ask.options, reply.trim()),
       })
     : {};
+  if (ask && marks.acceptedBy && (await acceptQueued(dir, ask, reply, marks.acceptedBy))) return;
   const a = answerAsk(dir, id, reply, {
     now: nowOf(),
     ...marks,
     ...(settled ? { settled, by, coordinated } : {}),
   });
   console.log(`${a.id} ${settled ? "settled" : marks.acceptedBy ? "accepted" : "answered"}: ${a.answer}`);
+}
+
+/** Files the acceptance of card ASK where the user's own answers wait, and says so; false: nowhere, in a project with no inbox store. */
+async function acceptQueued(dir: string, ask: Ask, reply: string, by: ProjectSession): Promise<boolean> {
+  const { fileAcceptance } = await import("./fleet-verbs.ts");
+  const { FleetError } = await import("./fleet-view.ts");
+  try {
+    const n = fileAcceptance({ main: factsPaths(dir).main, env: process.env }, ask, reply, by);
+    if (n === null) return false;
+    const words = resolveReply(ask.options, reply.trim());
+    console.log(`${ask.id} accepted: ${words} (entry ${n}: the dispatcher applies it within about a tick)`);
+    return true;
+  } catch (e) {
+    if (e instanceof FleetError) fail(`${ask.id}: ${e.message}`);
+    throw e;
+  }
 }
 
 /** `ask`: filing loads the review's, landing's and planning's rules, which a list or an answer never asks (RISA-5323). */
@@ -267,7 +286,7 @@ const [cmd, ...argv] = process.argv.slice(2);
 try {
   if (cmd === "ask") await ask(argv);
   else if (cmd === "asks") await asks(argv);
-  else if (cmd === "answer") answer(argv);
+  else if (cmd === "answer") await answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
   if (e instanceof AskError || e instanceof AwayRefusal) fail(e.message);

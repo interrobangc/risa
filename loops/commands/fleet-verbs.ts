@@ -23,7 +23,7 @@ import {
   renderAnswers,
   resolveReply,
 } from "../attention/door.ts";
-import type { Entry } from "../attention/door.ts";
+import type { Ask, Entry } from "../attention/door.ts";
 import { ConfigError, storeNameOf, toolCmd } from "../config/config.ts";
 import {
   DigestError,
@@ -47,6 +47,7 @@ import {
   queueNow,
 } from "../scheduling/door.ts";
 import { byHere } from "../sessions/door.ts";
+import type { ProjectSession } from "../sessions/door.ts";
 import { span } from "../shared/span.ts";
 import type { By } from "../shared/written-by.ts";
 import { HubDown, HubOld } from "../store/hub-db.ts";
@@ -121,7 +122,7 @@ export function answer({ main, args, env }: Ctx) {
     );
   const store = storeFor(repo, { env });
   const statusFile = statusFileFor(project);
-  let digest: Record<string, any> | null = null;
+  let digest: Record<string, any> | null;
   // Fetched first, as the store read below does, so the marker is the tip's.
   const text = store.read(statusFile);
   const onHub = hubDigests(store, env);
@@ -138,7 +139,6 @@ export function answer({ main, args, env }: Ctx) {
     }
   }
   let by = byHere(env, config ? storeNameOf(config) : null);
-  const file = answersFileFor(project);
   const kind = done ? "done" : ("answer" as "answer" | "done");
   const reply = words.join(" ");
   let ask = digest?.asks?.find((a: any) => a.id === id);
@@ -146,7 +146,8 @@ export function answer({ main, args, env }: Ctx) {
   const onlyHub = !digest;
   if (!ask || typeof ask.card !== "boolean") {
     const found = askOnHub(project, id, env);
-    if (found) {
+    // Of another time, it is another ask under the same id: the digest's was renumbered as it moved to the hub.
+    if (found && (!ask || ask.askedAt === found.askedAt)) {
       ask = found;
       digest = { ...digest, asks: [...(digest?.asks ?? []).filter((a: any) => a.id !== id), found] };
     }
@@ -170,33 +171,7 @@ export function answer({ main, args, env }: Ctx) {
   // The session's own project, whichever checkout it ran this in.
   const session = marks.acceptedBy ?? marks.awayBy;
   if (session) by = { ...by, ...session };
-  let n: number | null = null;
-  if (liveBackend(store, "answers") === "hub")
-    n = answerOnHub({ store, env, project, digest, id, kind, reply, by, marks });
-  else
-    try {
-      store.write(
-        file,
-        (t) => {
-          const next = addAnswer(parseAnswers(t, file), digest, {
-            id,
-            kind,
-            reply,
-            by,
-            project,
-            now: Date.now(),
-            ...marks,
-          });
-          n = next.seq;
-          return renderAnswers(next);
-        },
-        `fleet: ${done ? "dismiss" : "answer"} ${project} ${id} from ${by.machine}`,
-        { log: () => {} },
-      );
-    } catch (e) {
-      if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
-      throw e;
-    }
+  const n = fileEntry({ store, env, project, digest, id, kind, reply, by, marks });
   const what = done ? "a dismiss" : `the answer "${resolveReply(ask?.options, reply.trim())}"`;
   console.log(
     `filed ${what} for ${project} ${id} (entry ${n}): its home dispatcher (${digest?.machine ?? "?"}) applies it within about a tick; ${toolCmd.prd} fleet ${project} shows it until then`,
@@ -216,22 +191,8 @@ function askOnHub(project: string, id: string, env: Env): Record<string, any> | 
   }
 }
 
-/**
- * An answer filed on the hub: addAnswer's checks against DIGEST and the hub's list of
- * PROJECT's answers, then answers.add with the new entry. Returns its n. A refusal, the
- * hub's too, is a FleetError "not filed: …"; a hub that can't serve, one saying it is down
- * and nothing was filed.
- */
-function answerOnHub({
-  env,
-  project,
-  digest,
-  id,
-  kind,
-  reply,
-  by,
-  marks,
-}: {
+/** What an entry is filed from: PROJECT's DIGEST that lists ask ID, and the answer. */
+type Filing = {
   store: ReturnType<typeof storeFor>;
   env: Env;
   project: string;
@@ -241,7 +202,72 @@ function answerOnHub({
   reply: string;
   by: By;
   marks: AwayMarks;
-}) {
+};
+
+/** Files one entry, on the hub or in the store as its marker says: its n. A FleetError says why it wasn't. */
+function fileEntry(filing: Filing): number | null {
+  const { store, project, digest, id, kind, reply, by, marks } = filing;
+  if (liveBackend(store, "answers") === "hub") return answerOnHub(filing);
+  const file = answersFileFor(project);
+  let n: number | null = null;
+  try {
+    store.write(
+      file,
+      (t) => {
+        const entry = { id, kind, reply, by, project, now: Date.now(), ...marks };
+        const next = addAnswer(parseAnswers(t, file), digest, entry);
+        n = next.seq;
+        return renderAnswers(next);
+      },
+      `fleet: ${kind === "done" ? "dismiss" : "answer"} ${project} ${id} from ${by.machine}`,
+      { log: () => {} },
+    );
+  } catch (e) {
+    if (e instanceof AnswerError) throw new FleetError(`not filed: ${e.message}`);
+    throw e;
+  }
+  return n;
+}
+
+/**
+ * MAIN's own card ASK accepted by the session ACCEPTEDBY with REPLY, filed as another project's is, so that an answer
+ * the user filed first and no tick has applied yet stands. The entry's n; null: no inbox store, so none can wait.
+ */
+export function fileAcceptance(
+  { main, env }: Pick<Ctx, "main" | "env">,
+  ask: Ask,
+  reply: string,
+  acceptedBy: ProjectSession,
+): number | null {
+  const config = configAt(main, env);
+  const repo = storeRepoFor(config, env);
+  if (!repo) return null;
+  const store = storeFor(repo, { env });
+  // Fetched, so the marker is the tip's.
+  store.read(statusFileFor(storeNameOf(config)));
+  const project = storeNameOf(config);
+  const digest = { project, asks: [digestAsk(ask)] };
+  const by = { ...byHere(env, project), ...acceptedBy };
+  return fileEntry({
+    store,
+    env,
+    project,
+    digest,
+    id: ask.id,
+    kind: "answer",
+    reply,
+    by,
+    marks: { acceptedBy },
+  });
+}
+
+/**
+ * An answer filed on the hub: addAnswer's checks against DIGEST and the hub's list of
+ * PROJECT's answers, then answers.add with the new entry. Returns its n. A refusal, the
+ * hub's too, is a FleetError "not filed: …"; a hub that can't serve, one saying it is down
+ * and nothing was filed.
+ */
+function answerOnHub({ env, project, digest, id, kind, reply, by, marks }: Filing) {
   const opts = { env: env as NodeJS.ProcessEnv, log: hubLog };
   try {
     const listed = onHubAnswers("answers.list", { project }, opts)[project] ?? parseAnswers(null);

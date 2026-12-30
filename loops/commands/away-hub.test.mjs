@@ -4,6 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { asksDirOf, createAsk, getAsk } from "../attention/door.ts";
 import { AS_CARDED } from "../planning/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { hubCall } from "../store/hub.ts";
@@ -45,6 +46,15 @@ const card = (/** @type {string} */ project) =>
   }).id;
 const fleet = (/** @type {string[]} */ ...args) =>
   runGroup("node", [FLEET, "--main", main, ...args], { encoding: "utf8", env });
+
+/** Away mode on, its cards given to bakery's backlog session. */
+function awayOn() {
+  const now = new Date().toISOString();
+  const by = { machine: "galley", project: "bakery", session: "backlog" };
+  const cards = { project: "bakery", session: "backlog" };
+  const record = { on: true, since: now, by, why: null, cards, at: now };
+  hub("records.put", { kind: "away-mode", key: "fleet", record, at: now });
+}
 
 beforeAll(async () => {
   const at = await freshHub(join(root, "hub"));
@@ -120,11 +130,7 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
 });
 
 it("leaves a card the user has answered, not applied yet, to the user's answer", () => {
-  const now = new Date().toISOString();
-  const by = { machine: "galley", project: "bakery", session: "backlog" };
-  const cards = { project: "bakery", session: "backlog" };
-  const record = { on: true, since: now, by, why: null, cards, at: now };
-  hub("records.put", { kind: "away-mode", key: "fleet", record, at: now });
+  awayOn();
   const id = card("orchard");
   digest("orchard", {
     asks: [{ id, kind: "question", card: true, askedAt: at, options: [AS_CARDED, "Steer"] }],
@@ -144,4 +150,38 @@ it("leaves a card the user has answered, not applied yet, to the user's answer",
   );
   expect(filed.map((/** @type {any} */ e) => e.reply)).toEqual(["Steer"]);
   expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
+});
+
+it("in its own project the named session's answer waits behind the user's too, and never takes another ask of the id", () => {
+  awayOn();
+  const front = new URL("./ask-front.ts", import.meta.url).pathname;
+  const dir = asksDirOf(main, {});
+  const { id } = createAsk(dir, {
+    kind: "question",
+    topic: "pears-0",
+    text: "Card",
+    options: [AS_CARDED, "Steer"],
+    card: true,
+  });
+  const accept = () =>
+    runGroup("node", [front, "answer", id, "1"], { encoding: "utf8", env: { ...env, RISA_ASKS_DIR: dir } });
+  const first = accept();
+  expect(first.status, first.stderr).toBe(0);
+  // Filed, for the dispatcher to apply: a second finds it there, as it would the user's.
+  expect(getAsk(dir, id)?.answeredAt).toBeNull();
+  expect(hub("answers.list", { project: "bakery" }).bakery.answers).toMatchObject([
+    { id, acceptedBy: { project: "bakery", session: "backlog" } },
+  ]);
+  expect(accept().stderr).toMatch(/already waits to be applied/);
+
+  // An older release's digest names a card by an id that another card has on the hub.
+  const taken = card("orchard");
+  const old = {
+    id: taken,
+    kind: "question",
+    askedAt: "2026-11-30T09:00:00.000Z",
+    options: [AS_CARDED, "Steer"],
+  };
+  digest("orchard", { asks: [old] });
+  expect(fleet("answer", "orchard", taken, AS_CARDED).status).toBe(1);
 });

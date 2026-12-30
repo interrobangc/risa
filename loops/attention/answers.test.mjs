@@ -247,6 +247,11 @@ describe("what a session answered in away mode", () => {
     expect(() => addAnswer(filed, digest([a]), { id: a.id, kind: "answer", reply: "No", by: BY })).toThrow(
       /already waits/,
     );
+    // Nor is its answer to any other question.
+    const plain = { ...a, card: false };
+    const { acceptedBy: _, ...rest } = given;
+    const said = addAnswer(parseAnswers(null), digest([plain]), { ...rest, by, awayBy: taster });
+    expect(said.answers[0].askedAt).not.toBe(a.askedAt);
     const other = { ...a, askedAt: "2026-11-30T09:00:00.000Z" };
     const stale = addAnswer(parseAnswers(null), digest([other]), { ...given, by });
     expect(applyAnswers(stale, { asksDir: dir, now: NOW }).marks[0].ok).toBe(false);

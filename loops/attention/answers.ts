@@ -4,13 +4,13 @@
 // `<project>.answers.json` (`<project>` the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
-//     at, applied, acceptedBy?, cardAskedAt?, awayBy? }] }
+//     at, applied, acceptedBy?, sessionAskedAt?, awayBy? }] }
 //
 // `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
 // that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
 // applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
-// An accepted entry keeps the card's time in `cardAskedAt` and leaves `askedAt` null: an older release's dispatcher,
-// which would take it for the user's own answer, finds another ask's time there and applies nothing.
+// Either keeps the ask's time in `sessionAskedAt` and leaves `askedAt` null: an older release's dispatcher, which
+// would take the answer for the user's own, finds another ask's time there and applies nothing.
 //
 // `kind` is `answer` or `done` (dismiss); `applied` is null until the home dispatcher has
 // tried the entry, then `{ at, ok, line }`. Entries are added from anywhere (addAnswer,
@@ -67,7 +67,7 @@ export type Entry = {
   at: string;
   applied: Applied | null;
   acceptedBy?: Answerer;
-  cardAskedAt?: string;
+  sessionAskedAt?: string;
   awayBy?: Answerer;
 };
 export type Answers = { v: 1; seq: number; answers: Entry[] };
@@ -77,7 +77,7 @@ export type Mark = { n: number } & Applied;
 export const answersFileFor = (project: string) => `${project}${ANSWERS_SUFFIX}`;
 
 /** When the ask that entry E answers was asked. */
-export const askedOf = (e: Pick<Entry, "askedAt" | "cardAskedAt">) => e.cardAskedAt ?? e.askedAt;
+export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt">) => e.sessionAskedAt ?? e.askedAt;
 
 const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 
@@ -160,8 +160,9 @@ export function addAnswer(
     if (ask.answer) throw new AnswerError(`${name} ${id} is already answered: ${ask.answer.text}`);
     if (!text) throw new AnswerError("an answer needs an option number or some text");
   }
-  if (acceptedBy && !ask.askedAt)
-    throw new AnswerError(`when ${name} ${id} was asked can't be told: the card waits for the user`);
+  const bySession = Boolean(acceptedBy || awayBy);
+  if (bySession && !ask.askedAt)
+    throw new AnswerError(`when ${name} ${id} was asked can't be told: it waits for the user`);
   const at = now ?? Date.now();
   const waiting = answers.answers.find((e) => e.id === id && askedOf(e) === ask.askedAt && !e.applied);
   if (waiting)
@@ -178,13 +179,14 @@ export function addAnswer(
       {
         n: seq,
         id,
-        askedAt: acceptedBy ? null : (ask.askedAt ?? null),
+        askedAt: bySession ? null : (ask.askedAt ?? null),
+        ...(bySession ? { sessionAskedAt: ask.askedAt } : {}),
         kind,
         reply: kind === "answer" ? text : null,
         by,
         at: iso(at),
         applied: null,
-        ...(acceptedBy ? { acceptedBy, cardAskedAt: ask.askedAt } : {}),
+        ...(acceptedBy ? { acceptedBy } : {}),
         ...(awayBy ? { awayBy } : {}),
       },
     ],

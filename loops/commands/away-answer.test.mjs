@@ -29,7 +29,7 @@ async function answered(
     card,
   });
   const r = await runAsync(process.execPath, [ASK, "answer", id, reply], { env: { ...process.env, ...env } });
-  return { status: r.status, ask: getAsk(dir, id) };
+  return { status: r.status, stderr: r.stderr, ask: getAsk(dir, id) };
 }
 
 const taster = { project: "bakery", session: "taster" };
@@ -50,6 +50,8 @@ describe("risa answer on a card in away mode", () => {
       answered("taster", "1", { accepts: null }),
     ]);
     expect(tried.map((t) => [t.status, t.ask?.answeredAt])).toEqual(tried.map(() => [1, null]));
+    // Said in one line, no trace.
+    for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
   });
 
   it("takes the user's own from no session, and any session's while it is off", async () => {
