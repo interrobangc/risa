@@ -21,6 +21,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
+import { expectedOf } from "./check-prepare.ts";
 import { landingLive } from "./landing-tree.ts";
 import { tellClash } from "./trunk-watch.ts";
 
@@ -1192,6 +1193,21 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1],
 
 describe("the static check", () => {
   const leases = () => calls().filter((c) => c === "lease").length;
+  const formatted = () =>
+    readFileSync(join(kase, "calls"), "utf8")
+      .split("\n")
+      .filter((l) => l.startsWith("prettier"));
+  /** The project's Prettier, as its install would leave it in the landing's worktree. */
+  const fakePrettier = () =>
+    write(
+      join(at, "bin"),
+      "pnpm",
+      `#!/bin/sh
+mkdir -p node_modules/.bin
+printf '#!/bin/sh\necho "prettier $*" >> "$CASE/calls"\n[ ! -e "$CASE/unformatted" ]\n' > node_modules/.bin/prettier
+chmod +x node_modules/.bin/prettier
+`,
+    );
 
   // RISA-4719
   it("that passed on this tip isn't run again; after a commit, or a failure, it is", async () => {
@@ -1248,21 +1264,37 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     expect(asked).not.toContain(before);
   });
 
+  it("is only the docs' format on the first call of a branch that is docs alone (RISA-5787)", async () => {
+    wt = join(main, ".loops/hotfix-notes");
+    git(main, "worktree", "add", "-q", "-b", "hotfix/notes", wt, "dev");
+    fakePrettier();
+    writeFileSync(join(main, ".git/info/exclude"), "node_modules/\n");
+    commit(wt, "docs/garden.md", "one\n");
+    const first = await land(["--stop-at-ready"], {}, "hotfix/notes");
+    expect(first.code, first.text).toBe(0);
+    expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
+  });
+
+  it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
+    on("lease", 'printf "%s\\n" "$*" >> "$CASE/leased"; while [ "$1" != -- ]; do shift; done; shift; "$@"');
+    await land(["--stop-at-ready"]);
+    const held = events().find((e) => e.kind === "land-static")?.held;
+    expect(held).toBeGreaterThan(0);
+    commit(wt, "src/two.txt", "more\n");
+    await land(["--stop-at-ready"]);
+    const [first, second] = readFileSync(join(kase, "leased"), "utf8").split("\n");
+    expect(first).not.toContain("--expect");
+    expect(second).toContain(`--expect ${held}`);
+
+    const ran = (/** @type {number} */ s, cmd = "x") => ({ kind: "land-static", cmd, held: s });
+    expect(expectedOf([ran(900), ...[60, 50, 70, 40, 30].map((s) => ran(s)), ran(800, "y")], "x")).toEqual([
+      "--expect",
+      "70",
+    ]);
+  });
+
   it("is only the docs' format once a tip that passed it has nothing but docs since; code beside them, or tooling's docs, run it whole (RISA-5751)", async () => {
-    const formatted = () =>
-      readFileSync(join(kase, "calls"), "utf8")
-        .split("\n")
-        .filter((l) => l.startsWith("prettier"));
-    // The project's Prettier, as its install would leave it in the landing's worktree.
-    write(
-      join(at, "bin"),
-      "pnpm",
-      `#!/bin/sh
-mkdir -p node_modules/.bin
-printf '#!/bin/sh\necho "prettier $*" >> "$CASE/calls"\n[ ! -e "$CASE/unformatted" ]\n' > node_modules/.bin/prettier
-chmod +x node_modules/.bin/prettier
-`,
-    );
+    fakePrettier();
     commit(wt, ".gitignore", ".loops/\nnode_modules/\n");
     commit(wt, "notes.md", "gone soon\n");
     expect((await land(["--stop-at-ready"])).code).toBe(0);

@@ -3,7 +3,7 @@
 // a few bytes over costs no static check: RISA-4740), the migration clash, the project's static check (where GitHub's run doesn't make it: static-by.ts) and the PR. The first that
 // fails ends the attempt. Every step works in the landing's own worktree, a project's own command off its branch.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PREPARE_TRAILER, gitOut } from "../review/door.ts";
 import { type CheckAnswer, failed } from "./check-answer.ts";
@@ -30,11 +30,28 @@ class Returned extends Error {
   }
 }
 
+/** How many of the last runs of the static check its expected time is read from. */
+const TIMED_RUNS = 5;
+
 /**
- * The docs changed since FROM, the last tip of attempt A that passed the static check, when nothing else
- * did: their format is then all that check could say anew, as the doc budget is a step of its own
- * (RISA-5751). FROM had this tip's merge base, so no sync came between: a trunk that moved on without
- * one is in neither tree, and changes nothing the check reads. Null: there is more to check, or git or the
+ * The seconds the static check CMD may be expected to hold its lease, as `lease run`'s words: the longest of its
+ * last runs in EVENTS, the project's run log, the wait for the lease not counted. Unsaid, it counts as ten
+ * minutes, so a check of one minute waited behind every other (RISA-5869). None timed yet: no words.
+ */
+export function expectedOf(events: any[], cmd: string): string[] {
+  const took = events
+    .filter((e) => e?.kind === "land-static" && e.cmd === cmd && Number(e.held) > 0)
+    .slice(-TIMED_RUNS)
+    .map((e) => Number(e.held));
+  return took.length ? ["--expect", String(Math.ceil(Math.max(...took)))] : [];
+}
+
+/**
+ * The docs changed since FROM, when nothing else did: their format is then all the static check could say
+ * anew, as the doc budget is a step of its own (RISA-5751). FROM is the last tip of attempt A that passed
+ * that check, with this tip's merge base, so no sync came between: a trunk that moved on without one is in
+ * neither tree, and changes nothing the check reads. Or it is that base itself, a commit of the trunk's, for
+ * a branch that is docs alone from its first call on (RISA-5787). Null: there is more to check, or git or the
  * check plan can't say.
  */
 function docsSince(a: Attempt, from: string | undefined): string[] | null {
@@ -196,6 +213,8 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
     const tips = readRunLog(runLog)
       .filter((e) => e?.kind === "land-static" && e.branch === branch && e.base === base && e.cmd === cmd)
       .map((e) => String(e.tip));
+    /** The seconds the static check ran, once it had its lease; null when it didn't run here. */
+    let held: number | null = null;
     const passedStatic = tips.includes(checked.tip);
     if (passedStatic) a.out(`check-and-land: static check: ${checked.tip.slice(0, 7)} already passed it`);
     const staticCheck = async () => {
@@ -211,11 +230,19 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
         RISA_STATIC_BASE: base,
       };
       a.apart();
-      const lease = ["--no-pin", "lease", "run", "--label", "static check", "--", "bash", "-c", cmd];
-      return command("static", a.risa, lease, env, true);
+      const expected = expectedOf(readRunLog(runLog), cmd);
+      // It says when it starts, its turn come: what the next one is expected to take is without the wait.
+      const started = a.file("static.started");
+      const timed = ["bash", "-c", ': > "$0" && exec bash -c "$1"', started, cmd];
+      const lease = ["--no-pin", "lease", "run", "--label", "static check", ...expected, "--", ...timed];
+      const failure = await command("static", a.risa, lease, env, true);
+      if (existsSync(started))
+        held = Math.max(1, Math.round((Date.now() - statSync(started).mtimeMs) / 1000));
+      return failure;
     };
-    const from = tips.at(-1);
-    const docs = passedStatic ? null : docsSince(a, from);
+    const passedAt = tips.at(-1);
+    const since = passedStatic ? null : docsSince(a, passedAt);
+    const docs = passedStatic ? null : (since ?? docsSince(a, base));
     if (!passedStatic && !docs) {
       const by = await staticBy(a, checked.tip, staticFile);
       a.staticOnGithub = by.github;
@@ -225,7 +252,7 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
     const prettier = join(a.dir, "node_modules/.bin/prettier");
     if (docs && existsSync(prettier)) {
       a.out(
-        `check-and-land: static check: ${from!.slice(0, 7)} passed it, and only docs changed since: their format alone`,
+        `check-and-land: static check: ${since ? `${passedAt!.slice(0, 7)} passed it, and only docs changed since` : "the branch changes docs alone"}: their format alone`,
       );
       const there = docs.filter((file) => existsSync(join(a.dir, file)));
       a.apart();
@@ -244,7 +271,8 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
       );
     });
     if (here) a.rejoin();
-    if (here) appendEvent(runLog, "land-static", { topic, attempt: a.n, ...checked });
+    if (here)
+      appendEvent(runLog, "land-static", { topic, attempt: a.n, ...checked, ...(held ? { held } : {}) });
     a.tip = a.git("rev-parse", "HEAD");
     const open = lib('pr_for "$1"', branch);
     const pushed = gitOut(a.dir, "ls-remote", "origin", `refs/heads/${branch}`)?.split(/\s/)[0];
