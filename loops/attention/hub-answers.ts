@@ -3,7 +3,7 @@
 // - answers.add({ project, entry, now?, keepMs? }): in one transaction, raises PROJECT's
 //   answer_seq row (which locks it) and inserts ENTRY (an answers file's entry, its n and
 //   applied ignored) under the new n; refused (AnswerRefused) when an unapplied row
-//   answers the same ask (id and askedAt, as answers.ts addAnswer matches); deletes
+//   answers the same ask (id and time, as answers.ts askedOf gives it); deletes
 //   PROJECT's rows applied more than KEEPMS (the caller's KEEP_MS; default 7 days) before
 //   NOW. Returns { n }.
 // - answers.list({ project? }): { [project]: { v: 1, seq, answers } }, each project's
@@ -17,7 +17,7 @@
 //   Each refuses a hub below the fleet-records migration with HubOld.
 import { HubOld, iso, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db } from "../store/hub-db.ts";
-import { KEEP_MS } from "./answers.ts";
+import { KEEP_MS, askedOf } from "./answers.ts";
 
 /** The fleet-records migration's number, from the release's files (renumbered at landing). */
 const answersSchema = () => migrationFiles().find((f) => f.name === "fleet-records")?.n ?? Infinity;
@@ -71,8 +71,8 @@ async function addAnswerRow(db: Db, a: any) {
     );
     const [waiting] = await t.query(
       `select n, record from answers where project = $1 and applied is null
-         and record->>'id' = $2 and (record->>'askedAt') is not distinct from $3 order by n limit 1`,
-      [project, record.id, record.askedAt ?? null],
+         and record->>'id' = $2 and coalesce(record->>'cardAskedAt', record->>'askedAt') is not distinct from $3 order by n limit 1`,
+      [project, record.id, askedOf(record) ?? null],
     );
     if (waiting) {
       const w = answerEntry({ ...waiting, applied: null });

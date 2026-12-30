@@ -114,15 +114,17 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
   expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
   const taken = fleet("answer", "orchard", id, AS_CARDED);
   expect(taken.status, taken.stderr).toBe(0);
-  expect(hub("asks.get", { project: "orchard", id }).ask).toMatchObject({
-    answer: AS_CARDED,
-    acceptedBy: { project: "bakery", session: "backlog" },
-  });
-  // Nothing goes through a dispatcher, which may be an older release's.
-  expect(hub("answers.list", { project: "orchard" }).orchard?.answers ?? []).toEqual([]);
+  const { answers } = hub("answers.list", { project: "orchard" }).orchard;
+  expect(answers).toHaveLength(1);
+  expect(answers[0]).toMatchObject({ id, acceptedBy: { project: "bakery", session: "backlog" } });
 });
 
 it("leaves a card the user has answered, not applied yet, to the user's answer", () => {
+  const now = new Date().toISOString();
+  const by = { machine: "galley", project: "bakery", session: "backlog" };
+  const cards = { project: "bakery", session: "backlog" };
+  const record = { on: true, since: now, by, why: null, cards, at: now };
+  hub("records.put", { kind: "away-mode", key: "fleet", record, at: now });
   const id = card("orchard");
   digest("orchard", {
     asks: [{ id, kind: "question", card: true, askedAt: at, options: [AS_CARDED, "Steer"] }],
@@ -137,5 +139,9 @@ it("leaves a card the user has answered, not applied yet, to the user's answer",
   expect(said.status, said.stderr).toBe(0);
   const late = fleet("answer", "orchard", id, AS_CARDED);
   expect(late.stderr).toMatch(/already waits to be applied/);
+  const filed = hub("answers.list", { project: "orchard" }).orchard.answers.filter(
+    (/** @type {any} */ e) => e.id === id,
+  );
+  expect(filed.map((/** @type {any} */ e) => e.reply)).toEqual(["Steer"]);
   expect(hub("asks.get", { project: "orchard", id }).ask.answer).toBeUndefined();
 });

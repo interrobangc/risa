@@ -189,6 +189,7 @@ describe("applying what waits (applyAnswers)", () => {
 });
 
 describe("what a session answered in away mode", () => {
+  const taster = { project: "orchard", session: "taster" };
   const planner = { project: "orchard", session: "plan-row" };
 
   /** One entry with MARKS applied to an ask, a card or not: the ask, and its mark. */
@@ -209,9 +210,47 @@ describe("what a session answered in away mode", () => {
     return { ask: getAsk(dir, a.id), ok: got[0].ok };
   }
 
-  it("is refused on a card: an acceptance is never filed so", () => {
+  it("keeps a card's acceptor, and refuses a card any other session answered", () => {
+    const own = { by: { ...BY, ...taster }, acceptedBy: taster };
+    expect(applied(true, own)).toMatchObject({ ok: true, ask: { acceptedBy: taster } });
+    // One written in another session's name.
+    expect(applied(true, { by: { ...BY, ...planner }, acceptedBy: taster }).ok).toBe(false);
+    // A question that is no card is accepted by nobody.
+    expect(applied(false, own).ok).toBe(false);
     const no = applied(true, { awayBy: planner });
     expect([no.ok, no.ask?.answeredAt]).toEqual([false, null]);
+    const broken = applied(true, { awayBy: planner, acceptedBy: { project: "orchard" } });
+    expect([broken.ok, broken.ask?.answeredAt]).toEqual([false, null]);
+  });
+
+  it("an acceptance is of the card asked at its time alone, and an older dispatcher takes it for another ask's", () => {
+    const dir = join(testTempDir("apply-away-"), "asks");
+    const a = createAsk(dir, {
+      kind: "question",
+      topic: "pantry",
+      text: "Bake it?",
+      options: ["Go"],
+      card: true,
+    });
+    const given = /** @type {const} */ ({
+      id: a.id,
+      kind: "answer",
+      reply: "Go",
+      now: NOW,
+      acceptedBy: taster,
+    });
+    const by = { ...BY, ...taster };
+    const filed = addAnswer(parseAnswers(null), digest([a]), { ...given, by });
+    // What an older release compares with the ask's own.
+    expect(filed.answers[0].askedAt).not.toBe(a.askedAt);
+    // One waits: no second entry for the card, the user's neither.
+    expect(() => addAnswer(filed, digest([a]), { id: a.id, kind: "answer", reply: "No", by: BY })).toThrow(
+      /already waits/,
+    );
+    const other = { ...a, askedAt: "2026-11-30T09:00:00.000Z" };
+    const stale = addAnswer(parseAnswers(null), digest([other]), { ...given, by });
+    expect(applyAnswers(stale, { asksDir: dir, now: NOW }).marks[0].ok).toBe(false);
+    expect(getAsk(dir, a.id)?.answeredAt).toBeNull();
   });
 
   it("marks any other question's, and applies the user's own and an older release's as before", () => {
@@ -344,7 +383,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(fleet(["answer", "pantry", "a1", "rye"]).stderr).toContain("not filed: no digest for pantry");
   });
 
-  it("in away mode files no session's answer to a card, the named one's neither with the hub down", () => {
+  it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", () => {
     // The row is this machine's copy: the hub is down.
     const { RISA_HUB_URL } = awayEnv(envB.HOME, null, null);
     const copy = join(envB.HOME, ".risa", "away.json");
@@ -355,13 +394,11 @@ describe("an answer through the store, from mac-b to mac-a", () => {
       publish();
       const as = (/** @type {string} */ RISA_SESSION_NAME) =>
         fleet(["answer", "bakery", a.id, "1"], { RISA_HUB_URL, RISA_SESSION_NAME });
-      for (const session of ["plan-row", "taster"]) {
-        expect(as(session).status).toBe(1);
-        expect(entryFor(a.id)).toBeUndefined();
-      }
-      expect(as("taster").stderr).toMatch(/hub is down.*the card waits/);
+      expect(as("plan-row").status).toBe(1);
+      expect(entryFor(a.id)).toBeUndefined();
+      expect(as("taster").stderr).toBe("");
       step();
-      expect(getAsk(asksDir, a.id)?.answeredAt).toBeNull();
+      expect(getAsk(asksDir, a.id)).toMatchObject({ answer: AS_CARDED, acceptedBy: cards });
     } finally {
       rmSync(copy);
     }

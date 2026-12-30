@@ -52,7 +52,6 @@ export {
 } from "./ask-record.ts";
 export type { Ask, AskInput, AskSkeptic, Owed } from "./ask-record.ts";
 export {
-  acceptCard,
   answerAsk,
   awaitingAsks,
   changeAsk,
@@ -112,6 +111,7 @@ export {
   addAnswer,
   answersFileFor,
   answersStep,
+  askedOf,
   onHubAnswers,
   parseAnswers,
   renderAnswers,

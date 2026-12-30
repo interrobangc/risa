@@ -20,7 +20,7 @@ import {
 } from "./ask-record.ts";
 import type { Answerer, Ask, AskInput, StandingReport } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
-import { changeOnHub, storeFor } from "./asks-store.ts";
+import { storeFor } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
 import { coordinatorsOwn } from "./reach.ts";
 
@@ -154,73 +154,60 @@ export function answerAsk(
   dir: string,
   id: string,
   reply: string,
-  { lockWaitMs, ...how }: WriteOpts & AnswerHow = {},
+  {
+    now,
+    lockWaitMs,
+    settled,
+    by,
+    coordinated = false,
+    acceptedBy,
+    awayBy,
+  }: WriteOpts & {
+    settled?: boolean;
+    by?: string | null;
+    coordinated?: boolean;
+    acceptedBy?: Answerer;
+    awayBy?: Answerer;
+  } = {},
 ): Ask {
-  return storeFor(dir).change(id, (ask: Ask) => answered(ask, reply, how), { lockWaitMs });
-}
-
-/** How an answer is given, as answerAsk's words tell. */
-type AnswerHow = {
-  now?: number;
-  settled?: boolean;
-  by?: string | null;
-  coordinated?: boolean;
-  acceptedBy?: Answerer;
-  awayBy?: Answerer;
-};
-
-/** ASK with REPLY as its answer; throws an AskError when it takes none. */
-function answered(
-  ask: Ask,
-  reply: string,
-  { now, settled, by, coordinated = false, acceptedBy, awayBy }: AnswerHow,
-): Ask {
-  const { id } = ask;
   const text = String(reply ?? "").trim();
-  if (ask.kind !== "question")
-    throw new AskError(`${id} is a report: it can't be answered (dismiss it with --done)`);
-  if (ask.defaulted && ask.skeptic?.verdict === "decide")
-    throw new AskError(
-      `${id} was decided by a skeptic: it took "${ask.answer}" (${ask.skeptic.why}), and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${id}`,
-    );
-  if (ask.defaulted)
-    throw new AskError(
-      `${id} was decided for you: it took "${ask.answer}" at ${clock(ask.answeredAt)} after no answer, and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${id}`,
-    );
-  if (ask.answeredAt) throw new AskError(`${id} is already answered: ${ask.answer}`);
-  if (ask.doneAt) throw new AskError(`${id} was dismissed`);
-  if (!text) throw new AskError("an answer needs a number or some text");
-  const answer =
-    /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
-  // A card and a question that won't default are always the user's: one filed before the
-  // mark existed may carry none.
-  const users = needsUser(ask) || ask.card === true || ask.defaults === false;
-  if (settled && users && !(coordinated && coordinatorsOwn(ask)))
-    throw new AskError(
-      `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
-    );
-  return {
-    ...ask,
-    answer,
-    answeredAt: nowIso(now),
-    ...(settled ? { settled: true } : {}),
-    ...(acceptedBy ? { acceptedBy } : {}),
-    ...(awayBy ? { awayBy } : {}),
-  };
+  return storeFor(dir).change(
+    id,
+    (ask: Ask) => {
+      if (ask.kind !== "question")
+        throw new AskError(`${id} is a report: it can't be answered (dismiss it with --done)`);
+      if (ask.defaulted && ask.skeptic?.verdict === "decide")
+        throw new AskError(
+          `${id} was decided by a skeptic: it took "${ask.answer}" (${ask.skeptic.why}), and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${id}`,
+        );
+      if (ask.defaulted)
+        throw new AskError(
+          `${id} was decided for you: it took "${ask.answer}" at ${clock(ask.answeredAt)} after no answer, and its session has acted on it, so it can't be answered now. Tell that session if you disagree; dismiss it with ${toolCmd.prd} asks --done ${id}`,
+        );
+      if (ask.answeredAt) throw new AskError(`${id} is already answered: ${ask.answer}`);
+      if (ask.doneAt) throw new AskError(`${id} was dismissed`);
+      if (!text) throw new AskError("an answer needs a number or some text");
+      const answer =
+        /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
+      // A card and a question that won't default are always the user's: one filed before the
+      // mark existed may carry none.
+      const users = needsUser(ask) || ask.card === true || ask.defaults === false;
+      if (settled && users && !(coordinated && coordinatorsOwn(ask)))
+        throw new AskError(
+          `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
+        );
+      return {
+        ...ask,
+        answer,
+        answeredAt: nowIso(now),
+        ...(settled ? { settled: true } : {}),
+        ...(acceptedBy ? { acceptedBy } : {}),
+        ...(awayBy ? { awayBy } : {}),
+      };
+    },
+    { lockWaitMs },
+  );
 }
-
-/**
- * PROJECT's card ID accepted with ANSWER, an option's own words, by ACCEPTEDBY while away mode is on: written on the
- * hub's ask by HUB, through no other machine's dispatcher, so that no older one takes it for the user's own.
- */
-export const acceptCard = (
-  hub: (op: string, args?: any) => any,
-  { project, id, answer, acceptedBy }: { project: string; id: string; answer: string; acceptedBy: Answerer },
-): Ask =>
-  changeOnHub(hub, project, id, (ask: Ask) => {
-    if (ask.card !== true) throw new AskError(`${id} is no card`);
-    return answered(ask, answer, { acceptedBy });
-  });
 
 /**
  * Apply the ask's default if it is due: write its recommendation as the answer
