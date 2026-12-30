@@ -203,12 +203,23 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   );
 }
 
+/**
+ * The weight of one of the project's own whole checks: heavy, unless what it starts waits its turn itself
+ * (`risa lease run -- tsc`), as WEIGH reads it with no whole check known. A lease around that one's own would
+ * hold the slot it waits for (RISA-5807).
+ */
+function wholeWeight(ground: Ground, weigh: (ground: Ground) => Weight): Weight {
+  const read = weigh({ ...ground, project: { ...ground.project, whole: [] } });
+  return read === "own turn" || read === "mixed" ? read : "heavy";
+}
+
 /** The weight of one command's WORDS on GROUND. */
 function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (depth > DEEPEST) return null;
   const { project } = ground;
   const text = words.join(" ");
-  if (project.whole.some((w) => w.trim() === text)) return "heavy";
+  if (project.whole.some((w) => w.trim() === text))
+    return wholeWeight(ground, (plain) => weightOf(words, plain, depth));
   const [first = "", ...args] = words;
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
   if (/^\w+=/.test(first) || KEYWORD.test(first)) return again(args);
@@ -253,7 +264,8 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
  * with it), so each is read from every folder one may have left it in.
  */
 function weigh(text: string, ground: Ground, depth: number): Weight {
-  if (ground.project.whole.some((w) => w.trim() === text.trim())) return "heavy";
+  if (ground.project.whole.some((w) => w.trim() === text.trim()))
+    return wholeWeight(ground, (plain) => weigh(text, plain, depth));
   const dirs = [...ground.dirs];
   return together(
     commandsOf(text).map((words) => {
