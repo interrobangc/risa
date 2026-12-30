@@ -317,13 +317,18 @@ describe("risa init", () => {
     expect(r.stdout).toMatch(/docs\/preferences\.md \(paths\.preferences\) has no never list/);
     expect(r.stdout).toMatch(/docs\/notes\.md: no role names it/);
     // Read as the brief reads it: by the order's first line, whatever a later one says (RISA-5889).
-    const later =
-      "- **Default on silence:** later.\n- **Default on silence:** x. Never (`--waits`): money. (a, 2026-01-02)\n";
-    const second = fresh();
-    mkdirSync(join(second, "docs"));
-    writeFileSync(join(second, "docs/preferences.md"), later);
-    expect(run(second, args).stdout).toMatch(/has no never list/);
-    expect(() => readRules(second, () => ({ file: "x", text: "# X\n\nx\n" }))).toThrow(/no never list/);
+    const later = "- **Default on silence:** x. Never (`--waits`): money. (a, 2026-01-02)";
+    for (const text of [
+      `- **Default on silence:** later.\n${later}\n`,
+      // A list that names nothing is none.
+      "- **Default on silence:** x. Never (`--waits`): (a, 2026-01-02)\n",
+    ]) {
+      const other = fresh();
+      mkdirSync(join(other, "docs"));
+      writeFileSync(join(other, "docs/preferences.md"), text);
+      expect(run(other, args).stdout).toMatch(/has no never list/);
+      expect(() => readRules(other, () => ({ file: "x", text: "# X\n\nx\n" }))).toThrow(/no never list/);
+    }
     // A kept doc that reads for the brief needs no step.
     const good = fresh();
     mkdirSync(join(good, "docs"));
