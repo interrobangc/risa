@@ -97,6 +97,11 @@ const plan: Command = (_word, args, h, start) => {
   const rest = opt.rest;
   const first = rest[0] ?? "";
   const topicless = first === "" || first === "--open";
+  // Before the topic's row is read: that can fetch the whole store, which work that is off has no use for (RISA-6076).
+  if (!topicless) {
+    const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
+    if (off.status !== 0) return off.status;
+  }
   // The model named here, else what the session's own record, if it has one, and its topic's row say; its program
   // follows. A model no program runs is refused before anything is made.
   const program = programStart("plan", {
@@ -143,8 +148,6 @@ const plan: Command = (_word, args, h, start) => {
     ];
     return startIn(start, h.main, "sessions/session.sh", sessionArgs, env);
   }
-  const off = libChild("work_switch", ["plan"], h.dir, env, {}, { stdout: "inherit" });
-  if (off.status !== 0) return off.status;
   const topic = first;
   let open = false;
   const items: string[] = [];
