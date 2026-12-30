@@ -75,6 +75,12 @@ export function startOf(
   });
 }
 
+/** What the backlog session of MAIN's checkout opens on by hand, by its record, if it has one (RISA-5902). */
+export function backlogStart(main: string, { env = process.env }: { env?: Env } = {}): StartChoice {
+  const record = readRecord(sessionsDirFor(main, env), "backlog");
+  return startChoice({ kind: "backlog", when: "open", record, machine: () => machineOrNull(env) });
+}
+
 /** The command that starts TOPIC's orchestrator in its worktree DIR on CHOICE. */
 export function orchestratorLine(topic: string, dir: string, choice: StartChoice): string {
   const program = adapterFor(choice);

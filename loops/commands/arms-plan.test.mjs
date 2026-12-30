@@ -201,6 +201,12 @@ const keptEnv = (/** @type {Project} */ f) => ({ RISA_INBOX_DIR: join(f.root, "i
 
 /** A planner's folder already there. */
 const planDir = (/** @type {Project} */ f) => mkdirSync(join(f.repo, ".loops/plan-p"), { recursive: true });
+/** The RECORD the session NAME left. */
+const ranBefore = (/** @type {Project} */ f, /** @type {string} */ name, /** @type {object} */ record) => {
+  const dir = join(f.repo, ".loops/.sessions");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${name}.json`), JSON.stringify(record));
+};
 const formerIds = (/** @type {any} */ c) => {
   c.backlog.formerIdPrefix = "OLD";
 };
@@ -221,6 +227,17 @@ const PLAN = [
       ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
     },
     args: ["plan", "--model", "sonnet"],
+  },
+  {
+    name: "no topic, a backlog session that ran before on the model it was asked for (RISA-5902)",
+    want: {
+      code: 0,
+      launch: ["session", "repo", "backlog", "sonnet"],
+      flags: ["--kind", "backlog", "--model-by", "asked"],
+      ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
+    },
+    args: ["plan"],
+    setup: (f) => ranBefore(f, "backlog", { kind: "backlog", model: "sonnet", modelBy: "asked" }),
   },
   {
     name: "no topic, the captain failing",
@@ -303,12 +320,7 @@ const PLAN = [
       ran: [RAN_NEW],
     },
     args: ["plan", "p"],
-    setup: (f) => {
-      const dir = join(f.repo, ".loops/.sessions");
-      mkdirSync(dir, { recursive: true });
-      const record = { kind: "plan", topic: "p", model: "haiku", modelBy: "asked" };
-      writeFileSync(join(dir, "plan-p.json"), JSON.stringify(record));
-    },
+    setup: (f) => ranBefore(f, "plan-p", { kind: "plan", topic: "p", model: "haiku", modelBy: "asked" }),
   },
   {
     name: "--open with a terminal stand-in",
