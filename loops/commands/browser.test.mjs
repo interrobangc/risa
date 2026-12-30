@@ -684,6 +684,12 @@ describe("--changed", SLOW, () => {
     const { out, status } = await list(["web/a.ts", "docs/x.md"]);
     expect(status, out).toBe(0);
     expect(out).toMatch(/^Changed since HEAD\b.*\b2 file/m);
+    // The commit it compared with, worked out from the base.
+    const base = String(
+      runGroup("git", ["-C", repo, "rev-parse", "--short", "HEAD"], { encoding: "utf8" }).stdout,
+    ).trim();
+    expect(base).toMatch(/^[0-9a-f]{4,}$/);
+    expect(out.split("\n").find((l) => l.startsWith("Changed since"))).toContain(base);
     expect(out).toMatch(/^ {2}web\/a\.ts +specflaky specpass$/m);
     expect(out).toMatch(/^ {2}docs\/x\.md +-$/m);
     expect(out).toMatch(/^Checks needed: specpass specflaky$/m);

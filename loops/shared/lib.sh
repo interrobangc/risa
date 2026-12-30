@@ -457,6 +457,15 @@ file_mtime() {
   return 1
 }
 
+# start_over_told WHAT EVIDENCE: reports, to this project's backlog session, that WHAT started with the load
+# over its ceiling (queueing/load-gate.sh's load_gave_up; RISA-6117): in a job's log nobody would see it. The
+# words are the same each time, so a day's many are one report. A report that fails is said, and stops nothing.
+start_over_told() {
+  node "$loops_lib_dir/commands/report.ts" "A $1 went ahead at the end of its wait for a load over six times the cores, not seen down in its turn" \
+    --evidence "On ${HOSTNAME:-$(hostname)}: $2" --workaround "None needed: it went ahead. Find what holds the load." < /dev/null > /dev/null ||
+    echo "couldn't report that a $1 started over the load's ceiling ($2)" >&2
+}
+
 # _mkdir_excl DIR → makes DIR, false when it is there, through mkdir(2) itself
 # (Perl's, a start of a few milliseconds; Node's where there is no perl): the
 # mkdir command isn't always exclusive. Ubuntu 26.04's (Rust coreutils) checks

@@ -5,14 +5,16 @@
 // its reminder is the slice's own (sliceReminder), for a slice that rotates into a
 // fresh headless session of itself rather than handing back to its orchestrator.
 //
-// It acts only for a headless slice's own event (sessions' hookSession, by its conversation). A helper's
+// But for a heavy check typed in its shell, it acts only for a headless slice's own event (sessions' hookSession, by its conversation). A helper's
 // call (an input with `agent_id`) feeds the heartbeat and is never sized here. It never fails the call: any error exits 0 with no output, one line on stderr.
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { toolCmd } from "../config/config.ts";
 import { hookStartWatch } from "../messaging/door.ts";
 import { hookInput } from "../providers/door.ts";
 import {
   contextDirOf,
+  denyCall,
   denyDialog,
   hookDecision,
   hookSession,
@@ -28,6 +30,26 @@ import {
 } from "../sessions/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
 
+const require = createRequire(import.meta.url);
+
+/** The deny decision for a heavy check typed straight into the slice's shell (testing's shellRefusal, RISA-6117), or "": one that can't be judged runs, and is said, as `context:`, the line context-link.sh shows the session. */
+function heavyDenied(input: { cwd?: unknown; tool_input?: { command?: unknown } }, env: NodeJS.ProcessEnv) {
+  const command = input.tool_input?.command;
+  if (typeof command !== "string") return "";
+  try {
+    // Loaded for a shell call alone: the hook runs on every event.
+    const { shellRefusal }: typeof import("../testing/door.ts") = require("../testing/door.ts");
+    const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+    const why = shellRefusal(command, cwd, env, "context");
+    return why && denyCall(why);
+  } catch (e) {
+    console.error(
+      `context: the check queue's guard failed, the call is allowed: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return "";
+  }
+}
+
 /** The headless slice's reminder for SIZE: past hard, rotate now; else judge at the next boundary. Pure. */
 export function sliceReminder(size: number) {
   const rotate = `\`${toolCmd.prd} rotate --self --brief <file>\``;
@@ -39,9 +61,14 @@ export function sliceReminder(size: number) {
 /** The hook: its output for this input (the JSON for claude, or ""). Throws on anything unreadable. */
 export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, now = Date.now()) {
   const input = JSON.parse(raw);
+  const c = hookInput(input);
+  // Before the record is read: a session's first calls may come before it is written.
+  if (c?.event === "PreToolUse" && c.tool === "Bash") {
+    const denied = heavyDenied(input, env);
+    if (denied) return denied;
+  }
   const session = hookSession(input, env, "conversation");
   if (session?.kind !== "slice" || !session.headless) return "";
-  const c = hookInput(input);
   const { name, sessions, pid, record } = session;
   if (!c) return "";
   // Before the heartbeat, which would hold a call that never opened, and whether or not its pid is known.

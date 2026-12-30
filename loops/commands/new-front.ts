@@ -20,7 +20,8 @@
 //       side_config=, side_topic=, side_prd=1 (its topic's worktree is still to make), side_opt= and
 //       side_redo= (a word a line), side_plan=<the plan's text, in --sr>.
 //   node new-front.ts wait --main <main> --loops <.loops> --topic <topic> --n <n> --queue <folder> --pid <the script's>
-//       the wait for a slice slot (build's waitAtStart). fd 3: said=1 when it waited, waited=<seconds>.
+//       the wait for a slice slot (build's waitAtStart). fd 3: said=1 when it waited, waited=<seconds>,
+//       max=<the longest wait, in seconds>.
 //   node new-front.ts add <flags>
 //       the worktree's adding (build's worktreeAdd): a branch that is there checked out (an old hotfix branch
 //       moved first), else cut from its base (a side's slice: its behind base forwarded first), or detached;
@@ -177,8 +178,14 @@ if (isMain(import.meta.url)) {
       else if (word === "add") await add(asked, process.env);
       else if (word === "wait") {
         const { startWait } = await import("./new-wait.ts");
+        const { slotWait } = await import("../build/door.ts");
         const { said, waited } = await startWait(asked, process.env);
-        answer([...(said ? ["said=1"] : []), `waited=${waited}`, "checked=1"]);
+        answer([
+          ...(said ? ["said=1"] : []),
+          `waited=${waited}`,
+          `max=${slotWait().startLimits(process.env).max}`,
+          "checked=1",
+        ]);
       } else throw new Error(`usage: unknown word ${word}`);
     }
   } catch (e) {

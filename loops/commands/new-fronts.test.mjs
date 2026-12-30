@@ -20,6 +20,13 @@ const PLAN = `# Plan: T\n\n${[1, 2, 3, 4]
   .map((n) => `## Slice ${n}: Part ${n}\n\nStack: ${n === 4 ? "yes" : "no"} · Reads: none · Tests: unit\n`)
   .join("\n")}`;
 
+/** A load of one, in a file of ROOT's: with the gate on, a start waits over the machine's own (RISA-6117). */
+const calm = (/** @type {string} */ root) => {
+  const file = join(root, "calm-load");
+  writeFileSync(file, "1 1 1\n");
+  return file;
+};
+
 describe("new.sh, its front failing", () => {
   const compileCache = useCompileCache();
   let root = "";
@@ -125,7 +132,7 @@ describe("new.sh, its front failing", () => {
     // The budget one slice, held by another's claim: the start has a wait to make.
     const held = {
       RISA_LOAD_GATE: "",
-      RISA_LOAD_BUSY: "100000",
+      RISA_LOAD_FILE: calm(root),
       RISA_MAX_SLICES: "1",
       RISA_SLICE_WAIT: "2",
       RISA_LOAD_POLL: "1",
@@ -201,7 +208,7 @@ describe("new.sh, its front failing", () => {
   it("TERM, then INT, in the wait for a slice slot ends the start: no claim taken, no process left, its queue file dropped by the next to wait", async () => {
     const held = {
       RISA_LOAD_GATE: "",
-      RISA_LOAD_BUSY: "100000",
+      RISA_LOAD_FILE: calm(root),
       RISA_MAX_SLICES: "1",
       RISA_SLICE_WAIT: "600",
       RISA_SLICE_WAIT_EVERY: "600",

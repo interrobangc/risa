@@ -19,11 +19,9 @@
 // (swapToldAt). A session whose record names its own `account` (the lane's, account-choice.ts
 // laneAccountStep) compares with that one instead and is told once per `accountAt`. One its
 // launch had seen is never told (swap-seen.ts). Its subagents are never told.
-import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { toolCmd } from "../config/config.ts";
 import {
   accountChoice,
@@ -36,7 +34,7 @@ import {
 } from "../providers/door.ts";
 import { countsAs, topicOfName } from "../roles/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
-import { denyDialog } from "./away.ts";
+import { denyCall, denyDialog } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
@@ -50,8 +48,6 @@ import type { SessionRecord } from "./record.ts";
 import { sawSwap, swapNow } from "./swap-seen.ts";
 
 const require = createRequire(import.meta.url);
-/** This module's folder: the guards beside it. */
-const HERE = dirname(fileURLToPath(import.meta.url));
 
 /** The hook events that wake the state tender, so the session's new turns reach the hub at once (RISA-2935). */
 const WAKE_EVENTS = new Set(["Stop", "UserPromptSubmit", "PostToolUse"]);
@@ -136,30 +132,64 @@ export function hookTurn(
   return { ...choice, output };
 }
 
-/** The guards a PreToolUse call runs through, by tool: the guard's file, its name in a failure line, and the input it reads. */
-const GUARDS = {
-  Bash: { file: "kill-guard.ts", name: "kill guard", field: "command" },
-  Agent: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
-  Task: { file: "agent-prompt-guard.ts", name: "agent prompt guard", field: "prompt" },
-  Read: { file: "machine-file-guard.ts", name: "machine file guard", field: "file_path", args: ["read"] },
-} as Record<string, { file: string; name: string; field: string; args?: string[] }>;
-
-/** The guard a subagent's Bash call runs through after the kill guard (RISA-2669). */
-const SUBAGENT_GUARD = {
-  file: "subagent-message-guard.ts",
-  name: "subagent message guard",
-  field: "command",
+/** A guard: its name in a failure line, the input it reads, and its refusal of that text (null or "": none). */
+type Guard = {
+  name: string;
+  field: string;
+  refusal: (text: string, env: NodeJS.ProcessEnv) => string | null;
 };
 
-/** The guard every Bash call runs through after the kill guard: a command that waits on stdin, which a session's shell never closes (RISA-3452). */
-const STDIN_GUARD = { file: "stdin-guard.ts", name: "stdin guard", field: "command" };
+// Each guard's module is loaded when first used: a copy of the scripts without it has none.
+const agentPromptGuard: Guard = {
+  name: "agent prompt guard",
+  field: "prompt",
+  refusal: (text) =>
+    (require("./agent-prompt-guard.ts") as typeof import("./agent-prompt-guard.ts")).promptRefusal(text),
+};
+const machineFile = () => require("./machine-file-guard.ts") as typeof import("./machine-file-guard.ts");
 
-/** The guard every Bash call runs through after the stdin guard: a command that prints ~/.risa/machine.json whole, the hub's password with it (RISA-3937). */
-const MACHINE_GUARD = {
-  file: "machine-file-guard.ts",
-  name: "machine file guard",
+/** The guards a PreToolUse call runs through, by tool. A Bash call's, in order: a kill by pattern, a command that
+ * waits on stdin, which a session's shell never closes (RISA-3452), and one that prints ~/.risa/machine.json
+ * whole, the hub's password with it (RISA-3937). */
+const GUARDS: Record<string, Guard[]> = {
+  Bash: [
+    {
+      name: "kill guard",
+      field: "command",
+      refusal: (text) => (require("./kill-guard.ts") as typeof import("./kill-guard.ts")).killRefusal(text),
+    },
+    {
+      name: "stdin guard",
+      field: "command",
+      refusal: (text) =>
+        (require("./stdin-guard.ts") as typeof import("./stdin-guard.ts")).stdinRefusal(text),
+    },
+    {
+      name: "machine file guard",
+      field: "command",
+      refusal: (text, env) => machineFile().bashRefusal(text, env),
+    },
+  ],
+  Agent: [agentPromptGuard],
+  Task: [agentPromptGuard],
+  Read: [
+    {
+      name: "machine file guard",
+      field: "file_path",
+      refusal: (text, env) => machineFile().readRefusal(text, env),
+    },
+  ],
+};
+
+/** The guard a subagent's Bash call runs through after those (RISA-2669). */
+const SUBAGENT_GUARD: Guard = {
+  name: "subagent message guard",
   field: "command",
-  args: ["bash"],
+  refusal: (text) =>
+    (require("./subagent-message-guard.ts") as typeof import("./subagent-message-guard.ts")).messageRefusal(
+      text,
+      toolCmd.prd,
+    ),
 };
 
 /** The stand-down's output for INPUT (stand-down.ts standDown), or null when the session carries on or the check fails. */
@@ -187,8 +217,8 @@ function standDownOf(
  * (subagent-message-guard.ts, RISA-2669: only a call whose input has `agent_id`, never
  * the session's own nor a headless slice's), or an Agent or Task prompt the agent can't
  * get as meant, a `$(…)` or a placeholder (agent-prompt-guard.ts, RISA-1619). The hook's
- * deny decision, or "". Each guard runs as its own process: a module backlog.mjs reaches
- * imports no .ts, and a copy of the scripts without it has none. A guard that fails allows
+ * deny decision, or "". Each guard runs in this process: one of its own cost each Bash call
+ * three starts of Node, over a second on a loaded machine (RISA-6103). A guard that fails allows
  * the call and says so on stderr, which context-link.sh shows the session as the hook's
  * systemMessage (RISA-2928). A heavy check typed straight into the shell is refused in this process, by what
  * testing says of it (`heavyCheck`, RISA-6020). An AskUserQuestion call is refused in this process, by away.ts, with no
@@ -199,66 +229,43 @@ function guardDenial(raw: string, facts: Pick<HookFacts, "heavyCheck">, env: Nod
   let text: unknown;
   let cwd = "";
   let bash: boolean;
-  let guards: { file: string; name: string; field: string; args?: string[] }[];
+  let guards: Guard[];
   try {
     const input = JSON.parse(raw);
     if (input?.hook_event_name !== "PreToolUse") return "";
     if (input.tool_name === "AskUserQuestion")
       return denyDialog({ subagent: Boolean(hookInput(input)?.agent), env });
-    const guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
-    if (!guard) return "";
-    text = input?.tool_input?.[guard.field];
-    bash = guard === GUARDS.Bash;
+    if (!Object.hasOwn(GUARDS, input?.tool_name)) return "";
+    guards = GUARDS[input.tool_name]!;
+    text = input?.tool_input?.[guards[0]!.field];
+    bash = guards === GUARDS.Bash;
     if (typeof input.cwd === "string") cwd = input.cwd;
-    guards = guard !== GUARDS.Bash ? [guard] : [guard, STDIN_GUARD, MACHINE_GUARD];
-    if (guard === GUARDS.Bash && hookInput(input)?.agent) guards.push(SUBAGENT_GUARD);
+    if (bash && hookInput(input)?.agent) guards = [...guards, SUBAGENT_GUARD];
   } catch {
     // fallback: not this hook's payload: nothing to guard
     return "";
   }
   if (typeof text !== "string") return "";
   for (const guard of guards) {
-    const why = runGuard(guard, text);
-    if (why) return denied(why);
+    const why = runGuard(guard, text, env);
+    if (why) return denyCall(why);
   }
   if (!bash) return "";
   try {
     const why = facts.heavyCheck(text, cwd || process.cwd(), env);
-    return why && denied(why);
+    return why && denyCall(why);
   } catch (e) {
     say("the check queue's guard failed, the call is allowed", e);
     return "";
   }
 }
 
-/** The hook's deny decision for WHY. */
-const denied = (why: string) =>
-  JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: why,
-    },
-  });
-
 /** GUARD's refusal for TEXT, or "" (a guard that fails: "", its failure on stderr). */
-function runGuard(guard: { file: string; name: string; args?: string[] }, text: string) {
+function runGuard(guard: Guard, text: string, env: NodeJS.ProcessEnv): string {
   try {
-    const args = guard === SUBAGENT_GUARD ? [toolCmd.prd] : (guard.args ?? []);
-    return execFileSync(process.execPath, [join(HERE, guard.file), ...args], {
-      input: text,
-      encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
-      timeout: 5000,
-    });
+    return guard.refusal(text, env) ?? "";
   } catch (e) {
-    const err = e as any;
-    // The error's own line (`Error: Cannot find module …`), not the stack's first.
-    const lines = String(err?.stderr || err?.message || err)
-      .trim()
-      .split("\n");
-    const detail = lines.find((l) => /\bError\b/.test(l)) ?? lines[0];
-    process.stderr.write(`context: the ${guard.name} failed, the call is allowed: ${detail}\n`);
+    say(`the ${guard.name} failed, the call is allowed`, e);
     return "";
   }
 }

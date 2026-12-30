@@ -203,7 +203,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     () => {
       git(main, "branch", "prd/lw", "dev");
       const load = join(root, "load-4052");
-      writeFileSync(load, "71 48 24\n");
+      writeFileSync(load, "4.5 5 4\n");
       const machine = join(root, "machine-4052.json");
       writeFileSync(machine, JSON.stringify({ repos: [{ path: main, work: true }] }));
       const busy = {
@@ -211,7 +211,7 @@ describe("commands/new.sh slice and the committed plan", () => {
         RISA_LOAD_GATE: "",
         RISA_LEASES: "",
         RISA_LOAD_FILE: load,
-        RISA_LOAD_BUSY: "16",
+        RISA_LOAD_BUSY: "4",
         RISA_LOAD_POLL: "0.2",
         RISA_LOAD_WAIT: "",
         RISA_LOAD_TREND: "",
@@ -229,7 +229,7 @@ describe("commands/new.sh slice and the committed plan", () => {
           expect(r.status, r.out).toBe(0);
           expect(r.out).toMatch(
             new RegExp(
-              `load 48(?=.*over 16\\b)(?=.*\\blw-${n}\\b)(?=.*without waiting)(?=.*RISA_SLICE_LOAD_WAIT=0)`,
+              `load 5(?=.*over 4\\b)(?=.*\\blw-${n}\\b)(?=.*without waiting)(?=.*RISA_SLICE_LOAD_WAIT=0)`,
             ),
           );
           expect(r.out).not.toMatch(/waiting up to|Gave up/);

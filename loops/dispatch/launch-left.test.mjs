@@ -27,7 +27,7 @@ import {
 import { createRequest } from "../sessions/request-store.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
-import { REMOVAL_RETRY_MS } from "./launch-left.ts";
+import { REMOVAL_RETRY_MS, settleOne } from "./launch-left.ts";
 
 useDispatchRepo();
 
@@ -126,6 +126,26 @@ describe("a planner's launch that fails with its session up", () => {
     expect(dstate().codexFailed?.["plan-a"]).toBeUndefined();
     expect(openCalls()).toEqual([]);
   });
+});
+
+// RISA-6145: adoption couldn't tell at first, so the launch still read as out: it held every start for ten minutes.
+it.each([
+  ["none", ["plan-a"]],
+  ["unknown", []],
+  ["live", []],
+])("a launch still marked out, its session found %s, has the mark taken off: %j", (state, unlaunched) => {
+  const off = [];
+  const door = {
+    hasFolder: () => true,
+    adopt: () => state,
+    unlaunch: (session) => off.push(session),
+    remove: () => "",
+    clear: () => null,
+    update: () => {},
+  };
+  const left = { session: "plan-a", kind: "plan", topic: "a", name: "plan-a", launching: true };
+  settleOne(left, 0, door, () => {});
+  expect(off).toEqual(unlaunched);
 });
 
 describe("a requested session's launch that fails with its session up (RISA-4787)", () => {
