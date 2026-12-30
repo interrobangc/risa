@@ -1,9 +1,11 @@
 // A session's start reading (start-reading.ts, RISA-4703): which reads each role gets, in what
 // order, what a failed or an overlong one prints, and who is refused; then the command itself.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { hubCall } from "../store/hub.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 import { MAX_BYTES, readsOf, sessionStart, startReading } from "./start-reading.ts";
@@ -129,6 +131,62 @@ it("a backlog session's start runs its own reads only, and names its jobs and no
   expect(ran.filter((c) => /^(research|job|fleet|status)/.test(c))).toEqual([]);
   const said = log.mock.calls.join("\n");
   for (const helped of ["job list --mine", "research list", "backlog-notes"]) expect(said).toContain(helped);
+});
+
+it("a backlog session's start finds out nothing of a project that shares its chat, on the hub or by a command", async () => {
+  let asked = 0;
+  const hub = createServer((socket) => {
+    asked++;
+    socket.destroy();
+  });
+  await new Promise((done) => hub.listen(0, "127.0.0.1", () => done(null)));
+  onTestFinished(() => void hub.close());
+  const { port } = /** @type {import("node:net").AddressInfo} */ (hub.address());
+  const root = testTempDir("session-start-");
+  const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  const store = { repo: join(root, "store.git") };
+  /** The checkout of project NAME, its asks on the hub, its config with MORE. */
+  const project = (/** @type {string} */ name, /** @type {object} */ more) => {
+    const main = join(root, name);
+    mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
+    runShort("git", ["init", "-q", main]);
+    writeFileSync(join(main, ".loops", ".asks", ".on-hub"), "");
+    writeFileSync(join(main, "risa.json"), JSON.stringify({ ...sample, name, inbox: store, ...more }));
+    return main;
+  };
+  const main = project("bakery", { tool: { ...sample.tool, self: true } });
+  const mill = project("mill", { backlog: { ...sample.backlog, shared: true } });
+  const machine = join(root, "machine.json");
+  writeFileSync(machine, JSON.stringify({ repos: [{ path: main }, { path: mill }] }));
+  const sessions = join(main, ".loops", ".sessions");
+  mkdirSync(sessions);
+  writeFileSync(join(sessions, "backlog.json"), JSON.stringify({ kind: "backlog", pid: process.pid }));
+  for (const [name, value] of Object.entries({
+    ...{ RISA_SESSION_NAME: "backlog", RISA_SESSIONS_DIR: sessions, RISA_MACHINE_CONFIG: machine },
+    ...{ RISA_CONFIG: join(main, "risa.json"), RISA_HUB_CONNECT_SECS: "1" },
+    RISA_HUB_URL: `postgres://u:p@127.0.0.1:${port}/none`,
+  }))
+    vi.stubEnv(name, value);
+  onTestFinished(() => void vi.unstubAllEnvs());
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  /** @type {string[][]} */
+  const ran = [];
+  const run = async (/** @type {string[]} */ words) => {
+    ran.push(words);
+    return { out: "", failed: null };
+  };
+  expect(await sessionStart(process.env, main, run)).toBe(0);
+  const got = readsOf({ session: "backlog", record: { kind: "backlog" }, prefs: true });
+  expect(ran).toEqual("reads" in got && got.reads);
+  // The hub's client is a child process, so its connection is taken once this one is free.
+  const taken = () => new Promise((done) => setTimeout(done, 100));
+  await taken();
+  expect(asked).toBe(0);
+  // A digest read would have been seen there.
+  expect(() => hubCall("records.list", { kind: "digest" })).toThrow();
+  await taken();
+  expect(asked).toBeGreaterThan(0);
 });
 
 it("the command reads for the session its shell belongs to", async () => {
