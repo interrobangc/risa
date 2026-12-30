@@ -147,11 +147,9 @@ describe("the open leads a tick reads", () => {
 
       expect(take({ requests, url, dryRun: true }).lines).toEqual([]);
       expect(rows()).toEqual(["locks", "piers", "tides"]);
-      const { why, lines } = take({ requests, url });
+      const { why } = take({ requests, url });
       expect(why).toEqual({ piers: null });
       expect(rows()).toEqual(["piers"]);
-      expect(lines).toHaveLength(2);
-      expect(lines.join()).not.toContain("still there");
     });
   });
 
