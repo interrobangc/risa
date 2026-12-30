@@ -162,6 +162,10 @@
 // hot files and its fleet claim. One still so after DEAD_LANE_MIN (30) minutes is told once to the
 // coordinator's mailbox, with the line that clears it. State: .dispatch.json `deadLanes`.
 //
+// Nobody at work, and work left (idle-queue.ts, idleQueueStep; RISA-5999): no lane, planner or hotfix at work, nothing
+// that may start, and work in parked or held topics, for IDLE_QUEUE_MIN (30) minutes: the coordinator's mailbox is
+// told once, by the machine that leads, and again only after somebody was at work. State: `idleQueue`.
+//
 // A start held by a fault (start-held.ts, RISA-5484): a plan or a machine's record that can't be read, or a
 // claim that can't be made, for HELD_START_MIN (30) minutes is told once to the coordinator's
 // mailbox, with its cause. State: .dispatch.json `heldStarts`. So is a topic git gives no answer

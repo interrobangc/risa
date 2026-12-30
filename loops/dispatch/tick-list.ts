@@ -34,6 +34,7 @@ import { keptDownStep } from "./step-kept-down.ts";
 import { landIdleStep } from "./step-land-idle.ts";
 import { leadStep, otherAnswersStep, tagProposalStep } from "./step-lead.ts";
 import type { LeadNow } from "./step-lead.ts";
+import { idleQueueStep } from "./idle-queue.ts";
 import { idleMarksStep, laneIdleStep } from "./step-lane-idle.ts";
 import { branchPushStep } from "./step-branch-push.ts";
 import { laneAccountsStep, laneClaimsStep } from "./step-lanes.ts";
@@ -445,6 +446,8 @@ const BESIDE: Line<Taken, Results>[] = [
     step: deadLaneStep,
     takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t), claimed: claimedNow(t) }),
   },
+  // Told once, by the machine that leads.
+  { name: "idle queue", step: idleQueueStep, takes: (t) => ({ read: readOf(t), choice: choiceOf(t) }) },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
   { name: "lane-idle", step: laneIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

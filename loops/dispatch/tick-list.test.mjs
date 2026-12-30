@@ -31,6 +31,8 @@ const NOT_DRY = [
   ...["memory", "counts", "tidy clock", "machine move", "tag proposal", "branch push", "away mode"],
   // it tells other sessions of the change;
   "shared backlog",
+  // it would start the clock of a message to the coordinator;
+  "idle queue",
   // each would settle, tidy or answer asks;
   ...["coordinator", "due defaults", "asks tidy", "ask fallback", "answers", "keep-alive answers"],
   // each starts a program or a session, or moves something, and has its words on the pick's or the dry words' lines.
@@ -51,6 +53,7 @@ const NOT_PAUSED = [
   "finish facts",
   "finish",
   "dead lanes",
+  "idle queue",
   "land-idle",
   "lane-idle",
   "release cycle",
@@ -59,7 +62,7 @@ const NOT_PAUSED = [
 /** Not at the usage limit: each would have a session take a turn, or open one. */
 const NOT_LIMITED = ["context", "stuck", "push", "session requests", "lane-idle"];
 /** Not on a machine that isn't the project's lead: the lead does it, once. */
-const LEAD_ONLY = ["tag proposal", "other machines' answers", "release cycle", "pin bump"];
+const LEAD_ONLY = ["tag proposal", "other machines' answers", "release cycle", "pin bump", "idle queue"];
 /** Not with this machine's work switch off: it would claim a topic to start it. */
 const NOT_WORK_OFF = ["claim start"];
 /** On every machine, whoever leads: the picking, the claims and this machine's own lanes and sessions. */
