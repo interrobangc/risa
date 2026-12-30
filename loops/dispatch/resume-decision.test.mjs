@@ -58,6 +58,19 @@ describe("sessionOfBranch", () => {
 });
 
 describe("resumeDecision", () => {
+  it("wakes a live open lead, keeps its mark while the leads are unread, and only clears any other (RISA-1427)", () => {
+    const names = ["lead-tides", "lead-old", "backlog-a"];
+    const sessions = names.map((n) => dead(n, { live: true, kind: "backlog" }));
+    const marks = names.map((n) => mark(n));
+    const leads = new Set(["lead-tides"]);
+    const told = decide({ marks, sessions, leads });
+    expect([told.wake, told.clear]).toEqual([["lead-tides"], ["backlog-a", "lead-old"]]);
+    const unread = decide({ marks, sessions, leads: null });
+    expect([unread.wake, unread.clear]).toEqual([[], ["backlog-a"]]);
+    const down = decide({ marks: [mark("lead-tides")], sessions: [dead("lead-tides")], leads });
+    expect([down.wake, down.clear]).toEqual([[], ["lead-tides"]]);
+  });
+
   it("a swap's mark is reset at once: resumed this tick, though its old account's reset is hours ahead; a limited one still waits", () => {
     const ahead = { resetsAt: iso(NOW + 180 * MIN) };
     const d = decide({ marks: [mark("prd-a", { ...ahead, error: SWAP_ERROR })], sessions: [dead("prd-a")] });

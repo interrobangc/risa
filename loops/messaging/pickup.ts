@@ -98,9 +98,9 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
-import { ALONE, SESSION_KEEP_MS, deliverSteps, forReader, forSession } from "./deliver-here.ts";
+import { ALONE, SESSION_KEEP_MS, deliverSteps, forOtherLead, forReader, forSession } from "./deliver-here.ts";
 import type { Where } from "./deliver-here.ts";
-import { OUTBOX, drain, queueSigned } from "./outbox.ts";
+import { OTHER_LEAD, OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
 
 type Env = Record<string, string | undefined>;
@@ -249,15 +249,18 @@ function sortEntries(
   const already: string[] = [];
   const copied: string[] = [];
   const dropped: string[] = [];
+  const otherLead = new Set<string>();
   entries.forEach((m, i) => {
     const who = `${m.from.project} on ${m.from.machine}`;
     const step = steps[i];
     if (step === "leave") return;
     if (step === "drop") {
+      const why = forOtherLead(m, where) ? OTHER_LEAD : "no machine took it within 24 hours";
       out(
-        `pickup: ${m.id} from ${who} for ${m.session ?? "the project"} ${dryRun ? "would be" : "is"} dropped: no machine took it within 24 hours`,
+        `pickup: ${m.id} from ${who} for ${m.session ?? "the project"} ${dryRun ? "would be" : "is"} dropped: ${why}`,
       );
       if (!dryRun) dropped.push(m.id);
+      if (why === OTHER_LEAD) otherLead.add(m.id);
       return;
     }
     if (dryRun) {
@@ -286,6 +289,7 @@ function sortEntries(
         session: m.session,
         hubId: m.id,
         inReplyTo: m.inReplyTo ?? null,
+        lead: m.lead ?? null,
         verified: verified.get(m.id) === true,
       });
     } catch (e) {
@@ -302,7 +306,7 @@ function sortEntries(
       out(`pickup: ${m.id} from ${who} was in the mailbox already`);
     }
   });
-  return { delivered, already, copied, dropped, boxed };
+  return { delivered, already, copied, dropped, otherLead, boxed };
 }
 
 /** F applied to V, or to what V resolves to. */
@@ -730,6 +734,7 @@ function pickRows({
         ...refused.map(({ id, reason }) => ({ m: records.find((x) => x.id === id), reason })),
         ...s.dropped.map((id) => {
           const m = byId.get(id);
+          if (s.otherLead.has(id)) return { m, reason: OTHER_LEAD };
           const why =
             m.keep === true
               ? `it was for ${m.from.machine}'s own mailbox`

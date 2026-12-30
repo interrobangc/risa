@@ -84,7 +84,7 @@ describe("the context decision", () => {
   });
 
   it("nudges after the wait, once", () => {
-    expect(decide()).toEqual([{ type: "nudge", session: "prd-x", pid: 100 }]);
+    expect(decide()).toMatchObject([{ type: "nudge", session: "prd-x", pid: 100 }]);
     expect(decide({ sizes: { "prd-x": over({ nudgeAt: ago(MIN) }) } })).toEqual([]);
   });
 
@@ -187,7 +187,7 @@ describe("a managed backlog session", () => {
   const deliveredAt = NOW - WAIT;
 
   it("is nudged and then asked under its own name, the question defaulting to keep going", () => {
-    expect(decide(facts(over()))).toEqual([{ type: "nudge", session: "backlog", pid: 100 }]);
+    expect(decide(facts(over()))).toMatchObject([{ type: "nudge", session: "backlog", pid: 100 }]);
     const [a] = decide(facts(delivered));
     expect(a).toMatchObject({ type: "ask", session: "backlog", topic: "backlog", recommend: "leave it" });
     expect(a.text).toBe(
@@ -217,7 +217,7 @@ describe("a managed backlog session", () => {
 
   it("covers a named backlog session", () => {
     const named = backlog({ name: "backlog-tax" });
-    expect(decide({ sessions: [named], sizes: { "backlog-tax": over() } })).toEqual([
+    expect(decide({ sessions: [named], sizes: { "backlog-tax": over() } })).toMatchObject([
       { type: "nudge", session: "backlog-tax", pid: 100 },
     ]);
   });
@@ -248,7 +248,7 @@ describe("a managed inbox session", () => {
   const yes = { a1: question({ topic: "inbox", answeredAt: ago(1), answer: CONTEXT_OPTIONS[0] }) };
 
   it("is nudged, asked under its own name, and rotated with no brief", () => {
-    expect(decide({ sessions: [inbox()], sizes: { inbox: over() } })).toEqual([
+    expect(decide({ sessions: [inbox()], sizes: { inbox: over() } })).toMatchObject([
       { type: "nudge", session: "inbox", pid: 100 },
     ]);
     const [a] = decide({ sessions: [inbox()], sizes: { inbox: delivered } });
@@ -273,7 +273,7 @@ describe("a managed inbox session", () => {
   it("is followed up from its one limit, the soft one, and its question defaults to rotate", () => {
     const at170 = over({ size: 170_000 });
     const f = { sessions: [inbox()], sizes: { inbox: at170 }, inboxLimit: 160_000 };
-    expect(decide(f)).toEqual([{ type: "nudge", session: "inbox", pid: 100 }]);
+    expect(decide(f)).toMatchObject([{ type: "nudge", session: "inbox", pid: 100 }]);
     const [a] = decide({ ...f, sizes: { inbox: { ...delivered, size: 170_000 } } });
     expect(a).toMatchObject({ type: "ask", recommend: CONTEXT_OPTIONS[0] });
     expect(contextDefault("inbox")).toBe(CONTEXT_OPTIONS[0]);
@@ -300,7 +300,7 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
     const gates = { project: AWAY, inbox: null };
     expect(decide({ ...backlog, gates })).toEqual([
       { type: "answered", session: "backlog", pid: 100, answer: "rotate", askId: "a1" },
-      { type: "gated", session: "backlog", why: AWAY },
+      { type: "gated", session: "backlog", pid: 100, why: AWAY },
     ]);
     // A topic's session is its own machine's: it rotates whoever leads.
     expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
@@ -319,7 +319,12 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
 
   it("with only the inbox gate closed, holds the inbox session and rotates a PRD's", () => {
     const gates = { project: null, inbox: INBOX_AWAY };
-    expect(decide({ ...inbox, gates })[1]).toEqual({ type: "gated", session: "inbox", why: INBOX_AWAY });
+    expect(decide({ ...inbox, gates })[1]).toEqual({
+      type: "gated",
+      session: "inbox",
+      pid: 100,
+      why: INBOX_AWAY,
+    });
     expect(types(decide({ ...prd, gates }))).toEqual(["answered", "rotate"]);
     expect(rotationGate("inbox", gates)).toBe(INBOX_AWAY);
     expect(rotationGate("prd", gates)).toBeNull();
@@ -329,6 +334,31 @@ describe("a machine that isn't the lead (RISA-1084, fleet-reconciler)", () => {
     const gates = { project: AWAY, inbox: AWAY };
     expect(types(decide({ gates }))).toEqual(["nudge"]);
     expect(types(decide({ sizes: { "prd-x": delivered }, gates }))).toEqual(["ask"]);
+  });
+});
+
+describe("an area's lead (RISA-1427)", () => {
+  const lead = session({ name: "lead-tides", kind: "backlog", role: "lead", topic: "" });
+  const at = (/** @type {object} */ extra, size = 260_000) => ({
+    sessions: [lead],
+    sizes: { "lead-tides": { ...delivered, size, ...extra } },
+    leadLimit: 250_000,
+  });
+
+  it("is nudged past its own limit, then rotated with no question, with the brief it wrote", () => {
+    expect(decide(at({}, 240_000))).toEqual([]);
+    // Told its own limit, by which the mark of its size is made again (step-context.ts).
+    expect(decide(at({ nudgeAt: undefined, nudgeDeliveredAt: undefined }))).toMatchObject([
+      { type: "nudge", limit: 250_000 },
+    ]);
+    const [rotated, ...rest] = decide(at({}));
+    expect([rotated, rest]).toMatchObject([{ type: "rotate-backlog", brief: false }, []]);
+    expect(decide({ ...at({}), briefs: { "lead-tides": NOW } })).toMatchObject([{ brief: true }]);
+  });
+
+  it("isn't rotated before its time is up, nor under a command of its own", () => {
+    expect(decide(at({ nudgeDeliveredAt: ago(WAIT - MIN) }))).toEqual([]);
+    expect(types(decide({ ...at({}), running: new Set(["lead-tides"]) }))).toEqual(["hold"]);
   });
 });
 

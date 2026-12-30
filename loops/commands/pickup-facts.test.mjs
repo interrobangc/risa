@@ -4,8 +4,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createMessage, ownMailbox } from "../messaging/messages.ts";
+import { putLead } from "../sessions/area-leads.ts";
+import { recordsHub } from "../test-support/test-hub.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
-import { pickupFacts, sweep } from "./pickup-facts.ts";
+import { leadsOpen, pickupFacts, sweep } from "./pickup-facts.ts";
 
 describe("the sweep", () => {
   it("leaves the coordinator a report the tender holds until its window ends", async () => {
@@ -46,4 +48,26 @@ describe("the sweep", () => {
 
 it("whether a checkout whose config is gone for a moment shares the chat isn't known", () => {
   expect(() => pickupFacts.shared(testTempDir("pickup-facts-"), {})).toThrow(/no project config/);
+});
+
+describe("leadsOpen (RISA-1427)", () => {
+  const envOf = () => ({ HOME: testTempDir("pickup-facts-") });
+
+  it("knows an open lead's session by its row, in its own project alone", () => {
+    const [env, { hub }] = [envOf(), recordsHub()];
+    const lead = { project: "harbour", area: "tides", session: "lead-tides", model: "opus", request: "r1" };
+    putLead({ ...lead, openedAt: "2027-01-15T12:00:00.000Z" }, { hub, env });
+    const open = leadsOpen("harbour", env, { hub });
+    expect([open("lead-tides"), open("lead-piers")]).toEqual(["r1", false]);
+    expect(leadsOpen("mill", env, { hub })("lead-tides")).toBe(false);
+  });
+
+  it("asks the hub for a lead's name alone, and throws when it can't be read", () => {
+    const hub = () => {
+      throw new Error("the query broke");
+    };
+    const open = leadsOpen("harbour", envOf(), { hub, log: () => {} });
+    expect(open("prd-tides")).toBe(false);
+    expect(() => open("lead-tides")).toThrow(/query broke/);
+  });
 });

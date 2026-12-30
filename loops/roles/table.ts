@@ -222,7 +222,7 @@ const standing: Entry = {
 
 /**
  * Every role and session kind Risa starts. `orchestrator` and `topic-planner` are the kinds `prd` and
- * `plan`; `researcher` and `task` are backlog sessions with a role, and names, of their own.
+ * `plan`; `researcher`, `lead` and `task` are backlog sessions with a role, and names, of their own.
  */
 export const ROLES = {
   prd: orchestrator,
@@ -245,6 +245,15 @@ export const ROLES = {
   }),
   backlog: role("backlog", backlog),
   researcher: role("researcher", { ...backlog, names: { lead: "researcher-" } }),
+  // The lead of an area (RISA-1427). It reaches the user through the backlog session, and its limits are its own:
+  // a project's for its backlog session say nothing of it.
+  lead: role("lead", {
+    ...backlog,
+    names: { lead: "lead-" },
+    limits: PLAN_LIMITS,
+    limitsSet: false,
+    attended: false,
+  }),
   task: role("task", {
     ...backlog,
     names: { lead: "task-" },

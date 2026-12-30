@@ -38,8 +38,10 @@ import {
   MessageError,
   createMessage,
   dropNotice,
+  listMessages,
   localRecord,
   mailboxDir,
+  markDone,
   movedBox,
   sessionMailbox,
 } from "./messages.ts";
@@ -278,6 +280,32 @@ export function queueSigned(
     env,
   });
   return published ? published.then(putAll) : putAll();
+}
+
+/** Why a message for a closed lead is dropped once another lead of the area is open. */
+export const OTHER_LEAD = "the lead it was for is closed, and another of the area is open";
+
+/**
+ * Marks done each undone message in DIR, a lead's own mailbox of PROJECT on MACHINE, that was for another lead than
+ * REQUEST's. The sender of one no session was shown gets a drop notice, queued first; one that can't be queued is a line.
+ */
+export function clearOtherLeads(
+  dir: string,
+  request: string,
+  { project, machine, env = process.env }: { project: string; machine: string; env?: NodeJS.ProcessEnv },
+): void {
+  const others = listMessages(dir).filter((m) => m.lead && m.lead !== request);
+  const notices = others
+    .filter((m) => !m.deliveredAt)
+    .map((m) => dropNotice({ ...m, id: m.hubId ?? m.storeId ?? m.id }, OTHER_LEAD, { project, machine }))
+    .filter(Boolean);
+  try {
+    queueSigned(notices, { env });
+  } catch (e) {
+    if (!(e instanceof MessageError)) throw e;
+    process.stderr.write(`messages: ${notices.length} drop notices not sent: ${e.message}\n`);
+  }
+  for (const m of others) markDone(dir, m.id);
 }
 
 /** Remove ID's entry. */

@@ -288,6 +288,26 @@ describe("backlog, recovery and hotfix sessions", () => {
     expect(() => reopen("task-ship-v1", "task")).toThrow(/is a task.*session request task ship-v1/);
   });
 
+  it("a lead reopens as one in the main checkout, though a worktree has its name (RISA-1427)", () => {
+    const record = { kind: "backlog", role: "lead", remote: "lead - tides", model: "opus", managed: true };
+    const { command } = chooseMainCommand({ name: "lead-tides", main: "/m", wrapper, record });
+    expect(command).toContain(`${wrapper} lead-tides --kind backlog --role lead `);
+    expect(command).toContain('"$(/o/prompt.sh lead tides)"');
+    // The worktree, a topic's of that name, would be opened as its orchestrator's.
+    const tree = join(loops, "lead-tides");
+    git(main, "worktree", "add", "-q", "-b", "prd/lead-tides", tree, "dev");
+    const live = { pid: process.pid, started: new Date().toISOString() };
+    try {
+      writeRecord("lead-tides", { ...record, ...live });
+      expect(open(["lead-tides", "--main-checkout"]).stderr).toMatch(/lead-tides is already live/);
+      writeRecord("prd-lead-tides", { kind: "prd", ...live });
+      expect(open(["lead-tides"]).stderr).toMatch(/prd-lead-tides is already live/);
+    } finally {
+      git(main, "worktree", "remove", "--force", tree);
+      git(main, "branch", "-D", "prd/lead-tides");
+    }
+  });
+
   it("a recovery session opens fresh with its prompt and no model unless one was recorded", () => {
     expect(
       chooseMainCommand({ name: "recover", main: "/m", wrapper, record: { kind: "recovery" } }).command,

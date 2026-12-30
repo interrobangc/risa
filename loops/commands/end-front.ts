@@ -2,7 +2,7 @@
 // What end-session.sh reads before it ends a session: sessions' own answer (sessions/session-end.ts, whose
 // head says what it takes and prints), handed the waiting ids of a topic's row and whether the topic is at
 // rest (rest-facts.ts), both from one read of the backlog (rest-read.ts).
-import { type EndGiven, endCommand } from "../sessions/door.ts";
+import { type EndGiven, comesBack, endCommand } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { onBacklog } from "./backlog-child.ts";
 import { restHere } from "./rest-facts.ts";
@@ -24,6 +24,7 @@ export function endGiven(): EndGiven {
   };
   return {
     waitingIds: (main, topic) => readOf(main, topic)?.rows.find((r) => r.topic === topic)?.waitingIds ?? null,
+    comesBack: (name) => comesBack(name, process.env),
     rest: (main, ending) => restHere(main, ending, readOf(main, ending.topic)),
   };
 }

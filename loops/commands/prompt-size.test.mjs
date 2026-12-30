@@ -220,6 +220,7 @@ const KINDS = {
     ],
   },
   researcher: { limit: 650, make: make.researcher, axes: [brief, talks, noHub] },
+  lead: { limit: 650, make: make.lead, axes: [brief] },
   "backlog-guide": {
     limit: 200,
     make: (own, common) => prompt("backlog-guide", { ...COMMON, ...common, dispatcher: null, ...own }),

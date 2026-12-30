@@ -40,6 +40,17 @@ describe("the resume's claims", () => {
     ]);
   });
 
+  it("clears a lead's mark only once it was told (RISA-1427)", () => {
+    const wake = ["lead-tides"];
+    expect(claims({ wake }).calls).toEqual([
+      ["mail", expect.any(String), "lead-tides"],
+      ["clearStalled", "lead-tides"],
+    ]);
+    const failed = claims({ wake }, { answers: { mail: "the hub is down" } });
+    expect(failed.calls.map(([name]) => name)).not.toContain("clearStalled");
+    expect(failed.lines.join()).toContain("the hub is down");
+  });
+
   it("reports the sessions opened by hand, and keeps their marks when it couldn't", () => {
     const report = { sessions: ["prd-e"], text: "by hand" };
     const filed = claims({ report });

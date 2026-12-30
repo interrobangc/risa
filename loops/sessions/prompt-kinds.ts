@@ -13,6 +13,7 @@ export const STANDING_KINDS = [
   "tender",
   "coordinator",
   "researcher",
+  "lead",
   "task",
   "hotfix",
 ] as const;

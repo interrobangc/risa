@@ -1,9 +1,9 @@
 // The session requests as they are kept: one JSON file per request in the main checkout's .loops/.requests
 // (RISA_REQUESTS_DIR), or a row on the hub. What a tick does with one is request-decision.ts's.
 //
-// { id, kind, name, session (<role>-<name>, `backlog-<name>` with no role), remote (`<role> - <name>`), role (researcher or
-// task, absent for a plain backlog session: either role still runs as a backlog-kind session, so the cap, the
-// drain and tidy read it as one), model (sonnet for a task, else opus), brief (a task's is required),
+// { id, kind, name, session (<role>-<name>, `backlog-<name>` with no role), remote (`<role> - <name>`), role (researcher, lead or
+// task, absent for a plain backlog session: each role still runs as a backlog-kind session, so the
+// drain and tidy read it as one, and the cap all but a lead), model (sonnet for a task, else opus), brief (a task's is required),
 // interactive (true when the user asked for it so), for (what an extra backlog session is for), from,
 // requestedAt, askedAt, state (asked: waiting for the coordinator to open it; pending, opened, refused, failed: opened, but its session never started, or
 // cancelled: withdrawn by its requester), why, noticeFailed (why the requester's notice couldn't post),
@@ -52,14 +52,14 @@ import { ageOf, gone, withRequestLock } from "./request-lock.ts";
 export const REASONS = ["triage", "items", "card", "prd"] as const;
 
 /** The usage of `risa session`, which a refused request ends with too. */
-export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>] | ${toolCmd.prd} session mark <session> --interactive|--unmark`;
+export const USAGE = `usage: ${toolCmd.prd} session start | ${toolCmd.prd} session request backlog|researcher|lead|task <name> [--interactive] [--for ${REASONS.join("|")}] [--brief <file>] [--model <m>] [--now] | ${toolCmd.prd} session open <rN> | ${toolCmd.prd} session requests [--json] | ${toolCmd.prd} session wait <rN> [--timeout s] | ${toolCmd.prd} session cancel <rN> [--why <text>] | ${toolCmd.prd} session mark <session> --interactive|--unmark | ${toolCmd.prd} session leads | ${toolCmd.prd} session charter --from <file> --okayed "<the user's words>" | ${toolCmd.prd} session close lead-<area> --by "<the user's words>"`;
 
 /** The model a session requested in ROLE (none: a plain backlog session) runs on unless --model names another. */
 export const requestModel = (role: string | null | undefined): string =>
   describe(role || "backlog", { when: "request" }).model.claude ?? "";
 
 /** The roles a backlog-kind session can be requested in; none is a plain backlog session. */
-export const ROLES = ["researcher", "task"] as const;
+export const ROLES = ["researcher", "lead", "task"] as const;
 
 /** How long a settled request stays listed. */
 export const KEEP_SETTLED_MS = 24 * 3600_000;
@@ -80,7 +80,7 @@ export type SessionRequest = {
   name: string;
   session: string;
   remote: string;
-  role?: "researcher" | "task";
+  role?: (typeof ROLES)[number];
   /** The user asked for it as interactive: it opens marked. */
   interactive?: true;
   /** What an extra backlog session is for (REASONS). */
@@ -103,6 +103,10 @@ export type SessionRequest = {
   confirmedAt?: string;
   tellFailed?: string;
   liveToldAt?: string;
+  /** The outcome its asker has still to be told of: written with the outcome, taken away once the message is sent. */
+  untold?: "opened" | "ended" | "refused" | "failed" | "up";
+  /** Refused as the lead it asked for was closed: its session, up still, is no start that came late. */
+  closed?: true;
   /** the machine that filed it (a hub-backed project's only) */
   machine?: string;
 };
@@ -313,7 +317,12 @@ function readFolder(dir: string) {
 /** Deletes requests settled over KEEP_SETTLED_MS ago, and their briefs. */
 export function prune(dir: string, now: number) {
   for (const r of readFolder(dir)) {
-    if (r.state === "asked" || r.state === "pending" || !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS))
+    if (
+      r.state === "asked" ||
+      r.state === "pending" ||
+      r.untold ||
+      !(now - Date.parse(r.doneAt ?? "") > KEEP_SETTLED_MS)
+    )
       continue;
     if (r.brief) gone(r.brief);
     gone(join(dir, `${r.id}.json`));
@@ -335,6 +344,10 @@ export function checkAsked({
   if (role === "task" && !brief) throw new RequestError("a task request needs its steps: --brief <file>");
   if (role === "task" && interactive)
     throw new RequestError("a task never talks to the user: no --interactive");
+  if (role === "lead" && interactive)
+    throw new RequestError(
+      "a lead reaches the user through the backlog session, and answers them in its own chat all the same: no --interactive",
+    );
   if (reason && (role || !REASONS.includes(reason as any)))
     throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
 }
@@ -429,7 +442,7 @@ export function createRequest(
       name,
       session: sessionNameOf(name, role),
       remote: remoteNameOf(name, role),
-      ...(role ? { role: role as "researcher" | "task" } : {}),
+      ...(role ? { role: role as SessionRequest["role"] } : {}),
       model: model || requestModel(role),
       brief: stored,
       ...words,
@@ -515,8 +528,54 @@ export function openRequest(dir: string, id: string): SessionRequest {
   });
 }
 
+/**
+ * Takes the unconfirmed request ID, whichever machine's it was, as this machine opens its session again: opened here
+ * from NOW, so this machine's start watch confirms it, tells of it or gives it up, and no other's does. Why it can't be:
+ * it was given up or withdrawn meanwhile; else null.
+ */
+export function takeOver(dir: string, id: string, now: number): string | null {
+  const hub = hubOf(dir);
+  if (!hub) return null;
+  let state: SessionRequest["state"] | null = null;
+  const at = new Date(now).toISOString();
+  const next = (current: any) => {
+    ({ state } = current);
+    if ((state !== "opened" && state !== "pending") || current.confirmedAt) return null;
+    // A first start here, whatever was tried there.
+    const { retried: _retried, why: _why, ...rest } = current;
+    return { ...rest, state: "opened", openingAt: at, doneAt: at };
+  };
+  try {
+    changeRow(hub, dir, id, next, { own: false, take: true });
+  } catch (e) {
+    // Dropped a day after it was settled: there is nothing left to watch.
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  return state === "failed" || state === "cancelled" ? `its request ${id} was ${state}` : null;
+}
+
+/**
+ * Takes the request ID to this machine while its asker has still to be told of UNTOLD, which the machine it was opened on
+ * is no more there to do. Whether it did.
+ */
+export function takeUntold(dir: string, id: string, untold: SessionRequest["untold"]): boolean {
+  const hub = hubOf(dir);
+  if (!hub) return false;
+  try {
+    const next = (current: any) => (current.untold === untold ? current : null);
+    return changeRow(hub, dir, id, next, { own: false, take: true }) !== null;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw e;
+  }
+}
+
 /** Adds FIELDS to a request's file, atomically, leaving its state alone. */
-export function markRequest(dir: string, id: string, fields: { tellFailed?: string; liveToldAt?: string }) {
+export function markRequest(
+  dir: string,
+  id: string,
+  fields: Partial<Pick<SessionRequest, "tellFailed" | "liveToldAt" | "untold">>,
+) {
   const hub = hubOf(dir);
   if (hub) return changeRow(hub, dir, id, (current) => ({ ...current, ...fields })) as SessionRequest;
   const file = join(dir, `${id}.json`);

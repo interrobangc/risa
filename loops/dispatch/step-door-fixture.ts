@@ -24,8 +24,18 @@ type Answers = {
   sliceDone?: string;
   /** The session records as they are now. */
   records?: Record<string, ReturnType<StepDoor["recordOf"]>>;
+  /** Why a message can't be sent. */
+  mail?: string;
   /** Why a requested session doesn't open. */
   unopened?: string;
+  /** Why a lead's row can't be put, or taken back, and whether the open one is another request's. */
+  unput?: string;
+  undropped?: string;
+  othersLead?: boolean;
+  /** Whether another machine told of a request meanwhile. */
+  taken?: boolean;
+  /** Why an open lead may not open again after all. */
+  leadGone?: string;
   /** Whether a session's turn holds a phone message. */
   holdsMail?: boolean;
   /** How ending a session goes; unset: well. */
@@ -77,7 +87,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     swapAccount: (file, state) => noted("swapAccount", file, state),
     isUp: (kind) => answers.up?.includes(kind) === true,
     accountAt: () => answers.accountAt ?? null,
-    recordKept: (kind) => noted("recordKept", kind),
+    recordKept: (kind, lead) => noted("recordKept", kind, ...(lead ? [lead] : [])),
     openKept: (kind) => (noted("openKept", kind), outcome),
     finish: (d, name) => (
       noted("finish", d.kind, name),
@@ -87,8 +97,11 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     tellOnce: (key, text) => (noted("tellOnce", key, text), true),
     rotateInto: (r) => (noted("rotateInto", r), answers.rotate ?? null),
     nudge: (r) => noted("nudge", r),
-    mail: (text, to) => noted("mail", text, ...(to ? [to] : [])),
-    tell: (request, text) => (noted("tell", request.id, text), true),
+    mail(text, to) {
+      noted("mail", text, ...(to ? [to] : []));
+      if (answers.mail) throw new Error(answers.mail);
+    },
+    tell: (request, what) => (noted("tell", request.id, what), true),
     notice(text) {
       noted("notice", text);
       if (answers.notice) throw new Error(answers.notice);
@@ -101,9 +114,14 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
       due
     ),
     markRequest: (id, fields) => noted("markRequest", id, fields),
+    takeUntold: (id) => (noted("takeUntold", id), answers.taken !== true),
     stampRequest: (id) => noted("stampRequest", id),
     openerOf: (r) => () => (noted("open", r.session), answers.unopened ?? null),
     sessionState: (session) => (noted("sessionState", session), answers.state ?? "live"),
+    putLead: (r) => (noted("putLead", r.id), answers.unput ?? null),
+    dropLead: (r) => (noted("dropLead", r.id), answers.undropped ?? null),
+    ownsLead: () => answers.othersLead !== true,
+    takeLead: () => answers.leadGone ?? null,
     settleRequest: (id, fields) => noted("settleRequest", id, fields),
     update: (change) => change(state),
   };

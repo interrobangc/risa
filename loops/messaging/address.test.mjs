@@ -1,7 +1,14 @@
 // The session an address names (address.ts), over made-up facts: every kind of address, and every way
 // one is refused.
 import { describe, expect, it } from "vitest";
-import { EndedSliceError, checkTo, consoleTarget, orchestratorIn, resolveTo } from "./address.ts";
+import {
+  EndedSliceError,
+  checkTo,
+  consoleTarget,
+  notLiveWarning,
+  orchestratorIn,
+  resolveTo,
+} from "./address.ts";
 import { MessageError } from "./messages.ts";
 import { NOBODY, naming, never } from "./send-fixture.ts";
 
@@ -80,6 +87,19 @@ describe("resolveTo", () => {
   it("refuses a name nothing answers to, naming the forms an address takes", () => {
     for (const to of ["nobody", "hotfix-crumbs", "orchestrator:rye"])
       expect(() => resolved(to)).toThrow(/named .*orchestrator:<topic>/);
+  });
+
+  it("takes an open lead that is down, refuses a closed one, and names the hub when that can't be read (RISA-1427)", () => {
+    const openLead = (/** @type {string} */ name) => name === "lead-tides";
+    const topics = never("topics");
+    expect(resolved("lead-tides", { openLead, topics })).toBe("lead-tides");
+    expect(() => resolved("lead-piers", { openLead })).toThrow(/no live session/);
+    expect(() => resolved("lead-tides", { openLead: unread("the leads"), topics })).toThrow(
+      /open lead can't be read from the hub.*the leads unreadable/,
+    );
+    const facts = { ...NOBODY, openLead };
+    expect(notLiveWarning("lead-tides", facts, naming)).toContain("once it is back");
+    expect(notLiveWarning("lead-tides", { ...facts, live: new Set(["lead-tides"]) }, naming)).toBeNull();
   });
 
   it("names what it couldn't read, the claims first, never that no session is there", () => {

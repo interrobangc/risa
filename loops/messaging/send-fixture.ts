@@ -37,6 +37,7 @@ export const NOBODY: AddressFacts = {
   live: new Set(),
   topics: () => new Set(),
   elsewhere: () => false,
+  openLead: () => false,
   ended: () => null,
   idle: () => null,
 };
@@ -49,6 +50,7 @@ export const factsOf = (given: Partial<SendFacts> = {}): SendFacts => ({
   address: never("an address"),
   renamed: () => null,
   defaultTo: () => null,
+  leadRequest: () => undefined,
   chatOf: () => null,
   reader: () => ({ lead: "alpha" }),
   ...given,

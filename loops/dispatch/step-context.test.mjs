@@ -66,24 +66,40 @@ describe("the context follow-up's act", () => {
     expect(again.calls.map(([name]) => name)).toEqual(["rotate"]);
   });
 
+  it("notes the pid of a lead it rotates with no question before, so the next tick knows the entry", () => {
+    const rotate = /** @type {const} */ ({
+      type: "rotate-backlog",
+      session: "lead-tides",
+      pid: 400,
+      topic: "",
+    });
+    const { context } = act([{ ...rotate, brief: false }]);
+    expect(context["lead-tides"]).toMatchObject({ pid: 400, triedAt: NOW });
+  });
+
   it("nudges, keeps an answer, and clears an entry with its open question", () => {
     const { calls, context } = act(
       [
-        { type: "nudge", session: "prd-y", pid: 200 },
+        { type: "nudge", session: "prd-y", pid: 200, limit: 250_000 },
         { type: "answered", session: "prd-x", pid: 100, answer: "leave", askId: "a3" },
         { type: "clear", session: "prd-z", askId: "a4" },
       ],
       { entries: { "prd-x": { pid: 100, askId: "a3" }, "prd-z": { pid: 300, askId: "a4" } } },
     );
     expect(calls).toEqual([
-      ["nudge", { session: "prd-y", pid: 200, limit: 225_000, now: NOW }],
+      ["nudge", { session: "prd-y", pid: 200, limit: 250_000, now: NOW }],
       ["settle", "a4"],
     ]);
     expect(context).toEqual({ "prd-x": { pid: 100, askId: "a3", answer: "leave" } });
   });
 
   it("says why a session isn't rotated here once per reason, and that alone is an act", () => {
-    const gated = /** @type {const} */ ({ type: "gated", session: "prd-x", why: "the home is Galileo's" });
+    const gated = /** @type {const} */ ({
+      type: "gated",
+      session: "prd-x",
+      pid: 100,
+      why: "the home is Galileo's",
+    });
     const first = act([gated], { entries: { "prd-x": ENTRY } });
     expect([first.acted, first.lines.length]).toEqual([true, 1]);
     expect(first.context["prd-x"].gated).toBe(gated.why);

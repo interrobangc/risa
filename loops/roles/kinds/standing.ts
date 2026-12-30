@@ -1,5 +1,5 @@
 // The prompts of the standing roles that turn on little: the tender, the coordinator, the recovery
-// agent, the cleanup agent, a researcher and a task.
+// agent, the cleanup agent, a researcher, an area's lead and a task.
 //
 // The tender and the coordinator have no role doc: their rules are their prompt's. Neither talks to
 // the user, so neither wears a persona; neither rotates, so neither has a brief: past its limit it
@@ -7,6 +7,7 @@
 import type { CommonFacts, Composer, PersonaFacts, Prompt, Wait } from "../compose.ts";
 
 const COORDINATOR = new URL("../words/coordinator.md", import.meta.url);
+const LEAD = new URL("../words/lead.md", import.meta.url);
 const RECOVER = new URL("../words/recover.md", import.meta.url);
 const RESEARCHER = new URL("../words/researcher.md", import.meta.url);
 const TASK = new URL("../words/task.md", import.meta.url);
@@ -27,6 +28,15 @@ export type ResearcherFacts = CommonFacts & {
   interactive: boolean;
   /** Whether messages have a hub to go through. */
   hub: boolean;
+};
+/** The lead of AREA (RISA-1427). BRIEF: what the one before it wrote as it rotated; null: none. */
+export type LeadFacts = CommonFacts & {
+  area: string;
+  brief: string | null;
+  /** Its two research notes: the charter, and where the area stands. */
+  notes: { charter: string; standing: string };
+  /** The project whose backlog session reaches the user: this one, or the one whose chat it shares. */
+  chat: string;
 };
 /** NOTBACK: what recover couldn't bring back, or left to the project, as recover.sh names it (`stack t`). */
 export type RecoverFacts = CommonFacts & { notBack?: readonly string[] };
@@ -70,6 +80,12 @@ export function researcher(c: Composer, { name, brief, persona, interactive, hub
   if (hub) c.switch("hub");
   c.fill({ name });
   return c.print(RESEARCHER, persona ? { persona: { role: "researcher", ...persona } } : {});
+}
+
+export function lead(c: Composer, { area, brief, notes, chat }: LeadFacts): Prompt {
+  if (brief !== null) c.brief("lead", brief);
+  c.fill({ area, charter_note: notes.charter, standing_note: notes.standing, chat_project: chat });
+  return c.print(LEAD);
 }
 
 export function task(c: Composer, { name, brief }: TaskFacts): Prompt {

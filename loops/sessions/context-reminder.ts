@@ -10,6 +10,8 @@
 // not talking with the user hands off unasked at the next pause (RISA-1270), unless only a wait is left (RISA-5137). The tender
 // (kind `tender`): past soft it hands off unasked once the items in hand are taken, past
 // hard at once, by `bye` (the dispatcher opens a fresh one); it has no urgent step.
+// An area's lead (a backlog kind of role `lead`, RISA-1427) hands off unasked at every step, by its record note and
+// `rotate --self`: it is meant to be left alone, and its notes hold what the next one needs.
 // The coordinator (kind `coordinator`, 250k/325k, no hard limit) never rotates and writes no brief:
 // its hand-off is its own call (the user, 2026-12-29, RISA-4767). Past soft it is given what to weigh;
 // past urgent it hands off at the next safe point, by its notes and `bye --hand-off`. A side agent (kind `side`: a job agent's session, `risa job agent`, in a tab or
@@ -103,6 +105,32 @@ export function backlogNudge(size: number, soft: number, urgent: number | undefi
   if (urgent !== undefined && size > urgent)
     return `Context watch, second notice: this session is still at ${kilo(size)} tokens, past the urgent limit of ${kilo(urgent)}, and hasn't handed off. ${urgentSteps(inbox)}`;
   return `Context watch, second notice: this session is still at ${kilo(size)} tokens, well past the soft limit of ${kilo(soft)}. Never hand off on your own: at the next pause in the talk, never in the middle of a question, tell the user the size and ask whether to hand off or keep going; if they don't answer, keep going. ${AWAY} The dispatcher also asks the user, and with no answer it leaves the session running. Only on the user's word to hand off: ${sessionHandOff(inbox)}.`;
+}
+
+/** How an area's lead hands off: its notes brought up to date, a brief only for what they don't hold. */
+export const leadHandOff = () =>
+  `Bring your record note up to date (the skill risa:leading, _The record_), then run \`${toolCmd.prd} rotate --self\` and do nothing after it: a fresh lead of the area reads your charter and your record first. What fits in neither goes in a brief: \`${toolCmd.prd} rotate --self --brief-path\` says where, and \`--brief <that file>\` hands it over.`;
+
+/** An area's lead past soft (`kind`), urgent or hard, or at the dispatcher's notice: hand off without asking, sooner at each. */
+export function leadReminder(kind: Reason["kind"], size: number, limit: number, hard: number) {
+  const now = "Hand off now, without asking anyone: finish the step in hand and take no other.";
+  const [past, when] = {
+    soft: [
+      `the soft limit of ${kilo(limit)} (the hard limit is ${kilo(hard)})`,
+      `Hand off without asking anyone at the next quiet point, never in the middle of a talk with the user. You are reminded again every further ${kilo(SOFT_REPEAT)}.`,
+    ],
+    urgent: [
+      `the urgent limit of ${kilo(limit)} (the hard limit is ${kilo(hard)})`,
+      "Hand off without asking anyone at the next pause, starting nothing new. With only a wait left, keep waiting and hand off when it brings work.",
+    ],
+    hard: [`the hard limit of ${kilo(hard)}`, now],
+    nudge: [
+      `the hard limit of ${kilo(hard)}, and hasn't handed off`,
+      `${now} Otherwise this session is rotated for you.`,
+    ],
+    compacted: ["", ""],
+  }[kind] as [string, string];
+  return `Context watch: this lead is at ${kilo(size)} tokens of context, past ${past}. ${when} ${leadHandOff()}`;
 }
 
 /** The tender past soft: hand off unasked once the items in hand are taken. */
@@ -215,7 +243,16 @@ export function loopHardReminder(size: number) {
 export type Reason = {
   kind: "soft" | "urgent" | "hard" | "nudge" | "compacted";
   to:
-    "loop" | "orchestrator" | "builder" | "planner" | "backlog" | "inbox" | "tender" | "side" | "coordinator";
+    | "loop"
+    | "orchestrator"
+    | "builder"
+    | "planner"
+    | "backlog"
+    | "lead"
+    | "inbox"
+    | "tender"
+    | "side"
+    | "coordinator";
   size: number;
   limit: number | null;
   hard: number | null;
@@ -233,6 +270,7 @@ type SizeFacts = {
   remindMs: number;
   loop?: boolean;
   backlog?: boolean;
+  lead?: boolean;
   inbox?: string;
   tender?: boolean;
   coordinator?: boolean;
@@ -247,6 +285,7 @@ type SizeFacts = {
  * is given the orchestrator's, where the dispatcher's follow-up starts).
  * CURRENT: the record, or null. FACTS:
  *   `inbox`: the inbox session's hand-off command; it is treated as a backlog session is.
+ *   `lead`: an area's lead, which hands off without asking.
  *   `tender`: the tender, which has no urgent step and hands off by `bye`.
  *   `coordinator`: the coordinator, which has no hard step: past soft it weighs a hand-off, past urgent it makes one.
  *   `side`: a side agent's job (null: not one); it has no urgent step and never rotates.
@@ -288,6 +327,7 @@ function reasonMessage(
       ? backlogUrgentReminder(size, limit, inbox)
       : backlogReminder(size, limit, inbox);
   }
+  if (to === "lead") return leadReminder(kind, size, limit, hard);
   if (to === "tender")
     return kind === "soft" ? tenderSoftReminder(size, limit, hard) : tenderReminder(size, hard);
   if (to === "side" && side)
@@ -385,6 +425,7 @@ function sizeDecision(
     remindMs,
     loop = false,
     backlog = false,
+    lead = false,
     inbox = "",
     tender = false,
     coordinator = false,
@@ -416,15 +457,17 @@ function sizeDecision(
     ? inbox
       ? "inbox"
       : "backlog"
-    : tender
-      ? "tender"
-      : side
-        ? "side"
-        : coordinator
-          ? "coordinator"
-          : plan
-            ? "planner"
-            : "orchestrator";
+    : lead
+      ? "lead"
+      : tender
+        ? "tender"
+        : side
+          ? "side"
+          : coordinator
+            ? "coordinator"
+            : plan
+              ? "planner"
+              : "orchestrator";
   // Nor has a coordinator: its hand-off is its own call.
   const noHard = asks || coordinator;
   const say = (kind: Reason["kind"], passed: number) => ({

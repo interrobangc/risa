@@ -80,6 +80,8 @@ export type EndRest = Pick<IdleEnd, "questions" | "waits" | "after"> | { why: st
 export type EndGiven = {
   /** The ids waiting on TOPIC's row in MAIN now, or null when they can't be read. */
   waitingIds: (main: string, topic: string) => string[] | null;
+  /** What is said of the session NAME, which comes back however it ends (an open lead); else null. */
+  comesBack: (name: string) => string | null;
   /** Whether the topic of ENDING is at rest in MAIN; null: never judged here (a standing topic). */
   rest: (main: string, ending: EndingSession) => EndRest | null;
 };
@@ -317,6 +319,9 @@ export function endCommand(argv: string[], given: EndGiven) {
       `end_refused=${quoted(f.refused ?? "")}`,
     ].join("\n"),
   );
+  // An open lead comes back; its twins ended or its put-off end come, that was said or isn't so.
+  const back = argv.some((a) => a === "--twins" || a === "--turn-over") ? null : given.comesBack(f.name);
+  if (back) console.error(back);
   // After the answer: whatever becomes of the look, the script has what it ends.
   console.log(`end_marked=${quoted(f.marked ?? f.mark?.() ?? "")}`);
 }

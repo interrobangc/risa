@@ -2,7 +2,7 @@
 # Run a recorded claude session: an orchestrator, planner, slice, side agent,
 # backlog, hotfix, recovery, inbox, tender or coordinator session.
 #
-#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--interactive] [--topic <t>] [--auto] [--managed] [--model-by asked|row] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
+#   session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|lead|task] [--interactive] [--topic <t>] [--auto] [--managed] [--model-by asked|row] [--headless [--resume] [--cli <program>]] [--alone start|rotation] -- <claude args…>
 #   session.sh <name> --plain [--kind …] [--topic <t>] [--auto] [--managed] [--alone start|rotation] -- <command…>
 #
 # --plain: the args after -- are the whole command, run as given. The start claim, the record
@@ -24,7 +24,7 @@
 # start-choice.ts; cleared on every start without it but a resume), remote (its --remote-control, as given;
 # claude gets it qualified, session-names.ts), dir (where it runs), auto and
 # managed (--managed: the dispatcher started it), session (a hotfix's Claude
-# conversation id, below), role (--role, a backlog kind's researcher or task:
+# conversation id, below), role (--role, a backlog kind's researcher, lead or task:
 # which prompt a rotation renders; written blank on every start without it, so a
 # later session under the name never keeps an old role), interactive (--interactive: the user
 # asked for this researcher or extra backlog session so, and it talks to them itself, RISA-5728;
@@ -110,7 +110,7 @@
 # folder; a failure is one `memory: not synced (<reason>)` line, never the session's.
 #
 # The kind and topic default from the name (prd-<topic>, plan-<topic>,
-# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, researcher-<name>, task-<name>, inbox,
+# slice-<topic>-<n>, side-<job id>, hotfix-<name>, backlog, backlog-<name>, researcher-<name>, lead-<area>, task-<name>, inbox,
 # tender, coordinator, recover: kind recovery). A side in a tab (`risa job agent`,
 # RISA-1926) gets its job result Stop hook and the context watch's and usage hooks in its
 # settings, and RISA_SESSION_NAME and RISA_CONTEXT_HOOK. Every Claude kind's settings take
@@ -298,12 +298,12 @@ old_node_stop() {
 [[ $old_node != stop ]] || old_node_stop "$(node -v 2> /dev/null || echo none)"
 unset old_node
 name=${1:-}; (($#)) && shift
-[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
+[[ -n $name && $name != -* ]] || die "usage: session.sh <name> [--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator] [--role researcher|lead|task] [--topic <t>] [--auto] [--managed] -- <claude args…>, or --plain -- <command…>"
 kind="" topic="" role="" interactive=false alone="" model_by="" auto=false managed=false headless=false resume=false plain=false cli=""
 while (($#)); do
   case $1 in
     --kind) kind=${2:?--kind prd|plan|slice|side|backlog|hotfix|recovery|inbox|tender|coordinator}; shift ;;
-    --role) role=${2:?--role researcher|task}; shift ;;
+    --role) role=${2:?--role researcher|lead|task}; shift ;;
     --interactive) interactive=true ;;
     --topic) topic=${2:?--topic <t>}; shift ;;
     --auto) auto=true ;;
@@ -342,13 +342,13 @@ esac
 start_step role
 kind=$got_kind
 [[ -n $topic ]] || topic=$got_name_topic
-[[ -z $role || -n $got_role_kind ]] || die "session.sh: --role researcher|task, not $role"
+[[ -z $role || -n $got_role_kind ]] || die "session.sh: --role researcher|lead|task, not $role"
 [[ -z $role || $got_role_kind == "$kind" ]] || die "session.sh: --role goes with a $got_role_kind session, not $kind"
 role_field="role=$role"
 [[ -z $model_by || $model_by == asked || $model_by == row ]] || die "session.sh: --model-by asked|row, not $model_by"
 ! $plain || model_by=""
 model_by_field="modelBy=$model_by"
-! $interactive || [[ $kind == backlog && $role != task ]] || die "session.sh: --interactive goes with a researcher or a backlog session, not ${role:-$kind}"
+! $interactive || [[ $kind == backlog && $role != task && $role != lead ]] || die "session.sh: --interactive goes with a researcher or a backlog session, not ${role:-$kind}"
 # The mark, stated at every backlog kind's start; any other kind has none.
 interactive_field=interactive=
 if [[ $kind == backlog ]]; then

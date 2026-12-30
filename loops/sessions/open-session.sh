@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reopen a recorded session as a background session. (prd open)
 #
-#   open-session.sh <name> [--carry-on] [--model <model>]
+#   open-session.sh <name> [--carry-on] [--model <model>] [--main-checkout]
 #                                      <name> is a .loops worktree
 #                                      on a prd/, plan/ or hotfix/ branch (a topic or
 #                                      prd-<topic>, plan-<topic>, hotfix-<name>), else a recorded
@@ -41,20 +41,24 @@
 # at every later start and hand-over until another is named or its topic closes. A live session, one
 # whose model is its own (the tender, the coordinator, the inbox, a recovery, a task) and a model no
 # program runs are refused, starting nothing.
+#
+# --main-checkout opens the recorded session of that name in the main checkout, whatever worktree has the
+# name: the dispatcher's, for the lead of an area (RISA-1427).
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
 source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-name="" carry=() named=()
+name="" carry=() named=() on_main=""
 while (($#)); do
   case $1 in
     --carry-on) carry=(--carry-on) ;;
+    --main-checkout) on_main=1 ;;
     --model) named=(--model "${2:?--model <model>}"); shift ;;
     --model=?*) named=(--model "${1#--model=}") ;;
-    -h | --help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "open: unknown option $1 (--carry-on, --model <model>)" ;;
+    -h | --help) sed -n '2,46p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "open: unknown option $1 (--carry-on, --model <model>, --main-checkout)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
   shift
@@ -63,6 +67,7 @@ done
 dir=$loops/$name
 # A topic's session by its own name, prd-<topic>, is in the topic's worktree.
 [[ -d $dir || $name != prd-?* || ! -d $loops/${name#prd-} ]] || dir=$loops/${name#prd-}
+[[ -z $on_main ]] || dir=""
 if [[ -d $dir ]]; then
   choice=$(node "$bin/commands/open-front.ts" "$dir" ${carry[@]+"${carry[@]}"} ${named[@]+"${named[@]}"}) || exit 1
 else

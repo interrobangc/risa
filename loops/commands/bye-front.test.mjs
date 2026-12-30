@@ -5,18 +5,29 @@
 // touches the real main checkout, origin or asks queue, and the only processes
 // it signals are ones it started.
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAsk, createNotice, dismissAsk, getAsk } from "../attention/door.ts";
-import { writeRecord } from "../sessions/door.ts";
+import { leadOf, putLead, writeRecord } from "../sessions/door.ts";
 import "../test-support/config-fixture.mjs";
+import { leadRow } from "../test-support/lead-fixture.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
 import { alive, removeTemp, runShort, tempDir } from "../test-support/test-temp.mjs";
 import { saysUnsaved } from "./bye-facts.ts";
 
@@ -95,6 +106,8 @@ function bye(extra = {}, via = null) {
     writeRecord(env.RISA_SESSIONS_DIR, extra.STUB_NAME, {
       pid: child.pid,
       kind: extra.STUB_KIND,
+      ...(extra.STUB_ROLE ? { role: extra.STUB_ROLE } : {}),
+      ...(extra.STUB_LEAD_REQUEST ? { leadRequest: extra.STUB_LEAD_REQUEST } : {}),
       topic: extra.STUB_TOPIC ?? "",
       started: new Date().toISOString(),
       dir: extra.STUB_CWD ?? main,
@@ -207,6 +220,33 @@ describe("pnpm prd bye", () => {
     expect(r.out).toMatch(/Ending prd-w \(pid \d+, from its record\)\./);
     expect(existsSync(join(leaseRoot, "check/1"))).toBe(false);
     expect(existsSync(join(leaseRoot, "check/2"))).toBe(false);
+  });
+
+  it("closes a lead for good first, and ends nothing while the hub can't be told (RISA-1427)", async () => {
+    const hub = await freshHub(join(root, "hub"));
+    // The hub's client and its migrations, which the copy's own code loads.
+    const linked = ["node_modules", "db"].map((name) => join(main, name));
+    for (const to of linked) symlinkSync(join(import.meta.dirname, "../..", to.slice(main.length)), to);
+    try {
+      const at = { env: { ...env, RISA_HUB_URL: hub.url } };
+      expect(putLead(leadRow("fixture", "tides"), at)).toBe(true);
+      const lead = {
+        ...{ STUB_NAME: "lead-tides", STUB_KIND: "backlog", STUB_ROLE: "lead" },
+        STUB_LEAD_REQUEST: "r1",
+      };
+      // In a home of its own, where the outage is remembered.
+      const gone = { HOME: join(root, "down-home"), RISA_HUB_URL: "postgres://u:p@127.0.0.1:1/none" };
+      const down = await bye({ ...lead, ...gone });
+      expect([down.ended, down.code], down.out).toEqual([false, "1"]);
+      expect(leadOf("fixture", "tides", at)).not.toBeNull();
+      const r = await bye({ ...lead, RISA_HUB_URL: hub.url });
+      expect(r.ended, r.out).toBe(true);
+      expect(leadOf("fixture", "tides", at)).toBeNull();
+      expect(r.out).not.toContain("opened again");
+    } finally {
+      for (const to of linked) rmSync(to);
+      await hub.drop();
+    }
   });
 
   it("--dry-run on a clean session releases and ends nothing", async () => {

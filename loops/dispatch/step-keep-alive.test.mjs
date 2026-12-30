@@ -78,6 +78,58 @@ describe("the keep-alive's act", () => {
   });
 });
 
+describe("the open leads of areas (RISA-1427)", () => {
+  const lead = (/** @type {string} */ area, elsewhere = null) => ({
+    lead: /** @type {any} */ ({ area, session: `lead-${area}`, model: "opus", request: "r1" }),
+    elsewhere,
+  });
+  /** A dry run's decisions, by session. @param {{ leads?: any[], state?: any, notLead?: string, sessions?: any[] }} given */
+  const decided = ({ leads, state = {}, notLead, sessions = [] }) => {
+    const dir = testTempDir("kept-leads-");
+    writeFileSync(join(dir, "state"), JSON.stringify(state));
+    const facts = /** @type {any} */ ({
+      p: { state: join(dir, "state"), sessions: dir },
+      g: { records: [], facts: { now: NOW, sessions, work: { on: true } } },
+      env: { RISA_MACHINE_CONFIG: "", RISA_HUB_URL: "" },
+      mode: { dryRun: true, notLead: notLead ?? null },
+    });
+    const drain = { state: "normal", why: "" };
+    const none = { logins: null, inboxHeld: null, away: false, vacant: false, shared: false };
+    const { decisions } = keepAliveStep.step(
+      facts,
+      /** @type {any} */ ({ drain, tick, ...none, leads }),
+      () => {},
+    );
+    return Object.fromEntries(decisions.map((d) => [d.kind, d]));
+  };
+
+  it("are opened when down, each with its own row, and counted apart", () => {
+    const keepAlive = { "lead-tides": { deaths: 2, openedAt: NOW - 5 * 60_000 } };
+    const d = decided({ leads: [lead("tides"), lead("piers")], state: { keepAlive } });
+    expect([d["lead-tides"].action, d["lead-piers"].action]).toEqual(["ask", "open"]);
+    const fake = fakeDoor({ accountAt: "t1" });
+    const facts = { now: NOW, tick, spent: () => null, leads: [lead("tides"), lead("piers")] };
+    actOnKept([{ ...open, kind: "lead-piers" }], /** @type {any} */ (facts), fake.door, () => {});
+    expect(fake.calls[0]).toEqual(["recordKept", "lead-piers", lead("piers").lead]);
+    const gone = fakeDoor({ accountAt: "t1", leadGone: "it was closed meanwhile" });
+    actOnKept([{ ...open, kind: "lead-piers" }], /** @type {any} */ (facts), gone.door, () => {});
+    expect(gone.calls).toEqual([]);
+  });
+
+  it("aren't while live elsewhere, nor where another machine leads; one that is up is left", () => {
+    const away = decided({ leads: [lead("tides", /** @type {any} */ ("live on another machine"))] });
+    expect(away["lead-tides"]).toMatchObject({ action: "none", why: "live on another machine" });
+    const others = decided({ leads: [lead("tides")], notLead: "Galileo leads" });
+    expect(others["lead-tides"]).toMatchObject({ action: "none", why: "Galileo leads" });
+    const up = decided({ leads: [lead("tides")], sessions: [{ name: "lead-tides", live: true }] });
+    expect(up["lead-tides"].action).toBe("none");
+  });
+
+  it("with none, the keep-alive decides as before", () => {
+    expect(decided({ leads: [] })).toEqual(decided({}));
+  });
+});
+
 describe("a kept session opened on a model whose own limit is spent (RISA-5613)", () => {
   const until = NOW + 3_600_000;
   const limit = { model: "fable", until, resetsAt: until, account: "/acct/harbor" };

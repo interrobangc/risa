@@ -8,6 +8,8 @@ import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { putLead } from "../sessions/door.ts";
+import { leadRow } from "../test-support/lead-fixture.ts";
 import { sharedOf } from "./shared-facts.ts";
 import { addressFacts, callerOf, cliTo, consoleFacts, holderOf, sendFacts } from "./message-facts.ts";
 
@@ -252,12 +254,22 @@ describe("a send with no address, to the own project", () => {
   });
 });
 
+it("a lead is closed for a reply to a message older than the one open now (RISA-1427)", () => {
+  const { leadRequest } = sendFacts(main, { env: { ...env, RISA_HUB_URL: hub } });
+  const at = (/** @type {string | null} */ sent) => leadRequest("bakery", "lead-ovens", sent);
+  expect([at(null), leadRequest("bakery", "prd-rye", null)]).toEqual([null, undefined]);
+  putLead(leadRow("bakery", "ovens"), { env: { ...process.env, ...env, RISA_HUB_URL: hub } });
+  expect([at(null), at("2027-01-15T12:30:00Z"), at("2027-01-15T11:30:00Z")]).toEqual(["r1", "r1", null]);
+});
+
 it("the chat a project shares is named, its own old one still closing or not (RISA-5878)", () => {
-  const chatOf = () => sendFacts(main, { env }).chatOf();
+  const chatOf = (by = "coordinator") => sendFacts(main, { env }).chatOf(by);
   expect(chatOf()).toBeNull();
   vi.mocked(sharedOf).mockReturnValue({ on: true, main: "mill" });
   onTestFinished(() => void vi.mocked(sharedOf).mockReset());
   expect(chatOf()).toBe("mill");
+  // A lead's words to the user go there too; any other session's may go by the coordinator.
+  expect([chatOf("lead-tides"), chatOf("prd-rye")]).toEqual(["mill", null]);
   session("backlog", { kind: "backlog" });
   expect(chatOf()).toBe("mill");
 });

@@ -57,6 +57,8 @@ import { requestsStep } from "./step-requests.ts";
 import { actsHere, resumeActsStep, resumeStep, resumingStep } from "./step-resume.ts";
 import type { Resumed } from "./step-resume.ts";
 import { startStep } from "./step-start.ts";
+import { areaLeadsStep } from "./step-area-leads.ts";
+import type { LeadsNow } from "./step-area-leads.ts";
 import { sharedReadStep, sharedStep } from "./step-shared.ts";
 import { stuckStep } from "./step-stuck.ts";
 import { tidyClockStep, tidyStep } from "./step-tidy.ts";
@@ -91,6 +93,8 @@ export type Results = {
   opens: StartAccount;
   accountState: KeepOpenFacts;
   lead: LeadNow;
+  /** The open leads of areas; null: they couldn't be read. */
+  areaLeads: LeadsNow | null;
   /** The landed topics to finish. */
   landed: Candidate[];
   /** The pick's facts. */
@@ -267,10 +271,11 @@ const PICK: Line<Taken, Results>[] = [
     as: "read",
     held: "lead",
   },
+  { name: "area leads", step: areaLeadsStep, takes: ({ given: { hub } }) => ({ hub }), as: "areaLeads" },
   {
     name: "resume",
     step: resumeStep,
-    takes: (t) => ({ drain: need(t, "limits").resumeDrain }),
+    takes: (t) => ({ drain: need(t, "limits").resumeDrain, leads: t.results.areaLeads?.open ?? null }),
     as: "resume",
     held: "resume",
   },
@@ -458,6 +463,7 @@ const ACTS: Line<Taken, Results>[] = [
         away,
         vacant,
         shared: sharedNow(t),
+        leads: t.results.areaLeads?.kept ?? [],
       };
     },
     as: "kept",

@@ -3,24 +3,28 @@
 import { readFileSync } from "node:fs";
 import {
   askerOf,
-  askerText,
   DEFAULT_MAX_BACKLOG_SESSIONS,
   readRequests,
   requestDecision,
+  isLead,
+  LEAD_ROLE,
   isRequestError,
   requestNotice,
 } from "../sessions/door.ts";
+import { toolCmd } from "../config/config.ts";
 import { COORDINATOR_KIND, TENDER_KIND } from "../shared/dispatch-names.ts";
 import { processTable } from "../shared/processes.ts";
 import { staleProcesses } from "./facts.ts";
 import type { ProcessTable, gather } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
 import { positive, readState } from "./state.ts";
+import type { LeadDoor } from "./lead-door.ts";
 import { stepDoor } from "./step-door.ts";
-import type { StepDoor } from "./step-door.ts";
+import type { StepDoor, WatchDue } from "./step-door.ts";
 import type { Say, Step, StepFacts } from "./step.ts";
 
 const wordsOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+type Request = WatchDue["request"];
 type GatherRecord = ReturnType<typeof gather>["records"][number];
 
 /**
@@ -40,7 +44,15 @@ export function processLines(env = process.env, processes: () => ProcessTable = 
 /** What this step reads and acts through (step-door.ts). */
 type Door = Pick<
   StepDoor,
-  "sessionState" | "stampRequest" | "openerOf" | "settleRequest" | "tell" | "notice"
+  | "sessionState"
+  | "stampRequest"
+  | "openerOf"
+  | "settleRequest"
+  | "tell"
+  | "notice"
+  | "writeRecord"
+  | "recordOf"
+  | keyof LeadDoor
 >;
 type Facts = Pick<StepFacts, "p" | "g" | "env">;
 type Outcome = Parameters<StepDoor["settleRequest"]>[1];
@@ -56,10 +68,13 @@ type Decision = ReturnType<typeof requestDecision>;
 function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sessionState">): Decision {
   const now = g.facts.now;
   // A kept session opened moments ago counts until it is up.
+  const requests = readRequests(p.requests);
+  // Not one whose request the start watch put back: that open came to nothing, and holds no name against its own retry.
+  const again = new Set(requests.filter((r) => r.state === "pending" && r.retried).map((r) => r.session));
   const justOpened = Object.entries(readState(p.state).keepAlive ?? {})
     .filter(([, e]) => typeof e.openedAt === "number" && now - e.openedAt < START_GRACE_MS)
-    .map(([kind]) => kind);
-  const requests = readRequests(p.requests);
+    .map(([kind]) => kind)
+    .filter((kind) => !again.has(kind));
   const decide = (ended: string | null) =>
     requestDecision({
       requests,
@@ -90,6 +105,23 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
   return decide(servedBy);
 }
 
+/** Why the lead R asks for isn't served by the live session of its name; null: it is, or R asks for no lead. */
+const notServed = (r: Request, door: Door): string | null =>
+  isLead(r) && !(door.ownsLead(r) && door.recordOf(r.session)?.leadRequest === r.id)
+    ? `\`${r.remote}\` is still up and was closed, or was never opened as a lead: ask again once it has ended`
+    : null;
+
+/** Opens R's session by OPEN, a lead's row put first; null when it is up, else why not. */
+function openedBy(open: () => string | null, r: Request, now: number, door: Door): string | null {
+  if (!isLead(r)) return open();
+  const why = door.putLead(r, now);
+  if (why !== null) return why;
+  // Before the open, so however that is cut off its session is known for this request's: its own `bye` and charter
+  // change this request's row alone, never a later lead's of the area.
+  door.writeRecord(r.session, { kind: "backlog", role: LEAD_ROLE, leadRequest: r.id });
+  return open();
+}
+
 /**
  * Does D: opens, serves or refuses its request, with a notice either way; a refusal, and one asked of the
  * coordinator that is served, told to its asker's mailbox (one opened is, once the start watch confirms it). Returns whether it acted.
@@ -97,9 +129,10 @@ function decided({ p, g, env }: Facts, opening: string[], door: Pick<Door, "sess
 export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: number, door: Door, say: Say) {
   const { request } = d;
   // A request whose session is up already is served by it: opened and confirmed at once (RISA-4453).
-  const served = d.action === "serve";
+  const unserved = d.action === "serve" ? notServed(request, door) : null;
+  const served = d.action === "serve" && unserved === null;
   let opened = served;
-  let why = d.why;
+  let why = unserved ?? d.why;
   if (d.action === "open") {
     const open = door.openerOf(request);
     // Stamped first, so its session's start is told from any earlier one (session wait).
@@ -111,13 +144,21 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
       say(`session request ${request.id}: skipped (${e.message})`);
       return false;
     }
-    const failed = open();
+    const failed = openedBy(open, request, now, door);
     opened = failed === null;
     if (failed !== null) why = failed;
   }
+  // A lead that didn't open is no open lead: the keep-alive would bring it up later, told of as refused.
+  const left = !opened && isLead(request) ? door.dropLead(request) : null;
+  if (left !== null)
+    why = `${why}; its row may still be on the hub (${left}): close it with \`${toolCmd.prd} session close ${request.session}\``;
+  // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
+  const untold = !opened && askerOf(request) ? "refused" : served && request.askedAt ? "opened" : undefined;
   const outcome: Outcome & { state: "opened" | "refused" } = {
     state: opened ? "opened" : "refused",
     ...(opened && !served ? {} : { why }),
+    ...(unserved === null ? {} : { closed: true }),
+    ...(untold ? { untold } : {}),
     confirmed: served,
     now,
   };
@@ -125,13 +166,11 @@ export function actOnRequest(d: Exclude<Decision, { action: "none" }>, now: numb
   say(
     `session request ${request.id}: ${served ? `served (${why})` : opened ? `opened ${request.session}` : `refused (${why})`}`,
   );
-  // The coordinator reads no board notice: its refused request is told to its mailbox too (RISA-2230).
-  if (!opened && askerOf(request)) door.tell(request, askerText(request, { outcome: "refused", why }), say);
-  else if (served && request.askedAt) door.tell(request, askerText(request, { outcome: "opened" }), say);
+  if (untold) door.tell(request, { outcome: untold, why }, say);
   try {
     door.notice(requestNotice(request, { opened, why }), now);
   } catch (e) {
-    noteUnsent(request.id, { ...outcome, noticeFailed: wordsOf(e) }, door, say);
+    noteUnsent(request.id, { ...outcome, untold: undefined, noticeFailed: wordsOf(e) }, door, say);
   }
   return true;
 }

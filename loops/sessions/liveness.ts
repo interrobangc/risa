@@ -12,6 +12,8 @@ import type { SessionRecord } from "./record.ts";
 export const START_SLACK_MS = 60_000;
 /** How long an opened session has to be confirmed started (a request's window from its openingAt; a side job's start grace). */
 export const START_CONFIRM_MS = 3 * 60_000;
+/** Past this from openingAt a no-record miss is never reopened: the watch ran late. */
+export const WATCH_LATE_MS = 15 * 60_000;
 
 /** A record marked `rotating` this recently is being rotated, not dead. */
 export const ROTATING_GRACE_MS = 5 * 60_000;

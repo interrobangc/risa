@@ -2,6 +2,7 @@
 // says them). How a kind hands off is agent roles' (describe's `handsOff`).
 import { branchKinds, toolCmd } from "../config/config.ts";
 import { describe, isRole } from "../roles/door.ts";
+import { leadHandOff } from "./context-reminder.ts";
 
 /**
  * The line that tells a session still on account FROM that the machine moved to TO, and
@@ -10,7 +11,7 @@ import { describe, isRole } from "../roles/door.ts";
  * rotate command (context-reminder.ts inboxRotate), else plain `rotate --self`; LANE: the session's own
  * record account moved (laneAccountStep), not the machine's; STORE: a planner's topic is a
  * store topic (context.ts storeTopic), saved with `plans save`, not committed; BUILDER: a
- * prd session is a builder's, with no wave or slice to wait for.
+ * prd session is a builder's, with no wave or slice to wait for; LEAD: a backlog-kind session is an area's lead.
  */
 export function handOffLine(
   kind: string,
@@ -22,7 +23,8 @@ export function handOffLine(
     lane = false,
     store = false,
     builder = false,
-  }: { inbox?: string; lane?: boolean; store?: boolean; builder?: boolean } = {},
+    lead = false,
+  }: { inbox?: string; lane?: boolean; store?: boolean; builder?: boolean; lead?: boolean } = {},
 ): string | null {
   const prd = toolCmd.prd;
   const whose = lane ? "this lane's Claude account" : "the machine's Claude account";
@@ -44,6 +46,7 @@ export function handOffLine(
       : `Commit the PRD and plan as they stand on ${branch} (\`docs(${topic}): …\`), with a _Hand-over_ section at the top of the plan (what is done, decided and left), push the branch`;
     return `${moved} ${save}, then run \`${prd} end --after-turn\` and say nothing after it.`;
   }
+  if (lead) return `${moved} ${leadHandOff()}`;
   if (handsOff === "brief")
     return `${moved} Run \`${prd} rotate --self --brief-path\` for where to write a brief, write what's in hand, what was decided and what's next, then run \`${prd} rotate --self --brief <that file>\`. At the next pause in the talk, never in the middle of a question.`;
   if (handsOff === "line")

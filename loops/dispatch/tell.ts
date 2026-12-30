@@ -1,14 +1,15 @@
 // What the tick tells a mailbox (cut from steps.ts, RISA-5075): the coordinator one text once per key, or
 // the asker of a session request what came of it.
-import { askerOf, markRequest } from "../sessions/door.ts";
+import { askerOf, askerText, markRequest } from "../sessions/door.ts";
+import type { RequestOutcome } from "../sessions/door.ts";
 import { COORDINATOR_KIND, DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import type { Handed } from "./handed.ts";
 import { readState, updateState } from "./state.ts";
 import type { pathsOf } from "./state.ts";
 
-/** Sends TEXT to this project's own mailbox, the one the coordinator reads, or to its session TO. */
-export type Tell = (text: string, to?: string) => void;
+/** Sends TEXT to this project's own mailbox, the one the coordinator reads, or to its session TO; STOREID, its own id where it may be sent again. */
+export type Tell = (text: string, to?: string, storeId?: string) => void;
 
 /**
  * A SEND by the dispatcher under P.main's config: MESSAGE's project, words and address, and its own id where it
@@ -33,7 +34,7 @@ export function mailboxTell(
   send: Handed["send"],
 ): Tell {
   const out = dispatcherSend(p, env, send);
-  return (text, to) => out({ text, ...(to ? { to } : {}) });
+  return (text, to, storeId) => out({ text, ...(to ? { to } : {}), ...(storeId ? { storeId } : {}) });
 }
 
 /**
@@ -65,34 +66,40 @@ export function tellOnce(
 }
 
 /**
- * Tells the asker of R (sessions' askerOf) TEXT in its mailbox; a failed send is
- * noted on R (tellFailed), as a failed notice is (RISA-2230). Returns whether it sent.
+ * Tells the asker of R (sessions' askerOf) of its OUTCOME, and WHY, in its mailbox; a failed send is
+ * noted on R (tellFailed), as a failed notice is (RISA-2230). R says it is untold from before the send until it went, so
+ * one cut off or refused is sent again by a later tick (step-watch.ts), under the same id. Returns whether it sent.
  */
 export function tellAsker(
   p: ReturnType<typeof pathsOf>,
   r: Parameters<typeof askerOf>[0],
-  text: string,
+  { outcome, why }: { outcome: RequestOutcome; why?: string },
   { tell, out }: { tell: Tell; out: (l: string) => void },
 ) {
+  const text = askerText(r, { outcome, why });
+  const storeId = `session-request-${r.id}-${Date.parse(r.requestedAt)}-${outcome}`;
+  const note = (fields: Parameters<typeof markRequest>[2]) => {
+    try {
+      markRequest(p.requests, r.id, fields);
+    } catch (err) {
+      // fallback: the request is gone, or keeps its message as untold: it goes again under its id, once
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+        out(
+          `steps: noting request ${r.id}'s message failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+    }
+  };
   const asker = askerOf(r) ?? COORDINATOR_KIND;
   try {
     // The project's own mailbox is the coordinator's.
-    if (asker === COORDINATOR_KIND) tell(text);
-    else tell(text, asker);
+    tell(text, asker === COORDINATOR_KIND ? undefined : asker, storeId);
     out(`  told the ${asker}'s mailbox`);
+    note({ untold: undefined, tellFailed: undefined });
     return true;
   } catch (e) {
     const tellFailed = e instanceof Error ? e.message : String(e);
     out(`  its message to the ${asker} failed: ${tellFailed}`);
-    try {
-      markRequest(p.requests, r.id, { tellFailed });
-    } catch (err) {
-      // fallback: the request is gone; only its note is lost
-      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
-        out(
-          `steps: noting request ${r.id}'s failed message failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-    }
+    note({ tellFailed });
     return false;
   }
 }

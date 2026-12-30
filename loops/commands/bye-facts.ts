@@ -7,6 +7,7 @@ import { asksDirOf, awaitingAsks, fromHere, listNotices, noticesDirOf } from "..
 import { loadConfig } from "../config/config.ts";
 import { dropStale, letGo, listLeases, whoseLease } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
+import { signedOff } from "../sessions/door.ts";
 import type { ByeGiven } from "../sessions/door.ts";
 import { thisMachine } from "../store/live-backend.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
@@ -74,6 +75,7 @@ export const byeGiven: ByeGiven<Lease> = {
     listLeases({ main }, { kinds: LEASE_KINDS, env }).map((l) => ({ ...l, worktree: whoseLease(l) })),
   release: (lease) => (lease.alive ? letGo(lease) : dropStale(lease.path)) ?? "gone",
   asks: (main, name, env) => openAsksOf(asksDirOf(main, env), name, thisMachine(env)),
+  closeLead: signedOff,
   notices: (main, topic, name, env) =>
     listNotices(noticesDirOf(main, env))
       .filter((n) => n.topic === topic && n.session !== name)

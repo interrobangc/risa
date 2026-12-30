@@ -15,12 +15,14 @@ import { applyWatch, cancelRequest, settleRequest } from "./request-decision.ts"
 import {
   RequestsDown,
   createRequest,
+  markRequest,
   openRequest,
   readAllRequests,
   readRequest,
   readRequests,
   requestHubRetry,
   stampRequest,
+  takeUntold,
 } from "./request-store.ts";
 import { pendingPart } from "./request-text.ts";
 
@@ -242,6 +244,22 @@ describe("session requests on the hub", () => {
     as("mac-a", () => createRequest(dir, { name: "neap", now }));
     expect(readRequest(dir, old.id)).toBeNull();
     expect(readRequest(dir, newer.id)).toMatchObject({ state: "refused" });
+  });
+
+  it("keeps an outcome its asker was never told of, for one other machine to take and tell (RISA-5963)", () => {
+    const now = Date.now();
+    const r = as("mac-a", () => createRequest(dir, { name: "seiche", now: now - 3 * DAY }));
+    const settled = { state: "refused", why: "full", untold: "refused", now: now - 2 * DAY };
+    as("mac-a", () => settleRequest(dir, r.id, settled));
+    as("mac-b", () => createRequest(dir, { name: "bore", now }));
+    expect(as("mac-b", () => takeUntold(dir, r.id, "opened"))).toBe(false);
+    expect(as("mac-b", () => takeUntold(dir, r.id, "refused"))).toBe(true);
+    expect(as("mac-b", () => readRequests(dir)).find((x) => x.id === r.id)).toMatchObject({
+      untold: "refused",
+    });
+    // Told of, it is another's no more.
+    as("mac-b", () => markRequest(dir, r.id, { untold: undefined }));
+    expect(as("mac-c", () => takeUntold(dir, r.id, "refused"))).toBe(false);
   });
 
   it("throws on an unreachable hub and writes no file", () => {

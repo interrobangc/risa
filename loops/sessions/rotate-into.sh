@@ -5,7 +5,7 @@
 # (session.sh --headless: `claude --bg`, no tab), reached from Remote Control.
 #
 #   rotate-into.sh prd-<topic> <old pid> [--reason <text>]
-#   rotate-into.sh backlog[-<name>]|researcher-<name> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
+#   rotate-into.sh backlog[-<name>]|researcher-<name>|lead-<area> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>]
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
@@ -29,7 +29,7 @@
 # the local draft, else the store's copy, on any machine).
 # A researcher-<name>, whose record has role researcher (session-roles, RISA-2082) reopens
 # the same way with --role researcher and the researcher prompt (prompt.sh researcher
-# <name>), the brief leading it; --no-brief adds nothing there. One whose role is task
+# <name>), the brief leading it; --no-brief adds nothing there. A lead-<area> (role lead) does as a researcher. One whose role is task
 # refuses before anything ends: a task never rotates.
 # The main one (backlog) reopens under a new captain's name (captain.ts): the
 # --captain rotate drew, else one drawn here, unlike the last.
@@ -103,7 +103,7 @@ source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>] [--model <model>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|lead-<area>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>] [--model <model>]"
 name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
@@ -175,7 +175,7 @@ if [[ $kind == backlog || $kind == inbox || $kind == slice || $kind == plan ]]; 
   [[ -z $brief || -z $brief_why ]] || die "rotate-into: $brief_why; nothing was ended"
 fi
 # A backlog session's role (session-roles, RISA-2082): a task never rotates (one short known
-# run); a researcher reopens with its role and prompt. Only backlog-<name> carries one.
+# run); a researcher or a lead reopens with its role and prompt. Only backlog-<name> carries one.
 role=""
 [[ $kind != backlog || $name == backlog ]] || role=$rec_role
 # Its mark goes with it (RISA-5728); a record with none, from before there were marks, comes out unmarked.
@@ -427,7 +427,7 @@ if [[ $kind == backlog ]]; then
   # A researcher's prompt (prompt.sh researcher <name>, the name after its lead: researcher-, or backlog-
   # for one opened before researchers had names of their own); its brief leads it as the backlog's does.
   pkind=(backlog ${topic:+--name "$topic"})
-  [[ $role != researcher ]] || pkind=(researcher "$topic") no_brief=""
+  [[ $role != researcher && $role != lead ]] || pkind=("$role" "$topic") no_brief=""
   [[ -z $interactive ]] || pkind+=(--interactive)
   if [[ -n $brief ]]; then
     if prompt=$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" "${pkind[@]}" --brief "$brief"); then

@@ -50,6 +50,8 @@ export type SessionRecord = {
   role?: string;
   /** The user asked for this researcher or extra backlog session as interactive: it talks to them itself. */
   interactive?: boolean;
+  /** The request that opened this area's lead: whose row on the hub is its own (area-leads.ts). */
+  leadRequest?: string;
   session?: string;
   release?: string;
   by?: string;

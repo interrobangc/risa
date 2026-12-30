@@ -22,6 +22,8 @@
 #   prompt.sh researcher <name> [--brief <file>]   a research session (researcher-<name>) the user
 #     talks to: read-only but for research notes (risa research), each topic an index note
 #     linking subpage notes; the brief as the backlog's (session-roles, RISA-2082)
+#   prompt.sh lead <area> [--brief <file>]   the lead of an area (lead-<area>): it reads its charter and
+#     its record first; the brief is a rotation's (RISA-1427)
 #   prompt.sh task <name> --brief <file>   a task session (task-<name>): the brief's known
 #     steps, no edits, off-path questions to the coordinator; it never rotates
 #   prompt.sh inbox                    the inbox agent, in its own directory outside the repository
