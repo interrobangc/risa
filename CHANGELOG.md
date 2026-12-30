@@ -4,12 +4,15 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **No session opens a question dialog any more,** in any project, away mode or not: a hook refuses each, as the console can't show one and its session takes no message until it is answered. A question comes as text, and is filed with `risa ask` after 30 seconds without an answer. A project whose preferences still allow dialogs takes that out (RISA-6062)
+
 ### Other changes
 
 - **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)
 - **`risa courier project <name> on|off|status`** switches one project's phone chat to the couriers and back, for the whole fleet, from any machine with the hub. Off ends the messages nobody had picked up as not delivered and leaves the picked-up ones; a run's publishing then ends with no fault. A message the courier brings is answered in the session's normal reply, and every other message from the console, a picked question card too, now by `risa message --reply`, by the coordinator as well, which filed a report. A project does nothing: none is on until it is switched (RISA-6067)
 - **The hub has every account's limits, with their history and burn rate:** `HubReader` (`types/hub-read`) gains `provider_usage()`, a row for each machine, account and limit (Claude's 5-hour, weekly and Fable's weekly, Codex's 5-hour and weekly) with its percent, reset, burn rate, when it runs out and whether it lasts, or why it can't be read, and `provider_usage_history()`, each changed figure for 90 days. Each machine's state tender runs Claude Code's `/usage` for one Claude account at a time, every 30 minutes. A project does nothing; the hub needs `risa db migrate` (RISA-6060)
-
 - **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing
 
 ## v0.62.0

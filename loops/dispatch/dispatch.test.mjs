@@ -3,12 +3,11 @@
 // dispatch-fixture.mjs sets up. Its other tests are split by group so Vitest's
 // workers spread them: dispatch-{code,lock,deaths,requests,keep-alive,
 // stuck-decision,stuck-tick,drain}.test.mjs.
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { relativeImports } from "../test-support/test-backlog-files.mjs";
-import { runGroup } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import { MAX_REOPENS } from "../scheduling/pick-facts.ts";
 import { ROTATING_GRACE_MS } from "../sessions/door.ts";
 import {
@@ -557,7 +556,7 @@ describe("the automatic swap at 99% (autoSwapDecision)", () => {
       : [];
   /** A live session on a real process (a bash loop standing in for claude). */
   const liveSession = (/** @type {string} */ name, extra = {}) => {
-    const child = spawn("bash", ["-c", "while :; do sleep 0.2; done"], { detached: true, stdio: "ignore" });
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 0.2; done"], { stdio: "ignore" });
     procs.push(child);
     mkdirSync(sessions, { recursive: true });
     writeFileSync(

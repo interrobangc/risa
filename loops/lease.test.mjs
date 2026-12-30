@@ -300,7 +300,7 @@ describe("releasing", SLOW, () => {
     const gave = join(root, "given-gave");
     const go = join(root, "given-go");
     const marker = join(root, "given-write");
-    const cmd = `set -- $RISA_LEASE_HELD; bash "$0" give "$1" "$2" --pid "$3" && touch ${gave}; until [ -e ${go} ]; do sleep 0.05; done`;
+    const cmd = `set -- $RISA_LEASE_HELD; bash "$0" give "$1" "$2" --pid "$3" && touch ${gave}; until [ -e ${go} ] || [ ! -d "${root}" ]; do sleep 0.05; done`;
     const r = start(["run", "given", "--", "sh", "-c", cmd, LEASE_SH]);
     await until(() => existsSync(gave));
     const h = start(["hold", "given"], { [PAUSE_VAR]: `write:${marker}` });
@@ -390,7 +390,7 @@ describe("pnpm prd check's check lease", SLOW, () => {
       const fake = [
         "sh",
         "-c",
-        `echo start >> ${log}; while [ ! -e ${go} ]; do sleep 0.05; done; echo end >> ${log}`,
+        `echo start >> ${log}; while [ ! -e ${go} ] && [ -d "${here}" ]; do sleep 0.05; done; echo end >> ${log}`,
       ];
       const run = () => start(["run", "check", "--label", "pnpm check", "--", ...fake], extra);
       const lines = () => readFileSync(log, "utf8").split("\n").filter(Boolean);
