@@ -14,11 +14,14 @@ function rig({
   up = false,
   dbs = /** @type {string[]} */ ([]),
   alivePids = /** @type {number[]} */ ([]),
+  slow = 0,
+  priorities = /** @type {Record<number, number>} */ ({}),
   locales = ["C", "POSIX", "en_US.UTF-8"],
   env = /** @type {Record<string, string>} */ ({}),
 } = {}) {
   const dir = testTempDir("test-db-");
-  const server = { up, dbs: new Set(dbs), urls: /** @type {string[]} */ ([]) };
+  /** SLOW: how many of the next queries the server, though up, doesn't answer in time. */
+  const server = { slow, up, dbs: new Set(dbs), urls: /** @type {string[]} */ ([]) };
   const calls = /** @type {string[]} */ ([]);
   /** The locale env each initdb and pg_ctl ran with, by tool. */
   const envs = /** @type {Record<string, Record<string, string> | undefined>} */ ({});
@@ -30,6 +33,10 @@ function rig({
       query: async (/** @type {string} */ text, /** @type {any[]} */ params = []) => {
         if (!server.up)
           throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:5999"), { code: "ECONNREFUSED" });
+        if (server.slow > 0) {
+          server.slow--;
+          throw Object.assign(new Error("write CONNECT_TIMEOUT 127.0.0.1:5999"), { code: "CONNECT_TIMEOUT" });
+        }
         if (text === "select 1") return [{}];
         if (text.includes("datname like"))
           return [...server.dbs]
@@ -79,12 +86,20 @@ function rig({
     bin: () => (installed ? "/fake/pg/bin" : null),
     run,
     alive: (/** @type {number} */ pid) => alivePids.includes(pid),
+    priority: (/** @type {number} */ pid) => priorities[pid] ?? null,
     root: join(dir, "checkout"),
     print: (/** @type {string} */ l) => out.push(l),
     warn: (/** @type {string} */ l) => err.push(l),
   };
   return { deps, server, calls, envs, out, err, dir };
 }
+
+/** The data folder of rig R's server, its postmaster PID. */
+const postmasterAt = (/** @type {{ dir: string }} */ r, pid = 4242) => {
+  mkdirSync(join(r.dir, "data"), { recursive: true });
+  writeFileSync(join(r.dir, "data", "PG_VERSION"), "17\n");
+  writeFileSync(join(r.dir, "data", "postmaster.pid"), `${pid}\n${join(r.dir, "data")}\n`);
+};
 
 describe("test-db.mjs, the testDb hook", () => {
   it("names a worktree's database risa_test_<name>, and the main checkout's main", () => {
@@ -119,6 +134,35 @@ describe("test-db.mjs, the testDb hook", () => {
     const stopped = rig();
     expect(await main(["status"], stopped.deps)).toBe(0);
     expect(stopped.out[0]).toMatch(/stopped .*risa test-db up starts it on :5999/);
+  });
+
+  it("a server too loaded to answer runs, while its postmaster lives (RISA-5853)", async () => {
+    const said = async (/** @type {string} */ verb, /** @type {number[]} */ alivePids) => {
+      const r = rig({ up: true, slow: 9, alivePids });
+      postmasterAt(r);
+      expect(await main([verb], r.deps), r.err.join()).toBe(0);
+      return { out: r.out.join("\n"), calls: r.calls };
+    };
+    expect((await said("facts", [4242])).out).toContain("running=yes");
+    expect((await said("status", [4242])).out).toMatch(/: running .*didn't answer in time/);
+    expect((await said("up", [4242])).calls).toEqual([]);
+    expect((await said("facts", [])).out).toContain("running=no");
+  });
+
+  it("is never started at macOS's background priority, and status says when it runs so (RISA-5864)", async () => {
+    const from = rig({ priorities: { [process.pid]: 4 } });
+    expect(await main(["up"], from.deps)).toBe(1);
+    expect(from.calls).toEqual([]);
+    expect(from.err[0]).toContain("background priority");
+    for (const [priority, told] of /** @type {const} */ ([
+      [4, true],
+      [20, false],
+    ])) {
+      const r = rig({ up: true, priorities: { 4242: priority } });
+      postmasterAt(r);
+      expect(await main(["status"], r.deps)).toBe(0);
+      expect(r.out.join("\n").includes("background priority")).toBe(told);
+    }
   });
 
   it("up: initdb the first time, then pg_ctl start, and port= and running=yes; a second up starts nothing", async () => {
@@ -278,6 +322,29 @@ describe("localTestPgUrl, for the Vitest global setup", () => {
     const env = { ...up.deps.env, RISA_TEST_PG_URL: "" };
     expect(await localTestPgUrl({ env, root: "/r", client: up.deps.client })).toBeNull();
     expect(up.server.dbs.size).toBe(0);
+  });
+});
+
+describe("localTestPgUrl on a server that runs and doesn't answer (RISA-5886)", () => {
+  const urlOf = (/** @type {ReturnType<typeof rig>} */ r) =>
+    localTestPgUrl({
+      env: r.deps.env,
+      root: "/r/.loops/slice-9",
+      client: r.deps.client,
+      alive: r.deps.alive,
+    });
+
+  it("asks again, and stops the run when it never answers", async () => {
+    const late = rig({ up: true, slow: 2, alivePids: [4242] });
+    postmasterAt(late);
+    expect(await urlOf(late)).toContain("risa_test_slice_9");
+    const never = rig({ up: true, slow: 99, alivePids: [4242] });
+    postmasterAt(never);
+    await expect(urlOf(never)).rejects.toThrow(/runs but didn't answer.*RISA_TEST_PG_URL=/);
+  });
+
+  it("is null when what answers late is no server of ours", async () => {
+    expect(await urlOf(rig({ up: true, slow: 99 }))).toBeNull();
   });
 });
 

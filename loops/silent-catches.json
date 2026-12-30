@@ -96,7 +96,7 @@
   "loops/test-support/arms-record.ts": 1,
   "loops/test-support/land-fixture.mjs": 1,
   "loops/test-support/recover-fixture.mjs": 1,
-  "loops/test-support/test-db.mjs": 3,
+  "loops/test-support/test-db.mjs": 1,
   "loops/test-support/test-load.ts": 1,
   "loops/test-support/test-quarantine.mjs": 1,
   "loops/test-support/test-temp.mjs": 2,
