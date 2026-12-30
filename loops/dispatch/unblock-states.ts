@@ -171,6 +171,7 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
 function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States {
   const states: Record<string, Wait> = {};
   const failed: string[] = [];
+  const unread = new Set<string>();
   const wanted = waits.flatMap((w) => {
     const id = askOrMessage(w);
     return id ? [{ ...id, w }] : [];
@@ -181,6 +182,7 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
       states[w] = askState(getAsk(asks, key));
     } catch (e) {
       failed.push(`ask ${key} (${firstLine(e)})`);
+      unread.add(w);
     }
   }
   const messages = wanted.filter((x) => x.kind === "m");
@@ -191,6 +193,7 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
         lists.push(listMessages(dir, { done: true }));
       } catch (e) {
         failed.push(`the mailbox ${dir} (${firstLine(e)})`);
+        for (const { w } of messages) unread.add(w);
       }
     }
     const read =
@@ -204,7 +207,7 @@ function fromHere(main: string, waits: string[], env: NodeJS.ProcessEnv): States
   }
   return {
     states,
-    warnings: failed.length ? [`can't read ${failed.join(", ")}: those waits stay unknown`] : [],
+    warnings: failed.length ? [`can't read ${failed.join(", ")}: ${unknown([...unread])}`] : [],
   };
 }
 
