@@ -48,7 +48,7 @@ describe("readsOf", () => {
       "messages",
       "job list --mine",
       "backlog prd show rows",
-      "doc planner",
+      "doc planner --start",
       "backlog prefs show",
       "backlog show T-1",
       "backlog show T-2",

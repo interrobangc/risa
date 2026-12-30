@@ -165,14 +165,12 @@ function liveInGroup(pgid: number): boolean {
  */
 export const codexPreface = (turnLine: string, interactive = false) =>
   [
-    "You are running on the Codex CLI, not Claude Code. The prompt below may name Claude tools you don't have:",
-    "- AskUserQuestion, PushNotification, SendMessage and the Agent tool are not available.",
+    "You are running on the Codex CLI, not Claude Code. The prompt may name tools you don't have:",
+    "- No AskUserQuestion, PushNotification, SendMessage, Agent tool, Monitor or background runs (`run_in_background`).",
     interactive
       ? "- Put a question to the user in plain text, at the end of your reply: they talk to you here."
-      : "- Put a question to the user with `risa ask`, unless the prompt below sends your questions elsewhere.",
-    "- Send a message to another session with `risa message`.",
-    "- Where the prompt asks for a subagent, do its work yourself, in place.",
-    "- Background runs (`run_in_background`) and Monitor are not available: a command the prompt runs in the background runs in the foreground, and its wait is that run.",
+      : "- Put a question to the user with `risa ask`, unless the prompt sends your questions elsewhere.",
+    "- Message a session with `risa message`. Do a subagent's work yourself. Run a background command, and its wait, in the foreground.",
     turnLine,
   ].join("\n");
 

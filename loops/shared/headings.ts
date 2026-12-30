@@ -42,7 +42,7 @@ export function headingsOf(lines: string[]): (Heading | undefined)[] {
  * A doc cut at its # and ## headings: the part before the first, then one part
  * per heading, each with its ## heading's text (none for a # part or the first).
  */
-const partsOf = (markdown: string) => {
+export const partsOf = (markdown: string) => {
   const lines = markdown.split("\n");
   const heads = headingsOf(lines);
   const parts: Part[] = [{ lines: [] }];
@@ -95,6 +95,13 @@ export function mergeAdditions(generic: string, additions: string) {
     .replace(/^\s*\n/, "");
   return left.trim() ? `${out.replace(/\n*$/, "\n")}\n${left.replace(/\n*$/, "\n")}` : out;
 }
+
+/** The doc without its ## sections of NAMES: every other part as it stands, in order. */
+export const withoutSections = (markdown: string, names: readonly string[]) =>
+  partsOf(markdown)
+    .filter((p) => p.heading === undefined || !names.includes(p.heading))
+    .flatMap((p) => p.lines)
+    .join("\n");
 
 /**
  * The heading's text in a Markdown doc (ATX headings outside code fences), or

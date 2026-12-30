@@ -434,7 +434,6 @@ describe("a slice in a side project", () => {
       "task/fixture-T/5",
       "feature/fixture-T",
       `${risa} check`,
-      `${risa} job run`,
       `\`${risa} report "`,
       "npm run verify",
       "npx biome format --write",

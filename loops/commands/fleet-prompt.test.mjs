@@ -12,6 +12,7 @@ import { storeFor } from "../store/private-store-write.ts";
 import { digestOf, digestText } from "../fleet/fleet-digest.ts";
 import { LEDGER_FILE, addPref, parseLedger, renderLedger } from "../scheduling/door.ts";
 import { RANKS_FILE, parseRanks, renderRanks, setRank } from "../../backlog/door.ts";
+import { sectionOf } from "../shared/headings.ts";
 import { SAMPLE_CONFIG, makeRepo } from "../sample-project/repo.mjs";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
@@ -158,59 +159,47 @@ const stubbed = (/** @type {string} */ main, /** @type {Record<string, string>} 
 const lineOf = (/** @type {string} */ text, /** @type {string} */ head) =>
   text.split("\n").find((l) => l.startsWith(head));
 
-/** The rule's parts each render must hold. */
+/** Whose each decision is (RISA-2587), in OUT and in the desk skill it points to. */
 const expectRule = (/** @type {string} */ out) => {
-  for (const c of [
-    `\`${cmd} fleet brief\``,
-    `\`${cmd} fleet\``,
-    `\`${cmd} fleet answer <project> <ask id> <option>\``,
-    `\`${cmd} fleet prefer "<their words>"`,
-    `\`${cmd} fleet rank <project>[/<topic>] … --why "<why>" --source opus\``,
-    "`--source user` only for a decision the user stated",
-    "The answer is the user's, never yours.",
-    "two charters conflict and the ledger doesn't settle it",
-    "a call would stop a running lane",
-    "a skeptic sent a call back twice",
-    "the never list",
-    "charters (propose an edit, never write one)",
-    `\`${cmd} prompt skeptic hard --evidence <file> > <brief file>\``,
-    `\`${cmd} skeptic run --kind hard --model fable `,
-    `\`${cmd} skeptic record --kind hard --verdict decide|user`,
-    "--trigger charters|running|sent-back",
-    `\`${cmd} ask --decided --skeptic <id>\``,
-    "`--source fable --hard <id>`",
-    "--skeptic <id>` as any question",
-    "take `--waits` and are always the user's",
-    `goes to that project's backlog session by \`${cmd} message <project> --to backlog\``,
-    "as the peers line says (each project keeps its own standing on the machine that leads it; a message waits while one reopens)",
-  ])
-    expect(out).toContain(c);
-  // The HARD triggers moved off the user's line onto Fable's.
+  expect(out).toContain(`\`${cmd} doc desk\``);
   const users = lineOf(out, "  - **The user's:**") ?? "";
+  const decide = lineOf(out, "  - **Yours to decide,**") ?? "";
   expect(users).toContain("the never list");
-  // RISA-2587: an account's budget and lane shares move only on the user's order.
-  const decide = lineOf(out, "  - **Yours to decide:**") ?? "";
+  expect(users).toContain("budget");
   expect(decide).toContain("order within a project, holds, and what a ledger entry covers");
-  expect(decide).not.toContain("fleet budget");
-  expect(decide).not.toContain("--lanes");
-  expect(users).toContain(
-    `\`${cmd} fleet budget <account> <lanes> --why "<the order's ledger entry id and why>" --source user\``,
-  );
-  expect(users).toContain(
-    `\`${cmd} fleet rank <project> --lanes <n> … --source user --cites <entry id>\`; never a hand-set cap per project`,
-  );
-  expect(users).toContain("propose as a question for the user");
-  const budgets = out.split("\n").filter((l) => l.includes("fleet budget"));
-  expect(budgets.length).toBeGreaterThan(0);
-  for (const l of budgets) expect(l).not.toMatch(/fleet budget[^`]*--source (opus|fable)/);
-  expect(out).not.toMatch(/fleet budget[^`]*--source opus/);
+  expect(decide).not.toContain("budget");
   expect(users).not.toContain("HARD");
-  expect(users).not.toContain("a call would stop a running lane");
   expect(lineOf(out, "  - **HARD calls go to Fable:**")).toContain("a skeptic sent a call back twice");
 };
+
+describe("the desk skill's fleet section", () => {
+  const desk = readFileSync(new URL("../plugin/skills/desk/SKILL.md", import.meta.url), "utf8");
+  const fleet = sectionOf(desk, "The fleet") ?? "";
+
+  it("names the commands of each decision, and records a HARD call before it acts", () => {
+    for (const c of [
+      "`risa fleet brief`",
+      "`risa fleet answer <project> <ask id> <option>`",
+      '`risa fleet prefer "<their words>"',
+      "`risa skeptic run --kind hard --model fable ",
+      "`risa skeptic record --kind hard --verdict decide|user",
+      "--trigger charters|running|sent-back",
+      "`risa ask --decided --skeptic <id>`",
+      "`--source fable --hard <id>`",
+    ])
+      expect(fleet).toContain(c);
+  });
+
+  it("sets a budget only with the user as its source", () => {
+    const budgets = [...fleet.matchAll(/fleet budget <[^`]*/g)].map(([c]) => c);
+    expect(budgets.length).toBeGreaterThan(0);
+    for (const c of budgets) expect(c).toContain("--source user");
+  });
+});
+
 /** The peers and jobs lines are OUT's as in the stubbed render BASE. */
 const expectPeersKept = (/** @type {string} */ out, /** @type {string} */ base) => {
-  for (const head of ["- **Peers", "- **Long work runs as a job**"]) {
+  for (const head of ["- **Peers", "- **Long work and waits**"]) {
     expect(lineOf(base, head)).toBeTruthy();
     expect(lineOf(out, head)).toBe(lineOf(base, head));
   }
@@ -227,14 +216,13 @@ describe("the backlog prompt's fleet block", () => {
       "r2 (project): lanes 2, why: the user wants two lanes here (user, by mac-a (bakery, backlog))",
     );
     expect(line).not.toContain("an old hold");
-    // The block follows the jobs and go-between lines, and the rule comes before the ranks.
+    // The block follows the long-work line, and the rule comes before the ranks.
     const lines = out.split("\n");
-    const messages = lines.findIndex((l) => l.startsWith("- **Long work runs as a job**"));
+    const messages = lines.findIndex((l) => l.startsWith("- **Long work and waits**"));
     expect(out).not.toContain("Messages from peers");
-    const at = lines.findIndex((l) => l.startsWith("- **The go-between**"));
-    expect(at).toBe(messages + 1);
-    expect(lines[at + 1]).toMatch(/^- \*\*The fleet\*\*/);
-    expect(lines.findIndex((l) => l.startsWith("- **Ranks set for"))).toBeGreaterThan(at + 1);
+    const at = lines.findIndex((l) => l.startsWith("- **The fleet**"));
+    expect(at).toBeGreaterThan(messages);
+    expect(lines.findIndex((l) => l.startsWith("- **Ranks set for"))).toBeGreaterThan(at);
   });
 
   it("a project with no ranks renders the rule and no ranks line", () => {
@@ -256,7 +244,7 @@ describe("the backlog prompt's fleet block", () => {
     const alone = render(loner, lonerEnv);
     expect(alone).toBe(stubbed(loner, lonerEnv));
     expect(alone).not.toContain("The fleet");
-    expect(lineOf(alone, "- **Long work runs as a job**")).toBeTruthy();
+    expect(lineOf(alone, "- **Long work and waits**")).toBeTruthy();
     expect(alone).not.toContain("messages --wait");
   });
 

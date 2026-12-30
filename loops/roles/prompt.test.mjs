@@ -1,135 +1,28 @@
 // Each kind's prompt from its facts (prompt.ts, RISA-4803): which sections each fact turns
 // on, what every prompt of a kind always has, and the values it carries, never its words
 // (RISA-2879). Pure: no process starts.
-import { writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { testTempDir } from "../test-support/test-temp.mjs";
-import { GUIDE_TASKS, prompt } from "./door.ts";
+import {
+  COMMON,
+  LEAST,
+  SLICE,
+  WORN,
+  backlog,
+  builder,
+  guide,
+  hotfix,
+  orchestrator,
+  plan,
+  slice,
+} from "../test-support/prompt-facts.ts";
+import { prompt } from "./door.ts";
+import { SKILLS_DIR } from "./docs.ts";
 
-/** @type {import("./door.ts").CommonFacts} */
-const COMMON = {
-  commands: {
-    prd: "bake",
-    backlog: "bake list",
-    check: "bake check",
-    toolingTests: "bake check tools",
-    log: "bake log",
-    docBudget: "bake budget",
-    format: "bake format",
-  },
-  paths: {
-    agentsDoc: "BAKERS.md",
-    plans: "work/plans",
-    docs: "work/docs",
-    inbox: "work/inbox.md",
-    preferences: "work/taste.md",
-  },
-  prefixes: { id: "SAM-", prd: "prd/", slice: "slice/", plan: "plan/", hotfix: "mend/" },
-  project: "bakery",
-  trunk: "dev",
-  main: "/srv/bakery",
-  loopsDir: "/srv/bakery/.loops",
-  roleDocs: { config: {}, root: "/srv/bakery" },
-  prefsInStore: false,
-  noAgentTool: false,
-};
-const BACKLOG = {
-  ...{ brief: null, peers: [], fleetLine: "", memoryLine: "", waits: [], persona: null },
-  ...{ extra: null, interactive: true, hub: true },
-};
-const HOTFIX = { name: "trim", by: null, item: null, fix: null, persona: null };
-const TRUNK_INBOX = {
-  mainPrd: "bake -C /srv/bakery",
-  inbox: { command: "bake -C /srv/bakery list" },
-  persona: null,
-};
-const TOPIC = {
-  topic: "loaf",
-  storeTopic: false,
-  hasPrd: true,
-  fixes: false,
-  auto: false,
-  resume: false,
-  waits: [],
-};
-const LED = {
-  backlogSession: "bakery",
-  waves: /** @type {const} */ ("itself"),
-  standing: false,
-};
-const PLANNED = {
-  topic: "loaf",
-  storeTopic: false,
-  builder: false,
-  fixes: false,
-  auto: false,
-  items: [],
-  checkPlan: "/srv/check-plan",
-  checklist: null,
-  waits: [],
-};
-const SLICE = {
-  topic: "loaf",
-  hasPrd: true,
-  n: 3,
-  continuing: false,
-  worktree: "/srv/bakery/.loops/loaf-3",
-  branch: "slice/loaf/3",
-  topicBranch: "prd/loaf",
-  scope: "loaf",
-  fields: ["Stack: no", "Reads: none"],
-  warnings: [],
-  side: null,
-  commitTail: ", ending `(slice 3, SAM-9)`",
-  brief: null,
-  redoBrief: null,
-  testFile: false,
-  ownSession: false,
-  stack: null,
-  attempt: null,
-  mayStepUp: false,
-};
-const WORN = { persona: { rank: "Admiral", name: "Morrow" }, flavor: "starfleet" };
-
-const backlog = (extra = {}, common = {}) =>
-  prompt("backlog", { ...COMMON, ...common, ...BACKLOG, ...extra });
-const guide = (extra = {}, common = {}) =>
-  prompt("backlog-guide", { ...COMMON, ...common, task: null, dispatcher: null, ...extra });
-const orchestrator = (extra = {}, common = {}) =>
-  prompt("orchestrator", { ...COMMON, ...common, ...TOPIC, ...LED, ...extra });
-const builder = (extra = {}, common = {}) =>
-  prompt("builder", { ...COMMON, ...common, ...TOPIC, card: null, ...extra });
-const plan = (extra = {}, common = {}) => prompt("plan", { ...COMMON, ...common, ...PLANNED, ...extra });
-const slice = (extra = {}, common = {}) => prompt("slice", { ...COMMON, ...common, ...SLICE, ...extra });
-const hotfix = (extra = {}, common = {}) => prompt("hotfix", { ...COMMON, ...common, ...HOTFIX, ...extra });
-
-/** Each kind with the least its facts may hold. @type {Record<string, (common?: object) => import("./door.ts").Prompt>} */
-const LEAST = {
-  orchestrator: (common) => orchestrator({}, common),
-  builder: (common) => builder({}, common),
-  plan: (common) => plan({}, common),
-  slice: (common) => slice({}, common),
-  backlog: (common) => backlog({}, common),
-  "backlog-guide": (common) => guide({}, common),
-  coordinator: (common) => prompt("coordinator", { ...COMMON, ...common, waits: [] }),
-  hotfix: (common) => hotfix({}, common),
-  inbox: (common) => prompt("inbox", { ...COMMON, ...common, ...TRUNK_INBOX }),
-  recover: (common) => prompt("recover", { ...COMMON, ...common }),
-  researcher: (common) =>
-    prompt("researcher", {
-      ...COMMON,
-      ...common,
-      name: "flows",
-      brief: null,
-      persona: null,
-      interactive: true,
-      hub: true,
-    }),
-  task: (common) => prompt("task", { ...COMMON, ...common, name: "ship-v1", brief: "Ship it." }),
-  tender: (common) => prompt("tender", { ...COMMON, ...common }),
-  tidy: (common) => prompt("tidy", { ...COMMON, ...common }),
-};
+/** The text of the skill NAME, and its ## headings. */
+const skill = (/** @type {string} */ name) => readFileSync(join(SKILLS_DIR, name, "SKILL.md"), "utf8");
+const headings = (/** @type {string} */ name) => [...skill(name).matchAll(/^## (.+)$/gm)].map((m) => m[1]);
 
 describe("every kind", () => {
   it("has the sections its role always has, and no other without a fact that asks for it", () => {
@@ -172,10 +65,10 @@ describe("every kind", () => {
   it("names the commands that are a kind's whole work", () => {
     expect(LEAST.recover().text).toContain("`bake recover --dry-run --json`");
     expect(LEAST.tidy().text).toContain("`bake tidy --yes`");
-    const tender = LEAST.tender().text;
-    expect(tender).toContain("`bake tend --mark <key> <mark>`");
-    // The marks `tend` takes for what the tender did (sessions/tend.ts).
-    for (const mark of ["nudged", "answered", "restarted", "handed"]) expect(tender).toContain(`\`${mark}\``);
+    expect(LEAST.tender().text).toContain("`bake tend --mark <key> <mark>`");
+    // The marks `tend` takes for what the tender did (sessions/tend.ts), each beside its step.
+    for (const mark of ["nudged", "answered", "restarted", "handed"])
+      expect(skill("lanes")).toContain(`Mark \`${mark}\``);
   });
 
   it("names its role's doc for the bye checks by the command, whatever the config says of the role", () => {
@@ -273,30 +166,18 @@ describe("the backlog", () => {
 });
 
 describe("the backlog's guide", () => {
-  it("indexes every task, and prints one task's rules alone", () => {
-    const index = guide().text;
-    for (const task of GUIDE_TASKS) {
-      expect(index).toContain(`\`${task}\``);
-      const part = guide({ task });
-      expect(part.sections).toEqual(["backlog", "guide", `guide-${task}`]);
-      expect(part.text).not.toBe(index);
-    }
+  it("names a section of the desk skill for each task", () => {
+    const sections = [...guide().text.matchAll(/^ {2}- _([^_]+)_/gm)].map((m) => m[1]);
+    const desk = headings("desk");
+    expect(sections.length).toBeGreaterThan(0);
+    expect(desk).toEqual(expect.arrayContaining(sections));
   });
 
-  it("says how the dispatcher runs only in the parts that depend on it", () => {
-    const asks = [null, ...GUIDE_TASKS].filter((task) =>
-      guide({ task, dispatcher: "4242" }).sections.includes("dispatcher"),
-    );
-    expect(asks).toEqual([null, "prd", "run"]);
-    expect(guide({ dispatcher: "4242" }).text).toContain("4242");
-  });
-
-  it("keeps the generic fix topics when the project's own file is missing, and says so (RISA-4885)", () => {
-    const roleDocs = { config: { roles: { backlog: { additions: "no-such.md" } } }, root: "/srv/bakery" };
-    const said = [expect.stringContaining("no-such.md")];
-    expect(guide({}, { roleDocs })).toMatchObject({ sections: ["backlog", "guide"], notes: said });
-    expect(orchestrator({}, { roleDocs }).notes).toEqual(said);
-    expect(guide().notes).toEqual([]);
+  it("says how the dispatcher runs, by its pid", () => {
+    expect(guide().sections).toEqual(["backlog", "guide"]);
+    const running = guide({ dispatcher: "4242" });
+    expect(running.sections).toEqual(["backlog", "guide", "dispatcher"]);
+    expect(running.text).toContain("4242");
   });
 });
 
@@ -406,22 +287,11 @@ describe("the orchestrator", () => {
   it("names the review's model, its plan files, and the fix topic's own rules for one alone", () => {
     // Each skeptic is a run of the command, which picks its model: the prompt names none.
     expect(orchestrator().text).toContain("`bake skeptic run --kind code`");
-    expect(plan().text).toContain("`bake skeptic run --kind plan --topic loaf ");
-    expect(builder().text).toContain("`bake skeptic run --kind ask --topic loaf ");
+    expect(plan().text).toContain("`bake skeptic run --kind plan`");
+    expect(skill("planning")).toContain("`risa skeptic run --kind plan --topic <topic> ");
     expect(orchestrator().text).toContain("work/plans/loaf-prd.md");
     expect(orchestrator({ fixes: true }).sections).toContain("fixes-topic");
     expect(orchestrator().sections).not.toContain("fixes-topic");
-  });
-
-  it("points to the project's own fix topics where its additions have them, else lists the generic ones", () => {
-    const at = testTempDir("roles-prompt-");
-    writeFileSync(join(at, "own.md"), "# Ours\n\n## Fix topics\n\nBy urgency.\n");
-    const roleDocs = { config: { roles: { backlog: { additions: "own.md" } } }, root: at };
-    for (const made of [orchestrator({}, { roleDocs }), guide({}, { roleDocs })]) {
-      expect(made.sections).toContain("fix-topics-own");
-      expect(made.notes).toEqual([]);
-    }
-    expect(orchestrator().sections).not.toContain("fix-topics-own");
   });
 });
 
@@ -459,26 +329,18 @@ describe("the planner", () => {
       builder: true,
       auto: true,
       items: ["SAM-1", "SAM-2"],
-      checklist: "- {{raw}} checks",
     });
-    expect(all.sections).toEqual([
-      "plan",
-      "store-planner",
-      "run-through",
-      "builder",
-      "checklist",
-      "store-topic",
-      "bye",
-    ]);
-    for (const said of ["SAM-1 SAM-2", "- {{raw}} checks", "/srv/check-plan"])
+    expect(all.sections).toEqual(["plan", "run-through", "builder", "store-topic", "bye"]);
+    // The skeptic's checklist is printed by a command, never in the prompt (RISA-5736).
+    for (const said of ["SAM-1 SAM-2", "skeptic plan --topic loaf --checklist", "/srv/check-plan"])
       expect(all.text).toContain(said);
   });
 
   it("asks a fix topic's planner for no PRD (RISA-4326)", () => {
-    expect(plan().text).toContain("work/plans/loaf-prd.md, opening");
+    expect(plan().text).toContain("work/plans/loaf-prd.md");
     const fixes = plan({ fixes: true });
     expect(fixes.sections).toContain("fix-plan");
-    expect(fixes.text).not.toContain("work/plans/loaf-prd.md, opening");
+    expect(fixes.text).not.toContain("work/plans/loaf-prd.md");
   });
 });
 
@@ -545,16 +407,4 @@ describe("a slice", () => {
       .find((l) => l.includes("Explore helper"));
     expect(helper).toContain(SLICE.worktree);
   });
-});
-
-// RISA-2482: a declared wait names its condition, which the command requires.
-it("every wait a prompt shows how to declare names a condition", () => {
-  for (const kind of ["orchestrator", "slice"]) {
-    const watches = [...LEAST[kind]().text.matchAll(/job watch [^`]+/g)].map(([cmd]) => cmd);
-    expect(watches.length, kind).toBeGreaterThan(0);
-    expect(
-      watches.filter((cmd) => !/--(for|stop-for|stop-from)\b/.test(cmd)),
-      kind,
-    ).toEqual([]);
-  }
 });

@@ -80,25 +80,13 @@ describe.each(PROMPTS)("the %s prompt, trimmed", (kind) => {
 
 // How a slice waits on a long check, headless or a subagent, is build/slice-prompt.test.mjs's (RISA-3695).
 
-// An item a fixes orchestrator leaves unsliced never stays triaged (RISA-2759): the rule keeps the
-// declared wait for one a watch would release and the exact dropped spelling (RISA-2856).
-it("the fixes orchestrator's left-unsliced rule names the declared wait and status=dropped", () => {
-  for (const args of [["fixes-x"], ["fixes-x", "--auto"]]) {
-    const text = rendered[["orchestrator", ...args].join(" ")] ?? "";
-    const rule = text.match(/[^.]*never stays triaged[^.]*\./)?.[0] ?? "";
-    expect(rule).toContain("declared wait");
-    expect(rule).toContain("`risa job watch`");
-    expect(rule).toContain("`status=dropped");
-  }
-});
-
 // An item a plan spreads over several slices read ready while later slices were still to run
 // (RISA-2381): every orchestrator's merge bullet holds `backlog done` back to the last slice naming
 // the item, and the old unconditional "Mark their items `… done`" is gone.
 it("every orchestrator marks an item done only at the last slice naming it", () => {
   for (const args of ORCHESTRATORS) {
     const text = rendered[["orchestrator", ...args].join(" ")] ?? "";
-    const bullet = text.split("\n").find((line) => line.startsWith("- Merge finished slices")) ?? "";
+    const bullet = text.split("\n").find((line) => line.startsWith("- **An item is done")) ?? "";
     expect(bullet).toMatch(/last slice[^`]*`risa backlog done`|`risa backlog done`[^`]*last slice/);
     expect(text).not.toMatch(/Mark their items `risa backlog done`/);
   }
@@ -115,7 +103,7 @@ describe("the briefs that reach another session", async () => {
   const briefs = await Promise.all(
     rendered.map(async (render) =>
       render.sections[0] === "slice"
-        ? { ...render, text: await headlessPrompt({ prompt: render.text, n: 1 }) }
+        ? { ...render, text: await headlessPrompt({ prompt: render.text }) }
         : render,
     ),
   );

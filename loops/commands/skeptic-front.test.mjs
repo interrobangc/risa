@@ -2,7 +2,7 @@
 // with RISA_SKEPTIC_DIR set: nothing reads or writes the real .loops/.skeptic. The brief's rules come from
 // the fixture project (fixture-project/). A brief is checked by its parts, never by wording (RISA-2879);
 // a code brief's cases are skeptic-front-code.test.mjs's.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { getRecord, listRecords, planChecklist, questionHash } from "../review/door.ts";
@@ -203,6 +203,55 @@ describe("the commands", () => {
     expect(marked).toContain(planChecklist(true));
     expect(marked).not.toContain("Model: sonnet");
     expect(planBrief("wick")).toContain("Model: sonnet");
+  });
+
+  it("prints a plan's checklist alone, by its kind of topic, with no evidence", () => {
+    const main = mkdtempSync(join(root, "checklist-"));
+    runGroup("git", ["-C", main, "init", "-q"]);
+    mkdirSync(join(main, "plans"));
+    writeFileSync(
+      join(main, "plans/backlog.md"),
+      "# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| `lamp` | builder | — | — | notes |\n\n## Items\n",
+    );
+    let config = join(FIXTURE, "risa.json");
+    const ask = (/** @type {string[]} */ ...args) =>
+      runGroup(process.execPath, [SKEPTIC, "brief", ...args], {
+        cwd: main,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          RISA_SKEPTIC_DIR: dir,
+          RISA_CONFIG: config,
+          RISA_MACHINE_CONFIG: "",
+          RISA_HUB_URL: "",
+          RISA_MAIN: main,
+          RISA_INBOX_STORE: join(main, "clones"),
+        },
+      });
+    const said = ask("plan", "--topic", "wick", "--checklist");
+    expect(said.status, said.stderr).toBe(0);
+    expect(said.stdout.trim()).toBe(planChecklist(false).trim());
+    expect(ask("plan", "--topic", "lamp", "--checklist").stdout.trim()).toBe(planChecklist(true).trim());
+    for (const args of [
+      ["plan", "--checklist"],
+      ["ask", "--topic", "wick", "--checklist"],
+    ])
+      expect(ask(...args).status, args.join(" ")).toBe(1);
+    // Rules that can't be read are said, and no checklist is printed in their place.
+    const given = JSON.parse(readFileSync(config, "utf8"));
+    config = join(main, "risa.json");
+    writeFileSync(config, JSON.stringify({ ...given, paths: { ...given.paths, preferences: "gone.md" } }));
+    const unread = ask("plan", "--topic", "wick", "--checklist");
+    expect(unread.status).toBe(1);
+    expect(unread.stderr).toContain("gone.md");
+    expect(unread.stdout).toBe("");
+    // So are a planning store's, with no copy fetched before.
+    const store = join(main, "no-store.git");
+    writeFileSync(config, JSON.stringify({ ...given, inbox: { repo: store, planning: true } }));
+    const unreached = ask("plan", "--topic", "wick", "--checklist");
+    expect(unreached.status).toBe(1);
+    expect(unreached.stderr).toContain("no-store.git");
+    expect(unreached.stdout).toBe("");
   });
 
   it("prints a brief from an evidence file and refuses a missing one", () => {

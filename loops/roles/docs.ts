@@ -17,7 +17,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { mergeAdditions, sectionOf } from "../shared/headings.ts";
+import { mergeAdditions, partsOf, sectionOf, withoutSections } from "../shared/headings.ts";
 
 /** The core's generic role docs. */
 export const GENERIC_DIR = fileURLToPath(new URL("../docs", import.meta.url));
@@ -41,7 +41,11 @@ type DocConfig = {
  * whose command fails is dropped whole. A session with no skills reads the same text,
  * its additions after it, with `doc <name>`.
  */
-export const SKILLS = ["landing", "check", "handoff", "asking", "filing", "sessions", "release", "helpers"];
+export const SKILLS = [
+  ...["landing", "check", "handoff", "asking", "filing", "sessions", "release", "helpers"],
+  // RISA-5736: what the prompts used to say of one moment.
+  ...["wave", "takeover", "waits", "lanes", "desk", "planning"],
+];
 
 /**
  * The roles a project only appends to: a `replacement` for one is refused, never
@@ -171,22 +175,49 @@ export function roleDoc(
   return part;
 }
 
+/** The sections of a role's generic doc its session reads as it starts (RISA-5736); the rest, at their step. */
+const START_SECTIONS: Record<string, readonly string[]> = {
+  planner: ["From idea to plan", "What to ask"],
+};
+
 /**
- * One ## section of a role's additions file alone, as roleDoc reads that file (its
- * leading comment and pointer left out), or undefined when the role has no additions
- * or they have no such section: whether a project replaces part of a generic doc, such
- * as the backlog's _Fix topics_ (RISA-1324). A named file that is missing throws.
- * `heading` is the heading's text, without its #s.
+ * What ROLE's session reads of its doc as it starts: its start sections, merged, then all else the
+ * project's additions say, so none of its own rules waits for a step. The whole doc for a role the
+ * project replaced, and where the generic one lacks a start section.
  */
-export function additionsSection(
+export function startDoc(
   role: string,
-  heading: string,
-  { config, root }: { config: DocConfig; root: string },
-) {
-  const file = config.roles?.[role]?.additions;
-  if (!file) return undefined;
-  const additions = read(join(root, file), `the ${role} role's additions, ${file},`);
-  return sectionOf(dropPointer(additions.replace(LEADING_COMMENT, ""), role), heading);
+  { config, root, genericDir = GENERIC_DIR }: { config: DocConfig; root: string; genericDir?: string },
+): string {
+  const names = Object.hasOwn(START_SECTIONS, role) ? START_SECTIONS[role] : undefined;
+  if (!names)
+    throw new DocError(`--start is for ${Object.keys(START_SECTIONS).join(", ")}, not the ${role} role`);
+  const whole = roleDoc(role, { config, root, genericDir });
+  const entry = config.roles?.[role] ?? {};
+  if (entry.replacement) return whole;
+  const generic = read(join(genericDir, `${role}.md`), `the ${role} role's generic doc`);
+  if (!names.every((name) => partsOf(generic).some((p) => p.heading === name))) return whole;
+  // By its own level: a project may have a ### of the same name inside another section.
+  const merged = partsOf(whole);
+  const sections = names.map((name) => merged.find((p) => p.heading === name)?.lines.join("\n") ?? "");
+  const file = entry.additions;
+  const own = file
+    ? withoutSections(
+        fillNames(
+          dropPointer(
+            read(join(root, file), `the ${role} role's additions, ${file},`).replace(LEADING_COMMENT, ""),
+            role,
+          ),
+          config,
+        ),
+        names,
+      )
+    : "";
+  return [...sections, own]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join("\n\n")
+    .concat("\n");
 }
 
 /**

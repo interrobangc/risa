@@ -184,7 +184,7 @@ describe("the inbox prompt without an inbox store", () => {
       const line = r.stdout.split("\n").find((l) => l.includes("Triage every item of status `inbox`"));
       expect(line).toBeDefined();
       expect(line).toContain("whoever ingested it");
-      expect(line).toContain("the tender's");
+      expect(line).toContain("the tender");
       expect(r.stdout).not.toContain("Whenever ingest files new items");
     } finally {
       removeTemp(at);

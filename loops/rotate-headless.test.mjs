@@ -198,7 +198,7 @@ describe("an orchestrator's rotation", () => {
     expect(launch[launch.indexOf("--name") + 1]).toBe(shown("prd-w", "prd", "prd-w"));
     expect(launch).not.toContain("--continue");
     const prompt = promptOf(launch);
-    expect(prompt).toContain("**You're taking over after an interruption**");
+    expect(prompt).toContain("**You're taking over after an interruption:**");
     expect(prompt).toContain("**Landing mode: run everything through.**");
     expect(record("prd-w")).toMatchObject({ headless: "true", managed: true, auto: true, model: "opus" });
     expect(record("prd-w")).not.toHaveProperty("rotating");

@@ -158,7 +158,12 @@ export type Posts = {
   hook: { file: string; env: Record<string, string> };
   /** The command the session's hooks give what happens in its conversation: one for each word. */
   hand: (event: HandEvent) => string;
+  /** The command that prints the hook answer for WORD: after a compaction, or at an EnterWorktree. */
+  guard: (word: GuardWord) => string;
 };
+
+/** The moments a launch is guarded at: its conversation was compacted, or it asked for a worktree of its own. */
+export type GuardWord = "compacted" | "worktree";
 
 /**
  * What a hand is told of a conversation: a prompt, a question about to open, a finished tool call, a turn's end,
