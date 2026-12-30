@@ -7,6 +7,6 @@ import { pollCommand } from "./waits.ts";
 const argv = process.argv.slice(2);
 if (argv[0] === "supervise" && argv[1]) supervise(argv[1], process.env);
 else if (argv[0] === "poll") {
-  await pollCommand(argv.slice(1));
-  runToExit(() => 0);
+  const code = await pollCommand(argv.slice(1));
+  runToExit(() => code);
 } else runToExit(() => jobCommand(argv));

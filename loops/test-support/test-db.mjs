@@ -9,7 +9,8 @@
 //   test-db.mjs facts            port=, project=risa-test-pg, running=yes|no and
 //                                installed=yes|no (no: no Postgres here, or no cluster
 //                                it ever set up; recover then has nothing to bring back)
-//   test-db.mjs status           running or not, its port, folder and databases
+//   test-db.mjs status           running or not, its port, folder and databases, and whether it runs at
+//                                macOS's background priority
 //   test-db.mjs up               start it (initdb the first time); port= and running=yes
 //   test-db.mjs down             stop it (its databases stay, in its folder)
 //   test-db.mjs name NAME        a worktree's database, risa_test_<name>
@@ -24,9 +25,17 @@
 //   test-db.mjs orphans [NAME…]  orphan=<database> for each no NAME owns (main's kept), and for
 //                                each risa_hub_test_p<pid>_… database whose process is gone
 //
+// A server that doesn't answer in time isn't stopped: a refused connection says so, any other failure
+// while its postmaster (data/postmaster.pid) lives is a loaded machine's (RISA-5853).
+//
+// On macOS a process keeps the background priority it was started at, nothing lifts it later, and a server
+// at it is starved on a busy machine (RISA-5864): it isn't started from a background process, and one that
+// runs so is said.
+//
 // The tests find it themselves: the Vitest global setup (test-global-setup.mjs) calls
 // localTestPgUrl, which sets RISA_TEST_PG_URL to this worktree's database when the
-// server answers and the variable is unset (set, even empty, it is left alone).
+// server answers and the variable is unset (set, even empty, it is left alone). One that runs and
+// doesn't answer stops the run (RISA-5886).
 //
 // Env: RISA_TEST_DB_PORT (5438; Caretook's shared test Postgres has 5436),
 // RISA_TEST_DB_DIR (~/.risa/test-pg), RISA_PG_BIN (the folder with initdb and pg_ctl).
@@ -108,14 +117,18 @@ export function findPgBin(binDir, env) {
   return [...path, ...binCandidates()].find(has) ?? null;
 }
 
+/** How long a query may take: a server that took the connection may still stop answering, and the driver would wait for ever. */
+const QUERY_SECS = 20;
+
 /**
  * A client on URL with the `postgres` package (a dev dependency): query(text, params)
- * gives the rows; end() closes it. A connect waits SECS seconds.
+ * gives the rows; end() closes it. A connect waits SECS seconds, a query QUERYSECS.
  * @param {string} url
  * @param {number} [secs]
+ * @param {number} [querySecs]
  * @returns {Promise<Client>}
  */
-export async function pgClient(url, secs = 3) {
+export async function pgClient(url, secs = 3, querySecs = QUERY_SECS) {
   /** @type {any} */
   let postgres;
   try {
@@ -125,7 +138,20 @@ export async function pgClient(url, secs = 3) {
   }
   const sql = postgres(url, { max: 1, connect_timeout: secs, onnotice: () => {}, idle_timeout: 0 });
   return {
-    query: (text, params = []) => sql.unsafe(text, params),
+    query: (text, params = []) => {
+      /** @type {NodeJS.Timeout | undefined} */
+      let timer;
+      const late = new Promise((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              Object.assign(new Error(`no answer to a query in ${querySecs} s`), { code: "QUERY_TIMEOUT" }),
+            ),
+          querySecs * 1000,
+        );
+      });
+      return Promise.race([sql.unsafe(text, params), late]).finally(() => clearTimeout(timer));
+    },
     end: () => sql.end({ timeout: 1 }),
   };
 }
@@ -138,6 +164,7 @@ export async function pgClient(url, secs = 3) {
  *   bin: () => string | null,
  *   run: (cmd: string, args: string[], env?: Record<string, string>) => { status: number, out: string },
  *   alive: (pid: number) => boolean,
+ *   priority: (pid: number) => number | null, // null: this system hands none on; NaN: unread
  *   root: string,
  *   print: (line: string) => void,
  *   warn: (line: string) => void,
@@ -165,16 +192,45 @@ async function withClient(
   }
 }
 
-/** Whether the server answers on PORT. */
+/** The pid of the postmaster that has the data folder in DIR, null with none. */
+function postmaster(/** @type {string} */ dir) {
+  try {
+    return Number(readFileSync(join(dir, "data", "postmaster.pid"), "utf8").split("\n")[0]) || null;
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+/** Whether E, a failed connect or query, leaves the server in DIR running: not refused, and its postmaster lives. */
+function onlySlow(
+  /** @type {unknown} */ e,
+  /** @type {string} */ dir,
+  /** @type {(pid: number) => boolean} */ alive,
+) {
+  if (/** @type {any} */ (e)?.code === "ECONNREFUSED") return false;
+  const pid = postmaster(dir);
+  return pid !== null && alive(pid);
+}
+
+/** Whether the server on PORT runs: it answers, or it is only slow to (onlySlow). */
 async function running(/** @type {Deps} */ deps, /** @type {number} */ port) {
   try {
     await withClient(deps, port, (c) => c.query("select 1"));
     return true;
-  } catch {
-    // fallback: false is the answer: the server isn't up
-    return false;
+  } catch (e) {
+    return onlySlow(e, settings(deps.env).dir, deps.alive);
   }
 }
+
+/** macOS's priority for background work: a process at it, or under, started there and stays there. */
+const BACKGROUND = 4;
+/** What keeps PID's priority from being good for a server: it is that one, or can't be read; "" with nothing. */
+const poorPriority = (/** @type {Deps} */ deps, /** @type {number | null} */ pid) => {
+  const priority = pid === null ? null : deps.priority(pid);
+  if (Number.isNaN(priority)) return "at a priority that ps couldn't read, maybe macOS's background one";
+  return priority !== null && priority <= BACKGROUND ? "at macOS's background priority" : "";
+};
 
 /** Its databases with PREFIX (the worktree ones, risa_test_…, by default), sorted. */
 async function databases(
@@ -248,6 +304,11 @@ async function startServer(deps) {
   if (await running(deps, port)) return "already running";
   const bin = deps.bin();
   if (!bin) throw new Error(noPostgresLine(binDir));
+  const poor = poorPriority(deps, process.pid);
+  if (poor)
+    throw new Error(
+      `the test Postgres isn't started from here: this process runs ${poor}, which the server would keep, starved on a busy machine; run risa test-db up in a terminal`,
+    );
   const data = join(dir, "data");
   const locale = serverLocale(deps);
   const env = { LC_ALL: locale, LANG: locale };
@@ -304,11 +365,20 @@ export async function main(argv, deps) {
       }
       case "status": {
         if (await running(deps, port)) {
-          const dbs = await databases(deps, port);
-          deps.print(
-            `risa test Postgres: running on 127.0.0.1:${port} (${dir}), ${dbs.length} worktree database(s)`,
-          );
-          for (const db of dbs) deps.print(`  ${db}`);
+          const at = `risa test Postgres: running on 127.0.0.1:${port} (${dir})`;
+          try {
+            const dbs = await databases(deps, port);
+            deps.print(`${at}, ${dbs.length} worktree database(s)`);
+            for (const db of dbs) deps.print(`  ${db}`);
+          } catch (e) {
+            if (!onlySlow(e, dir, deps.alive)) throw e;
+            deps.print(`${at}, but it didn't answer in time: ${/** @type {Error} */ (e).message}`);
+          }
+          const poor = poorPriority(deps, postmaster(dir));
+          if (poor)
+            deps.print(
+              `  ${poor}, starved on a busy machine: with no test running, risa test-db down, then risa test-db up in a terminal`,
+            );
           return 0;
         }
         if (!deps.bin()) return fail(noPostgresLine(binDir));
@@ -389,29 +459,59 @@ export async function main(argv, deps) {
   }
 }
 
+/** How often localTestPgUrl asks a server that runs, in all. */
+const TRIES = 3;
+
 /**
  * For the Vitest global setup: this worktree's database URL on the test Postgres (made
- * on first use) when RISA_TEST_PG_URL is unset and the server answers; null otherwise,
- * so the real-Postgres tests skip. Never throws.
- * @param {{ env?: Record<string, string | undefined>, root: string, client?: (url: string) => Promise<Client> }} opts
+ * on first use) when RISA_TEST_PG_URL is unset and the server answers; null when there is none,
+ * so the real-Postgres tests skip. A server that runs is asked TRIES times; not answering, it throws, as the
+ * hub tests on PGlite in its place take many times longer or fail on its one process (RISA-5886).
+ * @param {{ env?: Record<string, string | undefined>, root: string, client?: (url: string) => Promise<Client>,
+ *   alive?: (pid: number) => boolean }} opts
  */
-export async function localTestPgUrl({ env = process.env, root, client = pgClient }) {
+export async function localTestPgUrl({ env = process.env, root, client = pgClient, alive = pidAlive }) {
   if (env.RISA_TEST_PG_URL !== undefined) return null;
-  const { port } = settings(env);
+  const { port, dir } = settings(env);
   const name = dbName(worktreeName(root));
   /** @type {Deps} */
   const deps = /** @type {any} */ ({ env, client });
-  try {
-    await ensureDatabase(deps, port, name);
-    return serverUrl(port, name);
-  } catch (e) {
-    // A refused connection: no test Postgres runs here, and the real-Postgres tests skip.
-    if (/** @type {any} */ (e)?.code !== "ECONNREFUSED")
-      console.error(
-        `test-db: no test database, the real-Postgres tests skip: ${/** @type {Error} */ (e).message}`,
+  for (let left = TRIES - 1; ; left--)
+    try {
+      await ensureDatabase(deps, port, name);
+      return serverUrl(port, name);
+    } catch (e) {
+      if (!onlySlow(e, dir, alive)) {
+        // A refused connection: no test Postgres runs here, and the real-Postgres tests skip.
+        if (/** @type {any} */ (e)?.code !== "ECONNREFUSED")
+          console.error(
+            `test-db: no test database, the real-Postgres tests skip: ${/** @type {Error} */ (e).message}`,
+          );
+        return null;
+      }
+      if (left) continue;
+      throw new Error(
+        `the test Postgres on 127.0.0.1:${port} runs but didn't answer in ${TRIES} tries (${/** @type {Error} */ (e).message}), so no test was run: run again once the machine is quieter, or with RISA_TEST_PG_URL= to do without it`,
+        { cause: e },
       );
-    return null;
+    }
+}
+
+/** Whether PID is a live process. */
+function pidAlive(/** @type {number} */ pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return /** @type {any} */ (e)?.code !== "ESRCH";
   }
+}
+
+/** PID's priority as macOS's ps gives it, NaN when it doesn't; null elsewhere, where a start hands none on. */
+function macPriority(/** @type {number} */ pid) {
+  if (process.platform !== "darwin") return null;
+  const r = spawnSync("/bin/ps", ["-o", "pri=", "-p", String(pid)], { encoding: "utf8" });
+  return r.status === 0 ? Number.parseInt(r.stdout, 10) : NaN;
 }
 
 /** @returns {Deps} */
@@ -428,14 +528,8 @@ function realDeps() {
       });
       return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error?.message ?? ""}` };
     },
-    alive: (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (e) {
-        return /** @type {any} */ (e)?.code !== "ESRCH";
-      }
-    },
+    alive: pidAlive,
+    priority: macPriority,
     root: top.status === 0 ? top.stdout.trim() : process.cwd(),
     print: (line) => console.log(line),
     warn: (line) => console.error(line),

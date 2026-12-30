@@ -153,10 +153,11 @@ export class Processes {
       timeout: PS_LIMIT_MS,
       maxBuffer: 64 * 1024 * 1024,
     });
-    if (r.error) {
-      console.error(
-        `leases: ps failed, so every recorded pid that runs counts as its holder: ${r.error.message}`,
-      );
+    // Exit 1 is ps's word that some of the pids don't run; any other failure says nothing of them (RISA-5858).
+    const why =
+      r.error?.message ?? (r.status === 0 || r.status === 1 ? "" : (r.signal ?? `exit ${r.status}`));
+    if (why) {
+      console.error(`leases: ps failed, so every recorded pid that runs counts as its holder: ${why}`);
       this.#failed = true;
       return;
     }
