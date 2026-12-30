@@ -2,15 +2,16 @@
 // is out, and the session named to accept cards answers one filed since the digest, from another project's checkout.
 // Every project, session and card is fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { asksDirOf, createAsk, getAsk } from "../attention/door.ts";
+import { dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { asksDirOf, createAsk, getAsk, listAsks } from "../attention/door.ts";
 import { ON_HUB } from "../attention/asks-store.ts";
 import { AS_CARDED } from "../planning/door.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { nextAway, setAway } from "../sessions/door.ts";
 import { hubCall } from "../store/hub.ts";
 import { GIT_IDENTITY } from "../test-support/git-init.mjs";
+import { runAsync } from "../test-support/run-async.ts";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -19,6 +20,7 @@ import { awayCommand } from "./away.ts";
 const ATTENTION = new URL("../attention/door.ts", import.meta.url).href;
 const FLEET = new URL("./fleet-front.ts", import.meta.url).pathname;
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
+const CARD = new URL("./card.ts", import.meta.url).pathname;
 const root = tempDir("away-hub-");
 const main = join(root, "bakery");
 /** @type {Record<string, any>} */ let env;
@@ -328,4 +330,61 @@ it("queues the acceptor's build of a card of its own, and nothing for its settle
   expect(taken.status, taken.stderr).toBe(0);
   expect(queued()).toHaveLength(1);
   expect(getAsk(dir, id)).toMatchObject({ answeredAt: null });
+});
+
+describe("a lead whose launch no record has (RISA-1427)", () => {
+  const AWAY = { kind: "away-mode", key: "fleet" };
+  const SAMPLE = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+  /** The env of a headless launch under a lead's name, which matches no record. */
+  const unmatched = () => {
+    const { RISA_SESSION_PID: _pid, ...rest } = env;
+    return { ...rest, RISA_SESSION_NAME: "lead-ovens", RISA_SESSION_ID: "launch-unknown" };
+  };
+
+  it.each([true, false])("answers no card by any of the three commands, away mode on: %s", async (on) => {
+    if (on) awayOn();
+    else {
+      const now = new Date().toISOString();
+      const by = { machine: "galley", project: "bakery", session: "backlog" };
+      const record = { on: false, since: now, by, why: null, cards: null, at: now };
+      hub("records.put", { ...AWAY, record, at: now });
+    }
+    const asks = join(root, `asks-${on}`);
+    const own = createAsk(asks, {
+      kind: "question",
+      topic: "pears-0",
+      text: "Card",
+      options: [AS_CARDED, "Steer"],
+      card: true,
+    });
+    const theirs = card("orchard");
+    const wt = join(root, `wt-${on}`);
+    const file = join(wt, SAMPLE.paths.plans, "pears-0-prd.md");
+    mkdirSync(dirname(file), { recursive: true });
+    runGroup("git", ["init", "-q", wt]);
+    const prd = "# PRD: pears-0\n\n## Problem\n\nNo pears.\n\n## Decisions\n\n| a | b |\n";
+    writeFileSync(file, prd);
+    writeFileSync(join(wt, "card.md"), "**Build:** the pears.\n\n1. Poach them.\n");
+
+    const run = (/** @type {string} */ front, /** @type {string[]} */ args, cwd = main) =>
+      runAsync(process.execPath, [front, ...args], {
+        cwd,
+        env: { ...unmatched(), RISA_ASKS_DIR: asks, RISA_CONFIG: join(main, "risa.json") },
+      });
+    const said = ["--said", "bake them"];
+    const tried = await Promise.all([
+      run(ASK, ["answer", own.id, "1", ...said]),
+      run(CARD, ["pears-0", "--answered", AS_CARDED, "--text-file", join(wt, "card.md")], wt),
+      run(FLEET, ["--main", main, "answer", "orchard", theirs, AS_CARDED, ...said]),
+    ]);
+    for (const { status, stderr } of tried) {
+      expect(status, stderr).toBe(1);
+      expect(stderr).toContain("lead-ovens is a lead, which never answers a card");
+    }
+    // Nothing was answered, nor a card filed as answered.
+    expect(listAsks(asks, { all: true }).map((a) => [a.id, a.answeredAt])).toEqual([[own.id, null]]);
+    expect(readFileSync(file, "utf8")).toBe(prd);
+    const queued = hub("answers.list", { project: "orchard" }).orchard?.answers ?? [];
+    expect(queued.filter((/** @type {any} */ e) => e.id === theirs)).toEqual([]);
+  });
 });
