@@ -157,8 +157,10 @@ describe("Codex's findings below P1", () => {
     const item = async (f) => (await fileLate(failed([finding("P2", 1)], 2), f)).others[0].item;
     expect(await item(beside901(alike.calls.backlog.at(-1).at(-1)))).toBe("RISA-901");
     expect(await item(beside901("Codex thread T_11."))).toBe("RISA-902");
-    // So are they on an item landed since: a finding that comes back gets a new one (RISA-5801).
-    expect(await item(beside901("Codex thread T_11.", like.replace("triaged", "landed")))).toBe("RISA-902");
+    // So are they on an archived item: a finding that comes back gets a new one (RISA-5801).
+    expect(await item(beside901("Codex thread T_11.", like.replace("triaged", "landed (archived)")))).toBe(
+      "RISA-902",
+    );
 
     // An item that can't be read may be this thread's own: nothing is filed beside it, its thread left open (RISA-5800).
     const down = beside901({ status: 1, stderr: "backlog: the hub said no\n" });

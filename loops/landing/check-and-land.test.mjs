@@ -1276,10 +1276,17 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
-    on("lease", 'printf "%s\\n" "$*" >> "$CASE/leased"; while [ "$1" != -- ]; do shift; done; shift; "$@"');
+    // Its turn comes after 4 s; what the command itself took is timed beside it.
+    on(
+      "lease",
+      `printf '%s\\n' "$*" >> "$CASE/leased"; while [ "$1" != -- ]; do shift; done; shift
+sleep 4; from=$(date +%s); "$@"; rc=$?; echo $(($(date +%s) - from)) >> "$CASE/took"; exit $rc`,
+    );
     await land(["--stop-at-ready"]);
     const held = events().find((e) => e.kind === "land-static")?.held;
     expect(held).toBeGreaterThan(0);
+    const took = Number(readFileSync(join(kase, "took"), "utf8").split("\n")[0]);
+    expect(held - took).toBeLessThan(4);
     commit(wt, "src/two.txt", "more\n");
     await land(["--stop-at-ready"]);
     const [first, second] = readFileSync(join(kase, "leased"), "utf8").split("\n");

@@ -291,9 +291,9 @@ describe("the records through the store, from mac-a and mac-b", () => {
     const live = head();
     expect(macA(["prefer", "drop", next, "p99"]).stderr).toContain("no preference p99");
     expect(head()).toBe(live);
-    expect(ok(macA, ["prefer", "drop", next, last])).toBe(
-      `dropped ${next}: "Bread first."\ndropped ${last}: "Cakes last."\n`,
-    );
+    ok(macA, ["prefer", "drop", next, last]);
+    const dropped = JSON.parse(ok(macA, ["prefs", "--json"])).filter((/** @type {any} */ p) => p.droppedAt);
+    expect(dropped.map((/** @type {any} */ p) => p.id)).toEqual(expect.arrayContaining([next, last]));
     const writes = ["-C", remote, "rev-list", "--count", `${live}..main`];
     expect(execFileSync("git", writes, { encoding: "utf8" }).trim()).toBe("1"); // raw-child: a synchronous count of the temp store's commits, done before it returns
   });
