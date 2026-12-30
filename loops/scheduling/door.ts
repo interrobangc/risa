@@ -54,6 +54,7 @@ export {
   addPref,
   checkTarget,
   dropPref,
+  markPastRounds,
   parseLedger,
   renderLedger,
 } from "./ledger.ts";

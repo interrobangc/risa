@@ -277,6 +277,61 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
     expect(passed(r)).toBe(false);
   });
 
+  describe("a hotfix on an order of the user's (RISA-5767)", () => {
+    const HOTFIX = "hotfix/throwaway-y";
+    /** A hotfix past round-3 blockers, its records under its worktree's topic, landed on the order p9 with ARGS. */
+    const hot = (context) => {
+      const c = gate(context);
+      const { git, commit, store, landOn } = c;
+      git("checkout", "-q", "-b", HOTFIX, "dev");
+      commit({ "web/h.ts": "1" }, "the hotfix");
+      const topic = "hotfix-throwaway-y";
+      const tip = git("rev-parse", HOTFIX);
+      recordVerdict(store(), { kind: "code", verdict: "blockers", why: "no", topic, tip, round: 3 });
+      commit({ "web/h.ts": "2" }, "its fix");
+      git("push", "-q", "origin", HOTFIX);
+      git("checkout", "-q", "dev");
+      const at = git("rev-parse", HOTFIX);
+      const land = (args = [], extra = {}) =>
+        landOn(
+          ["--pr", "--by-user", ...args, HOTFIX],
+          { PR_HEAD: at, ...codexClean(at), RISA_LAND_ORDER: "p9", ...extra },
+          at,
+        );
+      return { ...c, land };
+    };
+
+    it("asks for the two yeses and the order, by the hotfix's own records, with Codex clean", async (context) => {
+      const { expect, land } = hot(context);
+      const r = await land();
+      expect(r.status, out(r)).not.toBe(0);
+      expect(r.stderr).toContain("--order p9 doesn't land");
+      expect(r.stderr).toContain("p9 can't be read");
+      expect(passed(r)).toBe(false);
+    });
+
+    it("asks for them too where Codex is out of credits", async (context) => {
+      const { expect, land } = hot(context);
+      const r = await land(["--no-review"], NO_CREDITS);
+      expect(r.status, out(r)).not.toBe(0);
+      expect(r.stderr).toContain("p9 can't be read");
+    });
+
+    it("never stands in for a review Codex can give, --no-review or not", async (context) => {
+      const { expect, land } = hot(context);
+      const r = await land(["--no-review"], { ...codexClean("0".repeat(40)), RISA_LAND_REVIEW_WAIT: "0" });
+      expect(r.status, out(r)).not.toBe(0);
+      expect(r.stderr).toContain("stands for the code review alone");
+    });
+
+    it("takes --by-user alone from no hotfix without one", async (context) => {
+      const { expect, land } = hot(context);
+      const r = await land([], { RISA_LAND_ORDER: "" });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain("go with --force or --no-review");
+    });
+  });
+
   it("asks for the order on a diff of Markdown only too, which has no code review (RISA-5627)", async (context) => {
     const { expect, git, commit, landOn } = gate(context);
     git("checkout", "-q", "-B", BRANCH, "dev");

@@ -1029,6 +1029,25 @@ describe("past round-3 blockers (RISA-4727)", () => {
       expect((await land(["--order", "p9"])).text).not.toMatch(/user's report|TOLD/);
     });
 
+    it("lands a hotfix on both yeses under its own topic, Codex's review passed over only when it is out of credits (RISA-5767)", async () => {
+      wt = join(main, ".loops/hotfix-lamp");
+      git(main, "worktree", "add", "-q", "-b", "hotfix/lamp", wt, "dev");
+      commit(wt, "src/lamp.txt", "on\n");
+      blocked(3, "hotfix-lamp");
+      commit(wt, "src/lamp.txt", "steady\n");
+      const fix = () => land(["--order", "p9"], {}, "hotfix/lamp");
+      all();
+      const none = await fix();
+      expect(none.code, none.text).toBe(1);
+      expect(none.text).toContain("no yes from the coordinator");
+      for (const reader of Object.keys(READERS)) say(reader, { topic: "hotfix-lamp" });
+      const r = await fix();
+      expect(r.code, r.text).toBe(0);
+      expect(landed()).toBe("land|hotfix/lamp|--pr|--by-user|-m|feat(t): two|");
+      expect(readFileSync(join(kase, "word"), "utf8")).toBe("p9");
+      expect(readFileSync(join(kase, "told"), "utf8")).toContain("hotfix/lamp");
+    });
+
     it("refuses before any work with a round left, a yes missing or an order that doesn't hold", async () => {
       blocked(2);
       commit(wt, "src/two.txt", "fixed\n");
