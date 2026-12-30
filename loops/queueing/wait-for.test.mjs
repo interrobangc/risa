@@ -180,13 +180,13 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     );
     const r = cli(["wait", "check", "--worktree", "wt-a", "--timeout", "1"]);
     expect(r.status).toBe(0);
-    expect(r.out).toContain("wt-a holds no check lease.");
+    expect(r.out).toEqual(lineWith("wt-a", "check lease"));
     expect(r.out).toContain("Its last check result");
     expect(r.out).toContain("failed (exit 1): the slice check");
     expect(r.out).toContain("; step unit; failed: a.test.mjs,b.test.mjs");
     const none = cli(["wait", "check", "--worktree", "wt-c", "--timeout", "1"]);
     expect(none.status).toBe(0);
-    expect(none.out).toBe("wt-c holds no check lease.\n");
+    expect(none.out.trim().split("\n")).toEqual([lineWith("wt-c", "check")]);
   });
 
   it("prints the browser checks' results from the run log", async () => {

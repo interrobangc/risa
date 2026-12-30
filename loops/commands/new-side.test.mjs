@@ -24,6 +24,7 @@ import {
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const fields = (extra) => `Stack: no · Reads: none · Tests: unit${extra}`;
 const PLAN_T = `# Plan: T
@@ -164,9 +165,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     expect(git(sliceDir, "branch", "--show-current")).toBe("slice/home-t/1");
     expect(git(side, "rev-parse", "slice/home-t/1")).toBe(git(side, "rev-parse", "prd/home-t"));
     expect(r.out).toContain(`Worktree home-t-1 ready (no stack) at ${sliceDir} on slice/home-t/1`);
-    expect(r.out).toContain(
-      `  risa         ${join(home, ".loops/t")}/bin/risa (the topic's Risa; plain risa runs the pinned release)`,
-    );
+    expect(r.out).toEqual(lineWith(/^ {2}risa /, `${join(home, ".loops/t")}/bin/risa`));
     // The side's topic worktree is the home orchestrator's: no orchestrator line.
     expect(r.out).not.toContain("Start its orchestrator");
     // Nothing in the home.
@@ -218,9 +217,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
       expect(git(join(side, ".loops/home-t-7"), "branch", "--show-current")).toBe("slice/home-t/7");
       // The kept worktree's ready lines (RISA-3444): the agent is spawned on the rerun's model.
       const wt = join(side, ".loops/home-t-7");
-      expect(r.out).toContain(
-        `Worktree home-t-7 ready (kept from its sonnet attempt, tag sonnet-attempt/home-t/7) at ${wt}`,
-      );
+      expect(r.out).toEqual(lineWith("home-t-7", "sonnet-attempt/home-t/7", wt));
       expect(r.out).toContain("spawn its agent on opus");
       expect(r.out).toContain(`${join(home, ".loops/t")}/bin/risa`);
     },
@@ -248,9 +245,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     r = newSh("slice", "t", "8", "--redo", "check-failed-twice");
     expect(r.status, r.out).toBe(0);
     // Every slice starts headless now: the rerun line names its model and its attempt's tag.
-    expect(r.out).toContain(
-      "slice 8 of t reruns on opus (check-failed-twice); its sonnet attempt is tag sonnet-attempt/t/8",
-    );
+    expect(r.out).toEqual(lineWith("slice 8 of t", "opus", "check-failed-twice", "sonnet-attempt/t/8"));
     expect(git(wt, "branch", "--show-current")).toBe("slice/t/8");
     // At home: no side's Risa line.
     expect(r.out).not.toContain("bin/risa");

@@ -36,6 +36,7 @@ import {
 import { tempDir } from "../test-support/test-temp.mjs";
 import { processLive } from "../shared/live.ts";
 import { accountNameOf } from "../scheduling/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 useDispatchRepo();
 
@@ -178,12 +179,17 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     until(() => {
       // Its first act is to write its id: with none there yet, nothing is known of it.
       const pgid = existsSync(pgidFile()) ? Number(readFileSync(pgidFile(), "utf8")) : 0;
-      if (!(pgid > 1)) return false;
+      if (!pgid) return false;
+      if (!Number.isInteger(pgid) || pgid < 2) throw new Error(`no process group's id: ${pgid}`);
       try {
         process.kill(-pgid, 0);
         return false;
       } catch (e) {
-        return /** @type {NodeJS.ErrnoException} */ (e).code === "ESRCH";
+        const { code } = /** @type {NodeJS.ErrnoException} */ (e);
+        // macOS says EPERM of a group whose last process has ended and isn't reaped yet.
+        if (code === "ESRCH") return true;
+        if (code === "EPERM" && process.platform === "darwin") return false;
+        throw e;
       }
     });
 
@@ -444,7 +450,7 @@ describe("tidy", () => {
       process.kill(pid, "SIGKILL");
     }
     await until(() => !processLive(pid));
-    expect(ok()).toContain("tidy --yes: failed, it ended with no result (half way)");
+    expect(ok()).toEqual(lineWith("tidy --yes: failed", "half way"));
   });
 });
 

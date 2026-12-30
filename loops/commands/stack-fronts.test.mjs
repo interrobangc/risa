@@ -9,6 +9,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
 
@@ -255,12 +256,10 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     const front = join(repo, "loops/commands/stack-front.ts");
     const listed = sh("gc.sh", ["--list"]);
     expect(listed.status, listed.err).toBe(0);
-    expect(listed.out).toContain(
-      "keep        t-1 (merged, but GitHub can't be read, so its wave's run is unknown)",
-    );
+    expect(listed.out).toEqual(lineWith(/^keep +t-1 /, "GitHub can't be read"));
     const reclaimed = sh("reclaim.sh", ["--list"]);
     expect(reclaimed.status, reclaimed.err).toBe(0);
-    expect(reclaimed.out).toContain("t-1: merged, but GitHub can't be read, so its wave's run is unknown");
+    expect(reclaimed.out).toEqual(lineWith(/^\W*t-1: /, "GitHub can't be read"));
     const unlanded = runGroup(
       "bash",
       // prettier-ignore

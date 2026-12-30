@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { PLAN, git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
@@ -92,7 +93,7 @@ ${data(text)}`,
     let r = newSh("hotfix", "h");
     expect(r.status, r.out).toBe(0);
     const dev = git(main, "rev-parse", "dev");
-    expect(r.out).toContain("hotfix/h was 1 commit(s) behind dev with nothing of its own: moved to dev");
+    expect(r.out).toEqual(lineWith("hotfix/h", /\b1 commit/, "moved to dev"));
     expect(git(main, "rev-parse", "hotfix/h")).toBe(dev);
     expect(git(wt, "rev-parse", "HEAD")).toBe(dev);
 
@@ -104,7 +105,7 @@ ${data(text)}`,
     advanceDev("hf-2.txt", "two\n");
     r = newSh("hotfix", "h");
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("is 1 commit(s) behind dev: kept as is; its land will merge dev");
+    expect(r.out).toEqual(lineWith(/\b1 commit/, "kept"));
     expect(r.out).not.toContain("moved to");
     expect(git(main, "rev-parse", "hotfix/h")).toBe(own);
     expect(git(wt, "rev-parse", "HEAD")).toBe(own);

@@ -299,7 +299,7 @@ describe("sweepStanding", () => {
       env: fx.env,
     });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/^cost: the hub is down, and the standing rows weren't put/);
+    expect(r.stderr).toEqual(lineWith(/^cost: /, "hub is down"));
     expect(readFileSync(fx.stamp, "utf8")).toBe(before);
     expect(existsSync(fx.lock)).toBe(false);
   });

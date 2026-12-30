@@ -30,6 +30,7 @@ import { freshHub, linkHubClients } from "../test-support/test-hub.ts";
 import { gitInit } from "../test-support/git-init.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { copyFixture, removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
@@ -152,9 +153,7 @@ Which PRDs exist.
   it("cuts slice 1 from the store's plan and pulls the plan and PRD into its worktree, clean; refuses a slice that plan has no section for, naming the store", () => {
     const none = newSlice("s", 2);
     expect(none.status, none.out).toBe(1);
-    expect(none.out).toContain(
-      'refused: slice s-2: no "Slice 2" section in the saved plan (inbox store: s-plan.md)',
-    );
+    expect(none.out).toEqual(lineWith(/^refused: /, "s-2", '"Slice 2"', "s-plan.md"));
     expect(git(main, "branch", "--list", "slice/s/2")).toBe("");
     expect(existsSync(join(loops, "s-2"))).toBe(false);
     const r = newSlice("s", 1);

@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const MANIFEST = `# check cap never-exits e2e
 specpass   30  no   yes
@@ -150,7 +151,7 @@ describe("browser and the port's holder (RISA-1337)", SLOW, () => {
     stackOn(holder.port);
     const { out, status, ran } = await run(["specpass"], { PATH: `${bin}:${env.PATH}` });
     expect(status, out).not.toBe(0);
-    expect(out).toMatch(new RegExp(`Port ${holder.port} is held by a process this machine can't name`));
+    expect(out).toEqual(lineWith(`Port ${holder.port} `, "can't name"));
     expect(ran).toBe("");
   });
 

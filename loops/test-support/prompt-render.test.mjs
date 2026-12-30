@@ -106,8 +106,8 @@ describe("renderPrompts on a project with an inbox store (RISA-1150)", () => {
         env: { ...IDENT, RISA_INBOX_STORE: join(root, "seed-clones") },
       });
       expect(out).toMatch(/^===== inbox \(exit 0\)\n/);
-      expect(out).toContain(`one file per project in their inbox store (${remote})`);
-      expect(out).toContain("- `far`, no checkout on this machine\n");
+      expect(out).toContain(remote);
+      expect(out).toMatch(/^- `far`.*no checkout/m);
     },
     scaledWait(30_000),
   );

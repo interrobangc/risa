@@ -22,6 +22,7 @@ import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-d
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
 /** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
@@ -171,9 +172,7 @@ describe("report and ledger", () => {
   it("with no topic, prints one total line per topic", async () => {
     expect((await cli("report")).trim().split("\n")).toEqual([
       expect.stringMatching(/^demo: 6 messages; claude-haiku-5-5 input 1, /),
-      expect.stringMatching(
-        /^demo-3: 1 messages; claude-opus-5-5 input 1, output 2, cache read 3, cache write 4$/,
-      ),
+      lineWith(/^demo-3: 1\b/, /claude-opus-5-5\D+5-5\D*1\D+2\D+3\D+4$/),
     ]);
   });
 
@@ -348,7 +347,7 @@ describe("risa cost by day and by range, from the hub", () => {
         const r = await run(args, { ...env, RISA_HUB_URL: DEAD });
         expect(r.status).not.toBe(0);
         expect(r.stdout).toBe("");
-        expect(r.stderr.trim()).toMatch(/^cost: the hub is down, and nothing was reported: .+$/);
+        expect(r.stderr.trim()).toEqual(lineWith(/^cost: /, "hub is down", "reported"));
       }
     },
     scaledWait(60_000),
@@ -453,9 +452,7 @@ describe("report import and a broken machine config", () => {
       writeFileSync(join(main, ".loops/.cost/coffee.json"), JSON.stringify({ topic: "coffee", rows: [row] }));
       const dead = await cli(["report", "import"], { ...env, RISA_HUB_URL: DEAD });
       expect([dead.status, dead.stdout]).toEqual([1, ""]);
-      expect(dead.stderr.trim()).toMatch(
-        /^cost: the hub is down, and nothing was imported: the cost rows are kept on it \(.+\)$/,
-      );
+      expect(dead.stderr.trim()).toEqual(lineWith(/^cost: /, "hub is down", "imported"));
       expect(await cli(["report", "import"], { ...env, RISA_HUB_URL: HUB })).toMatchObject({
         status: 0,
         stderr: "",

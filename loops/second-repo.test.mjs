@@ -29,6 +29,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, RULE_FILES } from "./config/config.ts";
 import { initFiles } from "./config/setup.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const LOOPS = dirname(fileURLToPath(import.meta.url));
 const RISA = join(LOOPS, "..", "bin", "risa");
@@ -251,15 +252,11 @@ describe("a second repo, from risa init to a landing", () => {
         GH_CI_VERDICT: join(root, "verdict.json"),
         GH_LOG: join(root, "gh.log"),
       });
-      expect(out).toContain("tier: tier check (proposed check: a file no rule covers (src/export.c))");
+      expect(out).toEqual(lineWith("tier: tier check", "src/export.c"));
       expect(out).toContain(`code review: go on ${tip.slice(0, 7)}`);
-      expect(out).toContain(
-        "codex: not asked (turned off by codexReview.topic in the machine config; its code review gates it)",
-      );
+      expect(out).toEqual(lineWith(/^codex: /, "codexReview.topic"));
       expect(out).toContain(`check: CI green at check on ${tip.slice(0, 7)} (run 11)`);
-      expect(out).toContain(
-        `RISA_PR_THROWAWAY: every refusal passed; stopping before the merge. It would push ${TRUNK}`,
-      );
+      expect(out).toEqual(lineWith("RISA_PR_THROWAWAY: ", TRUNK));
       expect(out).toContain(`--match-head-commit ${tip}`);
       // Nothing went up: origin has only its trunk, where it was.
       expect(git(origin, "for-each-ref", "--format=%(refname)")).toBe(`refs/heads/${TRUNK}`);

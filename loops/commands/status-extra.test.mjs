@@ -60,6 +60,7 @@ import {
   workersPart,
   whoWaits,
 } from "./status-extra.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 // The tool's own code hash: a running dispatcher that started on it is current.
@@ -1166,7 +1167,7 @@ describe("status --short (RISA-1322)", () => {
         "\n",
       ),
     ).toEqual([
-      "PRD worktrees: 1 of 4 · slices in flight: 2 · sessions live: 2",
+      lineWith("1 of 4", /in flight: 2\b/, /live: 2\b/),
       "DISPATCHER: dead (pid 4242)",
       "stuck: prd-alpha for 45m (ask a7)",
       expect.stringMatching(/lease check 1 +alpha-2 +pnpm check \(slice\) +40m +usual 9m +held, slow$/),

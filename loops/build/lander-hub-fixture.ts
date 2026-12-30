@@ -26,7 +26,12 @@ export const shortGit = (cwd: string, args: string[]) => {
   const r = runShort("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV }, limit: 120 });
   return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
 };
-export const shortGitOut = (cwd: string, args: string[]) => shortGit(cwd, args).stdout.trim();
+/** What a git command that must work prints: one that fails is no empty answer. */
+export const shortGitOut = (cwd: string, args: string[]) => {
+  const r = shortGit(cwd, args);
+  if (r.status !== 0) throw new Error(`git ${args.join(" ")} in ${cwd} (exit ${r.status}): ${r.stderr}`);
+  return r.stdout.trim();
+};
 
 /**
  * The hub's records.put and records.list in memory, each record copied as JSON and listed by

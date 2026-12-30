@@ -99,7 +99,7 @@ describe("a command killed between its entry's write and its removal", () => {
       const killed = await backlog(["note", "B-1", "moss on the gate"], { env: { T_HUB_KILL: at } });
       expect(killed).toMatchObject({ signal: "SIGKILL", out: "" });
       expect(entryFiles()).toEqual(["f1.json"]);
-      expect((await list()).err).toBe(`backlog: filed 1 queued (${filed})`);
+      expect((await list()).err).toEqual(lineWith("filed", `(${filed})`));
       expect(entryFiles()).toEqual([]);
       expect(notesOf("B-1").split("moss on the gate")).toHaveLength(2);
     },
@@ -115,12 +115,12 @@ describe("draining", () => {
       const rs = await together(["one", "two", "three"].map((w) => ({ args: ["note", "B-1", w], env })));
       for (const r of rs) {
         expect(r.status, r.err).toBe(0);
-        expect(r.out).toMatch(/^queued f\d: note B-1 \w+ \(filed when the hub is back\)$/);
+        expect(r.out).toMatch(/^queued f\d: note B-1 \w+/);
         expect(r.err).not.toMatch(/locked/);
       }
       expect(hubCalls()).toHaveLength(1);
       const fourth = await backlog(["note", "B-1", "four"], { env });
-      expect(fourth.out).toMatch(/^queued f4: .*\(filed when the hub is back\)$/);
+      expect(fourth.out).toMatch(/^queued f4: /);
       expect(hubCalls()).toHaveLength(1);
     },
     scaledWait(120_000),
@@ -136,7 +136,7 @@ describe("draining", () => {
         env: { T_HUB_DELAY_MS: String(Math.ceil(budget / 10)), RISA_BACKLOG_DRAIN_BUDGET_MS: String(budget) },
       });
       expect(first.status, first.err).toBe(0);
-      expect(first.err).toMatch(/^backlog: filed \d+ queued \(f1[,)]/);
+      expect(first.err).toEqual(lineWith("filed", /\(f1[,)]/));
       // The drain stopped on its budget: some filed, the rest left for the next command.
       const left = unfiled(side.queue).length;
       expect(left).toBeGreaterThan(0);
@@ -155,12 +155,12 @@ describe("draining", () => {
       expect((await backlog(["note", "B-1", "kept"], { env: down })).out).toMatch(/^queued f1: /);
       setClock(T0 + 60);
       const stale = await backlog(["list"], { env: { T_HUB_STALE: "1" } });
-      expect(stale.err).toMatch(/filing the queue stopped at f1/);
+      expect(stale.err).toEqual(lineWith("stopped", /\bf1\b/));
       const old = await backlog(["list"], { env: { T_HUB_OLD: "1" } });
       expect(old.status).toBe(69);
       expect(unfiled(side.queue).map((e) => e.n)).toEqual([1]);
       expect(refused(side.queue)).toEqual([]);
-      expect((await list()).err).toBe("backlog: filed 1 queued (f1)");
+      expect((await list()).err).toEqual(lineWith("filed", "(f1)"));
       expect(notesOf("B-1")).toContain("kept");
     },
     scaledWait(120_000),

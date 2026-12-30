@@ -21,6 +21,7 @@ import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL("..", import.meta.url).pathname;
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim(); // raw-child: moved from loops/ as it was (RISA-3334)
@@ -265,9 +266,7 @@ describe("pnpm prd status", () => {
       stdoutOf("commands/ls.sh", LOW),
     ]);
     expect(ok).toMatch(/^disk: 120 GB free \(line 10 GB\)$/m);
-    expect(low).toMatch(
-      /^disk: 9 GB free \(line 10 GB\) · LOW: new stacks and check builds are refused: pnpm prd reclaim$/m,
-    );
+    expect(low).toEqual(lineWith(/^disk: 9 GB\b.*\b10 GB\b/, "LOW", "pnpm prd reclaim"));
   });
 });
 

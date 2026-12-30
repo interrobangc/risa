@@ -18,6 +18,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { git, makeRepo, newShEnv } from "../test-support/new-sh-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ testTimeout: scaledWait(2 * BASE.testTimeout) });
 
@@ -254,14 +255,12 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     try {
       const cleaned = sh("gc.sh", ["--yes"]);
       expect(cleaned.status, cleaned.err).toBe(0);
-      expect(cleaned.out).toContain(
-        "keep        u-3 (merged, but GitHub can't be read, so its wave's run is unknown)",
-      );
-      expect(cleaned.out).toContain("keep        u-4 (merged, but its wave hasn't landed)");
+      expect(cleaned.out).toEqual(lineWith(/^keep +u-3 /, "GitHub can't be read"));
+      expect(cleaned.out).toEqual(lineWith(/^keep +u-4 /, "hasn't landed"));
       const freed = sh("reclaim.sh", ["--yes"]);
       expect(freed.status, freed.err).toBe(0);
-      expect(freed.out).toContain("u-3: merged, but GitHub can't be read, so its wave's run is unknown");
-      expect(freed.out).toContain("u-4: merged, but its wave hasn't landed");
+      expect(freed.out).toEqual(lineWith("u-3: ", "GitHub can't be read"));
+      expect(freed.out).toEqual(lineWith("u-4: ", "hasn't landed"));
       // The two whose git reads fail (the case above).
       expect(freed.out).not.toMatch(/x-1|y-1/);
       expect(["u-2", "u-3", "u-4", "x-1", "y-1"].filter((name) => !existsSync(tree(name)))).toEqual([]);

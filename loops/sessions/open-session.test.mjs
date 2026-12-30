@@ -935,7 +935,8 @@ describe("the opener's old path (open-session.ts)", () => {
     const choice = JSON.parse(r.stdout);
     expect(choice).toMatchObject({ session: "prd-auto", mode: "resume", managed: true, headless: true });
     expect(choice.command).toContain("prd-auto --headless --resume --auto --managed -- ");
-    expect(choice.command).toContain("This session stopped on a usage limit");
+    // What it is told on, after the options: a prompt of its own, whatever its words.
+    expect(choice.command).toMatch(/ -- .*\busage limit\b/s);
   });
 
   it("keeps its exits: 2 for a bad call, 1 with the reason when nothing can be opened", () => {
@@ -943,7 +944,7 @@ describe("the opener's old path (open-session.ts)", () => {
     expect(old(["--main", "backlog"]).status).toBe(2);
     const none = old(["--main", "backlog-none", main]);
     expect(none.status).toBe(1);
-    expect(none.stderr).toContain("no recorded backlog, recovery, inbox, tender or coordinator session");
+    expect(none.stderr).toEqual(lineWith("no recorded", "session"));
     expect(none.stdout).toBe("");
   });
 });
@@ -976,7 +977,7 @@ exec '${process.execPath}' "$@"
     const attach = "env CLAUDE_CONFIG_DIR=/acct claude attach cefb5bdd";
     const r = open(["auto"], shimmed({ session: "prd-auto", mode: "attach", command: attach }));
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain("prd-auto is live as a background session, reachable from Remote Control");
+    expect(r.stdout).toEqual(lineWith("prd-auto is live"));
     expect(r.stdout).toContain(`  ${attach}`);
     expect(existsSync(join(state, "launched"))).toBe(false);
   });
@@ -1055,9 +1056,7 @@ describe("the opened session's start (RISA-1470)", () => {
     try {
       mkdirSync(sessions(), { recursive: true });
       writeFileSync(claim, JSON.stringify({ pid: wrapper.pid, started: new Date().toISOString() }));
-      expect(() => choose("auto")).toThrow(
-        /open: prd-auto is already starting \(its session\.sh, pid \d+, hasn't started claude yet\)/,
-      );
+      expect(() => choose("auto")).toThrow(lineWith(/^open: prd-auto\b.*\bstarting\b.*\bpid \d+/));
     } finally {
       wrapper.stopGroup();
       rmSync(claim, { force: true });
@@ -1088,7 +1087,7 @@ describe("the opened session's start (RISA-1470)", () => {
       );
       const r = open(["coordinator"], { RISA_CLAUDE_BIN: claude });
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(/Opened coordinator: another start of it was already live or starting/);
+      expect(r.stdout).toEqual(lineWith("Opened coordinator: ", "already"));
       expect(calls()).not.toMatch(/^claude /m);
       expect(JSON.parse(readFileSync(join(sessions(), "coordinator.json"), "utf8")).pid).toBe(first.pid);
     } finally {

@@ -96,7 +96,8 @@ describe("the backlog prompt's auto memory line", () => {
     expect(repo.line).toContain("2 entries");
     expect(repo.line).toContain(toMove(true));
     // The guide it points to is a section of the desk skill, naming the commands of the move.
-    const [, name] = /_([^_]+)_ in what risa doc desk prints/.exec(repo.line) ?? [];
+    expect(repo.line).toContain("risa doc desk");
+    const [, name] = /_([^_]+)_/.exec(repo.line) ?? [];
     expect(name).toBeDefined();
     const desk = readFileSync(new URL("../plugin/skills/desk/SKILL.md", import.meta.url), "utf8");
     const guide = sectionOf(desk, name ?? "") ?? "";

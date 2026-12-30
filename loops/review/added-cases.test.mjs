@@ -242,6 +242,27 @@ it("lists no row of a list in a function declared in a suite's body", () => {
   expect(told(helper("a"), helper("a", "b"))).toEqual([]);
 });
 
+it("tells the tables of two functions apart, though both go by one name", () => {
+  const file = (made, data) => [
+    'describe("s", () => {',
+    "  function register() {",
+    `    const ROWS = [${made}];`,
+    '    it.each(ROWS)("row %s", () => {});',
+    "  }",
+    "  function suites() {",
+    `    const ROWS = [${made}];`,
+    '    describe.each(ROWS)("a suite of %s", () => {});',
+    "  }",
+    "  function data() {",
+    `    const ROWS = [${data}];`,
+    "    return ROWS;",
+    "  }",
+    "});",
+  ];
+  expect(told(file('"a"', '"x"'), file('"a"', '"x", "y"'))).toEqual([]);
+  expect(told(file('"a"', '"x"'), file('"a", "b"', '"x"'))).toHaveLength(2);
+});
+
 it("finds the row of a table in a function that makes the cases itself, whatever its form", () => {
   const list = (names) => names.map((n) => `"${n}"`).join(", ");
   const forms = {

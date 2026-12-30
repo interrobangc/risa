@@ -13,6 +13,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
 import { env, loops, main, root, scripts, useDispatchRepo } from "./dispatch-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 describe("watcherAction", () => {
   it("starts one where it may run and none is live, stops a live one only when the watch is off", () => {
@@ -274,9 +275,7 @@ describe("the tick keeps the watcher alive", () => {
         const out = await tickWith({ home: leadIs(), watcher });
         expect(watcher.killed).toEqual([pid]);
         expect(watcher.spawned).toEqual([main]);
-        expect(out).toContain(
-          `messages: restarted the watcher (pid ${pid} -> 4242): its inbox store changed`,
-        );
+        expect(out).toEqual(lineWith(`pid ${pid} -> 4242`, "inbox store"));
         expect(JSON.parse(readFileSync(join(loops, WATCH_INBOX), "utf8"))).toEqual(moved);
       });
 

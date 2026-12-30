@@ -43,6 +43,7 @@ import {
   settingsOf,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -170,9 +171,7 @@ printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
       writeFileSync(brief, "Brief: the notes are in the store.\n");
       const r = rotateInto(pid);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain(
-        `Rotating prd-w: ending pid ${pid}, then a fresh headless session with the resume prompt.`,
-      );
+      expect(r.stdout).toEqual(lineWith("prd-w", `pid ${pid}`));
       expect((await s.done).code).toBe(143);
       // rotating was set before the kill, and the new session cleared it.
       expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid, rotating: true });

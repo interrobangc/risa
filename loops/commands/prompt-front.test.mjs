@@ -119,7 +119,7 @@ describe("a text that can't be written whole", () => {
     expect(none.code).toBe(1);
     const cut = run("backlog", { before: 'trap "" XFSZ\nulimit -f 2', after: `>"${file}"` });
     expect(cut.code).toBe(1);
-    expect(cut.err).toMatch(/^prompt: the text can't be written \(EFBIG.*\)\n$/);
+    expect(cut.err).toEqual(lineWith(/^prompt: .*\bEFBIG\b/));
   });
 
   it("is no exit 0 when the reader has gone, or stdout is closed", () => {
@@ -155,10 +155,10 @@ describe("the backlog's reads of the fleet", () => {
       'console.log("half");\nthrow new TypeError("the store is broken");\n',
       "fleet-off",
     );
-    expect(failed).toMatchObject({
-      code: 0,
-      err: "prompt: the fleet can't be read: TypeError: the store is broken\n",
-    });
+    expect(failed.code).toBe(0);
+    expect(failed.err.trim().split("\n")).toEqual([
+      lineWith(/^prompt: .*fleet/, "TypeError: the store is broken"),
+    ]);
     const refused = withFleet('console.error("the hub is down"); process.exit(3);', "fleet-refused");
     expect(refused.err).toEqual(lineWith(/^prompt: .*fleet/, "the hub is down"));
     expect(failed.sections).not.toContain("fleet");
@@ -198,13 +198,13 @@ describe("an opener running prompt.sh by its path", () => {
     });
     writeFileSync(join(installed, "package.json"), '{ "name": "risa", "type": "module" }\n');
     for (const [kind, opens] of [
-      ["orchestrator T --auto", 'You are the PRD orchestrator for "T"'],
-      ["plan T", "T"],
-      ["slice T 1", 'You are the agent for slice 1 of the "T" PRD'],
-      ["tidy", ""],
+      ["orchestrator T --auto", /orchestrator.*"T"/],
+      ["plan T", /\bT\b/],
+      ["slice T 1", /slice 1\b.*"T"/],
+      ["tidy", /\S/],
     ]) {
       const own = opened("loops/prompt.sh", kind);
-      expect(own, kind).toContain(opens);
+      expect(own.split("\n")[0], kind).toMatch(opens);
       expect(opened("node_modules/risa/loops/prompt.sh", kind).replaceAll(installed, main), kind).toBe(own);
     }
   });

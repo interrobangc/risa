@@ -30,6 +30,7 @@ import { tidy } from "../build/tidy.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./tidy-cli.ts", import.meta.url).pathname;
 const ASK_MJS = new URL("./ask-front.ts", import.meta.url).pathname;
@@ -194,7 +195,7 @@ describe("tidy-cli.ts and a moved asks folder", () => {
       const { dir, env } = checkout(["Rye?", "Spelt?"]);
       const listed = JSON.parse(ok(env, ["--json"]));
       expect(listed.safe.filter((/** @type {any} */ f) => f.kind === "asks")).toEqual([
-        expect.objectContaining({ target: dir, why: "2 ask files sent to the hub, moved 2d ago" }),
+        expect.objectContaining({ target: dir, why: lineWith(/^2 ask files\b/, "2d ago") }),
       ]);
       expect(files(dir)).toEqual(["a1.json", "a2.json"]);
 

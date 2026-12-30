@@ -21,6 +21,7 @@ import {
   settingsOf,
   shown,
 } from "./test-support/rotate-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 rotateSelfLanes();
 /** The main backlog session's record fields, for seededSession. */
@@ -93,9 +94,7 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
         expect(old.out).toContain(
           `Rotating backlog: pid ${old.pid} (the calling session): the fresh session opens ${as}.`,
         );
-        expect(old.out).toContain(
-          `this session (pid ${old.pid}) is about to be ended; a fresh headless backlog starts ${as}.`,
-        );
+        expect(old.out).toEqual(lineWith(`pid ${old.pid}`, as));
         expect((await old.s.done).code).toBe(143);
         expect(JSON.parse(stateFile("record-at-term"))).toMatchObject({ pid: old.pid, rotating: true });
         const fresh = record("backlog");

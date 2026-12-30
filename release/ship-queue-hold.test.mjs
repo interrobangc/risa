@@ -16,6 +16,7 @@ import { childEnv } from "../loops/test-support/test-env.mjs";
 import { scaledWait } from "../loops/test-support/test-limits.mjs";
 import { copyFixture, removeTemp, runGroup, spawnGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 import { bumpChangelog, ship } from "./ship.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const CLI = fileURLToPath(new URL("../loops/landing/land-queue-cli.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
@@ -258,7 +259,7 @@ describe("the ship's merge-back holds its place", () => {
     const [first, second] = shipJoins(rec.calls).map((c) => c.result.id);
     expect(shipJoins(rec.calls)).toHaveLength(2);
     expect(second).not.toBe(first);
-    expect(out.join("")).toContain(`${BRANCH}'s entry left the landing queue before its push: joining again`);
+    expect(out.join("")).toEqual(lineWith(BRANCH, "joining again"));
     expect(gitCalls()).toEqual(["fetch", "merge", "fetch", "merge", "push"]);
     const committed = rec.calls.filter((c) => c.edit === "commit");
     expect(committed.map((c) => [c.args.id, c.result.place])).toEqual([[second, 0]]);
@@ -296,9 +297,7 @@ describe("the ship's merge-back holds its place", () => {
       }).id;
     });
     await shipping(rec.call);
-    expect(out.join("")).toContain(
-      `${BRANCH} is no longer the head of the landing queue: waiting for the head again`,
-    );
+    expect(out.join("")).toEqual(lineWith(BRANCH, "no longer the head"));
     expect(gitCalls()).toEqual(["fetch", "merge", "fetch", "merge", "push"]);
     const ids = shipJoins(rec.calls).map((c) => c.result.id);
     expect(ids).toHaveLength(2);

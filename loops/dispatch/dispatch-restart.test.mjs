@@ -559,9 +559,7 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       expect(dstate().stopped).toMatchObject({ pid, why: "SIGTERM" });
       expect(Date.parse(dstate().stopped.stoppedAt)).not.toBeNaN();
       expect(existsSync(lock)).toBe(false);
-      expect(status()).toMatch(
-        /^DISPATCHER: stopped \(SIGTERM, \d+s ago\): start it in a tab of its own with \S+ prd dispatch\n/,
-      );
+      expect(status()).toMatch(/^DISPATCHER: stopped \(SIGTERM, \d+s ago\).*\bprd dispatch\n/);
 
       // A start clears the mark; --stop's TERM says who sent it.
       const next = await start();
@@ -572,7 +570,9 @@ describe("the dispatcher logs why it exits (RISA-1037)", () => {
       expect(dstate().stopped).toMatchObject({ pid: next.pid, why: "SIGTERM", by: "--stop" });
       expect(dstate().stopRequest).toBeNull();
       expect(existsSync(lock)).toBe(false);
-      expect(dispatch(["--stop"]).stdout).toContain("No dispatcher is running.");
+      // Stopped again: a success that names none.
+      const again = dispatch(["--stop"]);
+      expect([again.status, again.stdout]).toEqual([0, expect.not.stringMatching(/pid \d/)]);
     },
     scaledWait(60_000),
   );

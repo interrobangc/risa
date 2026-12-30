@@ -10,6 +10,7 @@ import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { inProcess } from "./test-support/in-process.ts";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const HERE = import.meta.dirname;
 const CLI = join(HERE, "check-plan.mjs");
@@ -493,7 +494,7 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       const over = commit({ [PLAN]: planWith("planned"), "lib/c.mjs": "export {};\n" });
       expect(await propose(over, "prd/wave")).toEqual([
         "components",
-        "capped at components: not the last wave; the last runs full",
+        lineWith("components", "last wave", "full"),
       ]);
       const own = ["full", "a file no rule covers (lib/c.mjs)"];
       // As today: a hotfix/ branch, data without waveTier.

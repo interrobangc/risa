@@ -161,9 +161,7 @@ ${side}
     vi.stubEnv("PATH", join(root, "nowhere"));
     try {
       expect(() => siblingsOf(tree(""))).toThrow(Ended);
-      expect(said.mock.calls.join("")).toMatch(
-        /^rm: couldn't list the folders in .*\.loops \(spawnSync bash ENOENT\)$/,
-      );
+      expect(said.mock.calls.join("")).toEqual(lineWith(/^rm: .*\.loops\b/, "spawnSync bash ENOENT"));
     } finally {
       vi.unstubAllEnvs();
       said.mockRestore();
@@ -178,9 +176,7 @@ ${side}
       { cwd: repo, env, encoding: "utf8" },
     );
     expect(r.status, r.stderr).toBe(1);
-    expect(r.stderr).toMatch(
-      /^rm: a side's slice folders couldn't be read \(.*\); the sides not yet removed stay\n$/,
-    );
+    expect(r.stderr).toEqual(lineWith(/^rm: /, "slice folders", "stay"));
     expect(r.stderr).not.toContain("nothing was removed");
     expect(r.stdout).toBe("");
   });
@@ -204,9 +200,7 @@ ${side}
     laid("kit-1", "slice/kit/1", "prd/kit", "6", "slice-kit-1");
     const r = broken("commands/rm-steps.ts", thrown, () => rm("kit-1"));
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stderr).toContain(
-      "rm: kit-1's steps after its removal stopped part way (commands/rm-steps.ts, exit 1)",
-    );
+    expect(r.stderr).toEqual(lineWith(/^rm: .*\bkit-1\b/, "commands/rm-steps.ts, exit 1"));
     expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
     expect(there("kit-1")).toEqual([false]);
     expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");

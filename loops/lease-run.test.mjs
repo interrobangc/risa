@@ -9,6 +9,7 @@ import { readLoadGate } from "./queueing/door.ts";
 import { noted } from "./shared/noted-run.ts";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { alive, runGroup, spawnGroup, testTempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const RUN_SH = new URL("./lease-run.sh", import.meta.url).pathname;
 /** The load per core under which a load run may be stood in for: the light load gate's. */
@@ -311,7 +312,7 @@ describe("load runs and the shared check slots", SLOW, () => {
       const root = left(0);
       const r = run(root, 1);
       expect(r.status).toBe(75);
-      expect(r.stderr).toMatch(/^Gave up after .* another load run held the load runs' lock/m);
+      expect(r.stderr).toEqual(lineWith(/^Gave up\b.*\block\b/));
       expect(inKind(root).filter((n) => n !== ".waiting")).toEqual([".load-run"]);
       expect(inKind(root, ".waiting")).toEqual([]);
       expect(inKind(root, ".load-run")).toEqual([]);

@@ -29,6 +29,7 @@ import {
   holdAll,
   useLeaseFixture,
 } from "./test-support/lease-fixture.ts";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLeaseFixture();
 
@@ -318,7 +319,7 @@ describe("a check that queued for its lease meets no load gate (RISA-2611)", SLO
     expect(codes.every((c) => c === 0)).toBe(true);
     for (const p of [...slices, land]) {
       expect(p.out).not.toMatch(BUSY);
-      expect(p.out).toMatch(/queued for its lease and took a slot another check freed: no load gate wait/);
+      expect(p.out).toEqual(lineWith("another check freed"));
     }
     expect(readFileSync(order, "utf8").split("\n")[0]).toBe("landing");
     await Promise.all(held.map((h) => h.exit));

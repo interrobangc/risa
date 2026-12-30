@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
 
@@ -168,7 +169,7 @@ else console.log(process.env.ITEMS ?? "[]");
     branch({ "lib/c.ts": "3", "plans/throwaway-x-plan.md": PLAN(DONE) });
     ({ r, set } = landLocal([landedItem, { id: "B-2", status: "triaged" }]));
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Not marking throwaway-x done: no slice is left, but B-2 aren't landed");
+    expect(r.stdout).toEqual(lineWith("Not marking throwaway-x done", "B-2"));
     expect(set).toBe("");
   });
 });

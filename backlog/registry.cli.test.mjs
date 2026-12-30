@@ -212,7 +212,7 @@ describe("backlog prd", () => {
     expect(pending[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING$/);
     expect(pending.slice(1, -1).map((l) => l.split(/\s+/)[0])).toEqual(["beta", "gamma", "fixes-x", "delta"]);
     expect(pending.join("\n")).not.toContain("scripts/loops/");
-    expect(pending.at(-1)).toMatch(/^2 done or held: .*prd list --all lists them$/);
+    expect(pending.at(-1)).toEqual(lineWith(/^2\b/, "prd list --all"));
   });
 
   // A fresh session's read stays small however many topics are done (RISA-1999).
@@ -220,7 +220,7 @@ describe("backlog prd", () => {
     const deflt = await list();
     expect(deflt[0]).toMatch(/^PRD\s+STATE\s+FLAGS\s+AFTER\s+WAITING\s+HOT FILES$/);
     expect(topics(deflt.slice(0, -1))).toEqual(["PRD", "beta", "epsilon", "gamma", "fixes-x", "delta"]);
-    expect(deflt.at(-1)).toMatch(/^1 done: .*prd list --all lists them$/);
+    expect(deflt.at(-1)).toEqual(lineWith(/^1\b/, "prd list --all"));
     expect(deflt.join("\n")).toContain("scripts/loops/, src/x.ts");
     expect(topics(await list("--all"))).toEqual([
       "PRD",

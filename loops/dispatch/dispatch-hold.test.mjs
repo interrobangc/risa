@@ -29,6 +29,7 @@ import {
 } from "./dispatch-fixture.mjs";
 import { syncPause } from "./pause-here.ts";
 import { logEntry } from "./log.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const load = createRequire(import.meta.url);
 const IDS = backlogIds({ backlog: { idPrefix: "RISA", formerIdPrefix: "B" } });
@@ -456,7 +457,7 @@ describe("in the dispatcher's repo", () => {
           throw new HubDown("the hub can't serve the releases");
         });
         expect(lines.split("\n").filter((l) => l.startsWith("pause kept:"))).toEqual([
-          "pause kept: couldn't read the releases for RISA-1403 (the hub can't serve the releases)",
+          lineWith(/^pause kept: /, "RISA-1403", "the hub can't serve the releases"),
         ]);
         expect(dstate().paused).toEqual(PAUSED);
         expect(reports()).toHaveLength(0);

@@ -12,6 +12,7 @@ import { startOf } from "../shared/processes.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 useJobs();
 const compileCache = useCompileCache();
@@ -305,10 +306,7 @@ describe("a heavy command (RISA-5772)", () => {
       return [r.status, r.stderr];
     };
     expect(looks(process.pid)).toEqual([0, ""]);
-    expect(looks(process.pid, "stat=")).toEqual([
-      1,
-      expect.stringMatching(/^job: its wait, pid \d+, can't be read \(ps failed \(exit 2\)\)/),
-    ]);
+    expect(looks(process.pid, "stat=")).toEqual([1, lineWith(/^job: .*\bpid \d+/, "ps failed (exit 2)")]);
     // Its holder's read failing says nothing of it: its pid runs, so the lease is still held (RISA-5858).
     expect(looks(process.pid, "command=")).toEqual([
       0,

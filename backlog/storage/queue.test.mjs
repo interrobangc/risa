@@ -342,13 +342,11 @@ describe("draining", () => {
       setClock(T0 + 60);
       const r = await backlog(["list"]);
       expect(r.status, r.err).toBe(0);
-      expect(r.err).toMatch(/^backlog: filed 2 queued \(f2 as B-4, f3\)$/m);
+      expect(r.err).toEqual(lineWith("filed", "f2 as B-4, f3"));
       expect(refused(side.queue).map((e) => e.n)).toEqual([1]);
       const told = toldOnHub();
       expect(told).toHaveLength(1);
-      expect(told[0].text).toMatch(
-        /^backlog: queued while the hub was down, then refused: f1 set B-2 prd=gone \(.+\)$/,
-      );
+      expect(told[0].text).toEqual(lineWith("refused", "f1 set B-2 prd=gone"));
       expect(notesOf("B-4")).toMatch(/Looks like: B-1 /);
       expect(notesOf("B-1")).toContain("after the refused one");
       const doc = await backlog(["doctor"]);

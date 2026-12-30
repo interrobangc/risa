@@ -370,6 +370,7 @@ describe("risa job", () => {
     await until(() => readFileSync(join(dir, `${id}.log`), "utf8") === "started\n");
     const w = cli(["wait", id, "--timeout", "0.2"]);
     expect(w.status).toBe(75);
+    expect(w.out).toMatch(/^started\n/);
     expect(w.out).toEqual(lineWith("still running", `risa job wait ${id}`));
     expect(readRecord(dir, id).state).toBe("running");
     const ended = startJob(["--", "bash", "-c", "echo hi; exit 3"]);

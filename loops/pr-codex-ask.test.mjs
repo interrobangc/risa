@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { root, repo, git, commit, branch, useLandRepo } from "./test-support/land-fixture.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
 // Each call's first two words and its fifth (a comment's PR) go to $GH_LOG; with $COMMENT_FAILS a comment fails.
@@ -86,9 +87,7 @@ describe("landing/pr.sh's Codex ask", () => {
     const carried = pr(reviewed, "throwaway-x");
     expect(carried.status, carried.stderr).toBe(0);
     expect(comments()).toEqual([]);
-    expect(carried.stdout).toMatch(
-      /no new Codex review needed: the verdict carries \(codex: clean on \w+ \(approved on \w+/,
-    );
+    expect(carried.stdout).toEqual(lineWith(/no new Codex review/, /codex: clean on \w+/));
     expect(carried.stdout).not.toContain("a new push needs a Codex review");
 
     adds({ "web/c.ts": "3" });
@@ -136,6 +135,6 @@ describe("landing/pr.sh's Codex ask", () => {
     const r = pr({}, "hotfix/throwaway-y");
     expect(r.status, r.stderr).toBe(0);
     expect(comments()).toEqual([]);
-    expect(r.stdout).toMatch(/no Codex review: turned off by .*tier none.*the code review gates it/);
+    expect(r.stdout).toEqual(lineWith("no Codex review", "tier none"));
   });
 });

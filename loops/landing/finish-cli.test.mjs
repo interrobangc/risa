@@ -20,6 +20,7 @@ import {
 } from "../test-support/finish-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The hook limit follows the load as this file starts, not only as the run did.
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -226,9 +227,7 @@ describe("the close-out sweep", () => {
   it("finish lands a done topic's in-progress item with the close-out note and marks the topic done; another topic's is left alone", () => {
     const r = finish(["swp"]);
     expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-    expect(r.stdout).toContain(
-      `Close-out: no slice of swp is left, so its in-progress items landed: ${ids.swp}`,
-    );
+    expect(r.stdout).toEqual(lineWith(/^Close-out: .*\bswp\b/, ids.swp));
     const it = item(ids.swp);
     expect(it.status).toBe("landed");
     expect(it.notes).toMatch(/Close-out \(\d{4}-\d\d-\d\d, [^)]+\): its topic is done\./);
@@ -246,9 +245,7 @@ describe("the close-out sweep", () => {
 
     const r = rm("tri");
     expect(r.status).not.toBe(0);
-    expect(r.stdout).toContain(
-      `Close-out: no slice of tri is left, so its in-progress items landed: ${ids.triIp}`,
-    );
+    expect(r.stdout).toEqual(lineWith(/^Close-out: .*\btri\b/, ids.triIp));
     expect(r.stdout).toContain(`Not marking tri done: ${ids.triT} aren't landed yet`);
     expect(item(ids.triIp).status).toBe("landed");
     expect(item(ids.triT).status).toBe("inbox");

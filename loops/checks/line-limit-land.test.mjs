@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { GH_CI, commit, config, git, repo, root, useLandRepo } from "../test-support/land-fixture.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 useLandRepo();
 
@@ -98,8 +99,8 @@ describe("land's splits step", () => {
         .map((a) => a.slice(0, 3))
         .sort(),
     ).toEqual([
-      ["add", "chore", "Split web/big.ts: pushed past the line limit by throwaway-x"],
-      ["add", "chore", "Split web/new.ts: pushed past the line limit by throwaway-x"],
+      ["add", "chore", lineWith("web/big.ts", "throwaway-x")],
+      ["add", "chore", lineWith("web/new.ts", "throwaway-x")],
     ]);
   });
 
@@ -137,7 +138,7 @@ describe("land's splits step", () => {
     expect(merge).toBeTruthy();
     expect(git("rev-list", "--first-parent", "dev").split("\n")).not.toContain(merge);
     expect(adds().map((a) => a.slice(0, 3))).toEqual([
-      ["add", "chore", "Split web/big.ts: pushed past the line limit by throwaway-x"],
+      ["add", "chore", lineWith("web/big.ts", "throwaway-x")],
     ]);
     expect(r.stderr + r.stdout).not.toContain("couldn't find the merge");
   });
@@ -166,10 +167,8 @@ describe("land's splits step", () => {
     const r = run({ ADD_FAIL: "1" }, ...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(r.stderr).toContain("the hub didn't answer");
-    expect(r.stderr).toContain("split items for files pushed past the line limit weren't filed");
+    expect(r.stderr).toEqual(lineWith("split", "weren't filed"));
     const [file] = readdirSync(join(repo, "to-test"));
-    expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain(
-      "The split items for files pushed past the line limit weren't filed",
-    );
+    expect(readFileSync(join(repo, "to-test", file), "utf8")).toEqual(lineWith("split", "weren't filed"));
   });
 });

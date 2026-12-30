@@ -41,6 +41,7 @@ import {
   loops,
   copyHub,
 } from "./dispatch-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 describe("the machine config's headless", () => {
   it("accepts a list of plan, prd, slice and side, and refuses any other kind or a string", () => {
@@ -48,7 +49,7 @@ describe("the machine config's headless", () => {
     expect(machineProblems({ repos: [], headless: ["plan", "prd"] })).toEqual([]);
     for (const bad of [["backlog"], "plan"])
       expect(machineProblems({ repos: [], headless: bad })).toEqual([
-        "headless: must be a list of plan, prd, slice and side (the kinds started headless)",
+        lineWith(/^headless: .*\bplan, prd, slice and side\b/),
       ]);
   });
 });

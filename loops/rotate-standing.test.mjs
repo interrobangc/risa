@@ -32,6 +32,7 @@ import {
   stopBackground,
   useRotateRepo,
 } from "./test-support/rotate-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 // The hook limit follows the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -120,9 +121,7 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       const log = join(main, "..", "standing-run-log.jsonl");
       const r = run("commands/cli.ts", ["rotate", "fx"], { ...caps, RISA_RUN_LOG: log });
       expect(r.status).toBe(0);
-      expect(r.stdout).toContain(
-        "Closing prd-fx instead of rotating: 2 waiting (1 more a feature), under the wave minimum of 3",
-      );
+      expect(r.stdout).toEqual(lineWith("Closing prd-fx", /\b2 waiting\b/, /\b1 more\b/, "minimum of 3"));
       expect(r.stdout).toContain("Removed fx");
       expect(r.stdout).not.toContain("Rotating prd-fx");
       expect(r.stdout).not.toContain("sessions/rotate-into.sh");
@@ -301,8 +300,8 @@ ${owner ? `- owner: ${owner}\n` : ""}`;
       writeFileSync(join(goes, "fx.json"), JSON.stringify({ by: "user", why: "ship it", at: "x" }));
       await rotates();
       expect(existsSync(join(goes, "fx.json"))).toBe(false);
-      expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toContain(
-        "fx: a wave below the wave minimum on the user's go (ship it); the go is spent",
+      expect(readFileSync(join(loops, ".dispatch.log"), "utf8")).toEqual(
+        lineWith(/\bfx: /, "(ship it)", "spent"),
       );
 
       writeFileSync(join(main, "plans/backlog.md"), registry(item("B-1", "fx", "in-progress", "prd/fx")));
