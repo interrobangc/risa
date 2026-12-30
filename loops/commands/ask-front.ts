@@ -200,7 +200,7 @@ import {
   askNamed,
   getAsk,
   hubOut,
-  noOrderOnCard,
+  noOrderOn,
   queueEntries,
   resolveReply,
   waitAsk,
@@ -274,7 +274,8 @@ async function answer(argv: string[]) {
   const picked = ask ? resolveReply(ask.options, reply.trim()) : reply;
   const project = typeof at === "string" ? null : at.project;
   if (word && "order" in word) {
-    if (ask?.card === true) fail(noOrderOnCard(askNamed(at, id)));
+    const orderless = noOrderOn(askNamed(at, id), ask?.card === true, picked);
+    if (orderless) fail(orderless);
     // Written on its own ask, where an older release would read it as the user's own answer.
     if (project && !keepsWordIn(project)) fail(noOrderThere(askNamed(at, id)));
   }

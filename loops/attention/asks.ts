@@ -15,7 +15,7 @@ import {
   isUsers,
   markNeedsUser,
   needsUser,
-  noOrderOnCard,
+  noOrderOn,
   nowIso,
   sameStandingReport,
   validateAsk,
@@ -208,7 +208,8 @@ export function answerAsk(
         throw new AskError(
           `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
         );
-      if (word && "order" in word && ask.card === true) throw new AskError(noOrderOnCard(name));
+      const orderless = word && "order" in word ? noOrderOn(name, ask.card === true, answer) : null;
+      if (orderless) throw new AskError(orderless);
       const exempt = settled || (closeOut && ask.session === TENDER_ASKER && coordinatorsOwn(ask));
       if (users && session && !word && !acceptedBy && !exempt)
         throw new AskError(wordAsked(name, ask.card === true));

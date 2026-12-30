@@ -230,16 +230,25 @@ export const inOneWait = (ask: Partial<Ask>, session: string): boolean =>
  */
 export const isUsers = (ask: Ask): boolean => needsUser(ask) || ask.card === true || ask.defaults === false;
 
-/** Why a card takes no standing order, whoever answers it. */
-export const noOrderOnCard = (name: string): string =>
-  `${name} is a card: a standing order alone never approves one; it takes the user's own words (--said "<their words>")`;
+/**
+ * Why ANSWER to the ask NAME, a card or not, can't be given on a standing order, whoever gives it, or null. A yes to a
+ * tag proposal (`Tag v<x>`) is one: v0.60.0's dispatcher ships on that text alone, whatever else the ask holds.
+ */
+export const noOrderOn = (name: string, card: boolean, answer: string): string | null => {
+  const own = `it takes the user's own words (--said "<their words>")`;
+  if (card) return `${name} is a card: a standing order alone never approves one; ${own}`;
+  return /^\s*tag v\d/i.test(answer)
+    ? `${name} proposes a release: a standing order alone never says yes to one; ${own}`
+    : null;
+};
 
 /** What a session is told that answers the user's question NAME with no word of theirs. */
 export const wordAsked = (name: string, card: boolean): string =>
   `${name} is the user's to answer, and nothing was answered: add their words, --said "<what they said>"${card ? "" : ", or a standing order of theirs that covers it, --order <p-id>"}; with ${card ? "none" : "neither"}, relay the question to them`;
 
 /** Decided for the user, not by them: defaulted after no answer, settled by a triager, or answered on a standing order. */
-export const decidedForYou = (ask: Ask | null): boolean => ask?.defaulted === true || ask?.settled === true;
+export const decidedForYou = (ask: Ask | null): boolean =>
+  ask?.defaulted === true || ask?.settled === true || !!ask?.onOrder;
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask: Ask): boolean => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;

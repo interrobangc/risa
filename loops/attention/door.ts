@@ -45,7 +45,7 @@ export {
   isUsers,
   markNeedsUser,
   needsUser,
-  noOrderOnCard,
+  noOrderOn,
   nowIso,
   openNotice,
   sameStandingReport,

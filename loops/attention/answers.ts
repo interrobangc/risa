@@ -10,6 +10,7 @@
 // that gave none; absent, the user's own answer, the console's or an older release's. It is judged again by the ask.
 // One with an order, or none, keeps the ask's time in `wordAskedAt` alone, a field v0.60.0 and older don't read: their
 // dispatcher, which would drop the word and take the answer for the user's own, finds no time and applies nothing.
+// A terminal on such a release doesn't see that the entry waits either: a second answer it files is refused as it is applied.
 // `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
 // that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
 // applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.

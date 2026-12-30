@@ -15,8 +15,8 @@ import { USAGE } from "./fleet-front.ts";
 import { STALE_MS, formatFleet } from "./fleet-text.ts";
 import { MAX_ROW_LANES } from "../scheduling/caps.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
-import { digestOf, digestStep, digestText } from "../fleet/fleet-digest.ts";
-import { parseAnswers } from "../attention/answers.ts";
+import { digestOf, digestStep } from "../fleet/fleet-digest.ts";
+import { hubCall } from "../store/hub.ts";
 import { runAsync } from "../test-support/run-async.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 
@@ -391,16 +391,17 @@ describe("formatFleet", () => {
 describe("fleet answer on the user's question, from a session (RISA-5747)", () => {
   const sessions = join(root, "word-sessions");
   /** PROJECT's digest, listing a question of the user's, one that isn't and a card; OLD: as an older release writes it. */
-  const project = (/** @type {string} */ name, old = false) => {
+  const project = async (/** @type {string} */ name, old = false) => {
     const ask = (/** @type {string} */ id, /** @type {boolean} */ users, card = false) => ({
       ...facts(name).asks[0],
       id,
       card,
       ...(old ? {} : { users }),
     });
-    const asks = [ask("a1", true), ask("a2", false), ask("a3", true, true)];
+    const tag = { ...ask("a4", true), options: ["Tag v0.2.0", "Not yet"] };
+    const asks = [ask("a1", true), ask("a2", false), ask("a3", true, true), tag];
     const digest = digestOf({ project: name, machine: "mac-a", now: START, facts: { ...facts(name), asks } });
-    writer.write(`${name}.status.json`, () => digestText(digest), "digest", { log: () => {} });
+    await setDigest(hubUrl, /** @type {any} */ (digest));
   };
   const answer = (/** @type {string[]} */ args, over = {}) =>
     runAsync(process.execPath, [FLEET, "--main", bakery, "answer", ...args], {
@@ -409,14 +410,20 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
       env: { ...env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog", ...over },
     });
   /** What waits for NAME's dispatcher, by ask. */
-  const filed = (/** @type {string} */ name) =>
-    Object.fromEntries(parseAnswers(writer.read(`${name}.answers.json`)).answers.map((e) => [e.id, e]));
+  const filed = (/** @type {string} */ name) => {
+    const list = hubCall(
+      "answers.list",
+      { project: name },
+      { env: { ...process.env, RISA_HUB_URL: hubUrl } },
+    );
+    return Object.fromEntries((list[name]?.answers ?? []).map((/** @type {any} */ e) => [e.id, e]));
+  };
 
-  beforeAll(() => {
+  beforeAll(async () => {
     mkdirSync(sessions, { recursive: true });
     writeFileSync(join(sessions, "hotfix-jar.json"), JSON.stringify({ kind: "hotfix", pid: 4242 }));
-    for (const name of ["larder", "scullery"]) project(name);
-    project("attic", true);
+    for (const name of ["larder", "scullery"]) await project(name);
+    await project("attic", true);
     const by = { machine: "mac-a", project: "bakery", session: "backlog" };
     const pref = (/** @type {string} */ id, droppedAt = /** @type {string | null} */ (null)) => ({
       id,
@@ -432,22 +439,23 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
     });
   });
 
-  it("files nothing with no word, a dropped order, or an order on a card", async () => {
+  it("files nothing with no word, a dropped order, or an order on a card or a tag proposal's yes", async () => {
     const byPid = { RISA_SESSION_NAME: "", RISA_SESSION_PID: "4242" };
     const tried = await Promise.all([
       answer(["larder", "a1", "1"]),
       answer(["larder", "a1", "1"], byPid),
       answer(["larder", "a1", "1", "--order", "p2"]),
       answer(["larder", "a3", "1", "--order", "p1"]),
+      answer(["larder", "a4", "1", "--order", "p1"]),
     ]);
-    expect(tried.map((r) => r.status)).toEqual([1, 1, 1, 1]);
+    expect(tried.map((r) => r.status)).toEqual([1, 1, 1, 1, 1]);
     for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
     expect(tried[2].stderr).toContain("was dropped at");
     expect(filed("larder")).toEqual({});
   });
 
   it("files the word with the answer, by the session it was given in, and none for the user's own", async () => {
-    // One at a time: each is one write of the same file.
+    // One at a time: each is one entry of the same list.
     const byPid = { RISA_SESSION_NAME: "", RISA_SESSION_PID: "4242" };
     for (const [args, over] of /** @type {const} */ ([
       [["a1", "1", "--order", "p1"], {}],
