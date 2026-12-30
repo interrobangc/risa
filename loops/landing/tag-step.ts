@@ -16,17 +16,14 @@
 //                         ids, at }` (a "Not yet"'s `notYet` kept beside it). It waits, one
 //                         line, while a ship holds the ship lock (shipHeld: one the dispatcher
 //                         didn't route) or origin holds a `v*` tag above `main`'s newest (a ship's
-//                         release branch not merged back yet; an unread origin doesn't wait). An open
-//                         question whose version no longer fits what landed since (a breaking change, a
-//                         topic closed, a revert) is changed in place to the one that does; with every
-//                         fix taken back it is dismissed (RISA-5896). It
+//                         release branch not merged back yet; an unread origin doesn't wait). It
 //                         catches its own errors (a down hub among them): one line, no state
 //                         changed, the next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
 // The dispatcher hands in its session's name (ASKER) and its state's writer (UPDATE). Git, the items, the
 // sessions and the asks are injected in tests.
-import { changeAsk, createAsk as createAskDefault, dismissUnanswered } from "../attention/door.ts";
+import { createAsk as createAskDefault } from "../attention/door.ts";
 import { whoIsLive } from "../sessions/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
@@ -42,15 +39,7 @@ import {
   newestTag,
   shipHeld,
 } from "./tag-facts.ts";
-import {
-  TAG_TOPIC,
-  breakingSince,
-  closedSince,
-  nextVersion,
-  proposalDue,
-  proposalText,
-  tagOptions,
-} from "./tag-rules.ts";
+import { NOT_YET, TAG_TOPIC, breakingSince, closedSince, proposalDue, proposalText } from "./tag-rules.ts";
 
 /** A change to the dispatcher's state. */
 export type StateFn = (s: Record<string, any>) => void;
@@ -96,9 +85,7 @@ export function tagStep(
   const { env = process.env, asker, update, out, ref = "main", createAsk = createAskDefault } = opts;
   const now = opts.now ?? g.facts.now;
   const prior = g.state.tagProposal ?? null;
-  // One open proposal or ship at a time: its answer or tag clears it. A proposal whose version no longer fits what
-  // landed is changed to the one that does, below (RISA-5896).
-  if (prior?.ship) return;
+  if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
   try {
     // A ship the dispatcher didn't route holds the lock.
     const ships = shipsDirOf(env.RISA_MAIN || p.main, env);
@@ -132,56 +119,19 @@ export function tagStep(
     const fixes = landed
       .filter((l) => isFix(l.item))
       .map(({ id, at, item }) => ({ id, title: item.title, at }));
-    const breaking = breakingSince(messages);
-    const closedNow = () => closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits);
-    const features = landed
-      .filter(({ item }) => item.type === "feature" && !isFix(item))
-      .map(({ id, item }) => ({ id, title: item.title }));
-    if (prior?.ask) {
-      if (!fixes.length) {
-        // Kept first: cut off after the dismissal, the next tick's answer step doesn't take it for a Not yet.
-        update((s) => void (s.tagProposal && (s.tagProposal.withdrawing = true)));
-        if (!dismissUnanswered(p.asks, prior.ask, { now }).written) return;
-        update((s) => {
-          const notYet = s.tagProposal?.notYet;
-          if (notYet) s.tagProposal = { notYet };
-          else delete s.tagProposal;
-        });
-        out(`tag proposal ${prior.ask}: withdrawn, as every fix it was for was taken back`);
-        return;
-      }
-      if (prior.withdrawing) update((s) => void delete s.tagProposal?.withdrawing);
-      const closed = closedNow();
-      const version = nextVersion(lastTag, breaking, closed.length > 0);
-      if (version === prior.version) return;
-      // The same question, never a new one: a yes on its way to it, by number or words, still finds it open.
-      const text = proposalText({ version, lastTag, breaking, closed, fixes, features });
-      const { written } = changeAsk(p.asks, prior.ask, (a) =>
-        a.answeredAt || a.doneAt
-          ? null
-          : {
-              ...{ ...a, text, options: tagOptions(version) },
-              // One relayed already is relayed again, as what it offers is another version.
-              ...(a.relayedAt ? { relayedAt: null, pushedAt: null } : {}),
-            },
-      );
-      if (!written) return;
-      const earlier = [...(prior.earlier ?? []), prior.version];
-      update(
-        (s) => void Object.assign((s.tagProposal ??= {}), { version, earlier, ids: fixes.map((f) => f.id) }),
-      );
-      out(`tag proposal ${prior.ask}: now v${version}, not v${prior.version}, by what landed since`);
-      return;
-    }
     if (!fixes.length) return;
+    const breaking = breakingSince(messages);
     // The topics are read only once a proposal is due, and may still make it a minor.
     const closed: string[] = [];
     const judge = () =>
       proposalDue({ fixes, lastTag, breaking, closed, open: false, notYet: prior?.notYet ?? null, now });
     if (!judge()) return;
-    closed.push(...closedNow());
+    closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits));
     const due = judge();
     if (!due) return;
+    const features = landed
+      .filter(({ item }) => item.type === "feature" && !isFix(item))
+      .map(({ id, item }) => ({ id, title: item.title }));
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));
     const ask = createAsk(p.asks, {
@@ -189,7 +139,7 @@ export function tagStep(
       topic: TAG_TOPIC,
       session: asker,
       text: proposalText({ version: due.version, lastTag, breaking, closed, fixes, features }),
-      options: tagOptions(due.version),
+      options: [`Tag v${due.version}`, NOT_YET],
       recommended: null,
       defaults: false,
       blocks: "no",

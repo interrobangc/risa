@@ -49,7 +49,6 @@ import {
   sessionsDirOf,
 } from "../sessions/door.ts";
 import { compareVersions } from "../shared/versions.ts";
-import { tagVersion } from "./tag-rules.ts";
 import type { ReportSignal } from "./report-signal.ts";
 import { shipsDirOf } from "./ship-place.ts";
 import {
@@ -253,9 +252,7 @@ export function answerStep(
       out(`tag v${version}: no tag yet; ${routed(again)} again (${refiles + 1} of ${MAX_REFILES})`);
       return;
     }
-    const { ask: id, ids = [] } = prior;
-    // By the ask itself: tagStep changes that first, then the state.
-    const version = tagVersion(getAsk(p.asks, id)?.options?.[0]) ?? prior.version;
+    const { ask: id, version, ids = [] } = prior;
     const lastTag = newestTag(git, "main");
     if (lastTag && compareVersions(`v${version}`, lastTag) <= 0) {
       try {
@@ -269,9 +266,7 @@ export function answerStep(
     }
     const ask = getAsk(p.asks, id);
     if (ask && !ask.answeredAt && !ask.doneAt) return; // still awaits the user
-    // A yes in the words of a version it offered before is a yes: what is tagged goes by what landed.
-    const yes = tagVersion(ask?.answer);
-    if (ask?.answeredAt && yes && [version, prior.version, ...(prior.earlier ?? [])].includes(yes)) {
+    if (ask?.answeredAt && ask.answer === `Tag v${version}`) {
       const answered = ask.answeredAt ?? null;
       // A ship already under way for this yes (the backlog session's or the coordinator's task,
       // or a run holding the lock) gets no second task: the kept ship clears on the tag and
@@ -301,12 +296,6 @@ export function answerStep(
         ship: { version, proposal: id, ids, answered, ...first, at: new Date(now).toISOString(), refiles: 0 },
       });
       out(`tag v${version}: the user said yes; ${routed(first)} (task ${shipRequestName(version)})`);
-      return;
-    }
-    // tagStep's own dismissal, or one it raced, with every fix taken back: nothing is left for a Not yet to keep.
-    if (prior.withdrawing && ask?.doneAt && !ask.answeredAt) {
-      keep({});
-      out(`tag proposal ${id}: withdrawn, as every fix it was for was taken back`);
       return;
     }
     // "Not yet", a dismissal, any other answer or a vanished ask: no yes, so no tag.
