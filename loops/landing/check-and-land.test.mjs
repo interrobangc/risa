@@ -1308,33 +1308,62 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
   });
 
-  it("says how long a slow step took, and the wait for its lease alone, of a check that failed too (RISA-5849)", async () => {
-    expect(tookLine("static check", 323, 282)).toMatch(/static check\b.*\b323 s.*\b282 s/);
-    expect(tookLine("static check", 40, 1)).toMatch(/40 s$/);
-    expect(tookLine("sync", 2)).toBe(null);
-    // 40 s go by before the check asks for its lease, and its command's mark says its turn came 20 s after that.
-    const real = Date.now.bind(Date);
-    let ahead = 0;
-    vi.spyOn(Date, "now").mockImplementation(() => real() + ahead);
+  /** In a lease's script: drops its words up to the command's, and fails when no -- parts them. */
+  const TO_COMMAND = 'while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done; [ $# -gt 0 ] || exit 9; shift';
+
+  it("says how long it took, and its wait for a lease alone, however short and of a check that failed too (RISA-5849, RISA-5959)", async () => {
+    expect(tookLine("static check", 40, 0)).toMatch(/40 s$/);
+    expect(tookLine("static check", 4, 4)).toBe(null);
+    // The clock stands still but for two moments: 40 s go by while the branch's changes are read, before
+    // the lease is asked for, and 20 s from there to the check's end. Its turn came 4 s after the asking.
+    const start = 1_800_000_000;
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const slow = `#!/bin/sh
+case "$*" in *"diff --name-only --no-renames "*...HEAD) touch "$CASE/own-read" ;; esac
+exec "${real}" "$@"
+`;
+    writeFileSync(join(at, "bin/git"), slow, { mode: 0o755 });
     on(
       "lease",
-      `while [ "$1" != -- ]; do shift; done; : > "$5"
-perl -e 'utime time + 60, time + 60, shift' "$5"; exit 2`,
+      `${TO_COMMAND}; : > "$4"
+perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked"; exit 2`,
+    );
+    const past = (/** @type {string} */ mark) => existsSync(join(kase, mark));
+    vi.spyOn(Date, "now").mockImplementation(
+      () => (start + (past("checked") ? 60 : past("own-read") ? 40 : 0)) * 1000,
     );
     const lines = [];
+    // What the step's start is: nothing read the branch's changes before it.
+    const early = [];
     const out = (/** @type {string} */ line) => {
       lines.push(line);
-      if (line === "check-and-land: static check") ahead = 40_000;
+      if (line === "check-and-land: static check") early.push(past("own-read"));
     };
     expect((await land([], { out })).code).toBe(1);
-    expect(lines.find((l) => l.includes("static check: took"))).toMatch(/\b(19|20|21) s of it waiting/);
+    expect(early).toEqual([false]);
+    expect(lines.find((l) => l.includes("static check: took"))).toMatch(/took 60 s, 4 s of it waiting/);
+  });
+
+  it("leaves its wait out of what a slow look-up of the open PR says of its time (RISA-5960)", async () => {
+    git(wt, "push", "-q", "origin", "prd/t");
+    writeFileSync(join(kase, "pr-open"), "");
+    const slow = GH.replace('"pr list")', '"pr list") touch "$CASE/looked";');
+    writeFileSync(join(at, "bin/gh"), slow, { mode: 0o755 });
+    // Its turn, by its mark, comes a minute after it asks.
+    on("lease", `${TO_COMMAND}; "$@" && perl -e 'utime time + 60, time + 60, shift' "$4"`);
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => real() + (existsSync(join(kase, "looked")) ? 40_000 : 0));
+    const r = await land(["--stop-at-ready"]);
+    expect(r.code, r.text).toBe(0);
+    expect(calls()).not.toContain("pr");
+    expect(r.text).toMatch(/^check-and-land: pr: took [4-9]\d s$/m);
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
     // The mark its command makes once its turn has come, put back 100 s: the time is read from that alone.
     on(
       "lease",
-      `printf '%s\\n' "$*" >> "$CASE/leased"; while [ "$1" != -- ]; do shift; done; shift
+      `printf '%s\\n' "$*" >> "$CASE/leased"; ${TO_COMMAND}
 [ ! -e "$4" ] || exit 9; "$@"; rc=$?; perl -e 'utime time - 100, time - 100, shift' "$4"; exit $rc`,
     );
     await land(["--stop-at-ready"]);

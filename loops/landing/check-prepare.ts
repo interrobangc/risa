@@ -90,11 +90,11 @@ const TIMED_FROM = 5;
 
 /**
  * What a prepare step says of its SECONDS, so that a slow start is told from the landing's log alone
- * (RISA-5849), and of the WAITED ones among them until its lease was given. Null: too short.
+ * (RISA-5849), and of the WAITED ones among them until its lease was given, however few. Null: too short.
  */
 export function tookLine(check: string, seconds: number, waited = 0): string | null {
   if (seconds < TIMED_FROM) return null;
-  const queued = waited >= TIMED_FROM ? `, ${waited} s of it waiting for its turn` : "";
+  const queued = waited > 0 ? `, ${waited} s of it waiting for its turn` : "";
   return `check-and-land: ${check}: took ${seconds} s${queued}`;
 }
 
