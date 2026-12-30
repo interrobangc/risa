@@ -265,7 +265,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       { cwd: repo, env, encoding: "utf8" },
     );
     expect([unlanded.status, unlanded.stdout]).toEqual([0, "checked=1\n"]);
-    expect(unlanded.stderr).toEqual(lineWith(/^\s*keep t-1\b.*\bwave\b/));
+    expect(unlanded.stderr).toEqual(lineWith(/^keep +t-1\b.*\bwave\b/));
     untouched();
   });
 
