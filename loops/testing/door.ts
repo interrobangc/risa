@@ -16,7 +16,7 @@ export {
 } from "./check-times.ts";
 export type { FailureCounts, FailureKind, Run, Signal } from "./check-times.ts";
 export { checkedCommit } from "./checked-commit.ts";
-export { isHeavy } from "./heavy-command.ts";
+export { checkWeight } from "./heavy-command.ts";
 export type { Project as HeavyProject } from "./heavy-command.ts";
 export { LEASE_KINDS } from "./lease-kinds.ts";
 export { TABLE_FILE, readTableFiles } from "./test-table.ts";

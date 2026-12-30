@@ -2,11 +2,14 @@
 // under a check lease (`risa lease run`), whoever started it and whatever its prompt says, so that a
 // builder's whole lint, types or folders of tests never run beside the queue. Light ones (the changed
 // code's own test files, lint on the files changed) start at once.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configPath, loadConfig } from "../config/config.ts";
-import { type HeavyProject, isHeavy } from "../testing/door.ts";
+import { JobRefusal } from "../jobs/door.ts";
+import { processLive } from "../shared/live.ts";
+import { noted } from "../shared/noted-run.ts";
+import { type HeavyProject, checkWeight } from "../testing/door.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -33,40 +36,54 @@ function scriptIn(dir: string, name: string): string | null {
 
 /** The project CWD is in, as the judge asks of it. */
 function projectAt(env: Env, cwd: string): HeavyProject {
-  const scriptOf = (name: string, dir: string | null) => scriptIn(resolve(cwd, dir ?? "."), name);
+  const scriptOf = (name: string, dir: string) => scriptIn(resolve(cwd, dir), name);
+  const isFile = (path: string, dir: string) =>
+    statSync(resolve(cwd, dir, path), { throwIfNoEntry: false })?.isFile() ?? false;
   const path = configPath(env, cwd);
-  if (!existsSync(path)) return { scriptOf, whole: [] };
+  if (!existsSync(path)) return { scriptOf, isFile, whole: [] };
   try {
     const c = loadConfig({ path, env }).config.commands ?? {};
     const whole = [c.check, c.quickCheck, c.staticCheck, c.projectTests, c.typecheck, c.lint, c.toolingTests];
-    return { scriptOf, whole: whole.filter((w): w is string => typeof w === "string") };
+    return { scriptOf, isFile, whole: whole.filter((w): w is string => typeof w === "string") };
   } catch (e) {
     console.error(`job: ${path} can't be read, so the project's own checks aren't known: ${words(e)}`);
-    return { scriptOf, whole: [] };
+    return { scriptOf, isFile, whole: [] };
   }
 }
 
-/** What a lease gives its command: a check's, a load run's. */
-const HELD = ["RISA_LEASE_HELD", "RISA_FREE_CORES", "RISA_LEASE_RUN", "RISA_CHECK_STATE"];
+/** What a check lease gives its command: a check's own ("<kind> <N> <pid>"), a load run's pid and its free cores. */
+const HELD = ["RISA_LEASE_HELD", "RISA_LEASE_RUN", "RISA_FREE_CORES"];
 
 /**
- * Drops from ENV the lease its caller runs under, for a job that may outlive it (one started, or run for
- * no longer than a time given): such a job takes its own.
+ * Drops from ENV the lease its caller runs under, for a job that may outlive it (one started, put off, or
+ * run for no longer than a time given): such a job takes its own.
  */
 export function leaveLease(env: Env): void {
   for (const name of HELD) delete env[name];
 }
 
+/** Whether ENV's caller runs under a check lease whose holder still lives. */
+function underLease(env: Env): boolean {
+  const pid = /^check \d+ (\d+)$/.exec(env.RISA_LEASE_HELD ?? "")?.[1] ?? env.RISA_LEASE_RUN;
+  return Boolean(pid && /^\d+$/.test(pid) && processLive(Number(pid)));
+}
+
 /**
  * The command that runs RUN under a check lease when CMD, typed in CWD, is heavy; null when it isn't,
  * or when leases are off or its caller holds one that outlasts it: a second would wait on the first.
- * RUN: CMD, or what is run in its place. It stays in the job's process group, so a stop reaches it.
+ * RUN: CMD, or what is run in its place. It stays in the job's process group, so a stop reaches it. One
+ * that mixes heavy commands with one that takes its own lease is refused: that one would wait on ours.
  */
 export function queued(cmd: string[], run: string[], env: Env, cwd: string): string[] | null {
-  if (env.RISA_LEASES === "off" || HELD.some((name) => env[name]) || !isHeavy(cmd, projectAt(env, cwd)))
-    return null;
+  if (env.RISA_LEASES === "off" || underLease(env)) return null;
+  const weight = checkWeight(cmd, projectAt(env, cwd));
   const label = cmd.join(" ").replace(/\s+/g, " ").slice(0, 120);
-  return ["bash", LEASE_RUN, "run", "--in-group", "--label", label, "--", ...run];
+  if (weight === "mixed")
+    throw new JobRefusal(
+      `\`${label}\` has a heavy check beside a command that waits its own turn for a lease: start them as two jobs, or put \`risa lease run -- \` before each heavy one`,
+    );
+  if (weight !== "heavy") return null;
+  return ["bash", LEASE_RUN, "run", "--in-group", "--label", label, "--", ...noted(run)];
 }
 
 /** ARGS, a job's words, with a heavy follow-up (`--then`) under a check lease as its command is. */

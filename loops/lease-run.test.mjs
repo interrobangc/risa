@@ -83,17 +83,6 @@ describe("risa lease run", SLOW, () => {
     expect([own.status, own.stdout.match(/^\d+$/gm)], own.stderr).toEqual([0, ["1"]]);
   });
 
-  it("--in-group ends by the signal its command died on, its lease let go", () => {
-    const root = testTempDir("lease-run-");
-    const die = ["bash", "-c", "kill -KILL $$"];
-    const run = (/** @type {string[]} */ ...how) =>
-      runGroup("bash", [RUN_SH, "run", ...how, "--", ...die], { env: envFor(root) });
-    expect(run("--in-group").signal).toBe("SIGKILL");
-    expect(checkLeases(root)).toEqual([]);
-    expect(run().status).toBe(137);
-  });
-
-  // RISA-2254: lease.sh sources only lib.sh's top, so the stop's pid_tree must sit there too.
   it("run directly, stops cleanly and releases its lease, with leases on and off", () => {
     const root = testTempDir("lease-run-direct-");
     for (const leases of ["off", "on"]) {

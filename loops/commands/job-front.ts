@@ -32,10 +32,10 @@ function isLanding(cmd: string[], env: NodeJS.ProcessEnv, cwd: string): boolean 
   }
 }
 
-/** Whether ARGV is a `run` that waits for its job to the end, so a lease its caller holds lasts as long. */
+/** Whether ARGV is a `run` that starts now and waits for its job to the end, so a lease its caller holds lasts as long. */
 function waitsToEnd(argv: string[]): boolean {
   const words = argv.slice(0, argv.indexOf("--") < 0 ? undefined : argv.indexOf("--"));
-  return argv[0] === "run" && !words.includes("--timeout");
+  return argv[0] === "run" && !["--timeout", "--at", "--rearm"].some((w) => words.includes(w));
 }
 
 function main(given: string[]): number {

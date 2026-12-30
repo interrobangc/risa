@@ -173,6 +173,18 @@ describe("which run it reads", () => {
     });
   });
 
+  it("a landing that left its static check to the run needs that check done, not just the tier reached (RISA-5774)", async () => {
+    const crashed = verdict({ kind: "flake", flaky: [ONE], infra: { jobs: ["static"], crash: "heap" } });
+    const w = () => world({ runs: [run()], verdicts: { 1: [crashed, verdict()] } });
+    expect(await check(w())).toMatchObject({ result: "passed" });
+    const again = w();
+    expect(await check(again, { staticTier: "unit" })).toMatchObject({ result: "passed", others: [] });
+    expect(again.calls.some((c) => c.startsWith("run rerun"))).toBe(true);
+    const dead = world({ runs: [run()], verdicts: { 1: crashed } });
+    expect(await check(dead, { staticTier: "unit" })).toMatchObject({ result: "not-run" });
+    expect(staticBy({ tip: TIP, base: "dev", tier: "unit", staticTier: "unit" }, w().io).github).toBe(false);
+  });
+
   it("a run going at a higher tier is waited for, with no second one", async () => {
     const going = run({ status: "in_progress", headBranch: "ci/components/prd-t" });
     const w = world({

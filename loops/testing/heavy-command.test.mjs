@@ -1,6 +1,6 @@
 // Which commands wait their turn for a check lease when a job starts them (RISA-5772).
 import { describe, expect, it } from "vitest";
-import { commandsOf, isHeavy } from "./heavy-command.ts";
+import { checkWeight, commandsOf } from "./heavy-command.ts";
 
 const SCRIPTS = /** @type {Record<string, string>} */ ({
   lint: 'pnpm typegen && NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--max-old-space-size=8192" eslint .',
@@ -15,13 +15,14 @@ const SCRIPTS = /** @type {Record<string, string>} */ ({
   dev: "vite dev",
   loop: "pnpm loop",
 });
-/** @type {(name: string, dir: string | null) => string | null} */
+/** @type {(name: string, dir: string) => string | null} */
 const scriptOf = (name, dir) => {
   if (dir === "apps/web") return name === "build" ? "vite build" : name === "docs" ? "echo" : null;
   return SCRIPTS[name] ?? null;
 };
-const project = { scriptOf, whole: ["pnpm whole"] };
-const heavy = (/** @type {string} */ text) => isHeavy(["bash", "-c", text], project);
+const isFile = (/** @type {string} */ path) => /\.\w+$/.test(path) && path !== "gone.test.ts";
+const project = { scriptOf, isFile, whole: ["pnpm whole"] };
+const heavy = (/** @type {string} */ text) => checkWeight(["bash", "-c", text], project) === "heavy";
 
 describe("a heavy command", () => {
   it.each([
@@ -67,16 +68,36 @@ describe("a heavy command", () => {
     'echo "$X"; pnpm lint',
     "echo ${X:-a} && pnpm lint",
     "echo $(pnpm lint)",
-    // Beside one that waits its turn itself.
-    "pnpm lint && risa lease run -- pnpm typecheck",
+    // What a tool or a filter takes for more than one file.
+    "pnpm exec eslint ci loops/a.mjs",
+    "pnpm exec vitest run test.mjs",
+    "pnpm exec vitest run gone.test.ts",
+    // Another package, however npm is told.
+    "npm run --workspace web build",
+    "npm run -w web build",
+    "npm run build -w web",
+    "yarn workspace web build",
+    // A subshell's folder ends with it; a keyword is no command.
+    "(cd apps/web && pnpm docs) && pnpm lint",
+    'if [ "$RISA_JOB_EXIT" = 0 ]; then pnpm typecheck; fi',
+    "for a in 1 2; do ! pnpm lint; done",
+    "timeout 5m pnpm lint",
+    "git diff --name-only | xargs pnpm exec eslint",
   ])("is %s", (text) => {
     expect(heavy(text)).toBe(true);
   });
 
   it("is the same typed as words", () => {
-    expect(isHeavy(["pnpm", "exec", "vitest", "run", "apps/web"], project)).toBe(true);
-    expect(isHeavy(["pnpm", "exec", "vitest", "run", "apps/web/a.test.ts"], project)).toBe(false);
+    expect(checkWeight(["pnpm", "exec", "vitest", "run", "apps/web"], project)).toBe("heavy");
+    expect(checkWeight(["pnpm", "exec", "vitest", "run", "apps/web/a.test.ts"], project)).toBe("light");
   });
+});
+
+it.each([
+  "pnpm lint && risa lease run -- pnpm typecheck",
+  "bash -c 'eslint . && risa check --quick hand-off'",
+])("a heavy command beside one that waits its turn itself is a mix: %s", (text) => {
+  expect(checkWeight(["bash", "-c", text], project)).toBe("mixed");
 });
 
 describe("any other", () => {
@@ -89,6 +110,8 @@ describe("any other", () => {
     "pnpm exec prettier --check --ignore-unknown docs/a.md .github/ci.yml src/a.ts",
     "pnpm exec eslint --config eslint.config.js --no-warn-ignored src/a.ts",
     "cd apps/web && pnpm docs",
+    "cd apps/web && pnpm exec vitest run a.test.ts",
+    "pnpm --filter @lamps/web test src/a.test.ts",
     "pnpm docs:budget",
     "pnpm dev",
     "pnpm install",

@@ -20,6 +20,7 @@ import {
   joinOrRequest,
   runsStatic,
   standingVerdict,
+  staticDone,
   staticTierOf,
   verdictMeets,
 } from "../../ci/ci-gate.mjs";
@@ -121,15 +122,27 @@ export async function ciCheck(
     if (!verdictMeets(verdict, tier))
       return notRun(`the run reached ${verdict.ranTier ?? "no tier"}, below ${tier}`);
     const judged = await judge({ verdict, branch, tip: String(verdict.commit), waitMin: left() }, io);
-    if (!("fault" in judged))
+    const undone = staticTier && !("fault" in judged) && judged.result === "passed" && !staticDone(verdict);
+    if (undone && verdict.failed?.unnamedJobs?.length)
+      return {
+        ...judged,
+        result: "failed",
+        note: "the static check was left to this run, and a job of it failed naming no test",
+        findings: verdict.failed.unnamedJobs.map((job: string) => ({
+          where: `the ${job} job`,
+          what: "failed: the static check must pass on this very commit, whoever broke it",
+        })),
+      };
+    if (!("fault" in judged) && !undone)
       return stands ? { ...judged, note: `${judged.note} (carried: ${stands})` } : judged;
+    const fault = "fault" in judged ? judged.fault : "its static check never finished";
     const at = run?.url ? ` (${run.url})` : "";
-    if (reran || !run) return notRun(`a runner fault, so the tests gave no answer: ${judged.fault}${at}`);
+    if (reran || !run) return notRun(`a runner fault, so the tests gave no answer: ${fault}${at}`);
     reran = true;
     const last: CiRun = run;
     verdict = null;
     await rerunInfra({ run: last, tier, branch, waitMin: left(), onVerdict }, io);
-    if (!verdict) return notRun(`a runner fault, and its rerun gave no verdict: ${judged.fault}${at}`);
+    if (!verdict) return notRun(`a runner fault, and its rerun gave no verdict: ${fault}${at}`);
   }
 }
 

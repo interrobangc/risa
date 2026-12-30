@@ -298,20 +298,24 @@ export const atLeast = (tier, floor) => (tierRank(tier) < tierRank(floor) ? floo
 export const staticTierOf = () => ciTiers().STATIC_TIER;
 
 /**
+ * Whether the run of verdict V finished the static check, and it passed: no job crashed or never ran, and
+ * none failed without a test's name, as a static job does. A tier reached doesn't say so: a run whose
+ * static job crashed is a flake when its tests pass on their rerun.
+ * @param {any} v
+ */
+export const staticDone = (v) =>
+  !v.infra?.crash && ![v.infra?.jobs, v.infra?.notRun, v.failed?.unnamedJobs].some((list) => list?.length);
+
+/**
  * Whether the GitHub run a landing of SHA rests on makes the project's static check on SHA itself, by
  * its standing verdict (FOUND, standingVerdict's): its own verdict, or the run asked for, reaches
- * STATIC, the tier data's staticTier. A verdict carried from an earlier commit doesn't: a sync's or a
- * later commit's lines were in no static check (RISA-5774).
+ * STATIC, the tier data's staticTier, and a verdict there says the check passed. One carried from an
+ * earlier commit doesn't count: a sync's or a later commit's lines were in no static check (RISA-5774).
  * @param {import("./gate.mjs").Walked} found
  * @param {string} sha
  * @param {string | null} staticTier
  */
-export function runsStatic(found, sha, staticTier) {
-  if (!staticTier) return false;
-  const reached = found.verdict
-    ? found.verdict.commit === sha
-      ? found.verdict.ranTier
-      : "none"
-    : found.need;
-  return tierRank(reached) >= tierRank(staticTier);
+export function runsStatic({ verdict, need }, sha, staticTier) {
+  if (!staticTier || (verdict && (verdict.commit !== sha || !staticDone(verdict)))) return false;
+  return tierRank(verdict ? verdict.ranTier : need) >= tierRank(staticTier);
 }

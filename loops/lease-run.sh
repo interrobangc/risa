@@ -17,8 +17,9 @@
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
 #
 # --in-group (RISA-5772, a job's): the command stays in the caller's process group, so the KILL that
-# ends a stopped job's group reaches it too, and one that died on a signal (exit 134, 137, 139 or 143)
-# ends this script by the same one, so the job's record says so.
+# ends a stopped job's group reaches it too; at its end what it left running in that group is ended
+# before the lease is let go. One run through shared/noted-run.ts that died on a signal ends this script
+# by the same one, so the job's record says so.
 #
 # Under another lease run still going (RISA_LEASE_RUN, its pid) a run takes no second lease, which
 # would wait on the first: the command runs at once under that one. A --quiet run takes its own.
@@ -65,16 +66,37 @@ lease_run_gone() {
 # TERM can't load the machine after the lease is released (RISA-1573). The
 # tree is listed before the TERM: a child whose parent dies goes to init.
 lease_run_child=""
+lease_run_in_group="" # 1 with --in-group
+lease_run_signal=""   # the file naming the signal the command died on
+# lease_run_group → the processes of this script's group that are not its own: neither it, nor above it,
+# nor under it but for the command.
+lease_run_group() {
+  ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null | awk -v self="$$" -v cmd="$lease_run_child" '
+    { up[$1] = $2; group[$1] = $3; if ($4 ~ /^Z/) dead[$1] = 1 }
+    END {
+      for (p = self; p in up && p > 1; p = up[p]) mine[p] = 1
+      for (p in up) {
+        if (group[p] != group[self] || p in mine || p in dead) continue
+        for (q = p; q in up && q > 1 && q != self && q != cmd; q = up[q]);
+        if (q != self) print p
+      }
+    }'
+}
 lease_run_stop() {
   local c=$lease_run_child pids p
   [[ -n $c ]] || return 0
-  lease_run_child=""
   pids=$(pid_tree "$c")
+  [[ -z $lease_run_in_group ]] || pids+=" $(lease_run_group)"
+  lease_run_child=""
   lease_kill_tree "$c"
-  kill -TERM -- "-$c" 2>/dev/null || true
+  if [[ -n $lease_run_in_group ]]; then
+    for p in $pids; do kill -TERM "$p" 2>/dev/null || true; done
+  else
+    kill -TERM -- "-$c" 2>/dev/null || true
+  fi
   # shellcheck disable=SC2086 # pids is a list
   lease_run_gone "$c" $pids && return 0
-  kill -KILL -- "-$c" 2>/dev/null || true
+  [[ -n $lease_run_in_group ]] || kill -KILL -- "-$c" 2>/dev/null || true
   # shellcheck disable=SC2086
   for p in $(lease_run_left "$c" $pids); do kill -KILL "$p" 2>/dev/null || true; done
   # shellcheck disable=SC2086
@@ -83,7 +105,7 @@ lease_run_stop() {
 
 lease_run_main() {
   set -euo pipefail
-  local cmd=${1:-help} wait="" label="" expect="" in_group="" rc
+  local cmd=${1:-help} wait="" label="" expect="" rc died=""
   (($#)) && shift
   case $cmd in
     run) ;;
@@ -96,7 +118,7 @@ lease_run_main() {
       --label) label=${2:?--label L}; shift 2 ;;
       --expect) expect=${2:?--expect S}; shift 2 ;;
       --quiet) lease_quiet=1; shift ;;
-      --in-group) in_group=1; shift ;;
+      --in-group) lease_run_in_group=1; shift ;;
       --) shift; break ;;
       *) die "lease run: unknown argument $1 (the command goes after --)" ;;
     esac
@@ -108,7 +130,7 @@ lease_run_main() {
     exec "$@"
   fi
   [[ -z $expect ]] || export RISA_LEASE_EXPECT=$expect
-  trap 'lease_run_stop; lease_release' EXIT
+  trap 'lease_run_stop; lease_release; rm -f "$lease_run_signal"' EXIT
   trap 'lease_run_stop; exit 143' TERM
   trap 'lease_run_stop; exit 130' INT
   lease_load_run=1
@@ -123,7 +145,12 @@ lease_run_main() {
   fi
   export RISA_FREE_CORES=$lease_cores RISA_LEASE_RUN=$$
   echo "Running under a check lease with RISA_FREE_CORES=$RISA_FREE_CORES: start no more workers than that." >&2
-  [[ -n $in_group ]] || set -m # the command gets a process group of its own
+  if [[ -n $lease_run_in_group ]]; then
+    lease_run_signal=$(mktemp "${TMPDIR:-/tmp}/lease-signal.XXXXXX")
+    export RISA_LEASE_SIGNAL=$lease_run_signal
+  else
+    set -m # the command gets a process group of its own
+  fi
   "$@" <&0 &
   lease_run_child=$!
   set +m
@@ -131,11 +158,13 @@ lease_run_main() {
   wait "$lease_run_child"
   rc=$?
   set -e
-  if [[ -n $in_group && $rc =~ ^(134|137|139|143)$ ]]; then
+  [[ -z $lease_run_signal ]] || died=$(cat "$lease_run_signal")
+  if [[ -n $died ]]; then
     lease_run_stop
     lease_release
+    rm -f "$lease_run_signal"
     trap - EXIT TERM INT
-    kill -"$((rc - 128))" $$
+    kill -s "$died" $$
   fi
   exit "$rc"
 }
