@@ -4,9 +4,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
-### Changes a project may need to act on`, each saying what a project does (a config key, a command, nothing); `risa ship`fills it from`git log <prev>..HEAD` before tagging (`loops/docs/ship.md`). A change to a generic role doc's `##` headings or its last section (`loops/docs/*.md`; a project's additions name them) gets a line here naming the doc and the heading, or `pnpm check` fails (`loops/docs-headings.mjs`).
+### Changes a project may need to act on
 
-## Unreleased
+- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
 
 ### Other changes
 
@@ -15,10 +15,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A message to a topic named like a researcher's old name reaches the topic's orchestrator,** and the refusal of such an old name no longer takes it for the researcher's (RISA-5761, RISA-5762)
 - **A project whose store name isn't only small letters, digits and single hyphens has a backlog note of its own:** two such names could share one. The main backlog session's prompt names it. A project does nothing (RISA-5843)
 - **A change of a shared backlog chat is told once where the lead moves to another machine midway** (RISA-5844)
-
-### Changes a project may need to act on
-
-- **`fixes-urgent` starts with one item waiting, in its own lane, and the dispatcher no longer opens a hotfix for a lone urgent item.** Items that arrive while its builder still builds join that run and land with it. The shipped guides say what a hotfix is for: real breakage (lanes stalled, data at risk, the trunk or a release broken) or the user's word "hotfix". What the user wants very soon with nothing broken goes to `fixes-urgent`. A project that wrote either rule in its own preferences or docs takes it out (RISA-6003)
 
 ## v0.61.0
 
