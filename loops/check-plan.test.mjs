@@ -197,6 +197,10 @@ describe("Risa's own rules", () => {
     for (const diff of [words, [...words, "docs/check.md"]]) expect(risa.proposeTier(diff).tier).toBe("none");
     expect(risa.keepsVerdict(words)).toBe(false);
     expect(risa.syncTier(words, []).tier).toBe("unit");
+    // A project without the tests that read them keeps the tier: no short run of its landing would stand in.
+    const elsewhere = checkPlanFor(loadConfig({ path: join(HERE, "..", CONFIG_NAME) }), { repo: HERE });
+    expect(elsewhere.proposeTier(words).tier).toBe("unit");
+    expect(fixture.proposeTier(["release/words.md"]).tier).not.toBe("none");
   });
 
   it("the context map is docs: it asks for none and keeps a verdict (RISA-2444)", () => {

@@ -172,6 +172,8 @@ const CORE_HARNESS = [
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
 /** What vitest related follows by import, or no script runs (Markdown: a prompt's words have guard tests). */
 const FOLLOWED = /\.([cm]?[jt]sx?|md)$/;
+/** The test of every prompt's words, which Risa's own repo alone holds. */
+const WORDS_TEST = "loops/shared/prompt-text.test.mjs";
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
@@ -442,10 +444,14 @@ export function checkPlanFor(
 
   /**
    * highestTier, but none for prompts' words alone (promptsAlone): the landing runs the tests that read them
-   * (landing/prompt-run.ts). A verdict from before such a change still ran without it (keepsVerdict, syncTier).
+   * (landing/prompt-run.ts), where the project has them and names the command for one, and its tooling gate sees
+   * the files; anywhere else the tier stands. A verdict from before such a change still ran without it (keepsVerdict, syncTier).
    */
   const proposeTier = (changed: string[], packages?: PackageTexts, unrun?: string[]): Proposal =>
-    promptsAlone(changed)
+    promptsAlone(changed) &&
+    project.config.commands?.testFile &&
+    existsSync(join(repo, WORDS_TEST)) &&
+    changed.filter((file) => !isDocsFile(file)).every(isTooling)
       ? { tier: "none", reason: "prompts' words alone" }
       : highestTier(changed, packages, unrun);
 
