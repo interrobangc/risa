@@ -461,7 +461,7 @@ file_mtime() {
 # over its ceiling (queueing/load-gate.sh's load_gave_up; RISA-6117): in a job's log nobody would see it. The
 # words are the same each time, so a day's many are one report. A report that fails is said, and stops nothing.
 start_over_told() {
-  node "$loops_lib_dir/commands/report.ts" "A $1 started with the load over six times the cores: its wait ended before the load was down" \
+  node "$loops_lib_dir/commands/report.ts" "A $1 went ahead at the end of its wait for a load over six times the cores, not seen down in its turn" \
     --evidence "On ${HOSTNAME:-$(hostname)}: $2" --workaround "None needed: it went ahead. Find what holds the load." < /dev/null > /dev/null ||
     echo "couldn't report that a $1 started over the load's ceiling ($2)" >&2
 }

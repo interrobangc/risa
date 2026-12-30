@@ -95,7 +95,9 @@ describe("the scripts that wait or warn", () => {
     writeFileSync(`${loadFile}.tmp`, text);
     renameSync(`${loadFile}.tmp`, loadFile);
   };
-  const busy = () => setLoad("9 9 9\n");
+  /** Leases of a case's own: a turn another case took would hold its start for up to half a minute. */
+  const testLeases = (/** @type {string} */ name) => join(root, `leases-${name}`);
+  const busy = () => setLoad("5 5 5\n");
   const quiet = () => setLoad("1 1 1\n");
   // A slice removed, and the slot claims its starts held on until it was live (RISA-2913).
   const fresh = (name) => {
@@ -217,7 +219,7 @@ exec '${process.execPath}' "$@"
       quiet();
       const r = await s.done;
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/busy\b(?=.*load 9\b)(?=.*over 4\b)(?=.*up to 150s)(?=.*slice t-1\b)/);
+      expect(r.out).toMatch(/busy\b(?=.*load 5\b)(?=.*over 4\b)(?=.*up to 150s)(?=.*slice t-1\b)/);
       expect(r.out).toMatch(/dropped to 1\b(?=.*\b4\b)(?=.*after \d+s)(?=.*slice t-1\b)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
@@ -229,9 +231,9 @@ exec '${process.execPath}' "$@"
 
   // RISA-3314: a falling load opened one trend window after another, up to RISA_LOAD_WAIT.
   it("a slice start on a falling load goes ahead after one trend window", async () => {
-    // Under the ceiling of a machine of two cores (RISA-6117).
-    let load = 11;
-    const fall = () => setLoad(`${load - 5} ${(load -= 0.01)} 9\n`);
+    // Under the ceiling of a machine of one core too (RISA-6117).
+    let load = 5.9;
+    const fall = () => setLoad(`${load - 1} ${(load -= 0.01)} 9\n`);
     fall();
     const falling = setInterval(fall, 100);
     try {
@@ -260,7 +262,7 @@ exec '${process.execPath}' "$@"
       });
       expect(r.status, r.out).toBe(0);
       expect(r.out).toEqual(lineWith(/\bwaiting\b.*\b1s\b/, /\bslice t-1\b/));
-      expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*still 9\b)(?=.*over 4\b)(?=.*slice t-1 anyway)/);
+      expect(r.out).toMatch(/Gave up\b(?=.*after \d+s)(?=.*still 5\b)(?=.*over 4\b)(?=.*slice t-1 anyway)/);
       expect(existsSync(join(loops, "t-1"))).toBe(true);
     } finally {
       quiet();
@@ -273,7 +275,11 @@ exec '${process.execPath}' "$@"
     setLoad("9000 8000 7000\n");
     let s;
     try {
-      s = start("commands/new.sh", ["slice", "t", "1"], { RISA_SLICE_LOAD_WAIT: "", RISA_LOAD_TREND: "1" });
+      s = start("commands/new.sh", ["slice", "t", "1"], {
+        RISA_SLICE_LOAD_WAIT: "",
+        RISA_LOAD_TREND: "1",
+        RISA_LEASE_ROOT: testLeases("down"),
+      });
       await until(() => /waiting up to/.test(s.out()), "the busy line");
       setLoad("9900 8900 7000\n");
       await new Promise((r) => setTimeout(r, 1500));
@@ -303,6 +309,7 @@ exec '${process.execPath}' "$@"
       const r = await run("commands/new.sh", ["slice", "t", "1"], {
         RISA_SLICE_LOAD_WAIT: "60",
         RISA_SLICE_WAIT: "1",
+        RISA_LEASE_ROOT: testLeases("limit"),
       });
       expect(r.status, r.out).toBe(0);
       expect(r.out.match(/waiting up to/g), r.out).toHaveLength(1);
@@ -443,7 +450,7 @@ exec '${process.execPath}' "$@"
     try {
       const r = await run("commands/cli.ts", ["start", "w"], { RISA_LOAD_WAIT: "30" });
       expect(r.status, r.out).toBe(0);
-      expect(r.out).toMatch(/^Warning\b(?=.*load 9\b)(?=.*over 4\b)(?=.*\bw anyway)/m);
+      expect(r.out).toMatch(/^Warning\b(?=.*load 5\b)(?=.*over 4\b)(?=.*\bw anyway)/m);
       expect(r.out).not.toMatch(/waiting up to/);
       expect(existsSync(join(loops, "w"))).toBe(true);
     } finally {
@@ -471,7 +478,7 @@ exec '${process.execPath}' "$@"
       busy();
       try {
         expect((await run("commands/ls.sh", [])).out).toMatch(
-          /load gate: (?=.*load 9 over 4\b)(?=.*RISA_LOAD_BUSY)(?=.*BUSY\b)(?=.*600s)/,
+          /load gate: (?=.*load 5 over 4\b)(?=.*RISA_LOAD_BUSY)(?=.*BUSY\b)(?=.*600s)/,
         );
       } finally {
         quiet();

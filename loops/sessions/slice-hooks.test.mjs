@@ -128,6 +128,9 @@ describe("slice-context.ts hook", () => {
     expect(refused.permissionDecisionReason).toContain("job start -- xcrun xcodebuild test -scheme Lamp");
     // Refused before the heartbeat, which would hold a call that never ran.
     expect(existsSync(heartbeat())).toBe(false);
+    // The first calls may come before the session's record.
+    rmSync(join(sessions, `${NAME}.json`));
+    expect(shell("xcodebuild test").stdout).toContain("job start");
     const light = shell("xcrun --find xcodebuild");
     expect([light.stdout, light.stderr, light.status]).toEqual(["", "", 0]);
   });

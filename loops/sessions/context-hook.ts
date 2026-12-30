@@ -34,7 +34,7 @@ import {
 } from "../providers/door.ts";
 import { countsAs, topicOfName } from "../roles/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
-import { denyDialog } from "./away.ts";
+import { denyCall, denyDialog } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
@@ -248,27 +248,17 @@ function guardDenial(raw: string, facts: Pick<HookFacts, "heavyCheck">, env: Nod
   if (typeof text !== "string") return "";
   for (const guard of guards) {
     const why = runGuard(guard, text, env);
-    if (why) return denied(why);
+    if (why) return denyCall(why);
   }
   if (!bash) return "";
   try {
     const why = facts.heavyCheck(text, cwd || process.cwd(), env);
-    return why && denied(why);
+    return why && denyCall(why);
   } catch (e) {
     say("the check queue's guard failed, the call is allowed", e);
     return "";
   }
 }
-
-/** The hook's deny decision for WHY. */
-const denied = (why: string) =>
-  JSON.stringify({
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: why,
-    },
-  });
 
 /** GUARD's refusal for TEXT, or "" (a guard that fails: "", its failure on stderr). */
 function runGuard(guard: Guard, text: string, env: NodeJS.ProcessEnv): string {

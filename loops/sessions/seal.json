@@ -90,6 +90,7 @@
     "cycleSessions",
     "cycledEntry",
     "defaultDir",
+    "denyCall",
     "denyDialog",
     "downIdle",
     "dropRecord",

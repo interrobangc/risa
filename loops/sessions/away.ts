@@ -272,14 +272,18 @@ export function denyDialog(
       : "File the question instead, as the skill risa:asking says; if the user is writing to you now, ask them in plain text.";
     why = `Whether away mode is on couldn't be checked (${e instanceof Error ? e.message : String(e)}), so no question dialog opens. ${instead}`;
   }
-  return JSON.stringify({
+  return denyCall(why);
+}
+
+/** A hook's deny decision for the call about to run, for WHY. */
+export const denyCall = (why: string): string =>
+  JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
       permissionDecisionReason: why,
     },
   });
-}
 
 /** Whose answer a card's is: the user's own, the named session's, or nobody's and why. */
 export type CardAnswer =
