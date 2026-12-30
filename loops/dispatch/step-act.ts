@@ -51,7 +51,7 @@ export function actOnReopen(
     topic: planTopic ?? (choice.topic as string),
   };
   if (!r.ok) {
-    // The machine's slot stays marked for its retry, which asks for it again; no retry, and the mark runs out.
+    // The machine's slot stays marked for its retry, which asks for it again; it goes once the topic parks (dead-lane.ts).
     const count = countFailed(who, `its reopen failed (${r.said})`, door);
     say(`  ${session}: its launch failed (${r.said}), counted as a death (${count} of ${MAX_REOPENS})`);
     return;

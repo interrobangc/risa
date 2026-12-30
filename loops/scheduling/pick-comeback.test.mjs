@@ -457,6 +457,11 @@ describe("lanes and parked worktrees", () => {
         expect(parked(f)).toBe(false);
         // Its project's lane is its own; the machine's it asks for again.
         expect(pick(f)).toMatchObject({ action: "reopen", topic: "garden", returns: true });
+        // Refused here, it lets another topic go first.
+        f.rows[1] = row("orchard", { state: "planned" });
+        const refused = { garden: "the account is full" };
+        const next = pick({ ...f, caps: { ...DEFAULT_CAPS, prds: 2 }, refused });
+        expect(next).toMatchObject({ action: "start", topic: "orchard" });
       }
     });
 

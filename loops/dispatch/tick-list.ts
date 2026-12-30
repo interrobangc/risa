@@ -443,7 +443,7 @@ const BESIDE: Line<Taken, Results>[] = [
   {
     name: "dead lanes",
     step: deadLaneStep,
-    takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t) }),
+    takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t), claimed: claimedNow(t) }),
   },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).

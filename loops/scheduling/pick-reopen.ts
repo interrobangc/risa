@@ -241,6 +241,8 @@ export function reopenRule(facts: PickFacts, view: RunningView) {
       why = `${what} ${idle ? howEnded : "died"}; not reopened while ${whyOfHeld(w.kind === "plan" ? "plan" : "prd", w.topic, s)}`;
     else if (idle && waits()) why = `${howEnded}, and ${back}: ${waits()}`;
     else if (waits()) why = `${what} isn't live and its lane was given up: ${waits()}`;
+    else if (gated.returns && entryOf(facts.refused, w.topic))
+      why = `${what} died; ${entryOf(facts.refused, w.topic)}`;
     else if (over) {
       why = `${what} died after ${MAX_REOPENS} reopens`;
       reopen ??= {

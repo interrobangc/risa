@@ -9,6 +9,8 @@ import { pick } from "../scheduling/pick.ts";
 import { readState } from "./state.ts";
 import { fakeDoor } from "./step-door-fixture.ts";
 import { deadLaneStep } from "./step-calls-fixture.ts";
+import { readRecord, writeRecord } from "../sessions/record.ts";
+import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -211,5 +213,25 @@ describe("the parked topics kept for the next tick (RISA-6014)", () => {
     step(facts({ live: true }));
     expect(readState(state).parkedLanes).toEqual([]);
     expect(readState(state)).not.toHaveProperty("parkedUnsure");
+  });
+
+  it("give back the machine's place a failed launch had marked, but one coming back this tick keeps its own", () => {
+    const sessions = testTempDir("parked-place-");
+    const state = join(sessions, "state.json");
+    writeFileSync(state, "{}");
+    const p = /** @type {any} */ ({ state, sessions });
+    const marked = (session, { claimed = null, ...over } = {}) => {
+      writeRecord(sessions, "prd-a", { kind: "prd", topic: "a", launchingAt: new Date().toISOString() });
+      const f = facts(session, over);
+      deadLaneStep(p, pick(f).reasons, { now: NOW, facts: f, claimed, dryRun: false, out: () => {} });
+      return Boolean(readRecord(sessions, "prd-a")?.launchingAt);
+    };
+    const failed = { codexFailed: { "prd-a": "no" }, reopens: { "prd-a": 2 } };
+    const asked = { id: "a9", kind: "question", topic: "a", session: DISPATCH_SESSION, askedAt: "2026-03-01T11:00:00Z" }; // prettier-ignore
+    // Its retry due, or its question not filed yet: kept.
+    expect(marked({}, { facts: { ...failed, reopens: {} } })).toBe(true);
+    // Parked on its question: given back.
+    expect(marked({}, { facts: { ...failed, asks: [asked] } })).toBe(false);
+    expect(marked({}, { facts: { parkedLanes: ["a"] }, claimed: "a" })).toBe(true);
   });
 });
