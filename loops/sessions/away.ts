@@ -26,7 +26,7 @@ import { underLock } from "../shared/update-record.ts";
 import type { By } from "../shared/written-by.ts";
 import { isMainBacklog, userFacing } from "./captain.ts";
 import type { Talker } from "./captain.ts";
-import { typedInTab, writingFromConsole } from "./console-active.ts";
+import { writingFromConsole } from "./console-active.ts";
 import { say } from "./hook-say.ts";
 import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
@@ -261,17 +261,17 @@ function consoleDenial(
   { dir, name, record, unread }: { dir: string; name: string; record: SessionRecord; unread: string | null },
   opts: AwayOpts,
 ): string | null {
-  const instead = `Ask in plain text at the end of your reply, which the console shows, or file the question (the skill risa:asking, \`${toolCmd.prd} ask\`), and go on with other work.`;
   try {
     if (unread !== null) throw new Error(unread);
-    const hub = guardHub(opts);
-    const at = hub && writingFromConsole(hub, typedInTab(dir, name, Number(record.pid)));
+    const session = { sessions: dir, name, pid: Number(record.pid) };
+    const mains = (loadMachineConfig({ env: opts.env })?.repos ?? []).map((repo) => repo.path);
+    const at = writingFromConsole(guardHub(opts), session, mains);
     return (
       at &&
-      `The user is writing from the console (last at ${at}), which doesn't show a question dialog: one would stop this session until it is answered in this tab. ${instead} A dialog may open again once they type in this tab.`
+      `The user is writing from the console (last at ${at}), which doesn't show a question dialog: one would stop this session until it is answered in this tab. ${INSTEAD()} A dialog may open again once they type in this tab.`
     );
   } catch (e) {
-    return `Whether the user is writing from the console, which doesn't show a question dialog, couldn't be read (${e instanceof Error ? e.message : String(e)}), so none opens. ${instead}`;
+    return `Whether the user is writing from the console, which doesn't show a question dialog, couldn't be read (${e instanceof Error ? e.message : String(e)}), so none opens. ${INSTEAD()}`;
   }
 }
 

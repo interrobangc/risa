@@ -54,7 +54,15 @@ it("console.lastSent tells the user's newest console message by either path, and
   const sentAt = at(-HOUR);
   await mail("typed", sentAt, { via: "console" });
   expect(await last()).toBe(sentAt);
-  await call("console.send", envelope({ project: await switchedProject(db) }));
+  const project = await switchedProject(db);
+  await call("console.cancel", envelope({ project }));
+  const forged = envelope({ project });
+  await call("console.send", forged);
+  const ask = takeAsk(project);
+  await call("console.take", ask);
+  await call("console.reject", { id: forged.id, token: ask.token });
+  expect(await last()).toBe(sentAt);
+  await call("console.send", envelope({ project }));
   expect(Date.parse(await last())).toBeGreaterThan(Date.parse(sentAt));
 });
 

@@ -146,7 +146,7 @@
     "sessions -> fleet": 2,
     "sessions -> jobs": 6,
     "sessions -> landing": 1,
-    "sessions -> messaging": 13,
+    "sessions -> messaging": 14,
     "sessions -> providers": 44,
     "sessions -> roles": 28,
     "sessions -> store": 13,

@@ -103,7 +103,7 @@ For the main backlog session, through which the other sessions' questions reach 
 
 **The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
-**While the user writes from the console** (a message printed `from the user (console)`, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. Ask your own in plain text at the end of your reply, which the console shows, or with `risa ask`; never AskUserQuestion: the console doesn't show a dialog, and an open one stops your session until it is answered in your tab. A hook refuses it for 2 hours after their last console message to any session. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
+**While the user writes from the console** (a message printed `from the user (console)`, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`, which gives each a card there to pick from, never AskUserQuestion: the console doesn't show a dialog, and an open one stops your session until it is answered in your tab. A hook refuses it for 2 hours after their last console message to any session. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 
 ## This project's steps
 

@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createMessage, sessionMailbox } from "../messaging/messages.ts";
 import { withHand } from "../providers/claude/settings.ts";
 import { HubDown } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
@@ -219,34 +220,47 @@ it("the guard refuses a dialog when neither the hub nor the copy can say whether
 
 describe("while the user writes from the console", () => {
   const pid = process.pid;
-  const at = (/** @type {number} */ minutes) => new Date(T0 + minutes * 60_000).toISOString();
-  /** Whether the backlog session's dialog is refused, its HEARTBEAT given, the user's last console message being at T0. */
-  const refused = (/** @type {any} */ heartbeat, lastSent = () => /** @type {any} */ (at(0))) => {
-    const loops = testTempDir("console-");
-    const sessions = join(loops, ".sessions");
-    mkdirSync(sessions);
+  const ago = (/** @type {number} */ minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  /** A checkout whose backlog session typed in its tab at TYPEDAT, and whether a dialog of it is refused. */
+  const bakery = (/** @type {string | null} */ typedAt) => {
+    const main = testTempDir("console-");
+    const sessions = join(main, ".loops", ".sessions");
+    const beats = join(main, ".loops", ".heartbeat", "backlog");
+    for (const dir of [sessions, beats]) mkdirSync(dir, { recursive: true });
     writeRecord(sessions, "backlog", { kind: "backlog", pid });
-    const beats = join(loops, ".heartbeat", "backlog");
-    mkdirSync(beats, { recursive: true });
-    writeFileSync(join(beats, "session.json"), JSON.stringify({ pid, agent: null, ...heartbeat }));
-    const hub = (/** @type {string} */ op) => (op === "console.lastSent" ? lastSent() : []);
-    const env = { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog" };
-    return denyDialog({ subagent: false, env }, { hub, dir: loops }) !== "";
+    writeFileSync(
+      join(beats, "session.json"),
+      JSON.stringify({ pid, agent: null, promptAt: ago(0), typedAt }),
+    );
+    const { RISA_MACHINE_CONFIG: _machine, ...bare } = process.env;
+    const env = { ...bare, HOME: main, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog" };
+    const refused = (lastSent = () => /** @type {any} */ (null)) => {
+      const hub = (/** @type {string} */ op) => (op === "console.lastSent" ? lastSent() : []);
+      return denyDialog({ subagent: false, env }, { hub, dir: main }) !== "";
+    };
+    return { main, refused };
   };
 
-  it("refuses a dialog until they type in the session's own tab", () => {
-    expect(refused({ firstAt: at(-90), promptAt: at(-10) })).toBe(true);
-    expect(refused({ firstAt: at(-90), promptAt: at(5) })).toBe(false);
-  });
-
-  it("doesn't take the prompt a session was started with for the user at its tab", () => {
-    expect(refused({ firstAt: at(5), promptAt: at(5) })).toBe(true);
+  it("refuses a dialog until they type in the session's own tab, never typed in included", () => {
+    const sent = () => ago(30);
+    expect([null, ago(40), ago(20)].map((typed) => bakery(typed).refused(sent))).toEqual([true, true, false]);
   });
 
   it("opens it with nothing sent from the console, and not when a slow hub can't say so", () => {
-    const beat = { firstAt: at(-90), promptAt: at(-10) };
-    expect(refused(beat, () => null)).toBe(false);
-    expect(refused(beat, down)).toBe(true);
+    const { refused } = bakery(null);
+    expect(refused()).toBe(false);
+    expect(refused(down)).toBe(true);
+  });
+
+  it("knows of a message a checkout keeps as a file, for 2 hours", () => {
+    const { main, refused } = bakery(null);
+    const file = (/** @type {string} */ text, /** @type {number} */ now, via = "console") =>
+      createMessage(sessionMailbox(main, "scout", {}), { ...{ from: by, to: "bakery", text, via, now } });
+    file("is the oven hot?", Date.now() - 3 * 60 * 60_000);
+    file("from a peer", Date.now(), "");
+    expect(refused()).toBe(false);
+    file("and now?", Date.now() - 60 * 60_000);
+    expect(refused()).toBe(true);
   });
 });
 

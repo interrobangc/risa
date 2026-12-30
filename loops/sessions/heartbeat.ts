@@ -16,7 +16,7 @@
 // shell_id: an agent's task id is its agent id) stops that agent's record, when one
 // of the session's pid is there.
 // each { session, pid, agent, agentType, worktree, seen, firstAt, lastStart,
-// lastEnd, stoppedAt, running, transcript, promptAt, busyAt, waitingAt, background,
+// lastEnd, stoppedAt, running, transcript, promptAt, typedAt, busyAt, waitingAt, background,
 // subagents }:
 //   pid        the session's pid; a record whose pid isn't the live session's is stale
 //   worktree   the .loops/<name> worktree the agent works in, or null (unknown):
@@ -34,6 +34,8 @@
 //              so it goes by that (one opening with such a system tag): such a
 //              prompt is a wake (it sets busyAt alone), no start and no stop.
 //              lastPrompt(heartbeatDir, sessions) reads the newest of live sessions'.
+//   typedAt    the last prompt a person typed in the session's own tab: promptAt but for an answered poll and the
+//              run's first prompt, which is what it was started with; or null
 //   busyAt     the start of the current turn: set by a prompt or a wake, and by a
 //              start when the record is stopped (or has none yet); or null
 //   waitingAt  when the agent began waiting on the user (a Notification of a
