@@ -58,6 +58,7 @@ export function formatTargets(dir: string): string[] | null {
       maxBuffer: 64 * 1024 * 1024,
     });
   } catch {
+    // fallback: not a git checkout: null says so
     return null;
   }
   // A tracked file deleted in the worktree is still listed: Prettier can't read it.

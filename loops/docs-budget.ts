@@ -82,6 +82,7 @@ const isMain = (): boolean => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };
@@ -94,7 +95,11 @@ const git = (repo: string, args: string[]): string =>
 const sizeAt = (repo: string, ref: string, path: string): number => {
   try {
     git(repo, ["cat-file", "-e", `${ref}:${path}`]);
-  } catch {
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    // Git's missing-path wording, inlined: a lone copy of this file is loaded from a temp folder.
+    if (!/^fatal: path '.*' (does not exist in|exists on disk, but not in) '.*'$/m.test(why))
+      console.error(`docs-budget: sizing ${path} at ${ref} failed: ${why.split("\n").at(-1)}`);
     return 0;
   }
   return Number(git(repo, ["cat-file", "-s", `${ref}:${path}`]));

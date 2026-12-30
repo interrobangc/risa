@@ -195,7 +195,7 @@ export const streamed = (
         try {
           process.kill(p, "SIGKILL");
         } catch {
-          // gone already
+          // fallback: gone already
         }
       }
       // Read after the kill: a report its reporter finished meanwhile counts.
@@ -203,7 +203,7 @@ export const streamed = (
       try {
         code = JSON.parse(readFileSync(report, "utf8")).success === true ? 0 : 1;
       } catch {
-        // no report to read: the files' result is unknown, so the run fails
+        // fallback: no report to read: the files' result is unknown, so the run fails
       }
       // The report's success ignores unhandled errors, which fail a run that ends.
       if (unhandledError(out)) code = 1;

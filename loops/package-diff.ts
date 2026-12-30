@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gitMissingPath } from "./shared/is-main.mjs";
 
 /** A package file's text at the base and the head (null: absent or unreadable). */
 type Versions = { base: string | null; head: string | null };
@@ -116,6 +117,7 @@ function objectOf(text: unknown): Record<string, unknown> | null {
       ? (parsed as Record<string, unknown>)
       : null;
   } catch {
+    // fallback: text that isn't JSON is no object: the diff counts as a real change
     return null;
   }
 }
@@ -143,9 +145,12 @@ const atRef = (repo: string, ref: string, file: string) => {
   try {
     return execFileSync("git", ["-C", repo, "show", `${ref}:${file}`], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
-  } catch {
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    if (!gitMissingPath(why))
+      console.error(`package-diff: reading ${file} at ${ref} failed: ${why.split("\n").at(-1)}`);
     return null;
   }
 };
@@ -153,7 +158,10 @@ const atRef = (repo: string, ref: string, file: string) => {
 const onDisk = (repo: string, file: string) => {
   try {
     return readFileSync(join(repo, file), "utf8");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`package-diff: reading ${file} failed: ${message}`);
     return null;
   }
 };

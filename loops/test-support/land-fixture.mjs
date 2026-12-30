@@ -479,7 +479,7 @@ function pruneTemplates(base, keep) {
     try {
       if (Date.now() - statSync(path).mtimeMs > TEMPLATE_STALE_MS) removeTemp(path);
     } catch {
-      // Another run removed it first.
+      // fallback: another run removed it first
     }
   }
 }

@@ -92,7 +92,8 @@ export const runsLineCheck = (repo: string) => {
   if (!existsSync(file)) return false;
   try {
     return Boolean(JSON.parse(readFileSync(file, "utf8"))?.scripts?.["lines:check"]);
-  } catch {
+  } catch (e) {
+    console.error(`line-limit: no line check, ${file} can't be read: ${(e as Error).message}`);
     return false;
   }
 };

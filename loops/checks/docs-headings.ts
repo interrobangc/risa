@@ -236,7 +236,10 @@ export function pendingLines(root: string) {
   let version;
   try {
     version = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).version;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`docs-headings: reading ${join(root, "package.json")} failed: ${message}`);
     return [];
   }
   if (typeof version !== "string" || !version) return [];
@@ -325,6 +328,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };

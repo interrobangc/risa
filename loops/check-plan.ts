@@ -330,7 +330,10 @@ export function checkPlanFor(
   const isFolder = (p: string) => {
     try {
       return statSync(join(repo, p)).isDirectory();
-    } catch {
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR")
+        console.error(`check-plan: ${p} can't be looked at: ${message}`);
       return false;
     }
   };
@@ -1224,8 +1227,10 @@ function scriptTestsCli(
   for (const file of new Set(tests.flatMap(helperImports)))
     try {
       helpers.push({ file, text: readFileSync(join(repo, file), "utf8") });
-    } catch {
-      // not in the checkout
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR")
+        console.error(`check-plan: reading ${file} failed: ${message}`);
     }
   const usage = base && changed.includes(USAGE_TS) ? repoUsageChange(repo, base) : null;
   const help = base ? repoOptionChanges(repo, base, changed) : [];
@@ -1276,8 +1281,10 @@ function testTexts(repo: string, files: string[]) {
   for (const file of files)
     try {
       tests.push({ file, text: readFileSync(join(repo, file), "utf8") });
-    } catch {
-      // deleted in the working tree
+    } catch (e) {
+      const { code, message } = e as NodeJS.ErrnoException;
+      if (code !== "ENOENT" && code !== "ENOTDIR")
+        console.error(`check-plan: reading ${file} failed: ${message}`);
     }
   return tests;
 }
