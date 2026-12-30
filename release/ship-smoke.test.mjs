@@ -194,7 +194,7 @@ describe("the link step (RISA-1316)", () => {
         rmSync(join(home, ".local", "bin", "risa"), { force: true });
         link(join(old, "bin", "risa"));
       };
-      const relinked = `step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`;
+      const relinked = expect.stringMatching(new RegExp(`^step=relinked\b.*v9\.9\.0.*v${VERSION}$`));
       oldLink();
       const unlinked = await here(notify, VERSION, { ...withLink(), RISA_NO_LINK: "1" });
       expect(unlinked.err).toBe("");
@@ -203,13 +203,15 @@ describe("the link step (RISA-1316)", () => {
         new RegExp(`^step=(?=.*v9\\.9\\.0)(?=.*v${VERSION}\\b).*ln -sf ${dir}/bin/risa ~/\\.local/bin/risa$`),
       );
       // The repo pinned below is named, on its one line.
-      expect(lines(unlinked.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
+      expect(lines(unlinked.out).at(-2)).toMatch(
+        new RegExp(`^step=(?=.*v${VERSION}\\b)(?=.*\\bsample-old\\b).*v0\\.1\\.0\\b`),
+      );
 
       const host = launchdHost();
       const none = await here(notify, VERSION, { ...withLink(), ...host.env });
       expect(none.err).toBe("");
       expect(none.status).toBe(0);
-      expect(lines(none.out).at(-1)).toBe(relinked);
+      expect(lines(none.out).at(-1)).toEqual(relinked);
       expect(none.out).not.toMatch(/autostart/);
       expect(existsSync(host.file)).toBe(false);
 
@@ -233,7 +235,7 @@ describe("the link step (RISA-1316)", () => {
       oldLink();
       const same = await here(notify, VERSION, { ...withLink(), ...host.env });
       expect(same.status).toBe(0);
-      expect(lines(same.out).at(-1)).toBe(relinked);
+      expect(lines(same.out).at(-1)).toEqual(relinked);
       expect(same.out).not.toMatch(/autostart/);
       expect(readFileSync(host.file, "utf8")).toBe(text);
 

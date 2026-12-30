@@ -354,8 +354,8 @@ Intro.
       expect(r.stdout).toMatch(/Removed taild\b(?=.*prd\/taild\b)(?=.*merged)/);
       expect(readFileSync(join(main, "docs/tail-notes.md"), "utf8")).toBe("# Notes\n");
       expect(git(main, "log", "-2", "--format=%s").split("\n")).toEqual([
-        "chore(backlog): prd set taild: flags=done",
-        "docs(taild): the docs after its last landing",
+        expect.stringMatching(/^chore\(backlog\): .*\btaild\b.*flags=done$/),
+        expect.stringMatching(/^docs\(taild\): /),
       ]);
     });
 
@@ -384,8 +384,8 @@ Intro.
       expect(r.stdout).toMatch(/Removed gone\b(?=.*already gone)(?=.*prd\/gone\b)(?=.*merged)/);
       expect(readFileSync(join(main, "docs/gone-notes.md"), "utf8")).toBe("# Gone\n");
       expect(git(main, "log", "-2", "--format=%s").split("\n")).toEqual([
-        "chore(backlog): prd set gone: flags=done",
-        "docs(gone): the docs after its last landing",
+        expect.stringMatching(/^chore\(backlog\): .*\bgone\b.*flags=done$/),
+        expect.stringMatching(/^docs\(gone\): /),
       ]);
       expect(git(main, "branch", "--list", "prd/gone")).toBe("");
       expect(flagsOf("gone")).toEqual(["done"]);

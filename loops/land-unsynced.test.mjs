@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { root, repo, config, git, commit, branch } from "./test-support/land-fixture.mjs";
 import {
@@ -28,12 +28,8 @@ import {
   useUnsyncedRepo,
 } from "./test-support/land-unsynced-fixture.mjs";
 import { FRESH } from "./landing/tip-judge.ts";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import { lineWith } from "./test-support/line-with.ts";
-
-// A landing's limit: a case that lands runs near the default even on an idle machine.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 useUnsyncedRepo();
 

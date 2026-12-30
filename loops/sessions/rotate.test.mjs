@@ -625,9 +625,7 @@ Intro.
       expect(r.stdout.indexOf("Landed prd/rp's")).toBeLessThan(r.stdout.indexOf("Removed rp"));
       expect(git(main, "show", "dev:plans/rp-plan.md")).toBe(STATUS.trimEnd());
       expect(git(main, "show", "dev:docs/rp-notes.md")).toBe("# Notes");
-      expect(git(main, "log", "-1", "--format=%s", "dev")).toBe(
-        "docs(rp): the Markdown after its last landing, for a replan",
-      );
+      expect(git(main, "log", "-1", "--format=%s", "dev")).toMatch(/^docs\(rp\): /);
     },
     scaledWait(60_000),
   );

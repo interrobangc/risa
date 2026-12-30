@@ -262,10 +262,16 @@ function feeds(sides: Side[], name: string, seen = new Set<string>()): Fed[] | "
   return used ? [...all] : "maybe";
 }
 
-/** Whether line AT of SIDE stands in a function's body, where a table is a helper's own. */
+/** A function alone on its line, as an argument is. */
+const CALLBACK = /^\s*(?:async )?(?:\(.*\)|\w+) => \{$|^\s*(?:async )?function\b.*\{$/;
+
+/** Whether line AT of SIDE stands in a function's body, where a table is a helper's own; a suite's callback is none. */
 const inFunction = (side: Side, at: number): boolean =>
   side.above(at).some((p) => {
     const { text } = side.lines[p] as Line;
+    const up = side.parents[p] ?? -1;
+    if (CALLBACK.test(text) && up >= 0 && /\($/.test((side.lines[up] as Line).text) && side.callOn(up, SUITE))
+      return false;
     return /(?:=>|\)) \{$/.test(text) && !LOOP.test(text) && !SUITE.test(text) && !side.callOn(p, SUITE);
   });
 

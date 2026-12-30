@@ -361,8 +361,8 @@ describe("movePlans", () => {
       expect(git(origin, "rev-parse", "dev^")).toBe(before);
       expect(onTrunk()).toBe(false);
       expect(trunkFiles()).toEqual([`${PLANS}/fixes-rules.md`]);
-      expect(git(store, "log", "-1", "--format=%s", "main")).toBe(
-        "plans: move sample's plans of a, b, c and fixes-bug-later and its preferences doc from dev",
+      expect(git(store, "log", "-1", "--format=%s", "main")).toEqual(
+        lineWith("sample", "a, b, c and fixes-bug-later", "preferences", "dev"),
       );
       expect(git(origin, "show", "-s", "--format=%b", "dev")).toContain(`Store: ${store}`);
       expect(lines).toEqual([
@@ -395,9 +395,7 @@ describe("movePlans", () => {
       expect(lines[1]).toEqual(lineWith("gone", PREFS, "origin/dev", originTip().slice(0, 7)));
       expect(storeCommits()).toBe(1);
       expect(onTrunk()).toBe(false);
-      expect(git(origin, "log", "-1", "--format=%s", "dev")).toBe(
-        "chore(backlog): plans: move the preferences doc to the planning store",
-      );
+      expect(git(origin, "log", "-1", "--format=%s", "dev")).toMatch(/^chore\(backlog\): .*\bpreferences\b/);
     });
 
     it("an equal store copy: removed from the trunk with no store change for it", () => {

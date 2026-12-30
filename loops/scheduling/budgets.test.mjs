@@ -325,7 +325,7 @@ describe("overBudget: a claim just written against its account's budget across t
 
 describe("risa fleet budget through the store, from mac-a and mac-b", () => {
   it("lists none, then sets from one machine and lists from the other with shares and running", async () => {
-    expect(await ok(macA, ["budget"])).toMatch(/^no budgets\b/);
+    expect(JSON.parse(await ok(macA, ["budget", "--json"]))).toEqual([]);
     expect(
       await ok(macA.child, ["budget", "personal", "4", "--why", "one seat for both", "--source", "user"]),
     ).toEqual(lineWith("b1 personal", "4 lanes", "user", "mac-a (bakery, backlog)", "one seat for both"));

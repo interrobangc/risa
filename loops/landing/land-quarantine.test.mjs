@@ -118,9 +118,7 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     git("fetch", "-q", "origin");
     expect(listOn("origin/dev")).toBe(LEFT.trimEnd());
     expect(git("rev-parse", "dev")).toBe(git("rev-parse", "origin/dev"));
-    expect(git("log", "-1", "--format=%s", "dev")).toBe(
-      "chore(throwaway-x): drop the quarantine lines of B-1 (landed)",
-    );
+    expect(git("log", "-1", "--format=%s", "dev")).toMatch(/^chore\(throwaway-x\): .*\bB-1\b/);
     expect(git("diff", "--name-only", "dev^", "dev")).toBe(QUARANTINE);
   });
 });

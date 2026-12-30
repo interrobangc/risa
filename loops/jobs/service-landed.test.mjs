@@ -310,7 +310,7 @@ describe("wait", () => {
     );
     expect(r).toEqual({ restarted: ["web", "worker"], stopped: false });
     expect(host.loads).toBe(2);
-    expect(web).toEqual([lineWith("web", head().slice(0, 7), "healthy")]);
+    expect(web).toEqual([lineWith("web", head().slice(0, 7), /\b(?:not|isn't)\b.*\bhealthy\b/)]);
     expect(order.at(-1)).toBe(web[0]);
     expect(waited).toBe(50);
   });

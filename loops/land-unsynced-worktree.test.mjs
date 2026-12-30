@@ -3,17 +3,14 @@
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-3881).
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, vi } from "vitest";
+import { describe, it } from "vitest";
 
 import { loadConfig, sharedNames } from "./config/config.ts";
 import { runShort, spawnGroup } from "./test-support/test-temp.mjs";
 import { secs } from "./test-support/scaled-secs.ts";
-import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { scaledWait } from "./test-support/test-limits.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 import { lineWith } from "./test-support/line-with.ts";
-
-// A landing's limit: a case that lands runs near the default even on an idle machine.
-vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const unsynced = useUnsyncedCases();
 const LAND = ["loops/landing/land.sh", "throwaway-x", "-m", "docs(throwaway-x): t"];
