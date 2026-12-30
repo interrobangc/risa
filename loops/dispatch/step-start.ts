@@ -6,12 +6,10 @@ import { DEFAULT_PROGRAM } from "../config/names.ts";
 import { adapterFor } from "../providers/door.ts";
 import {
   MAX_REOPENS,
-  URGENT_TOPIC,
   belowWave,
   coordinatorOrdered,
   goText,
   goUnparks,
-  loneUrgent,
   standingRun,
 } from "../scheduling/door.ts";
 import type { Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
@@ -30,20 +28,15 @@ type Account = Pick<StartAccount, "of" | "picked" | "planMoves" | "nameOf">;
 export type Spent = { go: Go; line: string };
 
 /**
- * A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why. So is the
- * urgent start a go turned from a lone item's hotfix into a wave (RISA-1659), and that of a standing topic parked
- * with nothing runnable (RISA-2630): kept, the go would start it again each time it closes. Pure.
+ * A start below the wave minimum is its go's one wave (RISA-1658): spent, and logged with who and why. So is
+ * that of a standing topic parked with nothing runnable (RISA-2630): kept, the go would start it again each time
+ * it closes. Pure.
  */
 export function goSpent(facts: PickFacts, topic: string): Spent | null {
-  const lone = topic === URGENT_TOPIC && !!loneUrgent({ ...facts, waveGo: {} });
   const unparked = goUnparks(facts, topic);
-  const go = belowWave(facts, topic) || lone || unparked ? facts.waveGo?.[topic] : undefined;
+  const go = belowWave(facts, topic) || unparked ? facts.waveGo?.[topic] : undefined;
   if (!go) return null;
-  const what = lone
-    ? "one urgent item, a wave and not a hotfix"
-    : unparked
-      ? "parked with nothing runnable, started"
-      : "below the wave minimum";
+  const what = unparked ? "parked with nothing runnable, started" : "below the wave minimum";
   return { go, line: `  ${topic}: ${what} on ${goText(go)}; the go is spent` };
 }
 

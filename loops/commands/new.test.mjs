@@ -131,6 +131,31 @@ describe("commands/new.sh slice and the committed plan", () => {
     }
   });
 
+  it("starts a new fixes topic's builder on a plan of its own, committed on its branch, without inbox.planning (RISA-6003)", () => {
+    const file = join(main, "plans/backlog.md");
+    const row = "| `fixes-y` | standing | — | — | standing fixes |";
+    const head = "| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |";
+    // The registry is written on the trunk alone.
+    const was = git(main, "branch", "--show-current");
+    git(main, "switch", "-q", "dev");
+    const dev = git(main, "rev-parse", "HEAD");
+    writeFileSync(file, `# Backlog tracker\n\nIntro.\n\n## PRDs\n\n${head}\n${row}\n\n## Items\n`);
+    try {
+      const r = newSh("--no-stack", "prd", "fixes-y");
+      expect(r.status, r.out).toBe(0);
+      expect(readFileSync(file, "utf8")).toMatch(/`fixes-y` \| standing, builder \|/);
+      const wt = join(loops, "fixes-y");
+      const plan = git(wt, "show", "HEAD:plans/fixes-y-plan.md");
+      expect(plan).toMatch(/^# Plan: fixes-y\n[\s\S]*\n## Status\n/);
+      expect(plan).not.toContain("plans save");
+      expect(git(wt, "status", "--porcelain")).toBe("");
+    } finally {
+      git(main, "reset", "-q", "--hard", dev);
+      rmSync(file, { force: true });
+      git(main, "switch", "-q", was);
+    }
+  });
+
   it("prints a command's usage for <command> --help or -h, making nothing (RISA-1086)", () => {
     const before = { heads: heads(), dirs: loopsDirs() };
     for (const [args, line] of [

@@ -5,6 +5,8 @@ import { mkdirSync, readlinkSync, rmSync, rmdirSync, statSync, symlinkSync } fro
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { backlogIds } from "../config/config.ts";
+import { machineName } from "../config/machine-name.ts";
+import { claimsIn } from "../scheduling/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { codeOf, libChild } from "./arms-checkout.ts";
 import { backlogConfig } from "./backlog-config.ts";
@@ -221,7 +223,7 @@ function reserve(id: string, name: string, h: Here, env: Env, res: Reservation):
 
 /**
  * ASKED, the item given or restored, taken by the hotfix NAME: reserved (RES), then read; a done one, or one
- * a hotfix with a live worktree claimed, refuses. `claimed`: NAME itself claimed it already.
+ * a hotfix with a live worktree claimed, refuses. `claimed`: the claim in force, the last, is NAME's on this machine.
  */
 export function readItem(
   asked: string,
@@ -265,21 +267,23 @@ export function readItem(
           .replace(/\n+$/, "");
   if (["ready", "landed", "staging", "live", "dropped"].includes(status))
     die(`hotfix: ${itemId} is done (${status}): nothing to fix`);
-  if (status === "in-progress")
-    for (const l of notes.split("\n")) {
-      const other = /.*Hotfix hotfix-([a-z0-9-]*) opened by .*/.exec(l)?.[1] ?? "";
-      if (other === "") continue;
-      if (other === name) {
-        claimed = true;
-        continue;
-      }
-      if (isDir(`${h.loops}/hotfix-${other}`))
-        die(
-          `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,
-        );
-    }
+  if (status === "in-progress") {
+    const last = claimsIn(notes).at(-1);
+    if (last && last.name !== name && isDir(`${h.loops}/hotfix-${last.name}`))
+      die(
+        `hotfix: ${itemId} is claimed by hotfix-${last.name}, whose worktree (${h.loops}/hotfix-${last.name}) still lives`,
+      );
+    claimed = last?.name === name && last.machine === machineName(env);
+  }
   return { itemId, title, notes, claimed };
 }
+
+/**
+ * The note that claims an item for the hotfix SESSION, started by WHO: it names this machine too, whose worktrees
+ * alone tell whether the hotfix is gone (scheduling/urgent-hotfix.ts strandedClaims).
+ */
+export const claimNote = (session: string, who: string, env: Record<string, string | undefined>): string =>
+  `Hotfix ${session} opened by ${who} on ${machineName(env)}`;
 
 /** Files SESSION's urgent item, started by WHO, titled by FIX's first line: what the backlog said, and whether it has no topic. */
 export function fileItem(
@@ -288,6 +292,7 @@ export function fileItem(
   fix: string,
   backlog: Backlog,
   backlogCmd: string,
+  env: Record<string, string | undefined>,
 ): { out: string; untopiced: boolean } {
   let title = fix.split("\n")[0] ?? "";
   if ([...title].length > 100) title = `${[...title].slice(0, 99).join("")}…`;
@@ -300,7 +305,7 @@ export function fileItem(
       "--status",
       "in-progress",
       "--note",
-      `Hotfix ${session} opened by ${who}`,
+      claimNote(session, who, env),
       "--anyway",
     ]);
   let add = file(["--prd", "fixes-urgent"]);

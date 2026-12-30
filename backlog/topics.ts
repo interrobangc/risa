@@ -420,7 +420,7 @@ export function setRow(form: Form, row: Row, pairs: string[], opts: { today?: st
 }
 
 /** The fix topics every project may have (`risa doc filing "Which fix topic"`): each stands. A numbered one is planned. */
-const STANDING_FIXES = /^fixes-(?:bug|perf|ui|tooling|nit)$/;
+const STANDING_FIXES = /^fixes-(?:urgent|bug|perf|ui|tooling|nit)$/;
 
 /**
  * A new row. A topic in `opts.archived` (the archive's rows) is taken too. A generic fix topic's

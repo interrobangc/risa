@@ -1,27 +1,14 @@
-// Lone urgent routing (urgent-hotfix.ts, RISA-1659): loneUrgent on fixture facts; the pick's
-// hotfix action, the urgent hotfixes' lanes and share, and a go's start; then through a tick on
-// the dispatcher's throwaway repo (dispatch-fixture.mjs), its front door (commands/cli.ts) stubbed to send a hotfix
-// to the stubbed opener, so no tab opens.
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+// The urgent topic's items and the urgent hotfixes' lanes (urgent-hotfix.ts) on fixture facts; one waiting item's
+// start in the pick (RISA-6003), and the hotfixes' lanes and share; then through a tick on the dispatcher's
+// throwaway repo (dispatch-fixture.mjs).
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { SHARE_WHY } from "./pick-facts.ts";
 import { pick } from "./pick.ts";
-import {
-  calls,
-  git,
-  env as fixtureEnv,
-  logText,
-  loops,
-  main,
-  ok,
-  root,
-  scripts,
-  setRows,
-  useDispatchRepo,
-} from "../dispatch/dispatch-fixture.mjs";
+import { calls, ok, root, setRows, useDispatchRepo } from "../dispatch/dispatch-fixture.mjs";
 import { URGENT_TOPIC } from "./caps.ts";
-import { hotfixLanes, loneUrgent, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
+import { hotfixLanes, strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 
 useDispatchRepo();
 
@@ -36,56 +23,29 @@ const triaged = (id) => ({ id, status: "triaged" });
 const claimed = (id, hotfix) => ({
   id,
   status: "in-progress",
-  notes: `- 2026-12-02 (agent): Hotfix hotfix-${hotfix} opened by agent`,
+  notes: `- 2026-12-02 (agent): Hotfix hotfix-${hotfix} opened by agent on galley`,
 });
 /** Done by the hotfix's checklist (`risa backlog done`) before `risa rm` removes its worktree. */
 const doneClaimed = (id, hotfix) => ({ ...claimed(id, hotfix), status: "done" });
 const hotfixTree = (name) => ({ name: `hotfix-${name}`, branch: `hotfix/${name}` });
 const facts = (extra = {}) => ({ rows: [urgentRow()], urgentItems: [triaged("RISA-5")], ...extra });
-const go = { by: "user", why: "a big one", at: "2026-12-02T00:00:00Z" };
 
-describe("loneUrgent", () => {
-  it("returns the one waiting urgent item and its hotfix's name", () => {
-    expect(loneUrgent(facts())).toEqual({ item: "RISA-5", name: "urgent-5" });
-  });
-
-  it("returns null for two waiting, for none, and for an item in progress under a live hotfix", () => {
-    expect(loneUrgent(facts({ urgentItems: [triaged("RISA-5"), triaged("RISA-6")] }))).toBeNull();
-    expect(loneUrgent(facts({ urgentItems: [] }))).toBeNull();
-    const live = facts({ urgentItems: [claimed("RISA-5", "urgent-5")], worktrees: [hotfixTree("urgent-5")] });
-    expect(urgentWaiting(live)).toEqual([]);
-    expect(loneUrgent(live)).toBeNull();
-  });
-
-  it("returns null with an urgent orchestrator running, and with a wave go", () => {
-    expect(
-      loneUrgent(facts({ worktrees: [{ name: URGENT_TOPIC, branch: `prd/${URGENT_TOPIC}` }] })),
-    ).toBeNull();
-    expect(loneUrgent(facts({ rows: [urgentRow({ state: "running" })] }))).toBeNull();
-    expect(loneUrgent(facts({ waveGo: { [URGENT_TOPIC]: go } }))).toBeNull();
-  });
-
-  it("returns a stranded item: in progress, its hotfix's worktree gone", () => {
-    expect(loneUrgent(facts({ urgentItems: [claimed("RISA-5", "urgent-5")] }))).toEqual({
-      item: "RISA-5",
-      name: "urgent-5",
-    });
-  });
-
-  it("with one hotfix live, a new lone item gets its own", () => {
-    const f = facts({
-      urgentItems: [claimed("RISA-5", "urgent-5"), triaged("RISA-6")],
-      worktrees: [hotfixTree("urgent-5"), hotfixTree("other")],
-    });
-    expect(loneUrgent(f)).toEqual({ item: "RISA-6", name: "urgent-6" });
-    expect(hotfixLanes(f)).toEqual(["hotfix-urgent-5"]);
+describe("the urgent items and their hotfixes", () => {
+  it("counts a triaged item and a stranded claim as waiting, never one under a live hotfix", () => {
+    const items = [claimed("RISA-5", "urgent-5"), triaged("RISA-6")];
+    const live = facts({ urgentItems: items, worktrees: [hotfixTree("urgent-5"), hotfixTree("other")] });
+    expect(urgentWaiting(live)).toEqual(["RISA-6"]);
+    expect(strandedClaims(live)).toEqual([]);
+    expect(hotfixLanes(live)).toEqual(["hotfix-urgent-5"]);
+    const gone = facts({ urgentItems: items });
+    expect(urgentWaiting(gone)).toEqual(["RISA-5", "RISA-6"]);
+    expect(strandedClaims(gone)).toEqual(["RISA-5"]);
   });
 
   it("counts only a hotfix whose session opened: a failed open's worktree holds no lane (RISA-1739)", () => {
     // RISA-5's open failed after its worktree was made: unclaimed, it holds no lane.
     const failed = facts({ worktrees: [hotfixTree("urgent-5")] });
     expect(hotfixLanes(failed)).toEqual([]);
-    expect(loneUrgent(failed)).toEqual({ item: "RISA-5", name: "urgent-5" });
     // With no items given, every hotfix-urgent-* worktree counts, as before.
     expect(hotfixLanes({ worktrees: [hotfixTree("urgent-5")] })).toEqual(["hotfix-urgent-5"]);
   });
@@ -103,44 +63,54 @@ describe("loneUrgent", () => {
     for (const f of [done, gone]) {
       expect(urgentWaiting(f)).toEqual([]);
       expect(strandedClaims(f)).toEqual([]);
-      expect(loneUrgent(f)).toBeNull();
     }
   });
 
+  it("leaves a claim to the machine its hotfix was opened on (RISA-6003)", () => {
+    const item = claimed("RISA-5", "urgent-5");
+    const f = facts({ urgentItems: [item] });
+    expect(strandedClaims({ ...f, machine: "galley" })).toEqual(["RISA-5"]);
+    expect(strandedClaims({ ...f, machine: "pantry" })).toEqual([]);
+    // Claimed again on another machine: the last claim is the one in force.
+    const again = { ...item, notes: `${item.notes}\n- Hotfix hotfix-other opened by agent on pantry` };
+    expect(strandedClaims({ ...f, urgentItems: [again], machine: "galley" })).toEqual([]);
+    expect(strandedClaims({ ...f, urgentItems: [again], machine: "pantry" })).toEqual(["RISA-5"]);
+    // An earlier claim's name, live again for another fix, holds nothing.
+    const reused = { ...f, urgentItems: [again], worktrees: [hotfixTree("urgent-5")], machine: "pantry" };
+    expect(strandedClaims(reused)).toEqual(["RISA-5"]);
+    // An older release's note names no machine: nobody takes the item.
+    const old = { ...item, notes: "- Hotfix hotfix-urgent-5 opened by agent" };
+    expect(strandedClaims({ ...f, urgentItems: [old], machine: "galley" })).toEqual([]);
+    const idle = { ...f, rows: [urgentRow({ state: "idle", waiting: 0 })] };
+    expect(pick({ ...idle, machine: "pantry" }).action).toBe("none");
+    expect(pick({ ...idle, machine: "galley" })).toMatchObject({ action: "start", topic: URGENT_TOPIC });
+  });
+
   it("with no items given, reads the row's waiting ids", () => {
-    expect(loneUrgent({ rows: [urgentRow({ waitingIds: ["RISA-7"] })] })).toEqual({
-      item: "RISA-7",
-      name: "urgent-7",
-    });
+    expect(urgentWaiting({ rows: [urgentRow({ waitingIds: ["RISA-7"] })] })).toEqual(["RISA-7"]);
   });
 });
 
 describe("the pick", () => {
   const fixesBug = (waiting) => ({ topic: "fixes-bug", flags: ["standing"], state: "planned", waiting });
 
-  it("routes the lone urgent item to a hotfix, and no non-urgent fixes topic", () => {
+  it("starts the urgent topic with one item waiting and no go, and no other fixes topic (RISA-6003)", () => {
     const p = pick(facts({ rows: [fixesBug(1), urgentRow()] }));
-    expect(p).toMatchObject({ action: "hotfix", topic: URGENT_TOPIC, item: "RISA-5", name: "urgent-5" });
-    expect(p.why).toContain(
-      "one urgent item waiting (RISA-5): a hotfix, hotfix-urgent-5, not a one-item wave",
-    );
+    expect(p).toMatchObject({ action: "start", topic: URGENT_TOPIC });
     expect(p.reasons.find((r) => r.topic === "fixes-bug")?.why).toContain("under the wave minimum of 3");
   });
 
-  it("with a go, starts the urgent orchestrator as today", () => {
-    const p = pick(facts({ waveGo: { [URGENT_TOPIC]: go } }));
-    expect(p).toMatchObject({ action: "start", topic: URGENT_TOPIC });
-    expect(p.why).toContain("a wave and not a hotfix on the user's go (a big one)");
-  });
-
-  it("an idle urgent row with a stranded claim gets its hotfix", () => {
-    const p = pick(
-      facts({
-        rows: [urgentRow({ state: "idle", waiting: 0 })],
-        urgentItems: [claimed("RISA-5", "urgent-5")],
-      }),
-    );
-    expect(p).toMatchObject({ action: "hotfix", item: "RISA-5", name: "urgent-5" });
+  it("starts it beside a live urgent hotfix, and for a stranded claim alone", () => {
+    const beside = { urgentItems: [claimed("RISA-5", "urgent-5"), triaged("RISA-6")] };
+    expect(pick(facts({ ...beside, worktrees: [hotfixTree("urgent-5")] }))).toMatchObject({
+      action: "start",
+      topic: URGENT_TOPIC,
+    });
+    const idle = { rows: [urgentRow({ state: "idle", waiting: 0 })] };
+    expect(pick(facts({ ...idle, urgentItems: [claimed("RISA-5", "urgent-5")] }))).toMatchObject({
+      action: "start",
+      topic: URGENT_TOPIC,
+    });
   });
 
   it("on the next tick (the item in progress, its hotfix live) starts nothing for the urgent topic", () => {
@@ -165,7 +135,7 @@ describe("the pick", () => {
     expect(p.reasons.find((r) => r.topic === "b")?.why).toBe("no free slot (2 of 2 running)");
   });
 
-  it("at the cap, a failed open's leftover worktree is retried, not counted as its lane (RISA-1739)", () => {
+  it("at the cap, a failed open's leftover worktree holds no lane (RISA-1739)", () => {
     const p = pick(
       facts({
         rows: [{ topic: "a", state: "running" }, urgentRow()],
@@ -173,7 +143,7 @@ describe("the pick", () => {
         caps: { prds: 2 },
       }),
     );
-    expect(p).toMatchObject({ action: "hotfix", item: "RISA-5", name: "urgent-5" });
+    expect(p).toMatchObject({ action: "start", topic: URGENT_TOPIC });
   });
 
   it("an alone topic gives way to a live urgent hotfix (RISA-1741)", () => {
@@ -221,102 +191,17 @@ describe("the pick", () => {
 });
 
 describe("through a tick", () => {
-  // The front door's hotfix (scripts("commands/cli.ts"), as dispatch-fixture.mjs's pickup stub):
-  // recorded, then sent to the stubbed opener (STUB_OPEN_FAIL fails it).
-  const CLI_TS = `const { appendFileSync } = process.getBuiltinModule("node:fs");
-const { spawnSync } = process.getBuiltinModule("node:child_process");
-const { dirname, join } = process.getBuiltinModule("node:path");
-const args = process.argv.slice(2);
-appendFileSync(process.env.STUB_STATE + "/prd.calls", args.join(" ") + "\\n");
-if (args[0] !== "hotfix") process.exit(0);
-const open = join(dirname(process.argv[1]), "../sessions/open-session.sh");
-const r = spawnSync("bash", [open, "--command", "hotfix " + args.join(" "), "--title", "hotfix-" + args[1]], { stdio: "inherit" });
-if (r.status !== 0) {
-  console.error("hotfix: hotfix-" + args[1] + "'s session didn't open");
-  process.exit(1);
-}
-`;
-  let items;
-  const setItems = (list) =>
+  it("one urgent item starts the topic in its own worktree and opens no hotfix (RISA-6003)", () => {
+    const items = join(root, "items.json");
+    setRows([urgentRow()]);
     writeFileSync(
       items,
-      JSON.stringify(list.map((i) => ({ type: "bug", title: "x", prd: URGENT_TOPIC, ...i }))),
-    );
-  const urgent = () => setRows([urgentRow()]);
-
-  beforeAll(() => {
-    writeFileSync(scripts("commands/cli.ts"), CLI_TS);
-    items = join(root, "items.json");
-  });
-
-  it("opens the lone item's hotfix; a failed open logs and leaves it waiting", () => {
-    urgent();
-    setItems([triaged("RISA-5")]);
-    const extra = { STUB_ITEMS: items };
-    expect(ok(undefined, { ...extra, STUB_OPEN_FAIL: "hotfix-urgent-5" })).toContain(
-      "hotfix fixes-urgent: one urgent item waiting (RISA-5)",
-    );
-    expect(logText()).toContain("hotfix-urgent-5 for RISA-5: failed (exit 1)");
-    expect(logText()).toContain("RISA-5 is left waiting, a later tick retries");
-    ok(undefined, extra);
-    expect(calls("prd").filter((c) => c.startsWith("hotfix"))).toEqual([
-      "hotfix urgent-5 --item RISA-5 --by agent --open",
-      "hotfix urgent-5 --item RISA-5 --by agent --open",
-    ]);
-    expect(logText()).toMatch(/hotfix-urgent-5 for RISA-5: Reopened in the background\.\n/);
-    expect(calls("new")).toEqual([]);
-  });
-
-  it("a failed open tells the coordinator's mailbox once over two ticks (RISA-2257)", async () => {
-    urgent();
-    setItems([triaged("RISA-7")]);
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
-    const env = { ...fixtureEnv, STUB_ITEMS: items, STUB_OPEN_FAIL: "hotfix-urgent-7" };
-    /** @type {string[]} */
-    const told = [];
-    const cwd = process.cwd();
-    const saved = { ...process.env };
-    Object.assign(process.env, env);
-    process.chdir(main);
-    try {
-      for (let i = 0; i < 2; i++)
-        await tick(pathsOf(main, env), {
-          env,
-          say: () => {},
-          tell: (/** @type {string} */ t) => told.push(t),
-        });
-    } finally {
-      process.chdir(cwd);
-      for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
-      Object.assign(process.env, saved);
-    }
-    expect(calls("prd").filter((c) => c.startsWith("hotfix urgent-7"))).toHaveLength(2);
-    expect(told).toHaveLength(1);
-    expect(told[0]).toContain("RISA-7");
-  });
-
-  it("a go turns the lone item into a start and is spent; the next lone item goes to a hotfix again", () => {
-    urgent();
-    setItems([triaged("RISA-5")]);
-    const extra = { STUB_ITEMS: items };
-    expect(ok(["--wave-go", URGENT_TOPIC, "--by", "user", "--why", "a big one"])).toContain(
-      "fixes-urgent: one wave for a lone urgent item, not a hotfix, on the user's go (a big one)",
+      JSON.stringify([{ type: "bug", title: "x", prd: URGENT_TOPIC, ...triaged("RISA-5") }]),
     );
     // commands/new.sh's stand-in makes the worktree the start launches in.
-    expect(ok(undefined, { ...extra, STUB_NEW_MAKE: "1" })).toContain(
-      "start fixes-urgent: 1 waiting fixes, urgent: goes first",
-    );
+    ok(undefined, { STUB_ITEMS: items, STUB_NEW_MAKE: "1" });
     expect(calls("new")).toEqual([`prd ${URGENT_TOPIC}`]);
     expect(calls("session")).toHaveLength(1);
-    expect(logText()).toContain(
-      "fixes-urgent: one urgent item, a wave and not a hotfix on the user's go (a big one); the go is spent",
-    );
-    expect(existsSync(join(loops, ".wave-go", `${URGENT_TOPIC}.json`))).toBe(false);
-    // The wave ends: its worktree and record go, so the next lone item finds no wave running.
-    git(main, "worktree", "remove", "--force", join(loops, URGENT_TOPIC));
-    rmSync(join(loops, ".sessions", `prd-${URGENT_TOPIC}.json`), { force: true });
-    setItems([triaged("RISA-6")]);
-    expect(ok(undefined, extra)).toContain("hotfix fixes-urgent: one urgent item waiting (RISA-6)");
-    expect(calls("prd")).toContain("hotfix urgent-6 --item RISA-6 --by agent --open");
+    expect(calls("prd").filter((c) => c.startsWith("hotfix"))).toEqual([]);
   });
 });

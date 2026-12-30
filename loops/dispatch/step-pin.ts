@@ -39,7 +39,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 /** A pin bump's hotfix session and worktree (`hotfix-pin-v0-2-0`, pinName's form). */
 const pinHotfix = (name: string) => /^pin-v\d/.test(topicOfName(name, "hotfix") ?? "");
 
-/** Why the tick's gates hold the pin bump, or null: the urgent hotfix's, less the lane cap. Pure. */
+/** Why the tick's gates hold the pin bump, or null: a start's, less the lane cap. Pure. */
 export function pinHeldWhy(facts: Pick<TickFacts, "paused" | "work" | "drain" | "busy">): string | null {
   if (facts.paused) return "the dispatcher is paused";
   const workOff = workOffWhy(facts.work);

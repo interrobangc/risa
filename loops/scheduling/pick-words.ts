@@ -4,7 +4,6 @@ import { toolCmd } from "../config/config.ts";
 import { entryOf } from "./pick-facts.ts";
 import { hotKeepers, runningTopics } from "./pick-holds.ts";
 import { coordinatorOrdered, parkedBlock } from "./pick-standing.ts";
-import { loneUrgent } from "./urgent-hotfix.ts";
 import type { Pick, PickFacts, PickRow } from "./pick-facts.ts";
 
 /** The note a below-minimum reason carries when running topics hold hot files (RISA-2150). */
@@ -61,7 +60,7 @@ export function parkTells(facts: PickFacts): { key: string; topic: string; text:
  * The dispatcher's coordinator messages (state coordinatorTold: key → when told) brought up to
  * FACTS (RISA-2257): TOLD less each key whose cause has passed (`park:<topic>` once it isn't a
  * parked tell any more, its topic running included; `start:<topic>` once the topic runs or its
- * coordinator's go is gone; `hotfix:<name>` once its item isn't the lone urgent one waiting),
+ * coordinator's go is gone),
  * and the park tells not yet told, which the tick sends and keys.
  */
 export function coordinatorTells(
@@ -70,14 +69,12 @@ export function coordinatorTells(
 ): { told: Record<string, string>; due: { key: string; topic: string; text: string }[] } {
   const running = runningTopics(facts);
   const parks = parkTells(facts);
-  const lone = loneUrgent(facts);
   const holds = (key: string): boolean => {
     const at = key.indexOf(":");
     const kind = key.slice(0, at);
     const name = key.slice(at + 1);
     if (kind === "park") return parks.some((t) => t.key === key);
     if (kind === "start") return !running.has(name) && coordinatorOrdered(facts, name);
-    if (kind === "hotfix") return lone?.name === name;
     // A pin bump's failed opening, a dead lane, a start held by a fault, a topic at rest on nothing: kept here,
     // dropped by their own steps (step-pin.ts, dead-lane.ts, start-held.ts).
     if (kind === "pin" || kind === "dead" || kind === "held" || kind === "rest") return true;

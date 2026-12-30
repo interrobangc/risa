@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { machineName } from "../config/machine-name.ts";
 import { toRows } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { readBacklogOf } from "../test-support/dispatch-calls.ts";
@@ -153,7 +154,7 @@ describe("a tick's node children (RISA-3725)", () => {
 
   it("with a hotfix's claim pending, reads the backlog once in its own process and starts at most two", () => {
     logNodeChildren();
-    // The urgent item in progress, its claiming hotfix gone: a stranded claim the tick reopens,
+    // The urgent item in progress, its claiming hotfix gone: a stranded claim the tick starts the topic for,
     // which it knows only from the item's notes.
     const items = join(root, "items-claim.json");
     writeFileSync(
@@ -164,13 +165,14 @@ describe("a tick's node children (RISA-3725)", () => {
           type: "bug",
           status: "in-progress",
           prd: "fixes-urgent",
-          notes: "- Hotfix hotfix-urgent-5 opened by the coordinator",
+          notes: `- Hotfix hotfix-urgent-5 opened by the coordinator on ${machineName()}`,
         },
       ]),
     );
     setRows([{ topic: "fixes-urgent", state: "idle", flags: ["standing"] }]);
     const out = ok(["--once"], { STUB_ITEMS: items });
-    expect(out).toContain("hotfix-urgent-5 for RISA-5");
+    expect(out).toContain("start fixes-urgent");
+    expect(calls("new")).toEqual(["prd fixes-urgent"]);
     const children = calls("node").filter((f) => !f.endsWith("/dispatch.mjs"));
     // Before: prd list, the urgent list, a show for the claim's notes, unblock, the job tick
     // and the hotfix's open (6); now the open, the backlog read in the tick's process (RISA-4473).

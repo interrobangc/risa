@@ -442,6 +442,9 @@ export function fixesColumns(config: Config, topic: string): string[] {
  */
 export function fixesPlan(config: Config, topic: string): string {
   const cols = fixesColumns(config, topic);
+  const save = planningStore(config)
+    ? `- **Save the plan before a slice:** a slice reads the saved plan (\`plans save ${topic}\`).`
+    : "- **Commit the plan before a slice:** a slice reads the committed plan.";
   return `# Plan: ${topic}
 
 > A standing fix topic: no PRD, this plan is the whole spec. One slice per backlog item, appended at each wave boundary.
@@ -460,7 +463,7 @@ export function fixesPlan(config: Config, topic: string): string {
 - **Slices:** one per triaged backlog item, appended after the last slice at each wave boundary, numbered on from \`status-trim ${topic} --next\`.
 - **Gate:** each slice's check before its hand-off; the wave's check on the merged tip at landing.
 - **Hot files:** a fix touching a running topic's hot files waits for a later wave.
-- **Save the plan before a slice:** a slice reads the saved plan (\`plans save ${topic}\`).
+${save}
 `;
 }
 
@@ -479,7 +482,8 @@ const noPlan = (topic: string): string =>
  * The store's copies of a store topic's files into DIR's paths.plans, excluded from git,
  * with their bases recorded. Refuses over a local copy that differs from its base. With
  * FRESH and `inbox.planning`, a topic in neither the store nor the repo (the trunk, the
- * worktree's HEAD) becomes a new store topic: an all-"-" base and the excludes. With
+ * worktree's HEAD) becomes a new store topic: an all-"-" base and the excludes. Without
+ * `inbox.planning` a fixes topic with no plan gets the skeleton too, for the branch to commit. With
  * KEEP, a local copy that differs from the store's stays, as an unsaved edit over it.
  * FETCH false reads the clone's last fetched copy (a slice start that has just fetched it).
  * CONFIG is a valid config, DIR the worktree.
@@ -491,6 +495,15 @@ export function pull(
   { env = process.env, fresh = false, keep = false, fetch = true }: PullOpts = {},
 ): Result {
   if (planHome(config, topic, { env, fetch }) === "repo") {
+    const path = localPath(config, dir, topic, "plan");
+    const seed = () => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, fixesPlan(config, topic));
+    };
+    if (!planningStore(config) && fresh && topic.startsWith("fixes-") && !inRepo(config, dir, topic)) {
+      if (readLocal(path) === null) seed();
+      return { code: 0, lines: [`new repo topic: ${topic} (a fixes plan skeleton, to commit)`] };
+    }
     if (!planningStore(config) || inRepo(config, dir, topic))
       return { code: 0, lines: [`nothing to pull: ${topic}'s plan is in the repo`] };
     // In neither the store nor the repo: no plan anywhere, so not a pull (RISA-1643).
@@ -499,9 +512,7 @@ export function pull(
     exclude(config, dir, topic);
     writeBase(dir, topic, {});
     if (!topic.startsWith("fixes-")) return { code: 0, lines: [`new store topic: ${topic}`] };
-    const path = localPath(config, dir, topic, "plan");
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, fixesPlan(config, topic));
+    seed();
     return {
       code: 0,
       lines: [`new store topic: ${topic} (a fixes plan skeleton, unsaved: plans save ${topic})`],

@@ -52,7 +52,6 @@ describe("mayStartHere", () => {
     const never = () => {
       throw new Error("read");
     };
-    expect(mayStartHere({ busy: true, needs: never }).ok).toBe(false);
     expect(mayStartHere({ account: { ok: false, why: "full" }, needs: never }).ok).toBe(false);
   });
 
@@ -62,9 +61,5 @@ describe("mayStartHere", () => {
     expect(/** @type {{ why: string }} */ (r).why).toContain("crew is at its weekly limit");
     // Another topic may open on another account.
     expect(r).not.toHaveProperty("whole");
-  });
-
-  it("refuses while the load gate is busy", () => {
-    expect(mayStartHere({ busy: true })).toMatchObject({ ok: false, whole: true });
   });
 });

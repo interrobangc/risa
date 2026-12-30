@@ -4,15 +4,14 @@
 // standingClose (RISA-952: fixes-ui idled 4 h holding the one lane with only an item that waited on another
 // topic) is the dispatcher's own pick (pick.ts) on the facts as they'd be with the topic
 // closed: nothing waiting; or no start even with a lane free (an After not done, a hot file a running topic
-// shares, `hold`); or, with the real caps, fixes-urgent waits (a start, or a lone item's hotfix, RISA-1740)
+// shares, `hold`); or, with the real caps, fixes-urgent waits for a lane
 // or the other fixes topics hold the fixes share (rule 5: the lane cap - 1); or fewer than caps.fixesMin
 // waiting (wave-min.ts, RISA-1658) and no go (facts.waveGo; the program spends the go it rotates
-// on: handOverGo); or, fixes-urgent, one item waiting and no go: the next tick makes it a hotfix (RISA-1659).
+// on: handOverGo). fixes-urgent has no minimum: it goes on with one item waiting (RISA-6003).
 import { DEFAULT_CAPS, URGENT_TOPIC, worktreeKind } from "./caps.ts";
 import { pick } from "./pick.ts";
 import { SHARE_WHY } from "./pick-facts.ts";
 import type { Pick, PickFacts, PickRow } from "./pick-facts.ts";
-import { urgentWaiting } from "./urgent-hotfix.ts";
 import type { WaveGo } from "./wave-min.ts";
 
 /** Whether removing TOPIC's worktree clears its row's hot files: a standing topic that has some, by the registry's ROWS. */
@@ -43,8 +42,6 @@ export function standingClose(
   if (paused) return `${PAUSED_WHY} (${paused.why || "by hand"})`;
   const waiting = row.waiting ?? 0;
   if (!waiting) return "no waiting items";
-  // One urgent item left and no go: a hotfix takes it at the next tick, not a one-item wave.
-  if (loneLeft(facts, topic) && !facts.waveGo?.[topic]) return LONE_URGENT_WHY;
   // The facts with this topic closed: its prd/ worktree gone, its row back to what the registry
   // says of a standing topic with no worktree. Sessions are left out (a reopen isn't a start), and
   // so is its own open question (a fresh session would carry it).
@@ -75,6 +72,8 @@ export function standingClose(
     caps: { ...caps, prds: Infinity, fixesMin: 0 },
     // Only the urgent topic's own items: another's stranded claim would start first here.
     waveGo: facts.waveGo,
+    waited: facts.waited,
+    machine: facts.machine,
     urgentItems: topic === URGENT_TOPIC ? facts.urgentItems : undefined,
   });
   if (!(solo.action === "start" && solo.topic === topic)) return `nothing it could start: ${whyOf(solo)}`;
@@ -87,13 +86,12 @@ export function standingClose(
     landed,
     caps,
     waveGo: facts.waveGo,
+    waited: facts.waited,
+    machine: facts.machine,
     urgentItems: facts.urgentItems,
   });
-  // Its start, or a lone item's hotfix (RISA-1740): either takes the lane.
   if (topic !== URGENT_TOPIC && all.topic === URGENT_TOPIC && all.action === "start")
     return `${URGENT_TOPIC} waits for a lane: it takes this one`;
-  if (topic !== URGENT_TOPIC && all.topic === URGENT_TOPIC && all.action === "hotfix")
-    return `${URGENT_TOPIC}'s ${all.item} waits for a lane: its hotfix takes this one`;
   const why = whyOf(all);
   if (why.startsWith(SHARE_WHY)) return why;
   // Short of the wave minimum (RISA-1658): no wave below it without a go; the lane goes free.
@@ -105,17 +103,9 @@ export function standingClose(
 /** standingClose's reason, before the pause's why, when the dispatcher is paused. */
 export const PAUSED_WHY = "the dispatcher is paused";
 
-/** standingClose's reason when the urgent topic has one item left. */
-export const LONE_URGENT_WHY = "one urgent item left: it goes to a hotfix";
-
-/** Whether TOPIC is the urgent topic with exactly one item waiting. */
-export const loneLeft = (facts: PickFacts, topic: string) =>
-  topic === URGENT_TOPIC && urgentWaiting(facts).length === 1;
-
 /**
  * The go a hand-over that rotates (standingClose said WHY: null) spends, and the log's words for
- * it, or null: one below the wave minimum (RISA-1658), or the urgent topic's one item, a wave and
- * not a hotfix (RISA-1659).
+ * it, or null: one below the wave minimum (RISA-1658).
  */
 export function handOverGo(
   facts: PickFacts,
@@ -125,7 +115,6 @@ export function handOverGo(
   const go = facts.waveGo?.[topic];
   if (why || !go) return null;
   if (belowWave(facts, topic)) return { go, what: "a wave below the wave minimum" };
-  if (loneLeft(facts, topic)) return { go, what: "one urgent item, a wave and not a hotfix" };
   return null;
 }
 

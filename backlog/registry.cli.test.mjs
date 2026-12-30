@@ -239,13 +239,15 @@ describe("backlog prd", () => {
     const flags = (topic) => JSON.parse(cli(prd, "prd", "show", topic, "--json")).flags;
     try {
       for (const [topic, ...pairs] of [
+        ["fixes-urgent"],
         ["fixes-perf"],
         ["fixes-ui", "flags+=hold"],
         ["fixes-nit", "flags=hold"],
         ["fixes-bug-10"],
       ])
         cli(prd, "prd", "add", topic, ...pairs);
-      expect(["fixes-perf", "fixes-ui", "fixes-nit", "fixes-bug-10"].map(flags)).toEqual([
+      expect(["fixes-urgent", "fixes-perf", "fixes-ui", "fixes-nit", "fixes-bug-10"].map(flags)).toEqual([
+        ["standing"],
         ["standing"],
         ["standing", "hold"],
         ["hold"],
