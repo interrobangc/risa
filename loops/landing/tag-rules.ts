@@ -16,6 +16,13 @@ import { isLanded } from "./ship-starter.ts";
 export const TAG_TOPIC = "risa-tag";
 /** The answer that waits for further fixes. */
 export const NOT_YET = "Not yet";
+
+/** The proposal's options for VERSION: the yes, then NOT_YET. */
+export const tagOptions = (version: string): string[] => [`Tag v${version}`, NOT_YET];
+
+/** The version a yes to a proposal names; null: TEXT is none. */
+export const tagVersion = (text: unknown): string | null =>
+  /^Tag v(\d+\.\d+\.\d+)$/.exec(String(text ?? "").trim())?.[1] ?? null;
 /** How long the newest fix settles on `main` before the proposal. */
 export const SETTLE_MS = 3_600_000;
 

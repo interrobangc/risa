@@ -18,15 +18,15 @@
 //                         didn't route) or origin holds a `v*` tag above `main`'s newest (a ship's
 //                         release branch not merged back yet; an unread origin doesn't wait). An open
 //                         question whose version no longer fits what landed since (a breaking change, a
-//                         topic closed, a revert) is withdrawn, never while an answer given elsewhere may
-//                         wait unread, and asked anew once due (RISA-5896). It
+//                         topic closed, a revert) is changed in place to the one that does; with every
+//                         fix taken back it is dismissed (RISA-5896). It
 //                         catches its own errors (a down hub among them): one line, no state
 //                         changed, the next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
 // The dispatcher hands in its session's name (ASKER) and its state's writer (UPDATE). Git, the items, the
 // sessions and the asks are injected in tests.
-import { createAsk as createAskDefault, dismissUnanswered } from "../attention/door.ts";
+import { changeAsk, createAsk as createAskDefault, dismissUnanswered } from "../attention/door.ts";
 import { whoIsLive } from "../sessions/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
@@ -43,13 +43,13 @@ import {
   shipHeld,
 } from "./tag-facts.ts";
 import {
-  NOT_YET,
   TAG_TOPIC,
   breakingSince,
   closedSince,
   nextVersion,
   proposalDue,
   proposalText,
+  tagOptions,
 } from "./tag-rules.ts";
 
 /** A change to the dispatcher's state. */
@@ -91,16 +91,13 @@ export function tagStep(
     done?: () => string[];
     sessions?: { name: string; kind?: string; live: boolean }[];
     createAsk?: typeof createAskDefault;
-    /** Whether the answers given elsewhere were read this tick: an open question is withdrawn only then (default: yes). */
-    answersRead?: boolean;
   },
 ) {
-  const { answersRead = true } = opts;
   const { env = process.env, asker, update, out, ref = "main", createAsk = createAskDefault } = opts;
   const now = opts.now ?? g.facts.now;
   const prior = g.state.tagProposal ?? null;
-  // One open proposal or ship at a time: its answer or tag clears it, and a proposal whose version no longer fits
-  // what landed is withdrawn below (RISA-5896).
+  // One open proposal or ship at a time: its answer or tag clears it. A proposal whose version no longer fits what
+  // landed is changed to the one that does, below (RISA-5896).
   if (prior?.ship) return;
   try {
     // A ship the dispatcher didn't route holds the lock.
@@ -137,33 +134,44 @@ export function tagStep(
       .map(({ id, at, item }) => ({ id, title: item.title, at }));
     const breaking = breakingSince(messages);
     const closedNow = () => closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits);
+    const features = landed
+      .filter(({ item }) => item.type === "feature" && !isFix(item))
+      .map(({ id, item }) => ({ id, title: item.title }));
     if (prior?.ask) {
-      // With every fix taken back there is nothing to ask for.
-      const fits = fixes.length ? nextVersion(lastTag, breaking, !breaking && closedNow().length > 0) : null;
-      if (fits === prior.version) {
-        if (prior.withdrawing) update((s) => void delete s.tagProposal?.withdrawing);
+      if (!fixes.length) {
+        // Kept first: cut off after the dismissal, the next tick's answer step doesn't take it for a Not yet.
+        update((s) => void (s.tagProposal && (s.tagProposal.withdrawing = true)));
+        if (!dismissUnanswered(p.asks, prior.ask, { now }).written) return;
+        update((s) => {
+          const notYet = s.tagProposal?.notYet;
+          if (notYet) s.tagProposal = { notYet };
+          else delete s.tagProposal;
+        });
+        out(`tag proposal ${prior.ask}: withdrawn, as every fix it was for was taken back`);
         return;
       }
-      if (!answersRead) {
-        out(
-          `tag proposal ${prior.ask}: no longer fits, but an answer to it may wait unread; looked at next tick`,
-        );
-        return;
-      }
-      // Kept first: cut off after the dismissal, the next tick's answer step knows it for ours, not the user's.
-      update((s) => void (s.tagProposal && (s.tagProposal.withdrawing = true)));
-      // Answered meanwhile: the next tick's answer step takes it, and its ship derives the version anew.
-      if (!dismissUnanswered(p.asks, prior.ask, { now }).written) return;
-      update((s) => {
-        const notYet = s.tagProposal?.notYet;
-        if (notYet) s.tagProposal = { notYet };
-        else delete s.tagProposal;
-      });
-      out(
-        fits
-          ? `tag proposal ${prior.ask}: withdrawn, as what landed since makes it v${fits}, not v${prior.version}`
-          : `tag proposal ${prior.ask}: withdrawn, as every fix it was for was taken back`,
+      if (prior.withdrawing) update((s) => void delete s.tagProposal?.withdrawing);
+      const closed = closedNow();
+      const version = nextVersion(lastTag, breaking, closed.length > 0);
+      if (version === prior.version) return;
+      // The same question, never a new one: a yes on its way to it, by number or words, still finds it open.
+      const text = proposalText({ version, lastTag, breaking, closed, fixes, features });
+      const { written } = changeAsk(p.asks, prior.ask, (a) =>
+        a.answeredAt || a.doneAt
+          ? null
+          : {
+              ...{ ...a, text, options: tagOptions(version) },
+              // One relayed already is relayed again, as what it offers is another version.
+              ...(a.relayedAt ? { relayedAt: null, pushedAt: null } : {}),
+            },
       );
+      if (!written) return;
+      const earlier = [...(prior.earlier ?? []), prior.version];
+      update(
+        (s) => void Object.assign((s.tagProposal ??= {}), { version, earlier, ids: fixes.map((f) => f.id) }),
+      );
+      out(`tag proposal ${prior.ask}: now v${version}, not v${prior.version}, by what landed since`);
+      return;
     }
     if (!fixes.length) return;
     // The topics are read only once a proposal is due, and may still make it a minor.
@@ -174,9 +182,6 @@ export function tagStep(
     closed.push(...closedNow());
     const due = judge();
     if (!due) return;
-    const features = landed
-      .filter(({ item }) => item.type === "feature" && !isFix(item))
-      .map(({ id, item }) => ({ id, title: item.title }));
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));
     const ask = createAsk(p.asks, {
@@ -184,7 +189,7 @@ export function tagStep(
       topic: TAG_TOPIC,
       session: asker,
       text: proposalText({ version: due.version, lastTag, breaking, closed, fixes, features }),
-      options: [`Tag v${due.version}`, NOT_YET],
+      options: tagOptions(due.version),
       recommended: null,
       defaults: false,
       blocks: "no",

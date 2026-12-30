@@ -3,7 +3,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { answerAsk, dismissAsk, getAsk } from "../attention/door.ts";
+import { answerAsk, changeAsk, dismissAsk, getAsk } from "../attention/door.ts";
 import { createMessage, listMessages, markDone } from "../messaging/messages.ts";
 import { settleRequest } from "../sessions/request-decision.ts";
 import { createRequest, readRequests } from "../sessions/request-store.ts";
@@ -455,6 +455,22 @@ describe("answerStep", () => {
     expect(getAsk(r.p.asks, r.id).doneAt).toBeTruthy();
     expect(r.g().state.tagProposal).toBeUndefined();
     expect(readRequests(r.p.requests)).toEqual([]);
+  });
+
+  it("a yes on its way while the question changed ships the version it now offers (RISA-5896)", () => {
+    // By the words of the version it offered before, and by number with the change cut off before the state's.
+    for (const [state, reply] of [
+      [{ version: "0.2.0", earlier: ["0.1.1"] }, "Tag v0.1.1"],
+      [{ version: "0.1.1" }, "1"],
+    ]) {
+      const r = proposed();
+      changeAsk(r.p.asks, r.id, (a) => ({ ...a, options: ["Tag v0.2.0", "Not yet"] }));
+      const kept = r.g().state;
+      writeFileSync(r.p.state, JSON.stringify({ ...kept, tagProposal: { ...kept.tagProposal, ...state } }));
+      answerAsk(r.p.asks, r.id, reply);
+      tick(r, T0);
+      expect(r.g().state.tagProposal.ship).toMatchObject({ version: "0.2.0", proposal: r.id });
+    }
   });
 
   it("a withdrawal cut off after the dismissal is no word of the user's (RISA-5896)", () => {
