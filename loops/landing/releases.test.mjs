@@ -8,6 +8,7 @@ import { backlogIds } from "../config/config.ts";
 import { HubDown, connect, migrate } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { itemsBetween, listReleases, notices, putRelease, releaseCarrying, workBetween } from "./releases.ts";
+import { breakingSince } from "./tag-rules.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 
 const T0 = "2026-12-01T09:00:00.000Z";
@@ -365,6 +366,118 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     ]);
     const items = () => [{ id: "BAKE-2", commit: undo }];
     expect(itemsBetween("v0.2.0", "HEAD", { git, ids: IDS, items })).toEqual(["BAKE-2"]);
+  });
+
+  /** A repo whose branch of COMMITS (each a message, or what makes one) is landed under SUBJECT; then what reads it. */
+  const landedRepo = () => {
+    const { git, commit } = newRepo();
+    let n = 0;
+    return {
+      git,
+      commit,
+      land(/** @type {string} */ subject, /** @type {(string | (() => void))[]} */ ...commits) {
+        git(["checkout", "-q", "-b", `side-${++n}`]);
+        const made = commits.map((c) => (typeof c === "string" ? commit(c) : c()));
+        git(["checkout", "-q", "main"]);
+        git(["merge", "-q", "--no-ff", "-m", subject, `side-${n}`]);
+        return { made, id: git(["rev-parse", "HEAD"]).trim() };
+      },
+      now(items = () => /** @type {{ id: string, commit?: string }[]} */ ([]), from = "v0.1.0") {
+        const { named, messages } = workBetween(from, "HEAD", { git, ids: IDS, items });
+        return { ids: [...named.keys()].sort(), breaking: breakingSince(messages) };
+      },
+    };
+  };
+
+  it("drops a mixed landing's breaking words once the breaking work it brought is gone, by name or by git", () => {
+    for (const byGit of [false, true]) {
+      const { git, land, now } = landedRepo();
+      const { made } = land(
+        "feat(api)!: require a token and trim logs (BAKE-2, BAKE-3)",
+        ...["feat(api)!: require a token (BAKE-2)", "fix(log): trim lines (BAKE-3)"],
+      );
+      expect(now()).toEqual({ ids: ["BAKE-2", "BAKE-3"], breaking: true });
+      const back = byGit
+        ? () => void git(["revert", "--no-edit", String(made[0])])
+        : "revert(api): no token yet (BAKE-2)";
+      land("fix(api): no token yet (BAKE-4)", back);
+      expect(now(), String(byGit)).toEqual({ ids: ["BAKE-3", "BAKE-4"], breaking: false });
+    }
+  });
+
+  it("keeps a landing's own breaking word where nothing it brought says so", () => {
+    const { land, now } = landedRepo();
+    land("feat(api)!: require a token (BAKE-2)", "feat(api): a token (BAKE-2)", "fix(log): trim (BAKE-3)");
+    expect(now().breaking).toBe(true);
+  });
+
+  it("counts a hotfix whose work is a revert where the backlog keeps its landing, not a fix withdrawn on its branch", () => {
+    const { land, now } = landedRepo();
+    const older = land("feat(cli): a switch (BAKE-2)", "feat(cli): a switch (BAKE-2)").id;
+    const hotfix = land("fix(switch): land it (BAKE-4)", "revert(cli): remove the switch (BAKE-4)").id;
+    const items = () => [
+      { id: "BAKE-2", commit: older },
+      { id: "BAKE-4", commit: hotfix },
+    ];
+    expect(now(items).ids).toEqual(["BAKE-2", "BAKE-4"]);
+    const other = land(
+      "fix(oven): crust (BAKE-5)",
+      "fix(oven): crust (BAKE-5)",
+      "revert(oven): it waits (BAKE-5)",
+    ).id;
+    expect(now(() => [...items(), { id: "BAKE-5", commit: other }]).ids).toEqual(["BAKE-2", "BAKE-4"]);
+  });
+
+  it("drops the breaking words of a landing whose item was withdrawn before it landed", () => {
+    const { land, now } = landedRepo();
+    land(
+      "feat(api)!: require a token (BAKE-2)",
+      ...[
+        "feat(api)!: require a token (BAKE-2)",
+        "revert(api): it waits (BAKE-2)",
+        "docs: an example (BAKE-3)",
+      ],
+    );
+    expect(now()).toEqual({ ids: ["BAKE-3"], breaking: false });
+  });
+
+  it("takes an unnamed breaking commit for the item of its landing that nothing else there is of", () => {
+    const { land, now } = landedRepo();
+    land(
+      "feat(api): no old calls, and trim logs (BAKE-2, BAKE-3)",
+      ...["feat(api)!: remove the old calls", "fix(log): trim lines (BAKE-3)"],
+    );
+    expect(now().breaking).toBe(true);
+    land("fix(api): the old calls back (BAKE-4)", "revert(api): the old calls are back (BAKE-2)");
+    expect(now()).toEqual({ ids: ["BAKE-3", "BAKE-4"], breaking: false });
+  });
+
+  it("counts an older release's work put back since: its item and its breaking words", () => {
+    const { git, land, now } = landedRepo();
+    const first = land("feat(api): auth (BAKE-2)", "feat(api)!: require a token").made[0];
+    const undo = land("fix(api): no auth yet (BAKE-3)", () => {
+      git(["revert", "--no-edit", String(first)]);
+      return git(["rev-parse", "HEAD"]).trim();
+    }).made[0];
+    git(["tag", "v0.2.0"]);
+    land("fix(api): the token check (BAKE-4)", () => void git(["revert", "--no-edit", String(undo)]));
+    const items = () => [{ id: "BAKE-2", commit: String(first) }];
+    expect(now(items, "v0.2.0")).toEqual({ ids: ["BAKE-2", "BAKE-4"], breaking: true });
+  });
+
+  it("leaves an earlier try out where only the later try's withdrawal is undone, and an item's own revert withdrawn by name", () => {
+    const { git, commit, land, now } = landedRepo();
+    commit("feat(cli)!: require a config (BAKE-2)");
+    commit("revert(cli): not required yet (BAKE-2)");
+    commit("fix(cli): read an optional config (BAKE-2)");
+    commit("revert(cli): not read yet (BAKE-2)");
+    git(["revert", "--no-edit", "HEAD"]);
+    expect(now()).toEqual({ ids: ["BAKE-2"], breaking: false });
+    const id = land("fix(cli): land it (BAKE-4)", "revert(cli)!: remove the switch (BAKE-4)").made[0];
+    const items = () => [{ id: "BAKE-4", commit: String(id) }];
+    expect(now(items)).toEqual({ ids: ["BAKE-2", "BAKE-4"], breaking: true });
+    commit("revert(cli): the switch stays (BAKE-4)");
+    expect(now(items)).toEqual({ ids: ["BAKE-2"], breaking: false });
   });
 
   it("counts a landing on the remote trunk that dev-sync merged into the local one", () => {

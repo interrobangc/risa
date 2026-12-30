@@ -33,7 +33,7 @@ import { createRequire } from "node:module";
 import { backlogIds } from "../config/config.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { compareVersions } from "../shared/versions.ts";
-import { carriedItem, commitsOf, landedAs, SHORTEST } from "./tag-rules.ts";
+import { breakingSince, carriedItem, commitsOf, landedAs, SHORTEST } from "./tag-rules.ts";
 
 /** The hub record kind. */
 export const RELEASES_KIND = "releases";
@@ -311,12 +311,23 @@ export function workBetween(
   const named = new Map<string, Named>();
   /** The ids out as things stand, each with the commit that took it. */
   const took = new Map<string, string>();
-  /** The reverts that were an item's own work, each with those items. */
+  /** The commits C, a revert, says it takes back, in the range or before it. */
+  const undoneBy = (c: Commit) => c.reverts.flatMap((id) => byId.get(id) ?? commitNamed(id) ?? []);
+  /**
+   * The reverts that were an item's own work, each with those items: the backlog has the revert as the item's, or the
+   * landing that brought it, and nothing before it, nor what it takes back, is of the item.
+   */
   const asWork = new Map<string, string[]>();
+  const ownedRevert = (c: Commit): string[] => {
+    const landings = (brought.get(c.id)?.by ?? []).flatMap(owners);
+    const own = [...owners(c.id), ...idsIn(c).filter((id) => landings.includes(id))];
+    const undone = new Set(undoneBy(c).flatMap(idsOf));
+    return [...new Set(own)].filter((id) => !undone.has(id));
+  };
   const namedBefore = new Set<string>();
   for (const c of carried.filter((o) => !o.bookkeeping)) {
-    const own = takesBack(c.subject) || c.reverts.length ? owners(c.id) : [];
-    const first = own.filter((id) => !namedBefore.has(id));
+    const first =
+      takesBack(c.subject) || c.reverts.length ? ownedRevert(c).filter((id) => !namedBefore.has(id)) : [];
     if (first.length) asWork.set(c.id, first);
     for (const id of idsOf(c)) namedBefore.add(id);
   }
@@ -327,18 +338,27 @@ export function workBetween(
   const workOf = (c: Commit): string[] => {
     if (byId.has(c.id)) return asWork.get(c.id) ?? [];
     if (!takesBack(c.subject) && !c.reverts.length) return [];
-    const undone = new Set(c.reverts.flatMap((id) => commitNamed(id) ?? []).flatMap(idsOf));
-    return owners(c.id).filter((id) => !undone.has(id));
+    return ownedRevert(c);
   };
   /** What C, a revert, leaves of such work: each item, and whether it is in; undoing goes by turns, however deep. */
   const workLeft = (c: Commit): [id: string, there: boolean][] => {
     const own = workOf(c);
-    const undone = c.reverts.flatMap((id) => byId.get(id) ?? commitNamed(id) ?? []).flatMap(workLeft);
+    const undone = undoneBy(c).flatMap(workLeft);
     return [
       ...own.map((id): [string, boolean] => [id, true]),
       ...undone.flatMap(([id, there]): [string, boolean][] => (own.includes(id) ? [] : [[id, !there]])),
     ];
   };
+  /** The commits C, a revert, takes back in the end, and those it puts back: a revert of a revert, however deep. */
+  const workMoved = (c: Commit): [work: Commit, there: boolean][] =>
+    undoneBy(c).flatMap((u) =>
+      u.reverts.length
+        ? workMoved(u).map(([w, there]): [Commit, boolean] => [w, !there])
+        : [[u, false] as [Commit, boolean]],
+    );
+  /** The work of an older release that C puts back: an earlier revert of it had taken it out. */
+  const restored = (c: Commit) =>
+    workMoved(c).flatMap(([w, there]) => (there && !byId.has(w.id) && !w.bookkeeping ? [w] : []));
   /** Where an id was last taken out, by its name or by a commit. */
   const outAt = new Map<string, number>();
   /** Where an id was last taken out by its name alone: its work before then is out, done anew since or not. */
@@ -380,9 +400,11 @@ export function workBetween(
       if (byName) outByName.set(id, at);
     };
     for (const id of out) takeOut(id, false);
-    const [said, own] = [idsIn(c), owners(c.id)];
-    // Git's own revert of a revert: the work it names is in again, as it was.
-    if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject))
+    const [said, own] = [idsIn(c), [...owners(c.id), ...workOf(c)]];
+    const again = new Set(restored(c).flatMap(idsOf));
+    // Git's own revert of a revert: the work it names is in again, as it was. Where it names that revert's commit, that
+    // one alone is undone, and was never gone by: an earlier withdrawal stands.
+    if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject) && !undoneBy(c).length)
       for (const id of said) {
         outByName.delete(id);
         outAt.delete(id);
@@ -396,14 +418,14 @@ export function workBetween(
       workLeft(c).flatMap(([id, there]) => (there && !workOf(c).includes(id) ? [id] : [])),
     );
     const came = brought.get(c.id) as Brought;
-    for (const id of new Set([...said, ...own])) {
-      if (out.has(id) || branchKept || backIn.has(id)) continue;
+    for (const id of new Set([...said, ...own, ...again])) {
+      if (out.has(id) || branchKept || (backIn.has(id) && !again.has(id))) continue;
       const isOwn = own.includes(id);
       // A revert's subject names what it takes back, whatever its type. Not where the backlog has the revert as the
       // item's work and nothing before it names the item: a hotfix's item keeps the newest commit naming it, which may
       // be the one that took it back (hotfixNamed).
       const anew = isOwn && !named.has(id) && !took.has(id);
-      if (said.includes(id) && !anew && (unsaid || takesBack(c.subject))) {
+      if (said.includes(id) && !anew && !again.has(id) && (unsaid || takesBack(c.subject))) {
         takeOut(id, !unsaid);
         continue;
       }
@@ -417,30 +439,58 @@ export function workBetween(
       took.delete(id);
     }
   }
+  /** The items of C, work: where nothing gives it one, those its landings name that nothing else they brought is of. */
+  const itemsOf = (c: Commit): string[] => {
+    const own = idsOf(c);
+    if (own.length) return own;
+    return (brought.get(c.id)?.by ?? []).flatMap((merge) => {
+      const others = new Set(
+        carried.filter((o) => o.parents.length < 2 && !o.bookkeeping && under(merge, o.id)).flatMap(idsOf),
+      );
+      return idsIn(byId.get(merge) as Commit).filter((id) => !others.has(id));
+    });
+  };
   /**
    * Whether C is work of items alone that a later revert took back by their ids: its commit isn't named, and is out
-   * too. What names no item is of those the merges that brought it name. It stays out where an item is done anew:
-   * that is other work, breaking or not by itself. A landing's own words go once its items were all taken out since,
-   * by name or by commit, and nothing it brought of theirs stands.
+   * too. It stays out where an item is done anew: that is other work, breaking or not by itself. A landing goes once
+   * its items were all taken out, since or on the branch it brought, and nothing it brought of theirs stands.
    */
   const takenBack = (c: Commit, at: number): boolean => {
-    if (takesBack(c.subject)) return false;
+    if (takesBack(c.subject) && !asWork.has(c.id)) return false;
+    if (c.parents.length < 2) {
+      const of = itemsOf(c);
+      return of.length > 0 && of.every((id) => (outByName.get(id) ?? -1) > at);
+    }
     const own = idsOf(c);
-    if (c.parents.length > 1)
-      return (
-        own.length > 0 &&
-        own.every((id) => (outAt.get(id) ?? -1) > at) &&
-        !workUnder(c.id).some(
-          (o) => idsOf(o).some((id) => own.includes(id)) && !takenBack(o, commits.indexOf(o)),
-        )
-      );
-    const of = own.length
-      ? own
-      : (brought.get(c.id)?.by ?? []).flatMap((merge) => idsIn(byId.get(merge) as Commit));
-    return of.length > 0 && of.every((id) => (outByName.get(id) ?? -1) > at);
+    const isOut = (id: string) => {
+      const when = outAt.get(id) ?? -1;
+      return when > at || (when >= 0 && under(c.id, (commits[when] as Commit).id));
+    };
+    return (
+      own.length > 0 &&
+      own.every(isOut) &&
+      !workUnder(c.id).some((o) => stands(o) && idsOf(o).some((id) => own.includes(id)))
+    );
   };
-  const there = commits.filter((c, at) => !takenBack(c, at));
-  return { named, commits: there.map((c) => c.id), messages: there.map((c) => c.message) };
+  const place = new Map(commits.map((c, at) => [c.id, at]));
+  const stands = (c: Commit) => {
+    const at = place.get(c.id);
+    return at !== undefined && !takenBack(c, at);
+  };
+  const there = commits.filter(stands);
+  /** Whether C, a landing, only repeats what its branch says is breaking, none of which stands. */
+  const repeatsGone = (c: Commit) => {
+    if (c.parents.length < 2 || !breakingSince([c.message])) return false;
+    const breaking = carried.filter(
+      (o) => o.parents.length < 2 && under(c.id, o.id) && breakingSince([o.message]),
+    );
+    return breaking.length > 0 && !breaking.some(stands);
+  };
+  return {
+    named,
+    commits: there.map((c) => c.id),
+    messages: [...there.filter((c) => !repeatsGone(c)), ...there.flatMap(restored)].map((c) => c.message),
+  };
 }
 
 /**
