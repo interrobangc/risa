@@ -29,8 +29,8 @@ const MEMBER =
 /** A line that opens a table by a name, or by a loop. */
 const NAMED = /^\s*(?:export )?(?:const|let) (\w+)\b[^=]*= /;
 const LOOP = /^\s*for \(.* of /;
-/** A loop over a list written on its own line, up to the case it makes there, if any. */
-const INLINE = /^\s*(?:for \(.* of .*?\[.*\].*?\)|\[.*\]\.(?:forEach|map|flatMap)\()(?= |\(|$)/;
+/** A loop over a list written on its own line. */
+const INLINE = /^\s*(?:for \(.* of |(?=\[.*\]\.(?:forEach|map|flatMap)\())(?=.*\[)/;
 /** A table wrapped once more: a comment and brackets alone. */
 const WRAP = /^\s*(?:\/\*.*\*\/\s*)?[[({]+$/;
 /** A key that opens a list of its own. */
@@ -39,43 +39,99 @@ const MAX_ROW = 160;
 
 const indentOf = (text: string): number => text.length - text.trimStart().length;
 const short = (text: string): string => {
-  const row = text.trim();
+  const row = text.trim().replace(/\s*\n\s*/g, " ");
   return row.length > MAX_ROW ? `${row.slice(0, MAX_ROW)}…` : row;
 };
 
-/** Past the string that opens at AT in TEXT; TEXT's length when it never closes. */
+/** Past the string that opens at AT in TEXT, or that quote alone where none closes it; a template may never close. */
 function pastString(text: string, at: number): number {
   const quote = text[at];
   let i = at + 1;
   while (i < text.length && text[i] !== quote) {
     if (text[i] === "\\") i += 2;
     else if (quote === "`" && text.startsWith("${", i)) i = pastBrackets(text, i + 1);
+    else if (quote !== "`" && text[i] === "\n") return at + 1;
     else i += 1;
   }
   return i + 1;
 }
 
-/** Past the bracket that opens at AT in TEXT, strings and comments in it skipped. */
+/** A regex literal, on one line; and what may stand before one, where a division can't. */
+const REGEX = /\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y;
+const BEFORE_REGEX = /(?:^|[(,=:[!&|?{};+~>]|\breturn)\s*$/;
+
+/** Past the string, comment or regex that opens at AT in TEXT; AT where none does. */
+function pastToken(text: string, at: number): number {
+  const c = text[at] as string;
+  if (`"'\``.includes(c)) return pastString(text, at);
+  if (c !== "/") return at;
+  const end = text.startsWith("//", at) ? "\n" : text.startsWith("/*", at) ? "*/" : null;
+  if (end) {
+    const found = text.indexOf(end, at + 2);
+    return found < 0 ? text.length : found + (end === "\n" ? 0 : end.length);
+  }
+  REGEX.lastIndex = at;
+  const regex = REGEX.exec(text);
+  return regex && BEFORE_REGEX.test(text.slice(Math.max(0, at - 40), at)) ? at + regex[0].length : at;
+}
+
+/** Past the bracket that opens at AT in TEXT, strings, comments and regexes in it skipped. */
 function pastBrackets(text: string, at: number): number {
-  const after = (end: string, from: number) => {
-    const found = text.indexOf(end, from);
-    return found < 0 ? text.length : found + end.length;
-  };
   let depth = 0;
   let i = at;
   while (i < text.length) {
-    const c = text[i] as string;
-    if (`"'\``.includes(c)) i = pastString(text, i);
-    else if (text.startsWith("//", i)) i = after("\n", i);
-    else if (text.startsWith("/*", i)) i = after("*/", i);
-    else {
-      if ("([{".includes(c)) depth += 1;
-      else if (")]}".includes(c)) depth -= 1;
-      i += 1;
-      if (depth === 0) return i;
+    const past = pastToken(text, i);
+    if (past > i) {
+      i = past;
+      continue;
     }
+    if ("([{".includes(text[i] as string)) depth += 1;
+    else if (")]}".includes(text[i] as string)) depth -= 1;
+    i += 1;
+    if (depth === 0) return i;
   }
   return i;
+}
+
+/** TEXT's parts between the commas no bracket, string or comment holds, comments dropped; none is empty. */
+function partsOf(text: string): string[] {
+  const out = [""];
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i] as string;
+    const comment = /^\/[/*]/.test(text.slice(i, i + 2));
+    const past = "([{".includes(c) ? pastBrackets(text, i) : Math.max(pastToken(text, i), i + 1);
+    if (c === ",") out.push("");
+    else if (!comment) out[out.length - 1] += text.slice(i, past);
+    i = past;
+  }
+  return out.map((part) => part.trim()).filter(Boolean);
+}
+
+/** The rows of the first list or object TEXT holds. */
+function listIn(text: string): string[] {
+  let i = 0;
+  while (i < text.length && !"[{".includes(text[i] as string)) i = Math.max(pastToken(text, i), i + 1);
+  return i < text.length ? partsOf(text.slice(i + 1, pastBrackets(text, i) - 1)) : [];
+}
+
+/** ROW without what only lays it out: space, comments and last commas outside its strings. */
+function bare(row: string): string {
+  let out = "";
+  let i = 0;
+  while (i < row.length) {
+    const past = pastToken(row, i);
+    if (past === i) {
+      const c = row[i] as string;
+      if (")]}".includes(c)) out = out.replace(/,$/, "");
+      if (!/\s/.test(c)) out += c;
+      i += 1;
+      continue;
+    }
+    if (!/^\/[/*]/.test(row.slice(i, i + 2))) out += row.slice(i, past);
+    i = past;
+  }
+  return out;
 }
 
 /** The call whose name ends at AT in TEXT: its title, the text of the tables it runs over and where its title ends; null: no case's. */
@@ -219,6 +275,8 @@ const isRow = (text: string): boolean =>
   !/^\s*[\])}]/.test(text);
 
 type Row = { at: number; text: string; fed: Fed | null; changed: boolean };
+/** What stands on a table's line: its rows' texts, or the last line of the rows that start there. */
+type Listed = { fed: Fed[] | "maybe"; rows?: string[]; end?: number };
 
 /** The last line of the row that starts on line AT of SIDE: what is indented under it, and what closes it. */
 function endOf(side: Side, at: number): number {
@@ -240,13 +298,17 @@ function rowsOf(side: Side, sides: Side[]): Row[] {
   const textAt = (i: number): string => (side.lines[i] as Line | undefined)?.text ?? "";
   /** Brackets alone, where the line above ends in its call: a table's wrapping, no row. */
   const wraps = (i: number): boolean => WRAP.test(textAt(i)) && /[(=]$/.test(textAt(side.parents[i] ?? -1));
-  const listed = (i: number): { fed: Fed[] | "maybe"; text?: string; end?: number } | null => {
+  const listed = (i: number): Listed | null => {
     const text = textAt(i);
-    // A whole table on one line, or one that stands on its loop's.
-    const named = NAMED.exec(text)?.[1];
-    if (named && /[[{].*[\]}]\)?;$/.test(text)) return { fed: fedByName(named) };
+    // A whole table on one line: a case's or suite's own, a named one, or its loop's.
+    const call = side.cases.find((c) => c.at === i) ?? side.callOn(i, SUITE);
+    const own = call?.tables.filter((t) => !t.includes("\n")).flatMap(listIn) ?? [];
+    if (own.length) return { fed: fedBy(side, i), rows: own };
+    const named = NAMED.exec(text);
+    if (named && /[[{].*[\]}]\)?;$/.test(text))
+      return { fed: fedByName(named[1] as string), rows: listIn(text.slice(named[0].length)) };
     const inline = INLINE.exec(text);
-    if (inline) return { fed: fedBy(side, i), text: inline[0], end: i };
+    if (inline) return { fed: fedBy(side, i), rows: listIn(text.slice(inline[0].length)) };
     let opener = side.parents[i] ?? -1;
     if (!isRow(text) || wraps(i)) return null;
     // Only the diff's own few lines, and none encloses this one: it may be a row.
@@ -260,8 +322,8 @@ function rowsOf(side: Side, sides: Side[]): Row[] {
     const end = KEYED.test(text) && /^\s*[[{]/.test(textAt(i + 1)) ? i : endOf(side, i);
     const name = NAMED.exec(head)?.[1];
     if (name && !/=> \{$|\bfunction\b/.test(head)) return { fed: fedByName(name), end };
-    const call = side.cases.find((c) => c.at === opener) ?? side.callOn(opener, SUITE);
-    if (call?.tables.some((t) => t.includes(text.trim())) || LOOP.test(head))
+    const over = side.cases.find((c) => c.at === opener) ?? side.callOn(opener, SUITE);
+    if (over?.tables.some((t) => t.includes(text.trim())) || LOOP.test(head))
       return { fed: fedBy(side, opener), end };
     return null;
   };
@@ -270,9 +332,11 @@ function rowsOf(side: Side, sides: Side[]): Row[] {
     const row = listed(i);
     if (!row?.fed.length) return [];
     const lines = side.lines.slice(i, (row.end ?? i) + 1);
-    const text = row.text?.trim() ?? lines.map((l) => l.text.trim()).join(" ");
+    const rows = row.rows ?? partsOf(lines.map((l) => l.text).join("\n"));
     const changed = lines.some((l) => l.changed);
-    return (row.fed === "maybe" ? [null] : row.fed).map((fed) => ({ at: i, text, fed, changed }));
+    return (row.fed === "maybe" ? [null] : row.fed).flatMap((fed) =>
+      rows.map((text) => ({ at: i, text, fed, changed })),
+    );
   });
 }
 
@@ -335,13 +399,11 @@ export function addedCases(diff: string): AddedCase[] {
     const was = hunks.map((h) => sideOf(h.was));
     const key = (c: Fed) => `${c.suite}\0${c.title}`;
     // A row is one by its words and what it feeds, however it is laid out.
-    const rowKey = (r: Row) =>
-      `${r.fed && key(r.fed)}\0${r.text.replace(/\s+/g, "").replace(/,(?=[\])}]|$)/g, "")}`;
+    const rowKey = (r: Row) => `${r.fed && key(r.fed)}\0${bare(r.text)}`;
     const removed = was.flatMap((s) => s.cases.filter((c) => c.changed && c.title !== null));
     const left = countOf(removed.map(key));
     const fresh = new Set<Case>();
     for (const c of now.flatMap((s) => s.cases)) if (c.changed && !take(left, key(c))) fresh.add(c);
-    const tables = countOf(removed.flatMap((c) => c.tables.map((t) => `${key(c)}\0${t}`)));
     const old = countOf(was.flatMap((s) => rowsOf(s, was).map(rowKey)));
     for (const side of now) {
       const found: { at: number; case: AddedCase }[] = [];
@@ -357,11 +419,6 @@ export function addedCases(diff: string): AddedCase[] {
               ...(c.title === null ? { maybe: true } : {}),
             },
           });
-        // An old case whose one-line table reads otherwise now.
-        else if (c.changed && c.title !== null)
-          for (const t of c.tables)
-            if (!t.includes("\n") && !take(tables, `${key(c)}\0${t}`))
-              found.push({ at: c.at, case: { file, suite: c.suite, title: c.title, row: short(t) } });
       }
       for (const row of rowsOf(side, now)) {
         const { at, fed, text } = row;

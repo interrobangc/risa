@@ -343,32 +343,8 @@ describe("the machine config's flavor", () => {
     expect(machineProblems({ flavor: "none", repos: [] })).toEqual([]);
     expect(machineProblems({ repos: [] })).toEqual([]);
     expect(machineProblems({ flavor: "klingon", repos: [] })).toEqual([
-      lineWith(
-        "flavor: ",
-        "starfleet",
-        "galactica",
-        "rebel",
-        "jedi",
-        "empire",
-        "starwars",
-        "dune",
-        "middle-earth",
-        "none",
-      ),
+      lineWith("flavor: ", ...FLAVORS, "none"),
     ]);
-    expect(machineProblems({ flavor: true, repos: [] })).toEqual([
-      lineWith(
-        "flavor: ",
-        "starfleet",
-        "galactica",
-        "rebel",
-        "jedi",
-        "empire",
-        "starwars",
-        "dune",
-        "middle-earth",
-        "none",
-      ),
-    ]);
+    expect(machineProblems({ flavor: true, repos: [] })).toEqual([lineWith("flavor: ", ...FLAVORS, "none")]);
   });
 });

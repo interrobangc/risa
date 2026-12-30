@@ -216,7 +216,9 @@ describe("a new slice's base behind the trunk", () => {
   };
   /** The base left as it stands: both named, how far behind it is, and the two commands that sync it. */
   const asItStands = (/** @type {string} */ line, /** @type {string} */ commits) => {
-    for (const word of ["prd/shelf", "dev", "risa sync ", "risa sync --force"]) expect(line).toContain(word);
+    for (const word of ["prd/shelf", "dev"]) expect(line).toContain(word);
+    expect(line).toMatch(/risa sync(?! --force)/);
+    expect(line).toContain("risa sync --force");
     expect(line.match(/\d+ commits?/g)).toEqual([commits]);
     expect(line).not.toContain("fast-forwarded");
   };
