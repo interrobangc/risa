@@ -100,7 +100,8 @@ export function usage(n: Names): string {
                               .dispatch.json stopped; status reads a gone pid with no mark as dead (a crash)
     dispatch --once|--dry-run one tick; --dry-run only shows the next action and every reason
     dispatch --pause [<why>]|--resume|--stop   the brakes, from any shell; a pause holds on every machine that runs
-                              the project; --pause and --resume take --project <name> for another project
+                              the project; from a session it needs the user's word: quoted in the why with
+                              its date, or --order <p-id>, a standing order of theirs; --pause and --resume take --project <name> for another project
                               (the hold flag is the row's:
                               ${n.backlog} prd set <topic> flags+=hold why="<reason>" holds it with its reason)
     dispatch --restart        stop it (as --stop) and start one on the release the tool's command points to now,
@@ -416,8 +417,10 @@ export function usage(n: Names): string {
     asks --to-coordinator <id>   the tender hands it to a live coordinator (held $RISA_COORDINATOR_MIN, 15, min)
     asks --move               this checkout's questions to the hub, once (again: the strays); refused with the reasons
     asks --watch              exit printing the ids of questions filed (or overdue) since it started
-    answer <id> <n|text> [--settled]   answer a question by its option's number or in words (wakes its
-                              --wait; refused once defaulted); --settled: a triager settles it, refused
+    answer <id> <n|text> [--said "<words>" | --order <p-id> | --settled]   answer a question by its option's
+                              number or in words (wakes its --wait; refused once defaulted); from a session,
+                              one that is the user's needs what they said, or a standing order of theirs
+                              (never on a card); --settled: a triager settles it, refused
                               on a question marked as needing the user (but the dispatcher's stuck and
                               context ones, from the coordinator)
     card <topic> [--ask <id> | --show]   attach the topic's card (its newest ask --card, answered with a go,

@@ -12,18 +12,21 @@ import {
   DEFAULT_WAIT_MIN,
   awaitsAnswer,
   isDue,
+  isUsers,
   markNeedsUser,
   needsUser,
+  noOrderOn,
   nowIso,
   sameStandingReport,
   validateAsk,
+  wordAsked,
 } from "./ask-record.ts";
-import type { Answerer, Ask, AskInput, StandingReport } from "./ask-record.ts";
+import type { Answerer, Ask, AskInput, StandingReport, Word } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
 import { askNamed, storeFor } from "./asks-store.ts";
 import type { AsksAt } from "./asks-store.ts";
 import type { Stored } from "./asks-store.ts";
-import { coordinatorsOwn } from "./reach.ts";
+import { TENDER_ASKER, coordinatorsOwn } from "./reach.ts";
 
 /** A write's options: when (ms) and how long to wait for the ask's lock. */
 type WriteOpts = { now?: number; lockWaitMs?: number };
@@ -150,6 +153,9 @@ const relayStep = (id: string, by: string | null | undefined) => {
  * COORDINATED: the caller is a live coordinator, or the backlog session while one is live: it settles
  * the coordinator's own questions (coordinatorsOwn), marked or not. ACCEPTEDBY, AWAYBY: the
  * session that answers a card, or another question, while away mode is on; the caller judged it may.
+ * SESSION: the session that answers; none: the user's own terminal or the console. It answers the user's question
+ * (isUsers) only on a WORD of theirs, which the ask keeps; whether an order holds the caller has checked. CLOSEOUT: it
+ * is the tender closing an idle lane out, which needs none on a stuck question.
  */
 export function answerAsk(
   at: AsksAt,
@@ -163,12 +169,18 @@ export function answerAsk(
     coordinated = false,
     acceptedBy,
     awayBy,
+    session = null,
+    word = null,
+    closeOut = false,
   }: WriteOpts & {
     settled?: boolean;
     by?: string | null;
     coordinated?: boolean;
     acceptedBy?: Answerer;
     awayBy?: Answerer;
+    session?: string | null;
+    word?: Word | null;
+    closeOut?: boolean;
   } = {},
 ): Ask {
   const text = String(reply ?? "").trim();
@@ -191,13 +203,16 @@ export function answerAsk(
       if (!text) throw new AskError("an answer needs a number or some text");
       const answer =
         /^\d+$/.test(text) && ask.options[Number(text) - 1] != null ? ask.options[Number(text) - 1] : text;
-      // A card and a question that won't default are always the user's: one filed before the
-      // mark existed may carry none.
-      const users = needsUser(ask) || ask.card === true || ask.defaults === false;
+      const users = isUsers(ask);
       if (settled && users && !(coordinated && coordinatorsOwn(ask)))
         throw new AskError(
           `${id} ${needsUser(ask) ? "is marked as needing the user" : ask.card === true ? "is a card" : "waits for the user"}: it can't be settled; ${relayStep(id, by)}`,
         );
+      const orderless = word && "order" in word ? noOrderOn(name, ask.card === true, answer) : null;
+      if (orderless) throw new AskError(orderless);
+      const exempt = settled || (closeOut && ask.session === TENDER_ASKER && coordinatorsOwn(ask));
+      if (users && session && !word && !acceptedBy && !exempt)
+        throw new AskError(wordAsked(name, ask.card === true));
       return {
         ...ask,
         answer,
@@ -205,6 +220,8 @@ export function answerAsk(
         ...(settled ? { settled: true } : {}),
         ...(acceptedBy ? { acceptedBy } : {}),
         ...(awayBy ? { awayBy } : {}),
+        // Settled too: v0.60.0 and older read no `onOrder`, and would take the answer for the user's own go.
+        ...(word ? ("said" in word ? { said: word.said } : { onOrder: word.order, settled: true }) : {}),
       };
     },
     { lockWaitMs },

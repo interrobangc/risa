@@ -185,7 +185,7 @@ describe("the desk skill's fleet section", () => {
   it("names the commands of each decision, and records a HARD call before it acts", () => {
     for (const c of [
       "`risa fleet brief`",
-      "`risa fleet answer <project> <ask id> <option>`",
+      '`risa fleet answer <project> <ask id> <option> --said "<their words>"`',
       '`risa fleet prefer "<their words>"',
       "`risa skeptic run --kind hard --model fable ",
       "`risa skeptic record --kind hard --verdict decide|user",

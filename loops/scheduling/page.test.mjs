@@ -201,6 +201,7 @@ describe("scheduling's page", () => {
     const nowhere = testTempDir("scheduling-page-");
     const said = door.pauseCommand({
       resume: true,
+      caller: null,
       main: "/none",
       at: () => alone,
       // A home with no machine config, so no hub: with this machine's, the pause went to the live one (RISA-5233).

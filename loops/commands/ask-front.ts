@@ -127,7 +127,14 @@
 //                                     chat (its `backlog.shared`); the main one's --relay, --short and --watch bring
 //                                     those projects' asks as well, each under that name (in --json: its
 //                                     `project`, and `unread` for a project that couldn't be read)
-//   answer <id> <option number or text…> [--settled]   (refused on a defaulted ask); --settled:
+//   answer <id> <option number or text…> [--said "<the user's words>" | --order <p-id>]   (refused on a
+//                                     defaulted ask); from a session, a question that is the user's (marked, a
+//                                     card, one that waits) needs what they said or a standing order of theirs in
+//                                     the ledger that holds here (answer-word.ts), and the ask keeps it; one
+//                                     answered on an order is listed as decided for you, and no order approves a
+//                                     card. The user's own terminal needs neither, nor the session that accepts
+//                                     cards in away mode, nor the tender's close-out of an idle lane
+//   answer <id> <option number or text…> --settled
 //                                     a triager settles it (`settled: true`, listed as decided for
 //                                     you), refused on a question marked as needing the user, save
 //                                     the dispatcher's stuck and context ones, which the coordinator
@@ -193,20 +200,22 @@ import {
   askNamed,
   getAsk,
   hubOut,
+  noOrderOn,
   queueEntries,
   resolveReply,
   waitAsk,
 } from "../attention/door.ts";
-import type { Ask, AsksAt } from "../attention/door.ts";
+import type { Ask, AsksAt, Word } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
-import { COORDINATOR, factsPaths } from "../sessions/door.ts";
+import { COORDINATOR, callerIdentity, factsPaths } from "../sessions/door.ts";
 import type { ProjectSession } from "../sessions/door.ts";
+import { WordRefusal, checkOrder, noOrderThere, wordIn } from "./answer-word.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
-import { answerAt } from "./shared-asks.ts";
+import { answerAt, keepsWordIn } from "./shared-asks.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
@@ -229,36 +238,74 @@ async function wait(dir: string, id: string, timeout: string | undefined) {
 const callerRole = (name: string | undefined) =>
   name === COORDINATOR ? "coordinator" : name && kindOfName(name) === "backlog" ? "backlog" : null;
 
+/** Who answers, by callerIdentity: null in the user's own terminal. Not told, nothing is answered. */
+function answering(main: string): string | null {
+  try {
+    return callerIdentity(main, process.env);
+  } catch (e) {
+    return fail(`${e instanceof Error ? e.message : String(e)}; nothing was answered`);
+  }
+}
+
+/** Whether ANSWER ends an idle lane. The dispatcher's door loads for this alone, never as an ask starts. */
+const endsIdleLane = async (answer: string) =>
+  answer === (await import("../dispatch/door.ts")).STUCK_IDLE_OPTIONS[0];
+
 /**
- * `answer <id> <option…> [--settled]`: --settled is a triager's settle (attention's answerAsk,
+ * `answer <id> <option…> [--said "<words>" | --order <p-id>]`, or `--settled`: from a session, the user's question
+ * takes the user's word (answerAsk, `word`). --settled is a triager's settle (attention's answerAsk,
  * `settled`), refused on a question marked as needing the user, save the dispatcher's stuck and context
  * ones from the coordinator, or from the backlog session while a coordinator is live.
  */
 async function answer(argv: string[]) {
-  const settled = argv.includes("--settled");
-  const [word, ...words] = argv.filter((w) => w !== "--settled");
-  if (!word || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
+  const { word, rest } = wordIn(argv);
+  const settled = rest.includes("--settled");
+  const [named, ...words] = rest.filter((w) => w !== "--settled");
+  if (!named || !words.length)
+    fail(
+      `usage: ${toolCmd.prd} answer <id> <option number or text> [--said "<the user's words>" | --order <p-id> | --settled]`,
+    );
+  if (word && settled) fail("--settled is a triager's own: it goes with neither --said nor --order");
   const dir = dirOf();
-  const { at, id } = answerAt(word, settled, { dir });
+  const { at, id } = answerAt(named, settled, { dir });
+  const { main } = factsPaths(dir);
+  const session = settled ? null : answering(main);
   const by = callerRole(process.env.RISA_SESSION_NAME);
   const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
   const reply = words.join(" ");
   const ask = getAsk(at, id);
+  const picked = ask ? resolveReply(ask.options, reply.trim()) : reply;
+  const project = typeof at === "string" ? null : at.project;
+  if (word && "order" in word) {
+    const orderless = noOrderOn(askNamed(at, id), ask?.card === true, picked);
+    if (orderless) fail(orderless);
+    // Written on its own ask, where an older release would read it as the user's own answer.
+    if (project && !keepsWordIn(project)) fail(noOrderThere(askNamed(at, id)));
+  }
+  await checkOrder(word, { project });
   // The marks of a session's answer in away mode, in another project's queue too; a card not its to answer is refused here.
   const marks = ask
     ? awayMarks({
-        main: factsPaths(dir).main,
+        main,
         env: process.env,
         card: ask.card === true,
-        answer: resolveReply(ask.options, reply.trim()),
+        answer: picked,
       })
     : {};
   // A settle is never filed as an acceptance: answerAsk refuses it on a card, as with away mode off (RISA-5823).
-  if (ask && marks.acceptedBy && !settled && (await acceptQueued(dir, at, ask, reply, marks.acceptedBy)))
+  if (
+    ask &&
+    marks.acceptedBy &&
+    !settled &&
+    (await acceptQueued(main, at, ask, reply, marks.acceptedBy, word))
+  )
     return;
   const a = answerAsk(at, id, reply, {
     now: nowOf(),
     ...marks,
+    session,
+    word,
+    closeOut: session !== null && kindOfName(session) === "tender" && (await endsIdleLane(picked)),
     ...(settled ? { settled, by, coordinated } : {}),
   });
   const how = settled ? "settled" : marks.acceptedBy ? "accepted" : "answered";
@@ -270,18 +317,23 @@ async function answer(argv: string[]) {
  * nowhere, in a project with no inbox store.
  */
 async function acceptQueued(
-  dir: string,
+  main: string,
   at: AsksAt,
   ask: Ask,
   reply: string,
   by: ProjectSession,
+  word: Word | null,
 ): Promise<boolean> {
   const { fileAcceptance } = await import("./fleet-verbs.ts");
   const { FleetError } = await import("./fleet-view.ts");
   const name = askNamed(at, ask.id);
   try {
     const project = typeof at === "string" ? null : at.project;
-    const n = fileAcceptance({ main: factsPaths(dir).main, env: process.env }, ask, reply, by, project);
+    const n = fileAcceptance({ main, env: process.env }, ask, reply, {
+      acceptedBy: by,
+      word,
+      other: project,
+    });
     if (n === null) return false;
     const words = resolveReply(ask.options, reply.trim());
     console.log(`${name} accepted: ${words} (entry ${n}: the dispatcher applies it within about a tick)`);
@@ -311,7 +363,7 @@ try {
   else if (cmd === "answer") await answer(argv);
   else fail(`ask.mjs: unknown command ${cmd ?? ""} (ask, asks, answer)`);
 } catch (e) {
-  if (e instanceof AskError || e instanceof AwayRefusal) fail(e.message);
+  if (e instanceof AskError || e instanceof AwayRefusal || e instanceof WordRefusal) fail(e.message);
   // A hub out of reach or too old ends in one line, not a trace (`asks` adds the asks queued here).
   if (hubOut(e)) fail(`${(e as Error).message}${cmd === "asks" ? queuedHere() : ""}`);
   throw e;

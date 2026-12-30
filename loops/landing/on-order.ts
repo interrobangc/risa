@@ -25,12 +25,16 @@ export type OnOrder = {
   records: string;
 };
 
-/** Why the user's order ORDER doesn't hold now, or null, asked at a place of the command that reads their ledger. */
+/**
+ * Why the user's order ORDER doesn't hold now, or null, asked at a place of the command that reads their ledger: as one
+ * for landings past the review rounds or, with STANDING, a project's name, as any order that covers that project.
+ */
 export function orderRefusedIn(
   order: string,
-  { cwd, env }: { cwd: string; env: NodeJS.ProcessEnv },
+  { cwd, env, standing }: { cwd: string; env: NodeJS.ProcessEnv; standing?: string },
 ): string | null {
   const args = [join(import.meta.dirname, "..", "commands", "skeptic-front.ts"), "order", order];
+  if (standing !== undefined) args.push("--standing", "--project", standing);
   const r = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8", timeout: 120_000 });
   return r.status === 0
     ? null

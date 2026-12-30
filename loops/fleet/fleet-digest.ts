@@ -24,7 +24,8 @@
 // An older reader ignores the key: parseDigest checks `v` alone.
 //
 // An ask's `answer` is `{ text, at, defaulted, settled }` or null: `defaulted` when it took
-// its default, `settled` when a triager settled it (RISA-3095); a user's answer has neither.
+// its default, `settled` when a triager settled it (RISA-3095); a user's answer has neither. `onOrder`
+// beside it: a session answered on that standing order.
 //
 // A digest written before fleet-reconciler also carried `offer`, a start its machine couldn't run; nothing
 // is offered any more, and a reader ignores the key.
@@ -158,6 +159,8 @@ export const digestAsk = (a: any): Record<string, any> => ({
   kind: a.kind,
   // Whether it is a card, which `fleet answer` judges by in away mode.
   card: a.card === true,
+  // Whether a question is the user's to answer, as handed in: fleet reads no ask.
+  ...(typeof a.users === "boolean" ? { users: a.users } : {}),
   topic: a.topic ?? null,
   session: a.session ?? null,
   text: cap(a.text, ASK_TEXT_CAP),
@@ -171,6 +174,7 @@ export const digestAsk = (a: any): Record<string, any> => ({
         at: a.answeredAt,
         defaulted: a.defaulted === true,
         settled: a.settled === true,
+        ...(a.onOrder ? { onOrder: a.onOrder } : {}),
       }
     : null,
 });

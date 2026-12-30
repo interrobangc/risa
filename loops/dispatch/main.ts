@@ -12,6 +12,9 @@
 //                                           shipped release (the hub's `releases` records): it
 //                                           logs `pause lifted: <id> is in v<x>` and files a
 //                                           report; a down hub keeps the pause (scheduling/pause.ts)
+//   dispatch --pause [<why>] --order <p-id>   on a standing order of the user's, an entry of the ledger that
+//                                           holds for the project. A session pauses only so, or with
+//                                           their words quoted in the why, dated since the last resume
 //   dispatch --resume              undo --pause
 //                                           (--pause and --resume take --project <name>: another
 //                                           project, by its digest on the hub; scheduling/pause-command.ts)
@@ -302,9 +305,10 @@ import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toolCmd } from "../config/config.ts";
+import { loadConfig, storeNameOf, toolCmd } from "../config/config.ts";
 import { MACHINE_DIR } from "../config/machine.ts";
-import { handOver } from "../sessions/door.ts";
+import { orderRefusedIn } from "../landing/door.ts";
+import { callerIdentity, handOver } from "../sessions/door.ts";
 import { firstLine } from "../shared/first-line.ts";
 import { parse } from "./args.ts";
 import type { Asked } from "./args.ts";
@@ -390,9 +394,26 @@ function changed(p: Paths, o: Asked, log: Log): boolean {
 /** --pause and --resume. */
 function pause(p: Paths, o: Asked) {
   if (o.pause !== null && o.resume) throw new Error("--pause or --resume, not both");
-  const { code, lines } = pauseCommand({ ...o, main: p.main, now: nowOf() });
-  (code ? console.error : console.log)(lines.join("\n"));
-  process.exitCode = code;
+  const say = ({ code, lines }: { code: number; lines: string[] }) => {
+    (code ? console.error : console.log)(lines.join("\n"));
+    process.exitCode = code;
+  };
+  // A resume asks nothing of who gives it.
+  if (o.resume) return say(pauseCommand({ ...o, caller: null, main: p.main, now: nowOf() }));
+  const env = process.env;
+  const refused = (why: string) => say({ code: 1, lines: [`Dispatcher not paused: ${why}.`] });
+  let caller: string | null;
+  try {
+    caller = callerIdentity(p.main, env);
+  } catch (e) {
+    return refused(e instanceof Error ? e.message : String(e));
+  }
+  if (o.order !== null) {
+    const standing = o.project ?? storeNameOf(loadConfig({ env }).config);
+    const why = orderRefusedIn(o.order, { cwd: p.main, env, standing });
+    if (why) return refused(why);
+  }
+  say(pauseCommand({ ...o, caller, main: p.main, now: nowOf() }));
 }
 
 /** --stop. */

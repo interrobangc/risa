@@ -4,8 +4,13 @@
 // as one value a project (its name the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
-//     at, applied, acceptedBy?, sessionAskedAt?, awayBy? }] }
+//     at, applied, acceptedBy?, sessionAskedAt?, awayBy?, word?, wordAskedAt? }] }
 //
+// `word` (RISA-5747): what a session gave of the user's for it, `{ said }` or `{ order }`, or null for a session
+// that gave none; absent, the user's own answer, the console's or an older release's. It is judged again by the ask.
+// One with an order, or none, keeps the ask's time in `wordAskedAt` alone, a field v0.60.0 and older don't read: their
+// dispatcher, which would drop the word and take the answer for the user's own, finds no time and applies nothing.
+// A terminal on such a release doesn't see that the entry waits either: a second answer it files is refused as it is applied.
 // `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
 // that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
 // applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
@@ -28,7 +33,7 @@
 // line, its quiet period); a hub that can't serve is the step's failed-read line, nothing
 // applied, and nothing stands in for it. onHubAnswers is that call, for the command too.
 import { AskError } from "./ask-record.ts";
-import type { Answerer } from "./ask-record.ts";
+import type { Answerer, Word } from "./ask-record.ts";
 import { answerAsk, dismissAsk, getAsk } from "./asks.ts";
 import { span } from "../shared/span.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -64,12 +69,15 @@ export type Entry = {
   acceptedBy?: Answerer;
   sessionAskedAt?: string;
   awayBy?: Answerer;
+  word?: Word | null;
+  wordAskedAt?: string;
 };
 export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
 
 /** When the ask that entry E answers was asked. */
-export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt">) => e.sessionAskedAt ?? e.askedAt;
+export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt" | "wordAskedAt">) =>
+  e.wordAskedAt ?? e.sessionAskedAt ?? e.askedAt;
 
 const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 
@@ -119,7 +127,8 @@ export function addAnswer(
     project,
     acceptedBy,
     awayBy,
-  }: Pick<Entry, "id" | "kind" | "by" | "acceptedBy" | "awayBy"> & {
+    word,
+  }: Pick<Entry, "id" | "kind" | "by" | "acceptedBy" | "awayBy" | "word"> & {
     reply?: string | null;
     now?: number;
     project?: string;
@@ -141,14 +150,15 @@ export function addAnswer(
       throw new AnswerError(
         `${name} ${id} already took its default "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
-    if (ask.answer?.settled)
+    if (ask.answer?.settled && !ask.answer.onOrder)
       throw new AnswerError(
         `${name} ${id} was already settled by a triager with "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
     if (ask.answer) throw new AnswerError(`${name} ${id} is already answered: ${ask.answer.text}`);
     if (!text) throw new AnswerError("an answer needs an option number or some text");
   }
-  const bySession = Boolean(acceptedBy || awayBy);
+  const onWord = !acceptedBy && (word === null || (word !== undefined && "order" in word));
+  const bySession = Boolean(acceptedBy || awayBy || onWord);
   if (bySession && !ask.askedAt)
     throw new AnswerError(`when ${name} ${id} was asked can't be told: it waits for the user`);
   const at = now ?? Date.now();
@@ -168,7 +178,7 @@ export function addAnswer(
         n: seq,
         id,
         askedAt: bySession ? null : (ask.askedAt ?? null),
-        ...(bySession ? { sessionAskedAt: ask.askedAt } : {}),
+        ...(bySession ? { [onWord ? "wordAskedAt" : "sessionAskedAt"]: ask.askedAt } : {}),
         kind,
         reply: kind === "answer" ? text : null,
         by,
@@ -176,6 +186,7 @@ export function addAnswer(
         applied: null,
         ...(acceptedBy ? { acceptedBy } : {}),
         ...(awayBy ? { awayBy } : {}),
+        ...(word !== undefined ? { word } : {}),
       },
     ],
   };
@@ -244,7 +255,13 @@ export function applyAnswers(
         );
         continue;
       }
-      const by = accepted ? { acceptedBy: accepted } : { awayBy: e.awayBy };
+      const by = {
+        ...(accepted ? { acceptedBy: accepted } : { awayBy: e.awayBy }),
+        // A session's own entry alone has the field: one that gave no word is judged as a session, named or not.
+        ...(e.word !== undefined
+          ? { word: e.word, session: e.by?.session ?? (e.word === null ? "?" : null) }
+          : {}),
+      };
       mark(
         true,
         `${e.id} answered: ${answerAsk(asksDir, e.id, e.reply ?? "", { now, lockWaitMs: 500, ...by }).answer}`,

@@ -96,6 +96,7 @@ describe("the gate over each state of the card", () => {
     ["answered with a steer", { ...said, answer: "Steer: smaller" }, false, /which is no go/],
     ["accepted in away mode", { ...said, acceptedBy: TASTER }, false, /^ok$/],
     ["answered by a session in away mode", { ...said, awayBy: TASTER }, false, /not by the user/],
+    ["answered on a standing order", { ...said, onOrder: "p7" }, false, /not by the user/],
     ["defaulted", { ...said, defaulted: true }, false, /was defaulted, not answered by the user/],
     ["dismissed unanswered", { doneAt: iso(T0) }, false, /was dismissed unanswered/],
     ["a report", { ...said, kind: "report" }, false, /a report, not a question/],

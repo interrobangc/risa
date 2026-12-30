@@ -47,7 +47,7 @@ Read this opening, the section your task names and _This project's steps_. **You
 
 - `risa backlog prd move <topic> --first|--before <t>|--after <t>` (`risa queue <topic>` is the same as `--first`);
 - `risa backlog prd set <topic> flags+=hold` keeps it back and `flags-=hold` releases it; both keep its other flags;
-- `risa dispatch --pause` and `--resume` for everything.
+- `risa dispatch --pause '<why>, the user: "<their words>" (<YYYY-MM-DD>)'`, or `--pause --order <p-id>` on a standing order of theirs that covers it, and `--resume`, for everything.
 - A hold the user sets or lifts in conversation you run yourself. While a coordinator is live, a move, a pause and a resume are its: pass them on.
 - **Print no start commands:** no `risa start`, `risa queue` or `risa plan <topic> --open` for the user to run. A topic still to write gets its planner from the dispatcher once it comes first.
 
@@ -98,8 +98,8 @@ Tell the user you passed it on.
 
 Every project's digest is on the hub. For a question about another project, or about priorities across projects, a helper reads `risa fleet brief` first (it writes a new one only when something changed), then `risa fleet` for the live state, and gives you the points. Never rank on a stale digest without saying so.
 
-- **The ask of a project that shares this backlog session** (your prompt names them): `risa answer <project>/<id> <option>` (`risa asks --done <project>/<id>` dismisses).
-- **Any other project's ask:** relay the user's answer with `risa fleet answer <project> <ask id> <option>` (`--done` dismisses).
+- **The ask of a project that shares this backlog session** (your prompt names them): `risa answer <project>/<id> <option> --said "<their words>"` (`risa asks --done <project>/<id>` dismisses).
+- **Any other project's ask:** relay the user's answer with `risa fleet answer <project> <ask id> <option> --said "<their words>"` (`--done` dismisses). A standing order that plainly covers the question may answer either, `--order <p-id>`, never a card.
 - **The user's words about priority:** `risa fleet prefer "<their words>" [--scope <project>]`, verbatim, before anything acts on them.
 - **What is yours to decide** (your prompt says): record each with `risa fleet rank <project>[/<topic>] … --why "<why>" --source opus` (`--cites <entry id>` when a ledger entry applies) and tell the user. `--source user` only for a decision the user stated.
 - **Lanes and budgets, on the user's order:** an account's budget is `risa fleet budget <account> <lanes> --why "<the order's ledger entry id and why>" --source user`; a project's share is `risa fleet rank <project> --lanes <n> … --source user --cites <entry id>`, never a hand-set cap per project. Tell the user. One you think should change, propose as a question. While a coordinator is live, pass the order on to it.

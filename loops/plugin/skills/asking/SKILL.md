@@ -64,7 +64,7 @@ A dialog is for two cases: you don't have the user's attention, or they want to 
 1. **Push only the line it printed for that.** "Now send a PushNotification: …" means call the PushNotification tool yourself with that line. Printed that another session relays or pushes it: send none.
 2. **Your one wait brings the answer:** keep `risa wait any` running in the background, with no `--timeout`, and go on with what doesn't depend on the answer. A slice, a task or a helper agent waits on the question alone: `risa ask --wait <id>`, in the background.
 3. **It prints a push line** when nobody relayed the question in time: send it, then start the wait again.
-4. **The user answers in your session instead:** record it with `risa answer <id> "<reply>"`.
+4. **The user answers in your session instead:** record it with `risa answer <id> "<reply>" --said "<their words>"`.
 
 ## An order you should question
 
@@ -97,9 +97,9 @@ For the main backlog session, through which the other sessions' questions reach 
 2. **Relay the rest verbatim,** asked as _In the tab_ says: its text, its options in their order, the recommendation marked. One that blocks now goes at once; keep the others for your next pause.
 3. **Mark each as soon as you show it, in any form,** before the user picks: `risa asks --relayed <id>`.
 4. **Push only a question `--relay` marks push,** with the push line it prints, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
-5. **Record the user's pick:** `risa answer <id> <option>`. Never answer a marked question without it.
+5. **Record the user's pick:** `risa answer <id> <option> --said "<their words>"` (a dialog pick: the option as picked). Never answer a marked question without their word: the command refuses it. In its place, a standing order of theirs (`risa fleet prefs`) may answer, `--order <p-id>`, only when it plainly covers the question, and never on a card or for a yes to a tag proposal; the answer is listed for their veto.
 
-**A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option>`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
+**A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option> --said "<their words>"`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
 
 **The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 

@@ -17,7 +17,13 @@ const OPTIONS = [AS_CARDED, "Build it without the added parts", "Steer: what to 
 async function answered(
   /** @type {string | null} */ session,
   /** @type {string} */ reply,
-  { card = true, accepts = /** @type {string | null} */ ("taster"), on = true, settled = false } = {},
+  {
+    card = true,
+    accepts = /** @type {string | null} */ ("taster"),
+    on = true,
+    said = "",
+    settled = false,
+  } = {},
 ) {
   const env = awayEnv(testTempDir("away-answer-"), session, accepts, on);
   const dir = env.RISA_ASKS_DIR;
@@ -28,7 +34,8 @@ async function answered(
     options: OPTIONS,
     card,
   });
-  const r = await runAsync(process.execPath, [ASK, "answer", id, reply, ...(settled ? ["--settled"] : [])], {
+  const flags = [...(said ? ["--said", said] : []), ...(settled ? ["--settled"] : [])];
+  const r = await runAsync(process.execPath, [ASK, "answer", id, reply, ...flags], {
     env: { ...process.env, ...env },
   });
   return { status: r.status, stderr: r.stderr, ask: getAsk(dir, id) };
@@ -64,8 +71,11 @@ describe("risa answer on a card in away mode", () => {
     expect(ask).not.toHaveProperty("acceptedBy");
   });
 
-  it("takes the user's own from no session, and any session's while it is off", async () => {
-    const [user, off] = await Promise.all([answered(null, "4"), answered("backlog", "1", { on: false })]);
+  it("takes the user's own from no session, and any session's with their words while it is off", async () => {
+    const [user, off] = await Promise.all([
+      answered(null, "4"),
+      answered("backlog", "1", { on: false, said: "bake them" }),
+    ]);
     for (const { status, ask } of [user, off]) {
       expect(status).toBe(0);
       expect(ask).not.toHaveProperty("acceptedBy");
@@ -75,7 +85,7 @@ describe("risa answer on a card in away mode", () => {
 });
 
 it("marks any other question a session answers in away mode, which is no go of the user's", async () => {
-  const { status, ask } = await answered("backlog", "1", { card: false });
+  const { status, ask } = await answered("backlog", "1", { card: false, said: "bake them" });
   expect(status).toBe(0);
   expect(ask).toMatchObject({ awayBy: { project: "bakery", session: "backlog" } });
 });
