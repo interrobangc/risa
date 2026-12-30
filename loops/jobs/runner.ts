@@ -31,6 +31,7 @@ import {
   exitPath,
   jobsDir,
   logPath,
+  noFolder,
   patchRecord,
   readRecord,
   runnerCmdOf,
@@ -384,7 +385,7 @@ function runCommand(id: string, env: Env, dir: string, log: number, record: JobR
       // stop stamp (a shutdown), leaves the record running for the tick to re-arm.
       const now = readRecord(dir, id);
       // The jobs folder gone, its poll ended by itself (waits.ts): there is no record to write an end on.
-      const unheard = !existsSync(dir);
+      const unheard = !existsSync(dir) || noFolder(dir);
       const superseded = now?.runnerPid && now.runnerPid !== process.pid;
       const stamped = Boolean(now?.watch?.stopAsked);
       if (unheard || superseded || ((stopping || signal) && !stamped)) {

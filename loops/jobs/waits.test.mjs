@@ -6,7 +6,15 @@
 // The runners and polls these tests start are detached groups outside runGroup's watchdog, so a
 // killed worker's afterEach never ends them (RISA-1870). Each node process they start loads BOUND
 // (NODE_OPTIONS): it SIGKILLs itself within ~200 ms of this worker being gone.
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -152,15 +160,37 @@ describe("a wait", () => {
   });
 });
 
-it("a wait whose jobs folder is gone ends, its runner too, as nobody can hear of it (RISA-5870)", async () => {
-  const { pid, runnerPid } = read(start());
-  removeTemp(dir);
+/** Waits until the poll PID and its RUNNERPID have ended by themselves; leaves neither. */
+const bothEnd = async (/** @type {{ pid: number, runnerPid: number }} */ { pid, runnerPid }) => {
   try {
     await until(() => !groupLive(pid) && !alive(runnerPid));
   } finally {
-    kill(-pid);
-    kill(runnerPid);
+    if (pid) kill(-pid);
+    if (runnerPid) kill(runnerPid);
   }
+};
+
+it("a wait whose jobs folder is gone ends, its runner too, as nobody can hear of it (RISA-5870)", async () => {
+  const record = read(start());
+  removeTemp(dir);
+  await bothEnd(record);
+});
+
+it("so does one whose jobs folder is a file now, and its runner ends without a fault (RISA-5946)", async () => {
+  // The folder by a link, moved to a file in one step: the poll never finds nothing there.
+  const link = join(root, "jobs-link");
+  symlinkSync(dir, link);
+  env.RISA_JOBS_DIR = link;
+  // The runner's exit code, which nothing else keeps: its stderr is nobody's.
+  const exits = join(root, "exits");
+  const noted = `import{appendFileSync as a}from"node:fs";if(process.argv[2]==="supervise")process.on("exit",(c)=>a(${JSON.stringify(exits)},c+";"));`;
+  env.NODE_OPTIONS += ` --import=data:text/javascript,${encodeURIComponent(noted)}`;
+  const record = read(start());
+  writeFileSync(join(root, "file"), "");
+  symlinkSync(join(root, "file"), `${link}.next`);
+  renameSync(`${link}.next`, link);
+  await bothEnd(record);
+  expect(readFileSync(exits, "utf8")).toBe("0;");
 });
 
 describe("poll", () => {

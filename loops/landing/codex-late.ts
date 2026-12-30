@@ -83,6 +83,11 @@ async function itemOf(
       if (shown.status === 0 && shown.stdout.includes(marker)) return { item: id };
       const by = stopped?.();
       if (by) return { why: `${by} came first` };
+      // Unread, it may be this thread's own: a second one is never filed on that (RISA-5800).
+      if (shown.status !== 0)
+        return {
+          why: `${id} looks like it and can't be read: ${firstLine(shown.stderr) || `exit ${shown.status}`}`,
+        };
     }
     r = await add(
       ` It looks like ${alike.join("; ") || "an existing item"}: drop it if it is the same.`,

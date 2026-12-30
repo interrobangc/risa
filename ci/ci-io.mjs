@@ -4,7 +4,7 @@
 // event writer a caller hands in (loops/landing/ci-ports.ts has the real ones). Tests
 // pass their own Io, so nothing else here touches the machine.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
@@ -161,6 +161,14 @@ function statusCache() {
  */
 export function runWaits(main = mainCheckout()) {
   const dir = join(main, ".loops", ".ci-waits");
+  /** Drops the file of a wait that is over. One that can't go is said, and changes no answer (RISA-5797). */
+  const drop = (/** @type {string} */ file) => {
+    try {
+      rmSync(file, { force: true });
+    } catch (e) {
+      console.error(`warning: could not remove ${file}: ${/** @type {Error} */ (e).message}`);
+    }
+  };
   return {
     /** Names the process PID as waiting for WHAT; the call returned ends that. */
     hold: (/** @type {number | string} */ what, pid = process.pid) => {
@@ -170,19 +178,28 @@ export function runWaits(main = mainCheckout()) {
         writeFileSync(file, "");
       } catch (e) {
         console.error(`warning: could not note the wait for ${what}: ${/** @type {Error} */ (e).message}`);
+        return () => {};
       }
-      return () => rmSync(file, { force: true });
+      return () => drop(file);
     },
-    /** Whether another live process waits for one of WHAT. */
+    /** Whether another live process waits for one of WHAT; yes where the notes can't be read, so that no run it may wait for is cancelled. */
     others: (/** @type {(number | string)[]} */ ...what) => {
-      if (!existsSync(dir)) return false;
-      const live = readdirSync(dir).filter((name) => {
+      /** @type {string[]} */ let names;
+      try {
+        names = readdirSync(dir);
+      } catch (e) {
+        const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+        if (code === "ENOENT") return false;
+        console.error(`warning: who waits for ${what.join(", ")} can't be read: ${message}`);
+        return true;
+      }
+      const live = names.filter((name) => {
         try {
           process.kill(Number(name.split("-")[1]), 0);
           return true;
         } catch (e) {
           if (/** @type {NodeJS.ErrnoException} */ (e).code === "EPERM") return true;
-          rmSync(join(dir, name), { force: true });
+          drop(join(dir, name));
           return false;
         }
       });

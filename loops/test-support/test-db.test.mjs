@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { dbName, hubDbName, hubDbPid, localTestPgUrl, main, pgClient, worktreeName } from "./test-db.mjs";
 import { runGroup, testTempDir } from "./test-temp.mjs";
 import { childEnv } from "./test-env.mjs";
@@ -159,14 +159,15 @@ describe("test-db.mjs, the testDb hook", () => {
     expect(await main(["up"], unread.deps)).toBe(1);
     expect([unread.calls, unread.err[0]]).toEqual([[], expect.stringContaining("couldn't read")]);
     for (const [priority, told] of /** @type {const} */ ([
-      [4, true],
-      [NaN, true],
-      [20, false],
+      [4, "at macOS's background priority"],
+      [NaN, "couldn't read"],
+      [20, null],
     ])) {
       const r = rig({ up: true, priorities: { 4242: priority } });
       postmasterAt(r);
       expect(await main(["status"], r.deps)).toBe(0);
-      expect(r.out.join("\n").includes("starved")).toBe(told);
+      const starved = r.out.filter((l) => l.includes("starved"));
+      expect(starved).toEqual(told ? [expect.stringContaining(told)] : []);
     }
   });
 
@@ -334,16 +335,42 @@ describe("localTestPgUrl on a server that runs and doesn't answer (RISA-5886)", 
   it("a query is given up when the server took the connection and then says nothing", async () => {
     // To the client's first words: signed in, and ready for a query. Then nothing.
     const ready = Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49]);
+    // A session attribute asked for would have the client probe the server first.
+    vi.stubEnv("PGTARGETSESSIONATTRS", "");
+    onTestFinished(() => void vi.unstubAllEnvs());
+    const QUERY = "select 'crumbs'";
+    /** The client's one connection: ASKED settles once QUERY came in on it, CLOSED its errors once it is over. */
+    const line = {
+      asked: /** @type {PromiseWithResolvers<void>} */ (Promise.withResolvers()),
+      closed: /** @type {PromiseWithResolvers<Error[]>} */ (Promise.withResolvers()),
+    };
     const mute = createServer((socket) => {
-      socket.on("error", () => {});
+      /** @type {Error[]} */
+      const errors = [];
+      let said = "";
+      onTestFinished(() => void socket.destroy());
+      socket.on("error", (e) => errors.push(e));
+      socket.on("close", () => {
+        line.asked.reject(new Error(`the connection ended unasked: ${errors.join() || "no error"}`));
+        line.closed.resolve(errors);
+      });
       socket.once("data", () => socket.write(ready));
+      socket.on("data", (bytes) => {
+        said += bytes;
+        if (said.includes(QUERY)) line.asked.resolve();
+      });
     });
     await new Promise((done) => mute.listen(0, "127.0.0.1", () => done(null)));
     onTestFinished(() => void mute.close());
     const { port } = /** @type {import("node:net").AddressInfo} */ (mute.address());
     const c = await pgClient(`postgres://u@127.0.0.1:${port}/none`, 60, 0.3);
-    await expect(c.query("select 1")).rejects.toMatchObject({ code: "QUERY_TIMEOUT" });
+    onTestFinished(() => c.end().then(() => {}));
+    const givenUp = () => expect(c.query(QUERY)).rejects.toMatchObject({ code: "QUERY_TIMEOUT" });
+    // On a busy machine the first may be given up while still connecting; the second starts on a server that has been asked.
+    await Promise.all([line.asked.promise, givenUp()]);
+    await givenUp();
     await c.end();
+    expect(await line.closed.promise).toEqual([]);
   });
 
   const urlOf = (/** @type {ReturnType<typeof rig>} */ r) =>

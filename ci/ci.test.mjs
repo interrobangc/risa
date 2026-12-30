@@ -2,12 +2,12 @@
 // ref for each tier, reuse and re-push, the wait's exit codes, when the ref goes,
 // and what reads as unknown. The verdict is read only as a file; how the
 // project's CI builds one is its own test (verdict.test.mjs).
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
   EXIT,
@@ -2085,6 +2085,34 @@ describe("ci cancel", () => {
       expect([waits.others(7), waits.others(8)]).toEqual([true, false]);
       done();
       expect(existsSync(file(process.pid))).toBe(false);
+    } finally {
+      removeTemp(main);
+    }
+  });
+
+  it("a wait whose note can't be written ends without a throw, and its folder unread counts as waited for (RISA-5797)", () => {
+    const main = tempDir("ci-waits-");
+    try {
+      // A file where the folder goes: nothing is written, read or removed under it.
+      mkdirSync(join(main, ".loops"));
+      writeFileSync(join(main, ".loops/.ci-waits"), "");
+      const waits = runWaits(main);
+      expect(waits.hold(7)).not.toThrow();
+      expect(waits.others(7)).toBe(true);
+      // Noted, then not to be removed: a folder that isn't empty stands where the note was.
+      rmSync(join(main, ".loops/.ci-waits"));
+      const done = waits.hold(7);
+      const note = join(main, ".loops/.ci-waits", `7-${process.pid}`);
+      rmSync(note);
+      mkdirSync(join(note, "in-the-way"), { recursive: true });
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        expect(done).not.toThrow();
+        expect(said.mock.calls.join()).toContain(note);
+      } finally {
+        said.mockRestore();
+      }
+      expect(existsSync(note)).toBe(true);
     } finally {
       removeTemp(main);
     }

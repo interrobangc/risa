@@ -205,14 +205,14 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     );
   };
   const due = seen.state === "waiting" || (seen.state === "stale" && (staleHead || p.before === "clean"));
-  if (due && !p.noReview && !noCodex && !(p.prd && f.docsOnly())) {
+  if (due && !p.noReview && !noCodex && !f.docsOnly()) {
     const answer = review();
     if (answer) return answer;
   }
 
   const { state, line } = seen;
   const clean = state === "clean";
-  if (!clean && p.prd && f.docsOnly())
+  if (!clean && f.docsOnly())
     p.say(
       `${line}: no Codex verdict needed, the diff against ${p.base} is Markdown only (PR #${p.number} is open with the local tip as its head)`,
     );

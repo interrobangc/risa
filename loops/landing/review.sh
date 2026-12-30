@@ -126,17 +126,26 @@ pr_head() {
     const pr = j?.data?.repository?.pullRequest ?? j?.repository?.pullRequest ?? j;
     process.stdout.write(String(pr?.headRefOid ?? ""))' <<< "$raw"
 }
-# A prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only) needs no review:
-# land lands it without a verdict, and pr asks none (RISA-4124). --json prints
+# A branch whose whole diff is Markdown (landing-lib.sh, docs_only) needs no review:
+# land lands it without a verdict, and pr asks none (RISA-4124, RISA-5778). --json prints
 # state "not-needed". docs_only reads local refs, so only when the PR's head is
-# the local tip (another machine may have pushed code); never on --again, an
+# the local tip (another machine may have pushed code), asked again at each look of a
+# wait: GitHub can name the head before a push for a moment; never on --again, an
 # explicit ask for a review.
-if ((!again)) && [[ $branch == "$prd_prefix"* ]] && docs_only "$trunk" "$ref" &&
-  [[ $(pr_head) == "$(git -C "$main" rev-parse "$ref")" ]]; then
+docs_seen=""
+# docs_done HEAD → says so and ends the run where HEAD, the PR's, is the local tip and that is
+# docs only: asked at each look of a wait, as a push during it can take the code back out. A head
+# is judged once, and by its own commit, never by what the branch has moved on to since.
+docs_done() {
+  ((!again)) && [[ $1 != "$docs_seen" ]] || return 0
+  [[ $1 == "$(git -C "$main" rev-parse "$ref")" ]] || return 0
+  docs_seen=$1
+  docs_only "$trunk" "$1" || return 0
   say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0
-fi
+}
+if ((!again)) && docs_only "$trunk" "$ref"; then docs_done "$(pr_head)"; fi
 # A PR type the config's `codexReview` turns off has no review to wait for (RISA-4567;
 # codex-type.sh), so only --again, an explicit ask, reads on. A topic wave's own code
 # review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on the code
@@ -231,6 +240,7 @@ if [[ -n $wait ]]; then
   # whether that ask is another's, which Codex may have missed.
   asked="" others=0 errors=0
   ((!again)) || asked=$(field headSha)
+  docs_done "$(field headSha)"
   while [[ $state == waiting || $state == stale ]]; do
     # Codex reviews a PR's first push by itself, but a later one only when
     # asked (RISA-1766): a stale verdict that doesn't carry (no review under
@@ -270,6 +280,7 @@ if [[ -n $wait ]]; then
     fi
     sleep "$poll"
     verdict
+    docs_done "$(field headSha)"
   done
 fi
 

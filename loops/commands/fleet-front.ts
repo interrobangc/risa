@@ -66,7 +66,7 @@ export const USAGE = `usage: risa fleet [--json] [--no-fetch] [<project>]
   fleet prefer "<the user's words>" [--scope <project>]
                                 record the user's words about priority in the ledger, verbatim:
                                 a sentence, never one bare word (refused as a mistyped command)
-  fleet prefer drop <id>        drop a ledger entry (kept, marked dropped)
+  fleet prefer drop <id>…       drop ledger entries (kept, marked dropped), all in one write
   fleet prefer past-rounds <id> mark an entry as the user's order that work past its review rounds may land on
                                 (check-and-land --order <id>): only where its words are one
   fleet prefs [--json]          the ledger's live entries
