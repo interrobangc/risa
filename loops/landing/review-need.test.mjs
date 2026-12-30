@@ -62,6 +62,10 @@ describe("reviewNeed", () => {
     ["a skill", { "tools/skills/x/more.md": "b" }],
     ["a prompt", { "loops/build/words.md": "b" }],
     ["a role doc beside the pin", { ...PIN, "loops/docs/loop.md": "b" }],
+    ["AGENTS.md", { "AGENTS.md": "b" }],
+    ["AGENTS.md in a folder", { "apps/web/AGENTS.md": "b" }],
+    ["CLAUDE.md", { "CLAUDE.md": "b" }],
+    ["CLAUDE.md in a folder", { "apps/web/CLAUDE.md": "b" }],
     ["a tooling script", { "loops/x.sh": "b" }],
     ["a package script beside the pin", { "package.json": PIN["package.json"].replace('"a"', '"b"') }],
     ["a setting beside the pin", { "risa.json": PIN["risa.json"].replace('"prd": "risa"', '"prd": "r"') }],
@@ -115,7 +119,7 @@ describe("ordinaryDocs", () => {
     );
     expect(["docs/check.md", "h/fix.md", "a.ts"].filter((f) => docs.test(f))).toEqual([]);
     expect(
-      ["docs/check.md.md", "docs/other.md", "docsXcheck.md", "AGENTS.md"].every((f) => docs.test(f)),
+      ["docs/check.md.md", "docs/other.md", "docsXcheck.md", "docs/AGENTS.md.md"].every((f) => docs.test(f)),
     ).toBe(true);
   });
 });

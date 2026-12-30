@@ -240,14 +240,25 @@ describe.concurrent("land's code-review gate on a topic wave", () => {
     expect(r.stdout.split("- code review: none for")).toHaveLength(2);
   });
 
-  it("rechecks at the pre-merge point: blockers recorded for the tip during the CI wait refuse (RISA-2247)", async (context) => {
-    const { expect, root, tipOf, store, record, landOn, refused } = gate(context);
-    const tip = tipOf();
-    record("go", tip);
-    // The CI read records the blockers once, after the first check passed.
-    writeFileSync(
-      join(root, "gh-ci-blocks.mjs"),
-      `import { existsSync, writeFileSync } from "node:fs";
+  // A standing row whose Codex review is off lands on the code review in its place, so it is read again too (RISA-6011).
+  const standsIn = (root) => ({
+    PRD_ROW: JSON.stringify({ name: TOPIC, flags: ["standing"] }),
+    PR_COMMENTS: "[]",
+    ...machine(root, { fixTopic: false }),
+  });
+  it.for([
+    ["a topic wave", () => ({})],
+    ["a standing row whose review stood in for Codex", standsIn],
+  ])(
+    "rechecks at the pre-merge point, %s: blockers recorded for the tip during the CI wait refuse (RISA-2247)",
+    async ([, row], context) => {
+      const { expect, root, tipOf, store, record, landOn, refused } = gate(context);
+      const tip = tipOf();
+      record("go", tip);
+      // The CI read records the blockers once, after the first check passed.
+      writeFileSync(
+        join(root, "gh-ci-blocks.mjs"),
+        `import { existsSync, writeFileSync } from "node:fs";
 import { recordVerdict } from ${JSON.stringify(new URL("../review/door.ts", import.meta.url).pathname)};
 const mark = ${JSON.stringify(join(root, "blocked-once"))};
 if (!existsSync(mark)) {
@@ -256,12 +267,13 @@ if (!existsSync(mark)) {
 }
 await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
 `,
-    );
-    const r = await landOn([], { GH_CI: join(root, "gh-ci-blocks.mjs") });
-    expect(r.stdout).toContain(`code review: go on ${tip.slice(0, 7)}`);
-    refused(r);
-    expect(r.stderr).toContain("found blockers");
-  });
+      );
+      const r = await landOn([], { ...row(root), GH_CI: join(root, "gh-ci-blocks.mjs") });
+      expect(r.stdout).toContain(`code review: go on ${tip.slice(0, 7)}`);
+      refused(r);
+      expect(r.stderr).toContain("found blockers");
+    },
+  );
 
   it("asks for the two yeses and the order itself: --by-user on one it can't read doesn't land (RISA-5627)", async (context) => {
     const { expect, git, commit, tipOf, record, landOn } = gate(context);
