@@ -34,7 +34,7 @@ afterAll(() => removeTemp(root));
 describe("startHook's limit", () => {
   it("answers only once the whole group is gone, a child deaf to TERM and silent on the pipes too", async () => {
     const pid = join(root, "deaf.pid");
-    const deaf = `bash -c 'trap "" TERM; echo $$ > ${pid}; while :; do sleep 0.2; done' >/dev/null 2>&1 & wait`;
+    const deaf = `bash -c 'trap "" TERM; echo $$ > ${pid}; while [ -d ${root} ]; do sleep 0.2; done' >/dev/null 2>&1 & wait`;
     const script = join(root, "deaf.sh");
     writeFileSync(script, deaf);
     const env = withHooks("deaf", { landCheck: `bash ${script}` });

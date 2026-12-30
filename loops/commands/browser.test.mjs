@@ -907,7 +907,7 @@ describe("a run not yet holding its lease", SLOW, () => {
     const cfgDir = join(repo, ".loops", "none-config");
     mkdirSync(cfgDir, { recursive: true });
     const cfg = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
-    cfg.hooks.checkAreas = `while [ ! -f '${go}' ]; do sleep 0.05; done; bash tools/check-areas.sh`;
+    cfg.hooks.checkAreas = `while [ ! -f '${go}' ] && [ -d '${root}' ]; do sleep 0.05; done; bash tools/check-areas.sh`;
     const config = join(cfgDir, basename(SAMPLE_CONFIG));
     writeFileSync(config, `${JSON.stringify(cfg, null, 2)}\n`);
     const extra = { RISA_CONFIG: config, RISA_RUN_LOG: join(root, "none-run-log.jsonl") };

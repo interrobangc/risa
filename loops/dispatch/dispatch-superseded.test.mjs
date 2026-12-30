@@ -73,7 +73,11 @@ beforeEach(() => {
   rmSync(heartbeats(), { recursive: true, force: true });
   mkdirSync(old(), { recursive: true });
   // Named as the fixture's claude (RISA_CLAUDE_BIN's basename), so the process table reads it as one.
-  writeFileSync(join(old(), CLAUDE), "setInterval(() => {}, 1000);\n");
+  // Its folder gone, so is its test, and it ends (RISA-6083).
+  writeFileSync(
+    join(old(), CLAUDE),
+    'setInterval(() => require("node:fs").existsSync(__dirname) || process.exit(), 1000);\n',
+  );
   writeFileSync(
     join(old(), "session.sh"),
     `node "${join(old(), CLAUDE)}" &\necho $! > "${join(old(), "child")}"\nwait\n`,
