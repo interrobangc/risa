@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
 import { research } from "../sessions/research.ts";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { dropCalls } from "./held-calls.ts";
 import { childEnv } from "./test-env.mjs";
 import { freshHub } from "./test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "./test-temp.mjs";
@@ -47,6 +48,7 @@ export async function leadProject() {
     return out.join("\n");
   };
   const remove = async () => {
+    dropCalls();
     await hub.drop();
     removeTemp(root);
   };

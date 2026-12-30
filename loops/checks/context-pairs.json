@@ -176,7 +176,7 @@
     "test-support -> review": 3,
     "test-support -> roles": 2,
     "test-support -> sessions": 13,
-    "test-support -> store": 9,
+    "test-support -> store": 11,
     "test-support -> testing": 1,
     "testing -> checks": 14,
     "testing -> config": 2,
