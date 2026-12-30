@@ -16,6 +16,7 @@ import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const CLI = join(HERE, "../commands/land-start-front.ts");
@@ -87,12 +88,9 @@ describe("retrySignal", () => {
     expect(hash(three)).toBe(hash(two));
     expect(two?.what).toContain("push");
     expect(two?.what).not.toMatch(/\d/);
-    expect(two?.evidence).toBe(
-      `${BRANCH}: 2 failed attempts since its last landing, stopped at merge (exit 1), push (exit 3)`,
-    );
-    expect(three?.evidence).toBe(
-      `${BRANCH}: 3 failed attempts since its last landing, stopped at merge (exit 1), push (exit 3), push (exit ?)`,
-    );
+    expect(two?.evidence).toEqual(lineWith("2 failed", "merge (exit 1), push (exit 3)"));
+    expect(three?.evidence).toEqual(lineWith("3 failed", "merge (exit 1), push (exit 3), push (exit ?)"));
+    for (const said of [two, three]) expect(said?.evidence.startsWith(`${BRANCH}: `)).toBe(true);
   });
 });
 
@@ -156,11 +154,16 @@ describe("the command line", () => {
   });
 
   it("rescue land-resume logs a rescue each time and a signal on the third", () => {
-    for (let i = 1; i <= 4; i++) {
-      const r = run(["rescue", "land-resume", "--evidence", `land --resume ${BRANCH}`]);
+    const rescue = () => run(["rescue", "land-resume", "--evidence", `land --resume ${BRANCH}`]);
+    expect(rescue().status).toBe(0);
+    const [first] = events("rescue");
+    expect(events("signal")).toEqual([]);
+    log([first, first]);
+    for (const n of [3, 4]) {
+      const r = rescue();
       expect(r.status, r.stderr).toBe(0);
-      expect(events("rescue")).toHaveLength(i);
-      expect(events("signal")).toHaveLength(i >= 3 ? 1 : 0);
+      expect(events("rescue")).toHaveLength(n);
+      expect(events("signal")).toHaveLength(1);
     }
     expect(events("rescue")[0]).toMatchObject({
       command: "land-resume",

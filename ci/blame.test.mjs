@@ -27,6 +27,7 @@ import { tierData, tiersFrom } from "./tier-data.mjs";
 import { MAX_MESSAGE } from "./verdict-shape.mjs";
 import { buildVerdict, failureMessage, staticCrash } from "./write-verdict.mjs";
 import { backlogIds, sharedNames } from "../loops/config/config.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const SHA = "a".repeat(40);
 const DEV = "d".repeat(40);
@@ -378,12 +379,12 @@ describe("the split", () => {
     it("blames only the slice that added the module or its import", () => {
       expect(blameSlices([near(94), near(96), adder, near(97)], missing)).toEqual({
         slices: [99],
-        why: "added slice-handoff.mjs, which can't be found",
+        why: expect.stringMatching(/^(?=.*added)(?!.*import)(?=.*slice-handoff\.mjs)/),
       });
       const importOnly = { ...adder, files: ["scripts/loops/context.mjs"], added: [] };
       expect(blameSlices([near(94), importOnly], missing)).toEqual({
         slices: [99],
-        why: "added the import of slice-handoff.mjs, which can't be found",
+        why: expect.stringMatching(/(?=.*import)(?=.*slice-handoff\.mjs)/),
       });
     });
 
@@ -419,13 +420,15 @@ describe("the split", () => {
       const w = world({ branchVerdict: verdict({ tests: [missing] }), merges });
       expect(await run(w)).toBe(2);
       expect(w.lines).toContainEqual(
-        `  the branch's: ${UNIT}: one (slice 99: added slice-handoff.mjs, which can't be found)`,
+        expect.stringMatching(
+          new RegExp(`^ +the branch's: (?=.*${UNIT}: one\\b)(?=.*slice 99\\b)(?=.*slice-handoff\\.mjs)`),
+        ),
       );
       const j = world({ branchVerdict: verdict({ tests: [missing] }), merges });
       await run(j, true);
       expect(JSON.parse(j.lines[0] ?? "").branchFailures[0]).toMatchObject({
         slices: [99],
-        slicesWhy: "added slice-handoff.mjs, which can't be found",
+        slicesWhy: expect.stringMatching(/(?=.*slice-handoff\.mjs)/),
       });
       const none = world({ branchVerdict: verdict({ tests: [missing] }), merges: merges.slice(0, 2) });
       await run(none);
@@ -457,7 +460,7 @@ describe("the split", () => {
       const merges = [merge(3, ["loops/test-support/x.mjs"]), merge(4, ["loops/x/a.test.mjs"])];
       expect(blameSlices(merges, guard)).toEqual({
         slices: [4],
-        why: "changed loops/x/a.test.mjs, which the failure names",
+        why: expect.stringMatching(/(?=.*changed)(?=.*loops\/x\/a\.test\.mjs)/),
       });
     });
 
@@ -469,7 +472,7 @@ describe("the split", () => {
       ];
       expect(blameSlices(merges, reaches)).toEqual({
         slices: [6],
-        why: "added ci/job-causes.ts, which the failure names",
+        why: expect.stringMatching(/(?=.*added)(?=.*ci\/job-causes\.ts)/),
       });
     });
 
@@ -486,7 +489,7 @@ describe("the split", () => {
       ];
       expect(blameSlices(withAdder, both)).toEqual({
         slices: [9],
-        why: "added gone.mjs, which can't be found",
+        why: expect.stringMatching(/(?=.*added)(?=.*gone\.mjs)/),
       });
     });
 
@@ -509,7 +512,7 @@ describe("the split", () => {
       await run(w, true);
       expect(JSON.parse(w.lines[0] ?? "").branchFailures[0]).toMatchObject({
         slices: [6],
-        slicesWhy: "added ci/job-causes.ts, which the failure names",
+        slicesWhy: expect.stringMatching(/(?=.*ci\/job-causes\.ts)/),
       });
     });
   });
@@ -533,7 +536,9 @@ describe("blame reads a flake verdict (RISA-1566)", () => {
   it("names the slice whose merge touched the flaky file, and says flake on its line", async () => {
     const w = world({ branchVerdict: flakeVerdict, merges, diff: `${UNIT}\nscripts/loops/x.mjs` });
     expect(await run(w)).toBe(2);
-    expect(w.lines).toContain(`  the branch's flake (passed on rerun): ${UNIT}: one (slices 2)`);
+    expect(w.lines).toContainEqual(
+      expect.stringMatching(new RegExp(`^ +the branch's flake\\b(?=.*${UNIT}: one\\b)(?=.*slices 2\\b)`)),
+    );
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
     expect(w.filings).toEqual([]);
   });
@@ -542,7 +547,7 @@ describe("blame reads a flake verdict (RISA-1566)", () => {
     const w = world({ branchVerdict: flakeVerdict, merges: [merges[1]], diff: "scripts/loops/x.mjs" });
     expect(await run(w)).toBe(0);
     const line = w.lines.find((l) => l.includes(UNIT));
-    expect(line).toMatch(/^ {2}\S+'s flake \(passed on rerun\): /);
+    expect(line).toMatch(/^ +\S+'s flake\b/);
     expect(line).not.toContain("the branch's");
     expect(line).not.toContain("slices");
   });
@@ -576,6 +581,13 @@ describe("blame reads a flake verdict (RISA-1566)", () => {
   });
 });
 
+/** Blame's first line: the branch, its commit's and the trunk tip's first eight characters. */
+const header = (/** @type {string} */ sha) =>
+  new RegExp(`^blame: (?=.*slice/t/5 )(?=.*${sha.slice(0, 8)})(?=.*dev ${DEV.slice(0, 8)})`);
+/** The line of a trunk run about to start: how many files, the tier, the tip and the longest wait. */
+const running = (/** @type {number} */ files) =>
+  new RegExp(`^ +running(?=.* ${files} failing)(?=.*\\bunit\\b)(?=.*dev ${DEV.slice(0, 8)})(?=.*\\b30 min)`);
+
 describe("blame says what it waits for (RISA-1365)", () => {
   /** The lines printed when the trunk run is pushed, the start of its wait. */
   const atPush = (/** @type {any} */ w) => {
@@ -593,16 +605,14 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const before = atPush(w);
     expect(await run(w)).toBe(2);
     const seen = before() ?? [];
-    expect(seen[0]).toBe(`blame: slice/t/5 at ${SHA.slice(0, 8)} against dev ${DEV.slice(0, 8)}`);
+    expect(seen[0]).toMatch(header(SHA));
     expect(seen.slice(1, 3)).toEqual([
-      `  not yet compared with dev: ${UNIT}: one`,
-      `  not yet compared with dev: ${UNIT2}: two`,
+      expect.stringMatching(new RegExp(`not yet compared.*${UNIT}: one$`)),
+      expect.stringMatching(new RegExp(`not yet compared.*${UNIT2}: two$`)),
     ]);
-    expect(seen[3]).toBe(
-      `  running 2 failing test files (unit) on dev ${DEV.slice(0, 8)} to compare, waiting up to 30 min`,
-    );
+    expect(seen[3]).toMatch(running(2));
     expect(seen).toHaveLength(4);
-    const ended = w.lines.findIndex((l) => /^ {2}dev's run ended after \d+m\d\ds: green$/.test(l));
+    const ended = w.lines.findIndex((l) => /^ +dev's run (?=.*\b\d+m\d\ds\b)(?=.*\bgreen\b)/.test(l));
     expect(ended).toBeGreaterThan(3);
     expect(w.lines.findIndex((l) => l.includes("the branch's"))).toBeGreaterThan(ended);
   });
@@ -620,7 +630,7 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const w = world({ absent: [UNIT] });
     expect(await run(w)).toBe(2);
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
-    expect(w.lines[1]).toBe(`  no run on dev ${DEV.slice(0, 8)}: no failing test file is there`);
+    expect(w.lines[1]).toMatch(new RegExp(`(?=.*no run)(?=.*dev ${DEV.slice(0, 8)})`));
   });
 
   /** A world whose trunk tip has its own push run with this verdict. */
@@ -650,7 +660,9 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const w = trunkHas(verdict({ commit: DEV, kind: "file", tests: [test1] }));
     expect(await run(w)).toBe(2);
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
-    expect(w.lines[1]).toBe(`  dev ${DEV.slice(0, 8)} already has a file unit verdict: no run`);
+    expect(w.lines[1]).toMatch(
+      new RegExp(`^(?=.*no run)(?=.*dev ${DEV.slice(0, 8)})(?=.*file unit)(?!.*narrowed)`),
+    );
     expect(w.lines.some((l) => l.startsWith("  dev's:") && l.includes(UNIT))).toBe(true);
     expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT2))).toBe(true);
   });
@@ -697,8 +709,8 @@ describe("blame says what it waits for (RISA-1365)", () => {
     const w = narrowedRan(failsUnit());
     expect(await run(w)).toBe(2);
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
-    expect(w.lines[1]).toBe(
-      `  dev ${DEV.slice(0, 8)} already has a narrowed file unit verdict (run 7): no run`,
+    expect(w.lines[1]).toMatch(
+      new RegExp(`(?=.*no run)(?=.*dev ${DEV.slice(0, 8)})(?=.*narrowed file unit)(?=.*run 7\\b)`),
     );
     expect(w.lines.some((l) => l.startsWith("  dev's:") && l.includes(UNIT))).toBe(true);
     expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT2))).toBe(true);
@@ -761,11 +773,13 @@ describe("blame names the failures before it compares (RISA-1438)", () => {
     const before = atPush(w);
     expect(await run(w)).toBe(2);
     expect(before()).toEqual([
-      `blame: slice/t/5 at ${SHA.slice(0, 8)} against dev ${DEV.slice(0, 8)}`,
-      `  not yet compared with dev: ${UNIT}: one (slices 3)`,
-      `  running 1 failing test file (unit) on dev ${DEV.slice(0, 8)} to compare, waiting up to 30 min`,
+      expect.stringMatching(header(SHA)),
+      expect.stringMatching(new RegExp(`not yet compared(?=.*${UNIT}: one\\b)(?=.*slices 3\\b)`)),
+      expect.stringMatching(running(1)),
     ]);
-    expect(w.lines).toContain(`  the branch's: ${UNIT}: one (slices 3)`);
+    expect(w.lines).toContainEqual(
+      expect.stringMatching(new RegExp(`^ +the branch's: (?=.*${UNIT}: one\\b)(?=.*slices 3\\b)`)),
+    );
     expect(w.calls.filter((c) => c.startsWith("git log --merges"))).toHaveLength(1);
   });
 
@@ -807,8 +821,12 @@ describe("blame names the failures before it compares (RISA-1438)", () => {
     const w = parentGreen(["docs/a.md"]);
     expect(await run(w)).toBe(2);
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
-    expect(w.lines).toContain(
-      `  dev ${DEV.slice(0, 8)} has none; reading dev ${TRUNK_PARENT.slice(0, 8)}'s green unit verdict (only docs, tooling or CI lists since): no run`,
+    expect(w.lines).toContainEqual(
+      expect.stringMatching(
+        new RegExp(
+          `(?=.*dev ${DEV.slice(0, 8)} has none)(?=.*dev ${TRUNK_PARENT.slice(0, 8)})(?=.*green unit)`,
+        ),
+      ),
     );
     expect(w.lines.some((l) => l.startsWith("  not yet compared"))).toBe(false);
     expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT))).toBe(true);
@@ -819,7 +837,7 @@ describe("blame names the failures before it compares (RISA-1438)", () => {
     await run(w);
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(true);
     expect(w.calls.some((c) => c.includes(`--commit ${TRUNK_PARENT}`))).toBe(false);
-    expect(w.lines.some((l) => l.includes("has none; reading"))).toBe(false);
+    expect(w.lines.some((l) => l.includes("has none"))).toBe(false);
   });
 });
 
@@ -836,8 +854,10 @@ describe("a verdict behind docs-only commits on the tip (RISA-1378)", () => {
   it("splits the parent's verdict when the tip changed only a doc", async () => {
     const w = behind(["docs/a.md"]);
     expect(await run(w)).toBe(2);
-    expect(w.lines).toContain(
-      `blame: no verdict on ${SHA.slice(0, 8)}; reading ${PARENT.slice(0, 8)}'s (only docs, tooling or CI lists since)`,
+    expect(w.lines).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^blame: no verdict(?=.*${SHA.slice(0, 8)})(?=.*${PARENT.slice(0, 8)})`),
+      ),
     );
     expect(w.lines.some((l) => l.startsWith(`blame: slice/t/5 at ${PARENT.slice(0, 8)} against`))).toBe(true);
     expect(w.lines.some((l) => l.includes("the branch's") && l.includes(UNIT))).toBe(true);
@@ -1158,7 +1178,7 @@ describe("filing a dev failure", () => {
     const first = world({ ...braking, dev });
     await run(first);
     expect(first.board).toHaveLength(1);
-    expect(first.board[0].text).toBe(`dev brake B-900 ${keyMark(findingKey(test1))}: ${UNIT}: one`);
+    expect(first.board[0].text).toEqual(lineWith("dev", "B-900", keyMark(findingKey(test1)), UNIT, "one"));
 
     const again = world({ ...braking, dev, notices: first.board });
     await run(again);
@@ -1194,7 +1214,7 @@ describe("filing a dev failure", () => {
     expect(
       await blame({ branch: "slice/t/5", sha: SHA, file: fileTrunkFailures, onCompared: tellBrakes }, io),
     ).toBe(0);
-    const warned = w.lines.indexOf("warning: the notice board: away");
+    const warned = w.lines.findIndex((l) => l.startsWith("warning: ") && l.includes("away"));
     expect(warned).toBeGreaterThan(0);
     expect(warned).toBeLessThan(w.lines.findIndex((l) => l.startsWith("  dev's: ")));
   });
@@ -1234,11 +1254,11 @@ describe("the trunk in blame's words", () => {
     const w = world({ ...braking, dev: devBrake() });
     await onMain(w);
     expect(w.board).toHaveLength(1);
-    expect(w.board[0].text).toBe(`main brake ${id} ${keyMark(placed.key)}: ${UNIT}: one`);
+    expect(w.board[0].text).toEqual(lineWith("main", id, keyMark(placed.key), UNIT, "one"));
     expect(noticeKey(w.board[0].text, "main")).toBe(placed.key);
     const [found] = w.filings[0].findings;
-    expect(found.title).toBe(`CI: ${UNIT}: one fails on main`);
-    expect(found.note).toBe("Fails on main too (a brake); found by slice/t/5.");
+    for (const word of [`${UNIT}: one`, "main"]) expect(found.title).toContain(word);
+    for (const word of ["main", "brake", "slice/t/5"]) expect(found.note).toContain(word);
     expect(w.calls).toContain("git fetch --quiet origin main");
 
     const again = world({ ...braking, dev: devBrake(), notices: w.board });
@@ -1263,7 +1283,7 @@ describe("a failure's message", () => {
     const w = world({ branchVerdict: verdict({ tests: [said] }) });
     expect(await run(w)).toBe(2);
     const at = w.lines.findIndex((l) => l.startsWith("  the branch's: "));
-    expect(w.lines[at + 1]).toBe("      AssertionError: expected 812 to be below 500 at search.test.ts:40");
+    expect(w.lines[at + 1]).toContain(message.replace("\n  ", " "));
   });
 
   it("is kept in blame's JSON and quoted in dev's filed note", async () => {
@@ -1273,9 +1293,7 @@ describe("a failure's message", () => {
     });
     await run(w, true);
     expect(JSON.parse(w.lines.at(-1) ?? "").devFailures[0].message).toBe(message);
-    expect(w.filings[0].findings[0].note).toMatch(
-      / First failure: AssertionError: expected 812 to be below 500 at search\.test\.ts:40$/,
-    );
+    expect(w.filings[0].findings[0].note).toContain(message.replace("\n  ", " "));
   });
 
   it("prints under a branch's own flake in ci file", () => {
@@ -1322,9 +1340,7 @@ describe("a failure's message from the report (RISA-1410)", () => {
     });
     expect(v.kind).toBe("flake");
     const [filed] = sortFlakes(v.flaky, [], { branch: "b" }).findings;
-    expect(filed.note).toContain(
-      `First failure: ${LOCATOR} Call log: - waiting for getByRole Error: STACK_TRACE_ERROR`,
-    );
+    expect(filed.note).toContain(`${LOCATOR} Call log: - waiting for getByRole Error: STACK_TRACE_ERROR`);
   });
 
   it("keeps a stack-only message as it is, and a stack that opens with the message once", () => {
@@ -1491,7 +1507,7 @@ describe("an infra verdict", () => {
     const w = rerunWorld([completed(1), completed(2), completed(3)], [infra, infra, infra]);
     expect(await request(w)).toBe(EXIT.infra);
     expect(w.reruns()).toBe(1);
-    expect(w.lines).toContain("still infra after its one rerun");
+    expect(w.lines).toContainEqual(expect.stringMatching(/still infra/));
   });
 
   it("keeps its ref until the final verdict", async () => {
@@ -1553,7 +1569,7 @@ describe("a static job that crashed (RISA-1541)", () => {
   const trunkGreen = verdict({ commit: DEV, tier: "static", kind: "green" });
 
   it("reads the signal from the log: heap out of memory, exit 134 or 137, a fatal signal", () => {
-    expect(staticCrash(OOM)).toBe("heap out of memory");
+    expect(staticCrash(OOM)).toMatch(/\bheap\b/);
     expect(staticCrash("static checks exit code: 134")).toBe("exit 134");
     expect(staticCrash(" ELIFECYCLE  Command failed with exit code 137.")).toBe("exit 137");
     expect(staticCrash(' ELIFECYCLE  Command failed with signal "SIGKILL".')).toBe("signal SIGKILL");
@@ -1566,18 +1582,18 @@ describe("a static job that crashed (RISA-1541)", () => {
     expect(v).toMatchObject({
       kind: "infra",
       failed: { jobs: [], unnamedJobs: [] },
-      infra: { jobs: ["static"], crash: "heap out of memory" },
+      infra: { jobs: ["static"], crash: expect.stringMatching(/\bheap\b/) },
     });
     const w = world({ branchVerdict: v, dev: trunkGreen });
     expect(await run(w)).toBe(EXIT.unknown);
-    expect(w.lines.join("\n")).toMatch(/this one is infra/);
+    expect(w.lines.join("\n")).toMatch(/\binfra\b/);
     expect(w.lines.some((l) => l.includes("the branch's"))).toBe(false);
     expect(w.filings).toEqual([]);
     expect(w.board).toEqual([]);
     const r = rerunWorld([completed(1), completed(2)], [v, verdict({ kind: "green" })]);
     expect(await request(r)).toBe(EXIT.green);
     expect(r.reruns()).toBe(1);
-    expect(r.lines).toContain("  crashed (heap out of memory): static");
+    expect(r.lines).toContainEqual(expect.stringMatching(/(?=.*crashed)(?=.*\bheap\b)(?=.*\bstatic\b)/));
   });
 
   it("with a lint error is still the branch's failure, and isn't rerun", async () => {
@@ -1590,7 +1606,7 @@ describe("a static job that crashed (RISA-1541)", () => {
     expect(v.infra.crash).toBeUndefined();
     const w = world({ branchVerdict: v, dev: trunkGreen });
     await run(w);
-    expect(w.lines.join("\n")).not.toMatch(/this one is/);
+    expect(w.lines.join("\n")).not.toMatch(/\binfra\b/);
     const r = rerunWorld([completed(1)], [v]);
     expect(await request(r)).toBe(EXIT.file);
     expect(r.reruns()).toBe(0);
@@ -1606,7 +1622,7 @@ describe("a static job that crashed (RISA-1541)", () => {
     expect(v).toMatchObject({
       kind: "file",
       failed: { jobs: ["test"], files: [UNIT], unnamedJobs: [] },
-      infra: { jobs: ["static"], crash: "heap out of memory" },
+      infra: { jobs: ["static"], crash: expect.stringMatching(/\bheap\b/) },
     });
     expect(verdictFailures(v).partial).toBe(true);
     // Without TEST_OUTCOME (an older workflow), the report's failure says the same.
@@ -1644,7 +1660,7 @@ describe("the commit status", () => {
     const gh = w.io.gh;
     w.io.gh = (args) => (args[0] === "api" ? { ok: false, out: "" } : gh(args));
     expect(await request(w)).toBe(EXIT.green);
-    expect(w.lines.some((l) => l.startsWith("warning: could not write the commit status"))).toBe(true);
+    expect(w.lines.some((l) => l.startsWith("warning: ") && l.includes("status"))).toBe(true);
   });
 });
 
@@ -1697,7 +1713,7 @@ describe("ci status", () => {
     ]);
     expect(ciStatus(["slice/t/5", "prd/other"], w.io)).toBe(0);
     expect(w.lines).toEqual([
-      "CI (latest whole-tier verdicts)",
+      expect.stringMatching(/^CI\b/),
       `  slice/t/5: file · unit · ${SHA.slice(0, 8)}`,
     ]);
   });

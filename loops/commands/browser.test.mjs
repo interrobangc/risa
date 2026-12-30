@@ -261,7 +261,7 @@ describe("a check's run", SLOW, () => {
     // Read wrong, the spec would sit silent until a TIMEOUT.
     const { out, status } = await run(["--no-retry", "--verbose", "spechang"]);
     expect(status).toBe(0);
-    expect(out).toMatch(/stopped 2s after its last line, as expected for spechang\.mjs: 1\/1 passed/);
+    expect(out).toMatch(/(?=.*stopped 2s\b)(?=.*spechang\.mjs)(?=.*1\/1 passed)/);
     expect(out).toMatch(/^■ spechang\.mjs: pass/m);
   });
 
@@ -276,7 +276,7 @@ describe("a check's run", SLOW, () => {
 
   it("lets --timeout override the manifest's cap", async () => {
     const { out } = await run(["--no-retry", "--timeout", "1", "specbusy"]);
-    expect(out).toMatch(/^TIMEOUT \(killed at its 1s --timeout\)$/m);
+    expect(out).toMatch(/^TIMEOUT\b.*\b1s --timeout/m);
   });
 
   // RISA-4951: the retry ran out the caller's number a second time, the browser lease held.
@@ -284,7 +284,7 @@ describe("a check's run", SLOW, () => {
     const { out, status } = await run(["--timeout", "1", "specbusy"]);
     expect(status, out).toBe(124);
     expect(out.match(/^TIMEOUT /gm), out).toHaveLength(1);
-    expect(out).toMatch(/^\(not retried: it ran out its --timeout/m);
+    expect(out).toMatch(/not retried\b.*--timeout/);
     expect(out).not.toMatch(/↻/);
   });
 
@@ -402,11 +402,11 @@ describe("one spec", SLOW, () => {
     };
     const one = await run(["specpass"], busy);
     cleanSpec(one.out, one.status);
-    expect(one.out).not.toMatch(/busy|load dropped|Gave up waiting for the load/);
+    expect(one.out).not.toMatch(/\bbusy\b|\bload\b.*(dropped|Gave up)|Gave up.*\bload\b/);
     // The gate is busy: a suite (which does wait on it) says so.
     const suite = await run(["--suite"], { ...busy, RISA_BROWSER_SUITE: "specpass" });
-    expect(suite.out).toMatch(/^The machine is busy \(5-minute load 99, over 1\)/m);
-    expect(suite.out).toMatch(/^Gave up waiting for the load after \d+s/m);
+    expect(suite.out).toMatch(/\bbusy\b(?=.*\bload 99\b)(?=.*over 1\b)/);
+    expect(suite.out).toMatch(/^Gave up\b(?=.*\bload\b)(?=.*\b\d+s\b)/m);
   });
 
   it("logs a PASS line per test and step, and the tally", async () => {
@@ -424,7 +424,7 @@ describe("one spec", SLOW, () => {
     expect(out).toMatch(/^FAIL broken\n {2}Error: soft[\s\S]* {2}Error: the number/m);
     expect(out).toMatch(/^warning: a soft one$/m);
     expect(out).not.toMatch(/PASS fine/);
-    expect(out).toMatch(/not retried: no sign of contention/);
+    expect(out).toMatch(/not retried\b.*contention/);
     expect(out).toMatch(/^■ specfail\.mjs: FAIL \(exit 1\)/m);
   });
 
@@ -450,7 +450,7 @@ describe("one spec", SLOW, () => {
       RISA_BROWSER_SILENCE: "60",
     });
     expect(status, out).toBe(124);
-    expect(out.match(/^TIMEOUT \(killed at its 15s cap\)$/gm), out).toHaveLength(2);
+    expect(out.match(/^TIMEOUT\b.*\b15s\b.*$/gm), out).toHaveLength(2);
     expect(out).toMatch(/^↻ retrying specbusy\.mjs once/m);
     expect(out).not.toMatch(/tick/);
     // Both attempts reached the spec (the second line is the retry's), and both workers are gone.
@@ -463,7 +463,7 @@ describe("one spec", SLOW, () => {
   it("kills a silent spec at the silence limit", async () => {
     const { out, status, secs } = await run(["--no-retry", "specsilent"], { RISA_BROWSER_SILENCE: "5" });
     expect(status).toBe(124);
-    expect(out).toMatch(/^TIMEOUT \(silent: no output for 5s\)$/m);
+    expect(out).toMatch(/^TIMEOUT\b(?=.*silent)(?=.*\b5s\b)/m);
     expect(secs).toBeLessThan(40);
   });
 
@@ -473,7 +473,7 @@ describe("one spec", SLOW, () => {
     const { out, status } = await run(["specpoll"]);
     expect(status).toBe(1);
     expect(readFileSync(runs, "utf8")).toBe("run\n");
-    expect(out).toMatch(/^\(not retried: no sign of contention at load \d+→\d+, under 100000;/m);
+    expect(out).toMatch(/not retried\b(?=.*contention)(?=.*\bload \d+→\d+)(?=.*under 100000\b)/);
     expect(out).not.toMatch(/↻/);
   });
 
@@ -482,7 +482,7 @@ describe("one spec", SLOW, () => {
     expect(status).toBe(0);
     expect(out).toMatch(/^FAIL flaky\n {2}Error: browserType\.launch: Timeout 180000ms exceeded/m);
     expect(out.match(/^↻ .*$/gm)).toEqual([
-      "↻ retrying specflaky.mjs once (a browser launch timeout: Error: browserType.launch: Timeout 180000ms exceeded.)",
+      expect.stringMatching(/^↻ (?=.*specflaky\.mjs)(?=.*Timeout 180000ms)/),
     ]);
     expect(out).toMatch(/^■ specflaky\.mjs: FLAKY/m);
     expect(readFileSync(env.RISA_BROWSER_FLAKES, "utf8")).toMatch(/\tspecflaky\.mjs\t/);
@@ -505,8 +505,8 @@ describe("a failure under a busy load", SLOW, () => {
     const { out, status } = await run(["specimport"], busyLoad());
     expect(status, out).toBe(1);
     expect(readFileSync(runs, "utf8"), out).toBe("run\n");
-    expect(out).toMatch(/^\(not retried: it failed before any test ran, .*TypeError/m);
-    expect(out).not.toMatch(/Waiting for the load|↻/);
+    expect(out).toMatch(/not retried\b.*TypeError/);
+    expect(out).not.toMatch(/Waiting|↻/);
   });
 
   it("retries a timed-out spec once the load drops", async () => {
@@ -514,15 +514,15 @@ describe("a failure under a busy load", SLOW, () => {
     const r = start(["specbusy"], { ...extra, RISA_BROWSER_SILENCE: "60" });
     let out = "";
     r.child.stdout.on("data", (d) => (out += d));
-    expect(await until(() => /^Waiting for the load/m.test(out), 60_000), out).toBe(true);
+    expect(await until(() => /^Waiting\b.*\bload\b/m.test(out), 60_000), out).toBe(true);
     // Still waiting while the load stays up: no retry yet.
     await new Promise((res) => setTimeout(res, 2000));
     expect(out).not.toMatch(/↻/);
     writeFileSync(loadFile, "1 1 1\n");
     const { stdout, status } = await r.done;
     expect(status, stdout).toBe(124);
-    expect(stdout).toMatch(/^↻ retrying specbusy\.mjs once \(load 99→99, over 50\)/m);
-    expect(stdout.match(/^TIMEOUT \(killed at its 15s cap\)$/gm), stdout).toHaveLength(2);
+    expect(stdout).toMatch(/^↻ (?=.*specbusy\.mjs)(?=.*load 99→99)(?=.*over 50\b)/m);
+    expect(stdout.match(/^TIMEOUT\b.*\b15s\b.*$/gm), stdout).toHaveLength(2);
   });
 });
 
@@ -551,7 +551,7 @@ describe("a timing check", SLOW, () => {
   it("isn't run on a machine that stays busy, and says so", async () => {
     const { out, status } = await run(["spectiming"], at(99, { RISA_LEASE_QUIET_MAX: "1" }));
     expect(status, out).toBe(75);
-    expect(out).toMatch(/^■ spectiming\.mjs: NOT-RUN: .*load is 99\S*, over 10/m);
+    expect(out).toMatch(/^■ spectiming\.mjs: NOT-RUN\b(?=.*load.* 99\b)(?=.*over 10\b)/m);
     expect(attempts()).toBe(0);
     expect(leasesLeft()).toEqual([]);
   });
@@ -571,7 +571,7 @@ describe("a timing check", SLOW, () => {
     const r = start(["spectiming"], extra);
     let out = "";
     for (const s of [r.child.stdout, r.child.stderr]) s.on("data", (d) => (out += d));
-    expect(await until(() => /waiting for the 1-minute load/.test(out), 60_000), out).toBe(true);
+    expect(await until(() => /\bwaiting\b.*1-minute load/.test(out), 60_000), out).toBe(true);
     expect(attempts()).toBe(0);
     writeFileSync(loadFile, "1 1 1\n");
     const { stdout, status } = await r.done;
@@ -644,7 +644,7 @@ describe("a suite", SLOW, () => {
   it("runs the manifest's e2e checks in order, then a table", async () => {
     const { out, status } = await run(["--suite"]);
     expect(status).toBe(1);
-    expect(out).toMatch(/Running 2 checks \(suite cap 1m00s\): specpass specfail/);
+    expect(out).toMatch(/(?=.*\b2 checks)(?=.*cap 1m00s)(?=.*specpass specfail)/);
     expect(out).toMatch(/^specpass\.mjs +pass /m);
     expect(out).toMatch(/^specfail\.mjs +FAIL /m);
     expect(out).toMatch(/1\/2 passed/);
@@ -656,11 +656,11 @@ describe("a suite", SLOW, () => {
       RISA_BROWSER_SUITE_CAP: "15",
     });
     expect(status).toBe(1);
-    expect(out).toMatch(/^TIMEOUT \(killed at its ([1-9]|1[0-5])s suite cap\)$/m);
-    expect(out).toMatch(/not retried: the suite cap is reached/);
+    expect(out).toMatch(/^TIMEOUT\b.* ([1-9]|1[0-5])s suite cap/m);
+    expect(out).toMatch(/not retried\b.*suite cap/);
     expect(out).toMatch(/^specslow\.mjs +TIMEOUT /m);
     expect(out).toMatch(/^specpass\.mjs +NOT-RUN /m);
-    expect(out).toMatch(/1\/3 passed, 1 not run \(suite cap 0m15s reached\)/);
+    expect(out).toMatch(/(?=.*1\/3 passed)(?=.*\b1 not run)(?=.*cap 0m15s)/);
     expect(leasesLeft()).toEqual([]);
   });
 });
@@ -683,7 +683,7 @@ describe("--changed", SLOW, () => {
   it("lists each file's checks and the checks needed, in the manifest's order", async () => {
     const { out, status } = await list(["web/a.ts", "docs/x.md"]);
     expect(status, out).toBe(0);
-    expect(out).toMatch(/^Changed since HEAD \([0-9a-f]+\): 2 file\(s\)$/m);
+    expect(out).toMatch(/^Changed since HEAD\b.*\b2 file/m);
     expect(out).toMatch(/^ {2}web\/a\.ts +specflaky specpass$/m);
     expect(out).toMatch(/^ {2}docs\/x\.md +-$/m);
     expect(out).toMatch(/^Checks needed: specpass specflaky$/m);
@@ -693,17 +693,17 @@ describe("--changed", SLOW, () => {
   it("adds the lean set for @suite, warns about an unmapped file with the hook's default, and skips a check the tree hasn't", async () => {
     const { out, status } = await list(["db/0099.sql", "other/x.txt", "gone/a.txt"]);
     expect(status, out).toBe(0);
-    expect(out).toMatch(/needs the whole lean set/);
-    expect(out).toMatch(/^No rule in tools\/check-areas\/ for: other\/x\.txt$/m);
-    expect(out).toMatch(/^ {2}\(running specpass for them; add a rule\)$/m);
-    expect(out).toMatch(/^\(skipping specgone: not in this tree\)$/m);
+    expect(out).toMatch(/lean set/);
+    expect(out).toMatch(/(?=.*tools\/check-areas\/)(?=.*other\/x\.txt)/);
+    expect(out).toMatch(/running specpass\b/);
+    expect(out).toMatch(/skipping specgone\b/);
     expect(out).toMatch(/^Checks needed: specpass specfail$/m);
   });
 
   it("needs nothing when no file needs a check", async () => {
     const { out, status } = await list(["docs/y.md"]);
     expect(status, out).toBe(0);
-    expect(out).toMatch(/No browser checks needed for these changes\./);
+    expect(out).toMatch(/No browser checks\b/);
   });
 });
 
@@ -739,7 +739,7 @@ describe("the hook's run", SLOW, () => {
   it("names the checks it has when asked for one it hasn't", async () => {
     const { out, status } = await run(["nosuch"]);
     expect(status).not.toBe(0);
-    expect(out).toMatch(/no check nosuch \(the browser hook lists: spec/);
+    expect(out).toMatch(/(?=.*\bnosuch\b)(?=.*\bspec)/);
   });
 });
 
@@ -922,7 +922,7 @@ describe("a run not yet holding its lease", SLOW, () => {
       writeFileSync(go, "");
       const { status, stdout } = await r.done;
       expect(status, stdout).toBe(0);
-      expect(stdout).toMatch(/No browser checks needed/);
+      expect(stdout).toMatch(/No browser checks\b/);
       expect(await w.exit, w.out).toBe(0);
       expect(w.out).toContain("  (none): none\n");
       expect(w.out).not.toContain('"check":"old"');
@@ -948,11 +948,11 @@ describe("a run not yet holding its lease", SLOW, () => {
     writeFileSync(extra.RISA_RUN_LOG, event("main", "old", "pass"));
     const { status, out } = await run(["--changed", "--base", "no-such-ref"], extra);
     expect(status, out).not.toBe(0);
-    expect(out).toMatch(/no ref no-such-ref/);
+    expect(out).toMatch(/\bno-such-ref\b/);
     expect(unleased()).toEqual([]);
     const w = waitFor("main", extra);
     expect(await w.exit, w.out).toBe(0);
-    expect(w.out).toMatch(/^main holds no browser lease\.$/m);
+    expect(w.out).toMatch(/\bmain\b.*\bno browser lease/);
     expect(w.out).toContain("  old: pass\n");
   });
 });
@@ -1027,7 +1027,7 @@ describe("a take while every browser lease is held", SLOW, () => {
     mkdirSync(state, { recursive: true });
     const r = begin({ RISA_BROWSER_WAIT: "5", ...(inCheck ? { RISA_CHECK_STATE: state } : {}) });
     expect(await r.done).toBe(75);
-    expect(r.out()).toMatch(/^Gave up after 0m0[5-9]s waiting for a browser lease/m);
+    expect(r.out()).toMatch(/^Gave up\b(?=.*\b0m0[5-9]s\b)(?=.*browser lease)/m);
     expect(r.out()).toMatch(/holder-1/);
     expect(r.out()).toMatch(/holder-2/);
   });

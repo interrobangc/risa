@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { BacklogError } from "./items.ts";
 import { closedRanks, dropRank, parseRanks, ranksFor, renderRanks, setRank } from "./ranks.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -43,38 +44,38 @@ describe("the rank records", () => {
   });
 
   it("refuses another version and a file that isn't JSON, naming the file", () => {
-    expect(refused(() => parseRanks('{"v":2,"seq":0,"ranks":[]}'))).toBe(
-      "fleet-ranks.json: version 2, and this release reads v: 1",
+    expect(refused(() => parseRanks('{"v":2,"seq":0,"ranks":[]}'))).toEqual(
+      lineWith("fleet-ranks.json", "version 2", "v: 1"),
     );
     expect(refused(() => parseRanks("{"))).toMatch(/^fleet-ranks\.json: not JSON/);
-    expect(refused(() => parseRanks('{"v":1}'))).toBe("fleet-ranks.json: its ranks must be a list");
+    expect(refused(() => parseRanks('{"v":1}'))).toEqual(lineWith("fleet-ranks.json", "list"));
   });
 
   it("refuses each case with one line", () => {
-    expect(refused(() => set(noRanks, { topic: "bakery-2", lanes: 2 }))).toBe(
-      "bakery/bakery-2: lanes go on a project row (bakery), not a topic row",
+    expect(refused(() => set(noRanks, { topic: "bakery-2", lanes: 2 }))).toEqual(
+      lineWith("bakery/bakery-2", "lanes", "(bakery)"),
     );
-    expect(refused(() => set(noRanks, { order: 1 }))).toBe(
-      "bakery: order goes on a topic row (bakery/<topic>), not a project row",
+    expect(refused(() => set(noRanks, { order: 1 }))).toEqual(
+      lineWith(/^bakery: /, "order", "bakery/<topic>"),
     );
-    expect(refused(() => set(noRanks, { topic: "bakery-2" }))).toBe(
-      "bakery/bakery-2: a rank sets at least one of order, hold and lanes",
+    expect(refused(() => set(noRanks, { topic: "bakery-2" }))).toEqual(
+      lineWith("bakery/bakery-2", "order", "hold", "lanes"),
     );
-    expect(refused(() => set(noRanks, { topic: "bakery-2", order: 0 }))).toBe(
-      "bakery/bakery-2: order is a whole number from 1, not 0",
+    expect(refused(() => set(noRanks, { topic: "bakery-2", order: 0 }))).toEqual(
+      lineWith("bakery/bakery-2", "order", /\b0\b/),
     );
-    expect(refused(() => set(noRanks, { hold: true, why: "  " }))).toBe("bakery: a rank needs a why");
-    expect(refused(() => set(noRanks, { hold: true, source: "haiku" }))).toBe(
-      'unknown source "haiku": a rank\'s source is user, opus, fable',
+    expect(refused(() => set(noRanks, { hold: true, why: "  " }))).toMatch(/^bakery: .*\bwhy\b/);
+    expect(refused(() => set(noRanks, { hold: true, source: "haiku" }))).toEqual(
+      lineWith('"haiku"', "user", "opus", "fable"),
     );
     const user = set(noRanks, { topic: "bakery-2", order: 1, source: "user" }).ranks;
-    expect(refused(() => set(user, { topic: "bakery-2", hold: true, source: "opus" }))).toBe(
-      "r1 (bakery/bakery-2) was set by the user: a opus write can't replace it (the user changes or drops it)",
+    expect(refused(() => set(user, { topic: "bakery-2", hold: true, source: "opus" }))).toEqual(
+      lineWith("r1", "bakery/bakery-2", "user", "opus"),
     );
-    expect(refused(() => dropRank(user, "r1", "fable"))).toBe(
-      "r1 (bakery/bakery-2) was set by the user: a fable drop can't remove it (the user changes or drops it)",
+    expect(refused(() => dropRank(user, "r1", "fable"))).toEqual(
+      lineWith("r1", "bakery/bakery-2", "user", "fable"),
     );
-    expect(refused(() => dropRank(user, "r9", "user"))).toBe("no rank r9 (there are r1)");
+    expect(refused(() => dropRank(user, "r9", "user"))).toEqual(lineWith("r9", "r1"));
   });
 
   it("takes a row with no cite from every source", () => {

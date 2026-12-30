@@ -1,7 +1,8 @@
 // What a code review's brief says of its diff: whether the round may run, the commit it starts from and
 // the diff's --stat. What was merged since, and what those slices or parts are, is the caller's to say.
+import { type AddedCase, addedCases } from "./added-cases.ts";
 import type { Goal } from "./card-goals.ts";
-import { fixDiff, gitOut, trunkRef } from "./code-diff.ts";
+import { fixDiff, trunkRef } from "./code-diff.ts";
 import type { SkepticDir } from "./record-store.ts";
 import { codeBriefBase, codeBriefRefusal, codeReviewedBelow, codeRoundRefusal } from "./rounds.ts";
 import { SkepticError } from "./verdict-values.ts";
@@ -33,7 +34,12 @@ export type CodePart = {
   fromBlockers: boolean;
   earlierGoals: Goal[];
   start: string | undefined;
+  /** the cases the diff adds, read when called; null: git can't read it */
+  added: () => AddedCase[] | null;
 };
+
+/** More lines round a change than a file has: the diff shows each changed file whole (addedCases). */
+const WHOLE_FILES = 1_000_000;
 
 /**
  * The round checked against the tip's, a third round-2 refused, and the diff's --stat from the trunk
@@ -55,12 +61,13 @@ export function codePart(of: CodeTip, round: string, whole: boolean): CodePart {
   const reviewed = whole ? codeReviewedBelow(records, topic, tip, repo, base) : null;
   const from = whole ? (reviewed?.tip ?? null) : sliced.from;
   const start = whole ? (from ?? base) : sliced.start;
-  const diffStat =
+  const diff = (form: { stat: true } | { context: number }) =>
     start == null
       ? null
       : whole
-        ? fixDiff(repo, base ?? start, tip, from, { stat: true, pastGo: reviewed?.verdict === "go" })
-        : gitOut(repo, "diff", "--stat", `${start}...${tip}`);
+        ? fixDiff(repo, base ?? start, tip, from, { ...form, pastGo: reviewed?.verdict === "go" })
+        : fixDiff(repo, start, tip, null, form);
+  const diffStat = diff({ stat: true });
   if (diffStat == null)
     throw new SkepticError(`can't read git diff --stat ${from ?? trunk}...${tip.slice(0, 7)} in ${repo}`);
   return {
@@ -71,5 +78,9 @@ export function codePart(of: CodeTip, round: string, whole: boolean): CodePart {
     fromBlockers: reviewed?.verdict === "blockers",
     earlierGoals: reviewed?.goals ?? [],
     start,
+    added: () => {
+      const text = diff({ context: WHOLE_FILES });
+      return text === null ? null : addedCases(text);
+    },
   };
 }

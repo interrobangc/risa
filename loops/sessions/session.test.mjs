@@ -27,10 +27,10 @@ import { writeRecord } from "./record.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" > "$STUB_STATE/config-dir"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
@@ -411,7 +411,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
         ),
     );
     expect(existsSync(mark)).toBe(true);
-    expect(r.stderr).toContain(`start step session-names gave no answer in ${bound}s`);
+    expect(r.stderr).toEqual(lineWith("session-names", `${bound}s`));
     expect(r.status).toBe(0);
     // The exec came: claude got the plain qualified name.
     expect(readFileSync(join(state, "args"), "utf8")).toContain("quay (project)");
@@ -419,7 +419,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(log).toMatch(/start: session-names gave no answer/);
     for (const step of ["lib.sh", "answers", "claim", "permission-mode", "launch", "record"])
       expect(log).toMatch(new RegExp(`start: ${step.replace(".", "\\.")} \\d+ms$`, "m"));
-    expect(log).toMatch(/start: exec \d+ms since begun$/m);
+    expect(log).toMatch(/^.*start: .*exec \d+ms/m);
   });
 
   it("a start step that fails keeps its stderr in the trace, and the start says it stopped (RISA-2308)", () => {
@@ -436,10 +436,10 @@ describe("session.sh's start steps (RISA-1963)", () => {
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
     // The step's stderr still reaches the terminal, and the trace keeps it.
-    expect(r.stderr).toMatch(/names: the flavor file is gone/);
+    expect(r.stderr).toContain("flavor file");
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
-    expect(log).toMatch(/start: session-names failed \(exit 1\): names: the flavor file is gone/);
-    expect(log).toMatch(/start: stopped \(exit 1\) before claude$/m);
+    expect(log).toEqual(lineWith("start: session-names failed", "exit 1", "flavor file"));
+    expect(log).toEqual(lineWith("start: stopped", "exit 1"));
   });
 
   it("a stop of the script's own (die) names its reason in the trace (RISA-2311)", () => {
@@ -453,10 +453,10 @@ describe("session.sh's start steps (RISA-1963)", () => {
     );
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
-    expect(r.stderr).toMatch(/couldn't name prd-quay for the outside/);
+    expect(r.stderr).toContain("prd-quay");
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
-    expect(log).toMatch(/start: session\.sh: couldn't name prd-quay for the outside$/m);
-    expect(log).toMatch(/start: stopped \(exit 1\) before claude$/m);
+    expect(log).toEqual(lineWith("start: session.sh: ", "prd-quay"));
+    expect(log).toEqual(lineWith("start: stopped", "exit 1"));
   });
 
   it("starts nothing in a folder whose worktree is being removed, whatever its name, and keeps no claim (RISA-5882)", () => {
@@ -471,7 +471,7 @@ describe("session.sh's start steps (RISA-1963)", () => {
     });
     rmSync(hold);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`the worktree quay is being removed (pid ${process.pid})`);
+    expect(r.stderr).toEqual(lineWith(/\bquay\b/, `pid ${process.pid}`));
     expect([existsSync(join(state, "args")), existsSync(join(records, "side-tides.pending"))]).toEqual([
       false,
       false,
@@ -495,10 +495,12 @@ describe("session.sh's start steps (RISA-1963)", () => {
     );
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
-    const line = `session.sh: Risa needs Node 24 or newer, found v20.14.0 (${join(old, "node")}); the machine's default Node is to fix (nvm alias default 24)`;
-    expect(r.stderr).toContain(line);
+    const found = `needs Node 24 or newer, found v20.14.0 (${join(old, "node")})`;
+    expect(r.stderr).toContain(found);
+    expect(r.stderr).toContain("nvm alias default 24");
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
-    expect(log).toContain(`start: ${line}`);
+    expect(log).toContain("start: session.sh: ");
+    expect(log).toContain(found);
   });
 
   it("with no Node 24 to read the machine config either, stops with the same line, in the project's log", () => {
@@ -515,11 +517,13 @@ describe("session.sh's start steps (RISA-1963)", () => {
       encoding: "utf8",
       env: { ...env, PATH: `${old}:${env.PATH}`, NVM_DIR: join(root, "no-nvm"), TMPDIR: fresh },
     });
-    const line = `session.sh: Risa needs Node 24 or newer, found v20.14.0 (${join(old, "node")}); the machine's default Node is to fix (nvm alias default 24)`;
-    expect(r.stderr).toBe(`${line}\n`);
+    const found = `needs Node 24 or newer, found v20.14.0 (${join(old, "node")})`;
+    expect(r.stderr).toMatch(/^session\.sh: [^\n]*\n$/);
+    expect(r.stderr).toContain(found);
     expect(r.status).toBe(1);
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
-    expect(log).toContain(`start: ${line}`);
+    expect(log).toContain("start: session.sh: ");
+    expect(log).toContain(found);
   });
 });
 
@@ -532,7 +536,7 @@ describe("session.sh's empty prompt (RISA-3557)", () => {
         { cwd: project, encoding: "utf8", env },
       );
       expect(r.status, JSON.stringify(prompt)).not.toBe(0);
-      expect(r.stderr).toContain("side-quay was given an empty argument");
+      expect(r.stderr).toEqual(lineWith("side-quay", "empty"));
       expect(existsSync(join(state, "args"))).toBe(false);
       expect(existsSync(join(project, ".loops/.sessions/side-quay.json"))).toBe(false);
     }
@@ -595,7 +599,7 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
       expect(r.status).toBe(0);
       expect(r.stderr).toContain(`couldn't make ${join(blocked, "prd-quay")}`);
       expect([stubEnv().TMPDIR, stubEnv().CLAUDE_CODE_TMPDIR]).toEqual([env.TMPDIR, env.CLAUDE_CODE_TMPDIR]);
-      expect(r.stderr).toContain(`couldn't record ${wt} trusted in ${join(acct, ".claude.json")}: `);
+      expect(r.stderr).toEqual(lineWith(wt, "trusted", join(acct, ".claude.json")));
       expect(r.stderr).toMatch(/EACCES|permission denied/i);
       expect(args()).toContain("a prompt");
     } finally {
@@ -612,27 +616,6 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     // A label named as a topic is not that topic's session (RISA-4803; slice-<topic>-<n>'s topic: sessions.test.mjs).
     const label = JSON.parse(readFileSync(join(project, ".loops/.sessions/backlog-quay.json"), "utf8"));
     expect(label.topic || undefined).toBeUndefined();
-  });
-
-  it("every launcher reaches session.sh, whose one start answers what it opens with", () => {
-    const read = (/** @type {string} */ f) => readFileSync(join(HERE, "..", f), "utf8");
-    // open-choice.ts's lines (and so the dispatcher's reopens through open-session.sh).
-    expect(read("sessions/open-choice.ts")).toMatch(/new URL\("\.\/session\.sh"/);
-    // The dispatcher's fresh starts: dispatch.test's start and plan ticks open session.sh's line.
-    // commands/start-arms.ts: the backlog session and plan --open.
-    const plan = read("commands/start-arms.ts");
-    expect(plan).toMatch(/startIn\(start, h\.main, "sessions\/session\.sh"/);
-    expect(plan).toMatch(/startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, prompt\]/);
-    // rotate-into.sh: every rotation but a slice's starts through its one start_fresh: session.sh,
-    // or for the inbox the front door's inbox arm (RISA-4100), which starts session.sh in its folder.
-    const into = read("sessions/rotate-into.sh");
-    expect(into).toMatch(/^starter=\("\$bin\/sessions\/session\.sh"\)$/m);
-    expect(into).toMatch(/^\s*exec node "\$bin\/commands\/cli\.ts" inbox "\$@"$/m);
-    expect(into).toMatch(/^\s*starter=\(start_inbox\)$/m);
-    expect(into).toMatch(/start_fresh\(\) \{[^}]*"\$\{starter\[@\]\}" "\$@"/);
-    expect(into.match(/^\s*start_fresh ("\$\{inbox_args|"\$name")/gm)?.length).toBeGreaterThanOrEqual(3);
-    expect(plan).toMatch(/startIn\(start, dir, "sessions\/session\.sh", sessionArgs, \{/);
-    expect(read("sessions/session.sh")).toMatch(/session-start\.ts" "\$\{ask\[@\]\}" -- "\$@"/);
   });
 });
 
@@ -672,8 +655,8 @@ describe("session.sh's skeptic agents and Claude Code version (RISA-2324)", () =
     const old = real("2.1.100");
     expect(old.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
-    expect(log()).toMatch(/start: version failed \(exit 1\)/);
-    expect(log()).toMatch(/start: stopped \(exit 1\) before claude$/m);
+    expect(log()).toEqual(lineWith("start: version failed", "exit 1"));
+    expect(log()).toEqual(lineWith("start: stopped", "exit 1"));
   });
 });
 

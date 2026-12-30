@@ -19,6 +19,7 @@ import {
 } from "./autostart.ts";
 import { jobPath } from "../config/unit-path.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 const escaped = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const HERE = new URL("..", import.meta.url).pathname;
@@ -133,8 +134,13 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     writeFileSync(join(main, ".loops/.watchdog.log"), "watchdog: ok\nhub: unknown key tool.self\n");
     const r = otherRelease({ env });
     expect(r?.log).toBe("hub: unknown key tool.self");
-    expect(otherReleaseLine(r, "risa")).toBe(
-      `watchdog: the autostart job runs another release's watchdog (/old/risa-v0.5.0/loops/prd.sh), its log ends "hub: unknown key tool.self", so recovery may have stopped: risa autostart install`,
+    expect(otherReleaseLine(r, "risa")).toEqual(
+      lineWith(
+        /^watchdog: /,
+        "/old/risa-v0.5.0/loops/prd.sh",
+        "hub: unknown key tool.self",
+        "risa autostart install",
+      ),
     );
   });
 
@@ -273,8 +279,8 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     writeFileSync(file, plist({ main, path: "/p", tool: gone }));
     const r = otherRelease({ env });
     expect(r).toMatchObject({ file, runs: join(at("v0.4.0"), "bin", "risa"), gone: true });
-    expect(otherReleaseLine(/** @type {any} */ (r), "risa")).toContain(
-      `launcher ${join(at("v0.4.0"), "bin", "risa")} is gone`,
+    expect(otherReleaseLine(/** @type {any} */ (r), "risa")).toEqual(
+      lineWith(join(at("v0.4.0"), "bin", "risa"), "gone"),
     );
   });
 

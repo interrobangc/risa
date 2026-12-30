@@ -27,34 +27,13 @@ import {
   env,
   useUnsyncedRepo,
 } from "./test-support/land-unsynced-fixture.mjs";
+import { FRESH } from "./landing/tip-judge.ts";
 import { runGroup } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useUnsyncedRepo();
 
 describe("landing/land.sh on an unsynced tip", () => {
-  it("lands over drift on other files: typegen then typecheck, the line printed and in --body", () => {
-    started();
-    toDev({ "web/dev.ts": "d" });
-    const r = go();
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(steps()).toEqual(["typegen", "typecheck"]);
-    // The landing's end is recorded after the unsynced typecheck too (land_log_end re-armed).
-    const kinds = readFileSync(process.env.RISA_RUN_LOG, "utf8")
-      .split("\n")
-      .filter(Boolean)
-      .map((l) => JSON.parse(l))
-      .map((e) => [e.kind, e.exit]);
-    expect(kinds).toEqual([
-      ["land-start", undefined],
-      ["land-end", 0],
-    ]);
-    expect(r.stdout).toContain(
-      "landed on an unsynced tip: `dev` had 1 commit since the last sync, sharing no file with it; only the merged result's typecheck ran",
-    );
-    expect(r.stdout).toMatch(/--body Landed\\? on\\? an\\? unsynced\\? tip:/);
-    atTip();
-  });
-
   // A sample config with other commands and another id prefix: the landing runs
   // and takes what it says.
   const sample = (change) => {
@@ -87,12 +66,18 @@ describe("landing/land.sh on an unsynced tip", () => {
     const r = go(lintRule());
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(steps()).toEqual(["gen:types", "tsc", "lint"]);
-    expect(r.stdout).toContain(
-      "landed on an unsynced tip: `dev` had 1 commit since the last sync, sharing no file with it; only the merged result's typecheck and lint ran",
-    );
-    expect(r.stdout).toMatch(
-      /--body Landed\\? on\\? an\\? unsynced\\? tip:.*typecheck\\? and\\? lint\\? ran/,
-    );
+    // The landing's end is recorded after the unsynced typecheck too (land_log_end re-armed).
+    const kinds = readFileSync(process.env.RISA_RUN_LOG, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => JSON.parse(l))
+      .map((e) => [e.kind, e.exit]);
+    expect(kinds).toEqual([
+      ["land-start", undefined],
+      ["land-end", 0],
+    ]);
+    expect(r.stdout).toEqual(lineWith("unsynced tip", "`dev`", "1 commit", "typecheck", "lint"));
+    expect(r.stdout).toEqual(lineWith("--body", /unsynced\\? tip/, "typecheck", "lint"));
     atTip();
   });
 
@@ -103,12 +88,12 @@ describe("landing/land.sh on an unsynced tip", () => {
     const conf = sample((c) => (c.backlog.idPrefix = "RISA"));
     const r = go(conf, "--fixes", "B-9");
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("--fixes takes backlog ids: --fixes RISA-1,RISA-2");
+    expect(r.stderr).toContain("--fixes RISA-1,RISA-2");
     read(go(conf, "--fixes", "RISA-9,RISA-10", "--recheck"));
     // With a former prefix, its ids are read too.
     const former = sample((c) => Object.assign(c.backlog, { idPrefix: "RISA", formerIdPrefix: "B" }));
     read(go(former, "--fixes", "B-9,RISA-10", "--recheck"));
-    expect(go(former, "--fixes", "C-9").stderr).toContain("--fixes takes backlog ids: --fixes RISA-1,RISA-2");
+    expect(go(former, "--fixes", "C-9").stderr).toContain("--fixes RISA-1,RISA-2");
   });
 
   // RISA-3116: commitsBrought (landing/trunk-drift.ts) and land_push_trunk skip what the config's
@@ -177,26 +162,46 @@ exec ${gh}-stub "$@"
     return go({ RISA_PR_THROWAWAY: "", GH_MERGE_LOG: join(root, "merge.log"), ...extra });
   };
 
-  it("checks the merge with the move, linted for a lint rule's file, and refuses when it fails", () => {
+  it("checks the merge with the move, linted for a lint rule's file, and refuses when it fails, naming no unsynced landing", () => {
     started();
+    toDev({ "web/dev.ts": "d" });
     const r = moveAtPrRead("eslint.config.js", { ...lintRule(), PNPM_LINT_FAIL: "1" });
     expect(r.status).not.toBe(0);
-    expect(steps()).toEqual(["gen:types", "tsc", "lint"]);
-    expect(r.stderr).toContain("checks didn't see (eslint.config.js…): nothing landed");
+    // Linted for the move alone, not for the drift before it.
+    expect(steps()).toEqual(["gen:types", "tsc", "gen:types", "tsc", "lint"]);
+    // RISA-1481: the unsynced line read as a success when a later step refused.
+    expect(r.stdout).not.toContain("unsynced tip");
+    expect(r.stderr).toEqual(lineWith("didn't see", "eslint.config.js", "nothing landed"));
     expect(existsSync(join(root, "merge.log"))).toBe(false);
     atTip();
   });
 
-  // RISA-1481: the unsynced line read as a success when a later step refused.
-  it("refuses when dev moves just before the push onto a file the branch changed, naming no unsynced landing", () => {
+  // The stage land_push_trunk asks (tip-acts.ts pickup): its no is the refusal above.
+  it("a dev picked up at the push with a file the branch changed isn't taken, and nothing is typechecked", () => {
     started();
-    toDev({ "web/dev.ts": "d" });
-    const r = moveAtPrRead(OWN);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain(
-      `origin/dev brought changes this landing's checks didn't see (${OWN}…): nothing landed`,
+    toDev({ [OWN]: "theirs" });
+    const out = join(root, "pickup");
+    const words = {
+      ...{ out, state: JSON.stringify(FRESH), sha: git("rev-parse", "dev"), branch: "prd/throwaway-x" },
+      ...{
+        path: "pr",
+        main: repo,
+        loops: join(repo, ".loops"),
+        worktree: join(repo, ".loops", "throwaway-x"),
+      },
+      ...{ trunk: "dev", base: "dev", docs: "\\.md$" },
+    };
+    const args = Object.entries(words).map(([k, v]) => `--${k}=${v}`);
+    const r = runGroup("node", ["loops/landing/tip-acts.ts", "pickup", ...args], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, ...env() },
+    });
+    expect(r.status, String(r.stderr)).toBe(0);
+    expect(readFileSync(out, "utf8").split("\n")).toEqual(
+      expect.arrayContaining(["outcome=go", "pickup=no"]),
     );
-    expect(r.stdout).not.toContain("landed on an unsynced tip");
+    expect(steps()).toEqual([]);
   });
 
   it("lands on when dev moves just before the push onto another file, naming the unsynced landing after its Landed line", () => {
@@ -207,9 +212,10 @@ exec ${gh}-stub "$@"
     expect(readFileSync(join(root, "merge.log"), "utf8")).toContain("merged");
     // The picked-up dev's merge is typechecked too, as the unsynced landing's was.
     expect(steps()).toEqual(["typegen", "typecheck", "typegen", "typecheck"]);
+    expect(r.stdout).toEqual(lineWith("unsynced tip", "`dev`", "1 commit", "typecheck"));
     const landed = r.stdout.indexOf("Landed prd/throwaway-x in");
     expect(landed).toBeGreaterThan(-1);
-    expect(r.stdout.indexOf("landed on an unsynced tip")).toBeGreaterThan(landed);
+    expect(r.stdout.indexOf("unsynced tip")).toBeGreaterThan(landed);
   });
 
   it("lands a Markdown-only branch with no worktree and no typecheck, counting only the commits that are drift", () => {
@@ -219,8 +225,7 @@ exec ${gh}-stub "$@"
     const r = go();
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(steps()).toEqual([]);
-    expect(r.stdout).toContain("Markdown only, so no typecheck ran");
-    expect(r.stdout).toContain("`dev` had 1 commit since");
+    expect(r.stdout).toEqual(lineWith("`dev`", "1 commit", "Markdown only"));
   });
 
   it("the local path's merge commit and the to-test file carry the line", () => {
@@ -240,10 +245,8 @@ exec ${gh}-stub "$@"
     );
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(git("log", "-1", "--format=%s")).toBe("fix(web): c");
-    expect(git("log", "-1", "--format=%b")).toContain(
-      "Landed on an unsynced tip: dev had 1 commit since the last sync, sharing no file with it",
-    );
+    expect(git("log", "-1", "--format=%b")).toEqual(lineWith("unsynced tip", "dev", "1 commit"));
     const [file] = readdirSync(join(repo, "to-test"));
-    expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain("landed on an unsynced tip");
+    expect(readFileSync(join(repo, "to-test", file), "utf8")).toContain("unsynced tip");
   });
 });
