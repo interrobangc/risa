@@ -23,7 +23,10 @@ const same = (ask: GitIn, ...args: string[]) => ask("diff", "--quiet", ...args) 
 
 /** Something changed in BASE...TIP and only docs; both sides of a rename are listed. */
 export function docsOnly(git: GitIn, base: string, tip: string, docs: string): boolean {
-  const files = lines(must(git, "diff", "--name-only", "--no-renames", `${base}...${tip}`));
+  // -z: git quotes a name with other than plain letters in it, and its `.md` then ends in a quote.
+  const files = must(git, "diff", "--name-only", "--no-renames", "-z", `${base}...${tip}`)
+    .split("\0")
+    .filter(Boolean);
   const doc = new RegExp(docs);
   return files.length > 0 && files.every((file) => doc.test(file));
 }

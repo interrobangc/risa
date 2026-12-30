@@ -24,6 +24,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The fleet brief reads the newest of the user's words:** the ledger's entries still in force, newest first, where it was cut to its oldest (RISA-5884)
 - **In away mode `risa answer --settled` on a card is refused again,** never filed as an acceptance (RISA-5823)
 - **A hotfix in a terminal whose pid file is gone when it ends** no longer reads as never started, so its opening words stay for its review (RISA-5893)
+- **A branch that changes docs alone lands without the whole static check, and a Markdown-only hotfix without Codex:** `risa check-and-land` checks only the docs' format from the first call on, where it did so only on a later one, and a hotfix whose whole diff is Markdown waits for no Codex review. It then lands with no review at all, as a Markdown-only topic already did: a code review was never asked for on docs alone. A project does nothing (RISA-5787, RISA-5778)
+- **A landing's static check tells the check queue how long it takes,** by its last runs in the project, so a short one no longer waits as if it took ten minutes (RISA-5869)
+- **`risa fleet prefer drop <id>…` takes several entries in one write,** and drops none when one can't be dropped (RISA-5894)
+- **A wait on a commit's CI ends when its only run was cancelled,** saying so, where it waited for ever (RISA-5796); a note of a wait that can't be written or removed no longer hides its answer (RISA-5797)
+- **`risa wait any` no longer wakes for a job whose end was read with `risa job show`** (RISA-5933)
+- **A Codex finding is never filed twice because the backlog couldn't be read:** its thread stays open and the next call tries again (RISA-5800)
 
 ## v0.60.0
 

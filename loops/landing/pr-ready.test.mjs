@@ -96,12 +96,13 @@ describe("prReady", () => {
     expect(ready([null]).r).toMatchObject(refused("gh"));
   });
 
-  it("needs no verdict on a Markdown-only prd/ branch, and does on a hotfix's", () => {
+  it("needs no verdict on a Markdown-only branch, a hotfix's too (RISA-5778)", () => {
     const docs = { docsOnly: () => true };
     const { r, calls } = ready(["waiting"], { row: "topic" }, docs);
     expect(r.outcome).toBe("go");
     expect(calls).toEqual([]);
-    expect(ready(["findings"], { prd: false, row: "" }, docs).r).toMatchObject(refused("codex"));
+    const hotfix = ready(["waiting"], { prd: false, row: "" }, docs);
+    expect([hotfix.r.outcome, hotfix.calls]).toEqual(["go", []]);
   });
 
   describe("a topic wave", () => {

@@ -1,6 +1,7 @@
 {
   "tiers": ["unit"],
   "toolingTier": "unit",
+  "staticTier": "unit",
   "jobs": {
     "unit": ["check"]
   },

@@ -20,13 +20,15 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { sayModules } from "../test-support/test-backlog-files.mjs";
 import { listAsks } from "../attention/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "..", "codex-review.fixtures", `${name}.json`);
@@ -373,6 +375,19 @@ describe("review.sh over commits after Codex's approval", () => {
     expect(existsSync(gh)).toBe(false);
   });
 
+  it("says it of a hotfix too, --json as not-needed (RISA-5778)", () => {
+    const head = docsOnly();
+    git("checkout", "-q", "-B", "hotfix/throwaway-y");
+    const r = runGroup("bash", ["loops/landing/review.sh", "hotfix/throwaway-y", "--wait", "1", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: join(root, "gh.log") },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+    expect(existsSync(join(root, "gh.log"))).toBe(false);
+  });
+
   // RISA-4567: a type `codexReview` turns off has no verdict to wait for; a fix topic's
   // exit is out of credits' (the lander then lands on the code skeptic's go).
   it.each([
@@ -404,6 +419,46 @@ describe("review.sh over commits after Codex's approval", () => {
     });
     expect(r.stdout + r.stderr).not.toMatch(/needs no Codex review|not-needed/);
     expect(JSON.parse(r.stdout)).toMatchObject({ headSha: "0123456789abcdef0123456789abcdef01234567" });
+  });
+
+  it("a wait that GitHub first showed the head before the push ends once it shows the Markdown-only tip", () => {
+    const head = docsOnly();
+    const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...{ ...env(), GH_LOG: join(root, "gh.log"), RISA_REVIEW_POLL: "0" },
+        // The stub's state changes after the wait's first ask.
+        PR_FIXTURE: prAt("0123456789abcdef0123456789abcdef01234567", reviewed),
+        PR_FIXTURE_ASKED: prAt(head, reviewed),
+      },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+  });
+
+  it("a wait ends once a push during it leaves Markdown alone", async () => {
+    const code = commit({ "mine.txt": "more work\n" }, "more work");
+    // Read once the wait has asked Codex about the code: it holds the wait until the push below.
+    const asked = join(root, "asked.fifo");
+    runGroup("mkfifo", [asked]);
+    const child = spawnGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1", "--json"], {
+      cwd: repo,
+      env: {
+        ...{ ...env(), GH_LOG: join(root, "gh.log"), RISA_REVIEW_POLL: "0" },
+        ...{ PR_FIXTURE: prAt(code, reviewed), PR_FIXTURE_ASKED: asked },
+      },
+    });
+    let said = "";
+    child.stdout.on("data", (/** @type {Buffer} */ d) => (said += d));
+    const ended = new Promise((resolve) => child.on("close", resolve));
+    await vi.waitFor(() => expect(existsSync(join(root, "gh.log"))).toBe(true), {
+      timeout: scaledWait(10_000),
+    });
+    const head = docsOnly();
+    await writeFile(asked, readFileSync(prAt(head, reviewed)));
+    expect(await ended).toBe(0);
+    expect(JSON.parse(said.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
   });
 
   it("--again on a Markdown-only PR asks Codex anyway", () => {

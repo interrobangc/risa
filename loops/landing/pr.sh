@@ -198,9 +198,9 @@ else
   url=$out
   echo "opened $url"
 fi
-# A prd/ branch whose whole diff is Markdown (landing-lib.sh, docs_only, the test land's
-# verdict skip uses) asks none: land lands it without a verdict (RISA-4124).
-if [[ $branch == "$prd_prefix"* ]] && docs_only "$drift_ref" "$ref"; then
+# A branch whose whole diff is Markdown (landing-lib.sh, docs_only, the test land's
+# verdict skip uses) asks none: land lands it without a verdict (RISA-4124, RISA-5778).
+if docs_only "$drift_ref" "$ref"; then
   echo "no Codex review: the diff against $drift_ref is Markdown only, which land lands without a verdict"
   exit 0
 fi
