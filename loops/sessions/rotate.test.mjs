@@ -40,6 +40,7 @@ import {
   rotatedInto,
   sessions,
   shown,
+  finish,
   useRotateRepo,
 } from "../test-support/rotate-fixture.mjs";
 
@@ -322,6 +323,33 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
       }
     });
 
+    it("hands the model named on to an orchestrator's and a planner's hand-over, and refuses one nothing runs, ending nothing", async () => {
+      const planDir = join(loops, "plan-w");
+      git(main, "worktree", "add", "-q", "--detach", planDir, "dev");
+      try {
+        for (const [name, kind, dir] of [
+          ["prd-w", "prd", wt],
+          ["plan-w", "plan", planDir],
+        ]) {
+          rmSync(join(state, "ready"), { force: true });
+          const live = await seededSession(name, { kind, topic: "w" }, { dir });
+          try {
+            const bad = run("sessions/rotate.sh", [name, "--model", "warble-3"]);
+            expect(bad.status).toBe(1);
+            expect(bad.stderr).toMatch(/warble-3.*nothing was ended/);
+            expect(existsSync(join(sessions, `${name}.rotate.log`))).toBe(false);
+            const r = run("sessions/rotate.sh", [name, "--model=haiku"]);
+            expect([r.status, r.stderr]).toEqual([0, ""]);
+            expect(await rotatedInto(name)).toContain(` ${name} ${live.pid} --model haiku\n`);
+          } finally {
+            await finish(live);
+          }
+        }
+      } finally {
+        git(main, "worktree", "remove", "--force", planDir);
+      }
+    });
+
     // Slice 3's row is "not started": its agent would be cut off (B-877).
     describe("a mid-wave rotation with a slice still at work", () => {
       const slice = () => join(loops, "w-3");
@@ -575,8 +603,9 @@ Intro.
   const closes = async () => {
     const { s } = await rpSession();
     const log = runLog();
-    const r = run("sessions/rotate.sh", ["rp"], log.env);
+    const r = run("sessions/rotate.sh", ["rp", "--model", "haiku"], log.env);
     expect([r.status, r.stderr]).toEqual([0, ""]);
+    expect(r.stdout).toContain("The model haiku was not used");
     expect(r.stdout).toContain("Closing prd-rp for a replan: the dispatcher plans rp again from the trunk.");
     expect(r.stdout).not.toContain("Rotating prd-rp");
     expect((await s.done).code).toBe(143);
@@ -903,51 +932,154 @@ describe("a background session ends through its job, and a resumed retired one s
   });
 });
 
-describe("the model a rotation goes on with (rotateInto, RISA-5141)", () => {
+describe("the model a rotation goes on with (rotateInto, RISA-5141, RISA-5259)", () => {
+  beforeEach(() => {
+    vi.stubEnv("RISA_CLAUDE_BIN", "/x/stub");
+    vi.stubEnv("RISA_LOGIN_CHECK", "off");
+  });
   afterEach(() => vi.unstubAllEnvs());
-  /** The start words of NAME's rotation, its record RECORD and its row's flags FLAGS; `reads`: how often the row was read. */
+  /** The facts of NAME's rotation, its record RECORD, its row's flags FLAGS (null: unread) and the machine's AGENTS. */
   const rotated = async (
     /** @type {string} */ name,
-    /** @type {Record<string, unknown>} */ rec,
-    /** @type {string[]} */ flags,
+    /** @type {any} */ rec,
+    /** @type {string[] | null} */ flags,
+    /** @type {any} */ agents = {},
+    /** @type {string[]} */ more = [],
   ) => {
+    let reads = 0;
     const dir = testTempDir("rotate-model-");
     vi.stubEnv("RISA_SESSIONS_DIR", dir);
     writeFileSync(join(dir, `${name}.json`), JSON.stringify(rec));
-    let reads = 0;
-    const { text } = await rotateInto("/m", "/m/.loops", [name, "1"], {
+    const { text } = await rotateInto("/m", "/m/.loops", [name, "1", ...more], {
       runsThrough: async () => false,
-      plannerFlags: async () => {
+      rowFacts: async ({ record }) => {
         reads++;
-        return flags;
+        return { flags, record };
       },
+      machine: () => /** @type {any} */ ({ repos: [], path: "", agents }),
     });
-    return { words: /^start_words=\((.*)\)$/m.exec(text)?.[1] ?? "", reads };
+    const of = (/** @type {string} */ f) => new RegExp(`^${f}=(.*)$`, "m").exec(text)?.[1] ?? "";
+    const bare = (/** @type {string} */ f) => of(f).replace(/^'|'$/g, "");
+    return {
+      words: of("start_words"),
+      cli: bare("agent_cli"),
+      by: bare("model_by"),
+      why: bare("start_why"),
+      reads,
+    };
   };
 
-  it("a builder-fable topic's session goes on with Fable, whatever it ran on", async () => {
-    for (const model of ["opus", "fable", undefined])
-      expect((await rotated("prd-crust", { model }, ["builder", "builder-fable"])).words).toContain(
-        "'--model' 'fable'",
-      );
+  it("goes on with the row's model and says so, and leaves it once the row's flag is taken off", async () => {
+    const ran = { model: "opus" };
+    expect(await rotated("prd-crust", ran, ["builder-fable"])).toMatchObject({
+      words: expect.stringContaining("'--model' 'fable'"),
+      by: "row",
+    });
+    const off = await rotated("prd-crust", { model: "fable", modelBy: "row" }, []);
+    expect(off).toMatchObject({ words: expect.stringContaining("'--model' 'opus'"), by: "" });
+    // A row that didn't read took nothing off.
+    const unread = await rotated("prd-crust", { model: "fable", modelBy: "row" }, null);
+    expect(unread).toMatchObject({ words: expect.stringContaining("'--model' 'fable'"), by: "row" });
   });
 
-  it("a topic without the flag goes on as before: its recorded model, Fable set by hand too, else opus", async () => {
-    expect((await rotated("prd-crust", { model: "sonnet" }, ["builder"])).words).toContain(
-      "'--model' 'sonnet'",
-    );
-    expect((await rotated("prd-crust", { model: "fable" }, [])).words).toContain("'--model' 'fable'");
-    expect((await rotated("prd-crust", {}, ["builder"])).words).toContain("'--model' 'opus'");
+  it("keeps the model it was asked for, over the row's, for an orchestrator, a planner and a backlog session", async () => {
+    for (const [name, kind] of [
+      ["prd-crust", "prd"],
+      ["plan-crust", "plan"],
+      ["backlog-crust", "backlog"],
+    ])
+      expect(
+        await rotated(name, { kind, model: "sonnet", modelBy: "asked" }, ["builder-fable", "design-fable"]),
+      ).toMatchObject({ words: expect.stringContaining("'--model' 'sonnet'"), by: "asked", reads: 0 });
   });
 
-  it("a planner's and a backlog session's are untouched by the flag, a planner's row unread once it has a model", async () => {
-    const plan = await rotated("plan-crust", { model: "sonnet" }, ["builder-fable"]);
-    expect(plan).toMatchObject({ reads: 0 });
-    expect(plan.words).toContain("'--model' 'sonnet'");
-    expect((await rotated("plan-crust", {}, ["builder-fable"])).words).toContain("'--model' 'opus'");
-    const backlog = await rotated("backlog", { kind: "backlog", model: "sonnet" }, ["builder-fable"]);
-    expect(backlog).toMatchObject({ reads: 0 });
-    expect(backlog.words).toContain("'--model' 'sonnet'");
+  it("keeps the model it ran on, unmarked, for a planner and a backlog session", async () => {
+    for (const [name, kind] of [
+      ["plan-crust", "plan"],
+      ["backlog-crust", "backlog"],
+    ])
+      expect(await rotated(name, { kind, model: "sonnet" }, [])).toMatchObject({
+        words: expect.stringContaining("'--model' 'sonnet'"),
+        by: "",
+      });
+  });
+
+  describe("whether the next session can start, asked before anything is ended", () => {
+    /** @type {string} */ let bin;
+    /** The accounts asked about. @type {(string | null)[]} */
+    let askedOf;
+    beforeEach(() => {
+      bin = testTempDir("rotate-codex-bin-");
+      writeFileSync(join(bin, "codex"), "#!/bin/sh\n");
+      chmodSync(join(bin, "codex"), 0o755);
+      vi.stubEnv("PATH", bin);
+      vi.stubEnv("RISA_CLAUDE_CONFIG_DIR", "");
+      vi.stubEnv("CLAUDE_CONFIG_DIR", "/homes/inherited");
+      askedOf = [];
+      for (const id of ["codex", "claude"])
+        vi.spyOn(adapterFor(id).account, "refusal").mockImplementation((dir) => {
+          askedOf.push(dir);
+          return `${id} is logged out`;
+        });
+    });
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("names a logged-out program, whichever it goes on with and whoever chose the model", async () => {
+      const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
+      expect(over).toMatchObject({ cli: "codex", why: "codex is logged out" });
+      const named = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "haiku"]);
+      expect(named.why).toBe("claude is logged out");
+      const byRow = await rotated("plan-crust", { model: "opus" }, ["design-fable"]);
+      expect(byRow.why).toBe("claude is logged out");
+      // Nothing names a folder here, so the launch keeps the one it inherits.
+      expect(askedOf.slice(1)).toEqual(["/homes/inherited", "/homes/inherited"]);
+    });
+
+    it("names a program that can't be run, a folder of its name being none", async () => {
+      rmSync(join(bin, "codex"));
+      mkdirSync(join(bin, "codex"));
+      const over = await rotated("plan-crust", { model: "opus" }, [], {}, ["--model", "gpt-test"]);
+      expect(over.why).toContain("t be run (EACCES)");
+    });
+
+    it("asks about the account its record names, not the current one", async () => {
+      const homes = testTempDir("rotate-accounts-");
+      const [first, second] = ["first", "second"].map((n) => join(homes, n));
+      for (const dir of [first, second]) mkdirSync(dir);
+      const machine = join(homes, "machine.json");
+      const accounts = [
+        { name: "first", dir: first },
+        { name: "second", dir: second },
+      ];
+      writeFileSync(machine, JSON.stringify({ repos: [], accounts }));
+      vi.stubEnv("RISA_MACHINE_CONFIG", machine);
+      const ran = { cli: "codex", model: "gpt-old" };
+      const back = ["--model", "sonnet"];
+      for (const account of ["second", "first"])
+        expect((await rotated("prd-crust", { ...ran, account }, [], {}, back)).why).toBe(
+          "claude is logged out",
+        );
+      expect(askedOf).toEqual([second, first]);
+    });
+
+    it("leaves the inbox, whose own start chooses, unasked", async () => {
+      expect((await rotated("inbox", { kind: "inbox", cli: "codex" }, [])).why).toBe("");
+      expect(askedOf).toEqual([]);
+    });
+  });
+
+  it("goes to the program of the row's model, whatever it ran on, and back to the machine's when the flag goes", async () => {
+    const agents = { orchestrator: { cli: "codex", model: "gpt-role" } };
+    const on = await rotated("prd-crust", { cli: "codex", model: "gpt-old" }, ["builder-fable"], agents);
+    expect(on).toMatchObject({ cli: "", words: expect.stringContaining("'--model' 'fable'") });
+    const off = await rotated("prd-crust", { model: "fable", modelBy: "row" }, [], agents);
+    expect(off).toMatchObject({ cli: "codex", words: expect.stringContaining("'--model' 'gpt-role'") });
+  });
+
+  it("names a machine entry no program runs, before anything is ended", async () => {
+    const agents = { orchestrator: { model: "warble-3" } };
+    const { why } = await rotated("prd-crust", { model: "fable", modelBy: "row" }, [], agents);
+    expect(why).toContain("warble-3");
   });
 });
 

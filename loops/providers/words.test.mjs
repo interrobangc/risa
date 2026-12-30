@@ -175,7 +175,7 @@ describe("the program's version", () => {
       expect(claudeVersionOk(old), old).toBe(false);
   });
 
-  it("is asked of the claude found, too old or failing said; a stand-in's and Codex's never", () => {
+  it("is asked of the claude found, too old or failing said; a stand-in's never, and Codex's need only be there", () => {
     const bin = testTempDir("version-");
     const claude = (/** @type {string} */ body) => {
       writeFileSync(join(bin, "claude"), `#!/bin/sh\n${body}\n`);
@@ -188,6 +188,12 @@ describe("the program's version", () => {
     expect(adapterFor(null).version({ RISA_CLAUDE_BIN: "/x/stub" })).toMatchObject({
       skipped: expect.stringContaining("/x/stub"),
     });
-    expect(adapterFor("codex").version({})).toEqual({});
+    // Codex's need only run: a script whose interpreter is gone doesn't.
+    expect(adapterFor("codex").version({ PATH: bin }).problem).toContain("isn't installed");
+    writeFileSync(join(bin, "codex"), "#!/no/such/shell\n");
+    chmodSync(join(bin, "codex"), 0o755);
+    expect(adapterFor("codex").version({ PATH: bin }).problem).toBeTruthy();
+    writeFileSync(join(bin, "codex"), "#!/bin/sh\nexit 3\n");
+    expect(adapterFor("codex").version({ PATH: bin })).toEqual({});
   });
 });

@@ -7,15 +7,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, w
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  chooseCommand,
-  chooseFor,
-  chooseMainCommand,
-  chooseMainFor,
-  orchestratorModelFor,
-} from "./open-choice.ts";
+import { chooseCommand, chooseFor, chooseMainCommand, chooseMainFor } from "./open-choice.ts";
 import { openFacts } from "../commands/open-front.ts";
 import { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
+import { startChoice } from "./start-choice.ts";
 import { projectFolder } from "../test-support/transcripts.ts";
 import { machineProblems } from "../config/machine.ts";
 import { adapterFor, keepFleetMode } from "../providers/door.ts";
@@ -105,11 +100,14 @@ const ok = (args, extra) => {
   return r.stdout;
 };
 /** The choice open-session.sh makes for worktree NAME, in this process: for a case that is about the choice alone. */
-const choose = (name, { carryOn = false, machine = "", config = process.env.RISA_CONFIG } = {}) => {
+const choose = (
+  name,
+  { carryOn = false, machine = "", config = process.env.RISA_CONFIG, asked = undefined } = {},
+) => {
   vi.stubEnv("RISA_MACHINE_CONFIG", machine);
   vi.stubEnv("RISA_CONFIG", config);
   try {
-    return chooseFor(join(loops, name), openFacts, projects, join(loops, ".sessions"), { carryOn });
+    return chooseFor(join(loops, name), openFacts, projects, join(loops, ".sessions"), { carryOn, asked });
   } finally {
     vi.unstubAllEnvs();
   }
@@ -545,15 +543,19 @@ describe("choosing the command", () => {
     );
   });
 
-  it("a project config that won't parse leaves an open-session: line on stderr and the open goes on", () => {
+  it("a project config that won't parse leaves a line on stderr and the open goes on", () => {
     const main = realpathSync(testTempDir("open-session-bad-config-"));
     writeFileSync(join(main, "risa.json"), "{ not json");
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      expect(orchestratorModelFor("t", main, { model: "fable" }, { ...openFacts, machine: null })).toBe(
-        "fable",
-      );
-      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/^open-session: .*not JSON/m);
+      // What put it on its model isn't known, so it keeps it.
+      const record = { model: "fable", modelBy: /** @type {const} */ ("row") };
+      const row = openFacts.rowFacts({ kind: "prd", topic: "t", main, record });
+      expect(startChoice({ kind: "prd", when: "reopen", ...row })).toMatchObject({
+        model: record.model,
+        by: "row",
+      });
+      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toMatch(/^start: .*not JSON/m);
     } finally {
       err.mockRestore();
     }
@@ -714,6 +716,90 @@ describe("pnpm prd open", () => {
     } finally {
       rmSync(join(main, "plans/backlog.md"), { force: true });
     }
+  });
+
+  it("a fresh one keeps the model it was asked for, leaves a row's once its flag is off, and says who chose it", () => {
+    mkdirSync(join(loops, ".sessions"), { recursive: true });
+    const of = (/** @type {Record<string, unknown>} */ rec) => {
+      const file = join(loops, ".sessions", "plan-v.json");
+      writeFileSync(file, JSON.stringify({ kind: "plan", topic: "v", ...rec }));
+      return choose("plan-v").command;
+    };
+    mkdirSync(join(main, "plans"), { recursive: true });
+    const table = (/** @type {string} */ flags) =>
+      writeFileSync(
+        join(main, "plans/backlog.md"),
+        `# Backlog\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`v\` | ${flags} | — | — | — |\n`,
+      );
+    try {
+      table("design-fable");
+      expect(of({ model: "haiku", modelBy: "asked" })).toContain(
+        "--model-by asked --headless -- --model haiku ",
+      );
+      expect(of({ model: "haiku" })).toContain("--model-by row --headless -- --model fable ");
+      table("—");
+      expect(of({ model: "fable", modelBy: "row" })).toContain("plan-v --headless -- --model opus ");
+      expect(of({ model: "haiku" })).toContain("plan-v --headless -- --model haiku ");
+    } finally {
+      rmSync(join(main, "plans/backlog.md"), { force: true });
+    }
+  });
+
+  it("--model starts a stopped session fresh on it, though its conversation could be resumed, and marks it asked", () => {
+    const run = (/** @type {string | undefined} */ asked) => choose("asks", { asked });
+    const id = "0199a7c4-2b3e-7f10-9d2c-5e6f7a8b9c0d";
+    writeRecord("prd-asks", { kind: "prd", cli: "codex", model: "gpt-old", sessionId: id, headless: "true" });
+    expect(run(undefined).mode).toBe("resume");
+    const named = run("haiku");
+    expect(named.mode).toBe("fresh");
+    expect(named.command).toContain("--model-by asked --headless -- --model haiku ");
+    // With no record at all, too.
+    rmSync(join(loops, ".sessions/prd-asks.json"));
+    expect(run("haiku").command).toContain("--model-by asked --headless -- --model haiku ");
+  });
+
+  it("--model never changes a live session, saying what does, nor one that has its own", () => {
+    const live = spawnGroup("sleep", ["30"], { stdio: "ignore", limit: 60 });
+    const at = { pid: live.pid, started: new Date().toISOString() };
+    try {
+      writeRecord("prd-auto", { ...at, kind: "prd", topic: "auto" });
+      writeRecord("hotfix-trim", { ...at, kind: "hotfix", topic: "trim" });
+      expect(() => choose("auto", { asked: "haiku" })).toThrow(/live.* rotate prd-auto --model haiku/);
+      expect(() => choose("hotfix-trim", { asked: "haiku" })).toThrow(/live.* end hotfix-trim/);
+    } finally {
+      live.stopGroup();
+    }
+    writeRecord("tender", { kind: "tender" });
+    writeRecord("task-ebb", { kind: "backlog", role: "task" });
+    for (const name of ["tender", "task-ebb"])
+      expect(() => chooseMainFor(name, main, join(loops, ".sessions"), { asked: "haiku" })).toThrow(
+        /none can be named for it; nothing was started/,
+      );
+  });
+
+  it("reads a session's kind by the project's own branch prefixes", () => {
+    const config = join(root, "prefixes.json");
+    const raw = JSON.parse(readFileSync(String(process.env.RISA_CONFIG), "utf8"));
+    const branches = { ...raw.branches, prefixes: { ...raw.branches?.prefixes, prd: "topic/" } };
+    writeFileSync(config, JSON.stringify({ ...raw, branches }));
+    git(main, "worktree", "add", "-q", "-b", "topic/crust", join(loops, "crust"), "dev");
+    try {
+      expect(choose("crust", { config, asked: "haiku" })).toMatchObject({
+        session: "prd-crust",
+        command: expect.stringContaining("--headless -- --model haiku "),
+      });
+      expect(choose("crust", { config }).command).toContain("-- --model opus ");
+    } finally {
+      git(main, "worktree", "remove", "--force", join(loops, "crust"));
+      git(main, "branch", "-D", "topic/crust");
+    }
+  });
+
+  it("opens a topic's session by its own name too, prd-<topic>, handing --model on", () => {
+    const r = open(["prd-auto", "--model", "warble-3"]);
+    expect(r.status).toBe(1);
+    // It found the topic's worktree, and got as far as the model.
+    expect(r.stderr).toMatch(/warble-3.*nothing was started/);
   });
 
   it("ignores a projects folder with no transcript in it", () => {

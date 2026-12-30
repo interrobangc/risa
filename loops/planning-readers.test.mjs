@@ -1,4 +1,4 @@
-// The registry's readers outside backlog.mjs (the planner-model pick, the asks queue's
+// The registry's readers outside backlog.mjs (the planner's row's flags, the asks queue's
 // rows, the cost report's topic test) read it through the backlog's home: the inbox
 // store's copy with `inbox.planning`, the main checkout's file without. A temp bare repo
 // stands in for the private store, the clones' folder is the test's own
@@ -7,13 +7,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "./config/config.ts";
 import { SAMPLE_CONFIG } from "./sample-project/repo.mjs";
 import { storeFor } from "./store/private-store-write.ts";
 import { SECTION } from "./test-support/backlog-text.ts";
 import { isTopic } from "./commands/cost-facts.ts";
-import { plannerModelFor } from "./planning/planner-model.ts";
+import { flagsOrNull } from "./planning/planner-model.ts";
 import { tempDir } from "./test-support/test-temp.mjs";
 
 const IDENTITY = {
@@ -141,9 +141,9 @@ describe("with inbox.planning, the readers see the store's registry", () => {
     );
   });
 
-  it("the planner model picks the design model for a design row only in the store", () => {
-    expect(plannerModelFor("drawn", main)).toBe("fable");
-    expect(plannerModelFor("plain", main)).toBe("opus");
+  it("the planner's flags are a design row's only in the store", () => {
+    expect(flagsOrNull("drawn", main)).toEqual(["design-fable"]);
+    expect(flagsOrNull("plain", main)).toEqual([]);
   });
 
   it("the asks queue's rows and the cost report's topic test see a row only in the store", () => {
@@ -168,17 +168,29 @@ describe("without the setting, the readers read the main checkout's file as befo
         ["later", "—", "`drawn`"],
       ]),
     );
-    expect(plannerModelFor("drawn", main)).toBe("fable");
-    expect(plannerModelFor("stored", main)).toBe("opus");
+    expect(flagsOrNull("drawn", main)).toEqual(["design-fable"]);
+    expect(flagsOrNull("stored", main)).toEqual([]);
     expect(askReasons("drawn")).toContain("later waits on it");
     expect(isTopic(main, "drawn")).toBe(true);
     expect(isTopic(main, "stored")).toBe(false);
   });
 
-  it("with no inbox group at all, and opus when there is no backlog", () => {
+  it("with no inbox group at all, and no flags when there is no backlog", () => {
     useConfig(undefined);
-    expect(plannerModelFor("drawn", main)).toBe("opus");
+    expect(flagsOrNull("drawn", main)).toEqual([]);
     trunkBacklog(REGISTRY([["drawn", "design-fable"]]));
-    expect(plannerModelFor("drawn", main)).toBe("fable");
+    expect(flagsOrNull("drawn", main)).toEqual(["design-fable"]);
+  });
+
+  it("a registry that can't be read is not a row with no flags: null, said on stderr", () => {
+    useConfig(undefined);
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const broken = { backlog: { files: null } };
+      expect(flagsOrNull("drawn", main, { config: broken })).toBeNull();
+      expect(String(err.mock.calls[0]?.[0])).toMatch(/^planner-model: drawn's row didn't read/);
+    } finally {
+      err.mockRestore();
+    }
   });
 });

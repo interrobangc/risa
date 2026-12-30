@@ -71,7 +71,7 @@ describe("the adapter's kinds", () => {
 });
 
 describe("sessionLine on Codex", () => {
-  const s = /** @type {const} */ ({ topic: "t", dir: "/l/t", wrapper: "/b/session.sh", model: "opus" });
+  const s = /** @type {const} */ ({ topic: "t", dir: "/l/t", wrapper: "/b/session.sh" });
 
   it("a prd start: headless, --cli codex, the role's model, the Codex prompt env, no Remote Control", () => {
     const agent = programFor({ role: "orchestrator", machine: machine(CODEX_ORCH) });

@@ -9,12 +9,13 @@
 #   rotate-into.sh inbox <old pid> [--reason <text>]
 #   rotate-into.sh slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file>]
 #   rotate-into.sh plan-<topic> <old pid> [--reason <text>] [--brief <file>]
-#   … [--waiter <pid>]
+#   … [--waiter <pid>] [--model <model>]
 #
 # --waiter (RISA-2216) is the pid of the `rotate --self` that started this run and waits on its
 # start: gone by step 1 (stopped, given up, killed), the run refuses before it marks anything,
 # its reason in the refusal file, and exits 0; nothing is ended. Without it (plain rotate, the
 # dispatcher's, a hand-run line) nothing is checked.
+# --model (not a slice's or the inbox's) is the model named for the fresh session, which keeps it.
 # A backlog session needs its live record at that pid (else nothing is ended).
 # It reopens fresh in the main checkout with the backlog prompt, on the record's
 # model and Remote Control name; --brief leads the prompt; --no-brief (the dispatcher,
@@ -61,7 +62,7 @@
 # 3. Starts the fresh session headless (`session.sh <name> --headless`) in its folder: an
 #    orchestrator with the resume prompt (prompt.sh orchestrator <topic> --resume), plus --auto
 #    when the record or the plan's _Status_ says run-through, --managed when the record is the
-#    dispatcher's, and the record's model (none, opus): always fresh, never --continue.
+#    dispatcher's, and its model (below): always fresh, never --continue.
 #    session.sh clears rotating as it starts. The brief (a backlog session's or a planner's)
 #    is deleted, and the store's copy dropped, only once the start succeeded. A start that
 #    fails clears rotating and exits 1, naming it and `open` to start it again, the brief
@@ -79,13 +80,14 @@
 # its live record of kind plan at that pid. Step 3 is `prd plan <topic> --open`'s
 # session in .loops/plan-<topic>: session.sh plan-<topic> with the planning prompt
 # (prompt.sh plan <topic>, --auto when the record was run-through), --managed when
-# the record is the dispatcher's, on the record's model (none: its row's)
+# the record is the dispatcher's, on its model (below)
 # and Remote Control name: always fresh, never --continue. --brief leads the prompt
 # under "Brief from the session before".
-# A session whose record names another program (cli codex; an orchestrator, a planner or a backlog
-# session, codex-adapter-4) rotates that program's way: step 2 is `headless.ts stop` (its run's process tree), step 3
-# `session.sh <name> --headless --cli codex` with the role's model (rotate-facts.ts model:
-# the machine's `agents` entry, else the record's; neither, no --model: Codex's default,
+# The fresh session's model and program are the one choice every start asks (start-choice.ts), by the old
+# one's record and its topic's row, and its record says who chose it (session.sh --model-by).
+# A session whose record names another program (cli codex; codex-adapter-4) is ended that program's way, by
+# `headless.ts stop` (its run's process tree). One that goes on with another program starts as
+# `session.sh <name> --headless --cli codex` with the role's model (none known, no --model: Codex's default,
 # RISA-4044), no Remote Control name (Codex has none) and the prompt rendered with
 # RISA_AGENT_CLI=codex (its Codex section), a planner's brief on top.
 set -euo pipefail
@@ -101,7 +103,7 @@ source "$bin/sessions/end-own.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_ROTATE_WAIT:-20}
 
-usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>]"
+usage="usage: rotate-into.sh prd-<topic>|plan-<topic>|backlog[-<name>]|researcher-<name>|inbox|slice-<topic>-<n> <old pid> [--reason <text>] [--brief <file> | --no-brief] [--captain <C>] [--waiter <pid>] [--model <model>]"
 name=${1:-} old=${2:-}
 [[ $name =~ ^[a-z0-9][A-Za-z0-9._-]*$ && $old =~ ^[0-9]+$ ]] || die "$usage"
 # What the name says (kind, topic, slice_n, and hands_off, empty for a kind that never rotates:
@@ -114,7 +116,7 @@ if [[ -n $ahead_facts && $ahead_facts_at == "$main"$'\n'"$RISA_SESSIONS_DIR" ]];
 else
   facts=$(node "$bin/commands/rotate-front.ts" facts "$main" "$loops" "$@") || facts=""
 fi
-kind="" topic="" slice_n="" hands_off="" start_words=()
+kind="" topic="" slice_n="" hands_off="" model_by="" start_why="" start_words=()
 eval "$facts"
 [[ -z $facts || -n $hands_off ]] || die "$usage"
 shift 2
@@ -126,7 +128,7 @@ die() {
   echo "$*" >&2
   exit 1
 }
-reason="" brief="" no_brief="" captain="" waiter=""
+reason="" brief="" no_brief="" captain="" waiter="" model=""
 while (($#)); do
   case $1 in
     --reason) reason=${2:?--reason <text>}; shift ;;
@@ -134,15 +136,18 @@ while (($#)); do
     --no-brief) no_brief=1 ;;
     --captain) captain=${2:?--captain <C>}; shift ;;
     --waiter) waiter=${2:?--waiter <pid>}; shift ;;
+    --model) model=${2:?--model <model>}; shift ;;
     *) die "rotate-into: unknown option $1 ($usage)" ;;
   esac
   shift
 done
 [[ -n $facts ]] || die "rotate-into: couldn't read $name's record; nothing was ended"
+[[ -z $start_why ]] || die "rotate-into: $start_why; nothing was ended"
 [[ -z $waiter || $waiter =~ ^[0-9]+$ ]] || die "rotate-into: --waiter takes a pid ($waiter)"
 [[ -z $brief || -z $no_brief ]] || die "rotate-into: --brief or --no-brief, not both"
 [[ -z $captain || $name == backlog ]] || die "rotate-into: --captain is for the main backlog session, not $name"
 [[ -z $captain || $captain =~ ^[A-Za-z]+$ ]] || die "rotate-into: --captain takes a captain's name ($captain)"
+[[ -z $model || ($hands_off != branch && $hands_off != line) ]] || die "rotate-into: no model can be named for $name; nothing was ended"
 dir=$main
 if [[ $hands_off == branch ]]; then
   dir=$loops/$topic-$slice_n
@@ -436,7 +441,7 @@ if [[ $kind == backlog ]]; then
   unset RISA_CAPTAIN
   start_args "${remote:-$name}"
   args+=("$prompt")
-  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
+  start_fresh "$name" --kind backlog ${role:+--role "$role"} ${interactive:+--interactive} ${managed:+--managed} ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} -- "${args[@]}"
 fi
 if [[ $kind == plan ]]; then
   # prd plan <topic> --open's session: the planning prompt, fresh; the brief, if any, on top.
@@ -458,4 +463,4 @@ else
   args+=("$(env ${agent_env[@]+"${agent_env[@]}"} "$bin/prompt.sh" orchestrator "$topic" --resume ${auto:+--auto})")
   set --
 fi
-start_fresh "$name" "$@" --headless ${agent_cli:+--cli "$agent_cli"} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"
+start_fresh "$name" "$@" ${model_by:+--model-by "$model_by"} --headless ${agent_cli:+--cli "$agent_cli"} ${auto:+--auto} ${managed:+--managed} -- "${args[@]}"

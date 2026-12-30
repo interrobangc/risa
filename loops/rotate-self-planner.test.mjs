@@ -104,18 +104,20 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         await within("the session's end", finish(pathRun));
       });
 
-      it("leads the fresh planner's prompt with the brief", async () => {
+      it("leads the fresh planner's prompt with the brief, on the model named", async () => {
         const text = "Fictional hand-over: the slice split is decided.";
         // Beside the repo: session.sh deletes a stale brief at the session's own path as it starts.
         const file = join(root, "plan-brief.md");
         writeFileSync(file, `${text}\n`);
-        const old = await selfSession("plan-w", { cwd: planDir(), args: `--brief ${file}` });
+        const old = await selfSession("plan-w", { cwd: planDir(), args: `--brief ${file} --model haiku` });
         expect(old.code).toBe("0");
         // The rotate-into it started, on its own bound.
         await rotatedInto("plan-w", 20_000);
         await within("the old session's end", old.s.done);
         const prompt = promptOf(newArgs());
         expect(prompt.startsWith("## Brief from the session before")).toBe(true);
+        // On the model it named, which the fresh one goes on with.
+        expect(record("plan-w")).toMatchObject({ model: "haiku", modelBy: "asked" });
         expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf('You are the planning agent for "w":'));
         expect(existsSync(file)).toBe(false);
       });

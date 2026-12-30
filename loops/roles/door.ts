@@ -38,7 +38,7 @@ export {
 export { namesTopic, roleOfPrompt, sliceOfPrompt } from "./opening.ts";
 export { userRules } from "./compose.ts";
 export { prompt } from "./prompt.ts";
-export type { AgentName, Limits, Occasion, RoleFacts, RoleGets, WantedModels } from "./describe.ts";
+export type { AgentName, Limits, ModelBy, Occasion, RoleFacts, RoleGets, WantedModels } from "./describe.ts";
 export type { Persona } from "./persona.ts";
 export type { CommonFacts, PersonaFacts, Prompt, Wait } from "./compose.ts";
 export type { PromptFacts, PromptKind } from "./prompt.ts";

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Reopen a recorded session as a background session. (prd open)
 #
-#   open-session.sh <name> [--carry-on]
+#   open-session.sh <name> [--carry-on] [--model <model>]
 #                                      <name> is a .loops worktree
-#                                      on a prd/, plan/ or hotfix/ branch (a topic,
-#                                      plan-<topic>, hotfix-<name>), else a recorded
+#                                      on a prd/, plan/ or hotfix/ branch (a topic or
+#                                      prd-<topic>, plan-<topic>, hotfix-<name>), else a recorded
 #                                      backlog or recovery session (main checkout)
 #                                      or the inbox session (its own directory)
 #                                      or the tender (main checkout)
@@ -36,28 +36,37 @@
 #
 # --carry-on (the dispatcher's resume after a usage limit) gives a continued prd or
 # plan session the carry-on prompt as its first message (sessions/open-choice.ts).
+#
+# --model starts a fresh session on that model, never the saved conversation; the session keeps it
+# at every later start and hand-over until another is named or its topic closes. A live session, one
+# whose model is its own (the tender, the coordinator, the inbox, a recovery, a task) and a model no
+# program runs are refused, starting nothing.
 set -euo pipefail
 bin=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck source=../shared/lib.sh
 source "$bin/shared/lib.sh"
 export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 
-name="" carry=()
+name="" carry=() named=()
 while (($#)); do
   case $1 in
     --carry-on) carry=(--carry-on) ;;
-    -h | --help) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "open: unknown option $1 (--carry-on)" ;;
+    --model) named=(--model "${2:?--model <model>}"); shift ;;
+    --model=?*) named=(--model "${1#--model=}") ;;
+    -h | --help) sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "open: unknown option $1 (--carry-on, --model <model>)" ;;
     *) [[ -z $name ]] || die "open: one worktree at a time"; name=$1 ;;
   esac
   shift
 done
 [[ -n $name ]] || die "usage: ${prd_cmd} open <name>"
 dir=$loops/$name
+# A topic's session by its own name, prd-<topic>, is in the topic's worktree.
+[[ -d $dir || $name != prd-?* || ! -d $loops/${name#prd-} ]] || dir=$loops/${name#prd-}
 if [[ -d $dir ]]; then
-  choice=$(node "$bin/commands/open-front.ts" "$dir" ${carry[@]+"${carry[@]}"}) || exit 1
+  choice=$(node "$bin/commands/open-front.ts" "$dir" ${carry[@]+"${carry[@]}"} ${named[@]+"${named[@]}"}) || exit 1
 else
-  choice=$(node "$bin/commands/open-front.ts" --main "$name" "$main") || exit 1
+  choice=$(node "$bin/commands/open-front.ts" --main "$name" "$main" ${named[@]+"${named[@]}"}) || exit 1
 fi
 # One node start for all fields, NUL-ended (a command may hold newlines): an absent one is "".
 for field in session mode live command; do

@@ -10,8 +10,10 @@ import { LOOPS_DIR, hereName, nodeDir, nodeVersion, topicOf, wantedNode } from "
 import type { Env, Here } from "./here.ts";
 import { getValue } from "../config/config.ts";
 import { onPath } from "../config/host.ts";
+import type { Machine } from "../config/machine.ts";
 import type { Adapter } from "../providers/door.ts";
 import { topicOfName } from "../roles/door.ts";
+import type { StartChoice } from "../sessions/door.ts";
 
 const require = createRequire(import.meta.url);
 /** The default program's words for a session's start (providers' adapter), loaded on the call: every command loads this file. */
@@ -26,6 +28,8 @@ export type ProgramStart = {
   label: string;
   /** The model the start or the machine's entry named, if either did. */
   model?: string;
+  /** Who chose the model, for the session's record (session.sh --model-by). */
+  by: string[];
   /** session.sh's options for it: the background and `--cli <program>` on another program than the default one. */
   flags: string[];
   /** What the prompt script's environment adds: whose prompt it renders. */
@@ -38,16 +42,28 @@ export type ProgramStart = {
  * The program a start by hand of KIND runs on: ASKED's (its `--model`, or the setting that names its
  * model), else the machine's entry for ROLE, else the default one. A refusal (a model no program
  * runs, a kind the program can't run) is the line to say, before anything is made. A machine config
- * that doesn't load names no entry.
+ * that doesn't load names no entry. CHOOSE: the choice made otherwise, by a session's record and row.
  */
 export function programStart(
   word: string,
-  { kind, role, asked, env }: { kind: string; role: string | null; asked?: string; env: Env },
+  {
+    kind,
+    role,
+    asked,
+    env,
+    choose,
+  }: {
+    kind: string;
+    role: string | null;
+    asked?: string;
+    env: Env;
+    choose?: (machine: Machine | null) => StartChoice;
+  },
 ): ProgramStart | { refused: string } {
   const providers = require("../providers/door.ts") as typeof import("../providers/door.ts");
   const sessions = require("../sessions/door.ts") as typeof import("../sessions/door.ts");
   const { loadMachineConfig } = require("../config/machine.ts") as typeof import("../config/machine.ts");
-  let machine = null;
+  let machine: Machine | null = null;
   try {
     machine = loadMachineConfig({ env });
   } catch (e) {
@@ -57,9 +73,12 @@ export function programStart(
       `${word}: the machine config doesn't load (${String(e instanceof Error ? e.message : e).split("\n")[0]}), so its agents entry doesn't count\n`,
     );
   }
-  let choice;
+  let choice: StartChoice;
   try {
-    choice = sessions.programFor({ role, asked: asked || undefined, machine });
+    choice = choose?.(machine) ?? {
+      ...sessions.programFor({ role, asked: asked || undefined, machine }),
+      ...(asked ? { by: "asked" } : {}),
+    };
   } catch (e) {
     if (!(e instanceof providers.Refusal)) throw e;
     return { refused: `${word}: ${e.message}` };
@@ -72,6 +91,7 @@ export function programStart(
     other,
     label: program.label,
     ...(choice.model ? { model: choice.model } : {}),
+    by: choice.by ? ["--model-by", choice.by] : [],
     flags: other ? ["--headless", "--cli", other] : [],
     promptEnv: other ? { [sessions.AGENT_CLI_VAR]: other } : {},
     words: (ask) => program.startWords(ask),

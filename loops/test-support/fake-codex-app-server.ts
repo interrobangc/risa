@@ -54,6 +54,8 @@ export const userItem = (
 });
 
 function run() {
+  // Whether it runs at all, asked before a launch: no run of its own to record.
+  if (process.argv[2] === "--version") return;
   const record = process.env.FAKE_CODEX_RECORD?.replace("%p", String(process.pid));
   const scriptFile = process.env.FAKE_CODEX_SCRIPT;
   const threadId = process.env.FAKE_THREAD_ID ?? "thread-fake-1";

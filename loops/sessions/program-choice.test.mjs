@@ -62,6 +62,18 @@ describe("programFor", () => {
 });
 
 describe("startRefusal", () => {
+  it("goes on without a refused entry where the start's program is settled: a record's, an asked model's", () => {
+    const machine = /** @type {any} */ ({
+      repos: [],
+      path: "",
+      agents: { "topic-planner": { model: "warble-3" } },
+    });
+    const role = "topic-planner";
+    expect(programFor({ role, recorded: { cli: "codex" }, machine })).toEqual({ cli: "codex" });
+    expect(programFor({ role, asked: "sonnet", machine })).toEqual({ cli: "claude", model: "sonnet" });
+    expect(() => programFor({ role, machine })).toThrow("warble-3");
+  });
+
   it("refuses the tender on Codex for its tool list, a terminal start there, and nothing on the default program", () => {
     expect(startRefusal({ cli: "codex", kind: "tender" })).toContain("a list of tools");
     expect(startRefusal({ cli: "codex", kind: "hotfix" })).toBeNull();

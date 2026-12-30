@@ -544,6 +544,19 @@ describe.concurrent("session.sh", () => {
     );
     expect(record("backlog").model).toBeUndefined();
   });
+
+  it("records who chose the model, a later session's without it clearing it, and refuses any other word", async (context) => {
+    const { record, run } = await setup(context);
+    const start = (/** @type {string[]} */ ...by) =>
+      run("sessions/session.sh", ["backlog", ...by, "--", "--model", "haiku", "x"], { STUB_NAME: "backlog" });
+    expect((await start("--model-by", "asked")).status).toBe(0);
+    expect(record("backlog")).toMatchObject({ model: "haiku", modelBy: "asked" });
+    const bad = await start("--model-by", "whim");
+    expect(bad.status).not.toBe(0);
+    expect(bad.stderr).toContain("--model-by");
+    expect((await start()).status).toBe(0);
+    expect(record("backlog").modelBy).toBeUndefined();
+  });
 });
 
 describe.concurrent("liveness", () => {
@@ -850,7 +863,7 @@ describe.concurrent("sessions start through the wrapper", () => {
       "## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| `w` | builder, builder-fable | — | — | — |\n",
     );
     const r = await run("commands/cli.ts", ["start", "w"]);
-    expect(r.stdout).toContain("prd-w -- --model fable --remote-control prd-w ");
+    expect(r.stdout).toContain("prd-w --model-by row -- --model fable --remote-control prd-w ");
   });
 
   it("pnpm prd plan without --open prints the wrapped command", async (context) => {
@@ -954,7 +967,18 @@ describe.concurrent("sessions start through the wrapper", () => {
   // --open's start in two halves, each a case (RISA-3981): what the command hands session.sh and
   // records, then session.sh given just that.
   const OPENED = [
-    ...["hotfix-trim", "--kind", "hotfix", "--topic", "trim", "--alone", "start", "--"],
+    ...[
+      "hotfix-trim",
+      "--kind",
+      "hotfix",
+      "--topic",
+      "trim",
+      "--model-by",
+      "asked",
+      "--alone",
+      "start",
+      "--",
+    ],
     ...["--model", "sonnet", "--permission-mode", "acceptEdits", "--remote-control", "hotfix-trim"],
     "prompt.sh hotfix trim",
   ];
@@ -989,6 +1013,7 @@ describe.concurrent("sessions start through the wrapper", () => {
       kind: "hotfix",
       topic: "trim",
       model: "sonnet",
+      modelBy: "asked",
       by: "agent",
       exit: 0,
     });
@@ -1060,9 +1085,19 @@ describe.concurrent("sessions start through the wrapper", () => {
     const r = await run("commands/cli.ts", ["plan", "v", "--open", "--model", "sonnet"]);
     expect(r.status).toBe(0);
     const args = readFileSync(join(state, "session-args"), "utf8").split("\n");
-    expect(args.slice(0, 7)).toEqual(["plan-v", "--kind", "plan", "--topic", "v", "--headless", "--"]);
-    expect(args.slice(7, 11)).toEqual(["--model", "sonnet", "--remote-control", "plan-v"]);
-    expect(args[11]).toBe("prompt.sh plan v");
+    expect(args.slice(0, 9)).toEqual([
+      "plan-v",
+      "--kind",
+      "plan",
+      "--topic",
+      "v",
+      "--model-by",
+      "asked",
+      "--headless",
+      "--",
+    ]);
+    expect(args.slice(9, 13)).toEqual(["--model", "sonnet", "--remote-control", "plan-v"]);
+    expect(args[13]).toBe("prompt.sh plan v");
     // Nothing ran in place: no claude call, no session record.
     expect(existsSync(join(state, "args"))).toBe(false);
     expect(existsSync(join(sessions, "plan-v.json"))).toBe(false);

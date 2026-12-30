@@ -40,9 +40,24 @@ describe("what a logged-out account holds", () => {
     expect(g.facts.loginHeld.prd).toBeUndefined();
     // But a topic of it that opens on these accounts is still held by them (RISA-5425).
     const one = gathered([], { prd: "codex" });
-    Object.assign(one.facts, { ownTopics: { dawn: null } });
+    Object.assign(one.facts, { ownTopics: { "prd-dawn": null } });
     holdStarts(one, loginsOf(), none);
     expect(one.facts.loginHeld.prd).toContain("logged out");
+    // A planner's that opens here holds plans, and no orchestrator.
+    const plan = gathered([], { prd: "codex", plan: "codex" });
+    Object.assign(plan.facts, { ownTopics: { "plan-dawn": null } });
+    holdStarts(plan, loginsOf(), none);
+    expect(plan.facts.loginHeld.plan).toContain("logged out");
+    expect(plan.facts.loginHeld.prd).toBeUndefined();
+  });
+
+  it("judges one that starts afresh by the program its topic starts on now, not its record's", () => {
+    const g = gathered([rec({ kind: "prd", topic: "dawn", cli: "codex" })]);
+    holdStarts(g, loginsOf(), none);
+    expect(g.facts.sessions[0].loginHeld).toContain("logged out");
+    Object.assign(g.facts, { ownTopics: { "prd-dawn": "codex" } });
+    holdStarts(g, loginsOf(), none);
+    expect(g.facts.sessions[0].loginHeld).toBeNull();
   });
 
   it("judges a dead session's reopen on its own account, and no live one", () => {

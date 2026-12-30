@@ -10,7 +10,7 @@
 //                           10 some, 5 GitHub can't be read); outstanding-runs: those runs
 //         rows              the plan's _Status_ rows, JSON, for sessions to judge
 //   node rotate-front.ts facts <main> <.loops> <rotate-into.sh's arguments…>
-//       sessions' facts for one hand-over (rotateInto), handed the plan's landing mode and planner's model
+//       sessions' facts for one hand-over (rotateInto), handed the plan's landing mode and what the row says of its model
 //   node rotate-front.ts start <cwd> <rotate-into.sh's arguments…>
 //       lib.sh read_ahead's start (RISA-4615): machine.ts repo's answer for CWD, config.ts dump's and
 //       `facts`'s, in one process, as assignments (ahead_*) that name the folder and files each is for
@@ -19,10 +19,12 @@
 //       the slots' folder of MAIN's project)
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { IntoGiven } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 
+const require = createRequire(import.meta.url);
 const said = (key: string, value: string) => writeSync(1, `${key}\t${value.replace(/[\t\n]/g, " ")}\n`);
 
 /** What `backlog plans status` says of TOPIC's unsaved edits in DIR, a line each; none when it can't be read. */
@@ -85,7 +87,7 @@ async function plan(topic: string, main: string, dir: string, file: string, midW
   said("rows", JSON.stringify(rows));
 }
 
-/** What planning knows of a session's topic, each loaded only when it is asked for. */
+/** What other areas know of a session's topic, each loaded only when it is asked for. */
 export const intoGiven: IntoGiven = {
   runsThrough: async (loops, topic) => {
     const { planFileIn, runsThrough } = await import("../planning/door.ts");
@@ -98,10 +100,9 @@ export const intoGiven: IntoGiven = {
       return false;
     }
   },
-  plannerFlags: async (topic, main) => {
-    await import("../config/config-or-exit.ts");
-    return (await import("../planning/door.ts")).plannerFlags(topic, main);
-  },
+  rowFacts: async (ask) => (await import("./start-facts.ts")).rowFacts(ask),
+  machine: () =>
+    (require("./start-facts.ts") as typeof import("./start-facts.ts")).machineOrNull(process.env),
 };
 
 /** Sessions' facts of the hand-over ARGS name, its door loaded only for them: rotate.sh's `plan` stays light. */

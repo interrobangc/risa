@@ -54,6 +54,9 @@ export { AGENT_CLI_VAR, CONTEXT_LINK, DEFAULT_HOOK, ONE_SHOT_TURN_LINE, headless
 export { inboxModel, keptModel } from "./kept-model.ts";
 export { modelProblems, programFor, startRefusal } from "./program-choice.ts";
 export type { ProgramChoice } from "./program-choice.ts";
+export { goesOn, savedFacts, startsAfresh } from "./saved-conversation.ts";
+export { startChoice } from "./start-choice.ts";
+export type { RowAsk, RowFacts, StartAsk, StartChoice } from "./start-choice.ts";
 export { heartbeatDirOf, readHeartbeats, recordHeartbeat, sessionPidFor } from "./heartbeat.ts";
 export { NO_HAND_OVER, handOver, ownCall } from "./hand-over.ts";
 export { hookSession } from "./hook-session.ts";
@@ -63,7 +66,7 @@ export { downIdle, idleBack, idleDownTopics, idleEndOf, namesNothing } from "./i
 export type { IdleEnd } from "./idle-end.ts";
 export { inboxDirOf, inboxUntrusted } from "./inbox-place.ts";
 export { runningLanes } from "./running-lanes.ts";
-export { releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
+export { modelByWords, releaseAsk, releaseCommand, releaseScript, scriptLoops } from "./release-script.ts";
 export { sweepMain } from "./tabs.ts";
 export { byHere } from "./written-by.ts";
 export { keepsOneWait, oneWaiter, waitCommand } from "./wait-words.ts";

@@ -10,11 +10,11 @@ export type Occasion = "open" | "reopen" | "rotate" | "request" | "job";
 /**
  * What may name a role's model, tried in the order a rule lists them, before its usual one:
  *   - `machine`: the machine's `agents` entry for the role;
- *   - `asked`: the model a person or a program named for this one start;
+ *   - `asked`: the model a person or a program named for this start, or for an earlier one of the session;
  *   - `flags`: the topic row's flags (the rule's `flags`);
  *   - `configured`: the setting that names this role's model (the inbox's, the tender's);
  *   - `flagged`: on a row with the rule's `flag`, the `configured` setting, else the usual one;
- *   - `recorded`: the model the session last ran on.
+ *   - `recorded`: the model the session last ran on, unless a row's setting since taken off put it there.
  */
 export type Source = "machine" | "asked" | "flags" | "configured" | "flagged" | "recorded";
 
@@ -115,9 +115,10 @@ const job = (model: string | null, flags?: ModelRule["flags"]): ModelRule => ({
   ...(flags ? { flags } : {}),
 });
 
-/** Each role's models on a provider Risa names none for: the machine's, else the session's last. */
+/** Each role's models on a provider Risa names none for: the one asked for, else the machine's, else the session's last; a job's, the machine's first. */
 export const OTHER: Rules = {
-  otherwise: { usual: null, from: ["machine", "asked", "recorded"] },
+  job: { usual: null, from: ["machine", "asked", "recorded"] },
+  otherwise: { usual: null, from: ["asked", "machine", "recorded"] },
 };
 
 /** What every session may run without asking: the reader each of Risa's skills opens with. */
@@ -172,12 +173,15 @@ const orchestrator = role("prd", {
   kind: "prd",
   names: { lead: "prd-", topic: true },
   as: { project: "orchestrator" },
-  // A lander row's setting first; then the row's model flag, which wins over the model it last ran
-  // on, so a flag set while it runs counts from its next fresh start or hand-over (a resume keeps its model).
+  // The row (a lander row's setting, then its model flag) wins over the model it last ran on, so a flag set
+  // while it runs counts from its next fresh start or hand-over (a resume keeps its model).
   models: {
-    open: { usual: OPUS, from: ["flagged", "flags"], flag: "lander", flags: BUILDER_FLAGS },
-    reopen: { usual: OPUS, from: ["flagged", "flags", "recorded"], flag: "lander", flags: BUILDER_FLAGS },
-    otherwise: { usual: OPUS, from: ["flags", "recorded"], flags: BUILDER_FLAGS },
+    otherwise: {
+      usual: OPUS,
+      from: ["asked", "flagged", "flags", "recorded"],
+      flag: "lander",
+      flags: BUILDER_FLAGS,
+    },
   },
   limits: { soft: 120 * K, urgent: 175 * K, hard: 225 * K },
   limitsSet: true,
@@ -189,10 +193,7 @@ const topicPlanner = role("plan", {
   kind: "plan",
   names: { lead: "plan-", topic: true },
   as: { project: "planner", machine: "topic-planner" },
-  models: {
-    rotate: { usual: OPUS, from: ["recorded", "flags"], flags: PLANNER_FLAGS },
-    otherwise: { usual: OPUS, from: ["flags"], flags: PLANNER_FLAGS },
-  },
+  models: { otherwise: { usual: OPUS, from: ["asked", "flags", "recorded"], flags: PLANNER_FLAGS } },
   limitsSet: true,
   drops: EVERYTHING,
   settings: CONTEXT,
@@ -202,10 +203,7 @@ const backlog: Entry = {
   kind: "backlog",
   names: { own: "backlog", lead: "backlog-" },
   as: { project: "backlog" },
-  models: {
-    rotate: { usual: null, from: ["recorded"] },
-    otherwise: { usual: OPUS, from: ["recorded"] },
-  },
+  models: { otherwise: { usual: OPUS, from: ["asked", "recorded"] } },
   limits: TALK_LIMITS,
   limitsSet: true,
   tools: { claude: { allowed: BACKLOG_TOOLS, only: "any" } },
@@ -234,7 +232,7 @@ export const ROLES = {
   hotfix: role("hotfix", {
     kind: "hotfix",
     names: { lead: "hotfix-", topic: true },
-    models: { otherwise: { usual: OPUS, from: ["recorded"] } },
+    models: { otherwise: { usual: OPUS, from: ["asked", "recorded"] } },
     attended: "starter",
   }),
   slice: role("slice", {
@@ -250,7 +248,7 @@ export const ROLES = {
   task: role("task", {
     ...backlog,
     names: { lead: "task-" },
-    models: { request: { usual: SONNET }, otherwise: { usual: OPUS, from: ["recorded"] } },
+    models: { otherwise: { usual: SONNET, from: ["asked", "recorded"] } },
     attended: false,
     handsOff: null,
   }),
