@@ -576,12 +576,23 @@ describe("rule 2: dead sessions", () => {
 });
 
 describe("rule 3: busy", () => {
-  it("stops starts and plans, with the reason", () => {
-    const p = go({ busy: true, rows: [row("a", "planned"), row("b", "to-write", { waiting: 2 })] });
-    expect(p.action).toBe("none");
-    expect(p.why).toBe("the machine is busy");
+  it("stops starts, with the reason, and never a plan, whatever start waits before it (RISA-5621)", () => {
+    const rows = [row("a", "planned"), row("b", "to-write", { waiting: 2 })];
+    const p = go({ busy: true, rows });
+    expect(p).toMatchObject({ action: "plan", topic: "b" });
     expect(whyOf(p, "a")).toBe("the machine is busy");
-    expect(whyOf(p, "b")).toBe("the machine is busy");
+    expect(go({ rows })).toMatchObject({ action: "start", topic: "a" });
+    expect(go({ busy: true, rows: [rows[0]] })).toMatchObject({ action: "none", why: "the machine is busy" });
+  });
+
+  it("asks of a planner that keeps failing, never of the start that waits", () => {
+    const rows = [row("a", "planned"), row("b", "to-write", { waiting: 2 })];
+    const stuck = { busy: true, rows, reopens: { "prd-a": 3 }, planRestarts: { b: 3 } };
+    expect(go({ ...stuck, codexFailed: { "prd-a": "no" } })).toMatchObject({ action: "plan", topic: "b" });
+    expect(go({ ...stuck, codexFailed: { "plan-b": "no" } })).toMatchObject({
+      action: "ask",
+      session: "plan-b",
+    });
   });
 
   it("doesn't stop a reopen", () => {
@@ -1260,7 +1271,7 @@ describe("nothing to do, and the reasons", () => {
     ]);
 
     const busy = go({ ...facts, busy: true });
-    expect(whyOf(busy, "d")).toBe("the machine is busy");
+    expect(busy).toMatchObject({ action: "plan", topic: "d" });
 
     expect(formatPick(p)).toEqual([
       "plan d: 1 waiting, no plan yet (the lookahead leaves out 1 planned on a running topic's hot files)",
@@ -1272,7 +1283,6 @@ describe("nothing to do, and the reasons", () => {
       "  c: on hold",
       "  e: no waiting items",
     ]);
-    expect(formatPick(busy)[0]).toBe("nothing: the machine is busy");
   });
 
   it("a worktree with no registry row is still reported", () => {

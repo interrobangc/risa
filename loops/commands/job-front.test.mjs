@@ -1,11 +1,11 @@
 // `risa job start` with a landing: which command is waited on until it says it has begun
 // (jobs/control.ts), on a stand-in `risa` that says so once a file is there.
 // Tests ./job-front.ts
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
-import { readRecord, readRecords } from "../jobs/record.ts";
+import { patchRecord, readRecord, readRecords } from "../jobs/record.ts";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
 useJobs();
@@ -162,6 +162,37 @@ describe("a heavy command (RISA-5772)", () => {
     await until(() => readRecords(dir).every((r) => r.state === "failed"));
     for (const r of readRecords(dir))
       expect(readFileSync(join(dir, `${r.id}.log`), "utf8")).toMatch(/^check=/m);
+  });
+
+  it("one to be started again runs under its caller's lease, and takes its own once that is gone (RISA-5810)", async () => {
+    const { vitest, more } = stand();
+    // Its caller's, this process's, in the one slot: a lease of its own would wait on it.
+    const slot = join(dir, "leases", "check", "1");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(join(slot, "name"), `worktree=lamp\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
+    const under = {
+      ...more,
+      RISA_CHECK_SLOTS: "1",
+      RISA_FREE_CORES: "2",
+      RISA_LEASE_RUN: String(process.pid),
+    };
+    const args = ["--rearm", "--then", `'${vitest}' run apps/api`, "--", vitest, "run", "apps/web"];
+    const r = front(["run", ...args], under);
+    expect([r.status, r.stderr.includes("waits its turn")], r.stdout).toEqual([3, false]);
+    expect(r.stdout.match(/^check=.*$/gm)).toEqual(["check=pnpm check", "check=pnpm check"]);
+    expect(r.stdout).toMatch(/ran run apps\/web[^]*ran run apps\/api/);
+
+    // Its runner lost, the tick starts it again, with no lease of anyone's.
+    rmSync(slot, { recursive: true });
+    const [job] = readRecords(dir);
+    rmSync(join(dir, `${job.id}.exit`));
+    const lost = { state: "running", ended: undefined, exit: undefined, runnerPid: 999999, pid: 999999 };
+    // An exit once read is kept in the record: a job cut off has none, nor its follow-up.
+    patchRecord(dir, job.id, { ...lost, then: { cmd: job.then.cmd }, ...{ commandExit: undefined } });
+    expect(front(["tick"], more).stdout).toContain(`re-armed ${job.id}`);
+    await until(() => readRecord(dir, job.id).then?.exit === 3 && readRecord(dir, job.id).state === "failed");
+    const again = readFileSync(join(dir, `${job.id}.log`), "utf8").split("--- re-armed")[1] ?? "";
+    expect(again.match(/^check=.*vitest.* run apps\/(web|api)$/gm)).toHaveLength(2);
   });
 
   it("is queued as a follow-up too, its words and the job's exit kept", () => {

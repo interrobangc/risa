@@ -114,7 +114,6 @@
 //                                           variable on stderr, exit 3
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -128,12 +127,12 @@ import {
 } from "./config.ts";
 import { SETTING_GROUPS } from "./settings.ts";
 import { DEFAULT_PROGRAM, namesOf, programIds } from "./names.ts";
+import { MACHINE_DIR, MACHINE_NAME, machineConfigPath, machineHome } from "../shared/machine-path.ts";
 
 type Env = Record<string, string | undefined>;
 
 /** The file's name, and its folder under the home: here and in lib.sh's machine_file. */
-export const MACHINE_NAME = "machine.json";
-export const MACHINE_DIR = ".risa";
+export { MACHINE_DIR, MACHINE_NAME, machineConfigPath, machineHome };
 /** The variable that turns the switch on for one process. */
 export const WORK_VAR = "RISA_WORK_SELF";
 
@@ -515,16 +514,6 @@ export function machineProblems(top: unknown): string[] {
     }
   });
   return problems;
-}
-
-/** ENV's folder of the machine's own files, `~/.risa`. */
-export const machineHome = (env: Env = process.env): string => join(env.HOME || homedir(), MACHINE_DIR);
-
-/** Where the machine config is, or null when RISA_MACHINE_CONFIG is set empty (none). */
-export function machineConfigPath(env: Env = process.env): string | null {
-  if (env.RISA_MACHINE_CONFIG !== undefined)
-    return env.RISA_MACHINE_CONFIG ? resolve(env.RISA_MACHINE_CONFIG) : null;
-  return join(machineHome(env), MACHINE_NAME);
 }
 
 /**
