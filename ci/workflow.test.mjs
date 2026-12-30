@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { VERDICT_ARTIFACT, VERDICT_FILE, WORKFLOW_NAME } from "./ci-io.mjs";
 import { readVerdict, verdictLines } from "./ci-runs.mjs";
 import { releasePasses } from "./gate.mjs";
+import { staticDone } from "./ci-gate.mjs";
 import { MAX_TESTS, buildVerdict, writeVerdict } from "./write-verdict.mjs";
 import { STATIC_SCRIPTS } from "../loops/checks/static-all.ts";
 
@@ -1070,6 +1071,27 @@ describe("a verdict from the shards' reports", () => {
     expect(broken.kind).toBe("file");
     expect(broken.failed.unnamedJobs).toEqual(["static"]);
     expect(buildVerdict({ ...base, ...flaky, shards: 3 }).kind).toBe("file");
+  });
+
+  it("names a cancelled or skipped static job, whatever the tests did, so it never counts as made (RISA-5811)", () => {
+    const base = { commit: SHA, runId: "11", tier: "unit", jobs: ["check"], shards: 2 };
+    const flaky = { report: [failing, clean], rerun: [report([[A, { "a one": "passed" }]])] };
+    for (const staticOutcome of ["cancelled", "skipped"]) {
+      const flake = buildVerdict({
+        ...base,
+        ...flaky,
+        outcome: "failure",
+        staticOutcome,
+        testOutcome: "failure",
+      });
+      expect([flake.kind, flake.infra.jobs, staticDone(flake)]).toEqual(["flake", ["static"], false]);
+      const alone = buildVerdict({ ...base, outcome: "cancelled", staticOutcome, testOutcome: "success" });
+      expect([alone.kind, alone.infra.jobs]).toEqual(["infra", ["static"]]);
+      const both = buildVerdict({ ...base, outcome: "cancelled", staticOutcome, testOutcome: "cancelled" });
+      expect(both.infra.jobs).toEqual(["static", "test"]);
+    }
+    const made = buildVerdict({ ...base, ...flaky, outcome: "failure", staticOutcome: "success" });
+    expect([made.kind, staticDone(made)]).toEqual(["flake", true]);
   });
 
   it("stays green when a passing run's tier total is over its ceiling, its breaches naming the files that grew", async () => {
