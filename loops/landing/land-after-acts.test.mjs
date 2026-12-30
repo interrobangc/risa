@@ -15,14 +15,12 @@ import {
   useLandHub,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
-import { useCompileCache } from "../test-support/compile-cache.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { journalOf } from "./journal-store.ts";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
 useLandRepo();
-const compileCache = useCompileCache();
 
 describe("the steps past a merge, from a journal", () => {
   const folder = () => join(root, "landing");
@@ -60,7 +58,6 @@ describe("the steps past a merge, from a journal", () => {
       encoding: "utf8",
       env: {
         ...process.env,
-        ...compileCache(root),
         RISA_NOTICES_DIR: join(root, "notices"),
         RISA_LANDING_DIR: folder(),
       },
