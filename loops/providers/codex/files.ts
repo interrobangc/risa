@@ -133,16 +133,25 @@ export function codexTurnsSession(file: string): string | null {
 
 /** The ext of a turns file the publisher set aside (offload-hub-turns-3), up to its stamp. */
 const ASIDE_EXT = "turns.aside-";
+/** The same of one that later turns went past (RISA-6070): a release before v0.64.0 would take it for sent, and remove it, so it doesn't know the name. */
+const PASSED_EXT = "turns.passed-";
 
 /** A gone session's turns file set aside under STAMP, for the publisher to send and remove. */
 export function codexAsideFile(dir: string, name: string, stamp: string): string {
   return codexFileOf(dir, name, `${ASIDE_EXT}${stamp}.jsonl`);
 }
 
-/** The session an aside turns file's base name FILE belongs to, or null when it is none. */
+/** The same for one that later turns go past. */
+export function codexPassedFile(dir: string, name: string, stamp: string): string {
+  return codexFileOf(dir, name, `${PASSED_EXT}${stamp}.jsonl`);
+}
+
+/** Whether the base name FILE is such a one's. */
+export const isCodexPassed = (file: string) => file.includes(codexFileOf("", "", PASSED_EXT));
+
+/** The session an aside or a passed turns file's base name FILE belongs to, or null when it is none. */
 export function codexAsideSession(file: string): string | null {
-  const mark = codexFileOf("", "", ASIDE_EXT);
-  const at = file.lastIndexOf(mark);
+  const at = Math.max(...[ASIDE_EXT, PASSED_EXT].map((ext) => file.lastIndexOf(codexFileOf("", "", ext))));
   return at > 0 && file.endsWith(".jsonl") ? file.slice(0, at) : null;
 }
 

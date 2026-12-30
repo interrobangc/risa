@@ -98,6 +98,8 @@ it("leaves an unseen file alone when the project scan failed", async () => {
 it("recognizes only plain Codex turns filenames with a session name", () => {
   expect(turnFiles.session(turnFiles.file("", session))).toBe(session);
   expect(turnFiles.session(turnFiles.aside("", session, "123"))).toBeNull();
+  expect(turnFiles.session(turnFiles.passed("", session, "123"))).toBeNull();
+  expect(turnFiles.asideSession(turnFiles.passed("", session, "123"))).toBe(session);
   expect(turnFiles.session(turnFiles.draft("", session))).toBeNull();
   expect(turnFiles.session(".codex.turns.jsonl")).toBeNull();
 });

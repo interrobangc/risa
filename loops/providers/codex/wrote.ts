@@ -10,6 +10,8 @@ import type { RunTurn, UsageLog, Written } from "../transcripts.ts";
 import {
   codexAsideFile,
   codexAsideSession,
+  codexPassedFile,
+  isCodexPassed,
   codexChatFile,
   codexDraftFile,
   codexTurnsFile,
@@ -76,6 +78,8 @@ export const wrote: Written = {
     session: codexTurnsSession,
     draft: codexDraftFile,
     aside: codexAsideFile,
+    passed: codexPassedFile,
+    isPassed: isCodexPassed,
     asideSession: codexAsideSession,
   },
   turns: (file, { log = (line: string) => console.error(line), ...opts } = {}) =>

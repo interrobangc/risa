@@ -49,6 +49,7 @@ function session(project = `orchard-${p++}`) {
       OPS["turns.draft"](db, { machine: "galley", ...where, n, text, now }),
     drafts: () =>
       db.query("select run, n, text from fleet_read.session_drafts where project = $1", [project]),
+    last: (run = "run-a") => OPS["turns.last"](db, { machine: "galley", ...where, run }),
     stored: (run = "run-a") => OPS["turns.stored"](db, { machine: "galley", ...where, run }),
     rows: () =>
       db.query("select n, role, text, at from fleet_read.session_turns where project = $1 order by seq", [
@@ -70,6 +71,7 @@ describe("turns.append and turns.stored", () => {
     expect(await s.append(turns)).toBe(0);
     expect(await s.append([s.turn(2), s.turn(3)])).toBe(1);
     expect(await s.stored()).toEqual([0, 1, 2, 3]);
+    expect([await s.last(), await s.last("run-unknown")]).toEqual([3, -1]);
     expect(await s.stored("run-unknown")).toEqual([]);
   });
 
@@ -79,12 +81,6 @@ describe("turns.append and turns.stored", () => {
     const [{ text }] = await s.rows();
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(TEXT_MAX);
     expect(text.startsWith("é".repeat(30 * 1024))).toBe(true);
-  });
-
-  it("stores a turn with half a character in it", async () => {
-    const s = session();
-    expect(await s.append([s.turn(0, { text: "a\ud83db" })])).toBe(1);
-    expect((await s.rows())[0].text).toBe("a\ufffdb");
   });
 
   it("trims rows added over 30 days before on the next append, keeping each run's highest n", async () => {

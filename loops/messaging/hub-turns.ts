@@ -10,12 +10,13 @@
 // - turns.append({ machine, turns, now? }): in one transaction inserts each turn not yet stored,
 //   in TURNS' order (so seq follows it), its text cut to TEXT_MAX bytes with a marker; notifies
 //   the channel `turns` with each project that gained a row; deletes the rows added over
-//   KEEP_DAYS days before NOW, but never a run's highest-n row (RISA-4230: what is known of a
-//   run outlives its trimming). Returns how many it added.
+//   KEEP_DAYS days before NOW, but never a run's highest-n row (turns.last answers from it, so a
+//   restarted tender never re-sends a trimmed run, RISA-4230). Returns how many it added.
 //   It also deletes each draft its added rows overtake (same machine, project, session and run,
 //   an added n at least the draft's), notifying `drafts` with its project.
 //   A conversation of run_logs (hub-run-turns.ts) that gains a turn from before its project was last switched on to
 //   phone chat is no longer caught up there: what was said until then may be here alone.
+// - turns.last({ machine, project, session, run }): the highest n stored for that run, -1 with none. Older releases'.
 // - turns.stored({ machine, project, session, run }): every n stored for that run, lowest first (a restarted tender
 //   sends the others; one number for all below it would hide a turn that came late, RISA-6070).
 // - turns.draft({ machine, project, session, run, n, text, now? }): a reply's text so far, one
@@ -25,7 +26,7 @@
 //   transaction; it deletes drafts not updated for DRAFT_DAYS before NOW. Returns whether the
 //   session's row changed. Only finished turns are kept: a draft is never history.
 //
-// Each refuses a missing machine (and turns.stored a missing project, session or run) and answers
+// Each refuses a missing machine (and turns.last and turns.stored a missing project, session or run) and answers
 // HubOld on a hub below the session-turns migration (turns.draft: session-drafts).
 import { HubOld, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { Db, Tx } from "../store/hub-db.ts";
@@ -89,9 +90,9 @@ const ROLES = new Set(["user", "assistant"]);
 const isText = (v: any): v is string => typeof v === "string" && v !== "";
 const nowOf = (a: any) => (a?.now ? new Date(a.now).toISOString() : new Date().toISOString());
 
-/** TEXT as stored: no NUL and no half of a character (Postgres refuses both), at most TEXT_MAX bytes. */
+/** TEXT as stored: no NUL (Postgres text refuses it), at most TEXT_MAX bytes. */
 export function storedText(text: string): string {
-  const clean = text.replaceAll("\u0000", "").toWellFormed();
+  const clean = text.replaceAll("\u0000", "");
   const bytes = new TextEncoder().encode(clean);
   if (bytes.length <= TEXT_MAX) return clean;
   const room = new Uint8Array(TEXT_MAX - new TextEncoder().encode(CUT_MARKER).length);
@@ -175,9 +176,9 @@ async function appendTurns(db: Db, a: any) {
   });
 }
 
-async function storedTurns(db: Db, a: any) {
+async function storedTurns(db: Db, a: any, op = "turns.stored"): Promise<number[]> {
   for (const k of ["machine", "project", "session", "run"])
-    if (!isText(a?.[k])) throw new Error(`turns.stored: no ${k}`);
+    if (!isText(a?.[k])) throw new Error(`${op}: no ${k}`);
   await needTurns(db);
   const rows = await db.query(
     `select n from session_turns
@@ -186,6 +187,8 @@ async function storedTurns(db: Db, a: any) {
   );
   return rows.map((r) => Number(r.n));
 }
+
+const lastTurn = async (db: Db, a: any) => (await storedTurns(db, a, "turns.last")).at(-1) ?? -1;
 
 async function draftTurn(db: Db, a: any) {
   for (const k of ["machine", "project", "session", "run"])
@@ -225,6 +228,7 @@ async function draftTurn(db: Db, a: any) {
 /** The turn log's operations, by name (hub-ops.ts OPS): async (db, args) → a JSON value. */
 export const turnsOps = {
   "turns.append": appendTurns,
-  "turns.stored": storedTurns,
+  "turns.last": lastTurn,
+  "turns.stored": (db: Db, a: any) => storedTurns(db, a),
   "turns.draft": draftTurn,
 };

@@ -62,6 +62,10 @@ export type TurnFiles = {
   session(base: string): string | null;
   draft(dir: string, name: string): string;
   aside(dir: string, name: string, stamp: string): string;
+  /** The path of one set aside that later turns go past: a name no release takes for sent by a run's highest number. */
+  passed(dir: string, name: string, stamp: string): string;
+  isPassed(base: string): boolean;
+  /** The session a file set aside is the turns of, a passed one too; null for any other. */
   asideSession(base: string): string | null;
 };
 

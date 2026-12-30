@@ -1,14 +1,16 @@
 // Turns that stay off the hub (turn-publish.ts, RISA-6070). What fails for STUCK_MS on end for a reason of its own (a
-// turn the hub refuses, a file or a folder that can't be read; never the hub's being out) is told once, beside the
-// scan, and again STUCK_MS later where that failed. It is tried at each scan as before, but what is said later in its
-// session's name waits for it no more.
+// turn the hub refuses, a file or a folder that can't be read; never the hub's being out) is told, beside the scan,
+// and again each day it goes on, or STUCK_MS later where the telling failed. It is tried at each scan as before.
 import { unserved } from "../store/hub-db.ts";
 
 /** How long a source fails on end before it is told, and between two tries at telling. */
 export const STUCK_MS = 10 * 60_000;
 
-/** What fails: SINCE when on end, its LAST failure, and when it was last told or its telling tried (told: Infinity). */
-export type Stuck = { since: number; last: number; toldAt?: number };
+/** How long after a telling the same is told again. */
+const DAY_MS = 24 * 60 * 60_000;
+
+/** What fails: SINCE when on end, no outage of the hub counted, its LAST failure, and from when on it is to be told (again). */
+export type Stuck = { since: number; last: number; tellFrom: number };
 /** Whose turns a failure keeps from the hub (no session: every Codex one of the project), and the FILE or folder. */
 export type Held = { project: string; session?: string; file: string };
 /** One stuck, as it is told. */
@@ -37,18 +39,20 @@ export function stuckNotes({
 }) {
   // One that last failed long ago is over, its file gone, or its next failure is a new one.
   for (const [who, s] of stuck) if (now - s.last > STUCK_MS) stuck.delete(who);
+  const due = new Map<string, StuckTurns>();
   /** WHO failed with E, which keeps the turns of WHAT from the hub. */
   const failed = (who: string, what: Held, e: unknown) => {
-    if (!ownFault(e)) return;
-    const s: Stuck = stuck.get(who) ?? { since: now, last: now };
+    const s: Stuck = stuck.get(who) ?? { since: now, last: now, tellFrom: 0 };
+    if (!ownFault(e)) {
+      // The hub's outage is no time of its own; one that was stuck before it still is.
+      if (now - s.since < STUCK_MS) s.since += now - s.last;
+      s.last = now;
+      return;
+    }
     s.last = now;
     stuck.set(who, s);
-    if (now - s.since < STUCK_MS || now - (s.toldAt ?? -Infinity) < STUCK_MS) return;
-    s.toldAt = Infinity;
-    const why = e instanceof Error ? e.message : String(e);
-    void tell({ ...what, why, since: s.since }).then((told) => {
-      if (!told) s.toldAt = now;
-    });
+    if (now - s.since < STUCK_MS || now < s.tellFrom) return;
+    due.set(who, { ...what, why: e instanceof Error ? e.message : String(e), since: s.since });
   };
   return {
     /** WORK's answer; its failure, thrown on, is noted as WHO's, which keeps the turns of WHAT from the hub. */
@@ -62,7 +66,27 @@ export function stuckNotes({
         throw e;
       }
     },
-    /** Whether WHO has failed for so long that nothing waits for it any more. */
+    /** WHO's failures so far (HAD) are TO's: its file is FILE now. */
+    move(who: string, { to, file, had = stuck.get(who) }: { to: string; file: string; had?: Stuck }) {
+      stuck.delete(who);
+      if (had) stuck.set(to, had);
+      const what = due.get(who);
+      due.delete(who);
+      if (what) due.set(to, { ...what, file });
+    },
+    /** Tells what is due, by the names the files have at the scan's end. */
+    tellDue() {
+      for (const [who, what] of due) {
+        const s = stuck.get(who);
+        if (!s) continue;
+        s.tellFrom = Infinity;
+        void tell(what).then((told) => {
+          s.tellFrom = now + (told ? DAY_MS : STUCK_MS);
+        });
+      }
+    },
+    of: (who: string) => stuck.get(who),
+    /** Whether WHO has failed for so long that nothing is to wait for it any more. */
     isStuck: (who: string) => now - (stuck.get(who)?.since ?? now) >= STUCK_MS,
   };
 }
