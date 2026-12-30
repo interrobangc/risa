@@ -129,6 +129,10 @@ describe("commands/new.sh slice and the committed plan", () => {
       const gitDir = git(join(loops, dir), "rev-parse", "--absolute-git-dir");
       expect(existsSync(join(gitDir, "risa-plans"))).toBe(false);
     }
+    // A new fixes topic's builder has a plan to read: the skeleton, committed on its branch (RISA-6003).
+    const wt = join(loops, "fixes-z");
+    expect(git(wt, "show", "HEAD:plans/fixes-z-plan.md")).toMatch(/^# Plan: fixes-z\n[\s\S]*\n## Status\n/);
+    expect(git(wt, "status", "--porcelain")).toBe("");
   });
 
   it("prints a command's usage for <command> --help or -h, making nothing (RISA-1086)", () => {

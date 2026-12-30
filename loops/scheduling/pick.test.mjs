@@ -2026,7 +2026,7 @@ describe("a planned urgent row with a stranded claim and its triaged item on a d
   const stranded = {
     id: "B-1602",
     status: "in-progress",
-    notes: "- 2026-12-02 (agent): Hotfix hotfix-urgent-1602 opened by agent",
+    notes: "- 2026-12-02 (agent): Hotfix hotfix-urgent-1602 opened by agent on galley",
   };
   const triaged = { id: "B-1601", status: "triaged" };
 

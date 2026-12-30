@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { machineName } from "../config/machine-name.ts";
 import { toRows } from "../test-support/backlog-text.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { readBacklogOf } from "../test-support/dispatch-calls.ts";
@@ -164,7 +165,7 @@ describe("a tick's node children (RISA-3725)", () => {
           type: "bug",
           status: "in-progress",
           prd: "fixes-urgent",
-          notes: "- Hotfix hotfix-urgent-5 opened by the coordinator",
+          notes: `- Hotfix hotfix-urgent-5 opened by the coordinator on ${machineName()}`,
         },
       ]),
     );

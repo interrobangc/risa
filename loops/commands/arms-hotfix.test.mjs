@@ -17,7 +17,6 @@
 // (.loops/.hotfix-items) and the sessions records. A dead holder is a pid that has exited. No output
 // is compared as text. What the item's checks, its claim and a failed start do on a real
 // backlog is ../hotfix-cmd.test.mjs's, and not repeated here.
-import { machineName } from "../config/machine-name.ts";
 import {
   existsSync,
   lstatSync,
@@ -58,6 +57,8 @@ import { runGroup } from "../test-support/test-temp.mjs";
 const ID = `${SAMPLE.backlog.idPrefix}-7`;
 const RELEASE = "home/.risa/releases/v9.9.9";
 /** @type {string[]} */
+/** The machine every case runs on, as its claims name it. */
+const MACHINE = "galley";
 const KIND = ["--kind", "hotfix", "--topic", "x"];
 /** @type {[string, string, string[]]} */
 const HINT = ["hint", "opus", []];
@@ -83,7 +84,7 @@ const ADD = (/** @type {string} */ title, by = "agent") => [
   "--status",
   "in-progress",
   "--note",
-  `Hotfix hotfix-x opened by ${by} on ${machineName()}`,
+  `Hotfix hotfix-x opened by ${by} on ${MACHINE}`,
   "--anyway",
 ];
 /** The same item filed with no topic, where the project has no fixes-urgent row (RISA-3127). */
@@ -95,7 +96,7 @@ const SET = (by = "agent") => [
   ID,
   "status=in-progress",
   "--note",
-  `Hotfix hotfix-x opened by ${by} on ${machineName()}`,
+  `Hotfix hotfix-x opened by ${by} on ${MACHINE}`,
 ];
 const KINDS = { kind: "hotfix", topic: "x" };
 const BY_USER = { "hotfix-x": { ...KINDS, by: "user" } };
@@ -621,6 +622,7 @@ const harnessCase = (/** @type {HotfixCase} */ c) =>
     },
     env: (f) => ({
       RISA_MACHINE_CONFIG: join(f.root, "machine.json"),
+      RISA_MACHINE_NAME: MACHINE,
       STUB_SESSIONS: join(f.root, "sessions.json"),
       ...c.env,
     }),

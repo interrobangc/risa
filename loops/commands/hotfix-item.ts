@@ -222,7 +222,7 @@ function reserve(id: string, name: string, h: Here, env: Env, res: Reservation):
 
 /**
  * ASKED, the item given or restored, taken by the hotfix NAME: reserved (RES), then read; a done one, or one
- * a hotfix with a live worktree claimed, refuses. `claimed`: NAME itself claimed it already.
+ * a hotfix with a live worktree claimed, refuses. `claimed`: the claim in force, the last, is NAME's on this machine.
  */
 export function readItem(
   asked: string,
@@ -268,12 +268,11 @@ export function readItem(
     die(`hotfix: ${itemId} is done (${status}): nothing to fix`);
   if (status === "in-progress")
     for (const l of notes.split("\n")) {
-      const other = /.*Hotfix hotfix-([a-z0-9-]*) opened by .*/.exec(l)?.[1] ?? "";
-      if (other === "") continue;
-      if (other === name) {
-        claimed = true;
-        continue;
-      }
+      const by = /.*Hotfix hotfix-([a-z0-9-]+) opened by (?:.* on (\S+))?/.exec(l);
+      if (!by) continue;
+      const other = by[1];
+      claimed = other === name && by[2] === machineName(env);
+      if (other === name) continue;
       if (isDir(`${h.loops}/hotfix-${other}`))
         die(
           `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,

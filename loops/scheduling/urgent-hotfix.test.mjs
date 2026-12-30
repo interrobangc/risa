@@ -23,7 +23,7 @@ const triaged = (id) => ({ id, status: "triaged" });
 const claimed = (id, hotfix) => ({
   id,
   status: "in-progress",
-  notes: `- 2026-12-02 (agent): Hotfix hotfix-${hotfix} opened by agent`,
+  notes: `- 2026-12-02 (agent): Hotfix hotfix-${hotfix} opened by agent on galley`,
 });
 /** Done by the hotfix's checklist (`risa backlog done`) before `risa rm` removes its worktree. */
 const doneClaimed = (id, hotfix) => ({ ...claimed(id, hotfix), status: "done" });
@@ -68,9 +68,16 @@ describe("the urgent items and their hotfixes", () => {
 
   it("leaves a claim to the machine its hotfix was opened on (RISA-6003)", () => {
     const item = claimed("RISA-5", "urgent-5");
-    const f = facts({ urgentItems: [{ ...item, notes: `${item.notes} on galley` }] });
+    const f = facts({ urgentItems: [item] });
     expect(strandedClaims({ ...f, machine: "galley" })).toEqual(["RISA-5"]);
     expect(strandedClaims({ ...f, machine: "pantry" })).toEqual([]);
+    // Claimed again on another machine: the last claim is the one in force.
+    const again = { ...item, notes: `${item.notes}\n- Hotfix hotfix-other opened by agent on pantry` };
+    expect(strandedClaims({ ...f, urgentItems: [again], machine: "galley" })).toEqual([]);
+    expect(strandedClaims({ ...f, urgentItems: [again], machine: "pantry" })).toEqual(["RISA-5"]);
+    // An older release's note names no machine: nobody takes the item.
+    const old = { ...item, notes: "- Hotfix hotfix-urgent-5 opened by agent" };
+    expect(strandedClaims({ ...f, urgentItems: [old], machine: "galley" })).toEqual([]);
     const idle = { ...f, rows: [urgentRow({ state: "idle", waiting: 0 })] };
     expect(pick({ ...idle, machine: "pantry" }).action).toBe("none");
     expect(pick({ ...idle, machine: "galley" })).toMatchObject({ action: "start", topic: URGENT_TOPIC });

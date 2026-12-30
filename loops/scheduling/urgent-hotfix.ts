@@ -4,8 +4,9 @@
 //
 //   - urgentWaiting(facts): the urgent items waiting: triaged ones, and an in-progress one a
 //     hotfix claimed (its note `Hotfix hotfix-<name> opened by <who>`, prd.sh hotfix --item)
-//     whose worktree is gone: a stranded claim counts as waiting again. Only the machine the note
-//     names (`on <machine>`) can tell that its worktree is gone; on any other it is still claimed.
+//     whose worktree is gone: a stranded claim counts as waiting again. The last such note is the
+//     claim in force. Only the machine it names (`on <machine>`) can tell that its worktree is gone; on any
+//     other, and with none named (an older release's note), the item stays claimed.
 //   - strandedClaims(facts): those stranded claims alone; the pick counts them startable for a
 //     planned urgent row, whose waiting count has only triaged items (RISA-2175).
 //   - hotfixLanes(facts): the live hotfix-urgent-* worktrees whose session opened: with
@@ -30,7 +31,7 @@ export type UrgentFacts = {
   worktrees?: { name: string; branch: string }[];
   /** None given, the urgent row's waitingIds stand for the waiting ones. */
   urgentItems?: UrgentItem[];
-  /** This machine's name; none given, every claim is judged by the worktrees here. */
+  /** This machine's name; none given, every named claim is judged by the worktrees here. */
   machine?: string;
 };
 
@@ -62,14 +63,15 @@ export function strandedClaims(facts: UrgentFacts): string[] {
   return (facts.urgentItems ?? []).filter(isStranded).map((i) => i.id);
 }
 
-/** Whether an item is a stranded claim: in progress, every hotfix that claimed it opened on this machine and gone. */
+/** Whether an item is a stranded claim: in progress, last claimed by a hotfix of this machine, no hotfix of it live here. */
 const strandedTest = (facts: UrgentFacts) => {
   const live = liveNames(facts);
   return (i: UrgentItem) => {
     if (i.status !== "in-progress") return false;
     const by = claimsIn(i.notes);
-    const here = (machine: string | null) => !machine || !facts.machine || machine === facts.machine;
-    return by.length > 0 && by.every((c) => here(c.machine) && !live.has(`hotfix-${c.name}`));
+    const last = by.at(-1)?.machine;
+    if (!last || (facts.machine && last !== facts.machine)) return false;
+    return by.every((c) => !live.has(`hotfix-${c.name}`));
   };
 };
 
