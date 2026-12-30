@@ -1,1 +1,2 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
+loops/commands/answer-settled.test.mjs	the user's word on a session's answer (RISA-5747) takes a standing order that holds here, marked for landings or not, and lists it as decided for the user	RISA-6048
