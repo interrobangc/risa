@@ -41,7 +41,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { planningStore } from "../config/config.ts";
+import { checkoutRoot, planningStore } from "../config/config.ts";
 import { PLAN_KINDS, planFile, planHome, planPath, planText, writePlans } from "./plan-home.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { withLock } from "../shared/lock.ts";
@@ -166,13 +166,9 @@ function writeBase(dir: string, topic: string, base: Base): void {
  * written nothing.
  */
 export function withCopies<T>(dir: string, topic: string, fn: () => T): T {
-  let base: string;
-  try {
-    base = basePath(dir, topic);
-  } catch {
-    // fallback: in no git checkout no copy is pulled, so there is no other command to wait for
-    return fn();
-  }
+  // In no checkout no copy is pulled, so there is no other command to wait for. In one, a git that fails throws.
+  if (!checkoutRoot(dir)) return fn();
+  const base = basePath(dir, topic);
   mkdirSync(dirname(base), { recursive: true });
   // Longer than a holder that died keeps it.
   return withLock(`${base}.lock`, fn, { waitMs: 35_000, what: `${topic}'s plan copy`, Error: PlanError });

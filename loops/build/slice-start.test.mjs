@@ -736,6 +736,8 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       // What it is told to run prints its prompt once the plan is right, live as it is by then; another's agent is refused.
       const again =
         /run `(RISA_SLICE_OWN_START=1 .+? slice s 1 --continue)`/.exec(unread)?.[1] ?? "none told";
+      // By path the launching release's, whatever the worktree pins.
+      expect(again).toContain(`bash ${join(main, "loops/prompt.sh")} slice s 1`);
       writeFileSync(plan, later);
       const asked = (/** @type {string} */ line) =>
         // In its own worktree, as that session runs it.

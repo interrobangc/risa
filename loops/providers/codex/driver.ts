@@ -382,6 +382,8 @@ export async function drive(spec: DriverSpec): Promise<void> {
       if (r.op === "state") return { reply: { ok: true, state } };
       if (r.op === "input") return { reply: { ok: true, ...(await serial(() => input(String(r.text)))) } };
       if (r.op === "stop") {
+        if (r.pid !== undefined && r.pid !== process.pid)
+          return { reply: { ok: false, error: `the driver here is pid ${process.pid} now, not ${r.pid}` } };
         stopping = true;
         await serial(stop);
         return { reply: { ok: true }, after: () => void finish(0) };

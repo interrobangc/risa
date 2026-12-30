@@ -34,7 +34,8 @@ beforeEach(() => {
   root = realpathSync(testTempDir("card-test-"));
   dir = join(root, "asks");
   wt = join(root, "wt");
-  mkdirSync(join(wt, ".git"), { recursive: true });
+  mkdirSync(wt, { recursive: true });
+  execFileSync("git", ["init", "-q", wt]);
   mkdirSync(join(wt, "plans"));
 });
 
