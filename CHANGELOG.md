@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.63.0
+
 ### Changes a project may need to act on
 
 - **No session opens a question dialog any more,** in any project, away mode or not: a hook refuses each, as the console can't show one and its session takes no message until it is answered. A question comes as text, and is filed with `risa ask` after 30 seconds without an answer. A project whose preferences still allow dialogs takes that out (RISA-6062)
