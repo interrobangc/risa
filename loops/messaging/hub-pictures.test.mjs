@@ -83,6 +83,11 @@ describe("a message with pictures", () => {
       "update machine_facts set fact = $1::text::jsonb where machine = 'pantry'",
     ],
     [
+      "risa link of pantry",
+      "insert into machine_facts values ('pantry', 'dispatcher', '/mill', $1::text::jsonb || '{\"pin\": \"9.0.0\"}', now(), now() + interval '1 hour')",
+      "delete from machine_facts where kind = 'dispatcher' and $1::text is not null",
+    ],
+    [
       "worktree plan-a of pantry",
       "insert into machine_facts values ('pantry', 'dispatcher', '/mill', jsonb_build_object('pin', '9.0.0', 'worktrees', jsonb_build_array($1::text::jsonb || '{\"name\": \"plan-a\"}')), now(), now() + interval '1 hour')",
       "delete from machine_facts where kind = 'dispatcher' and $1::text is not null",
@@ -91,7 +96,9 @@ describe("a message with pictures", () => {
     "is refused while %s runs a release whose dump copies pictures; a text isn't",
     async (who, add, move) => {
       const project = await switchedProject(db);
-      const on = (/** @type {string} */ release) => [JSON.stringify({ release, pin: release })];
+      const on = (/** @type {string} */ release) => [
+        JSON.stringify({ release, pin: release, linked: release }),
+      ];
       await db.query(add, on("0.64.9"));
       const m = pictured([png()], { project });
       const { state, reason } = await send(m);
@@ -102,6 +109,33 @@ describe("a message with pictures", () => {
       expect((await send(pictured([png()], { project }))).state).toBe("queued");
     },
   );
+
+  it("is refused for a session whose courier doesn't say it gives pictures", async () => {
+    const project = await switchedProject(db);
+    const run = { project, name: "scout", program: "Claude", chat: true, mayTake: true };
+    const beat = (/** @type {object} */ more) =>
+      call("courier.beat", { machine: project, runs: [{ ...run, ...more }] });
+    await beat({});
+    const { state, reason } = await send(pictured([png()], { project }));
+    expect([state, [reason]]).toEqual(["refused", lineWith("too old")]);
+    await beat({ pictures: true });
+    expect((await send(pictured([png()], { project }))).state).toBe("queued");
+  });
+
+  it("comes after what was sent and could be taken while its pictures came in", async () => {
+    const project = await switchedProject(db);
+    const other = await connect(hub.url);
+    const [m, text] = [pictured([png()], { project }), envelope({ project })];
+    await db.tx(async (t) => {
+      // Its send's transaction, open as the text is sent.
+      await t.query("select now()");
+      await OPS["console.send"](other, text);
+      const inside = { query: t.query, exec: t.exec, tx: (/** @type {any} */ fn) => fn(t) };
+      await OPS["console.send"](/** @type {any} */ (inside), { ...m.e, data: m.data });
+    });
+    await other.end();
+    expect(ids(await call("console.take", takeAsk(project, { ready: [m.e.id] })))).toEqual([text.id, m.e.id]);
+  });
 
   it.each([
     ["image/jpeg", "ffd8ffe0"],
@@ -161,7 +195,7 @@ describe("the hub's copy", () => {
     await call("console.sweep", null);
     for (const m of [waits, ended, gone]) await send(m);
     expect(await call("console.strays", null)).toBe(0);
-    await db.query("update console_mail set state = 'claimed' where id = $1", [ended.e.id]);
+    await db.query("update console_mail set state = 'expired' where id = $1", [ended.e.id]);
     await db.query("delete from console_mail where id = $1", [gone.e.id]);
     expect(await call("console.strays", null)).toBe(2);
     expect(await call("console.sweep", null)).toBe(2);

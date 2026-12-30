@@ -78,13 +78,14 @@ const TAKE = `
 const [{ connect }, { OPS }] = await Promise.all([
   import(process.argv[1] + "/loops/store/hub-db.ts"), import(process.argv[1] + "/loops/store/hub-ops.ts")]);
 const db = await connect(process.argv[2]);
-const { rows } = await OPS["console.queued"](db, { projects: ["bakery"] });
-const got = await OPS["console.take"](db, JSON.parse(process.argv[3]));
+const [text, ask] = JSON.parse(process.argv[3]);
+const sent = await OPS["console.send"](db, text);
+const got = await OPS["console.take"](db, ask).catch((e) => ({ failed: e.message }));
 await db.end();
-console.log(JSON.stringify({ queued: rows.map((r) => [r.id, r.to]), given: got.messages.map((m) => m.id) }));
+console.log(JSON.stringify([sent.state, got]));
 `;
 
-it("a courier of v0.63.1, which knows no pictures, takes neither a message with some nor one sent after it", async () => {
+it("a courier of v0.63.1, which knows no pictures, gives neither a message with some nor one it sent after it", async () => {
   const old = unpackRelease("v0.63.1");
   onTestFinished(() => removeTemp(old));
   const files = ["-c", 'git -C "$1" archive "$2" db | tar -x -C "$3"', "unpack", REPO, "v0.63.1", old];
@@ -92,29 +93,25 @@ it("a courier of v0.63.1, which knows no pictures, takes neither a message with 
   runGroup("ln", ["-s", join(REPO, "node_modules"), join(old, "node_modules")], { encoding: "utf8" });
   const hub = await freshHub(testTempDir("old-release-pictures"));
   onTestFinished(hub.drop);
-  const { e, data } = pictured([png()], { project: "bakery" });
-  const later = envelope();
-  const before = await connect(hub.url);
-  await consoleOps["console.switch"](before, { project: "bakery" });
-  await consoleOps["console.send"](before, { ...e, data });
-  await consoleOps["console.send"](before, later);
-  await before.end();
-  const ask = JSON.stringify(takeAsk("bakery"));
-  const r = runGroup(process.execPath, ["--input-type=module", "-e", TAKE, old, hub.url, ask], {
-    encoding: "utf8",
-    env: childEnv({ PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG }),
-  });
-  expect(r.status, r.stderr).toBe(0);
-  expect(JSON.parse(r.stdout)).toEqual({
-    queued: [
-      [e.id, null],
-      [later.id, null],
-    ],
-    given: [],
-  });
   const db = await connect(hub.url);
-  const { messages } = await consoleOps["console.take"](db, takeAsk("bakery", { ready: [e.id] }));
-  const [row] = await db.query("select recipient from fleet_read.console_mail where id = $1", [e.id]);
-  await db.end();
-  expect([messages, row.recipient]).toEqual([[e, later], "scout"]);
+  onTestFinished(() => db.end());
+  const m = pictured([png()], { project: "bakery" });
+  await consoleOps["console.switch"](db, { project: "bakery" });
+  await consoleOps["console.send"](db, { ...m.e, data: m.data });
+  /** The old release sends TEXT, then takes. */
+  const oldTake = (/** @type {any} */ text) => {
+    const args = [old, hub.url, JSON.stringify([text, takeAsk("bakery")])];
+    const r = runGroup(process.execPath, ["--input-type=module", "-e", TAKE, ...args], {
+      encoding: "utf8",
+      env: childEnv({ PATH: process.env.PATH, RISA_CONFIG: process.env.RISA_CONFIG }),
+    });
+    expect(r.status, r.stderr).toBe(0);
+    return JSON.parse(r.stdout);
+  };
+  const [first, second] = [envelope(), envelope()];
+  expect(oldTake(first)).toEqual(["queued", { failed: expect.stringContaining(m.e.id) }]);
+  // The picture cancelled, its courier gives the texts again.
+  const { id, project, sentAt } = m.e;
+  await consoleOps["console.cancel"](db, { id, project, sentAt });
+  expect(oldTake(second)).toEqual(["queued", { messages: [first, second] }]);
 });

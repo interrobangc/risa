@@ -60,8 +60,8 @@ export function pictureFault({ type, sha256 }: Picture, bytes: Bytes): string | 
 
 /**
  * Who could still dump the hub by a release that copies the pictures too, or null: a project by the release it pins
- * (its digest), a machine by its state tender's, and a checkout or a worktree there by its own pin, else by the release
- * the machine's `risa` link runs. A courier needs no check: an older one never takes such a message.
+ * (its digest), a machine by its state tender's, and a checkout or a worktree there by its own pin, and the
+ * machine's `risa` link by what it runs. The link counts beside the pins: a command outside every checkout runs it.
  */
 async function olderRelease(t: Tx): Promise<string | null> {
   const rows = await t.query(
@@ -69,13 +69,16 @@ async function olderRelease(t: Tx): Promise<string | null> {
      union all
      select 'machine ' || machine, fact->>'release' from machine_facts where kind = 'tender' and expires_at > now()
      union all
-     select 'checkout ' || key || ' of ' || machine, coalesce(fact->>'pin', fact->>'linked')
+     select 'checkout ' || key || ' of ' || machine, fact->>'pin'
        from machine_facts where kind = 'dispatcher' and expires_at > now()
      union all
-     select 'worktree ' || (w->>'name') || ' of ' || machine, coalesce(w->>'pin', fact->>'linked')
+     select 'worktree ' || (w->>'name') || ' of ' || machine, w->>'pin'
        from machine_facts, jsonb_array_elements(
          case when jsonb_typeof(fact->'worktrees') = 'array' then fact->'worktrees' else '[]' end) w
        where kind = 'dispatcher' and expires_at > now()
+     union all
+     select 'the risa link of ' || machine, fact->>'linked'
+       from machine_facts where kind = 'dispatcher' and expires_at > now()
      order by who`,
   );
   const old = rows.find((r) => r.release && versionBelow(r.release, PICTURES_SINCE));
@@ -110,13 +113,6 @@ export async function picturesRefusal(t: Tx, pictures: Picture[], data: unknown)
     : null;
 }
 
-/** Whether a message no older courier may take waits for the session TO: one sent now must not pass it there. */
-export async function waitsApart(t: Tx, { project, to }: { project: string; to: string }): Promise<boolean> {
-  const apart =
-    "select 1 from console_mail where project = $1 and addressee = $2 and state = 'queued' limit 1";
-  return (await t.query(apart, [project, to])).length > 0;
-}
-
 /** MESSAGE's pictures DATA (picturesRefusal found nothing wrong with them), kept until it is no longer queued. */
 export async function putPictures(t: Tx, message: string, data: string[]): Promise<void> {
   for (const [n, text] of data.entries())
@@ -126,6 +122,8 @@ export async function putPictures(t: Tx, message: string, data: string[]): Promi
       // As Postgres reads it: of one spelling only.
       Buffer.from(text, "base64").toString("base64"),
     ]);
+  // Its place is of now: what was sent and taken while these came in, unseen by all, is before it.
+  await t.query("update console_mail set queued_at = clock_timestamp() where id = $1", [message]);
 }
 
 /** The pictures whose message isn't queued, or isn't there. */

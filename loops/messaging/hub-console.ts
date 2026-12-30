@@ -66,6 +66,8 @@ export type CourierRun = {
   /** Whether this machine may take for the name: no other machine's claim holds its topic. */
   mayTake: boolean;
   idle?: boolean;
+  /** Whether its courier gives pictures: one of an older release doesn't say. */
+  pictures?: boolean;
   /** Another name's conversation, which so takes nothing. */
   otherOwner?: string;
   /** Since when it has had turns the hub hasn't got (run-publish.ts). */
@@ -121,15 +123,12 @@ async function notify(t: Tx, rows: { project: string }[]) {
     await t.query("select pg_notify('console', $1)", [project]);
 }
 
-/** Whom row R is for: one that a courier of an older release must not take says it apart. */
-const toOf = (r: any): string | null => r.addressee ?? r.recipient;
-
 const standing = (r: any): Standing => ({
   state: r.state,
   id: r.id,
   reason: r.reason,
   project: r.project,
-  to: toOf(r),
+  to: r.recipient,
   queuedAt: isoOrNull(r.queued_at),
   endedAt: isoOrNull(r.ended_at),
   claimedAt: isoOrNull(r.claimed_at),
@@ -181,6 +180,8 @@ async function refusal(t: Tx, e: ConsoleEnvelope, data: unknown): Promise<string
     return `too long: ${e.text.length} characters, and a message takes at most ${MAX_CONSOLE_TEXT}`;
   const runs = await beatRuns(t, { project: e.project, name: e.to });
   if (runs.length && runs.every((r) => !r.chat)) return noChatWords(runs[0].program);
+  if (e.pictures && runs.length && runs.every((r) => !r.pictures))
+    return "the Risa on this session's machine is too old to take pictures";
   return pics.picturesRefusal(t, e.pictures ?? [], data);
 }
 
@@ -190,7 +191,7 @@ const sameEnvelope = (r: any, e: ConsoleEnvelope) =>
   (r.sig === null ||
     (r.version === e.version &&
       r.path === e.path &&
-      toOf(r) === e.to &&
+      r.recipient === e.to &&
       r.text === e.text &&
       new Date(r.sent_at).toISOString() === e.sentAt &&
       pics.samePictures(r.pictures, e.pictures) &&
@@ -210,16 +211,14 @@ async function send(db: Db, a: any): Promise<Standing> {
     }
     const why = await refusal(t, e, a.data);
     const pictures = e.pictures ? JSON.stringify(e.pictures) : null;
-    const isApart = pictures !== null || (await pics.waitsApart(t, e));
-    const sent = [e.id, e.version, e.path, e.project, isApart ? null : e.to, e.text, e.sentAt, e.sig];
+    const sent = [e.id, e.version, e.path, e.project, e.to, e.text, e.sentAt, e.sig];
     // A second attempt at the same moment waits here for the first to commit, then reads its row.
     const [made] = await t.query(
-      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at,
-         pictures, addressee)
+      `insert into console_mail (id, version, path, project, recipient, text, sent_at, sig, state, reason, ended_at, pictures)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text, case when $10::text is not null then now() end,
-         $11::text::jsonb, $12)
+         $11::text::jsonb)
        on conflict (id) do nothing returning *`,
-      [...sent, why ? "refused" : "queued", why, pictures, isApart ? e.to : null],
+      [...sent, why ? "refused" : "queued", why, pictures],
     );
     if (made && !why && e.pictures) await pics.putPictures(t, e.id, a.data);
     if (made) await notify(t, [made]);
@@ -297,7 +296,7 @@ const signedOf = (r: any): ConsoleEnvelope => ({
   path: r.path,
   project: r.project,
   id: r.id,
-  to: toOf(r) ?? "",
+  to: r.recipient,
   text: r.text,
   sentAt: new Date(r.sent_at).toISOString(),
   ...(r.pictures ? { pictures: r.pictures } : {}),
@@ -309,7 +308,8 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
   if (!Number.isFinite(a.room)) throw new Error("console.take: no room");
   await needConsole(db);
   return db.tx(async (t) => {
-    await t.exec(`set local statement_timeout = ${TAKE_TIMEOUT_MS}`);
+    // The second lets this release claim messages with pictures (036-console-pictures.sql).
+    await t.exec(`set local statement_timeout = ${TAKE_TIMEOUT_MS}; set local risa.pictures = 'on'`);
     // Two asks under one token are one take: the second waits, and finds it used.
     await t.query("select pg_advisory_xact_lock(hashtextextended($1, 5548))", [a.token]);
     const owner = await ownerOf(t, a, a.conversation);
@@ -322,7 +322,7 @@ async function take(db: Db, a: TakeAsk): Promise<TakeAnswer> {
     // A second taker waits for these rows, then finds them claimed and passes them over.
     const rows = await t.query(
       `select id, text, pictures from console_mail
-       where project = $1 and coalesce(addressee, recipient) = $2 and state = 'queued'
+       where project = $1 and recipient = $2 and state = 'queued'
          and sent_at > now() - make_interval(hours => $3)
        order by queued_at, id limit $4 for update`,
       [a.project, a.name, WAIT_HOURS, TAKE_ROWS],
@@ -409,7 +409,7 @@ async function refuse(db: Db, a: any): Promise<boolean> {
   return db.tx(async (t) => {
     const r = await rowOf(t, a.id, "for update");
     if (r?.state !== "queued") return false;
-    const elsewhere = await beatRuns(t, { project: r.project, name: toOf(r) ?? "" }, a.machine);
+    const elsewhere = await beatRuns(t, { project: r.project, name: r.recipient }, a.machine);
     if (elsewhere.some((run) => run.chat)) return false;
     await t.query("update console_mail set state = 'refused', reason = $2, ended_at = now() where id = $1", [
       a.id,
@@ -458,7 +458,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
     [asked],
   );
   const rows = await db.query(
-    `select id, project, recipient, addressee, queued_at, pictures from console_mail
+    `select id, project, recipient, queued_at, pictures from console_mail
      where state = 'queued' and sent_at > now() - make_interval(hours => $2)
        and project in (select jsonb_array_elements_text($1::text::jsonb)) order by queued_at, id`,
     [asked, WAIT_HOURS],
@@ -469,7 +469,7 @@ async function queued(db: Db, a: any): Promise<Queued> {
     rows: rows.map((r) => ({
       id: r.id,
       project: r.project,
-      to: toOf(r) ?? "",
+      to: r.recipient,
       queuedAt: new Date(r.queued_at).toISOString(),
       pictures: r.pictures ?? [],
     })),

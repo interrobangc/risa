@@ -104,6 +104,7 @@ export const beatRun = (run: SeenRun, behind: number | null = null): CourierRun 
   chat: run.chat,
   mayTake: run.mayTake,
   idle: run.turnAt === null,
+  pictures: true,
   ...(run.owner !== null && run.owner !== "ours"
     ? { otherOwner: `${run.owner.project}/${run.owner.name}` }
     : {}),

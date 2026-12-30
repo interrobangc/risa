@@ -68,7 +68,7 @@ it(
       const sent = [pictured([LOAF], { project }), pictured([LOAF], { project, to: "cook" })];
       for (const { e, data } of sent) await OPS["console.send"](db, { ...e, data });
       // Taken by an older release, which leaves its pictures.
-      await db.query("update console_mail set state = 'claimed' where id = $1", [sent[1].e.id]);
+      await db.query("update console_mail set state = 'expired' where id = $1", [sent[1].e.id]);
       return sent.map((m) => m.e);
     });
     // Fetched already, a day ago.
@@ -91,7 +91,7 @@ it(
       expect(left.map((/** @type {any} */ r) => r.message)).toEqual([waits.id]);
       const ask = takeAsk(waits.project, { ready: [waits.id] });
       expect((await OPS["console.take"](db, ask)).messages).toMatchObject([{ id: waits.id }]);
-      expect((await OPS["console.lookup"](db, stray)).state).toBe("claimed");
+      expect((await OPS["console.lookup"](db, stray)).state).toBe("expired");
     });
     expect(tidy({ pictures: collectPictures({ env }) })).toEqual({ safe: [], ask: [], kept: [] });
   },
