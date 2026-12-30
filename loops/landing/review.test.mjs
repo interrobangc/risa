@@ -373,6 +373,19 @@ describe("review.sh over commits after Codex's approval", () => {
     expect(existsSync(gh)).toBe(false);
   });
 
+  it("says it of a hotfix too, --json as not-needed (RISA-5778)", () => {
+    const head = docsOnly();
+    git("checkout", "-q", "-B", "hotfix/throwaway-y");
+    const r = runGroup("bash", ["loops/landing/review.sh", "hotfix/throwaway-y", "--wait", "1", "--json"], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: join(root, "gh.log") },
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+    expect(existsSync(join(root, "gh.log"))).toBe(false);
+  });
+
   // RISA-4567: a type `codexReview` turns off has no verdict to wait for; a fix topic's
   // exit is out of credits' (the lander then lands on the code skeptic's go).
   it.each([
