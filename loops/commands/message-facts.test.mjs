@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { processOf } from "../shared/processes.ts";
+import { HubDown } from "../store/hub-db.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
@@ -305,7 +306,23 @@ describe("a console's facts", () => {
       "prd-bran": { topic: "bran", live: false, idle: true },
       "prd-spelt": { topic: "spelt", live: false, idle: false },
     });
-    expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, null]);
+    expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, { lead: null }]);
+  });
+
+  it("say a lead that can't be read isn't known, a send's too, and nobody's where no hub is set (RISA-5465)", async () => {
+    const down = () => {
+      throw new HubDown("nothing listens");
+    };
+    const lost = { lead: null, unread: expect.stringMatching(/\S/) };
+    const log = () => {};
+    expect(consoleFacts(main, { env, hub: down, log }).lead()).toEqual(lost);
+    const facts = sendFacts(main, { env, hub: down, log });
+    for (const to of [null, "prd-oats"]) {
+      expect(facts.reader("bakery", to), String(to)).toEqual(lost);
+      expect(await facts.reader("bakery", to, async () => down()), String(to)).toEqual(lost);
+    }
+    const hubless = { ...env, RISA_HUB_URL: "" };
+    expect(consoleFacts(main, { env: hubless, log }).lead()).toEqual({ lead: null });
   });
 });
 
