@@ -48,13 +48,14 @@ const FORMS = /** @type {const} */ ([
   { form: "risa.json", folder: false, rel: CONFIG_NAME },
 ]);
 
+const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts) =>
+  spawnSync(cmd, args, { encoding: "utf8", ...opts });
+
 describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) => {
   const main = mkdtempSync(join(tmp, "repo-"));
   makeRepo(main, { folder, files: files("First") });
   const machine = join(tmp, `machine-${folder}.json`);
   writeFileSync(machine, JSON.stringify({ repos: [{ path: main }] }));
-  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts) =>
-    spawnSync(cmd, args, { encoding: "utf8", ...opts });
 
   it("risa backlog list reads the main checkout's backlog, from it and from a worktree", () => {
     const wt = `${main}-wt`;
@@ -91,8 +92,6 @@ describe.each(FORMS)("a repo with its config in $form form", ({ folder, rel }) =
 });
 
 describe("a repo whose config changes form, or is pinned in a worktree", () => {
-  const run = (/** @type {string} */ cmd, /** @type {string[]} */ args, /** @type {object} */ opts) =>
-    spawnSync(cmd, args, { encoding: "utf8", ...opts });
   const folderForm = join(CONFIG_DIR, CONFIG_FILE);
 
   // Whether the repo is listed comes from lib.sh's cache on every call but the first (RISA-5671).

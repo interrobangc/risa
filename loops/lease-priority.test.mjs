@@ -1,6 +1,6 @@
 // The unsynced landing's typecheck records lease priority (RISA-1285, RISA-3724): it marks its place
 // in the check queue with priority=1. Run by the stage of a landing that asks for it (landing/tip-acts.ts
-// pickup), with the real lease.sh, held at its first record's write (RISA_LEASE_TEST_PAUSE's write: seam)
+// pickup), with the real ./lease.sh, held at its first record's write (RISA_LEASE_TEST_PAUSE's write: seam)
 // while a helper copies the waiting marks it left; the typecheck is a stub. The priority of `risa check`
 // by its branch is commands/arms-check.test.mjs's, the queue's order lease-queue.test.mjs's and
 // queueing/lease-queue.test.mjs's.

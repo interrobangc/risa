@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo } from "./sample-project/repo.mjs";
 import { copyBacklog } from "./test-support/test-backlog-files.mjs";
-import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "./test-support/test-temp.mjs";
 
 describe("a found config from the PRD worktree, in a slice worktree", () => {
   let root = "";
@@ -123,8 +123,11 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
   let root = "";
   let a = "";
   let b = "";
-  // Live for each session: this process, and for a second one of the same project the one above it.
+  // Live for each session: this process, and for a second one of the same project a child of it, as
+  // young as its record: an older process under a record's pid counts as another's.
   const live = process.pid;
+  /** @type {ReturnType<typeof spawnGroup>} */
+  let second;
   const envFor = (/** @type {string} */ sessions) => {
     const env = {
       ...process.env,
@@ -167,12 +170,16 @@ describe("a session's RISA_SESSIONS_DIR, in another project's checkout", () => {
     mkdirSync(join(root, "iTerm.app"));
     writeFileSync(join(root, "bin/osascript"), "#!/bin/sh\nexit 0\n");
     chmodSync(join(root, "bin/osascript"), 0o755);
+    second = spawnGroup("sleep", ["300"], { stdio: "ignore" });
     const started = new Date().toISOString();
     record(a, "prd-alphaonly", { pid: live, started });
-    record(b, "backlog", { pid: process.ppid, started, kind: "backlog" });
+    record(b, "backlog", { pid: second.pid, started, kind: "backlog" });
     record(b, "prd-bravoonly", { pid: live, started });
   });
-  afterAll(() => removeTemp(root));
+  afterAll(() => {
+    second?.stopGroup();
+    removeTemp(root);
+  });
 
   // A pinned folder stays: commands/here.test.mjs.
   it("risa status in B lists B's sessions only; risa open backlog there finds B's own live", () => {
