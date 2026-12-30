@@ -100,7 +100,7 @@ export function moveBacklog(o: Move): string[] {
   };
   const show = (rev: string, rel: string) => {
     try {
-      return git(["show", `${rev}:${rel}`]);
+      return git(["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
     } catch (e) {
       const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
       if (!gitMissingPath(why))

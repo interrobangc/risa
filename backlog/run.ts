@@ -256,7 +256,7 @@ export function newRun(
     gitRaw,
     headText: (rel) => {
       try {
-        return gitRaw(mainCheckout, ["show", `HEAD:${rel}`]);
+        return gitRaw(mainCheckout, ["show", `HEAD:${rel}`], { env: { LC_ALL: "C" } });
       } catch (e) {
         const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
         // A repo with no commit yet holds no file either.

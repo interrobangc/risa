@@ -210,7 +210,8 @@ export function isBacklogOnly(main: string, sha: string, backlogFiles: string[])
 /** A file at a commit, or null. */
 function show(cwd: string, rev: string, rel: string): string | null {
   try {
-    return run(cwd, ["show", `${rev}:${rel}`]);
+    // In git's own words, never translated: gitMissingPath reads them.
+    return run(cwd, ["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
   } catch (e) {
     const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
     // No local trunk branch holds no file either.

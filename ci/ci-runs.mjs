@@ -114,6 +114,9 @@ export function isVerdict(v) {
   );
 }
 
+/** The runs whose unreadable verdict was said: a followed run's is read again and again. */
+const unread = new Set();
+
 /** The verdict artifact of a run (its VERDICT_FILE), or null. */
 export function readVerdict(
   /** @type {Io} */ io,
@@ -127,7 +130,9 @@ export function readVerdict(
     const verdict = JSON.parse(readFileSync(join(dir, VERDICT_FILE), "utf8"));
     return isVerdict(verdict) ? verdict : null;
   } catch (e) {
-    console.error(`ci-runs: run ${runId}'s verdict can't be read: ${/** @type {Error} */ (e).message}`);
+    if (!unread.has(runId))
+      console.error(`ci-runs: run ${runId}'s verdict can't be read: ${/** @type {Error} */ (e).message}`);
+    unread.add(runId);
     return null;
   } finally {
     rmSync(dir, { recursive: true, force: true });

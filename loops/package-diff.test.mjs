@@ -56,9 +56,16 @@ it("says a base git doesn't know, and nothing of a file the base lacks (RISA-365
     const lacking = "no-such-folder/package.json";
     expect(readPackages([lacking], { repo: ROOT, base: "HEAD" }).get(lacking)).toEqual({ base: null, head: null }); // prettier-ignore
     expect(said()).toBe(0);
+    vi.stubEnv("LC_ALL", "fr_FR.UTF-8"); // git translates its errors where it has the language
+    readPackages([lacking], { repo: ROOT, base: "HEAD" });
+    expect(said()).toBe(0);
     expect(readPackages(["package.json"], { repo: ROOT, base: "no-such-ref" }).get("package.json")?.base).toBeNull(); // prettier-ignore
     expect(said()).toBe(1);
+    // Git calls this one a missing path.
+    readPackages(["package.json"], { repo: ROOT, base: "1".repeat(40) });
+    expect(said()).toBe(2);
   } finally {
     error.mockRestore();
+    vi.unstubAllEnvs();
   }
 });

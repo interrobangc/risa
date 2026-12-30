@@ -57,6 +57,7 @@ type AsideOpts = Opts & { configFile?: string };
 const git = (dir: string, args: string[]): string =>
   execFileSync("git", ["-C", dir, ...args], {
     encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   });

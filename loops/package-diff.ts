@@ -141,14 +141,26 @@ function risaDep(text: unknown) {
   return undefined;
 }
 
+/** git ARGS in REPO, its errors in git's own words, never translated: gitMissingPath reads them. */
+const git = (repo: string, args: string[]) =>
+  execFileSync("git", ["-C", repo, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
 const atRef = (repo: string, ref: string, file: string) => {
   try {
-    return execFileSync("git", ["-C", repo, "show", `${ref}:${file}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
+    return git(repo, ["show", `${ref}:${file}`]);
   } catch (e) {
-    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    let why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    // Git calls a file of a full but unknown commit id a missing path too.
+    try {
+      if (gitMissingPath(why)) git(repo, ["cat-file", "-e", `${ref}^{commit}`]);
+    } catch {
+      // fallback: said below
+      why = `no commit ${ref}`;
+    }
     if (!gitMissingPath(why))
       console.error(`package-diff: reading ${file} at ${ref} failed: ${why.split("\n").at(-1)}`);
     return null;

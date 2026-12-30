@@ -219,7 +219,7 @@ function mover(o: Move) {
   };
   const show = (rev: string, rel: string) => {
     try {
-      return git(["show", `${rev}:${rel}`]);
+      return git(["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
     } catch (e) {
       const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
       if (!gitMissingPath(why)) log(`plans-move: reading ${rel} at ${rev} failed: ${why.split("\n").at(-1)}`);

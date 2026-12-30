@@ -44,7 +44,11 @@ const blob = (text: string) => {
     .digest("hex");
 };
 const git = (dir: string, args: string[]) =>
-  execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", ["-C", dir, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 const readLocal = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : null);
 /** The doc's path in the repo (`paths.preferences`). */
 const rel = (config: Config) => config.paths.preferences as string;

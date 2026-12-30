@@ -89,7 +89,11 @@ const isMain = (): boolean => {
 
 /** git ARGS in REPO, its trimmed stdout; throws on a failure. */
 const git = (repo: string, args: string[]): string =>
-  execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  execFileSync("git", ["-C", repo, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 
 /** A blob's size at REF (0 when the path is absent there). */
 const sizeAt = (repo: string, ref: string, path: string): number => {

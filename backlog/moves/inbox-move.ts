@@ -90,7 +90,7 @@ export function moveToRepo(url: string, o: Move): string[] {
   };
   const show = (rev: string, rel: string) => {
     try {
-      return git(["show", `${rev}:${rel}`]);
+      return git(["show", `${rev}:${rel}`], { env: { LC_ALL: "C" } });
     } catch (e) {
       const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
       // No local trunk branch holds no file either.

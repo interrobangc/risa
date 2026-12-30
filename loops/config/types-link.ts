@@ -225,6 +225,7 @@ function showAt(top: string, rev: string, file: string): string | null {
   try {
     return execFileSync("git", ["-C", top, "show", `${rev}:${file}`], {
       encoding: "utf8",
+      env: { ...process.env, LC_ALL: "C" },
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (e) {

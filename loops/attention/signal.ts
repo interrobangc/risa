@@ -108,7 +108,10 @@ function logFailure({
       const at = Date.parse(e.time);
       return Number.isFinite(at) && at <= now && now - at < DEDUPE_MS;
     });
-    if (!recent) ports.log.append(log, "signal", { key, source, outcome, why }, { now: new Date(now) });
+    if (recent) return;
+    // The run log's append catches a failed write itself and answers false.
+    if (ports.log.append(log, "signal", { key, source, outcome, why }, { now: new Date(now) }) === false)
+      console.error(`signal: logging ${key} to ${log} failed`);
   } catch (e) {
     // A signal never fails its caller.
     console.error(`signal: logging ${key} failed: ${(e as Error).message}`);
