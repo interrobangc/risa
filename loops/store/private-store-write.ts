@@ -65,6 +65,11 @@ export interface WriteOpts {
   sleep?: (ms: number) => void;
   random?: () => number;
   input?: string;
+  /**
+   * The edit asks only which files are there: each text is "" for a file that is, and none is read, so a file git
+   * can't read can still be removed.
+   */
+  unread?: boolean;
   /** How long to wait for the clone's write lock (default: lock.ts's 20 s). */
   lockWaitMs?: number;
 }
@@ -173,9 +178,15 @@ const writeLocked = (
   files: string[],
   edit: EditFn,
   message: string | (() => string),
-  { log = (line) => console.error(line), sleep = sleepSync, random = Math.random, input }: WriteOpts = {},
+  {
+    log = (line) => console.error(line),
+    sleep = sleepSync,
+    random = Math.random,
+    input,
+    unread = false,
+  }: WriteOpts = {},
 ): string | null => {
-  const { repo, dir, env, cached, state, run, tryRun, fetch, tip, showMany } = clone;
+  const { repo, dir, env, cached, state, run, tryRun, unreadable, fetch, tip, showMany } = clone;
   const firstWait = Number(env.RISA_INBOX_STORE_BACKOFF_MS);
   const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
   const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
@@ -183,9 +194,19 @@ const writeLocked = (
   const began = Date.now();
   /** The last edit, for a failed write to save. */
   let pending: Edit | null = null;
+  /** FILES at BASE by name alone (UNREAD). */
+  const present = (base: string | null): Record<string, string | null> => {
+    let names: string[] = [];
+    try {
+      if (base) names = run(["ls-tree", "-z", "--name-only", base, "--", ...files]).split("\0");
+    } catch (e) {
+      throw unreadable(e);
+    }
+    return Object.fromEntries(files.map((f) => [f, names.includes(f) ? "" : null]));
+  };
   /** EDIT on BASE's files: what it changes, or null when nothing. */
   const editOn = (base: string | null): Edit | null => {
-    const texts = showMany(base, files);
+    const texts = unread ? present(base) : showMany(base, files);
     const next = edit({ ...texts }) ?? {};
     const changed = files.filter((file) => {
       const text = next[file];

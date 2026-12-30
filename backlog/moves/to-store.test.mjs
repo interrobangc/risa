@@ -395,6 +395,17 @@ describe("backlog to-store", () => {
       expect(storeCommits()).toBe(0);
     });
 
+    it("while the hub is down: this machine can't tell what the others run (RISA-1827)", () => {
+      commitPlans("a");
+      const tip = originTip();
+      // Nothing listens on port 1.
+      env.RISA_HUB_URL = "postgres://fleet@127.0.0.1:1/fleet";
+      const r = backlog(["to-store"]);
+      expect(r.err).toMatch(/couldn't read the fleet's claims \(.*\); nothing was written$/);
+      expect(r.status).toBe(1);
+      expect([originTip(), storeCommits()]).toEqual([tip, 0]);
+    });
+
     it("when the store already holds a backlog", () => {
       seedStore({ "sample/backlog.md": "# Backlog\n" });
       const storeTip = git(store, "rev-parse", "main");

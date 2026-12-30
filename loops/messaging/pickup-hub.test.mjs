@@ -407,6 +407,17 @@ describe("hubWatchStep", () => {
     expect(PICKUP_SEC).toBe(60);
   });
 
+  it("fetches the store at the start, on a listen and when told; one that failed again with the next pickup (RISA-1827)", () => {
+    const s = started();
+    const up = { ...base, listening: /** @type {const} */ ("up") };
+    const later = T + PICKUP_SEC * 1000;
+    expect(hubWatchStep(s, { ...up, now: later }).head).toBe(false);
+    expect(hubWatchStep(s, { ...up, now: T + 1, moved: true }).head).toBe(true);
+    const failed = { ...s, fetched: false };
+    expect(hubWatchStep(failed, { ...up, now: T + 1 }).head).toBe(false);
+    expect(hubWatchStep(failed, { ...up, now: later }).head).toBe(true);
+  });
+
   it("doubles the wait after a lost connection, up to the cap", () => {
     let s = started();
     let now = T;

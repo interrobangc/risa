@@ -26,7 +26,8 @@ const QUEUE_SUFFIX = ".messages.json";
 
 type Store = {
   head: () => string | null;
-  names: (opts?: { fetch?: boolean }) => string[];
+  names: (opts?: { fetch?: boolean; strict?: boolean }) => string[];
+  renew: () => boolean;
   writeFiles: Function;
 };
 type FilesOf = (store: Pick<Store, "names">) => string[];
@@ -34,11 +35,11 @@ type FilesOf = (store: Pick<Store, "names">) => string[];
 const named =
   (file: string): FilesOf =>
   (store) =>
-    store.names({ fetch: false }).filter((f) => f === file);
+    store.names({ fetch: false, strict: true }).filter((f) => f === file);
 const endingIn =
   (suffix: string): FilesOf =>
   (store) =>
-    store.names({ fetch: false }).filter((f) => f.endsWith(suffix) && f !== suffix);
+    store.names({ fetch: false, strict: true }).filter((f) => f.endsWith(suffix) && f !== suffix);
 
 /** The kinds `risa db clear` takes, each with its files. */
 export const CLEAR_KINDS: Record<string, FilesOf> = {
@@ -74,7 +75,10 @@ type Fact = { machine: string; kind: string; fact: any };
  * What may still run a release before FIRST, one phrase each: by the DIGESTS' rows each project whose pin
  * (`release`) or whose dispatcher's own release (`running`, null from a checkout) is below it or missing, with
  * its digest's age at NOW, and each digest that doesn't read; by the MACHINES' records and the tender FACTS each
- * machine whose tender is below it, names no release or isn't there to say. Pure.
+ * machine whose tender is below it, names no release or isn't there to say; and by the `dispatcher` FACTS, one a
+ * checkout of each machine, each whose own pin or running dispatcher is below it (only the lead's is in the
+ * digest), whose config doesn't load, or whose project has a store and no digest. A tender at FIRST or later
+ * publishes one for every checkout it is configured with, so none missing goes unsaid. Pure.
  */
 export function tooOld(
   { digests, machines, facts }: { digests: Row[]; machines: Row[]; facts: Fact[] },
@@ -98,7 +102,26 @@ export function tooOld(
       : "publishes nothing now";
     return why ? [`${name}'s state tender (${why})`] : [];
   });
-  return [...projects, ...read.problems, ...hosts];
+  const checkouts = facts
+    .filter((f) => f.kind === "dispatcher")
+    .flatMap(({ machine, fact }) => {
+      if (fact.store === false) return [];
+      const why = [
+        fact.store === null ? "its config doesn't load, so what it pins can't be told" : null,
+        fact.pin ? below("pins", fact.pin, first) : null,
+        fact.up ? below("runs", fact.release, first) : null,
+      ].filter(Boolean);
+      return why.length ? [`${fact.project} on ${machine} (${why.join(", ")})`] : [];
+    });
+  const digested = new Set(digests.map((d) => d.key));
+  const configured = facts.flatMap((f) =>
+    f.kind === "dispatcher" && f.fact.store ? [String(f.fact.project)] : [],
+  );
+  const silent = [...new Set(configured)]
+    .filter((project) => !digested.has(project))
+    .sort()
+    .map((project) => `${project} (no digest of it is on the hub: its dispatcher publishes one)`);
+  return [...projects, ...read.problems, ...silent, ...checkouts.sort(), ...hosts];
 }
 
 /**
@@ -140,7 +163,7 @@ export async function clear({
       `the code that reads the records on the hub only is in no release yet (its first release is ${JSON.stringify(first)}): ship it, then rerun`,
     );
   if (store.head() === null) return refuse("the store can't be reached (its remote doesn't answer)");
-  store.names({ fetch: true });
+  if (!store.renew()) return refuse("the store couldn't be fetched, so what is left in it can't be told");
 
   let runs: Parameters<typeof tooOld>[0];
   try {
@@ -154,7 +177,13 @@ export async function clear({
       };
       if (!facts.ready) throw new HubDown("it has no facts table yet (risa db migrate)");
     } finally {
-      await db.end().catch(() => {});
+      await db
+        .end()
+        .catch((e: unknown) =>
+          err(
+            `db clear ${kind}: the hub's connection didn't close: ${redact(e instanceof Error ? e.message : String(e))}`,
+          ),
+        );
     }
   } catch (e) {
     if (!(e instanceof HubDown || e instanceof HubOld)) throw e;
@@ -172,7 +201,13 @@ export async function clear({
       `every project and machine must run ${first} or later, the first release that reads none of these files: ${old.join(", ")}`,
     );
 
-  const files = CLEAR_KINDS[kind](store);
+  let files: string[];
+  try {
+    files = CLEAR_KINDS[kind](store);
+  } catch (e) {
+    if (!(e instanceof StoreError)) throw e;
+    return refuse(e.message);
+  }
   const none = `${kind}: nothing to clear (no such file in the store)`;
   if (!files.length) {
     out(none);
@@ -190,6 +225,8 @@ export async function clear({
       files,
       () => Object.fromEntries(files.map((f) => [f, REMOVE])),
       `fleet: ${kind === "marker" ? "the marker" : `${kind}'s files`} cleared (risa db clear)`,
+      // By name alone: what a leftover file says is never read, so one git can't read still goes.
+      { unread: true },
     );
   } catch (e) {
     if (!(e instanceof StoreError)) throw e;

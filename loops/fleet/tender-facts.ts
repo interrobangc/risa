@@ -11,6 +11,8 @@
 //   { project, session, label, role, interactive (whether it talks to the user itself: true or false), state, since, userAt, commands, subagents, jobs, context: { size, limit,
 //   hard, over, note } }, a missing reading null. fleet_read.console_activity carries `fact` whole;
 // - `session-record` and `job` (recordFacts);
+// - `dispatcher`, one per configured checkout, keyed by its path (dispatcherFacts): what `risa db clear` needs of a
+//   machine that doesn't lead the project;
 // - `presence`, one per activity row, as `presence` gives it;
 // - `tail`, one per activity row with a transcript (tender-tails.ts).
 // One repo's failed scan drops only that repo's rows, told to LOG (stderr by default); a config that
@@ -19,7 +21,7 @@
 // their folder), for the turns.
 import { homedir } from "node:os";
 import { basename } from "node:path";
-import { configIn, loadConfig, storeNameOf } from "../config/config.ts";
+import { configIn, inboxStore, loadConfig, storeNameOf } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
 import { accountsOf, loadMachineConfig } from "../config/machine.ts";
 import type { Machine, MachineAccount } from "../config/machine.ts";
@@ -27,6 +29,7 @@ import { readRecords as readJobRecords } from "../jobs/door.ts";
 import { releaseOf } from "../shared/this-release.ts";
 import { scanAccounts } from "./state-accounts.ts";
 import type { AccountScanners } from "./state-accounts.ts";
+import { runningRelease } from "./pin.ts";
 import type { Fact } from "./state-facts.ts";
 import { noteSigns, pruneTails, tailFacts } from "./tender-tails.ts";
 import type { Signs } from "./tender-tails.ts";
@@ -70,6 +73,8 @@ export type Scanners = AccountScanners & {
   ) => Fact[];
   /** One main checkout's session records, live, rotating or ended, each with its pending start or null. */
   sessionRecords: (path: string) => Iterable<{ name: string; record: object; pending: unknown }>;
+  /** The command line of the dispatcher running for a main checkout, null when it can't be read; false: none runs. */
+  dispatcher: (path: string) => string | null | false;
   /** Sends the scanned rows' new turns to the hub's turn log. AT: when the rows were scanned. */
   turns: (
     o: Scanned & {
@@ -118,6 +123,7 @@ function reposOf(
   const repos = new Map<string, string>();
   const configs = new Map<string, Record<string, any> | null | false>();
   const byPath = new Map<string, string>();
+  const configsByPath: typeof configs = new Map();
   for (const r of machine?.repos ?? []) {
     let config: Record<string, any> | null | false = null;
     let name: string | null = null;
@@ -137,9 +143,10 @@ function reposOf(
     repos.set(project, r.path);
     byPath.set(r.path, project);
     configs.set(project, config);
+    configsByPath.set(r.path, config);
   }
   const checkouts = [...byPath].map(([path, project]): [string, string] => [project, path]);
-  return { repos, configs, checkouts };
+  return { repos, configs, configsByPath, checkouts };
 }
 
 /** FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure. */
@@ -257,6 +264,51 @@ export function recordFacts(
   return facts;
 }
 
+/** The release the dispatcher with command line ARGS runs, null when it doesn't run from a release's own folder. */
+export function dispatcherRelease(args: string | null, home: string): string | null {
+  const root = /(\/\S.*?)\/loops\/dispatch(?:\.mjs|\/main\.ts)(?:\s|$)/.exec(
+    args?.replace(/^\S+\s+/, "") ?? "",
+  )?.[1];
+  // A folder named by its version alone: a link's target may have moved since the dispatcher started.
+  return root && /^v?\d+\.\d+\.\d+/.test(basename(root)) ? runningRelease(root, home) : null;
+}
+
+/**
+ * One `dispatcher` fact per checkout of CHECKOUTS, whoever leads its project: { project (its store name, else
+ * CHECKOUTS'), store (whether it has a private store; null: its config doesn't load), pin (its config's
+ * risaVersion), up, release (the running dispatcher's; null when it can't be told) }.
+ */
+export function dispatcherFacts(
+  checkouts: Scanned["checkouts"],
+  configs: Map<string, Record<string, any> | null | false>,
+  dispatcher: Scanners["dispatcher"],
+  { home, log }: { home: string; log: (line: string) => void },
+): Fact[] {
+  return checkouts.map(([project, path]) => {
+    const config = configs.get(path);
+    let args: string | null | false;
+    try {
+      args = dispatcher(path);
+    } catch (e) {
+      log(
+        `the dispatcher of ${project} (${path}) couldn't be read, published as one of no known release: ${message(e)}`,
+      );
+      args = null;
+    }
+    return {
+      kind: "dispatcher",
+      key: path,
+      fact: {
+        project: config ? storeNameOf(config) : project,
+        store: config === false ? null : Boolean(config && inboxStore(config)),
+        pin: (config && config.risaVersion) || null,
+        up: args !== false,
+        release: args === false ? null : dispatcherRelease(args, home),
+      },
+    };
+  });
+}
+
 /**
  * This machine's facts, from SCANNERS.
  *   accounts: the account facts (scanAccounts), for tests; loadConfig: one repo's config load (tests
@@ -292,7 +344,7 @@ export function tenderFacts(
     loadConfig?: ConfigLoad;
   } = {},
 ): Fact[] {
-  const { repos, configs, checkouts } = reposOf(machine, env, log, load);
+  const { repos, configs, configsByPath, checkouts } = reposOf(machine, env, log, load);
   const home = env.HOME || homedir();
   const found = scanners.sessions({ machine, repos, now, home });
   const held = accounts({ machine, sessions: found, now, cache, env, scanners });
@@ -326,6 +378,7 @@ export function tenderFacts(
       ...[...repos].flatMap(([project, path]) =>
         recordFacts({ project, path, log }, scanners.sessionRecords),
       ),
+      ...dispatcherFacts(checkouts, configsByPath, scanners.dispatcher, { home, log }),
       ...presence,
       ...tails,
     ],

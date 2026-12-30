@@ -1,7 +1,7 @@
 // `risa db migrate` and `risa db status` (loops/store/db-cli.ts) in process through dbMain,
 // each hub a fresh database on the test Postgres (freshHub), and once through bin/risa as a
 // child; and the machine config's `hub` key (loops/config/machine.ts).
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,8 @@ import {
   querySeconds,
 } from "./hub-db.ts";
 import { hubUrlOf, loadMachineConfig, machineProblems } from "../config/machine.ts";
+import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { makeRemote } from "../test-support/private-store-fixture.mjs";
 import { hermeticEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
@@ -92,6 +94,22 @@ describe("risa db migrate", () => {
     const again = await db(["migrate"], env);
     expect(again.status).toBe(0);
     expect(again.out.trim()).toBe(`nothing pending: schema ${TOP}`);
+  });
+
+  it("migrates a new hub for a project with a private store: it holds no digest yet, so no pin (RISA-1827)", async () => {
+    const home = testTempDir("db-cli-fresh-");
+    const remote = join(home, "store.git");
+    makeRemote(remote);
+    const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    const main = join(home, "bakery");
+    mkdirSync(main);
+    writeFileSync(
+      join(main, "risa.json"),
+      JSON.stringify({ ...sample, name: "bakery", inbox: { repo: remote } }),
+    );
+    const r = await db(["migrate", "--main", main], envWith({ RISA_HUB_URL: await emptyHub() }));
+    expect([r.err, r.status]).toEqual(["", 0]);
+    expect(r.out.trim().split("\n")).toEqual(FILES.map((f) => `applied ${f}`));
   });
 
   it("--dry-run lists the pending files and applies none", async () => {

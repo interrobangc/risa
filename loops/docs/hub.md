@@ -20,7 +20,7 @@ One Postgres the machines share. A private store needs one: with none set, no cl
 
 ## The state tender
 
-One per machine (`commands/state-tender.ts`, the front of `fleet/state-tender.ts`, from the watchdog) scans every 5 s, or ≤ 1/s on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (30 turns), `presence`, every kept `session-record` and `job` to `machine_facts` in one insert, on a change and every 20 s (60 s life), and new turns each connected round (`messaging/`). `RISA_STATE_TENDER=off`: none; `risa db state [--json]` reads them.
+One per machine (`commands/state-tender.ts`, the front of `fleet/state-tender.ts`, from the watchdog) scans every 5 s, or ≤ 1/s on a session hook's wake file (`fleet/tender-wake.ts`), publishing `tender`, `session`, `account`, `tail` (30 turns), `presence`, every kept `session-record` and `job`, each checkout's `dispatcher` (its release) to `machine_facts` in one insert, on a change and every 20 s (60 s life), and new turns each connected round (`messaging/`). `RISA_STATE_TENDER=off`: none; `risa db state [--json]` reads them.
 
 - **Turns:** a Codex turns file or a transcript (named by its program's run, `loops/providers/transcripts.ts`), numbered per run from `turns.last`; the cursor moves after a good `turns.append`; one attempt per project folder; a file written in or after the rows' second waits a round.
 - **Gone:** a gone or unseen Codex turns file is set aside before any hub call, then sent, its draft cleared unless a live Codex session holds the name. A failed project scan keeps its sessions; a repo off the config ends them.
@@ -53,7 +53,7 @@ One queue per project: `asks` rows by project and filing machine once moved (`.o
 
 Claims, messages, digests, machine records and answers are only on the hub. Files an older release left in the inbox store, and its marker `fleet-live.json`, are read by nothing; `db status` counts them.
 
-**`risa db clear <kind> [--dry-run]`** (`marker` too) removes a kind's in one store commit. Refused, exit 1: the hub down or old; no digest or machine on it; a project's pin or running release, or a machine's tender, below the first hub-only release (`FIRST_HUB_ONLY_RELEASE`), or unread.
+**`risa db clear <kind> [--dry-run]`** (`marker` too) removes a kind's in one store commit. Refused, exit 1: the hub down or old; no digest or machine on it; a project's pin or running release (the lead's, or any machine's `dispatcher` fact), or a machine's tender, below the first hub-only release (`FIRST_HUB_ONLY_RELEASE`), or unread; a configured project with no digest.
 
 ## The landing queue
 

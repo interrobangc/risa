@@ -3,7 +3,7 @@
 // state-accounts.test.mjs's, the tails' tender-tails.test.mjs's. The repos, sessions and machine are
 // fictional.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { activityRows } from "../sessions/activity.ts";
@@ -304,6 +304,36 @@ describe("tenderFacts", () => {
       throw new Error("no process table");
     };
     expect(() => pass(home, machine, { sessions })).toThrow("no process table");
+  });
+});
+
+describe("tenderFacts dispatchers (RISA-1827)", () => {
+  it("says of each checkout its store, its pin and the release its dispatcher runs, whoever leads", () => {
+    const { home, machine } = machineWithTwoRepos();
+    const release = join(home, ".risa/releases/v0.60.0");
+    mkdirSync(release, { recursive: true });
+    const [sample, other] = machine.repos.map((r) => r.path);
+    /** @type {Record<string, any>} */
+    const configs = {
+      [sample]: { name: "sample", risaVersion: "0.61.0", inbox: { repo: "git@example.invalid:store.git" } },
+      [other]: { name: "other" },
+    };
+    for (const path of [sample, other]) writeFileSync(join(path, "risa.json"), "{}");
+    const loadConfig = (/** @type {string} */ path) => configs[dirname(path)];
+    const said = (/** @type {any} */ dispatcher) =>
+      pass(home, machine, { dispatcher }, { loadConfig })
+        .filter((f) => f.kind === "dispatcher")
+        .map((f) => [f.key, f.fact]);
+    const started = `node ${release}/loops/dispatch.mjs --every 60 --service`;
+    const none = { project: "other", store: false, pin: null, up: false, release: null };
+    const mine = { project: "sample", store: true, pin: "0.61.0", up: true };
+    expect(said((p) => (p === sample ? started : false))).toEqual([
+      [sample, { ...mine, release: "v0.60.0" }],
+      [other, none],
+    ]);
+    // A checkout's own, or one ps can't read: up, of no release it can name.
+    for (const args of [`node ${sample}/loops/dispatch.mjs --every 60`, null])
+      expect(said((p) => (p === sample ? args : false))[0][1]).toEqual({ ...mine, release: null });
   });
 });
 

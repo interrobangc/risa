@@ -3,14 +3,22 @@
 // hub that doesn't answer. The `db` verbs run in process, but for one `risa db clear claims` child (RISA-3640).
 // All projects and machines are fictional.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { publishFacts } from "../fleet/state-facts.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
-import { freshHub } from "../test-support/test-hub.ts";
+import { freshHub, setClaims } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { CLEAR_KINDS, FIRST_HUB_ONLY_RELEASE, MARKER_FILE, clear, tooOld } from "./db-clear.ts";
 import { dbMain } from "./db-cli.ts";
@@ -167,6 +175,42 @@ describe("tooOld", () => {
     ]);
   });
 
+  const checkout = (/** @type {string} */ machine, /** @type {Record<string, any>} */ fact) => ({
+    machine,
+    kind: "dispatcher",
+    fact: { project: "bakery", store: true, pin: FIRST, up: true, release: FIRST, ...fact },
+  });
+
+  it("names a checkout off the lead on an older release, though the lead's digest and its own tender are new", () => {
+    const facts = [
+      tender("galley", FIRST),
+      tender("scullery", FIRST),
+      checkout("galley", {}),
+      checkout("larder", { up: false, release: null }),
+      checkout("scullery", { release: OLDER }),
+      checkout("stable", { pin: OLDER, up: false, release: null }),
+      checkout("attic", { release: null }),
+      checkout("barn", { store: null }),
+      checkout("yard", { project: "alone", store: false, release: OLDER }),
+    ];
+    const old = of({ bakery: digest() }, {}, facts);
+    expect(old.map((l) => l.split(" (")[0])).toEqual([
+      "bakery on attic",
+      "bakery on barn",
+      "bakery on scullery",
+      "bakery on stable",
+    ]);
+  });
+
+  it("names a configured project with a store and no digest", () => {
+    const facts = [
+      tender("galley", FIRST),
+      checkout("galley", {}),
+      checkout("galley", { project: "pantry" }),
+    ];
+    expect(of({ bakery: digest() }, {}, facts)).toEqual([expect.stringMatching(/^pantry \(no digest/)]);
+  });
+
   it("names a machine whose tender is below the first, names no release, or publishes nothing", () => {
     const facts = [tender("galley", FIRST), tender("larder", null), tender("scullery", OLDER)];
     const old = of({ bakery: digest() }, { galley: {}, stable: {} }, facts);
@@ -270,6 +314,20 @@ describe("clear", () => {
     },
   );
 
+  it("removes a file git can't read any more (RISA-1827)", async () => {
+    await allNew();
+    const { store, names } = newStore();
+    const blob = String(
+      runGroup("git", ["-C", store.dir, "rev-parse", `refs/remotes/origin/main:${MARKER_FILE}`], {
+        encoding: "utf8",
+      }).stdout,
+    ).trim();
+    rmSync(join(store.dir, "objects", blob.slice(0, 2), blob.slice(2)));
+    const r = await run({ store });
+    expect([r.code, r.err]).toEqual([0, ""]);
+    expect(names()).not.toContain(MARKER_FILE);
+  });
+
   it("needs no marker: the other kinds' files clear once it is gone", async () => {
     await allNew();
     const { store, names } = newStore({ without: ["marker"] });
@@ -303,7 +361,12 @@ describe("risa db clear", () => {
       const out = [];
       /** @type {string[]} */
       const err = [];
-      const status = await dbMain(args, { env, out: (l) => void out.push(l), err: (l) => void err.push(l) });
+      const status = await dbMain(args, {
+        env,
+        out: (l) => void out.push(l),
+        err: (l) => void err.push(l),
+        firstHubOnly: FIRST,
+      });
       return { status, out, err: err.join("\n") };
     };
     for (const args of [["clear"], ["clear", "asks"], ["cutover", "claims"], ["clear", "claims", "--back"]]) {
@@ -319,10 +382,29 @@ describe("risa db clear", () => {
       "leftover files: machines 1 (risa db clear machines)",
       "leftover files: marker 1 (risa db clear marker)",
     ]);
+    // A clear through the verb: the store's claims file goes, the hub's claims stay.
+    const claim = {
+      project: "bakery",
+      topic: "ovens",
+      machine: "galley",
+      account: null,
+      at: T0,
+      renewedAt: T0,
+    };
+    await setClaims(HUB, [{ ...claim, state: "running" }]);
+    const cleared = await db("clear", "claims");
+    expect([cleared.status, cleared.err]).toEqual([0, ""]);
+    expect((await db("status")).out.join("\n")).not.toContain("db clear claims");
+    const hub = await connect(HUB);
+    try {
+      expect((await OPS["claims.list"](hub, {})).claims.map((c) => c.topic)).toEqual(["ovens"]);
+    } finally {
+      await hub.end();
+    }
     // The verb end to end, through its entry point: the one child. Unreleased here, so it refuses.
     if (FIRST_HUB_ONLY_RELEASE !== "unreleased") return;
     const before = head();
-    const r = runGroup(process.execPath, [DB_CLI, "clear", "claims"], { encoding: "utf8", env, limit: 60 });
+    const r = runGroup(process.execPath, [DB_CLI, "clear", "marker"], { encoding: "utf8", env, limit: 60 });
     expect(r.status).toBe(1);
     expect(String(r.stderr)).toMatch(/refused, nothing cleared/);
     expect(head()).toBe(before);

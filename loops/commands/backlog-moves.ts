@@ -18,12 +18,13 @@ const GIT_TIMEOUT_MS = 120_000;
 const TOOL_ROOT = join(import.meta.dirname, "../..");
 
 /**
- * The fleet's claims; null with no store.
+ * The fleet's claims as the hub has them now; null with no store. With the hub down nothing moves: this machine's
+ * own remembered claims don't name the topics another one runs.
  */
 function claimsOf(config: WordRun["config"]): ReturnType<typeof claimsNow> | null {
   if (!inboxStore(config)) return null;
   try {
-    return claimsNow();
+    return claimsNow({ live: true });
   } catch (e) {
     throw new PlanError(
       `couldn't read the fleet's claims (${e instanceof Error ? e.message : e}); nothing was written`,

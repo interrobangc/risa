@@ -609,6 +609,17 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       // fcl's lane is still here (its prd worktree): its claim stays the lane's.
       expect(await claimed()).toEqual(["fcl"]);
     });
+
+    it("removes the topic all the same when the claims can't be read, naming the unreleased claim", async (context) => {
+      const { loops, run, fleet, project } = await claims(context, "prkx", ["prkx"]);
+      const db = await connect(fleet.RISA_HUB_URL);
+      await db.query("alter table claims rename to claims_away");
+      await db.end();
+      const r = await run("commands/rm.sh", ["prkx"], fleet);
+      expect(r.status, r.stderr).toBe(0);
+      expect(existsSync(join(loops, "prkx"))).toBe(false);
+      expect(r.stderr).toContain(`rm: couldn't release ${project}/prkx's claim`);
+    });
   });
 
   // RISA-1976: a close-out that can't read the registry or the topic's items is work left, so

@@ -42,7 +42,7 @@
     "commands -> checks": 5,
     "commands -> config": 148,
     "commands -> cost": 4,
-    "commands -> dispatch": 16,
+    "commands -> dispatch": 17,
     "commands -> fleet": 22,
     "commands -> jobs": 12,
     "commands -> landing": 27,

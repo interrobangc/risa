@@ -74,7 +74,8 @@ const waitMs = (failures: number, every: number): number =>
  * EVERY the poll interval in seconds (the first wait after a failed connect).
  * Picks up (and drains) on a notification naming PROJECT, a new listen, or PICKUP_SEC since
  * the last pickup (and at the start). The head check (a fetch of the store) is due at the
- * start, on a new listen and on MOVED (a notification naming this watcher's store). Down, it asks for a connect when no wait is pending, each one counted a
+ * start, on a new listen, on MOVED (a notification naming this watcher's store) and, after a fetch that failed (the
+ * state's `fetched` set false), with the next pickup. Down, it asks for a connect when no wait is pending, each one counted a
  * failure until a "new" resets them, the wait doubling up to BACKOFF_MAX_SEC. WAIT is the ms
  * until the next thing is due.
  */
@@ -124,7 +125,7 @@ export function hubWatchStep(
   const pick =
     listening === "new" || named || s.lastPickup === undefined || now - s.lastPickup >= PICKUP_SEC * 1000;
   if (pick) s.lastPickup = now;
-  const head = moved || listening === "new" || !s.fetched;
+  const head = moved || listening === "new" || s.fetched === undefined || (s.fetched === false && pick);
   s.fetched = true;
   const due = [(s.lastPickup as number) + PICKUP_SEC * 1000];
   if (listening === "down" && s.retryAt !== undefined) due.push(s.retryAt);
@@ -364,10 +365,15 @@ export async function watch({
       hubState = step.state;
       if (step.line) log(why ? `${step.line}: ${why}` : step.line);
       if (step.head) {
+        let failed: string | null = null;
         try {
-          store.renew();
+          if (!store.renew()) failed = "the fetch failed";
         } catch (e) {
-          log(`the store couldn't be fetched: ${e instanceof Error ? e.message : String(e)}`);
+          failed = e instanceof Error ? e.message : String(e);
+        }
+        if (failed !== null) {
+          log(`the store couldn't be fetched, tried again at the next pickup: ${failed}`);
+          hubState.fetched = false;
         }
       }
       if (step.pickup) {

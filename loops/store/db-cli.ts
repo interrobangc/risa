@@ -5,7 +5,7 @@
 //       --dry-run lists them and applies nothing; after a real run, the reader's missing
 //       line while its role is (readerLine). A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
-//       digests name (fleet's digestsNow), none with no store; a hub that can't serve them is
+//       digests name (fleet's digestsNow), none with no store or on a hub with no records table yet; a hub that can't serve them is
 //       one line, exit 1, nothing migrated.
 //   node db-cli.ts migrate --db <url> [--dry-run]   the same against URL, with no pins
 //       (RISA-1912: a project's test database): the machine config, RISA_HUB_URL and the
@@ -66,6 +66,7 @@ import {
   schemaOf,
 } from "./hub-db.ts";
 import { hubCall } from "./hub.ts";
+import { recordsSchema } from "./hub-ops.ts";
 import { isMain } from "../shared/is-main.mjs";
 import {
   HUB_VAR,
@@ -163,6 +164,24 @@ async function leftoverLines(
   }
 }
 
+/**
+ * Whether the hub OPEN connects to is from before the records' table, a new one among them: it holds no digest, so
+ * no project's pin, and only a migration makes the table. A hub that can't be reached is no yes: the pins' read says why.
+ */
+async function beforeRecords(open: () => ReturnType<typeof connect>): Promise<boolean> {
+  try {
+    const db = await open();
+    try {
+      return (await schemaOf(db)) < recordsSchema();
+    } finally {
+      await db.end();
+    }
+  } catch (e) {
+    if (!(e instanceof HubDown)) throw e;
+    return false;
+  }
+}
+
 /** The hub's URL, or a NoHub line naming the key and the variable. */
 function hubUrl(
   env: Record<string, string | undefined>,
@@ -206,7 +225,7 @@ export async function readerLine(
 
 /**
  * Runs one `db` verb; returns the exit code. OUT and ERR take one line each. CONNECT,
- * HUBHOST, SETUP: for tests.
+ * HUBHOST, SETUP, FIRSTHUBONLY (the clear's first release): for tests.
  */
 export async function dbMain(
   argv: string[],
@@ -217,6 +236,7 @@ export async function dbMain(
     connect: open = connect,
     hubHost = isHubHost,
     setup: runSetup = setup,
+    firstHubOnly,
   }: {
     env?: Record<string, string | undefined>;
     out?: (l: string) => void;
@@ -224,6 +244,7 @@ export async function dbMain(
     connect?: typeof connect;
     hubHost?: (url: string) => Promise<boolean>;
     setup?: typeof setup;
+    firstHubOnly?: string;
   } = {},
 ): Promise<number> {
   const [verb, ...rest] = argv;
@@ -350,13 +371,19 @@ export async function dbMain(
       kind: kind as string,
       dryRun,
       hub: () => connect(url),
+      first: firstHubOnly,
       out,
       err,
     });
   }
   let pins: string[] = [];
+  const hubAt = hub.url;
   // Read before connecting: the pins may be a hub call of their own.
-  if (verb === "migrate" && given === undefined) {
+  if (
+    verb === "migrate" &&
+    given === undefined &&
+    !(await beforeRecords(() => open(hubAt, { env: migrateEnv(env) })))
+  ) {
     const said: string[] = [];
     try {
       pins = storePins(main, env, { log: (l) => void said.push(l) });

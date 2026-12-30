@@ -6,6 +6,7 @@
 //   node loops/commands/state-tender.ts ranked [--rounds <n>] [--every <s>]
 //                                              what it would rank, once or in N rounds, to no effect (state-tender-try.ts)
 import { loadMachineConfig } from "../config/machine.ts";
+import { dispatcherHere } from "../dispatch/door.ts";
 import { drainLineFor, planOf } from "../scheduling/door.ts";
 import { runTender, tenderFacts, tenderFault } from "../fleet/door.ts";
 import type { Scanners } from "../fleet/door.ts";
@@ -20,6 +21,7 @@ import {
   sessionsDirOf,
 } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { commandLine } from "../shared/processes.ts";
 import { nightlyIfDue } from "../store/db-dump.ts";
 import { OPS } from "../store/hub-ops.ts";
 import { readAccounts, staleMsOf, usageFolder } from "../usage/door.ts";
@@ -40,6 +42,10 @@ export function scanners({ keep = true } = {}): Scanners {
       const dir = sessionsDirOf(path);
       for (const { name, record } of readRecords(dir))
         yield { name, record, pending: readPending(dir, name) };
+    },
+    dispatcher(path) {
+      const { pid, alive } = dispatcherHere(path);
+      return alive && pid !== null ? commandLine(pid) : false;
     },
     readings: ({ repos, accounts, now, env }) =>
       readAccounts({ folders: repos.map((r) => usageFolder(r)), accounts, now, staleMs: staleMsOf(env) }),

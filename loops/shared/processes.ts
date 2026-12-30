@@ -27,6 +27,16 @@ export function processTable(): ProcTable {
   return table;
 }
 
+/** PID's command line; null when ps can't say. */
+export function commandLine(pid: number, ps: (args: string[]) => string = runPs): string | null {
+  try {
+    return ps(["-ww", "-o", "args=", "-p", String(pid)]).trim() || null;
+  } catch {
+    // fallback: gone meanwhile, or a ps that failed: unknown, which the caller says
+    return null;
+  }
+}
+
 /** Whether a ps command line runs NAME: as the command, or as the script of an interpreter. */
 export function runs(args: string, name: string): boolean {
   const words = (args ?? "").trim().split(/\s+/).slice(0, 2);
