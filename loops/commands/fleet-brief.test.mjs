@@ -84,9 +84,9 @@ const digest = (
 
 /** PREFS as the ledger's file. */
 const ledgerOf = (/** @type {any[]} */ prefs) => JSON.stringify({ v: 1, seq: prefs.length, prefs });
-/** The ledger's entries in PROMPT, which must hold it whole. */
-const prefsIn = (/** @type {string} */ prompt) =>
-  JSON.parse(/^\{"prefs":\[[^]*?\]\}$/m.exec(prompt)?.[0] ?? "{}").prefs;
+/** The ledger's JSON in PROMPT, which must hold it whole. */
+const ledgerIn = (/** @type {string} */ prompt) => /^\{"prefs":\[[^]*?\]\}$/m.exec(prompt)?.[0] ?? "{}";
+const prefsIn = (/** @type {string} */ prompt) => JSON.parse(ledgerIn(prompt)).prefs;
 
 describe("basisOf", () => {
   const base = { bakery: digest("bakery"), orchard: digest("orchard") };
@@ -203,16 +203,16 @@ describe("briefPrompt", () => {
     const inForce = prefs.filter((p) => !p.droppedAt).reverse();
     const row = (/** @type {any} */ { id, scope, at: asked, text }) => ({ id, scope, at: asked, text });
     expect(given).toEqual(inForce.slice(0, given.length).map(row));
-    // As many as its share holds: one more would pass it.
-    const size = (/** @type {any[]} */ list) => Buffer.byteLength(JSON.stringify({ prefs: list }));
-    expect(size(given)).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
-    expect(size(inForce.slice(0, given.length + 1).map(row))).toBeGreaterThan(LEDGER_MAX_BYTES - 1000);
+    // As many as its share holds: the next one, on a line of its own, would pass it.
+    const next = Buffer.byteLength(`,\n${JSON.stringify(row(inForce[given.length]))}`);
+    expect(Buffer.byteLength(ledgerIn(long))).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
+    expect(Buffer.byteLength(ledgerIn(long)) + next).toBeGreaterThan(LEDGER_MAX_BYTES);
     expect(long).toContain(`${inForce.length - given.length} older ones still in force`);
     // One too long by itself is cut, and says so.
     const huge = [prefs[0], { ...prefs[1], text: '"é'.repeat(PROMPT_MAX_BYTES) }];
-    const one = prefsIn(briefPrompt({ digests, ledgerText: ledgerOf(huge), now: NOW }));
-    expect(one).toEqual([expect.objectContaining({ id: "p2", cut: true })]);
-    expect(size(one)).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
+    const one = briefPrompt({ digests, ledgerText: ledgerOf(huge), now: NOW });
+    expect(prefsIn(one)).toEqual([expect.objectContaining({ id: "p2", cut: true })]);
+    expect(Buffer.byteLength(ledgerIn(one))).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
     // It no longer costs the projects their item lists.
     expect(long).toContain("Sweep shelf 40");
   });
