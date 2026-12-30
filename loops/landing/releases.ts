@@ -271,12 +271,9 @@ function ownersIn(items: Kept[], ids: ReturnType<typeof backlogIds>): (commit: s
 export function workBetween(
   prevTag: string | null | undefined,
   tag: string,
-  {
-    git = runGit,
-    ids = backlogIds(),
-    items = () => [],
-  }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds>; items?: () => Kept[] } = {},
+  opts: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds>; items?: () => Kept[] } = {},
 ): Work {
+  const { git = runGit, ids = backlogIds(), items = () => [] } = opts;
   // Once: a branch's name may move on between two reads.
   const tip = git(["rev-parse", `${tag}^{commit}`]).trim();
   const { commits: read, trees, commitNamed } = readRange(git, prevTag ? `${prevTag}..${tip}` : tip);
@@ -313,14 +310,28 @@ export function workBetween(
   const took = new Map<string, string>();
   /** The commits C, a revert, says it takes back, in the range or before it. */
   const undoneBy = (c: Commit) => c.reverts.flatMap((id) => byId.get(id) ?? commitNamed(id) ?? []);
+  /** The landing that brought C, a commit of an older release, onto the trunk; null where it was made there. */
+  const landingBefore = (c: Commit): Commit | null => {
+    if (!prevTag) return null;
+    const since = (how: string) =>
+      git(["rev-list", how, `${c.id}..${prevTag}`])
+        .split("\n")
+        .filter(Boolean);
+    const trunk = new Set(since("--first-parent"));
+    const first = since("--ancestry-path").findLast((id) => trunk.has(id));
+    const landing = first ? commitNamed(first) : null;
+    if (!landing || landing.parents.length < 2) return null;
+    return git(["rev-list", "-1", c.id, `^${landing.parents[0]}`]).trim() ? landing : null;
+  };
   /**
    * The reverts that were an item's own work, each with those items: the backlog has the revert as the item's, or the
    * landing that brought it, and nothing before it, nor what it takes back, is of the item.
    */
   const asWork = new Map<string, string[]>();
   const ownedRevert = (c: Commit): string[] => {
-    const landings = (brought.get(c.id)?.by ?? []).flatMap(owners);
-    const own = [...owners(c.id), ...idsIn(c).filter((id) => landings.includes(id))];
+    const landings = byId.has(c.id) ? (brought.get(c.id)?.by ?? []) : [landingBefore(c)?.id ?? ""];
+    const theirs = landings.flatMap(owners);
+    const own = [...owners(c.id), ...idsIn(c).filter((id) => theirs.includes(id))];
     const undone = new Set(undoneBy(c).flatMap(idsOf));
     return [...new Set(own)].filter((id) => !undone.has(id));
   };
@@ -349,16 +360,33 @@ export function workBetween(
       ...undone.flatMap(([id, there]): [string, boolean][] => (own.includes(id) ? [] : [[id, !there]])),
     ];
   };
-  /** The commits C, a revert, takes back in the end, and those it puts back: a revert of a revert, however deep. */
-  const workMoved = (c: Commit): [work: Commit, there: boolean][] =>
-    undoneBy(c).flatMap((u) =>
-      u.reverts.length
-        ? workMoved(u).map(([w, there]): [Commit, boolean] => [w, !there])
-        : [[u, false] as [Commit, boolean]],
-    );
-  /** The work of an older release that C puts back: an earlier revert of it had taken it out. */
-  const restored = (c: Commit) =>
-    workMoved(c).flatMap(([w, there]) => (there && !byId.has(w.id) && !w.bookkeeping ? [w] : []));
+  /** What C, a revert, takes back in the end, and what it puts back: a revert of a revert, however deep. BY: the revert that names it, and its place there. */
+  const workMoved = (c: Commit): { work: Commit; by: Commit; n: number; there: boolean }[] =>
+    c.reverts.flatMap((id, n) => {
+      const u = byId.get(id) ?? commitNamed(id);
+      if (!u) return [];
+      if (!u.reverts.length) return [{ work: u, by: c, n, there: false }];
+      return workMoved(u).map((w) => ({ ...w, there: !w.there }));
+    });
+  /** The work of an older release that C puts back, an earlier revert having taken it out: a merge's is what it brought. */
+  const restored = (c: Commit): Work[] =>
+    workMoved(c).flatMap(({ work: w, by, n, there }) => {
+      if (!there || byId.has(w.id) || w.bookkeeping) return [];
+      if (w.parents.length > 1) {
+        const [first = "", second = ""] = w.parents;
+        return [keepsBranch(by, n, w) ? workBetween(second, first, opts) : workBetween(first, w.id, opts)];
+      }
+      const landing = idsOf(w).length ? null : landingBefore(w);
+      const its = landing ? idsOf(landing) : idsOf(w);
+      // Of a landing that names several, nothing says whose it is.
+      const known = landing && its.length > 1 ? [] : its;
+      return [
+        {
+          named: new Map(known.map((id) => [id, { at: w.when, landing: false }])),
+          ...{ commits: [w.id], messages: [w.message] },
+        },
+      ];
+    });
   /** Where an id was last taken out, by its name or by a commit. */
   const outAt = new Map<string, number>();
   /** Where an id was last taken out by its name alone: its work before then is out, done anew since or not. */
@@ -401,7 +429,7 @@ export function workBetween(
     };
     for (const id of out) takeOut(id, false);
     const [said, own] = [idsIn(c), [...owners(c.id), ...workOf(c)]];
-    const again = new Set(restored(c).flatMap(idsOf));
+    const again = new Map(restored(c).flatMap((w) => [...w.named]));
     // Git's own revert of a revert: the work it names is in again, as it was. Where it names that revert's commit, that
     // one alone is undone, and was never gone by: an earlier withdrawal stands.
     if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject) && !undoneBy(c).length)
@@ -418,7 +446,7 @@ export function workBetween(
       workLeft(c).flatMap(([id, there]) => (there && !workOf(c).includes(id) ? [id] : [])),
     );
     const came = brought.get(c.id) as Brought;
-    for (const id of new Set([...said, ...own, ...again])) {
+    for (const id of new Set([...said, ...own, ...again.keys()])) {
       if (out.has(id) || branchKept || (backIn.has(id) && !again.has(id))) continue;
       const isOwn = own.includes(id);
       // A revert's subject names what it takes back, whatever its type. Not where the backlog has the revert as the
@@ -434,12 +462,16 @@ export function workBetween(
       const gone = took.get(id);
       if (gone && c.parents.length > 1 && (under(c.id, gone) || (!isOwn && !bringsOf(c.id, id)))) continue;
       const before = named.get(id);
-      const landing = (came.landing && said.includes(id)) || (before?.landing ?? false);
+      const landing =
+        (came.landing && said.includes(id)) || Boolean(before?.landing || again.get(id)?.landing);
       named.set(id, { at: Math.max(came.at, before?.at ?? 0), landing });
       took.delete(id);
     }
   }
-  /** The items of C, work: where nothing gives it one, those its landings name that nothing else they brought is of. */
+  /**
+   * The items of C, work: where nothing gives it one, those its landings name that nothing else they brought is of,
+   * or all of those where each has other work there too.
+   */
   const itemsOf = (c: Commit): string[] => {
     const own = idsOf(c);
     if (own.length) return own;
@@ -447,7 +479,9 @@ export function workBetween(
       const others = new Set(
         carried.filter((o) => o.parents.length < 2 && !o.bookkeeping && under(merge, o.id)).flatMap(idsOf),
       );
-      return idsIn(byId.get(merge) as Commit).filter((id) => !others.has(id));
+      const names = idsIn(byId.get(merge) as Commit);
+      const left = names.filter((id) => !others.has(id));
+      return left.length ? left : names;
     });
   };
   /**
@@ -478,18 +512,27 @@ export function workBetween(
     return at !== undefined && !takenBack(c, at);
   };
   const there = commits.filter(stands);
-  /** Whether C, a landing, only repeats what its branch says is breaking, none of which stands. */
+  /** Whether C, a landing, only repeats what its branch says is breaking of the items it names, none of which stands. */
   const repeatsGone = (c: Commit) => {
     if (c.parents.length < 2 || !breakingSince([c.message])) return false;
+    const its = idsOf(c);
     const breaking = carried.filter(
-      (o) => o.parents.length < 2 && under(c.id, o.id) && breakingSince([o.message]),
+      (o) =>
+        o.parents.length < 2 &&
+        under(c.id, o.id) &&
+        breakingSince([o.message]) &&
+        (!its.length || itemsOf(o).some((id) => its.includes(id))),
     );
     return breaking.length > 0 && !breaking.some(stands);
   };
+  const older = there.flatMap(restored);
   return {
     named,
-    commits: there.map((c) => c.id),
-    messages: [...there.filter((c) => !repeatsGone(c)), ...there.flatMap(restored)].map((c) => c.message),
+    commits: [...there.map((c) => c.id), ...older.flatMap((w) => w.commits)],
+    messages: [
+      ...there.filter((c) => !repeatsGone(c)).map((c) => c.message),
+      ...older.flatMap((w) => w.messages),
+    ],
   };
 }
 

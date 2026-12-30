@@ -411,6 +411,55 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now().breaking).toBe(true);
   });
 
+  it("keeps a landing's breaking word where the breaking work gone from its branch is of an item it doesn't name", () => {
+    const { land, now } = landedRepo();
+    land(
+      "feat(cli)!: remove an option (BAKE-3)",
+      ...[
+        "feat(api)!: require a token (BAKE-2)",
+        "revert(api): it waits (BAKE-2)",
+        "feat(cli): remove an option (BAKE-3)",
+      ],
+    );
+    expect(now()).toEqual({ ids: ["BAKE-3"], breaking: true });
+  });
+
+  it("takes an unnamed breaking commit for its landing's one item though another commit there names that too", () => {
+    const { commit, land, now } = landedRepo();
+    land(
+      "feat(api): require a token (BAKE-2)",
+      "feat(api)!: require a token",
+      "fix(api): its message (BAKE-2)",
+    );
+    expect(now().breaking).toBe(true);
+    commit("revert(api): no token yet (BAKE-2)");
+    expect(now()).toEqual({ ids: [], breaking: false });
+  });
+
+  it("counts what an older release's merge brought once its revert is undone, but what its branch had withdrawn", () => {
+    const { git, land, now } = landedRepo();
+    land(
+      "chore: the token branch",
+      ...[
+        "feat(api)!: require a token (BAKE-2)",
+        "fix(log): trim (BAKE-3)",
+        "revert(log): not trimmed (BAKE-3)",
+      ],
+    );
+    git(["revert", "--no-edit", "-m", "1", "HEAD"]);
+    git(["tag", "v0.2.0"]);
+    git(["revert", "--no-edit", "HEAD"]);
+    expect(now(undefined, "v0.2.0")).toEqual({ ids: ["BAKE-2"], breaking: true });
+  });
+
+  it("leaves out an older hotfix that was a revert, kept by its landing, once its commit is undone", () => {
+    const { git, land, now } = landedRepo();
+    const { id } = land("fix(switch): land it (BAKE-4)", "revert(cli): remove the switch (BAKE-4)");
+    git(["tag", "v0.2.0"]);
+    git(["revert", "--no-edit", "HEAD^2"]);
+    expect(now(() => [{ id: "BAKE-4", commit: id }], "v0.2.0").ids).toEqual([]);
+  });
+
   it("counts a hotfix whose work is a revert where the backlog keeps its landing, not a fix withdrawn on its branch", () => {
     const { land, now } = landedRepo();
     const older = land("feat(cli): a switch (BAKE-2)", "feat(cli): a switch (BAKE-2)").id;
@@ -463,6 +512,8 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     land("fix(api): the token check (BAKE-4)", () => void git(["revert", "--no-edit", String(undo)]));
     const items = () => [{ id: "BAKE-2", commit: String(first) }];
     expect(now(items, "v0.2.0")).toEqual({ ids: ["BAKE-2", "BAKE-4"], breaking: true });
+    // Its commit is among the range's, so an item only ready there is carried.
+    expect(workBetween("v0.2.0", "HEAD", { git, ids: IDS, items }).commits).toContain(first);
   });
 
   it("leaves an earlier try out where only the later try's withdrawal is undone, and an item's own revert withdrawn by name", () => {
