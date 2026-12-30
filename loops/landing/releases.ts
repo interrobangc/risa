@@ -87,6 +87,8 @@ type Commit = {
   message: string;
   /** the ids its message says it reverts, whole where it is one of these commits */
   reverts: string[];
+  /** of each of those, the parent its message says it goes back to (a merge's), or "" */
+  kept: string[];
   /** the backlog tool's own: it names an item it writes of, none it carries */
   bookkeeping: boolean;
 };
@@ -100,12 +102,16 @@ function readRange(git: (args: string[]) => string, range: string) {
       const [mark = "", id = "", tree = "", parents = "", when = "", subject = "", message = ""] = entry
         .replace(/^\n/, "")
         .split("\x1f");
+      const undone = [
+        ...message.matchAll(
+          /^This reverts commit ([0-9a-f]{7,40})\b(?:,\s+reversing\s+changes\s+made\s+to\s+([0-9a-f]{7,40})\b)?/gm,
+        ),
+      ];
       const c: Commit = {
         ...{ id, tree, subject, message, when: Number(when) * 1000 },
         parents: parents.split(" ").filter(Boolean),
-        reverts: [...message.matchAll(/^This reverts commit ([0-9a-f]{7,40})\b/gm)].map(
-          (m) => m[1] as string,
-        ),
+        reverts: undone.map((m) => m[1] as string),
+        kept: undone.map((m) => m[2] ?? ""),
         bookkeeping: false,
       };
       return id ? [{ mark, c }] : [];
@@ -194,15 +200,32 @@ function broughtTo(tip: string, byId: Map<string, Commit>, trees: Map<string, st
   return out;
 }
 
-/** The commits REVERT, one that stands, takes back by their ids; of a merge, all it brought too. */
-function takenBy(revert: Commit, byId: Map<string, Commit>): Set<string> {
+/** Whether REVERT, by its Nth id, goes back to another parent of the merge C than its first (`git revert -m 2`): the branch's work stays. */
+const keepsBranch = (revert: Commit, n: number, c: Commit | null | undefined): boolean => {
+  const kept = revert.kept[n];
+  return Boolean(kept && c && c.parents.slice(1).some((p) => p.startsWith(kept)));
+};
+
+/**
+ * The commits REVERT, one that stands, takes back by their ids, each looked up by NAMED; of a merge, all it brought to
+ * the parent gone back to: where that isn't its first, what the first had, and neither the merge nor its branch.
+ */
+function takenBy(
+  revert: Commit,
+  byId: Map<string, Commit>,
+  named: (id: string) => Commit | null,
+): Set<string> {
   const out = new Set<string>();
-  for (const id of revert.reverts) {
-    out.add(id);
-    const [first, second] = byId.get(id)?.parents ?? [];
-    if (!second) continue;
-    const before = reach(first, byId);
-    for (const brought of reach(second, byId)) if (!before.has(brought)) out.add(brought);
+  for (const [n, id] of revert.reverts.entries()) {
+    const c = byId.get(id) ?? named(id);
+    const branch = keepsBranch(revert, n, c);
+    if (!branch) out.add(id);
+    const parents = byId.get(id)?.parents ?? [];
+    if (parents.length < 2) continue;
+    const stays = branch ? parents.find((p) => p.startsWith(revert.kept[n] as string)) : parents[0];
+    const before = reach(stays, byId);
+    for (const from of parents)
+      if (from !== stays) for (const brought of reach(from, byId)) if (!before.has(brought)) out.add(brought);
   }
   return out;
 }
@@ -258,7 +281,7 @@ export function workBetween(
   const reverted = new Set<string>();
   for (const c of [...carried].reverse()) {
     if (reverted.has(c.id) || !c.reverts.length) continue;
-    const taken = takenBy(c, byId);
+    const taken = takenBy(c, byId, commitNamed);
     takes.set(c.id, taken);
     for (const id of taken) reverted.add(id);
   }
@@ -318,9 +341,14 @@ export function workBetween(
     // Git's own revert of a revert: the work it names is in again, as it was.
     if (unquoted(c.subject).inner !== c.subject && !takesBack(c.subject))
       for (const id of said) outByName.delete(id);
+    // Git's own revert of a merge that keeps its branch names the merge's items, whose work stays.
+    const branchKept =
+      takesBack(c.subject) &&
+      unquoted(c.subject).inner !== c.subject &&
+      c.reverts.some((id, n) => keepsBranch(c, n, byId.get(id) ?? commitNamed(id)));
     const came = brought.get(c.id) as Brought;
     for (const id of new Set([...said, ...own])) {
-      if (out.has(id)) continue;
+      if (out.has(id) || branchKept) continue;
       const isOwn = own.includes(id);
       // A revert's subject names what it takes back, whatever its type. Not where the backlog has the revert as the
       // item's work and nothing before it names the item: a hotfix's item keeps the newest commit naming it, which may

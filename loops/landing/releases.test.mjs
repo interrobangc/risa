@@ -105,6 +105,23 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect([...now().named.keys()]).toEqual(["BAKE-5"]);
   });
 
+  it("goes by the parent git's own revert of a merge goes back to: with -m 2 the trunk's work is out, the branch's stays", () => {
+    for (const side of ["1", "2"]) {
+      const { git, commit } = newRepo();
+      const now = () => [...workBetween("v0.1.0", "HEAD", { git, ids: IDS }).named.keys()].sort();
+      git(["checkout", "-q", "-b", "side"]);
+      commit("fix(shop): its hours (BAKE-5)");
+      git(["checkout", "-q", "main"]);
+      commit("fix(oven): the crust (BAKE-2)");
+      git(["merge", "-q", "--no-ff", "-m", "feat(shop): land the hours (BAKE-5, BAKE-6)", "side"]);
+      expect(now()).toEqual(["BAKE-2", "BAKE-5", "BAKE-6"]);
+      git(["revert", "--no-edit", "-m", side, "HEAD"]);
+      expect(now(), `-m ${side}`).toEqual(side === "1" ? ["BAKE-2"] : ["BAKE-5", "BAKE-6"]);
+      git(["revert", "--no-edit", "HEAD"]);
+      expect(now(), `-m ${side}, undone`).toEqual(["BAKE-2", "BAKE-5", "BAKE-6"]);
+    }
+  });
+
   it("leaves out an item a landing names too, once its fix alone is reverted by its commit, until it lands again", () => {
     const { git, commit } = newRepo();
     const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
