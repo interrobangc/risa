@@ -69,7 +69,6 @@ export async function starterCheck(
   const ids = backlogIds(config);
   const id = forId ? ids.normalize(forId) : null;
   const items = id ? await backlogItems(config, mainCheckout()) : [];
-  const itemOf = (wanted: string) => items.find((i) => ids.normalize(i.id) === wanted);
   let breaking = false;
   let inRange = true;
   if (tagged) {
@@ -80,12 +79,12 @@ export async function starterCheck(
     }
     const { named, messages } = workBetween(`v${last}`, pin, {
       ...{ git, ids },
-      commitOf: (of) => itemOf(of)?.commit,
+      items: () => items,
     });
     breaking = breakingSince(messages);
     inRange = id !== null && named.has(id);
   }
-  const item = id ? (itemOf(id) ?? null) : null;
+  const item = id ? (items.find((i) => ids.normalize(i.id) === id) ?? null) : null;
   return starterProblem({ by, version, last, for: id, item, inRange, breaking, record, urgentTopic });
 }
 

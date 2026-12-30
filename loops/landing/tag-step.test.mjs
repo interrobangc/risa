@@ -121,7 +121,7 @@ describe("tagStep", () => {
       { id: "ACME-13", type: "feature", title: "The push's badge", status: "landed", commit: page },
       { id: "ACME-14", type: "bug", title: "Late push", status: "ready", commit: "f".repeat(40) },
       { id: "ACME-15", type: "bug", title: "Loud push", status: "ready", commit: page },
-      // Waited on by a project, and named by no subject: a landed feature all the same.
+      // Waited on by a project, and named by no subject: it landed all the same.
       {
         id: "ACME-16",
         type: "feature",
@@ -134,7 +134,7 @@ describe("tagStep", () => {
     ];
     tagStep(p, g(), { env: {}, out: () => {}, config, items: all, sessions: [] });
     const { ask, ids } = g().state.tagProposal;
-    expect(ids).toEqual(["ACME-1", "ACME-7", "ACME-15"]);
+    expect([...ids].sort()).toEqual(["ACME-1", "ACME-15", "ACME-16", "ACME-7"]);
     const { text } = getAsk(p.asks, ask);
     expect(text).toContain("ACME-8 (The push's page)");
     expect(text).toContain("ACME-16 (The push's log)");

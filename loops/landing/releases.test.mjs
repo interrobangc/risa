@@ -157,12 +157,80 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     git(["checkout", "-q", "main"]);
     git(["merge", "-q", "--no-ff", "-m", "fix(oven): land both (BAKE-2, BAKE-3)", "side"]);
     commit(`fix: the crust as it was\n\nThis reverts commit ${crust}.`);
-    const own = new Map([
-      ["BAKE-2", crust],
-      ["BAKE-3", rise.slice(0, 9)],
-    ]);
-    const commitOf = (/** @type {string} */ id) => own.get(id);
-    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, commitOf })).toEqual(["BAKE-3"]);
+    const items = () => [
+      { id: "BAKE-2", commit: crust },
+      { id: "BAKE-3", commit: rise.slice(0, 9) },
+    ];
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items })).toEqual(["BAKE-3"]);
+  });
+
+  it("goes by the commit the backlog keeps where the subject names no item: its work, and what a revert of it takes", () => {
+    const { git, commit } = newRepo();
+    const fix = commit("fix(oven): crust, naming no item");
+    const items = [{ id: "OVEN-2", commit: `${fix.slice(0, 9)}, ${"f".repeat(40)}` }];
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items: () => items });
+    expect(now()).toEqual(["BAKE-2"]);
+    const undo = commit(`fix(oven): undo crust (BAKE-2)\n\nThis reverts commit ${fix}.`);
+    expect(now()).toEqual([]);
+    // With nothing to say whose the commit was, the revert's own subject does.
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS })).toEqual([]);
+    // Another item, of which taking the first back is the work.
+    items.push({ id: "BAKE-4", commit: undo });
+    expect(now()).toEqual(["BAKE-4"]);
+  });
+
+  it("restores nothing by a landing's subject that was taken back on the branch it brings", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    const fix = commit("fix(oven): crust (BAKE-2)");
+    commit(`fix(oven): no crust yet\n\nThis reverts commit ${fix}.`);
+    commit("fix(oven): rise (BAKE-3)");
+    commit("fix(oven): salt (BAKE-5)");
+    commit("revert(oven): the salt waits (BAKE-5)");
+    git(["checkout", "-q", "main"]);
+    const land = () =>
+      git(["merge", "-q", "--no-ff", "-m", "fix(oven): land them (BAKE-2, BAKE-3, BAKE-5)", "side"]);
+    land();
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    expect(now()).toEqual(["BAKE-3"]);
+    // Done again there, it lands.
+    git(["checkout", "-q", "side"]);
+    commit("fix(oven): crust once more (BAKE-2)");
+    git(["checkout", "-q", "main"]);
+    land();
+    expect(now().sort()).toEqual(["BAKE-2", "BAKE-3"]);
+  });
+
+  it("takes in no item for a revert of what an older release carried", () => {
+    const { git, commit } = newRepo();
+    const fix = commit("fix(oven): crust (BAKE-2)");
+    const note = commit("chore(backlog): BAKE-3: note\n\nBacklog-Tool: note");
+    git(["tag", "v0.2.0"]);
+    commit(`fix(oven): undo crust (BAKE-2)\n\nThis reverts commit ${fix}.`);
+    commit(`Revert "chore(backlog): BAKE-3: note"\n\nThis reverts commit ${note}.`);
+    commit(`fix(oven): no glaze (BAKE-4)\n\nThis reverts commit ${"e".repeat(40)}.`);
+    expect(itemsBetween("v0.2.0", "HEAD", { git, ids: IDS })).toEqual([]);
+  });
+
+  it("leaves the work a revert takes back by its item alone out of the commits, until it is done again", () => {
+    const { git, commit } = newRepo();
+    const now = () => workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    const fix = commit("feat(oven)!: new crust (BAKE-2)");
+    const other = commit("fix(oven): rise (BAKE-3)");
+    commit("revert(oven): the crust waits (BAKE-2)");
+    expect(now().commits).not.toContain(fix);
+    expect(now().commits).toContain(other);
+    expect(now().messages.join("\n")).not.toContain("new crust");
+    commit("feat(oven): the crust again (BAKE-2)");
+    expect(now().commits).toContain(fix);
+  });
+
+  it("knows a developer's own commit under the backlog tool's prefix when it is reverted", () => {
+    const { git, commit } = newRepo();
+    const own = commit("chore(backlog): a faster list (BAKE-2)");
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS })).toEqual(["BAKE-2"]);
+    commit(`Revert "chore(backlog): a faster list (BAKE-2)"\n\nThis reverts commit ${own}.`);
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS })).toEqual([]);
   });
 
   it("gives the messages of the work there alone: a breaking change kept for later is none", () => {

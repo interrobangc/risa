@@ -43,6 +43,12 @@ const BACKLOG = `# Backlog
 - prd:
 - owner:
 - commit:
+
+### ${P}4 · bug · A later fix
+- status: landed
+- prd:
+- owner:
+- commit:
 `;
 
 /** A repo whose history is item 1 (v0.1.0), items 2 and 3 (v0.2.0), item 4 (v0.3.0). */
@@ -178,15 +184,29 @@ describe("recordPhase", () => {
   });
 
   it("records and tells of no item still to do that an ordinary commit names (RISA-5673)", async () => {
-    const at = async (/** @type {string} */ status) => {
+    const at = async (/** @type {string | null} */ status) => {
       const { opts, puts, sent } = harness(fixtureRepo());
-      const late = { id: `${P}4`, title: "A later fix", notify: "risa-sample", status };
-      const r = await recordPhase("0.3.0", { ...opts, items: () => [...opts.items(), late] });
+      const late = status ? [{ id: `${P}4`, title: "A later fix", notify: "risa-sample", status }] : [];
+      const items = () => [...opts.items().filter((i) => i.id !== `${P}4`), ...late];
+      const r = await recordPhase("0.3.0", { ...opts, items });
       expect(r.ok).toBe(true);
       return { items: puts[0].record.items, told: sent.length };
     };
     expect(await at("triaged")).toEqual({ items: [], told: 0 });
     expect(await at("landed")).toEqual({ items: [`${P}4`], told: 1 });
+    // One the backlog doesn't know has nothing to say it landed.
+    expect(await at(null)).toEqual({ items: [], told: 0 });
+  });
+
+  it("records and tells of a landed item no subject names, by the commit the backlog keeps (RISA-5673)", async () => {
+    const git = fixtureRepo();
+    const { opts, puts, sent } = harness(git);
+    const commit = String(git(["rev-parse", "v0.3.0^{commit}"])).trim();
+    const quiet = { id: `${P}5`, title: "A quiet oven", notify: "risa-sample", status: "landed", commit };
+    const r = await recordPhase("0.3.0", { ...opts, items: () => [...opts.items(), quiet] });
+    expect(r.ok).toBe(true);
+    expect(puts[0].record.items).toEqual([`${P}4`, `${P}5`]);
+    expect(sent.map((m) => m.text)).toEqual([expect.stringContaining(`${P}5 (A quiet oven)`)]);
   });
 
   it("reads the whole history for the first tag", async () => {
