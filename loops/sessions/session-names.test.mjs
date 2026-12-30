@@ -320,6 +320,9 @@ describe("a researcher wears the researcher persona; a task none (RISA-2082)", (
       }).display,
     ).toBe(`backlog - ship-v1 (${PROJECT})`);
     expect(personaOf({ name: "backlog-ship-v1", kind: "backlog", role: "task" })).toBeNull();
+    // Interactive, and found by its area.
+    const lead = { name: "lead-tides", kind: "backlog", role: "lead", interactive: true };
+    expect([userFacing(lead), personaOf(lead)]).toEqual([true, null]);
     expect(wornBy("backlog-ship-v1", { kind: "backlog", role: "task" })).toBeNull();
     // The main backlog and a plain request, as before.
     expect(personaOf({ name: "backlog", kind: "backlog", remote: "Morrow" })).toEqual({

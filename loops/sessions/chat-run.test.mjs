@@ -1,6 +1,6 @@
 // The run file (chat-run.ts): what a launch's hand, the courier and an end agree on. Sessions are
 // fictional; a live one's record names this test's own process.
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { withLock } from "../shared/lock.ts";
@@ -447,8 +447,10 @@ it("keeps what the hook's shell reads beside the file: bound, and on an open que
     existsSync(join(dirname(s.sessions), chat.CHAT_FOLDER, "scout", `launch-1.${ext}`));
   expect(has("bound")).toBe(false);
   s.bind();
-  chat.asks(s.run, "call-1", NOW);
-  expect([has("bound"), has("asking")]).toEqual([true, true]);
+  expect(has("bound")).toBe(true);
+  // As an older release's hook left it.
+  const file = join(dirname(s.sessions), chat.CHAT_FOLDER, "scout", "launch-1.json");
+  writeFileSync(file, JSON.stringify({ ...s.file(), asking: { call: "call-1", at: NOW } }));
   chat.inTurn(s.run, "t1", "call-2", NOW);
   expect(has("asking")).toBe(true);
   chat.inTurn(s.run, "t1", "call-1", NOW);

@@ -392,7 +392,9 @@ export function usage(n: Names): string {
                               run a fresh skeptic on a question (10 min at most: use the background), then file it,
                               or file what it decided; 1: no verdict, nothing filed; 3: nothing filed, it wants other
                               wording: file the corrected question with --reworded <id> in place of --evidence.
-                              --skeptic <id> in place of either: a verdict already recorded
+                              --skeptic <id> in place of either: a verdict already recorded.
+                              --unanswered in place of them all: you put it to the user in text yourself and they
+                              didn't answer, so it is filed at once, with no skeptic
                               (the dispatcher's own need none); --blocks: blocked
                               now (the default), soon, or not; prints its id and the PushNotification line to send,
                               or, while the main backlog session is live, the relay line (it relays it: send no

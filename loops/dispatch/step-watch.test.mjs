@@ -9,6 +9,7 @@ const at = (/** @type {number} */ minutesAgo) => new Date(NOW - minutesAgo * 60_
 /** @returns {any} */
 const request = (id, session, extra = {}) => ({
   id,
+  kind: "backlog",
   session,
   name: session,
   from: "backlog",
