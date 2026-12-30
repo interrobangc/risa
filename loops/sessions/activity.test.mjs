@@ -21,6 +21,7 @@ describe("activityOf", () => {
     expect(activityOf(null, { now: NOW })).toEqual({
       state: "unknown",
       since: null,
+      asking: null,
       commands: [],
       subagents: [],
     });

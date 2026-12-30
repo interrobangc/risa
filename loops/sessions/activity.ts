@@ -5,7 +5,7 @@
 // context hook) and the session's own `risa job` records (jobs/door.ts).
 //
 //   - activityOf(record, { now }): one heartbeat record's { state, since, commands,
-//     subagents }. Pure. State, in order: `waiting-on-user` (an AskUserQuestion call
+//     subagents, asking }. Pure. State, in order: `waiting-on-user` (an AskUserQuestion call
 //     in flight, or `waitingAt`; since the earlier), `working` (a call in flight, or
 //     `busyAt` later than `stoppedAt`; since `busyAt`), else `idle` (since
 //     `stoppedAt`, or the record's `firstAt`); no record: `unknown`, since null.
@@ -75,6 +75,8 @@ export function activityOf(
 ): {
   state: "working" | "idle" | "waiting-on-user" | "unknown";
   since: string | null;
+  /** Since when a question dialog is open in it; null: none, a permission prompt among them. */
+  asking: string | null;
   commands: { text: string; startedAt: string; background: boolean }[];
   subagents: {
     label: string | null;
@@ -85,7 +87,7 @@ export function activityOf(
   }[];
 } {
   if (!record || typeof record !== "object")
-    return { state: "unknown", since: null, commands: [], subagents: [] };
+    return { state: "unknown", since: null, asking: null, commands: [], subagents: [] };
   const running = Object.values(
     record.running && typeof record.running === "object" ? record.running : {},
   ).filter((c: any) => c && typeof c === "object") as any[];
@@ -102,15 +104,16 @@ export function activityOf(
     startedAt: s.at,
     background: s.background === true,
   }));
+  const asked = running.filter((c) => c.tool === "AskUserQuestion").map((c) => c.at);
   const out = (state: any, since: string | null) => ({
     state,
     since,
+    asking: earliest(asked),
     commands,
     subagents,
   });
-  const asking = running.filter((c) => c.tool === "AskUserQuestion").map((c) => c.at);
-  if (asking.length || record.waitingAt)
-    return out("waiting-on-user", earliest([...asking, record.waitingAt]));
+  if (asked.length || record.waitingAt)
+    return out("waiting-on-user", earliest([...asked, record.waitingAt]));
   const busy = ms(record.busyAt);
   const stopped = ms(record.stoppedAt);
   if (running.length || (!Number.isNaN(busy) && (record.stoppedAt == null || busy > stopped)))

@@ -5,8 +5,10 @@
 import { oursAbove } from "../providers/door.ts";
 import { processTable } from "../shared/processes.ts";
 import { callerSession } from "./caller-session.ts";
+import type { Talker } from "./captain.ts";
 import { recordOfClaude } from "./record-target.ts";
-import { readRecords, sessionsDirOf } from "./record.ts";
+import { readRecord, readRecords, sessionsDirOf } from "./record.ts";
+import { isSessionName } from "../shared/session-name.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -32,3 +34,11 @@ export function sessionAbove(sessionsDir: string | undefined): string | null {
 export const callerIdentity = (main: string, env: Env): string | null =>
   callerSession(main, { ...env, RISA_NO_SESSION: "1" }) ??
   sessionAbove(env.RISA_SESSIONS_DIR || sessionsDirOf(main));
+
+/** callerIdentity's session with what its record says of it; one with no record has its name alone. */
+export function callingSession(main: string, env: Env): Talker | null {
+  const name = callerIdentity(main, env);
+  if (name === null) return null;
+  const record = isSessionName(name) ? readRecord(env.RISA_SESSIONS_DIR || sessionsDirOf(main), name) : null;
+  return { ...record, name };
+}

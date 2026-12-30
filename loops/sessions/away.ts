@@ -1,0 +1,268 @@
+// Away mode (RISA-5788): while it is on, no session opens a question dialog. One row on the hub (kind
+// `away-mode`, key `fleet`) for the whole fleet, and this machine's copy of the last one it saw
+// (`away.json` in the machine folder), which stands in while the hub can't be read. The only reader and
+// writer of either; commands, hooks and the dispatcher ask it, through sessions' door where they are outside.
+//
+//   refreshAway(opts)    the hub's row, kept in the copy; null: no row, or no hub configured. Throws when it can't be read
+//   awayNow(opts)        the same, the copy's row when the hub can't be read, saying so. Off is a row too
+//   setAway(row, opts)   writes the hub, then the copy; HubDown goes to the caller, nothing changed
+//   mayFlip(session)     whether that session may turn it on or off
+//   dialogRefusal(…)     why a question dialog may not open, or null
+//   denyDialog(…)        the same for a hook: its deny decision, or ""; a fault lets the dialog open, said on stderr
+//   cardAnswer(…)        whose answer a card's is, while it is on
+//
+// Every hook loads this, so the store's modules load on a call. The guard is the one hook that asks the hub,
+// only as a dialog is about to open, and for LIMIT_MS at most.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { toolCmd } from "../config/config.ts";
+import type { By } from "../shared/written-by.ts";
+import { isMainBacklog, userFacing } from "./captain.ts";
+import type { Talker } from "./captain.ts";
+import { say } from "./hook-say.ts";
+import { readRecord } from "./record.ts";
+import type { SessionRecord } from "./record.ts";
+
+export const KIND = "away-mode";
+/** The one row's key. */
+export const FLEET_KEY = "fleet";
+/** This machine's copy, in the machine folder. */
+export const AWAY_COPY = "away.json";
+/** The longest a read waits for the hub: well inside a hook's 10 seconds. */
+export const LIMIT_MS = 3_000;
+
+/** A session by its project and name. */
+export type ProjectSession = { project: string; session: string };
+/** The row. SINCE: when it was turned on (or off). CARDS: the session that accepts cards meanwhile; null: they wait. AT: when it was written. */
+export type AwayMode = {
+  on: boolean;
+  since: string;
+  by: By;
+  why: string | null;
+  cards: ProjectSession | null;
+  at: string;
+};
+/** What a read answers: the row (null: never set), and why the hub couldn't be read, when the row is the copy's. */
+export type AwayRead = { row: AwayMode | null; unread: string | null };
+/** HUB: a test's or a tick's call. DIR: the folder of the copy. */
+export type AwayOpts = {
+  env?: NodeJS.ProcessEnv;
+  hub?: ((op: string, args?: any) => any) | null;
+  dir?: string;
+};
+
+const require = createRequire(import.meta.url);
+const kinds = (): typeof import("../store/hub-kinds.ts") => require("../store/hub-kinds.ts");
+const backend = (): typeof import("../store/live-backend.ts") => require("../store/live-backend.ts");
+
+const isTime = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+const isName = (v: unknown) => typeof v === "string" && v !== "";
+
+/** Why ROW isn't an away row, or null. */
+function malformed(row: any): string | null {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return "not an object";
+  if (typeof row.on !== "boolean") return "on must be true or false";
+  if (!isTime(row.at) || !isTime(row.since)) return "no time";
+  if (row.why !== null && typeof row.why !== "string") return "why must be text or null";
+  if (row.cards !== null && !(isName(row.cards?.project) && isName(row.cards?.session)))
+    return "cards must name a project and a session, or be null";
+  return null;
+}
+
+/** ROW as an away row; throws on one that isn't, naming WHERE it is. */
+function checked(row: unknown, where: string): AwayMode {
+  const why = malformed(row);
+  if (why) throw new Error(`${where} isn't an away mode (${why}): ${JSON.stringify(row)}`);
+  return row as AwayMode;
+}
+
+const copyFile = ({ env = process.env, dir }: AwayOpts) => join(dir ?? backend().cacheDir(env), AWAY_COPY);
+
+/** The copy's row, null with none; throws on one that can't be read. */
+function readCopy(opts: AwayOpts): AwayMode | null {
+  const file = copyFile(opts);
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
+  return checked(JSON.parse(text), file);
+}
+
+/** ROW kept as the copy, whole, unless the copy is that one or a newer. */
+function keepCopy(row: AwayMode, opts: AwayOpts): void {
+  let had: AwayMode | null = null;
+  try {
+    had = readCopy(opts);
+  } catch {
+    // fallback: a broken copy is replaced
+  }
+  if (had && Date.parse(had.at) >= Date.parse(row.at)) return;
+  const file = copyFile(opts);
+  mkdirSync(join(file, ".."), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(row)}\n`);
+  renameSync(tmp, file);
+}
+
+/** The hub's row, kept in the copy (the header). */
+export function refreshAway(opts: AwayOpts = {}): AwayMode | null {
+  const { env = process.env } = opts;
+  if (!opts.hub && !backend().hubConfigured(env)) return null;
+  // Not through viaHub: a read this short that ran out must not call the hub down for everyone else.
+  if (!opts.hub && backend().inQuietPeriod({ dir: backend().cacheDir(env) }))
+    throw new Error("the hub didn't answer a moment ago");
+  const hub = opts.hub ?? backend().defaultHub(env, { timeoutMs: LIMIT_MS });
+  const rows: { key: string; record: unknown }[] = hub("records.list", { kind: KIND });
+  const found = rows.find((r) => r.key === FLEET_KEY);
+  if (!found) return null;
+  const row = checked(found.record, "the hub's row");
+  try {
+    keepCopy(row, opts);
+  } catch (e) {
+    say("this machine's copy of away mode wasn't written", e); // the hub's answer stands
+  }
+  return row;
+}
+
+/** Away mode as it is now, by the hub or else by this machine's copy (the header). Throws only on a copy that is needed and broken. */
+export function awayNow(opts: AwayOpts = {}): AwayRead {
+  try {
+    return { row: refreshAway(opts), unread: null };
+  } catch (e) {
+    return { row: readCopy(opts), unread: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Write the row, on the hub and then here. Throws on one that isn't an away row, and HubDown when the hub can't serve. */
+export function setAway(row: AwayMode, opts: AwayOpts = {}): void {
+  checked(row, "this");
+  const { env = process.env, hub } = opts;
+  const to = { env, ...(hub ? { hub } : {}), ...(opts.dir ? { dir: opts.dir } : {}) };
+  kinds().putHubRecord({ kind: KIND, key: FLEET_KEY, record: row, at: row.at, ...to });
+  keepCopy(row, opts);
+}
+
+/**
+ * The row that turns it ON or off after PREV. Turned on again it keeps its start. Its time is later than PREV's
+ * whatever this machine's clock says, so every copy takes it.
+ */
+export function nextAway(
+  prev: AwayMode | null,
+  {
+    on,
+    by,
+    why = null,
+    cards = null,
+  }: Pick<AwayMode, "on" | "by"> & Partial<Pick<AwayMode, "why" | "cards">>,
+  now = Date.now(),
+): AwayMode {
+  const at = new Date(Math.max(now, prev ? Date.parse(prev.at) + 1 : 0)).toISOString();
+  const since = prev?.on === on ? prev.since : at;
+  return { on, since, by, why: on ? why : null, cards: on ? cards : null, at };
+}
+
+/** Whether SESSION may turn it on or off: a main backlog session, the inbox, or no session, the user's own terminal. */
+export const mayFlip = (session: Talker | null): boolean =>
+  session === null || isMainBacklog(session) || session.kind === "inbox";
+
+/** What to do in place of a dialog, for a session. */
+const INSTEAD = () =>
+  `File the question instead (the skill risa:asking, \`${toolCmd.prd} ask\`), send a PushNotification only if that prints one, and go on with other work.`;
+const SUBAGENT = () =>
+  `Put the question in what you hand back to the session that started you, which files it (\`${toolCmd.prd} ask\`), and go on with what doesn't depend on it.`;
+
+/**
+ * Why a question dialog may not open, or null. SESSION: the recorded one it would open in; null: none.
+ * SUBAGENT: a subagent's call. AWAY: the row. On, it refuses everyone; by day, whoever nobody watches.
+ */
+export function dialogRefusal({
+  session,
+  subagent,
+  away,
+}: {
+  session: Talker | null;
+  subagent: boolean;
+  away: AwayMode | null;
+}): string | null {
+  const instead = subagent ? SUBAGENT() : INSTEAD();
+  if (away?.on) {
+    const back = subagent
+      ? ""
+      : mayFlip(session)
+        ? ` If the user has just written to you, they are back: run \`${toolCmd.prd} away off\`, then ask again.`
+        : " If the user has just written to you, answer them in plain text, and tell your project's backlog session by message that they are back.";
+    return `Away mode is on since ${away.since}${away.why ? ` ("${away.why}")` : ""}: no session opens a question dialog, for anything. ${instead}${back}`;
+  }
+  if (subagent) return `Nobody watches a subagent, so it opens no question dialog. ${instead}`;
+  if (session && !userFacing(session))
+    return `Nobody watches this session, so it opens no question dialog. ${instead}`;
+  return null;
+}
+
+/**
+ * A hook's answer to a question dialog about to open in ENV's session: the deny decision, or "" to let it. SUBAGENT as
+ * dialogRefusal's. A fault lets it open, said in one line on stderr: a broken guard never stops all work.
+ */
+export function denyDialog(
+  { subagent, env }: { subagent: boolean; env: NodeJS.ProcessEnv },
+  opts: Omit<AwayOpts, "env"> = {},
+): string {
+  try {
+    const { RISA_SESSIONS_DIR: dir, RISA_SESSION_NAME: name } = env;
+    const record: SessionRecord | null = dir && name ? readRecord(dir, name) : null;
+    const session = record && name ? { ...record, name } : null;
+    const why = dialogRefusal({ session, subagent, away: awayNow({ ...opts, env }).row });
+    if (!why) return "";
+    return JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: why,
+      },
+    });
+  } catch (e) {
+    say("the question dialog guard failed, the dialog is allowed", e);
+    return "";
+  }
+}
+
+/** Whose answer a card's is: the user's own, the named session's, or nobody's and why. */
+export type CardAnswer =
+  { as: "user" } | { as: "accepted"; by: ProjectSession } | { as: "refused"; why: string };
+
+/**
+ * Whose ANSWER to a card is, given by CALLER (null: no session) while AWAY. On, only the session named for it answers
+ * one, and only to accept it: with one of BUILDS, the card's own build options. A steer or a stop is the user's.
+ */
+export function cardAnswer({
+  away,
+  caller,
+  answer,
+  builds,
+}: {
+  away: AwayMode | null;
+  caller: ProjectSession | null;
+  answer: string;
+  builds: readonly string[];
+}): CardAnswer {
+  if (!away?.on || !caller) return { as: "user" };
+  const { cards } = away;
+  if (!cards)
+    return { as: "refused", why: "away mode is on and cards wait for the user: leave it for their return" };
+  const named = `${cards.project}/${cards.session}`;
+  if (cards.project !== caller.project || cards.session !== caller.session)
+    return {
+      as: "refused",
+      why: `away mode is on and only ${named} accepts cards: leave it to that session`,
+    };
+  if (!builds.includes(answer.trim()))
+    return {
+      as: "refused",
+      why: `away mode lets ${named} accept a card, with ${builds.map((b) => `"${b}"`).join(" or ")}, and nothing else: a steer or a stop waits for the user`,
+    };
+  return { as: "accepted", by: cards };
+}

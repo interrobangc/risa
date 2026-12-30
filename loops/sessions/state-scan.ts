@@ -19,6 +19,9 @@
 //                sessions/activity.ts's rule: working or waiting on the user is `busy`,
 //                idle `idle`, since when that began; no heartbeat or no record:
 //                `unknown`, since null
+//       asking   whether a question dialog is open in it (askingSince: since when), its own, a
+//                subagent's, or one its run file tells of (chat-run.ts), which a session
+//                with no heartbeat has too. A reader takes a missing one (an older release's) as unknown
 //       dir      the record's dir, else the process's working folder (cwds, one read for all)
 //     repos: project name to main checkout (an object or a Map); the readers
 //     (table, env, cwds, proc, records, heartbeats) and the clock default to the real ones.
@@ -26,6 +29,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { activityOf } from "./activity.ts";
+import { isAsking, launchOf, readRun } from "./chat-run.ts";
 import { heartbeatDirOf, readHeartbeats } from "./heartbeat.ts";
 import { isLive, liveState, passProbe } from "./liveness.ts";
 import { isHeadless, readUnended, sessionsDirOf } from "./record.ts";
@@ -75,8 +79,23 @@ export type ScannedSession = {
   dir: string | null;
   state: "busy" | "idle" | "unknown";
   since: string | null;
+  asking: boolean;
+  askingSince: string | null;
   risa: boolean;
 };
+
+/** Since when the run file of NAME, whose record is RECORD, says a question is open in it, or null. */
+function runAsking(sessions: string, name: string, record: SessionRecord, now: number): string | null {
+  const launch = launchOf(record);
+  if (!launch) return null;
+  try {
+    const file = readRun({ sessions, name, launch });
+    return file?.asking && isAsking(file, now) ? new Date(file.asking.at).toISOString() : null;
+  } catch {
+    // fallback: a run file that can't be read is the courier's to report; the heartbeat still tells
+    return null;
+  }
+}
 
 /** P with its symlinks resolved when it exists, else made absolute. */
 const real = (p: string) => {
@@ -180,15 +199,20 @@ export function scanSessions({
   const folders = homeless.length ? cwds(homeless) : new Map<number, string | null>();
   for (const pid of seen?.keys() ?? []) if (!pids.includes(pid)) seen?.delete(pid);
   return matched.map(({ pid, p, match }) => {
-    const beat = match
-      ? (heartbeats(
+    const beats = match
+      ? heartbeats(
           heartbeatDirOf(match.sessions),
           (s, hpid) => s === match.name && Number(hpid) === pid,
           // Its folder alone: the ended sessions' thousands were read once per live one (RISA-5297).
           { sessions: (s) => s === match.name },
-        ).find((h) => !h.agent) ?? null)
-      : null;
+        )
+      : [];
+    const beat = beats.find((h) => !h.agent);
     const act = beat ? activityOf(beat, { now }) : null;
+    const askingSince =
+      act?.asking ??
+      beats.flatMap((h) => activityOf(h, { now }).asking ?? []).sort()[0] ??
+      (match ? runAsking(match.sessions, match.name, match.record, now) : null);
     const state = act ? (STATES[act.state as keyof typeof STATES] ?? "unknown") : "unknown";
     return {
       pid,
@@ -201,6 +225,8 @@ export function scanSessions({
       dir: match?.record.dir ?? folders.get(pid) ?? null,
       state,
       since: state === "unknown" ? null : (act?.since ?? null),
+      asking: askingSince !== null,
+      askingSince,
       risa: !!match,
     };
   });

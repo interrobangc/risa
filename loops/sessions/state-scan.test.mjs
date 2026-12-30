@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { asks, reserveRun } from "./chat-run.ts";
 import { readHeartbeats } from "./heartbeat.ts";
 import { scanSessions } from "./state-scan.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -82,6 +83,8 @@ describe("scanSessions", () => {
       expect(Object.keys(f).sort()).toEqual(
         [
           "account",
+          "asking",
+          "askingSince",
           "dir",
           "kind",
           "name",
@@ -95,6 +98,34 @@ describe("scanSessions", () => {
         ].sort(),
       );
     expect(facts[0].startedAt).toBe(at(30));
+  });
+
+  it("tells a question dialog from a permission prompt, and finds a hotfix's and a subagent's", () => {
+    const w = world();
+    const main = w.repos.alpha;
+    const started = at(29);
+    const call = { tool: "AskUserQuestion", at: at(5) };
+    const asking = () => scan(w)[0];
+    record(main, "backlog", { pid: A, kind: "backlog", started });
+    heartbeat(main, "backlog", { pid: A, running: { t1: { tool: "Bash", at: at(5) } }, waitingAt: at(4) });
+    expect(asking()).toMatchObject({ state: "busy", asking: false, askingSince: null });
+    heartbeat(main, "backlog", { pid: A, running: { t1: call } });
+    expect(asking()).toMatchObject({ asking: true, askingSince: at(5) });
+    heartbeat(main, "backlog", { pid: A, stoppedAt: at(4) });
+    writeFileSync(
+      join(main, ".loops", ".heartbeat", "backlog", "ab12.json"),
+      JSON.stringify({ session: "backlog", agent: "ab12", pid: A, running: { t2: call } }),
+    );
+    expect(asking()).toMatchObject({ state: "idle", asking: true });
+    // A hotfix writes no heartbeat: its run file tells.
+    const v = world();
+    const fix = v.repos.beta;
+    record(fix, "hotfix-oven", { pid: A, kind: "hotfix", started });
+    const run = { sessions: join(fix, ".loops", ".sessions"), name: "hotfix-oven", launch: String(A) };
+    reserveRun(run, { now: NOW });
+    expect(scan(v)[0].asking).toBe(false);
+    asks(run, "t3", NOW - 60_000);
+    expect(scan(v)[0]).toMatchObject({ state: "unknown", asking: true, askingSince: at(1) });
   });
 
   it("names the account by the process's config folder", () => {
@@ -215,6 +246,8 @@ describe("scanSessions", () => {
     const [a, b] = scan(w);
     expect(a).toEqual({
       pid: A,
+      asking: false,
+      askingSince: null,
       startedAt: at(30),
       account: "main",
       project: "beta",
@@ -261,6 +294,8 @@ describe("scanSessions", () => {
     const [, b] = scan(world());
     expect(b).toEqual({
       pid: B,
+      asking: false,
+      askingSince: null,
       startedAt: at(30),
       account: "main",
       project: null,
