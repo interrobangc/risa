@@ -26,7 +26,7 @@ case \${1:-} in
     cat "$STUB_STATE/rows.json"
     exit "\${AGENTS_EXIT:-0}"
     ;;
-  stop) echo "$*" >> "$STUB_STATE/stops"; exit "\${STOP_EXIT:-0}" ;;
+  stop) echo "$*" >> "$STUB_STATE/stops"; [[ -z \${STOP_KILLS:-} ]] || kill -KILL "$STOP_KILLS"; [[ -z \${STOP_MOVES:-} ]] || echo "$STOP_MOVES" > "$STUB_STATE/rows.json"; exit "\${STOP_EXIT:-0}" ;;
 esac
 if [[ -n \${STUB_END:-} ]]; then
   until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
@@ -374,7 +374,7 @@ describe("end-session.sh", () => {
     expect([after?.selfEnded, after?.idleEnd, after?.bye]).toEqual([undefined, undefined, undefined]);
     const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
     expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
-    // A replacement names the pid it found the session live under.
+    expect([(await end(["prd-own", "--judged", was, `${gone.pid}`])).status, stopped()]).toEqual([3, false]);
     expect([await start(process.execPath, [...stop, String(s.pid)]).done, stopped()]).toEqual([0, true]);
   });
 
@@ -522,6 +522,34 @@ wait $!
     expect(await start(process.execPath, stop, fails).done).toBe(5);
     expect(existsSync(join(state, "ps-failed"))).toBe("PS_FAILS" in fails);
     expect([alive(s.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
+  });
+
+  it("asks no second stop of a judged one whose process went at the first, and leaves its end to be recorded by who judged it (RISA-5882)", async () => {
+    const s = await session();
+    const row = { pid: s.pid, id: "c50cd7df", kind: "background", startedAt: Date.now() };
+    const rows = (/** @type {object[]} */ list) =>
+      writeFileSync(join(state, "rows.json"), JSON.stringify(list));
+    rows([row]);
+    // Its account's folder is one of two its stop is asked under.
+    const configDir = join(state, "account");
+    record("prd-own", s.pid, { headless: true, launchId: "l-1", bgId: row.id, configDir });
+    const judged = ["prd-own", "--judged", `l-1.${s.pid}`, String(s.pid)];
+    // Its job runs as another process by now, the one judged still there beside it.
+    rows([{ ...row, pid: start("sleep", ["300"]).pid }]);
+    expect([(await end(judged)).status, existsSync(join(state, "stops"))]).toEqual([3, false]);
+    // Or it is moved there as the first stop fails.
+    rows([row]);
+    const moved = JSON.stringify([{ ...row, pid: start("sleep", ["300"]).pid }]);
+    const first = await end(judged, { STOP_EXIT: "1", STOP_MOVES: moved });
+    const stops = () => readFileSync(join(state, "stops"), "utf8").trim().split("\n").length;
+    expect([first.status, stops(), alive(s.pid)], first.out).toEqual([3, 1, true]);
+    rows([row]);
+    const r = await end(judged, { STOP_EXIT: "1", STOP_KILLS: String(s.pid) });
+    expect([r.status, stops()], r.out).toEqual([3, 2]);
+    // Dropped by its service, which may list it again.
+    rows([]);
+    expect((await end(judged)).status).toBe(0);
+    expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
   });
 
   it("records no end where a new process took the record during the look and the old one reads dead (RISA-5709)", async () => {

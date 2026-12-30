@@ -161,7 +161,7 @@ end_session() {
   fi
   end_own_pid "$1" "$2"
 }
-# hold_ending → holds $name for a close until this script ends, by the start claim (sessions.ts claim), so no
+# hold_ending → holds $name for a close until this script ends, by the start claim (sessions.ts claim; its rm is told, --held-by), so no
 # start and no other rotation's fresh session takes the name while its rm runs, which drops the record by that
 # name; then sets ending to the background session's record the close is to end, "" for any other, or for one
 # found by the calling shell alone. Refuses when the name is held, or its record is no longer the session at
@@ -574,7 +574,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
   if ((rc == 4)); then
     rc=0
     hold_ending
-    out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan) || rc=$?
+    out=$(cd "$main" && "$bin/commands/rm.sh" "$topic" --replan --held-by=$$) || rc=$?
     if ((rc == 0)) && grep -q "^Marked $topic done" <<<"$out"; then
       echo "Replan dropped: $topic is done."
     elif ((rc == 0)); then
@@ -593,7 +593,7 @@ if [[ -z $mid_wave && -z $slices && -z $headless && -z $kept ]]; then
     0)
       echo "Closing $name instead of rotating: $why (the dispatcher starts it again when it has work)."
       hold_ending
-      (cd "$main" && "$bin/commands/rm.sh" "$topic") || refuse "rotate: closing $topic failed (above); $name was left running"
+      (cd "$main" && "$bin/commands/rm.sh" "$topic" --held-by=$$) || refuse "rotate: closing $topic failed (above); $name was left running"
       model_unused
       echo "Ending $name (pid $pid): its worktree is gone."
       # Logged before the end: ending the caller's own session may take this script with it.

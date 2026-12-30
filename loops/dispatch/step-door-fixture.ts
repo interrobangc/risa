@@ -91,7 +91,7 @@ export function fakeDoor(answers: Answers = {}, state: DispatchState = {}) {
     openKept: (kind) => (noted("openKept", kind), outcome),
     finish: (d, name) => (
       noted("finish", d.kind, name),
-      answers.finished ?? { ok: true, ended: [], filed: true, report: "done" }
+      answers.finished ?? { ok: true, ended: [], filed: true, kept: false, report: "done" }
     ),
     hotfix: (h) => (noted("hotfix", h.name, h.by), !answers.noHotfix),
     tellOnce: (key, text) => (noted("tellOnce", key, text), true),

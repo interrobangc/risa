@@ -28,6 +28,8 @@ export type SessionRecord = {
   kind?: string;
   topic?: string;
   started?: string;
+  /** When its start wrote this record: a launch may have begun minutes before (`started`). */
+  opened?: string;
   /** On a session the dispatcher keeps open: `started` of the last run a tick saw really up. An open leaves it alone. */
   lastUp?: string;
   command?: string;
@@ -170,6 +172,12 @@ export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Da
 /** Whether RECORD is a headless session's (session.sh --headless writes the string "true"). Pure. */
 export const isHeadless = (record: Record<string, any> | null | undefined): boolean =>
   record?.headless === true || record?.headless === "true";
+
+/** The launch RECORD is of. */
+export const launchOf = (record: SessionRecord): string =>
+  String(isHeadless(record) ? (record.launchId ?? record.sessionId ?? "") : (record.pid ?? ""));
+/** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
+export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
 
 /** When readRecords read each record it gave: the start of that record's pass. */
 export const passOf = new WeakMap<object, number>();
@@ -367,6 +375,7 @@ type WriteOnly = { ifPid?: number; ifIdleEnd?: string; when?: (record: SessionRe
  * Merges FIELDS into NAME's record (undefined removes a key), written atomically.
  * A write of `rotating` stamps or removes its `rotatingAt`, so a later write never renews the grace;
  * one whose fields carry a `rotatingAt` too keeps that stamp (a live Codex reopen, headless.ts resume).
+ * `opened` is stamped as it is written, whatever is given: the wait for the lock is no part of a session's life (RISA-5882).
  * With `ifPid`, only while the record's pid is that pid: otherwise nothing is
  * written and it returns null (the record belongs to a newer session). With `ifIdleEnd`, only while the
  * record's `idleEnd` is the one of that time: a session may have ended again since the caller read it. With
@@ -407,6 +416,7 @@ function merged(
   const next: Record<string, unknown> = { ...(current ?? {}), ...fields };
   if ("rotating" in fields)
     next.rotatingAt = fields.rotating ? fields.rotatingAt || new Date().toISOString() : undefined;
+  if (fields.opened) next.opened = new Date().toISOString();
   for (const k of Object.keys(next)) if (next[k] === undefined) delete next[k];
   const f = fileOf(dir, name);
   const tmp = `${f}.${process.pid}.tmp`;

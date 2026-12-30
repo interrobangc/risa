@@ -85,6 +85,8 @@ export type RunnerState =
       pid: number;
       /** That process's start (epoch ms), when the adapter looked for it. */
       startedMs?: number;
+      /** The process its service lists for it, where the one the record names was found running first. */
+      listed?: number;
       status?: string | null;
       waitingFor?: unknown;
       /** Its companion (PAGE.md) kept dying: the session goes on without it. */
@@ -104,6 +106,8 @@ export type StateOpts = {
   pass?: number;
   /** The record's own process runs and is the session's: asked is only whether the service still has the session. */
   held?: boolean;
+  /** With HELD: the service is asked anew, no kept read of it taken. */
+  fresh?: boolean;
   /** Stands in for a look at a process. */
   probe?: (pid: number) => ProcessState;
   /** Stands in for one read of the service (tests); SINCE asks for a read made since then. */
