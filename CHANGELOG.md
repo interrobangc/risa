@@ -41,7 +41,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A prompt that fails before a live Codex session is given it** no longer makes that session count as just opened, so a landed topic's finish isn't held up by it (RISA-5993)
 - **`risa fleet answer --help` prints its own forms,** `--said` and `--order` among them (RISA-5941), and `risa backlog unblock` says several waits "stay" unknown (RISA-5956)
 - **A preferences doc behind a folder that can't be read is named as unread,** not taken for a project with no orders (RISA-5890), and `risa init` finds the never list by the same rule as a review's brief (RISA-5889); a list of periods alone is none (RISA-5996)
-- **A closed lead's leftovers never reach the lead that replaced it, nor its mail the closed one:** a message for the new lead waits for it while the closed one is still up on another machine (RISA-5970), and stays on the hub where the leads can't be read (RISA-5969); a stop or a crash question of the closed one no longer keeps the new one from being opened again (RISA-5971)
+- **A closed lead's leftovers never reach the lead that replaced it, nor its mail the closed one:** a message for the new lead, one from the console too, waits for it while the closed one is still up on another machine (RISA-5970), and stays on the hub where the leads can't be read (RISA-5969); a stop or a crash question of the closed one no longer keeps the new one from being opened again (RISA-5971)
 - **A planner reads the mail left for it at its start,** and is told how to answer it (RISA-2970); the backlog session's prompt no longer names budget calls among the coordinator's, as they are the user's (RISA-3950)
 
 ## v0.60.0

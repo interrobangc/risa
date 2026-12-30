@@ -3,7 +3,7 @@
 // sessions live here. No machine is a project's home: a topic's mail goes to the machine that runs the topic,
 // a standing session's to where it is live, and only the mail nobody is named for is the lead's.
 //
-//   a `keep` row                          its sender's machine, live or not
+//   a `keep` row                          its sender's machine, live or not; one for an area's lead: as any other session
 //   a topic's orchestrator or planner     the machine whose running claim holds the topic; with no claim,
 //                                         a machine where that session is live
 //   `backlog`, `coordinator`              a machine where that session is live; none: it stays on the hub
@@ -117,18 +117,20 @@ export function forOtherLead(row: Row, { leadOpen }: Pick<Where, "leadOpen">): b
   return open === null ? null : open !== false && open !== row.lead;
 }
 
-/**
- * Whether what is live here under ROW's session is another than the lead ROW is for: the one it names, else the
- * area's open one. A row for no lead that is known goes by the name alone.
- */
-function liveIsOther(row: Row, { leadOpen, leadHere }: Pick<Where, "leadOpen" | "leadHere">): boolean {
-  const here = row.session ? leadHere?.(row.session) : undefined;
-  if (!row.session || here === undefined) return false;
-  const meant = row.lead || leadOpen?.(row.session);
-  return !!meant && meant !== here;
-}
-
 const NONE_LIVE: ReadonlySet<string> = new Set();
+
+/**
+ * ROW as an area's lead's, and the sessions of LIVE that may take it: none when what is up here under its name is
+ * another than the lead it is for, the one it names, else the open one. It goes where that lead is, so a `keep` row
+ * isn't its sender's machine's. null: which lead is open can't be told. A row for any other session is as it was.
+ */
+function forLead(row: Row, live: ReadonlySet<string>, { leadOpen, leadHere }: Where) {
+  const here = row.session ? leadHere?.(row.session) : undefined;
+  if (!row.session || here === undefined) return { row, live };
+  const meant = row.lead || leadOpen?.(row.session);
+  if (meant === null) return null;
+  return { row: { ...row, keep: false }, live: meant && meant !== here ? NONE_LIVE : live };
+}
 
 /** The decision for each of ROWS, in order: "copy" (taken here), "drop" (the lead's, uncopied) or "leave". */
 export function deliverSteps(
@@ -140,14 +142,16 @@ export function deliverSteps(
     where = ALONE,
   }: { live: ReadonlySet<string>; now: number; machine?: string; where?: Where },
 ): ("copy" | "leave" | "drop")[] {
-  return rows.map((row) => {
-    if (where.shared === null && row.session === "backlog") return "leave";
-    const other = forOtherLead(row, where);
+  return rows.map((given) => {
+    if (where.shared === null && given.session === "backlog") return "leave";
+    const other = forOtherLead(given, where);
     if (other === null) return "leave";
-    if (other) return where.lead || live.has(row.session ?? "") ? "drop" : "leave";
+    if (other) return where.lead || live.has(given.session ?? "") ? "drop" : "leave";
+    const led = forLead(given, live, where);
+    if (!led) return "leave";
+    const { row } = led;
     const holder = row.keep !== true && forSession(row) ? where.holderOf(row.session ?? "") : null;
-    const up = live.has(row.session ?? "") && liveIsOther(row, where) ? NONE_LIVE : live;
-    if (deliverHere({ row, machine, holder, live: up, lead: where.lead })) return "copy";
+    if (deliverHere({ row, machine, holder, live: led.live, lead: where.lead })) return "copy";
     return dropDue({ row, lead: where.lead, now, leadOpen: where.leadOpen }) ? "drop" : "leave";
   });
 }

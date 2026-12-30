@@ -142,6 +142,13 @@ export type PickupFacts = {
   }) => Promise<unknown>;
 };
 
+/** READ, where the mail goes, with whose lead is up in MAIN: what a pass and the watcher both hand the pickup. */
+export const whereIn = (
+  main: string,
+  facts: Pick<PickupFacts, "leadHere">,
+  read: Omit<Where, "leadHere">,
+): Where => ({ ...read, leadHere: (session) => facts.leadHere?.(main, session) });
+
 /** On the hub: seconds between pickups with no notification. */
 export const PICKUP_SEC = 60;
 /** On the hub: seconds to a reader's next pass after one the hub couldn't serve (RISA-3446). */
@@ -1012,11 +1019,8 @@ export async function pickupPass({
   };
   try {
     const store = storeFor(where.repo, { env: penv });
-    const mine = () => ({
-      ...facts.where(store, project, penv),
-      shared: facts.shared(main, penv),
-      leadHere: (session: string) => facts.leadHere?.(main, session),
-    });
+    const mine = () =>
+      whereIn(main, facts, { ...facts.where(store, project, penv), shared: facts.shared(main, penv) });
     const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,

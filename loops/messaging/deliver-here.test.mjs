@@ -122,9 +122,12 @@ describe("dropDue", () => {
       return deliverSteps([sent], { live, now: NOW, machine: "galley", where })[0];
     };
     expect([step({ lead: "r2" }, "r2", "r1"), step({ lead: "r2" }, "r2", "r2")]).toEqual(["leave", "copy"]);
-    // One that names no lead is the open one's; with none open, or that unread, it goes by the name.
+    // One that names no lead is the open one's; with none open it goes by the name, and with that unread it waits.
     expect([step({}, "r2", "r1"), step({}, "r2", "r2")]).toEqual(["leave", "copy"]);
-    expect([step({}, false, "r1"), step({}, null, "r1")]).toEqual(["copy", "copy"]);
+    expect([step({}, false, "r1"), step({}, null, "r1")]).toEqual(["copy", "leave"]);
+    // One kept for its sender's machine, a console's, goes where its lead is too, whichever machine sent it.
+    const kept = (/** @type {string} */ machine) => ({ keep: true, from: { machine } });
+    expect([step(kept("galley"), "r2", "r1"), step(kept("pantry"), "r2", "r2")]).toEqual(["leave", "copy"]);
     // What is up under the name is no lead at all.
     expect(step({ lead: "r2" }, "r2", null)).toBe("leave");
     // Its own, closed as it is, still reaches it; and no other session is asked about.
