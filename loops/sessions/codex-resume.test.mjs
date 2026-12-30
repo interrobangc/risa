@@ -181,6 +181,20 @@ describe("session.sh --headless --cli codex --resume", () => {
     expect(Date.parse(record().opened)).toBeGreaterThan(Date.parse(opened));
   });
 
+  it("stays the session it was when the send fails before it is given anything (RISA-5993)", async () => {
+    cue([TURN_ENDS]);
+    launched();
+    const before = record();
+    expect(await until("idle")).toBe("idle");
+    const spec = readFileSync(headlessFile("spec.json"), "utf8");
+    writeFileSync(headlessFile("spec.json"), "{");
+    const r = resume("more");
+    writeFileSync(headlessFile("spec.json"), spec);
+    expect(r.status).not.toBe(0);
+    expect(sent("turn/start")).toHaveLength(1);
+    expect(record().opened).toBe(before.opened);
+  });
+
   it("steers a running turn", async () => {
     launched();
     const before = record();

@@ -373,8 +373,11 @@ export interface Adapter {
   launch(launch: Launch): Launched & Record<string, unknown>;
   /** A session that has ended, started again on its conversation with PROMPT. */
   resume(record: RunnerRecord, prompt: string): Launched & Record<string, unknown>;
-  /** TEXT into a running session; throws a Refusal when it takes none. */
-  send(record: RunnerRecord, text: string): void;
+  /**
+   * TEXT into a running session; throws a Refusal when it takes none. SENDING is called once, just before the session
+   * is first given it: after that call a failure doesn't say whether it had it, before it the session had nothing.
+   */
+  send(record: RunnerRecord, text: string, sending: () => void): void;
   stop(record: RunnerRecord): Stopped;
   /** Takes an ended session off the program's own list, its conversation kept. */
   remove(record: RunnerRecord): Stopped;

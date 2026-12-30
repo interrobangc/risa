@@ -33,7 +33,7 @@ said.shapes = [parrot.refusal({ conversation: true }), parrot.refusal({ terminal
 said.terminal = parrot.terminal({ prompt: "hi", env: {} }).args;
 said.nested = [parrot.conversationOf("", { PARROT_NEST: "n1" }), withoutSession({ PARROT_NEST: "n1", CLAUDECODE: "1", KEPT: "1" })];
 said.live = parrot.state(record).state;
-parrot.send(record, "two");
+parrot.send(record, "two", () => (said.sending = true));
 said.stopped = parrot.stop(record);
 const until = Date.now() + 10_000;
 while (parrot.state(record).state === "live" && Date.now() < until);
