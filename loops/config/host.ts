@@ -61,7 +61,7 @@ export function onPath(cmd: string, env = process.env) {
       accessSync(join(d, cmd), constants.X_OK);
       return join(d, cmd);
     } catch {
-      /* not here */
+      // fallback: not in this folder
     }
   }
   return null;
@@ -80,7 +80,7 @@ export const runBounded = (cmd: string, args: string[], seconds: number): Promis
       try {
         process.kill(-(child.pid as number), "SIGKILL");
       } catch {
-        /* gone */
+        // fallback: gone
       }
     };
     const told = () => {

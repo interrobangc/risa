@@ -34,7 +34,7 @@ import {
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isMain } from "../shared/is-main.mjs";
+import { gitMissingPath, isMain } from "../shared/is-main.mjs";
 import { pinIn, pinInText, pinnedConfig } from "./project-pin.ts";
 
 /** The link's name in the project root. */
@@ -59,6 +59,7 @@ const realOrNull = (path: string): string | null => {
   try {
     return realpathSync(path);
   } catch {
+    // fallback: a path that doesn't resolve: null says so
     return null;
   }
 };
@@ -99,7 +100,10 @@ export function linkState(path: string, folder: string): "ok" | "missing" | "dan
   let st;
   try {
     st = lstatSync(path);
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`types-link: ${path} can't be looked at: ${message}`);
     return "missing";
   }
   if (!st.isSymbolicLink()) return "real";
@@ -129,6 +133,7 @@ function topOf(cwd: string): string | null {
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
+    // fallback: outside a checkout: null says so
     return null;
   }
 }
@@ -220,9 +225,12 @@ function showAt(top: string, rev: string, file: string): string | null {
   try {
     return execFileSync("git", ["-C", top, "show", `${rev}:${file}`], {
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
     });
-  } catch {
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    if (!gitMissingPath(why))
+      console.error(`types-link: reading ${file} at ${rev} failed: ${why.split("\n").at(-1)}`);
     return null;
   }
 }

@@ -52,7 +52,7 @@ export function isTopic(
     );
     return true;
   } catch {
-    /* no branch */
+    // fallback: no such branch: the registry decides, below
   }
   return registry().has(name);
 }

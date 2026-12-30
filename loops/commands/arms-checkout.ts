@@ -148,7 +148,8 @@ function cappedMark(env: Env): string {
     const mark = mkdtempSync(`${env.TMPDIR || "/tmp"}/risa-check-capped.`);
     rmdirSync(mark);
     return mark;
-  } catch {
+  } catch (e) {
+    process.stderr.write(`arms-checkout: no capped mark: ${(e as Error).message}\n`);
     return "";
   }
 }

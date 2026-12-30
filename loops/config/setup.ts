@@ -348,6 +348,7 @@ function untrackedOf(root: string, froms: string[]): string[] {
         git(root, "--literal-pathspecs", "ls-files", "--error-unmatch", "--", from);
         return false;
       } catch {
+        // fallback: git doesn't track it, the answer asked for
         return true;
       }
     })
@@ -564,6 +565,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };
