@@ -325,9 +325,9 @@ describe("side by side", () => {
     expect((await land()).code).toBe(0);
   });
 
-  it("a third pass's finding below P1 is filed and its thread resolved, and the landing's report names one filed on an earlier call (RISA-5125, RISA-5169)", async () => {
+  it("Codex's finding below P1 is filed from the first pass and its thread resolved, and the landing's report names one filed on an earlier call (RISA-5125, RISA-5169)", async () => {
     const finding = { path: "src/two.txt", line: 1, priority: "P2", body: "an edge case", threadId: "T_9" };
-    const said = JSON.stringify({ state: "findings", findings: [finding], passes: 3 });
+    const said = JSON.stringify({ state: "findings", findings: [finding], passes: 1 });
     // Its thread resolved, Codex is clean on the next call.
     on(
       "review",
@@ -374,7 +374,7 @@ describe("side by side", () => {
     expect(calls()).not.toContain("cancel");
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
     expect(out.text).toContain("P1 case 1");
-    expect(out.text).toMatch(/P2 case 2 \(below P1 on pass 3, but NOT FILED: GitHub tests didn't pass/);
+    expect(out.text).toMatch(/P2 case 2 \(below P1, but NOT FILED: GitHub tests didn't pass/);
     expect(readFileSync(join(kase, "calls"), "utf8")).not.toContain("backlog add");
 
     // The second finding's add hangs: the limit ends it, and the first is still named and kept.
@@ -387,7 +387,7 @@ describe("side by side", () => {
     const hung = await land(wait);
     expect(hung.code, hung.text).toBe(1);
     expect(hung.text).toContain("filed as RISA-77, its thread resolved: P2 case 1");
-    expect(hung.text).toContain("P3 case 2 (below P1 on pass 3, but NOT FILED");
+    expect(hung.text).toContain("P3 case 2 (below P1, but NOT FILED");
     expect(events().filter((e) => e.kind === "land-late")).toMatchObject([
       { item: "RISA-77", what: "P2 case 1" },
     ]);
@@ -435,7 +435,7 @@ describe("side by side", () => {
       const a = { ...{ config, main, home: wt, tip: tip(), branch: "prd/t", out: (l) => lines.push(l) } };
       return { ...a, env: { ...env, RISA_SESSIONS_DIR: sessions(), RISA_SESSION_NAME: "prd-t", ...more } };
     };
-    /** The landing with Codex's third pass finding two small things; TICK runs beside it until it ends. */
+    /** The landing with Codex finding two small things; TICK runs beside it until it ends. */
     const landWith = async (tick) => {
       up();
       const said = { state: "findings", findings: [finding(1), finding(2)], passes: 3 };

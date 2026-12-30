@@ -192,7 +192,7 @@ export async function sideBySide(
     return codexAnswer(code, json, log);
   };
   /**
-   * Codex's ANSWER with its late findings below P1 filed, once every other check, REST, has passed: a
+   * Codex's ANSWER with its findings below P1 filed, once every other check, REST, has passed: a
    * finding filed and its thread resolved on a PR that then doesn't land as it is helps no one (RISA-5167).
    */
   const late = async (answer: CheckAnswer, rest: Promise<CheckRun[]>): Promise<CheckAnswer> => {

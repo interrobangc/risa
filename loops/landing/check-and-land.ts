@@ -15,7 +15,7 @@
 //      is committed), the migration clash, the project's static check (skipped when this tip already
 //      passed it: a `land-static` event), `pr` (the push, and Codex's ask; skipped when the open PR already holds the tip);
 //   3. side by side on that tip (check-side.ts): the code review (commands/code-review-front.ts), the GitHub tests
-//      (ci-check.ts), Codex (`review --wait`; from a PR's third pass its findings below P1 are filed, not fixed, once the other checks have passed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
+//      (ci-check.ts), Codex (`review --wait`; its findings below P1 are filed, not fixed, once the other checks have passed: codex-late.ts) and `hooks.landCheck`. All end, or the time limit (--wait, 45 minutes
 //      for them together, so that the whole call mostly ends within the hour its session's
 //      prompt cache lives, RISA-4720) ends what is left. A code review that fails ends it at once, exit 1, and the GitHub run this call asked for is cancelled (RISA-5770). The trunk moving into a conflict with the tip meanwhile is a failed check, exit 1: the builder's session is messaged at once and the checks finish (trunk-watch.ts, RISA-5195, RISA-5451); with none to message they are ended. As each ends, a line says which are still out;
 //   4. one report of everything (landing-report.ts), the whole logs in a folder under $TMPDIR;
