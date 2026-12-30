@@ -821,6 +821,22 @@ describe("a skeptic before every ask", () => {
     expect(filed()).toBeNull();
   });
 
+  it("one the user left unanswered in a chat of theirs is filed at once, and in no other session (RISA-6079)", async () => {
+    const as = (/** @type {string} */ name, /** @type {object} */ record) => {
+      const at = "2026-12-01T09:00:00.000Z";
+      writeFileSync(join(env.RISA_SESSIONS_DIR, `${name}.json`), JSON.stringify({ ...record, started: at }));
+      return { RISA_SESSION_NAME: name };
+    };
+    const left = question("--recommend", "keep", "--waits", "--unanswered");
+    const planner = await here(left, as("plan-demo", { kind: "plan", topic: "demo" }));
+    expect([planner.status, filed()]).toEqual([1, null]);
+    expect(planner.stderr).toContain("plan-demo doesn't");
+    const backlog = as("backlog", { kind: "backlog" });
+    expect((await here([...left, "--skeptic", "s1"], backlog)).stderr).toContain("drop");
+    expect((await here(left, backlog)).status).toBe(0);
+    expect([filed().text, filed().skeptic ?? null]).toEqual([Q, null]);
+  });
+
   it("only the dispatcher's sessions are exempt, and only by an explicit --session", async () => {
     expect(DISPATCHER_SESSIONS).toEqual([
       DISPATCH_SESSION,

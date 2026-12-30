@@ -32,7 +32,15 @@ import type { Ask } from "../attention/door.ts";
 import { loadConfig, toolCmd } from "../config/config.ts";
 import { notify, runBounded } from "../config/host.ts";
 import { fixRules, secondCard } from "../planning/door.ts";
-import { awayNow, callerSession, factsPaths, waitCommand, whoIsLive } from "../sessions/door.ts";
+import {
+  awayNow,
+  callerSession,
+  callingSession,
+  factsPaths,
+  userFacing,
+  waitCommand,
+  whoIsLive,
+} from "../sessions/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
 import { dirOf, fail, nowOf, parse } from "./ask-args.ts";
 import type { Options } from "./ask-args.ts";
@@ -108,7 +116,7 @@ export async function fileAsk(
       "blocks",
       "once",
     ],
-    ["defaults", "waits", "decided", "card", "no-wait", "unless-same"],
+    ["defaults", "waits", "decided", "card", "no-wait", "unless-same", "unanswered"],
   );
   if (rest.length) fail(`ask: unexpected ${rest.join(" ")} (quote the text)`);
   const dir = dirOf();
@@ -138,6 +146,7 @@ export async function fileAsk(
     fail("a report needs no skeptic: drop --evidence/--reworded/--skeptic/--decided");
   const past = ["evidence", "reworded", "skeptic"].filter((o) => opts[o] != null);
   if (past.length > 1) fail(`a question takes one of --${past.join(", --")}`);
+  if (opts.unanswered) refuseUnanswered(dir, opts, past);
   if (opts.decided && (opts.evidence ?? opts.reworded) != null)
     fail("--decided files a verdict you recorded (--skeptic <id>): with --evidence the skeptic decides");
   if (opts.decided && (opts.skeptic == null || opts.chose == null))
@@ -408,6 +417,23 @@ function refuseCard(dir: string, topic: string, skepticId: string | undefined, r
   if (why) fail(why);
 }
 
+/**
+ * Refuses `--unanswered` but for a question its session put to the user itself, in text, a moment ago (RISA-6079):
+ * they have read it, so no skeptic settles or rewords it. PAST: the skeptic's flags given.
+ */
+function refuseUnanswered(dir: string, opts: Options, past: string[]) {
+  if (opts.question == null) fail("--unanswered goes with --question");
+  if (opts.card || opts.decided || past.length)
+    fail(
+      "--unanswered files a question the user read in your text and didn't answer, with no skeptic: drop --card, --decided, --evidence, --reworded and --skeptic",
+    );
+  const session = callingSession(factsPaths(dir).main, process.env);
+  if (session && !userFacing(session))
+    fail(
+      `--unanswered is for a session that talks to the user itself, and ${session.name} doesn't: file it with --evidence <file>. Nothing was filed`,
+    );
+}
+
 const skepticDirOf = () =>
   namedSkepticDir() || fail(`RISA_SKEPTIC_DIR isn't set (run this through ${toolCmd.prd})`);
 
@@ -444,7 +470,7 @@ function rewordVerdict(
 
 /**
  * Spend the --skeptic record this question needs; returns what the ask keeps of
- * it, or null for a dispatcher's question. Only an explicit --session exempts,
+ * it, or null for a dispatcher's question, or one the user has read (--unanswered). Only an explicit --session exempts,
  * so an inherited RISA_SESSION can't.
  */
 function spendVerdict(
@@ -453,7 +479,7 @@ function spendVerdict(
   chose: string | null,
 ) {
   if (opts.skeptic == null) {
-    if (DISPATCHER_SESSIONS.includes(opts.session)) return null;
+    if (opts.unanswered || DISPATCHER_SESSIONS.includes(opts.session)) return null;
     fail(
       `a question goes to a skeptic first: add --evidence <file> (your recommendation's evidence, in a file outside the worktree). This command then runs the skeptic and files the question or its decision; it can take 10 minutes, so run it in the background. Nothing was filed. With a verdict already recorded, pass --skeptic <id>`,
     );

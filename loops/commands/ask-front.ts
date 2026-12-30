@@ -17,6 +17,8 @@
 //       --reworded <id>               the question corrected after that exit 3, with no second skeptic
 //       --skeptic <id>                a verdict already recorded: an `ask` on this question, or a
 //                                     land `no` or plan `send-back` (each used once)
+//       --unanswered                  put to the user in text by this session, which talks to them, and not
+//                                     answered: filed at once, with no skeptic (RISA-6079)
 //   ask … --waits --card [--no-wait] [--replaces <id>]  file a question as its topic's card (needs --topic; not with
 //                                     --report, --decided or --defaults): the record gets `card: true`;
 //                                     --no-wait (a no-card-wait row) adds `unwaited: true`;
