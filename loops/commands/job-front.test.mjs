@@ -164,6 +164,11 @@ describe("a heavy command (RISA-5772)", () => {
       expect(front(["run", ...own, "--", vitest, "run", "apps/web"], under).status).toBe(0);
       expect(alive(Number(readFileSync(left, "utf8"))), own.join()).toBe(false);
     }
+    // One beside a command that takes its own lease, never reached here, too.
+    rmSync(left);
+    const mixed = `'${vitest}' run apps/web && false && risa check --quick x`;
+    expect(front(["run", "--", "bash", "-c", mixed], under).status).toBe(1);
+    expect(alive(Number(readFileSync(left, "utf8")))).toBe(false);
   });
 
   it("takes its own lease when it is started, or may outlive its wait, under its caller's (RISA-5772)", async () => {
@@ -192,37 +197,61 @@ describe("a heavy command (RISA-5772)", () => {
     const lost = { state: "running", ended: undefined, exit: undefined, runnerPid: 999999, pid: 999999 };
     // An exit once read is kept in the record: a job cut off has none, nor its follow-up.
     patchRecord(dir, job.id, { ...lost, then: { cmd: job.then.cmd }, ...{ commandExit: undefined } });
-    expect(front(["tick"], more).stdout).toContain(`re-armed ${job.id}`);
+    expect(front(["tick"], { ...more, RISA_CHECK_SLOTS: "2" }).stdout).toContain(`re-armed ${job.id}`);
     await until(() => readRecord(dir, job.id).then?.exit === 3 && readRecord(dir, job.id).state === "failed");
     const again = readFileSync(join(dir, `${job.id}.log`), "utf8").split("--- re-armed")[1] ?? "";
     expect(again.match(/^check=.*vitest.* run apps\/(web|api)$/gm)).toHaveLength(2);
   });
 
-  it("one started again while its caller still waits runs under that caller's lease (RISA-5816)", async () => {
+  it("one started again while its caller still waits runs under that caller's lease, as it had it (RISA-5816)", async () => {
     const { vitest, more } = stand();
     const [begun, go] = [join(dir, "begun"), join(dir, "go")];
+    // It ends by itself, should this test be gone.
     writeFileSync(
       vitest,
-      `#!/bin/bash\necho "cores=$RISA_FREE_CORES"; cat "$RISA_LEASE_ROOT"/check/*/name\ntouch "${begun}"; until [[ -e "${go}" ]]; do sleep 0.05; done\nexit 3\n`,
+      `#!/bin/bash\necho "cores=$RISA_FREE_CORES quiet=$RISA_LEASE_QUIET_RUN/$RISA_QUIET_LOAD/$RISA_QUIET"; cat "$RISA_LEASE_ROOT"/check/*/name\ntouch "${begun}"; until [[ -e "${go}" || ! -d "${dir}" ]]; do ((n++ < 2400)) || break; sleep 0.05; done\nexit 3\n`,
     );
-    // Its wait looks once a minute, so it hasn't seen the runner go.
-    const under = { ...env, ...more, ...held(), RISA_JOB_POLL_MS: "60000" };
-    const waiter = spawnGroup(process.execPath, [FRONT, "run", "--rearm", "--", vitest, "run", "apps/web"], {
+    // Its wait looks once a minute, so it hasn't seen the runner go. TMPDIR: what the killed one leaves goes with the test.
+    const quiet = { RISA_LEASE_QUIET_RUN: "7", RISA_QUIET_LOAD: "12" };
+    const under = { ...env, ...more, ...held(), ...quiet, RISA_JOB_POLL_MS: "60000", TMPDIR: dir };
+    spawnGroup(process.execPath, [FRONT, "run", "--rearm", "--", vitest, "run", "apps/web"], {
       cwd: dir,
       env: /** @type {NodeJS.ProcessEnv} */ (under),
     });
     await until(() => existsSync(begun));
-    const [job] = readRecords(dir);
-    process.kill(job.runnerPid, "SIGKILL");
-    process.kill(-job.pid, "SIGKILL");
-    // The runner is a zombie, its parent the wait: gone, as jobs read it.
-    await until(() => !runnerAlive(job) && !alive(job.pid));
+    const { id } = readRecords(dir)[0];
+    /** The job's runner and command lost, then what it prints as a tick with SET starts it again. @param {object} set */
+    const again = async (set) => {
+      rmSync(go, { force: true });
+      rmSync(begun, { force: true });
+      expect(front(["tick"], { ...more, ...set, TMPDIR: dir }).stdout).toContain(`re-armed ${id}`);
+      await until(() => existsSync(begun));
+      const said =
+        readFileSync(join(dir, `${id}.log`), "utf8")
+          .split("--- re-armed")
+          .at(-1) ?? "";
+      return said.match(/^(?:check|cores)=.*$/gm);
+    };
+    const lose = async () => {
+      const job = readRecord(dir, id);
+      process.kill(job.runnerPid, "SIGKILL");
+      process.kill(-job.pid, "SIGKILL");
+      // The first runner is a zombie, its parent the wait: gone, as jobs read it.
+      await until(() => !runnerAlive(job) && !alive(job.pid));
+    };
+    await lose();
+    // A tick whose leases are elsewhere, and which has a quiet run's mark of its own.
+    const elsewhere = { RISA_LEASE_ROOT: join(dir, "others"), RISA_QUIET: "1" };
+    expect(await again(elsewhere)).toEqual(["cores=2 quiet=7/12/", "check=pnpm check"]);
+
+    // The lease let go and taken anew by the same process: another's, though the caller still waits.
+    await lose();
+    patchRecord(dir, id, { rearmed: false });
+    const name = join(dir, "leases", "check", "1", "name");
+    writeFileSync(name, readFileSync(name, "utf8").replace("started=1", "started=2"));
+    expect(await again({ RISA_CHECK_SLOTS: "2" })).toContainEqual(expect.stringMatching(/^check=.*vitest/));
     writeFileSync(go, "");
-    expect(front(["tick"], { ...more, RISA_CHECK_SLOTS: "1" }).stdout).toContain(`re-armed ${job.id}`);
-    await until(() => readRecord(dir, job.id).state === "failed");
-    waiter.kill("SIGKILL");
-    const again = readFileSync(join(dir, `${job.id}.log`), "utf8").split("--- re-armed")[1] ?? "";
-    expect(again.match(/^(?:check|cores)=.*$/gm)).toEqual(["cores=2", "check=pnpm check"]);
+    await until(() => readRecord(dir, id).state === "failed");
   });
 
   it("is queued as a follow-up too, its words and the job's exit kept", () => {

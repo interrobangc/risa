@@ -10,8 +10,9 @@ import { JobRefusal } from "../jobs/door.ts";
 import { type Lease, listLeases } from "../queueing/door.ts";
 import { mainOrHere } from "../shared/checkout.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { processLive } from "../shared/live.ts";
+import { leaseRoot } from "../shared/lease-root.ts";
 import { noted } from "../shared/noted-run.ts";
+import { processOf, startOf } from "../shared/processes.ts";
 import { shellWord } from "../shared/rerun-words.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { type HeavyProject, LEASE_KINDS, checkWeight } from "../testing/door.ts";
@@ -59,6 +60,16 @@ function projectAt(env: Env, cwd: string): HeavyProject {
 /** What a check lease gives its command: a check's own ("<kind> <N> <pid>"), a load run's pid and its free cores. */
 const HELD = ["RISA_LEASE_HELD", "RISA_LEASE_RUN", "RISA_FREE_CORES"];
 
+/** All a command under a check lease reads of it, in a quiet run too, and where its leases are. */
+const OF_LEASE = [
+  ...HELD,
+  "RISA_LEASE_ROOT",
+  "RISA_LEASE_QUEUED",
+  "RISA_LEASE_QUIET_RUN",
+  "RISA_QUIET",
+  "RISA_QUIET_LOAD",
+];
+
 /**
  * Drops from ENV the lease its caller runs under, for a job that may outlive it (one started, put off, or
  * run for no longer than a time given): such a job takes its own.
@@ -67,24 +78,27 @@ export function leaveLease(env: Env): void {
   for (const name of HELD) delete env[name];
 }
 
-/** The check leases held now, as ENV in CWD finds them. */
-const heldNow = (env: Env, cwd: string): Lease[] =>
-  listLeases({ main: mainOrHere(cwd) }, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
+/** The check leases held now in the folder ROOT. */
+const heldNow = (root: string, env: Env): Lease[] =>
+  listLeases(root, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
     (l) => l.role === "holder" && l.alive,
   );
+
+/** Where ENV's leases are, for a command in CWD. */
+const rootFor = (env: Env, cwd: string) => resolve(cwd, leaseRoot(mainOrHere(cwd), env));
 
 /** The check lease ENV's caller, in CWD, runs under, while its holder still has it: one given back mid-run covers nothing. */
 export function callersLease(env: Env, cwd: string): Lease | null {
   const pid = /^check \d+ (\d+)$/.exec(env.RISA_LEASE_HELD ?? "")?.[1] ?? env.RISA_LEASE_RUN;
-  return (pid && heldNow(env, cwd).find((l) => l.pid === Number(pid))) || null;
+  return (pid && heldNow(rootFor(env, cwd), env).find((l) => l.pid === Number(pid))) || null;
 }
 
 /**
  * The command that runs RUN under a check lease when CMD, typed in CWD, is heavy; null when it isn't, or
  * when leases are off. Under a lease of its caller's that outlasts it, it takes none, since a second would
- * wait on the first, but what it leaves running is still ended (RISA-5817). It stays in the job's process
+ * wait on the first, but what it leaves running is still ended (RISA-5817), one mixed as below too. It stays in the job's process
  * group, so a stop reaches it. RUN: CMD, or what is run in its place. One that mixes heavy commands with
- * one that takes its own lease is refused: that one would wait on ours.
+ * one that takes its own lease is refused where ours is taken: that one would wait on it.
  * REARM: the tick may start it again (RISA-5810), from an environment that knows nothing of the caller. So
  * its command names the caller's lease and the process that waits on the job, this one, and looks for both
  * at each start (RISA-5816): while they last it runs under that lease; else it takes its own.
@@ -98,18 +112,19 @@ export function queued(cmd: string[], run: string[], env: Env, cwd: string, rear
     throw new JobRefusal(
       `\`${label}\` has a heavy check beside a command that waits its own turn for a lease: start them as two jobs, or put \`risa lease run -- \` before each heavy one`,
     );
-  if (weight !== "heavy") return null;
+  if (weight !== "heavy" && weight !== "mixed") return null;
   const under = ["bash", LEASE_RUN, "run", "--in-group"];
   const rest = ["--label", label, "--", ...noted(run)];
   if (!lease) return [...under, ...rest];
   if (!rearm) return [...under, "--borrow", ...rest];
-  const self = [process.execPath, ...TS_HOOK_ARGS, fileURLToPath(import.meta.url)];
-  const look = [...self, "held", `${lease.pid}`, `${lease.started}`, `${process.pid}`]
-    .map(shellWord)
-    .join(" ");
-  const kept = HELD.filter((name) => env[name]).map((name) => shellWord(`${name}=${env[name]}`));
+  const held = [rootFor(env, cwd), lease.pid, lease.started, process.pid, startOf(process.pid)];
+  const self = [process.execPath, ...TS_HOOK_ARGS, fileURLToPath(import.meta.url), "held"];
+  const look = [...self, ...held.map(String)].map(shellWord).join(" ");
+  // What the tick has of a lease is another's: its caller's, or nothing.
+  const kept = OF_LEASE.filter((name) => env[name]).map((name) => shellWord(`${name}=${env[name]}`));
+  const caller = `unset ${OF_LEASE.join(" ")}; export ${kept.join(" ")}`;
   // `exec`, so lease-run.sh is the job's own command, as its clean-up needs.
-  const script = `borrow=; if ${look}; then export ${kept.join(" ")}; borrow=--borrow; fi; exec ${under.map(shellWord).join(" ")} $borrow "$@"`;
+  const script = `borrow=; if ${look}; then ${caller}; borrow=--borrow; fi; exec ${under.map(shellWord).join(" ")} $borrow "$@"`;
   return ["bash", "-c", script, "queued-job", ...rest];
 }
 
@@ -126,12 +141,11 @@ export function queuedThen(args: string[], env: Env, cwd: string, rearm = false)
   return out;
 }
 
-// `queued-job.ts held <holder's pid> <the lease's start> <waiter's pid>`: a saved command's look, as it
-// starts, for the lease it was started under and the process that waits on it.
+// `queued-job.ts held <the leases' folder> <holder's pid> <the lease's start> <waiter's pid> <its start>`: a
+// saved command's look, as it starts, for the lease it was started under and the process that waits on it.
 if (isMain(import.meta.url)) {
-  const [pid, started, waiter] = process.argv.slice(3);
-  const lease = heldNow(process.env, process.cwd()).some(
-    (l) => `${l.pid}` === pid && `${l.started}` === started,
-  );
-  process.exit(lease && processLive(Number(waiter)) ? 0 : 1);
+  const [root = "", pid, started, waiter, since] = process.argv.slice(3);
+  const lease = heldNow(root, process.env).some((l) => `${l.pid}` === pid && `${l.started}` === started);
+  const waits = lease && processOf(Number(waiter)) !== null && `${startOf(Number(waiter))}` === since;
+  process.exit(waits ? 0 : 1);
 }
