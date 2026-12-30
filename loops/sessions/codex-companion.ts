@@ -22,7 +22,7 @@
 // too. Before a claim the driver holds a note of it, so a companion started after one that died knows each claim
 // not settled: it releases what the driver never took, and marks shown what it did. A claim of a driver killed with
 // its companion is known by its stamp, from before this driver's start, and by nobody having been shown the message:
-// it is released at the first look. Codex may have had that text; twice is better than never.
+// it is released as soon as a look can. Codex may have had that text; twice is better than never.
 //
 // Phone chat is codex-chat.ts's: the turns, a text it handed over, and a text whose held note is its own go there.
 //
@@ -109,7 +109,7 @@ class Mail {
   private over = false;
   /** When a look may hand over again, ms. */
   againAt = 0;
-  /** Claims made before this, ms, that nobody was shown are a dead driver's: freed by the first look that can. 0: done. */
+  /** Claims made before this, ms, that nobody was shown are a dead driver's: each look frees them until none is left. 0: done. */
   private leftBefore = 0;
 
   private readonly box: () => string;
@@ -163,11 +163,11 @@ class Mail {
     const left = listMessages(dir).filter(
       (m) => !m.shownTo?.length && Date.parse(m.deliveredAt ?? "") < this.leftBefore,
     );
-    if (left.length)
-      this.log("mail of a dead driver given back", {
-        messages: releaseDelivered(dir, left).map((m) => String(m.id)),
-      });
-    this.leftBefore = 0;
+    // One not released (the dead one's lock on it is still fresh) is tried again by the next look.
+    const released = left.length ? releaseDelivered(dir, left) : [];
+    if (released.length)
+      this.log("mail of a dead driver given back", { messages: released.map((m) => String(m.id)) });
+    if (released.length === left.length) this.leftBefore = 0;
   }
 
   /** What became of the text ID, as the driver says. */

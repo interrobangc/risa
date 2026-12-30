@@ -310,170 +310,173 @@ describe("a Codex session's conversation on the hub (RISA-6043)", () => {
     await hub?.drop();
   });
 
-  /** Codex's word that THREADID holds the texts SAID, [role, text] each, in a turn that then ends. */
-  const talk = (threadId, ...said) => ({
+  /** Codex's turn TURN of THREADID on a text that HAS these words: it holds WORDS (null: Codex gives the text back itself) and the answers SAID, then ends. */
+  const talk = (threadId, turn, has, words, ...said) => ({
     on: "turn/start",
+    has,
     send: [
-      ...said.map(([role, text], i) => ({
-        method: "item/completed",
-        params: {
-          threadId,
-          turnId: "turn-1",
-          item:
-            role === "user"
-              ? { type: "userMessage", id: `u${i}`, content: [{ type: "text", text }] }
-              : { type: "agentMessage", id: `a${i}`, text },
-        },
-      })),
-      { method: "turn/completed", params: { threadId, turn: { id: "turn-1", status: "completed" } } },
-    ],
+      ...(words ? [{ type: "userMessage", id: `${turn}-u`, content: [{ type: "text", text: words }] }] : []),
+      ...said.map((text, i) => ({ type: "agentMessage", id: `${turn}-a${i}`, text })),
+    ]
+      .map((item) => ({ method: "item/completed", params: { threadId, turnId: turn, item } }))
+      .concat({ method: "turn/completed", params: { threadId, turn: { id: turn, status: "completed" } } }),
   });
 
   // A tender's scans, as commands/state-tender.ts makes them: `restart` is a new one, which remembers nothing.
   function tender(name) {
     let cursors = new Map();
-    const rows = () => activityRows(sessions, { jobs: { main: project } });
+    const call = (op, args) => OPS[op](db, args);
     return {
       restart: () => void (cursors = new Map()),
       async scan() {
+        const rows = activityRows(sessions, { jobs: { main: project } });
+        const facts = presenceFacts(rows, name, { machine: "galley", store: name, sessions: [] });
+        await call("facts.publish", { machine: "galley", facts, ttlSec: 600 });
         const out = await publishTurns({
-          scanned: [[name, rows()]],
+          scanned: [[name, rows]],
           dirs: new Map([[name, sessions]]),
           // Every file is from before the rows.
           at: Date.now() + 60_000,
           machine: "galley",
           cursors,
-          call: (op, args) => OPS[op](db, args),
+          call,
           log: () => {},
         });
         expect(out.failed).toBe(0);
       },
       /** The session's row in the console's list. */
-      listed: () =>
-        presenceFacts(rows(), name, { machine: "galley", store: name, sessions: [] }).map(({ fact }) => [
-          fact.session,
-          fact.run,
-          fact.presence,
-        ]),
+      listed: async () =>
+        (
+          await db.query("select session, run, presence from fleet_read.session_list where project = $1", [
+            name,
+          ])
+        ).map((r) => [r.session, r.run, r.presence]),
+      /** What the console shows of the session: run by run, in the order of their numbers. */
       turns: async () =>
         (
           await db.query(
-            "select run, role, text from fleet_read.session_turns where project = $1 and session = $2 order by seq",
+            `select run, role, text from fleet_read.session_turns t where project = $1 and session = $2
+             order by (select min(seq) from fleet_read.session_turns f where f.project = t.project and f.run = t.run), n`,
             [name, NAME],
           )
-        ).map((r) => [r.run, r.role, r.text]),
+        ).map((r) => [r.run, r.role, r.text.includes(MAIL) ? "mail" : r.text]),
     };
   }
+  const waitFor = (/** @type {() => unknown} */ what) =>
+    vi.waitFor(what, { timeout: WAIT * 1000, interval: 100 });
   const settled = async (n) => {
-    await vi.waitFor(() => expect(sent("turn/start").length).toBeGreaterThanOrEqual(n), {
-      timeout: WAIT * 1000,
-      interval: 50,
-    });
+    await waitFor(() => expect(sent("turn/start").length).toBeGreaterThanOrEqual(n));
     expect(await until("idle")).toBe("idle");
   };
+  /** The driver ended by SIGNAL, its files left as they are. */
+  const end = async (signal) => {
+    const { pid } = record();
+    process.kill(-pid, signal);
+    await waitFor(() => expect(runningIn([pid])).toEqual([]));
+  };
+  const MAIL = "the lander is waiting";
+  const mail = () =>
+    createMessage(sessionMailbox(project, NAME), {
+      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
+      to: "risa",
+      text: MAIL,
+      session: NAME,
+    });
+  const mailGiven = () =>
+    [...sent("turn/start"), ...sent("turn/steer")].filter((m) => m.params.input[0].text.includes(MAIL));
+  const FIRST = [
+    [THREAD, "user", "a prompt"],
+    [THREAD, "assistant", "Racked."],
+    [THREAD, "assistant", "Topped."],
+  ];
+  const first = talk(THREAD, "turn-1", "a prompt", "a prompt", "Racked.", "Topped.");
 
   it.each([
     ["stopped for a restart", "SIGTERM"],
     ["killed", "SIGKILL"],
   ])("goes on in the same one after its driver was %s, its mail there once", async (_how, signal) => {
     const t = tender(`cellar-${signal}`);
-    cue([talk(THREAD, ["user", "a prompt"], ["assistant", "Racked."], ["assistant", "Topped."])]);
+    cue([first]);
     launched();
     await settled(1);
     await t.scan();
-    const before = [
-      [THREAD, "user", "a prompt"],
-      [THREAD, "assistant", "Racked."],
-      [THREAD, "assistant", "Topped."],
-    ];
-    expect([await t.turns(), t.listed()]).toEqual([before, [[NAME, THREAD, "idle"]]]);
+    expect([await t.turns(), await t.listed()]).toEqual([FIRST, [[NAME, THREAD, "idle"]]]);
 
-    const { pid } = record();
-    process.kill(-pid, signal);
-    await vi.waitFor(() => expect(runningIn([pid])).toEqual([]), { timeout: WAIT * 1000, interval: 50 });
-    await endRun(pid);
-    createMessage(sessionMailbox(project, NAME), {
-      from: { project: "risa", machine: "fake-machine", session: "prd-fable" },
-      to: "risa",
-      text: "the lander is waiting",
-      session: NAME,
-    });
+    await end(signal);
+    mail();
     // The machine is back before the session is, with a tender of its own.
     t.restart();
     await t.scan();
     await t.scan();
-    expect([await t.turns(), t.listed()]).toEqual([before, []]);
+    expect([await t.turns(), await t.listed()]).toEqual([FIRST, []]);
 
-    cue([talk(THREAD, ["user", "carry on"], ["assistant", "Corked."])]);
+    cue([
+      talk(THREAD, "turn-1", "carry on", "carry on", "Corked."),
+      talk(THREAD, "turn-2", MAIL, null, "Sealed."),
+    ]);
     const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
-    await vi.waitFor(
-      () => expect(sent("turn/start").at(-1).params.input[0].text).toContain("the lander is waiting"),
-      { timeout: WAIT * 1000, interval: 50 },
-    );
-    // Whole, in order: the prompt's turn, then the mail's, which Codex answers in the same words.
-    const mailed = (text) => (text.includes("the lander is waiting") ? "mail" : text);
-    const answered = [
+    await settled(3);
+    await t.scan();
+    expect(await t.turns()).toEqual([
+      ...FIRST,
       [THREAD, "user", "carry on"],
       [THREAD, "assistant", "Corked."],
-    ];
-    await vi.waitFor(
-      async () => {
-        await t.scan();
-        expect((await t.turns()).map(([run, role, text]) => [run, role, mailed(text)])).toEqual([
-          ...before,
-          ...answered,
-          [THREAD, "user", "mail"],
-          ...answered,
-        ]);
-      },
-      { timeout: WAIT * 1000, interval: 200 },
-    );
-    // The mail's own turn runs on.
-    expect(t.listed()).toEqual([[NAME, THREAD, "working"]]);
-    const given = [...sent("turn/start"), ...sent("turn/steer")].map((m) => m.params.input[0].text);
-    expect(given.filter((text) => text.includes("the lander is waiting"))).toHaveLength(1);
+      [THREAD, "user", "mail"],
+      [THREAD, "assistant", "Sealed."],
+    ]);
+    expect(await t.listed()).toEqual([[NAME, THREAD, "idle"]]);
+    expect(mailGiven()).toHaveLength(1);
   });
 
-  it("handed over to a fresh session keeps what was said before, beside the new thread's", async () => {
+  it("handed over to a fresh session keeps what was said before, and its mail reaches the new one once", async () => {
     const t = tender("cellar-fresh");
-    cue([talk(THREAD, ["user", "a prompt"], ["assistant", "Racked."])]);
+    cue([first]);
     launched();
     await settled(1);
     await t.scan();
-    await endRun(record().pid);
+    await end("SIGTERM");
+    mail();
 
-    cue([talk("thread-next", ["user", "a brief"], ["assistant", "Read."])]);
-    const r = session(["--", "--model", "gpt-test", "a brief"], { FAKE_THREAD_ID: "thread-next" });
+    const next = "thread-next";
+    cue([talk(next, "turn-1", "a brief", "a brief", "Read."), talk(next, "turn-2", MAIL, null, "Sealed.")]);
+    const r = session(["--", "--model", "gpt-test", "a brief"], { FAKE_THREAD_ID: next });
+    expect(r.status, r.stderr).toBe(0);
+    await settled(3);
+    await t.scan();
+    expect(await t.turns()).toEqual([
+      ...FIRST,
+      [next, "user", "a brief"],
+      [next, "assistant", "Read."],
+      [next, "user", "mail"],
+      [next, "assistant", "Sealed."],
+    ]);
+    expect(await t.listed()).toEqual([[NAME, next, "idle"]]);
+    expect(mailGiven().map((m) => m.params.threadId)).toEqual([next]);
+  });
+
+  it("is shown on after a driver of an older release, which had numbered it from 0 again", async () => {
+    const t = tender("cellar-older");
+    cue([first]);
+    launched();
+    await settled(1);
+    await t.scan();
+    await end("SIGKILL");
+    await t.scan();
+    // What the older one left: a count far below the hub's, and turns the hub took for ones it has.
+    const state = JSON.parse(readFileSync(headlessFile("state.json"), "utf8"));
+    writeFileSync(headlessFile("state.json"), JSON.stringify({ ...state, nextN: { [THREAD]: 1 } }));
+    const low = { run: THREAD, n: 0, role: "user", text: "unseen", at: new Date().toISOString() };
+    writeFileSync(headlessFile("turns.jsonl"), JSON.stringify(low) + "\n");
+    cue([talk(THREAD, "turn-1", "carry on", "carry on", "Corked.")]);
+    const r = resume("carry on");
     expect(r.status, r.stderr).toBe(0);
     await settled(2);
     await t.scan();
     expect(await t.turns()).toEqual([
-      [THREAD, "user", "a prompt"],
-      [THREAD, "assistant", "Racked."],
-      ["thread-next", "user", "a brief"],
-      ["thread-next", "assistant", "Read."],
+      ...FIRST,
+      [THREAD, "user", "carry on"],
+      [THREAD, "assistant", "Corked."],
     ]);
-    expect(t.listed()).toEqual([[NAME, "thread-next", "idle"]]);
-  });
-
-  it.each([
-    ["its turns not yet sent", false],
-    ["its turns sent and their file gone", true],
-  ])("is numbered on though the state its driver left is broken, %s", async (_how, isSent) => {
-    const t = tender(`cellar-broken-${isSent}`);
-    cue([talk(THREAD, ["user", "a prompt"], ["assistant", "Racked."])]);
-    launched();
-    await settled(1);
-    await endRun(record().pid);
-    if (isSent) await t.scan();
-    expect(existsSync(headlessFile("turns.jsonl"))).toBe(!isSent);
-    writeFileSync(headlessFile("state.json"), "{");
-    cue([talk(THREAD, ["user", "carry on"])]);
-    const r = resume("carry on");
-    expect(r.status, r.stderr).toBe(0);
-    await settled(2);
-    await t.scan();
-    expect((await t.turns()).map(([, , text]) => text)).toEqual(["a prompt", "Racked.", "carry on"]);
   });
 });

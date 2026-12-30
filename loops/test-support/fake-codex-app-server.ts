@@ -9,6 +9,7 @@
 // `{"on":…,"before":[<messages>]}` writes those ahead of the reply.
 // A turn/start or turn/steer sent with a `clientUserMessageId` is followed by its text's `userMessage` item, which gives
 // the id back as `clientId`, unless a cue on it has `"noItem":true`.
+// `{"on":…,"has":"<text>"}` narrows any cue to a message whose params hold that text.
 // `{"on":…,"error":{code,message}}` replies with that error (a refused steer). `{"on":…,"grandchild":true}` spawns
 // a process in a group of its own (detached) that ignores SIGTERM, a tool outliving its turn, recording
 // `{"grandchild":<pid>}`; `{"on":"close","stay":true}`, cued before it starts, keeps the fake running through
@@ -114,7 +115,9 @@ function run() {
       const msg = JSON.parse(line);
       rec(msg);
       if (typeof msg.method !== "string") continue;
-      const hit = cues().filter((c: any) => c.on === msg.method);
+      const hit = cues().filter(
+        (c: any) => c.on === msg.method && (!c.has || JSON.stringify(msg.params).includes(c.has)),
+      );
       const quit = hit.find((c: any) => c.exit !== undefined);
       if (quit) process.exit(quit.exit);
       const raw = hit.find((c: any) => Array.isArray(c.raw));

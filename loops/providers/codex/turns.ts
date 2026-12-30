@@ -19,6 +19,18 @@ import type { AgentMessageDeltaNotification, ItemCompletedNotification } from ".
 /** The least time between two writes of the draft file, ms. */
 export const DRAFT_MS = 250;
 
+/** The start of resumedAt's clock, and its tick, ms: the hub's number, 31 bits, holds it for 13 years. */
+const CLOCK_FROM = Date.UTC(2026, 0, 1);
+const CLOCK_TICK_MS = 200;
+
+/**
+ * The first turn number of a driver that goes on with a thread, by the clock. A number the thread has had already is
+ * dropped by the hub, its turn with it, and nothing here says how many it had: the publisher takes a dead session's
+ * turns file, and an older release began again at 0 (RISA-6043). A thread says less than a message a tick, so every
+ * driver before this one stayed below it. Numbers may skip; they only ever go up.
+ */
+const resumedAt = (): number => Math.floor((Date.now() - CLOCK_FROM) / CLOCK_TICK_MS);
+
 /** What ITEM says, where it is a user's or an agent's message; null for any other. */
 export function messageOf(item: unknown): { role: "user" | "assistant"; text: string } | null {
   const it = item as { type?: unknown; content?: { type: string; text?: string }[]; text?: unknown } | null;
@@ -44,16 +56,15 @@ export function turnsOf({
 }): { delta(p: AgentMessageDeltaNotification): void; completed(p: ItemCompletedNotification): void } {
   const turnsFile = codexTurnsFile(dirname(spec.state), spec.session);
   /**
-   * The next turn number of RUN: the state's counter; with none, seeded on first use past the file's lines of the run
-   * (one of an older driver has no number and counts by its place). A thread gone on with whose file is gone too, as the
-   * publisher takes a dead session's, has had turns nobody can count: the time in seconds is past them all (RISA-6043).
+   * The next turn number of RUN: the state's counter, seeded on first use past the file's lines of the run (one of an
+   * older driver has no number and counts by its place), and on a thread gone on with past the clock too (resumedAt).
    */
   const nextN = (run: string): number => {
     const kept = state.nextN?.[run];
     if (kept !== undefined) return kept;
     let torn = 0;
     let first = 0;
-    let next = 0;
+    let next = run === spec.threadId ? resumedAt() : 0;
     const lines = existsSync(turnsFile) ? readFileSync(turnsFile, "utf8").split("\n") : [];
     for (const [i, l] of lines.entries()) {
       if (!l.trim()) continue;
@@ -67,7 +78,6 @@ export function turnsOf({
       }
     }
     if (torn) log("turns line torn", { file: turnsFile, run, torn, first });
-    if (!next && run === spec.threadId) next = Math.floor(Date.now() / 1000);
     // Kept in memory (saved with the next turn), so the drafts before it don't read the file again.
     state.nextN = { ...state.nextN, [run]: next };
     return next;
@@ -131,9 +141,8 @@ export function turnsOf({
     try {
       const run = p.threadId ?? state.threadId ?? "";
       const n = nextN(run);
-      // Its number is taken first: killed between the two, the next driver leaves a gap, never two turns of one number.
-      save({ nextN: { ...state.nextN, [run]: n + 1 } });
       appendTurn(turnsFile, { run, n, role, text, at: new Date().toISOString() });
+      save({ nextN: { ...state.nextN, [run]: n + 1 } });
     } catch (e) {
       log("turn not stored", { error: (e as Error).message });
     }

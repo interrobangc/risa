@@ -1,15 +1,17 @@
 // A Codex session's companion: over the real driver on the fake app-server (codex-session-fixture.ts), killed at
 // each step of a hand-over, and, once gone for good, reported by the session's hook; its rules on their own.
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  CLAIM_STALE_MS,
   ON_HUB,
   createMessage,
   listMessages,
   markDelivered,
   markShown,
   sessionMailbox,
+  stampGen,
 } from "../messaging/messages.ts";
 import { standIn } from "../test-support/stand-in.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -126,7 +128,12 @@ describe("a Codex session's mail", CASE, () => {
       });
     const [cut, read] = [mail(SECRET), mail("an older word")];
     const before = Date.now() - 60_000;
-    expect(markDelivered(box, [cut.id], before)).toHaveLength(1);
+    const [claimed] = markDelivered(box, [cut.id], before);
+    // Killed as it gave the message back: its lock on that stands for some looks yet.
+    const lock = join(box, `.${cut.id}.shown-${stampGen(claimed)}`);
+    writeFileSync(lock, "1\n");
+    const stale = (Date.now() - CLAIM_STALE_MS) / 1000 + 6;
+    utimesSync(lock, stale, stale);
     markShown(box, [read.id], { session: NAME, started: "2026-12-15T00:00:00Z" }, before);
     const s = startSession({ cues: ENDS, main });
     await s.idle();
