@@ -14,7 +14,8 @@ export const ORDERS = { live: "p1", dropped: "p2", elsewhere: "p3", unknown: "p9
 /** A store under ROOT whose ledger holds ORDERS, PROJECT's own `live` one with no `pastRounds` mark: the env that reads it. */
 export function ledgerStore(root: string, project: string) {
   const remote = join(root, "ledger.git");
-  runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  const made = runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { encoding: "utf8" });
+  if (made.status !== 0) throw new Error(`the ledger's store wasn't made: ${made.stderr}`);
   const keeper = join(root, "keeper");
   mkdirSync(keeper, { recursive: true });
   const config = {

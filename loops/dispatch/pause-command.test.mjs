@@ -322,8 +322,15 @@ describe("a session's pause needs the user's word (RISA-2636, RISA-5748)", () =>
     ['the user: "   " (2026-12-06)', 1],
     ['the user: "hold until 2026-12-31" (2026-12-04)', 1],
     ['the user, 2026-12-04: "hold it", as the fault of 2026-12-06 is back', 1],
+    ['On 2026-12-04 the user said "hold it" until 2026-12-06', 1],
+    ['the user: "hold it" (until 2026-12-06)', 1],
     ['the user: "hold it" (2026-99-99)', 1],
-    ['the oven of 2026-11-30 smokes; the user, 2026-12-06: "hold it"', 0],
+    ['the user: "hold it" (2027-02-29)', 1],
+    // Of the resume's own day, but before it: the zone and the seconds' fraction count.
+    ['the user: "hold it" (2026-12-05T10:00:00.000Z)', 1],
+    ['the user: "hold it" (2026-12-05T10:00:00-05:00)', 0],
+    ['the user: "hold it" (2026-12-05T12:00:00.500Z)', 0],
+    ['the oven of 2026-11-30 smokes; the user: "hold it" (2026-12-06), until 2026-12-09', 0],
   ])("dates the quote by its own date, and takes no blank one: %s", (pause, code) => {
     resumedAt("2026-12-05T12:00:00Z");
     expect(run({ pause, caller: "backlog" }).code).toBe(code);

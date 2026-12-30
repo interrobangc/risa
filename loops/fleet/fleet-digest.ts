@@ -24,7 +24,8 @@
 // An older reader ignores the key: parseDigest checks `v` alone.
 //
 // An ask's `answer` is `{ text, at, defaulted, settled }` or null: `defaulted` when it took
-// its default, `settled` when a triager settled it (RISA-3095); a user's answer has neither.
+// its default, `settled` when a triager settled it (RISA-3095); a user's answer has neither. `onOrder`
+// beside it: a session answered on that standing order.
 //
 // A digest written before fleet-reconciler also carried `offer`, a start its machine couldn't run; nothing
 // is offered any more, and a reader ignores the key.

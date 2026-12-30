@@ -56,32 +56,38 @@ const dayOf = (ms: number) => {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 };
 
+/** A quote, straight or curly, and what stands in brackets right after it. */
+const QUOTED = /(?:"([^"]*)"|“([^”]*)”)(?:\s*\(([^()]*)\))?/g;
+/** A quote's date: `YYYY-MM-DD`, with a time (local, unless it names a zone) or none. */
+const DATED = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/** The day and time TEXT gives (AT null: the day alone), or null where it is no date, or none on the calendar. */
+function dateIn(text: string | undefined): { day: string; at: number | null } | null {
+  const [, day, time, zone] = DATED.exec((text ?? "").trim()) ?? [];
+  if (!day) return null;
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(+midnight) || midnight.toISOString().slice(0, 10) !== day) return null;
+  if (!time) return { day, at: null };
+  const at = Date.parse(`${day}T${time}${zone ?? ""}`);
+  return Number.isNaN(at) ? null : { day, at };
+}
+
 /**
- * What a session's pause why lacks (RISA-2636): a quoted word (`"…"` or `“…”`) and a date
- * (`YYYY-MM-DD`, an optional time) no earlier than RESUMED (ms; null: no resume). The date is the quote's own: the
- * nearest to it, never one inside a quote. A date alone compares by day. Null when it holds both.
+ * What a session's pause why lacks (RISA-2636): words in quotes with the date they were given in brackets right after
+ * (`"<words>" (YYYY-MM-DD)`, an optional time), no earlier than RESUMED (ms; null: no resume). A date anywhere else, a
+ * deadline or a fault's, dates no quote. A date alone compares by day. Null when it holds them.
  */
 export function pauseLacks(why: string, resumed: number | null): string | null {
-  const lacks = [];
-  const quoted = [...why.matchAll(/"[^"]*"|“[^”]*”/g)];
-  const said = quoted.filter(([q]) => q.slice(1, -1).trim());
-  if (!said.length) lacks.push("quotes no word of the user's");
-  // As long as WHY, so a date and a quote compare by place.
-  const unquoted = quoted.reduce((s, q) => s.replace(q[0], () => " ".repeat(q[0].length)), why);
-  const dates = [
-    ...unquoted.matchAll(/\b(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)(Z|[+-]\d{2}:?\d{2})?)?/g),
-  ].filter(([, day]) => !Number.isNaN(Date.parse(day)));
-  if (!dates.length) lacks.push("names no date (YYYY-MM-DD)");
-  else if (resumed !== null) {
-    const after = ([, day, time, zone]: RegExpMatchArray) =>
-      time ? Date.parse(`${day}T${time}${zone ?? ""}`) >= resumed : day >= dayOf(resumed);
-    const apart = (q: RegExpMatchArray, d: RegExpMatchArray) =>
-      d.index! > q.index! ? d.index! - q.index! - q[0].length : q.index! - d.index! - d[0].length;
-    const own = (q: RegExpMatchArray) => dates.reduce((a, b) => (apart(q, b) < apart(q, a) ? b : a));
-    if (said.length && !said.some((q) => after(own(q))))
-      lacks.push(`dates no quote since the dispatcher's last resume (${new Date(resumed).toISOString()})`);
-  }
-  return lacks.length ? lacks.join(", and ") : null;
+  const quotes = [...why.matchAll(QUOTED)].filter(([, a, b]) => (a ?? b).trim());
+  if (!quotes.length) return "quotes no word of the user's";
+  const dates = quotes.map((q) => dateIn(q[3])).filter((d) => d !== null);
+  if (!dates.length)
+    return 'gives no quote its date, in brackets right after it: "<their words>" (YYYY-MM-DD)';
+  const since = ({ day, at }: { day: string; at: number | null }) =>
+    resumed === null || (at === null ? day >= dayOf(resumed) : at >= resumed);
+  return dates.some(since)
+    ? null
+    : `dates no quote since the dispatcher's last resume (${new Date(resumed!).toISOString()})`;
 }
 
 /** "by <who> on <machine>". */

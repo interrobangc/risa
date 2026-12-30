@@ -152,9 +152,10 @@ let fixtures = 0;
  * A fresh bare store (its marker listing KINDS, or none) holding a fictional project's
  * digest with one question from its asks folder, a writing clone, a checkout naming the
  * store as its inbox, and the env `risa fleet answer` runs with (its own HOME, so its own
- * hub state file) for the hub URL given.
+ * hub state file) for the hub URL given. OLD: the digest is an older release's, which says of no ask whose it is or
+ * whether it is a card.
  */
-function fixture(/** @type {string[] | null} */ kinds) {
+function fixture(/** @type {string[] | null} */ kinds, { old = false } = {}) {
   const n = ++fixtures;
   const project = `bakery${n}`;
   const remote = join(root, `store-${n}.git`);
@@ -184,6 +185,7 @@ function fixture(/** @type {string[] | null} */ kinds) {
       asks: listAsks(asksDir, { owed: isLateCard }).map((a) => ({ ...a, users: isUsers(a) })),
     },
   });
+  if (old) for (const a of /** @type {any[]} */ (digest.asks)) for (const k of ["card", "users"]) delete a[k];
   store.write(statusFileFor(project), () => digestText(digest), "digest", { log: () => {} });
   const main = join(root, `orchard-${n}`);
   mkdirSync(main, { recursive: true });
@@ -238,7 +240,7 @@ describe("answers routed by the marker", () => {
         n: 1,
         id: f.ask.id,
         reply: "2",
-        sessionAskedAt: f.ask.askedAt,
+        wordAskedAt: f.ask.askedAt,
         applied: null,
       }),
     ]);
@@ -257,6 +259,16 @@ describe("answers routed by the marker", () => {
     expect(marked.answers[0].applied).toMatchObject({ ok: true, line: `${f.ask.id} answered: spelt` });
     expect(f.step({ env })).toEqual({ lines: [], applied: 0, marks: [] });
     expect(f.head()).toBe(before);
+  });
+
+  it("an older release's question takes the user's words, though the hub says it isn't theirs now", async () => {
+    const f = fixture(["answers"], { old: true });
+    await onDb((db) =>
+      OPS["asks.import"](db, { project: f.project, machine: "range", home: true, asks: [f.ask], highest: 1 }),
+    );
+    const r = f.answer(hub, ["2"]);
+    expect([r.status, r.stderr]).toEqual([1, expect.stringContaining("give the user's words")]);
+    expect((await onDb((db) => listOf(db, f.project))).answers).toEqual([]);
   });
 
   it("hub down: answer refuses naming the hub, writing nothing; the step applies nothing and says so", async () => {

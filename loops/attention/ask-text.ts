@@ -54,10 +54,10 @@ export function formatAsksShort(asks: Ask[], now: number = Date.now()): string {
 export const decidedHow = (ask: Ask): "skeptic" | "triager" | "order" | "unanswered" =>
   ask.defaulted && ask.skeptic?.verdict === "decide"
     ? "skeptic"
-    : ask.settled && !ask.defaulted
-      ? "triager"
-      : ask.onOrder && !ask.defaulted
-        ? "order"
+    : ask.onOrder && !ask.defaulted
+      ? "order"
+      : ask.settled && !ask.defaulted
+        ? "triager"
         : "unanswered";
 
 /** The DECIDED FOR YOU header's reason for each decidedHow. */
@@ -104,7 +104,7 @@ export function formatAsk(a: Ask, owed: Owed, now: number = Date.now()): string 
     lines.push(
       `    → a skeptic chose "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago: ${a.skeptic.why}`,
     );
-  else if (a.settled && !a.defaulted)
+  else if (a.settled && !a.onOrder && !a.defaulted)
     lines.push(
       `    → a triager settled it with "${a.answer}" at ${clock(a.answeredAt)}, ${age(a.answeredAt, now)} ago`,
     );

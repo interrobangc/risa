@@ -4,11 +4,12 @@
 // `<project>.answers.json` (`<project>` the peers module's storeNameOf):
 //
 //   { v: 1, seq, answers: [{ n, id, askedAt, kind, reply, by: { machine, project, session },
-//     at, applied, acceptedBy?, sessionAskedAt?, awayBy?, word? }] }
+//     at, applied, acceptedBy?, sessionAskedAt?, awayBy?, word?, wordAskedAt? }] }
 //
 // `word` (RISA-5747): what a session gave of the user's for it, `{ said }` or `{ order }`, or null for a session
 // that gave none; absent, the user's own answer, the console's or an older release's. It is judged again by the ask.
-// One with an order, or none, keeps the ask's time as those two do: an older dispatcher would drop the field.
+// One with an order, or none, keeps the ask's time in `wordAskedAt` alone, a field v0.60.0 and older don't read: their
+// dispatcher, which would drop the word and take the answer for the user's own, finds no time and applies nothing.
 // `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
 // that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
 // applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
@@ -73,6 +74,7 @@ export type Entry = {
   sessionAskedAt?: string;
   awayBy?: Answerer;
   word?: Word | null;
+  wordAskedAt?: string;
 };
 export type Answers = { v: 1; seq: number; answers: Entry[] };
 export type Mark = { n: number } & Applied;
@@ -81,7 +83,8 @@ export type Mark = { n: number } & Applied;
 export const answersFileFor = (project: string) => `${project}${ANSWERS_SUFFIX}`;
 
 /** When the ask that entry E answers was asked. */
-export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt">) => e.sessionAskedAt ?? e.askedAt;
+export const askedOf = (e: Pick<Entry, "askedAt" | "sessionAskedAt" | "wordAskedAt">) =>
+  e.wordAskedAt ?? e.sessionAskedAt ?? e.askedAt;
 
 const iso = (now?: number) => new Date(now ?? Date.now()).toISOString();
 
@@ -158,14 +161,15 @@ export function addAnswer(
       throw new AnswerError(
         `${name} ${id} already took its default "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
-    if (ask.answer?.settled)
+    if (ask.answer?.settled && !ask.answer.onOrder)
       throw new AnswerError(
         `${name} ${id} was already settled by a triager with "${ask.answer.text}" at ${ask.answer.at}: too late to answer (dismiss it with --done)`,
       );
     if (ask.answer) throw new AnswerError(`${name} ${id} is already answered: ${ask.answer.text}`);
     if (!text) throw new AnswerError("an answer needs an option number or some text");
   }
-  const bySession = Boolean(acceptedBy || awayBy || word === null || (word && "order" in word));
+  const onWord = !acceptedBy && (word === null || (word !== undefined && "order" in word));
+  const bySession = Boolean(acceptedBy || awayBy || onWord);
   if (bySession && !ask.askedAt)
     throw new AnswerError(`when ${name} ${id} was asked can't be told: it waits for the user`);
   const at = now ?? Date.now();
@@ -185,7 +189,7 @@ export function addAnswer(
         n: seq,
         id,
         askedAt: bySession ? null : (ask.askedAt ?? null),
-        ...(bySession ? { sessionAskedAt: ask.askedAt } : {}),
+        ...(bySession ? { [onWord ? "wordAskedAt" : "sessionAskedAt"]: ask.askedAt } : {}),
         kind,
         reply: kind === "answer" ? text : null,
         by,

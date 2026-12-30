@@ -151,7 +151,7 @@ describe("the user's word on a session's answer (RISA-5747)", () => {
     expect([marked, card].map((a) => b.read(a.id)?.answeredAt)).toEqual([null, null]);
     expect((await b.give(marked.id, "1", "--order", live)).stderr).toBe("");
     const after = b.read(marked.id);
-    expect(after).toMatchObject({ answer: "north", onOrder: live });
+    expect(after).toMatchObject({ answer: "north", onOrder: live, settled: true });
     expect([decidedForYou(after), isGo(/** @type {any} */ (after))]).toEqual([true, false]);
   });
 

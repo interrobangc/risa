@@ -219,7 +219,8 @@ export function answerAsk(
         ...(settled ? { settled: true } : {}),
         ...(acceptedBy ? { acceptedBy } : {}),
         ...(awayBy ? { awayBy } : {}),
-        ...(word ? ("said" in word ? { said: word.said } : { onOrder: word.order }) : {}),
+        // Settled too: v0.60.0 and older read no `onOrder`, and would take the answer for the user's own go.
+        ...(word ? ("said" in word ? { said: word.said } : { onOrder: word.order, settled: true }) : {}),
       };
     },
     { lockWaitMs },

@@ -17,7 +17,8 @@
 // - `ended`: a report its filer ended (endReport), as `expired` marks one the tidy did.
 // - `acceptedBy`, `awayBy`: the session that answered while away mode was on, a card and any other question.
 // - `said`, `onOrder`: what a session's answer to the user's question rests on: the user's words, or their standing
-//   order by its id in the ledger. One on an order was decided for them, not by them.
+//   order by its id in the ledger. One on an order was decided for them, not by them: it is stored `settled` too, the
+//   mark a release that doesn't read `onOrder` goes by.
 // - `machine`: on a hub folder, the machine that filed it (fromHere).
 import { thisMachine } from "../store/live-backend.ts";
 
@@ -238,8 +239,7 @@ export const wordAsked = (name: string, card: boolean): string =>
   `${name} is the user's to answer, and nothing was answered: add their words, --said "<what they said>"${card ? "" : ", or a standing order of theirs that covers it, --order <p-id>"}; with ${card ? "none" : "neither"}, relay the question to them`;
 
 /** Decided for the user, not by them: defaulted after no answer, settled by a triager, or answered on a standing order. */
-export const decidedForYou = (ask: Ask | null): boolean =>
-  ask?.defaulted === true || ask?.settled === true || !!ask?.onOrder;
+export const decidedForYou = (ask: Ask | null): boolean => ask?.defaulted === true || ask?.settled === true;
 
 /** A question nobody has answered (or defaulted) and nobody dismissed. */
 export const awaitsAnswer = (ask: Ask): boolean => ask.kind === "question" && !ask.doneAt && !ask.answeredAt;

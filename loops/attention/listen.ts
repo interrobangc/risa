@@ -304,7 +304,7 @@ export async function waitAsk(
             print(
               `(defaulted: no answer in ${span(Date.parse(a.defaultAt) - Date.parse(a.askedAt))}, so it took the recommendation at ${clock(a.answeredAt)}; the user sees it under "decided for you")`,
             );
-          else if (a.settled)
+          else if (a.settled && !a.onOrder)
             print(
               `(settled: a triager answered it at ${clock(a.answeredAt)}, not the user; the user sees it under "decided for you")`,
             );

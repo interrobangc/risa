@@ -457,9 +457,8 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
     const tried = await Promise.all([
       answer(["attic", "a1", "1"]),
       answer(["attic", "a2", "1", "--order", "p1"]),
-      answer(["attic", "a2", "1"]),
     ]);
-    expect(tried.map((r) => r.status)).toEqual([1, 1, 1]);
+    expect(tried.map((r) => r.status)).toEqual([1, 1]);
     expect(filed("attic")).toEqual({});
     expect((await answer(["attic", "a1", "1", "--said", "top shelf"])).stderr).toBe("");
     expect(filed("attic").a1).toMatchObject({ word: { said: "top shelf" } });

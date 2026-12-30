@@ -286,19 +286,31 @@ describe("the user's word on a session's answer (RISA-5747)", () => {
       ok: true,
       ask: { answer: "Go", said: "go on, bake" },
     });
-    expect(applied({ order: "p7" })).toMatchObject({ ok: true, ask: { answer: "Go", onOrder: "p7" } });
+    expect(applied({ order: "p7" })).toMatchObject({
+      ok: true,
+      ask: { answer: "Go", onOrder: "p7", settled: true },
+    });
     expect(applied({ order: "p7" }, {}, true).ok).toBe(false);
   });
 
-  it("one with an order or none is another ask's to an older dispatcher, which would drop the field", () => {
+  it("one with an order or none is another ask's to v0.60.0's dispatcher, which would drop the word", () => {
     const asked = { id: "a1", kind: /** @type {const} */ ("answer"), reply: "1", by: BY, now: NOW };
-    const askedAt = (/** @type {any} */ word) => addAnswer(empty, d, { ...asked, word }).answers[0].askedAt;
-    expect([null, { order: "p7" }, { said: "go on" }, undefined].map(askedAt)).toEqual([
-      null,
-      null,
+    // The time that release looks the ask up by.
+    const timeThere = (/** @type {any} */ word, over = {}) => {
+      const e = addAnswer(empty, d, { ...asked, word, ...over }).answers[0];
+      return e.sessionAskedAt ?? e.askedAt;
+    };
+    expect([null, { order: "p7" }].map((w) => timeThere(w))).toEqual([null, null]);
+    expect([{ said: "go on" }, undefined].map((w) => timeThere(w))).toEqual([
       question.askedAt,
       question.askedAt,
     ]);
+    // It reads an acceptance itself.
+    expect(timeThere(null, { acceptedBy: { project: "orchard", session: "backlog" } })).toBe(
+      question.askedAt,
+    );
+    const waits = addAnswer(empty, d, { ...asked, word: { order: "p7" } });
+    expect(() => addAnswer(waits, d, { ...asked, word: null })).toThrow(/already waits/);
   });
 
   it("applies a card's acceptance with none, and the console's or an older release's entry as before", () => {
@@ -403,7 +415,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`^filed the answer "spelt" for bakery ${a.id} \\(entry \\d+\\)`));
-    expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, sessionAskedAt: a.askedAt, applied: null });
+    expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, wordAskedAt: a.askedAt, applied: null });
     const s = step();
     expect(s.applied).toBe(1);
     expect(s.lines).toEqual([

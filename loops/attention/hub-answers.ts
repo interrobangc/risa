@@ -71,7 +71,7 @@ async function addAnswerRow(db: Db, a: any) {
     );
     const [waiting] = await t.query(
       `select n, record from answers where project = $1 and applied is null
-         and record->>'id' = $2 and coalesce(record->>'sessionAskedAt', record->>'askedAt') is not distinct from $3 order by n limit 1`,
+         and record->>'id' = $2 and coalesce(record->>'wordAskedAt', record->>'sessionAskedAt', record->>'askedAt') is not distinct from $3 order by n limit 1`,
       [project, record.id, askedOf(record) ?? null],
     );
     if (waiting) {
