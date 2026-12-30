@@ -9,12 +9,17 @@ import { configPath, loadConfig } from "../config/config.ts";
 import { JobRefusal } from "../jobs/door.ts";
 import { listLeases } from "../queueing/door.ts";
 import { mainOrHere } from "../shared/checkout.ts";
+import { isMain } from "../shared/is-main.mjs";
 import { noted } from "../shared/noted-run.ts";
+import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { type HeavyProject, LEASE_KINDS, checkWeight } from "../testing/door.ts";
 
 type Env = Record<string, string | undefined>;
 
 const LEASE_RUN = fileURLToPath(new URL("../lease-run.sh", import.meta.url));
+
+/** WORD as a shell reads it whole. */
+const quoted = (word: string) => `'${word.replaceAll("'", "'\\''")}'`;
 
 const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -64,7 +69,7 @@ export function leaveLease(env: Env): void {
 }
 
 /** Whether ENV's caller, in CWD, runs under a check lease its holder still has: one given back mid-run covers nothing. */
-function underLease(env: Env, cwd: string): boolean {
+export function underLease(env: Env, cwd: string): boolean {
   const pid = /^check \d+ (\d+)$/.exec(env.RISA_LEASE_HELD ?? "")?.[1] ?? env.RISA_LEASE_RUN;
   if (!pid) return false;
   const held = listLeases({ main: mainOrHere(cwd) }, { kinds: LEASE_KINDS, only: ["check"], env });
@@ -76,9 +81,13 @@ function underLease(env: Env, cwd: string): boolean {
  * or when leases are off or its caller holds one that outlasts it: a second would wait on the first.
  * RUN: CMD, or what is run in its place. It stays in the job's process group, so a stop reaches it. One
  * that mixes heavy commands with one that takes its own lease is refused: that one would wait on ours.
+ * REARM: the tick may start it again, when the caller's lease is long gone (RISA-5810), so its command
+ * looks for that lease at each start: under it, it runs at once; else it takes its own.
  */
-export function queued(cmd: string[], run: string[], env: Env, cwd: string): string[] | null {
-  if (env.RISA_LEASES === "off" || underLease(env, cwd)) return null;
+export function queued(cmd: string[], run: string[], env: Env, cwd: string, rearm = false): string[] | null {
+  if (env.RISA_LEASES === "off") return null;
+  const covered = underLease(env, cwd);
+  if (covered && !rearm) return null;
   const weight = checkWeight(cmd, projectAt(env, cwd));
   const label = cmd.join(" ").replace(/\s+/g, " ").slice(0, 120);
   if (weight === "mixed")
@@ -86,18 +95,26 @@ export function queued(cmd: string[], run: string[], env: Env, cwd: string): str
       `\`${label}\` has a heavy check beside a command that waits its own turn for a lease: start them as two jobs, or put \`risa lease run -- \` before each heavy one`,
     );
   if (weight !== "heavy") return null;
-  return ["bash", LEASE_RUN, "run", "--in-group", "--label", label, "--", ...noted(run)];
+  const take = ["bash", LEASE_RUN, "run", "--in-group", "--label", label, "--", ...noted([])];
+  if (!covered) return [...take, ...run];
+  // `exec`, so either is the job's own command, as lease-run.sh's clean-up needs.
+  const look = [process.execPath, ...TS_HOOK_ARGS, fileURLToPath(import.meta.url), "held"].map(quoted);
+  const either = `n=$1; shift; if ${look.join(" ")}; then shift "$n"; fi; exec "$@"`;
+  return ["bash", "-c", either, "queued-job", String(take.length), ...take, ...run];
 }
 
-/** ARGS, a job's words, with a heavy follow-up (`--then`) under a check lease as its command is. */
-export function queuedThen(args: string[], env: Env, cwd: string): string[] {
+/** ARGS, a job's words, with a heavy follow-up (`--then`) under a check lease as its command is; REARM as `queued`'s. */
+export function queuedThen(args: string[], env: Env, cwd: string, rearm = false): string[] {
   const out = [...args];
   for (let i = 0; i < out.length && out[i] !== "--"; i += out[i] === "--rearm" ? 1 : 2) {
     const then = out[i + 1];
     if (out[i] !== "--then" || !then) continue;
     const cmd = ["bash", "-c", then];
-    const lease = queued(cmd, cmd, env, cwd);
-    if (lease) out[i + 1] = lease.map((w) => `'${w.replaceAll("'", "'\\''")}'`).join(" ");
+    const lease = queued(cmd, cmd, env, cwd, rearm);
+    if (lease) out[i + 1] = lease.map(quoted).join(" ");
   }
   return out;
 }
+
+// `queued-job.ts held`: a saved command's look, as it starts, for the lease it was started under.
+if (isMain(import.meta.url)) process.exit(underLease(process.env, process.cwd()) ? 0 : 1);

@@ -22,6 +22,10 @@ const page = readFileSync(join(HERE, "PAGE.md"), "utf8");
 const map = loadMap(ROOT);
 const read = (/** @type {string} */ path) => readFileSync(join(ROOT, path), "utf8");
 
+/** The contexts the hub's child may load from. */
+const HUB_CHILD =
+  "attention config fleet landing messaging providers queueing review scheduling shared store usage";
+
 /** TEXT without its comment lines. @param {string} text */
 const codeIn = (text) => text.replace(/^\s*(?:\/\/|\*|\/\*|#).*$/gm, "");
 
@@ -101,27 +105,21 @@ describe("scheduling's page", () => {
     expect(Array.from(loadedModules(DOOR, HERE))).not.toContain(resolve(HERE, "../store/hub-ops.ts"));
   });
 
-  it("keeps the claims' rules free of every other module, and the hub's child as light as it was", () => {
+  it("keeps the claims' rules free of every other module", () => {
     expect(Array.from(loadedModules(join(HERE, "claim-rules.ts")))).toEqual([join(HERE, "claim-rules.ts")]);
-    // 112 before the lead: its lease's rules and hub operations (fleet's lead-rules.ts, lead-hub.ts) are the
-    // child's own; the other two are the inbox keeper and messaging's deliver-here.ts. Phone chat's mailbox is
-    // counted apart: its operations and signed message are the child's own, its socket comes with messaging's door.
-    const mailbox = [
-      "messaging/hub-console.ts",
-      "messaging/console-envelope.ts",
-      "messaging/courier-socket.ts",
-      "shared/socket-path.ts",
-    ].map((f) => resolve(HERE, "..", f));
-    // The time the store's git calls take their limit from (RISA-5694), which loads nothing itself.
-    const deadline = resolve(HERE, "../shared/deadline.ts");
-    expect(Array.from(loadedModules(deadline))).toEqual([deadline]);
-    // Where the machine's leases are and a path's real place (RISA-5771), which queueing lists them by.
-    const leases = ["shared/lease-root.ts", "shared/paths.ts"].map((f) => resolve(HERE, "..", f));
-    for (const f of leases) expect(Array.from(loadedModules(f))).toEqual([f]);
-    const others = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts"))).filter(
-      (f) => f !== deadline && !leases.includes(f) && !mailbox.includes(f),
+  });
+
+  // Every hub call starts it, so nothing that runs sessions, topics or the backlog may come in by a door
+  // it reads (RISA-5809): a new context here, or more of scheduling or landing, is a choice, never a side effect.
+  it("keeps the hub's child to the contexts whose operations it serves, and what they rest on", () => {
+    const loaded = Array.from(loadedModules(resolve(HERE, "../store/hub-ops.ts")), (f) =>
+      f.slice(ROOT.length + 1),
     );
-    expect(others.length).toBeLessThanOrEqual(116);
+    const of = (/** @type {string} */ context) => loaded.filter((f) => contextOf(map, f) === context).sort();
+    expect(Array.from(new Set(loaded.map((f) => contextOf(map, f)))).sort()).toEqual(HUB_CHILD.split(" "));
+    expect(of("scheduling")).toEqual(["loops/scheduling/claim-rules.ts"]);
+    expect(of("landing")).toEqual(["loops/landing/hub-journal.ts", "loops/landing/land-note.ts"]);
+    expect(of("review")).toEqual(["loops/review/hub-skeptics.ts"]);
   });
 
   it("keeps the ledger free of the backlog", () => {

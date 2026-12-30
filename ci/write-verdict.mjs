@@ -334,7 +334,8 @@ export function staticCrash(log) {
  * A failed static job whose `staticLog` shows a crash (staticCrash) failed nothing of
  * the branch's: `static` goes in infra.jobs, and the run is `infra` unless its tests
  * failed too (`testOutcome`; without it, a failed test or a missing report), when it
- * is the tests' failure alone (RISA-1541).
+ * is the tests' failure alone (RISA-1541). A static job that was cancelled or skipped finished
+ * nothing: `static` goes in infra.jobs, whatever the tests did (RISA-5811).
  * Given `tierCheck` (the durations table with tiers and the file-to-tier map), a green
  * run with a tier over its ceiling stays green, each such tier in time.breaches.
  * `tierCheckOff`, why the tier check didn't run, is time.off ("" when it ran; RISA-2412).
@@ -365,6 +366,7 @@ export function buildVerdict({
   const rerun = joinReports(reruns);
   const count = Array.isArray(reports) ? reports.filter(Boolean).length : report ? 1 : 0;
   const crash = statOutcome === "failure" ? staticCrash(staticLog) : "";
+  const staticUndone = !!crash || statOutcome === "cancelled" || statOutcome === "skipped";
   const testsFailed = testOutcome
     ? testOutcome === "failure"
     : count < shards || failuresOf(report, "test", root).files.length > 0;
@@ -383,6 +385,9 @@ export function buildVerdict({
       ? starvedShards(reports, tierCheck.table, root)
       : [];
   const kind = flake ? "flake" : base;
+  // The static job's own fault says why an infra run gave no answer, unless the tests didn't finish either.
+  const testsToo = kind === "infra" && !crash && testOutcome !== "success";
+  const infraJobs = staticUndone ? ["static", ...(testsToo ? ["test"] : [])] : kind === "infra" ? [job] : [];
   const quarantineList = quarantine == null ? [] : parseQuarantine(quarantine, ids);
   return {
     version: VERDICT_VERSION,
@@ -406,7 +411,7 @@ export function buildVerdict({
     flaky: flake ? found.tests.map((t) => ({ ...t, brake: false })) : [],
     brake: { jobs: [], tests: [], files: [] },
     infra: {
-      jobs: crash ? ["static"] : kind === "infra" ? [job] : [],
+      jobs: infraJobs,
       notRun: [],
       ...(crash ? { crash } : {}),
     },

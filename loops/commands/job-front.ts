@@ -11,7 +11,7 @@ import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } fro
 import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
-import { leaveLease, queued, queuedThen } from "./queued-job.ts";
+import { leaveLease, queued, queuedThen, underLease } from "./queued-job.ts";
 
 const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
 
@@ -32,17 +32,25 @@ function isLanding(cmd: string[], env: NodeJS.ProcessEnv, cwd: string): boolean 
   }
 }
 
-/** Whether ARGV is a `run` that starts now and waits for its job to the end, so a lease its caller holds lasts as long. */
+/** ARGV's words before its command. */
+const ownWords = (argv: string[]): string[] =>
+  argv.slice(0, argv.indexOf("--") < 0 ? undefined : argv.indexOf("--"));
+
+/**
+ * Whether ARGV is a `run` that starts now and waits for its job to the end, so a lease its caller holds
+ * lasts as long. One the tick may start again (`--rearm`) is too: each start looks for the lease (RISA-5810).
+ */
 function waitsToEnd(argv: string[]): boolean {
-  const words = argv.slice(0, argv.indexOf("--") < 0 ? undefined : argv.indexOf("--"));
-  return argv[0] === "run" && !["--timeout", "--at", "--rearm"].some((w) => words.includes(w));
+  const words = ownWords(argv);
+  return argv[0] === "run" && !["--timeout", "--at"].some((w) => words.includes(w));
 }
 
 function main(given: string[]): number {
   const [env, cwd] = [process.env, process.cwd()];
   const starts = given[0] === "start" || given[0] === "run" || given[0] === "agent";
   if (starts && !waitsToEnd(given)) leaveLease(env);
-  const argv = starts ? [given[0]!, ...queuedThen(given.slice(1), env, cwd)] : given;
+  const rearm = starts && ownWords(given).includes("--rearm");
+  const argv = starts ? [given[0]!, ...queuedThen(given.slice(1), env, cwd, rearm)] : given;
   const out = (s: string) => void process.stdout.write(s);
   if (argv[0] === "watch") return jobWatch(argv.slice(1), env, cwd, out);
   if (argv[0] === "agent") {
@@ -59,8 +67,8 @@ function main(given: string[]): number {
     lostWords: lostNext,
     wrap: (cmd) => {
       const wrapped = wrapTooling(cmd, env, cwd);
-      const inQueue = queued(cmd, wrapped ?? cmd, env, cwd);
-      if (inQueue)
+      const inQueue = queued(cmd, wrapped ?? cmd, env, cwd, rearm);
+      if (inQueue && !underLease(env, cwd))
         console.error(
           "a heavy check: it waits its turn for a check lease first (`risa status` names the holders)",
         );
