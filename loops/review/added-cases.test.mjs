@@ -227,6 +227,21 @@ it("finds the rows of a suite's table over several lines, and of a list joined t
   expect(told(joined(""), joined('.concat(["c", "d"])'))).toEqual(['t %s["c"]', 't %s["d"]']);
 });
 
+it("lists no row of a list in a function declared in a suite's body", () => {
+  const helper = (...names) => [
+    'describe("s", () => {',
+    "  function made() {",
+    "    const ROWS = [",
+    ...names.map((n) => `      "${n}",`),
+    "    ];",
+    "    return ROWS;",
+    "  }",
+    '  it.each(ROWS)("t %s", () => {});',
+    "});",
+  ];
+  expect(told(helper("a"), helper("a", "b"))).toEqual([]);
+});
+
 it("reads past a regex, a comment or a division with a quote or a bracket in it", () => {
   const rows = (...more) => [
     "it.each([",
