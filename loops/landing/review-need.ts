@@ -84,7 +84,16 @@ export function codexOffBy(repo: string, base: string, tip: string): string {
     : "";
 }
 
-/** The command's line: what BASE...TIP in REPO is owed. Throws where git or the config can't say. */
+/** What a change is owed: no review, or what turns Codex's off ("" where both are owed). */
+export type Need = { none: boolean; off: string };
+
+/** What BASE...TIP in REPO is owed. Throws where git or the config can't say. */
+export function needOf(repo: string, base: string, tip: string): Need {
+  const none = nothingToReview(repo, base, tip);
+  return { none, off: none ? "" : codexOffBy(repo, base, tip) };
+}
+
+/** The command's line of needOf. */
 export function reviewNeed(repo: string, base: string, tip: string): string {
   const { none, off } = needOf(repo, base, tip);
   return none ? "none" : off ? `code ${off}` : "both";

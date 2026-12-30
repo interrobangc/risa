@@ -65,8 +65,7 @@ function ready(reads, pr = {}, facts = {}) {
     },
     {
       tip: () => TIP,
-      noneOwed: () => false,
-      offByChange: () => "",
+      need: () => ({ none: false, off: "" }),
       read: seen,
       pause: call("pause"),
       push: call("push", true),
@@ -98,7 +97,7 @@ describe("prReady", () => {
   });
 
   it("needs no review of a change owed none, a hotfix's too (RISA-5778)", () => {
-    const docs = { noneOwed: () => true };
+    const docs = { need: () => ({ none: true, off: "" }) };
     const { r, calls } = ready(["waiting"], { row: "topic" }, docs);
     expect(r.outcome).toBe("go");
     expect(calls).toEqual([]);
@@ -151,7 +150,7 @@ describe("prReady", () => {
     });
 
     it("takes the code review whatever Codex said, when what the change is turned Codex off", () => {
-      const skill = { offByChange: () => "what the change is" };
+      const skill = { need: () => ({ none: false, off: "what the change is" }) };
       const said = [expect.stringContaining("credits Codex's review is turned off by what the change is")];
       expect(ready(["clean"], {}, skill).calls).toEqual(said);
       expect(ready(["clean"], {}, { ...skill, creditsGate: () => NO }).r).toEqual(NO);
@@ -159,7 +158,7 @@ describe("prReady", () => {
       const codeGate = (seen) => (heard.push(seen.state), GO);
       ready(["clean"], { row: "unread" }, { ...skill, codeGate });
       expect(heard).toEqual(["not-asked"]);
-      expect(ready(["clean"], {}, { ...skill, noneOwed: () => true }).calls).toEqual([]);
+      expect(ready(["clean"], {}, { need: () => ({ none: true, off: "" }) }).calls).toEqual([]);
     });
 
     it("never lands on an order of the user's in place of a review Codex can give (RISA-5767)", () => {
@@ -190,6 +189,23 @@ describe("prReady", () => {
       tips.unshift(OLD);
       ready([["findings", OLD]], no, facts);
       expect(judged).toEqual([OLD, OLD]);
+    });
+
+    it("names why the review stood in for Codex, for the last look, and nothing where Codex or a word let it through (RISA-6011)", () => {
+      const standIn = (...args) => ready(...args).r.values?.stand_in;
+      expect(standIn(["waiting"], { codexOff: "the config" })).toContain("turned off by the config");
+      expect(standIn(["out-of-credits"], { noReview: true })).toBe("Codex is out of credits");
+      expect(standIn(["clean"], { codexOff: "the config" })).toBe("");
+      expect(standIn(["findings"], { noReview: true })).toBe("");
+      expect(standIn(["out-of-credits"], { row: "topic" })).toBe("");
+    });
+
+    it("judges what the change is once, on the tip it pins the merge to (RISA-6012)", () => {
+      const judged = [];
+      // The branch is ordinary docs by the time it is asked again: the pinned tip was owed a review.
+      const need = (tip) => (judged.push(tip), { none: judged.length > 1, off: "" });
+      expect(ready(["waiting", "findings"], { row: "topic" }, { need }).r).toMatchObject(refused("codex"));
+      expect(judged).toEqual([TIP]);
     });
 
     it("asks the word again after a sync, but the user's", () => {

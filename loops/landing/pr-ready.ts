@@ -4,6 +4,7 @@
 // the program is pr-ready-acts.ts.
 import { isTopicWave } from "./code-gate.ts";
 import type { Cause, PhaseResult } from "./phase-result.ts";
+import type { Need } from "./review-need.ts";
 
 const short = (sha: string) => sha.slice(0, 7);
 const refuse = (cause: Cause, why: string): PhaseResult => ({ outcome: "refuse", cause, why, exit: 1 });
@@ -78,10 +79,8 @@ export type Pr = Landing & {
 export type PrFacts = {
   /** the branch's local tip */
   tip(): string;
-  /** the branch's diff against the trunk is owed no review (review-need.ts) */
-  noneOwed(): boolean;
-  /** what the change is, where that turns Codex's review off and leaves the code review (review-need.ts); else "" */
-  offByChange(): string;
+  /** the reviews the diff of TIP against the trunk is owed, by what it is (review-need.ts) */
+  need(tip: string): Need;
   /** the PR now: null when gh can't read it, "no verdict" when Codex's couldn't be said */
   read(): Seen | null | "no verdict";
   /** a moment for GitHub to show a push */
@@ -107,14 +106,16 @@ const cannot = ({ state }: Seen) => state === "out-of-credits" || state === "no-
 /**
  * The PR's checks on the branch's local tip. Asked again after each sync by land, `before` then
  * naming the verdict it had. A go names what the landing goes on with: `tip`, `head`, `state` and
- * `url`, and for its report `head_pushed` and `codex_off`.
+ * `url`, and for its report `head_pushed` and `codex_off`; and `stand_in`, why the code review stood in for
+ * Codex where it did, for the last look before the merge to ask it again (RISA-6011).
  */
 export function prReady(p: Pr, f: PrFacts): PhaseResult {
   const tip = f.tip();
   let seen: Seen = { head: "", state: "", url: "", line: "" };
   // Asked for the tip in hand each time: a sync can change what the diff is. Where it leaves the code review
   // alone, no verdict of Codex's stands in for that, a clean one carried over later Markdown least of all.
-  const byChange = f.noneOwed() ? "" : f.offByChange();
+  // Of the tip the merge is pinned to, and once: the branch can move meanwhile (RISA-6012).
+  const { none: noneOwed, off: byChange } = f.need(tip);
   const offBy = p.codexOff || byChange;
   // The PR read into `seen`, again while GitHub still names the head before a push.
   const read = (pushed: boolean, unread: string): PhaseResult | null => {
@@ -127,7 +128,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
       if (seen.head === tip || !pushed || --left === 0) return null;
     }
   };
-  const gated = () => isTopicWave(p.prd, p.row, f.noneOwed);
+  const gated = () => isTopicWave(p.prd, p.row, () => noneOwed);
 
   const first = read(p.synced, `gh couldn't read PR #${p.number}`);
   if (first) return first;
@@ -211,21 +212,24 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     );
   };
   const due = seen.state === "waiting" || (seen.state === "stale" && (staleHead || p.before === "clean"));
-  if (due && !p.noReview && !noCodex && !f.noneOwed()) {
+  if (due && !p.noReview && !noCodex && !noneOwed) {
     const answer = review();
     if (answer) return answer;
   }
 
   const { state, line } = seen;
+  let standIn = "";
+  /** The code review in Codex's place, BECAUSE none of its is coming. */
+  const inItsPlace = (because: string) => f.creditsGate((standIn = because), tip);
   const clean = state === "clean";
-  if (!clean && f.noneOwed())
+  if (!clean && noneOwed)
     p.say(
       `${line}: no review needed, the diff against ${p.base} is only ordinary docs or a move of the Risa pin (PR #${p.number} is open with the local tip as its head)`,
     );
   else if (topicWave && codexOff)
     p.say(`codex: not asked (turned off by ${offBy}; its code review gates it)`);
   else if (!clean && codexOff && !rowUnread) {
-    const stand = f.creditsGate(`Codex's review is turned off by ${offBy}`, tip);
+    const stand = inItsPlace(`Codex's review is turned off by ${offBy}`);
     if (refused(stand)) return stand;
   } else if (topicWave && cannot(seen)) p.say(`${line}: landing on its code review alone`);
   else if (!clean && noCodex)
@@ -244,7 +248,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     const why = `Codex isn't out of credits on ${short(tip)} (${line}), so a code skeptic's go doesn't stand in`;
     const word =
       state === "out-of-credits"
-        ? f.creditsGate("Codex is out of credits", tip)
+        ? inItsPlace("Codex is out of credits")
         : p.order
           ? refuse("codex", `${why}, nor does --order ${p.order}, which stands for the code review alone`)
           : p.before && p.byUser
@@ -260,7 +264,8 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     const last = f.codeGate(seen);
     if (refused(last)) return last;
   }
-  return go({ tip, head: seen.head, state, url: seen.url, head_pushed: headPushed, codex_off: codexOff });
+  const report = { head_pushed: headPushed, codex_off: codexOff };
+  return go({ tip, head: seen.head, state, url: seen.url, ...report, stand_in: standIn });
 }
 
 export type MergeFacts = {

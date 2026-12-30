@@ -35,7 +35,7 @@ what="" msg="" force="" path="" noreview="" tier="" why="" fixes=""
 tierline="" gate_base="" gate_run="" gate_flakes="" to_test_file="" to_test_stem=""
 unsynced_line="" unsynced_report="" cross_skipped="" fence_skipped="" code_row="" code_row_why="" codex_why=""
 tip_state="" land_syncs=0 synced_report="" gate_reruns=0 rerun_report="" changed="" changed_refs="" land_here=$(cd "$(dirname "$0")" && pwd)
-skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" head_pushed="" closing="" codex_off="" pr_seen="" pr_head="" number="" url="" code_gate_read=""
+skeptics="" byuser="" skeptic_tip="" verdict_lines="" resume="" journal_at="" head_pushed="" closing="" codex_off="" pr_seen="" pr_head="" pr_tip="" stand_in="" number="" url="" code_gate_read=""
 queue_list="" queue_live="" queue_id="" queue_holder="" queue_held="" queue_left="" queue_skipped="" local_only=""
 hot="" bycoord="" hot_by="" queue_joined=""
 queue_cli=$land_here/land-queue-cli.ts
@@ -507,14 +507,17 @@ pr_phase() {
 # code_gate → a topic wave lands only on its code review for the tip (landing/code-gate.ts, which says
 # what one is), read afresh on every call: skeptic_report's sees a sync's new tip, and blockers recorded for
 # the same tip while the landing waited in the queue or CI (RISA-2247). Once called, tip_sync asks again on
-# the synced tip (code_gate_read). A hotfix's is asked for only where it lands on an order of the user's.
+# the synced tip (code_gate_read). A hotfix's, and a standing row's, is asked for only where it stood in for
+# Codex (stand_in, RISA-6011) or the hotfix lands on an order of the user's.
 code_gate() {
   code_gate_read=1
-  [[ $branch == "$prd_prefix"* || (-n ${RISA_LAND_ORDER:-} && $branch == "$hotfix_prefix"*) ]] || return 0
-  local clean=""
+  [[ $branch == "$prd_prefix"* || -n $stand_in || (-n ${RISA_LAND_ORDER:-} && $branch == "$hotfix_prefix"*) ]] || return 0
+  local clean="" id args=()
   [[ $pr_seen != clean ]] || clean=$pr_head
+  for id in $skeptics; do args+=(--skeptic "$id"); done
   pr_phase code --base "$drift_ref" "--docs=$docs_re" --skeptic-dir "$skeptic_dir" --row "$code_row" \
-    "--row-why=$code_row_why" "--verdicts=$verdict_lines" "--codex-clean=$clean" $([[ $path != local ]] || echo --local)
+    "--row-why=$code_row_why" "--verdicts=$verdict_lines" "--codex-clean=$clean" "--tip=$pr_tip" "--stand-in=$stand_in" \
+    ${noreview:+--no-review} ${args[@]+"${args[@]}"} $([[ $path != local ]] || echo --local)
   verdict_lines+=$phase_verdicts
 }
 # closing_items → the ids (comma-separated) of the topic's items marked done (ready), read before the merge
@@ -685,7 +688,7 @@ pr_ready() {
   pr_phase ready --what "$what" --trunk "$trunk" --base "$drift_ref" "--docs=$docs_re" --skeptic-dir "$skeptic_dir" \
     "--subject=$msg" "--tier=$tier" "--why=$why" "--number=$number" "--repo=${_gh_repo:-}" "--row=$code_row" \
     "--row-why=$code_row_why" "--verdicts=$verdict_lines" "--before=$pr_seen" ${noreview:+--no-review} ${args[@]+"${args[@]}"}
-  number=$phase_number url=$phase_url _gh_repo=$phase_repo pr_seen=$phase_state pr_head=$phase_head
+  number=$phase_number url=$phase_url _gh_repo=$phase_repo pr_seen=$phase_state pr_head=$phase_head pr_tip=$phase_tip stand_in=$phase_stand_in
   codex_off=$phase_codex_off head_pushed=${phase_head_pushed:-$head_pushed} verdict_lines+=$phase_verdicts
   merge=(pr merge "$number" -R "$_gh_repo" --merge --subject "$msg" --match-head-commit "$phase_tip" --delete-branch)
 }
