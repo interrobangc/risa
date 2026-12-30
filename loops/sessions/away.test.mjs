@@ -108,16 +108,19 @@ describe("who may do what", () => {
       expect(mayFlip(s), s.name).toBe(false);
   });
 
-  it("refuses a dialog to everyone while on, and by day to a subagent and a session nobody watches", () => {
+  it("refuses every dialog, and by day tells the user's own chats to ask in text, a subagent and a session nobody watches to file it (RISA-6062)", () => {
     const backlog = { name: "backlog", kind: "backlog" };
     const planner = { name: "plan-tarts", kind: "plan" };
-    const refused = (/** @type {any} */ session, /** @type {boolean} */ subagent, /** @type {any} */ away) =>
-      dialogRefusal({ session, subagent, away }) !== null;
+    const inText = (/** @type {any} */ session, /** @type {boolean} */ subagent, /** @type {any} */ away) => {
+      const why = dialogRefusal({ session, subagent, away });
+      expect(why).toContain("question dialog");
+      return why.includes("no answer in 30 seconds");
+    };
     for (const session of [backlog, planner, null])
-      for (const subagent of [true, false]) expect(refused(session, subagent, on(T0))).toBe(true);
+      for (const subagent of [true, false]) expect(inText(session, subagent, on(T0))).toBe(false);
     const off = nextAway(on(T0), { on: false, by }, T0);
-    expect([backlog, planner, null].map((s) => refused(s, false, off))).toEqual([false, true, false]);
-    expect([backlog, null].map((s) => refused(s, true, null))).toEqual([true, true]);
+    expect([backlog, planner, null].map((s) => inText(s, false, off))).toEqual([true, false, true]);
+    expect([backlog, null].map((s) => inText(s, true, null))).toEqual([false, false]);
   });
 
   it("takes a card's answer from the session named for it alone, and only to build it", () => {
@@ -202,7 +205,7 @@ it("the guard goes by the copy, inside its hook's own time limit, with a hub tha
   }
 });
 
-it("the guard refuses a dialog when neither the hub nor the copy can say whether it is on", () => {
+it("the guard refuses a dialog, and says so, when neither the hub nor the copy can say whether it is on", () => {
   const dir = testTempDir("away-broken-");
   const down = () => {
     throw new Error("the oven is out");
@@ -212,9 +215,9 @@ it("the guard refuses a dialog when neither the hub nor the copy can say whether
   expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
   writeFileSync(join(dir, AWAY_COPY), "{");
   expect(JSON.parse(asked()).hookSpecificOutput.permissionDecision).toBe("deny");
-  expect(denyDialog({ subagent: false, env: {} }, { hub: () => [], dir: testTempDir("away-never-") })).toBe(
-    "",
-  );
+  expect(asked()).toContain("couldn't be checked");
+  const never = denyDialog({ subagent: false, env: {} }, { hub: () => [], dir: testTempDir("away-never-") });
+  expect(never).toContain("No session opens a question dialog");
 });
 
 it("the guard refuses where a config can't be read: the machine's, or the project's, which names the commands", () => {
@@ -224,7 +227,7 @@ it("the guard refuses where a config can't be read: the machine's, or the projec
   const denied = (/** @type {boolean} */ subagent, /** @type {any} */ opts = {}) =>
     JSON.parse(denyDialog({ subagent, env: { ...bare, HOME: home } }, opts) || "null")?.hookSpecificOutput
       .permissionDecision === "deny";
-  expect(denied(false)).toBe(false); // no machine config: no hub, so no away mode
+  expect(denied(false)).toBe(true); // no machine config: no hub, so no away mode
   writeFileSync(join(home, ".risa", "machine.json"), "{");
   expect(denied(false)).toBe(true);
   const project = process.env.RISA_CONFIG;

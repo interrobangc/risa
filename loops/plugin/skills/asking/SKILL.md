@@ -1,6 +1,6 @@
 ---
 name: asking
-description: How to put a question to the user, or pass on another session's. Open it before any question to the user, in a dialog, in your text or through risa ask, and whenever a question waits on the user.
+description: How to put a question to the user, or pass on another session's. Open it before any question to the user, in your text or through risa ask, and whenever a question waits on the user.
 ---
 
 # Asking the user
@@ -9,9 +9,11 @@ Commands are written `risa …`; where your prompt names the project's command o
 
 Your prompt says what you may ask and whether anyone watches your tab. Decide the rest yourself, and never put your own recommendation in place of an answer.
 
+**No question dialog, ever** (AskUserQuestion), in any session, for anything: the console can't show it, and your session takes no message until it is answered in its own tab. A hook refuses it.
+
 ## Away mode
 
-`risa away` says whether it is on. While it is, no session in any project opens a question dialog, for anything: a hook refuses AskUserQuestion.
+`risa away` says whether it is on. While it is, nobody is there to answer a question in text.
 
 1. **File the question** with `risa ask` as below, send a PushNotification only if it prints one, and go on with other work.
 2. **Cards wait for the user,** unless `risa away` names a session that accepts them. Only that session answers one; leave every other card.
@@ -22,21 +24,21 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 
 ## Where the question goes
 
-- **Nobody watches your tab** (your prompt says so): always `risa ask`, never AskUserQuestion.
-- **The user talks to you there** (the main backlog session, the inbox, a session they asked for as interactive, their own hotfix): ask in the tab, as below. On Codex, with no dialog: in plain text, at the end of your reply.
+- **Nobody watches your tab** (your prompt says so): always `risa ask`.
+- **The user talks to you there** (the main backlog session, the inbox, a session they asked for as interactive, their own hotfix): ask in the tab, as below.
 - **A researcher or an extra backlog session they didn't ask for as interactive:** send your question to the main backlog session, as your prompt says. When the user writes in your session, answer them there; later questions still go through it.
-- **A planner, orchestrator or builder,** attended or not: always `risa ask`. A hook refuses AskUserQuestion there.
+- **A planner, orchestrator or builder,** attended or not: always `risa ask`.
 
 ## In the tab
 
-A dialog is for two cases: you don't have the user's attention, or they want to step quickly through several questions. It lands on top of what they are typing, so in a live talk the question is text.
+The question is text. One the user doesn't answer goes to the list of asks, which the console shows, and to their phone.
 
 1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
-2. **Ask in plain text, at the end of that message,** with no dialog in the same turn: it would hide the text. Start a background `sleep 30` before you send it, because nothing else wakes you.
-3. **No answer when it wakes you:** open the dialog, which pings them. Make it stand alone, because they may see only the dialog.
-4. **A message from them in between cancels the dialog:** answer that instead, and ask again at the end of your answer if the question still stands.
-5. **"Step me through these"** (or the like) gets the dialogs at once, one question after another.
-6. **In away mode, none at all.**
+2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you. **On Codex,** with no background runs, send the question as a message while your turn is still open, then run `sleep 30` in the foreground, and only then end the turn or go on to step 3.
+3. **No answer when it wakes you:** file it with `risa ask`, as below. Make it stand alone, because they may see only that. One that is filed already (another session's, that you relay) needs no second filing.
+4. **A message from them in between cancels the filing:** answer that instead, and ask again at the end of your answer if the question still stands.
+5. **"Step me through these"** (or the like) gets one question at a time, in text, the next as soon as they answer.
+6. **In away mode, file it at once.**
 
 ## Through `risa ask`
 
@@ -97,13 +99,13 @@ For the main backlog session, through which the other sessions' questions reach 
 2. **Relay the rest verbatim,** asked as _In the tab_ says: its text, its options in their order, the recommendation marked. One that blocks now goes at once; keep the others for your next pause.
 3. **Mark each as soon as you show it, in any form,** before the user picks: `risa asks --relayed <id>`.
 4. **Push only a question `--relay` marks push,** with the push line it prints, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
-5. **Record the user's pick:** `risa answer <id> <option> --said "<their words>"` (a dialog pick: the option as picked). Never answer a marked question without their word: the command refuses it. In its place, a standing order of theirs (`risa fleet prefs`) may answer, `--order <p-id>`, only when it plainly covers the question, and never on a card or for a yes to a tag proposal; the answer is listed for their veto.
+5. **Record the user's pick:** `risa answer <id> <option> --said "<their words>"` (a pick by number: that option). Never answer a marked question without their word: the command refuses it. In its place, a standing order of theirs (`risa fleet prefs`) may answer, `--order <p-id>`, only when it plainly covers the question, and never on a card or for a yes to a tag proposal; the answer is listed for their veto.
 
 **A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option> --said "<their words>"`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
 
 **The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
-**While the user writes from the console** (a message printed `from the user (console)`, or one Risa's hook says they sent from the phone, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`, never AskUserQuestion. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
+**While the user writes from the console** (a message printed `from the user (console)`, or one Risa's hook says they sent from the phone, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 
 ## This project's steps
 
