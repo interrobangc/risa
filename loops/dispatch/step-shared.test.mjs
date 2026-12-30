@@ -38,7 +38,8 @@ const dispatcher = () => {
       send: (/** @type {any} */ m) => {
         if (m.project === fails) throw new Error("refused");
         did.push(`${m.project}/${m.to}`);
-        rows.set(m.storeId, m);
+        // One row an id only where the id names no machine: the next lead sends it again (RISA-5844).
+        rows.set(m.anyMachine ? m.storeId : `${m.storeId} ${rows.size}`, m);
       },
     };
     return tellShared({ last: state.shared, shared, project: "bakery", now, term }, door, () => {});

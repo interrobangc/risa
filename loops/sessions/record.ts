@@ -52,6 +52,10 @@ export type SessionRecord = {
   role?: string;
   /** The user asked for this researcher or extra backlog session as interactive: it talks to them itself. */
   interactive?: boolean;
+  /** When `interactive` was changed on the user's word (session-mark.ts), while its session isn't known to have been told; its next start reads the mark itself. */
+  markUntold?: string;
+  /** When a hand-over started it unmarked, from before there were marks, while the main backlog session isn't told (rotate-into.sh); any other start clears it. */
+  cameUnmarked?: string;
   /** The request that opened this area's lead: whose row on the hub is its own (area-leads.ts). */
   leadRequest?: string;
   session?: string;

@@ -44,7 +44,7 @@ describe("a send", () => {
   });
 
   it("to a researcher's old name is refused, naming the live one, a reply as well; a project not here keeps it (RISA-5749)", () => {
-    const facts = factsOf({ renamed: () => "researcher-rye" });
+    const facts = { ...addressed({}), renamed: () => "researcher-rye" };
     const s = sender();
     const args = { text: TEXT, to: "backlog-rye", ...s.opts };
     for (const more of [{ resolve: true }, { inReplyTo: "p1" }])
@@ -52,6 +52,36 @@ describe("a send", () => {
     expect(s.sent()).toEqual([]);
     send({ project: "faraway", ...args }, facts);
     expect(s.sent().map((m) => m.session)).toEqual(["backlog-rye"]);
+  });
+
+  it("to a topic with the form of a researcher's old name goes to the topic's orchestrator (RISA-5761)", () => {
+    const s = sender();
+    const args = { project: "mill", text: TEXT, to: "backlog-rye", ...s.opts };
+    const facts = (/** @type {() => Set<string>} */ topics) => ({
+      ...addressed({ topics }),
+      renamed: () => "researcher-rye",
+    });
+    const registered = facts(() => new Set(["backlog-rye"]));
+    send({ ...args, resolve: true }, registered);
+    expect(s.sent().map((m) => m.session)).toEqual(["prd-backlog-rye"]);
+    // A reply names a session, never a topic; and topics that can't be read say nothing of the name.
+    expect(() => send({ ...args, inReplyTo: "p1" }, registered)).toThrow(/--to researcher-rye/);
+    const unread = facts(never("the topics"));
+    expect(() => send({ ...args, resolve: true }, unread)).toThrow(
+      /the topics was asked for.*--to researcher-rye/,
+    );
+  });
+
+  it("under an id of the caller's is one row from one machine, and from any where it says so (RISA-5844)", () => {
+    const ids = (/** @type {object} */ given) =>
+      ["alpha", "beta"].map((machine) => {
+        const s = sender();
+        const facts = factsOf({ routes: () => ({ ...ROUTES, machine }) });
+        send({ project: "faraway", text: TEXT, storeId: "shared-on-1", ...given, ...s.opts }, facts);
+        return s.sent()[0].id;
+      });
+    expect(new Set(ids({})).size).toBe(2);
+    expect(new Set(ids({ anyMachine: true })).size).toBe(1);
   });
 
   it("waits in the outbox while the hub is down, and is sent by the next drain", () => {
@@ -182,6 +212,8 @@ describe("a send's address", () => {
     expect(lead.line).toContain("(lead: alpha)");
     expect(lead.line).not.toContain("holder");
     expect(sendResult(args, factsOf({ reader: () => ({ lead: null }) })).line).toContain("(lead: none yet)");
+    const unread = factsOf({ reader: () => ({ lead: null, unread: "the hub is away" }) });
+    expect(sendResult(args, unread).line).toContain("(lead: not known: the hub is away)");
   });
 
   it("a program gives is checked in form alone, and sent with no warning", () => {

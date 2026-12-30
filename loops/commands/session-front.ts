@@ -29,12 +29,12 @@ async function plans(): Promise<(topic: string) => string | null> {
 /** The messages' send, loaded only when the coordinator is told of a request: it stops on a broken config. */
 const send = async () => (await import("./message-send.ts")).send;
 
-/** A report filed as `risa ask --report` does, in SESSION's name. */
-async function report(session: string, text: string): Promise<void> {
+/** A report filed as `risa ask --report` does, in SESSION's name, once under the key ONCE. */
+async function report(session: string, text: string, once: string): Promise<void> {
   const { asksDirOf, createAsk } = await import("../attention/door.ts");
   const main = process.env.RISA_MAIN || process.cwd();
   const dir = process.env.RISA_ASKS_DIR || asksDirOf(main, process.env);
-  createAsk(dir, { kind: "report", topic: "backlog", session, text });
+  createAsk(dir, { kind: "report", topic: "backlog", session, text, once });
 }
 
 /** The project whose backlog chat MAIN's shares; null: it has its own. Throws when it can't be told. */

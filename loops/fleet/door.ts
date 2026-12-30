@@ -66,6 +66,7 @@ const leads = (): typeof import("./lead.ts") => require("./lead.ts");
 export const leadTick = onCall(leads, "leadTick");
 export const leadOf = onCall(leads, "leadOf");
 export const leadsNow = onCall(leads, "leadsNow");
+export const leadsUnready = onCall(leads, "leadsUnready");
 export const takeLead = onCall(leads, "take");
 
 const keepers = (): typeof import("./inbox-keeper.ts") => require("./inbox-keeper.ts");

@@ -54,6 +54,10 @@ export type LeadAnswer =
 /** What puts right a machine with no hub set. */
 const NO_HUB_MEND = `set hub.url in its machine config (~/.risa/machine.json) to the fleet's hub`;
 
+/** Why ANSWER, the hub's to one of the leads' operations, says nothing of them; null: it does. */
+export const leadsUnready = (answer: { ready?: unknown } | null | undefined): string | null =>
+  answer?.ready === true ? null : "the hub has no leads table yet (it runs an older schema)";
+
 /** A hub call through viaHub: its result, or the reason it has none, with what mends one that lasts. */
 function call(
   op: string,
@@ -70,7 +74,8 @@ function call(
     kind: "leads",
   });
   if (r.down === true) return { why: "the hub can't be reached" };
-  if (r.result?.ready !== true) return { why: "the hub has no leads table yet (it runs an older schema)" };
+  const why = leadsUnready(r.result);
+  if (why !== null) return { why };
   return { result: r.result };
 }
 
