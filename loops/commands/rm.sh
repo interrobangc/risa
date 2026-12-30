@@ -96,10 +96,6 @@
 # Several names (RISA-4360) are removed one after another, each by its own run with the
 # same flags, past any one's refusal: non-zero when any was refused.
 #
-# No session of the worktree's name starts from the end of the checks on (RISA-5882): this rm holds its start claim.
-# One on its way up, or that came up since rm began, refuses the removal. A caller that holds the claim itself names
-# its pid in RISA_RM_HELD_BY (rotate.sh's close, the dispatcher's finish).
-#
 #   loops/commands/rm.sh <name>… [--force] [--keep-branch] [--no-registry] [--replan]
 set -euo pipefail
 names=() opts=()
@@ -158,16 +154,6 @@ stop_worktree_listeners() {
   done <<<"$found"
 }
 
-# The checks end by holding the start of its session for this rm (RISA-5882), so none opens in a worktree that is
-# going: let go at the end, whatever it is. One a killed rm left is dead with it, and the next start takes it over.
-# In the folder a start of it claims in: the pinned one, where one is (session.sh).
-hold_in=${RISA_SESSIONS_DIR:-$loops/.sessions}
-let_go() {
-  local held=${record:-${slice_record:-}}
-  [[ -z $held || ! -e $hold_in/$held.pending ]] ||
-    RISA_SESSIONS_DIR=$hold_in node "$loops_lib_dir/sessions/sessions.ts" release "$held" $$ || true
-}
-trap let_go EXIT
 # Every refusal, in one Node (commands/rm-checks.ts, RISA-4577), in the order they have always been
 # checked and while nothing is removed: where the name's work is, a removal cut off earlier, --replan's
 # combinations, uncommitted changes, an unsaved plan copy, live slice worktrees, a caller inside the
@@ -186,7 +172,6 @@ checks_rc=0
   --project "$project_name" --trunk "$trunk" --sessions "$loops/.sessions" \
   --prefixes "$prd_prefix $slice_prefix $plan_prefix $hotfix_prefix" \
   ${force:+--force 1} ${keep:+--keep 1} ${registry:+--registry 1} ${replan:+--replan 1} ${planning:+--planning 1} \
-  --hold $$ --hold-in "$hold_in" \
   3>&1 >&4 4>&-); } 4>&1 || checks_rc=$?
 while IFS= read -r fact; do
   case $fact in
@@ -279,7 +264,7 @@ fi
 # topic worktree, then its marker. A worktree already gone is skipped; a removal that fails stops
 # here, the home's worktree kept.
 side_rm() {
-  (cd "$1" && env -u RISA_MAIN -u TRUNK -u RISA_SESSIONS_DIR RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" RISA_RM_HUB="$hub" \
+  (cd "$1" && env -u RISA_MAIN -u TRUNK RISA_CONFIG="$3" RISA_CONFIG_FOUND="$3" RISA_CROSS_HOME="$dir" RISA_RM_HUB="$hub" \
     bash "$loops_lib_dir/commands/rm.sh" "$2" --no-registry ${force:+--force})
 }
 for entry in ${sides[@]+"${sides[@]}"}; do
@@ -390,7 +375,7 @@ case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 fated=""
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
-  steps+=(--slice-record "$slice_record" --sessions "$loops/.sessions" --hold-in "$hold_in" --start-held "$$")
+  steps+=(--slice-record "$slice_record" --sessions "$loops/.sessions")
   steps+=(--fate 1 "${fate[@]}")
   fated=1
 fi

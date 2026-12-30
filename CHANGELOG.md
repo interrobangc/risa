@@ -24,7 +24,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The fleet brief reads the newest of the user's words:** the ledger's entries still in force, newest first, where it was cut to its oldest (RISA-5884)
 - **In away mode `risa answer --settled` on a card is refused again,** never filed as an acceptance (RISA-5823)
 - **A hotfix in a terminal whose pid file is gone when it ends** no longer reads as never started, so its opening words stay for its review (RISA-5893)
-- **A finish no longer removes a worktree under a session that has just opened there:** a removal holds the start of the worktree's session until it ends, and refuses beside one on its way up (`risa rm`); the dispatcher's finish holds it from before it ends the idle session, so it ends no other, and else keeps the topic and looks again at its next tick (RISA-5882)
 - **A landing's routine waits go to the coordinator, not the user:** a check or Codex's review out a second time, and a third round of Codex's findings, in `risa:landing` (RISA-5779)
 - **A check that waits its turn itself gets no second check lease** when the project's config names it as a whole check: with one slot it waited on its own wrapper (RISA-5807)
 - **`risa backlog unblock` names each wait** on a project no fleet digest names, not the prefix alone (RISA-5932), and **`risa report file` says why** a reopened item went to the inbox instead of its topic (RISA-5892)
