@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # risa lease run: run a stress or load script under a check lease (RISA-1485).
 #
-#   lease-run.sh run [--quiet] [--expect S] [--wait S] [--label L] -- cmd…
+#   lease-run.sh run [--quiet] [--in-group] [--expect S] [--wait S] [--label L] -- cmd…
 #
 # A flake hunt's 40 busy loops on 16 cores once took check leases from about a
 # minute to ten across every lane. So a load test takes a check lease first (it
@@ -15,6 +15,12 @@
 # and every process under the command get TERM, then KILL for any left after
 # RISA_LEASE_KILL_WAIT seconds (default 5), then the lease is released.
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
+#
+# --in-group (RISA-5772, a job's): the command stays in the caller's process group, so the KILL that
+# ends a stopped job's group reaches it too. Where that group is the job's alone (this script leads it, or
+# is the one child of the job's wrapper that does, RISA_JOB_GROUP), what the command left running in it is
+# ended before the lease is let go; in any other group only the command's own tree is. One run through
+# shared/noted-run.ts that died on a signal ends this script by the same one, so the job's record says so.
 #
 # --quiet (RISA-4065): a timing run gets a quiet machine of its own. Before its
 # take it marks itself a quiet run: while the 1-minute load is within
@@ -58,16 +64,38 @@ lease_run_gone() {
 # TERM can't load the machine after the lease is released (RISA-1573). The
 # tree is listed before the TERM: a child whose parent dies goes to init.
 lease_run_child=""
+lease_run_in_group="" # 1 with --in-group
+lease_run_signal=""   # the file naming the signal the command died on
+# lease_run_group → in a group that is the job's alone, its processes but this script, the wrapper above
+# it and what this script itself runs beside the command; in any other, none.
+lease_run_group() {
+  ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null | awk -v self="$$" -v job="${lease_run_job:-}" '
+    { up[$1] = $2; group[$1] = $3; if ($4 ~ /^Z/) dead[$1] = 1 }
+    END {
+      g = group[self]
+      if (g != self && !(g == job && up[self] == job)) exit
+      for (p in up) {
+        if (group[p] != g || p == self || p == g || p in dead) continue
+        for (q = p; q in up && q > 1 && q != self; q = up[q]);
+        if (q != self) print p
+      }
+    }'
+}
 lease_run_stop() {
   local c=$lease_run_child pids p
   [[ -n $c ]] || return 0
-  lease_run_child=""
   pids=$(pid_tree "$c")
+  [[ -z $lease_run_in_group ]] || pids+=" $(lease_run_group)"
+  lease_run_child=""
   lease_kill_tree "$c"
-  kill -TERM -- "-$c" 2>/dev/null || true
+  if [[ -n $lease_run_in_group ]]; then
+    for p in $pids; do kill -TERM "$p" 2>/dev/null || true; done
+  else
+    kill -TERM -- "-$c" 2>/dev/null || true
+  fi
   # shellcheck disable=SC2086 # pids is a list
   lease_run_gone "$c" $pids && return 0
-  kill -KILL -- "-$c" 2>/dev/null || true
+  [[ -n $lease_run_in_group ]] || kill -KILL -- "-$c" 2>/dev/null || true
   # shellcheck disable=SC2086
   for p in $(lease_run_left "$c" $pids); do kill -KILL "$p" 2>/dev/null || true; done
   # shellcheck disable=SC2086
@@ -76,7 +104,8 @@ lease_run_stop() {
 
 lease_run_main() {
   set -euo pipefail
-  local cmd=${1:-help} wait="" label="" expect="" rc
+  local cmd=${1:-help} wait="" label="" expect="" rc died="" arg
+  local -a noted=()
   (($#)) && shift
   case $cmd in
     run) ;;
@@ -89,6 +118,7 @@ lease_run_main() {
       --label) label=${2:?--label L}; shift 2 ;;
       --expect) expect=${2:?--expect S}; shift 2 ;;
       --quiet) lease_quiet=1; shift ;;
+      --in-group) lease_run_in_group=1; shift ;;
       --) shift; break ;;
       *) die "lease run: unknown argument $1 (the command goes after --)" ;;
     esac
@@ -96,8 +126,10 @@ lease_run_main() {
   (($#)) || die "lease run: give a command after --"
   [[ -z $wait || $wait =~ ^[0-9]+$ ]] || die "lease run: --wait takes whole seconds"
   [[ -z $expect || $expect =~ ^[0-9]+$ ]] || die "lease run: --expect takes whole seconds"
+  lease_run_job=${RISA_JOB_GROUP:-}
+  unset RISA_JOB_GROUP
   [[ -z $expect ]] || export RISA_LEASE_EXPECT=$expect
-  trap 'lease_run_stop; lease_release' EXIT
+  trap 'lease_run_stop; lease_release; rm -f "$lease_run_signal"' EXIT
   trap 'lease_run_stop; exit 143' TERM
   trap 'lease_run_stop; exit 130' INT
   lease_load_run=1
@@ -110,9 +142,14 @@ lease_run_main() {
     export RISA_QUIET_LOAD=$lease_quiet_load RISA_QUIET=$lease_quiet_ok
     export RISA_LEASE_QUIET_RUN=$$ # the command's own takes pass the hold
   fi
-  export RISA_FREE_CORES=$lease_cores
+  export RISA_FREE_CORES=$lease_cores RISA_LEASE_RUN=$$
   echo "Running under a check lease with RISA_FREE_CORES=$RISA_FREE_CORES: start no more workers than that." >&2
-  set -m # the command gets a process group of its own
+  if [[ -n $lease_run_in_group ]]; then
+    lease_run_signal=$(mktemp "${TMPDIR:-/tmp}/lease-signal.XXXXXX")
+    export RISA_LEASE_SIGNAL=$lease_run_signal
+  else
+    set -m # the command gets a process group of its own
+  fi
   "$@" <&0 &
   lease_run_child=$!
   set +m
@@ -120,6 +157,19 @@ lease_run_main() {
   wait "$lease_run_child"
   rc=$?
   set -e
+  [[ -z $lease_run_signal ]] || died=$(cat "$lease_run_signal")
+  if [[ -n $died ]]; then
+    lease_run_stop
+    lease_release
+    rm -f "$lease_run_signal"
+    trap - EXIT TERM INT
+    # By noted-run.ts, given before the command's `--`: Bash ignores some signals itself.
+    for arg in "$@"; do
+      [[ $arg != -- ]] || break
+      noted+=("$arg")
+    done
+    exec "${noted[@]}" --as "$died"
+  fi
   exit "$rc"
 }
 

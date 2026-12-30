@@ -1,7 +1,7 @@
 // What `risa job` runs (RISA-4773): each command goes to the area that has it. jobs' door runs its
 // own (start, run, wait, list, show, stop, tick); job-watch.ts has `watch`; sessions/agent-job.ts has
 // `agent`. What jobs can't know is added here: the usage of them all, the session's one wait, a lost
-// landing's way on, a foreground wait's mark on what the session has heard, who hears of a lost job at a tick, and the record of a project's own tooling tests.
+// landing's way on, a foreground wait's mark on what the session has heard, a heavy command's turn in the check queue, who hears of a lost job at a tick, and the record of a project's own tooling tests.
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { wrapTooling } from "../checks/tooling-job.ts";
@@ -11,6 +11,7 @@ import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } fro
 import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
+import { leaveLease, queued, queuedThen } from "./queued-job.ts";
 
 const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
 
@@ -31,8 +32,17 @@ function isLanding(cmd: string[], env: NodeJS.ProcessEnv, cwd: string): boolean 
   }
 }
 
-function main(argv: string[]): number {
+/** Whether ARGV is a `run` that starts now and waits for its job to the end, so a lease its caller holds lasts as long. */
+function waitsToEnd(argv: string[]): boolean {
+  const words = argv.slice(0, argv.indexOf("--") < 0 ? undefined : argv.indexOf("--"));
+  return argv[0] === "run" && !["--timeout", "--at", "--rearm"].some((w) => words.includes(w));
+}
+
+function main(given: string[]): number {
   const [env, cwd] = [process.env, process.cwd()];
+  const starts = given[0] === "start" || given[0] === "run" || given[0] === "agent";
+  if (starts && !waitsToEnd(given)) leaveLease(env);
+  const argv = starts ? [given[0]!, ...queuedThen(given.slice(1), env, cwd)] : given;
   const out = (s: string) => void process.stdout.write(s);
   if (argv[0] === "watch") return jobWatch(argv.slice(1), env, cwd, out);
   if (argv[0] === "agent") {
@@ -47,7 +57,15 @@ function main(argv: string[]): number {
   const code = jobCommand(argv, env, cwd, {
     usage: USAGE,
     lostWords: lostNext,
-    wrap: (cmd) => wrapTooling(cmd, env, cwd),
+    wrap: (cmd) => {
+      const wrapped = wrapTooling(cmd, env, cwd);
+      const inQueue = queued(cmd, wrapped ?? cmd, env, cwd);
+      if (inQueue)
+        console.error(
+          "a heavy check: it waits its turn for a check lease first (`risa status` names the holders)",
+        );
+      return inQueue ?? wrapped;
+    },
     // Its caller goes on working once the call returns, so that is when the landing holds its commit.
     begins: (cmd) => isLanding(cmd, env, cwd),
     // A wait in a session's foreground: the job's end it prints isn't told again by the one wait.

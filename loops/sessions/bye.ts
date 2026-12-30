@@ -64,8 +64,8 @@
 // or ask. --dry-run only reports; --json prints the facts and the verdict.
 //
 // Env: TRUNK (dev), RISA_SESSIONS_DIR, RISA_ASKS_DIR,
-// RISA_NOTICES_DIR, RISA_LEASE_ROOT (default the main checkout's
-// .loops/…), RISA_CLAUDE_BIN (tests).
+// RISA_NOTICES_DIR, RISA_LEASE_ROOT (the machine's, shared/lease-root.ts;
+// the others default to the main checkout's .loops/…), RISA_CLAUDE_BIN (tests).
 import { spawn, spawnSync } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";

@@ -1,6 +1,6 @@
 // machineBusy (RISA-1672, RISA-1489): whether this machine is busy, so that nothing
 // relinks `risa` under running work. Busy is a live check lease holder (queueing's
-// listLeases, in each machine repo) or a running landing (a process whose script is
+// listLeases: the machine's, whatever project holds it, and an older pin's in its own checkout) or a running landing (a process whose script is
 // `land.sh`: `pgrep -f` finds the candidates, isLandCommand keeps those running it, not
 // merely naming it as an argument, RISA-1983): a landing holds a check lease only around
 // its checks, so its process counts on its own. A test fixture running `land.sh` itself
@@ -9,33 +9,40 @@
 // never as a reason to wait forever.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { machineRepos } from "../fleet/door.ts";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { leaseLine, listLeases } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
-import { machineRepos } from "../fleet/door.ts";
+import { machineLeases } from "../shared/lease-root.ts";
 
 /** An environment: process.env or a test's. */
 type Env = Record<string, string | undefined>;
 
+/** The live check leases in ROOT; one that can't be read has none, said on stderr. */
+function heldIn(root: string, env: Env): Lease[] {
+  try {
+    return listLeases(root, { kinds: LEASE_KINDS, only: ["check"], env }).filter((l) => l.role === "holder");
+  } catch (e) {
+    console.error(`machine-busy: couldn't read the leases in ${root}: ${(e as Error).message}`);
+    return [];
+  }
+}
+
 /**
- * The live check leases of each machine repo (link-check.ts machineRepos), or of the one folder
- * RISA_LEASE_ROOT names for them all. A repo whose leases can't be read has none, said on stderr.
+ * The live check leases of the machine (shared/lease-root.ts), whatever project holds them, then those in
+ * each machine repo's own folder, where a project pinned to a release before RISA-5771 still takes them;
+ * or of the one folder RISA_LEASE_ROOT names for them all.
  */
-const checkLeases = (env: Env): Lease[] => {
-  const repos = env.RISA_LEASE_ROOT ? [""] : [...new Set(machineRepos(env))];
-  return repos.flatMap((main) => {
-    try {
-      return listLeases({ main }, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
-        (l) => l.role === "holder",
-      );
-    } catch (e) {
-      console.error(
-        `machine-busy: couldn't read the leases of ${main || env.RISA_LEASE_ROOT}: ${(e as Error).message}`,
-      );
-      return [];
-    }
-  });
-};
+function checkLeases(env: Env): Lease[] {
+  if (env.RISA_LEASE_ROOT) return heldIn(env.RISA_LEASE_ROOT, env);
+  const shared = machineLeases(env);
+  const roots = [
+    ...(shared ? [shared] : []),
+    ...machineRepos(env).map((main) => join(main, ".loops", ".lease")),
+  ];
+  return [...new Set(roots)].flatMap((root) => heldIn(root, env));
+}
 
 /**
  * Whether a `pid command` line (pgrep's) runs `land.sh` as its script: the program

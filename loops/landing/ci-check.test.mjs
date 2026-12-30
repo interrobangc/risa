@@ -10,6 +10,7 @@ import { branchKinds } from "../config/config.ts";
 import { sampleFoldersConfig } from "../test-support/config-fixture.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { ciCheck } from "./ci-check.ts";
+import { staticBy } from "./static-by.ts";
 
 const TIP = "a".repeat(40);
 const DEV = "d".repeat(40);
@@ -152,6 +153,36 @@ describe("which run it reads", () => {
       expect(a.note).not.toContain(BEFORE.slice(0, 7));
       expect(asked(w)).toHaveLength(1);
     });
+  });
+
+  it("a landing that left its static check to the run asks for one, though a verdict is carried (RISA-5774)", async () => {
+    const w = world({
+      ...{ since: "docs/garden.md", runs: [run({ headSha: BEFORE })] },
+      verdicts: { 1: verdict({ commit: BEFORE }), 9: verdict({ runId: "9" }) },
+    });
+    expect(await check(w, { staticTier: "unit" })).toMatchObject({ result: "passed" });
+    expect(asked(w)).toHaveLength(1);
+  });
+
+  it("a landing that left its static check to the run never passes with none (RISA-5774)", async () => {
+    const w = world({ verdicts: { 9: verdict({ runId: "9" }) } });
+    expect(await check(w, { tier: "none", staticTier: "unit" })).toMatchObject({ result: "passed" });
+    expect(asked(w)).toHaveLength(1);
+    expect(await check(world(), { noWorkflow: true, staticTier: "unit" })).toMatchObject({
+      result: "not-run",
+    });
+  });
+
+  it("a landing that left its static check to the run needs that check done, not just the tier reached (RISA-5774)", async () => {
+    const crashed = verdict({ kind: "flake", flaky: [ONE], infra: { jobs: ["static"], crash: "heap" } });
+    const w = () => world({ runs: [run()], verdicts: { 1: [crashed, verdict()] } });
+    expect(await check(w())).toMatchObject({ result: "passed" });
+    const again = w();
+    expect(await check(again, { staticTier: "unit" })).toMatchObject({ result: "passed", others: [] });
+    expect(again.calls.some((c) => c.startsWith("run rerun"))).toBe(true);
+    const dead = world({ runs: [run()], verdicts: { 1: crashed } });
+    expect(await check(dead, { staticTier: "unit" })).toMatchObject({ result: "not-run" });
+    expect(staticBy({ tip: TIP, base: "dev", tier: "unit", staticTier: "unit" }, w().io).github).toBe(false);
   });
 
   it("a run going at a higher tier is waited for, with no second one", async () => {
@@ -310,5 +341,35 @@ describe("a runner fault", () => {
     const odd = world({ runs: [run()], verdicts: { 1: verdict({ kind: "purple" }) } });
     expect(await check(odd)).toMatchObject({ result: "not-run" });
     expect(await check(world())).toMatchObject({ result: "not-run" }); // the run it asked for left none
+  });
+});
+
+describe("whose the static check is (RISA-5774)", () => {
+  const by = (w, more = {}) =>
+    staticBy({ tip: TIP, base: "dev", tier: "unit", staticTier: "unit", ...more }, w.io);
+
+  it.each([
+    ["a run to come at the tier", world(), {}, true],
+    ["a verdict on the tip itself", world({ runs: [run()], verdicts: { 1: verdict() } }), {}, true],
+    ["a run below the tier", world(), { staticTier: "components" }, false],
+    ["no run at all", world(), { tier: "none" }, false],
+  ])("%s", (_, w, more, github) => {
+    expect(by(w, more).github).toBe(github);
+  });
+
+  it("a verdict carried past docs leaves it here", () => {
+    const carried = (kind) =>
+      world({
+        ...{ since: "docs/garden.md", runs: [run({ headSha: BEFORE })] },
+        verdicts: { 1: verdict({ commit: BEFORE, kind }) },
+      });
+    expect(by(carried("green"))).toMatchObject({ github: false });
+    expect(by(carried("file")).github).toBe(true); // a red isn't carried: a new run is due
+  });
+
+  it("a GitHub that can't be read leaves it here", () => {
+    const w = world();
+    w.io.gh = () => ({ ok: false, out: "" });
+    expect(by(w).github).toBe(false);
   });
 });

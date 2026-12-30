@@ -12,15 +12,17 @@ export type Who = {
   /** a piece of its command line, by which a reused pid is told; left out: its program's name */
   cmd?: string;
   worktree: string;
+  /** its project's main checkout; left out: not recorded */
+  main?: string;
   label: string;
 };
 
 /** The start and program of the process WHO names, as its records keep them. */
-export function ownRecord({ pid, cmd, worktree, label }: Who, kind: string, processes: Processes) {
+export function ownRecord({ pid, cmd, worktree, main, label }: Who, kind: string, processes: Processes) {
   const seen = processes.get(pid);
   const program = basename(seen?.command.trim().split(/\s+/)[0] ?? "");
   return (what = "") => ({
-    ...{ kind, worktree, check: `${label}${what}`, pid },
+    ...{ kind, worktree, main, check: `${label}${what}`, pid },
     ...{ cmd: cmd ?? program, pstart: seen?.start, started: Math.floor(Date.now() / 1000) },
   });
 }

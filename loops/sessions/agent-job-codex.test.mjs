@@ -244,8 +244,9 @@ describe("one-shot", () => {
     const home = join(s.root, ".risa");
     const outbox = join(home, "outbox");
     // Risa's home folders (agent-cli.ts homeFolders): the outbox, the inbox store (the suite's own
-    // when it names one), the test-worker registry.
-    const homes = [outbox, s.env.RISA_INBOX_STORE || join(home, "inbox-store"), join(home, "workers")];
+    // when it names one), the test-worker registry and the machine's leases, beside its config.
+    const store = s.env.RISA_INBOX_STORE || join(home, "inbox-store");
+    const homes = [outbox, store, join(home, "workers"), join(s.root, "leases")];
     const queue = join(main, ".loops", ".backlog-queue");
     expect(existsSync(home)).toBe(false);
     expect(existsSync(queue)).toBe(false);
@@ -272,6 +273,7 @@ describe("one-shot", () => {
       join(s.root, ".risa", "outbox"),
       s.env.RISA_INBOX_STORE || join(s.root, ".risa", "inbox-store"),
       join(s.root, ".risa", "workers"),
+      join(s.root, "leases"),
     ]);
     expect(String(runShort("find", [s.root, "-name", ".backlog-queue"]).stdout)).toBe("");
     expect(readFileSync(join(s.root, "jobs", `${ID}.log`), "utf8")).toContain("no main checkout found");

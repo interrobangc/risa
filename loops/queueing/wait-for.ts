@@ -22,6 +22,8 @@ export type WaitFor = {
   kinds: string;
   kind: string;
   worktree: string;
+  /** its project's main checkout: another project's worktree of the same name isn't it */
+  main?: string;
   timeoutMs: number;
   /** when the caller began, epoch ms: the timeout counts from here */
   since?: number;
@@ -41,8 +43,8 @@ function printResults({ kinds, kind }: WaitFor, results: OwnerCommand, args: str
 }
 
 /** WORKTREE's live holds and waits of the kind. A hold whose holder was killed is its while a taker that joined it runs (RISA-1784). */
-function mineNow({ root, kinds, kind, worktree }: WaitFor): Lease[] {
-  const leases = listLeases(root, { kinds, only: [kind], unleased: true }).filter((l) => !l.old);
+function mineNow({ root, kinds, kind, worktree, main = "" }: WaitFor): Lease[] {
+  const leases = listLeases({ main, root }, { kinds, only: [kind], unleased: true }).filter((l) => !l.old);
   dropDeadMarks(leases);
   const joined = new Set(leases.flatMap((l) => (l.role === "joiner" && l.alive ? [l.slot] : [])));
   return leases.filter(
@@ -50,6 +52,7 @@ function mineNow({ root, kinds, kind, worktree }: WaitFor): Lease[] {
       l.role !== "joiner" &&
       l.recorded &&
       l.worktree === worktree &&
+      !l.project &&
       (l.alive || (l.role === "holder" && joined.has(l.slot))),
   );
 }

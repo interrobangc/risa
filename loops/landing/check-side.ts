@@ -255,6 +255,7 @@ export async function sideBySide(
     if (told) a.out(`check-and-land: ${moved}, so it won't land: the builder is told, and the checks finish`);
     else endAll(`ended: ${moved}`);
   });
+  const left = a.staticOnGithub ? ["--static", "yes"] : [];
   /** The code review said no: the tip won't land, so the other checks end at once (RISA-5770). */
   let refused = false;
   const reviewed = beside("code review", review).then((run) => {
@@ -265,7 +266,10 @@ export async function sideBySide(
     }
     return run;
   });
-  const two = [reviewed, beside(TESTS_CHECK, child("github-tests", f.ciFile, [a.branch, "--base", trunk]))];
+  const two = [
+    reviewed,
+    beside(TESTS_CHECK, child("github-tests", f.ciFile, [a.branch, "--base", trunk, ...left])),
+  ];
   const hook = a.config.hooks?.landCheck ? [beside("landCheck", landCheck)] : [];
   const rest = Promise.all([...two, ...hook]);
   const checks = await Promise.all([...two, beside("Codex", codex, (answer) => late(answer, rest)), ...hook]);

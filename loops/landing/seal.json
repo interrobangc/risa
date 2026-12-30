@@ -42,6 +42,7 @@
     "loops/landing/review.sh",
     "loops/landing/run-log.ts",
     "loops/landing/run-phase.sh",
+    "loops/landing/static-by.ts",
     "loops/landing/sync-changelog.ts",
     "loops/landing/tip-acts.ts",
     "loops/landing/trunk-drift.ts",
