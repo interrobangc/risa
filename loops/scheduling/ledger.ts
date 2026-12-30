@@ -65,7 +65,7 @@ export function checkTarget(digests: Digests, project: string, topic: string | n
   if (!d) {
     const known = Object.keys(digests).sort();
     throw new FleetError(
-      `no digest for ${project} in the inbox store${known.length ? ` (known: ${known.join(", ")})` : ""}`,
+      `no digest for ${project} on the hub${known.length ? ` (known: ${known.join(", ")})` : ""}`,
     );
   }
   if (topic === null) return;

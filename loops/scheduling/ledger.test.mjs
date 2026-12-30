@@ -106,7 +106,7 @@ describe("the ledger and what a rank is checked against", () => {
     expect(() => checkTarget(digests, "bakery", "bakery-2")).not.toThrow();
     expect(() => checkTarget(digests, "bakery", null)).not.toThrow();
     expect(refused(() => checkTarget(digests, "bakry", null))).toBe(
-      "no digest for bakry in the inbox store (known: bakery)",
+      "no digest for bakry on the hub (known: bakery)",
     );
     expect(refused(() => checkTarget(digests, "bakery", "bakery-9"))).toBe(
       "bakery's digest lists no open row bakery-9 (it lists bakery-1, bakery-2)",
