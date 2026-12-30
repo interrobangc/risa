@@ -65,6 +65,7 @@
     "claimName",
     "claimStep",
     "claimedBy",
+    "claimsIn",
     "claimedItems",
     "claimedOf",
     "claimsListed",

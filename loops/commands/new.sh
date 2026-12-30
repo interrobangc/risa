@@ -449,15 +449,15 @@ if [[ $kind == prd || $kind == plan ]] && [[ $(config_get inbox.planning 2>/dev/
   plan_from_store=1
   [[ $kind == prd && $topic != fixes-* ]] || pull_opts+=(--new)
 fi
-# Without that setting, a new fixes topic's plan is the repo's: the same skeleton, committed on its branch, or its
-# builder has no plan to read (RISA-6003). One that has its plan pulls nothing, silently.
+# Without that setting, a new fixes topic's plan is the repo's: the same skeleton, or its builder has no plan to
+# read (RISA-6003). It is committed on its branch only once the row is marked, below: a branch with a commit of its
+# own reads as work an orchestrator began. One that has its plan pulls nothing, silently.
+seeded=""
 if [[ $kind == prd && $topic == fixes-* ]] && ((!plan_from_store)); then
   plan_rel="$(config_get paths.plans)/$topic-plan.md"
   if [[ ! -e $dir/$plan_rel ]]; then
     if backlog_run plans pull "$topic" --dir "$dir" --new && [[ -e $dir/$plan_rel ]]; then
-      git -C "$dir" add -- "$plan_rel" &&
-        git -C "$dir" commit -q --no-verify -m "docs($topic): start the fixes plan" -- "$plan_rel" ||
-        echo "Warning: $dir's skeleton plan isn't committed: commit $plan_rel there" >&2
+      seeded=$plan_rel
     else
       pull_failed=1
       echo "Warning: $topic has no plan and none could be started (risa backlog plans pull $topic --new in $dir)" >&2
@@ -574,6 +574,11 @@ if [[ $kind == prd && -z ${RISA_CROSS_HOME:-} ]]; then
       echo "Warning: couldn't mark $topic builder in the PRD registry (risa backlog prd set $topic flags+=builder)" >&2
     fi
   fi
+fi
+if [[ -n $seeded ]]; then
+  git -C "$dir" add -- "$seeded" &&
+    git -C "$dir" commit -q --no-verify -m "docs($topic): start the fixes plan" -- "$seeded" ||
+    echo "Warning: $dir's skeleton plan isn't committed: commit $seeded there" >&2
 fi
 # The protection hooks (the config's hooksInstall: core.hooksPath, shared by every
 # worktree, here).

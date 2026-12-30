@@ -75,6 +75,9 @@ describe("the urgent items and their hotfixes", () => {
     const again = { ...item, notes: `${item.notes}\n- Hotfix hotfix-other opened by agent on pantry` };
     expect(strandedClaims({ ...f, urgentItems: [again], machine: "galley" })).toEqual([]);
     expect(strandedClaims({ ...f, urgentItems: [again], machine: "pantry" })).toEqual(["RISA-5"]);
+    // An earlier claim's name, live again for another fix, holds nothing.
+    const reused = { ...f, urgentItems: [again], worktrees: [hotfixTree("urgent-5")], machine: "pantry" };
+    expect(strandedClaims(reused)).toEqual(["RISA-5"]);
     // An older release's note names no machine: nobody takes the item.
     const old = { ...item, notes: "- Hotfix hotfix-urgent-5 opened by agent" };
     expect(strandedClaims({ ...f, urgentItems: [old], machine: "galley" })).toEqual([]);

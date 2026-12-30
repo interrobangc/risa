@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import { backlogIds } from "../config/config.ts";
 import { machineName } from "../config/machine-name.ts";
+import { claimsIn } from "../scheduling/door.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 import { codeOf, libChild } from "./arms-checkout.ts";
 import { backlogConfig } from "./backlog-config.ts";
@@ -266,18 +267,16 @@ export function readItem(
           .replace(/\n+$/, "");
   if (["ready", "landed", "staging", "live", "dropped"].includes(status))
     die(`hotfix: ${itemId} is done (${status}): nothing to fix`);
-  if (status === "in-progress")
-    for (const l of notes.split("\n")) {
-      const by = /.*Hotfix hotfix-([a-z0-9-]+) opened by (?:.* on (\S+))?/.exec(l);
-      if (!by) continue;
-      const other = by[1];
-      claimed = other === name && by[2] === machineName(env);
-      if (other === name) continue;
-      if (isDir(`${h.loops}/hotfix-${other}`))
-        die(
-          `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,
-        );
-    }
+  if (status === "in-progress") {
+    const claims = claimsIn(notes);
+    const other = claims.find((c) => c.name !== name && isDir(`${h.loops}/hotfix-${c.name}`))?.name;
+    if (other)
+      die(
+        `hotfix: ${itemId} is claimed by hotfix-${other}, whose worktree (${h.loops}/hotfix-${other}) still lives`,
+      );
+    const last = claims.at(-1);
+    claimed = last?.name === name && last.machine === machineName(env);
+  }
   return { itemId, title, notes, claimed };
 }
 

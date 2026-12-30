@@ -38,8 +38,8 @@ export type UrgentFacts = {
 /** The hotfixes an item's notes say claimed it (prd.sh hotfix --item's note). */
 export const claimedBy = (notes = "") => claimsIn(notes).map((c) => c.name);
 
-/** The same with the machine each was opened on; null: a note from before it was named. */
-const claimsIn = (notes = "") =>
+/** The same in order, the last the claim in force, with the machine each was opened on; null: a note from before it was named. */
+export const claimsIn = (notes = "") =>
   [...notes.matchAll(/Hotfix hotfix-([a-z0-9-]+) opened by (?:.* on (\S+))?/g)].map((m) => ({
     name: m[1] as string,
     machine: m[2] ?? null,
@@ -63,15 +63,14 @@ export function strandedClaims(facts: UrgentFacts): string[] {
   return (facts.urgentItems ?? []).filter(isStranded).map((i) => i.id);
 }
 
-/** Whether an item is a stranded claim: in progress, last claimed by a hotfix of this machine, no hotfix of it live here. */
+/** Whether an item is a stranded claim: in progress, its claim in force this machine's, that hotfix not live here. */
 const strandedTest = (facts: UrgentFacts) => {
   const live = liveNames(facts);
   return (i: UrgentItem) => {
     if (i.status !== "in-progress") return false;
-    const by = claimsIn(i.notes);
-    const last = by.at(-1)?.machine;
-    if (!last || (facts.machine && last !== facts.machine)) return false;
-    return by.every((c) => !live.has(`hotfix-${c.name}`));
+    const claim = claimsIn(i.notes).at(-1);
+    if (!claim?.machine || (facts.machine && claim.machine !== facts.machine)) return false;
+    return !live.has(`hotfix-${claim.name}`);
   };
 };
 

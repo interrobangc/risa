@@ -442,6 +442,9 @@ export function fixesColumns(config: Config, topic: string): string[] {
  */
 export function fixesPlan(config: Config, topic: string): string {
   const cols = fixesColumns(config, topic);
+  const save = planningStore(config)
+    ? `- **Save the plan before a slice:** a slice reads the saved plan (\`plans save ${topic}\`).`
+    : "- **Commit the plan before a slice:** a slice reads the committed plan.";
   return `# Plan: ${topic}
 
 > A standing fix topic: no PRD, this plan is the whole spec. One slice per backlog item, appended at each wave boundary.
@@ -460,7 +463,7 @@ export function fixesPlan(config: Config, topic: string): string {
 - **Slices:** one per triaged backlog item, appended after the last slice at each wave boundary, numbered on from \`status-trim ${topic} --next\`.
 - **Gate:** each slice's check before its hand-off; the wave's check on the merged tip at landing.
 - **Hot files:** a fix touching a running topic's hot files waits for a later wave.
-- **Save the plan before a slice:** a slice reads the saved plan (\`plans save ${topic}\`).
+${save}
 `;
 }
 
