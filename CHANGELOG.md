@@ -15,6 +15,9 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A removal keeps the worktree of a Codex session that runs with no record,** its start cut off before that was written, and names its process: `risa rm` and a finish removed the folder under it. A project does nothing (RISA-5990)
 - **A git fetch that ignores its stop no longer holds the dispatcher's tick or a start:** it is killed two seconds later. A new worktree refused because its fetch took over 60 s now gives the command that lets the fetch end first (RISA-5692, RISA-5586)
 - **A hand-over that can't read the session's record again says so,** and which value it goes by; and a start given `--came-unmarked` with no hand-over behind it goes on without it, saying so (RISA-6007, RISA-6006)
+- **A change to an `AGENTS.md` or a `CLAUDE.md`, in any folder, now needs the code review,** as a prompt does; Codex isn't asked. A project does nothing (RISA-6002)
+- **Blockers recorded for a hotfix or a fix topic while its landing waits stop it,** where its code review stood in for Codex: they were read only for a topic's. And what a change is owed is judged on the very commit that merges, never on a branch that moved meanwhile (RISA-6011, RISA-6012)
+- **`risa check-and-land` runs no static check where a full `risa check` already passed on the same commit,** by the record the worktree keeps. A project does nothing (RISA-6013)
 
 ### Changes a project may need to act on
 

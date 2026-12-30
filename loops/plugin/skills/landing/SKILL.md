@@ -95,7 +95,7 @@ A skeptic is always a run of its own, never an agent of yours:
 
 ## The PR
 
-As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. **What the change is decides its reviews,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none, so open the PR and land. Prompts, skills, role docs, and docs and tooling at tier none have the code review and no Codex. The rest has both. A `ci/test-times.json` refresh still goes past Codex.
+As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. **What the change is decides its reviews,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none, so open the PR and land. Prompts, skills, role docs, `AGENTS.md` and `CLAUDE.md`, and docs and tooling at tier none have the code review and no Codex. The rest has both. A `ci/test-times.json` refresh still goes past Codex.
 
 **What `risa review` ends with:**
 

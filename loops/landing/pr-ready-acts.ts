@@ -4,8 +4,8 @@
 //
 //   ready   the open PR (opened when there is none), its head, Codex's verdict and the code review,
 //           on the branch's local tip; again after each sync by land, with --before
-//   code    the code review alone, where the branch is a topic wave: a local landing's, and the last look
-//           before any merge
+//   code    the code review alone, where the branch is a topic wave or it stood in for Codex: a local
+//           landing's, and the last look before any merge
 //   merge   gh's merge, its words after `--`, tried again on a transient error
 //
 //   node landing/pr-ready-acts.ts ready|code|merge --out <file> --branch <b> [--ref <what git reads of it> --tree <the landing's worktree>] --main <checkout> [--by-user]
@@ -16,6 +16,7 @@
 //             [--number <pr>] [--repo <owner/name>] [--codex-off <what turned it off>] [--no-review]
 //             [--skeptic <id>]… [--synced] [--before <Codex's state at the last reading>]
 //       code: [--codex-clean <the head Codex's clean verdict is on>] [--local: only a diff of docs is owed no review]
+//             [--tip <the merge's>] [--stand-in <why the code review stood in for Codex>] [--no-review] [--skeptic <id>]…
 //       merge: --number <pr> --repo <owner/name> --url <its> -- pr merge <arg>…
 //
 // A go names, beside pr-ready.ts's values, `number`, `repo` and `verdicts` (the lines to add to the
@@ -37,7 +38,7 @@ import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
-import { codexOffBy, nothingToReview } from "./review-need.ts";
+import { needOf, nothingToReview } from "./review-need.ts";
 import { askReview, wordFor } from "./skeptic-word.ts";
 import { docsOnly } from "./trunk-drift.ts";
 
@@ -70,6 +71,10 @@ type Options = {
   synced: boolean;
   before: string;
   codexClean: string;
+  /** the tip the merge is pinned to; "" with none yet */
+  tip: string;
+  /** why the code review stood in for Codex at `ready`; "" where it didn't */
+  standIn: string;
   local: boolean;
   url: string;
 };
@@ -116,9 +121,10 @@ function readings(o: Options, topic: string) {
     git,
     tip,
     // What a change is decides the reviews of a landing by PR; a local one asks as it always has (RISA-5872).
-    noneOwed: () => (o.local ? docsOnly(git, o.base, o.ref, o.docs) : nothingToReview(o.main, o.base, o.ref)),
-    codeGate(noted: string, cleanOn: string) {
-      const asked = review("code", topic, noted);
+    noneOwed: (at: string) =>
+      o.local ? docsOnly(git, o.base, at, o.docs) : nothingToReview(o.main, o.base, at),
+    codeGate(noted: string, cleanOn: string, at: string) {
+      const asked = review("code", topic, noted, at);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
       return codeGate({
         ...{ ...asked, unread, codexClean: cleanOn === asked.tip },
@@ -210,8 +216,7 @@ function runReady(o: Options): PhaseResult {
     },
     {
       tip: facts.tip,
-      noneOwed: facts.noneOwed,
-      offByChange: () => codexOffBy(o.main, o.base, o.ref),
+      need: (tip) => needOf(o.main, o.base, tip),
       read,
       pause: () => sleepSync(seconds("RISA_LAND_HEAD_SLEEP", 2)),
       push() {
@@ -219,8 +224,8 @@ function runReady(o: Options): PhaseResult {
         return facts.git("push", "--quiet", "origin", heads) !== null;
       },
       review: (again) => script("review.sh", ...(again ? ["--again"] : []), "--wait", wait),
-      codeGate: (seen) =>
-        noted(facts.codeGate(o.verdicts + verdicts, seen.state === "clean" ? seen.head : "")),
+      codeGate: (seen, tip) =>
+        noted(facts.codeGate(o.verdicts + verdicts, seen.state === "clean" ? seen.head : "", tip)),
       // A hotfix's review is recorded under its worktree's name (RISA-2329).
       creditsGate: (because, tip) =>
         noted(
@@ -288,6 +293,7 @@ function main() {
       },
       ...{ "row-why": text, verdicts: text, what: text, trunk: text, subject: text, tier: text, why: text },
       ...{ number: text, repo: text, "codex-off": text, before: text, "codex-clean": text, url: text },
+      ...{ tip: text, "stand-in": text },
       ...{ "by-user": flag, "no-review": flag, synced: flag, local: flag },
       skeptic: { type: "string", multiple: true, default: [] },
     },
@@ -296,6 +302,7 @@ function main() {
     ...v,
     ref: v.ref || v.branch,
     ...{ skepticDir: v["skeptic-dir"], row: v.row as Row, rowWhy: v["row-why"], codexOff: v["codex-off"] },
+    standIn: v["stand-in"],
     ...{ codexClean: v["codex-clean"], byUser: v["by-user"], noReview: v["no-review"], skeptics: v.skeptic },
   };
   const [stage = "", ...words] = positionals;
@@ -308,9 +315,13 @@ function main() {
     const topic = hotfixOf(o.branch, config)?.topic ?? o.branch.slice(o.branch.indexOf("/") + 1);
     const facts = readings(o, topic);
     const prd = o.branch.startsWith(config.branches.prefixes.prd);
+    // The tip the merge is pinned to, where a PR is (RISA-6012); a local landing merges the branch as it is.
+    const at = o.tip || facts.tip();
+    // The review that stood in for Codex: blockers can be recorded for the tip while it waited (RISA-6011).
+    if (o.standIn) return facts.creditsGate(o.verdicts, o.standIn, topic, at);
     // A landing on an order asks for it whatever its diff: ordinary docs have no code review, but still its no.
-    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.noneOwed)
-      ? facts.codeGate(o.verdicts, o.codexClean)
+    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, () => facts.noneOwed(at))
+      ? facts.codeGate(o.verdicts, o.codexClean, at)
       : ({ outcome: "go", values: { verdicts: "" } } as const);
   };
   writePhase(v.out, answer());

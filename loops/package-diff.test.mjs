@@ -1,11 +1,12 @@
 // Which changed Markdown is a prompt's words, so it asks for tests (package-diff.ts isPromptText),
-// and which is a doc.
-import { existsSync } from "node:fs";
+// and which is a doc; and the tests a change to those words needs (checks/prompt-run.ts).
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GUARD_TESTS } from "./check-plan.ts";
+import { promptRun, promptTests } from "./checks/prompt-run.ts";
 import { isMarkdownDoc, isPromptText, readPackages } from "./package-diff.ts";
-import { runGroup } from "./test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "./test-support/test-temp.mjs";
 
 const ROOT = join(import.meta.dirname, "..");
 
@@ -68,4 +69,51 @@ it("says a base git doesn't know, and nothing of a file the base lacks (RISA-365
     error.mockRestore();
     vi.unstubAllEnvs();
   }
+});
+
+describe("the short run of prompts' words (RISA-6000)", () => {
+  const PROMPT = "loops/roles/words/tidy.md";
+  const GUARD = "loops/shared/prompt-text.test.mjs";
+
+  it("is the tests that read the words: the guards, those naming the file and those of a prompt", () => {
+    const tests = [
+      { file: GUARD, text: "" },
+      { file: "loops/sessions/role-prompts.test.mjs", text: "" },
+      { file: "loops/a.test.mjs", text: 'readFileSync(join(LOOPS, "roles/words/tidy.md"))' },
+      { file: "loops/b.test.mjs", text: "" },
+      { file: "loops/review/code-brief.test.mjs", text: "" },
+    ];
+    // Never written whole: this very test would read as one that renders the briefs.
+    const helper = ["brief", "renders.ts"].join("-");
+    const READER = 'wordsAt(new URL("./words.md", import.meta.url))';
+    const modules = [
+      { file: "release/ship.ts", text: READER },
+      { file: "loops/review/brief-words.ts", text: READER },
+      { file: `loops/test-support/${helper}`, text: "" },
+    ];
+    const ship = { file: "release/ship-changelog.test.mjs", text: 'import { draft } from "./ship.ts";' };
+    const picked = (...changed) => promptTests(changed, [...tests, ship], modules);
+    // One that judges every rendered brief, whichever area's words changed.
+    const judge = { file: "loops/z.test.mjs", text: `import { r } from "./test-support/${helper}";` };
+    expect(promptTests(["loops/fleet/words.md"], [judge], modules)).toEqual([judge.file]);
+    expect(picked("loops/review/words.md")).toContain("loops/review/code-brief.test.mjs");
+    expect(picked("loops/review/words.md")).not.toContain(ship.file);
+    expect(picked("release/words.md")).toContain(ship.file);
+    expect(picked(PROMPT)).toEqual(["loops/a.test.mjs", "loops/sessions/role-prompts.test.mjs", GUARD]);
+    // The docs beside the words bring their own guards; docs alone need none of this run.
+    const docs = { file: "loops/roles/docs.test.mjs", text: "" };
+    expect(promptTests([PROMPT, "loops/docs/loop.md"], [docs], [])).toEqual([docs.file]);
+    expect(picked("docs/x.md")).toEqual([]);
+  });
+
+  it("is for a diff of words and docs alone, in a repo git can list", () => {
+    const repo = testTempDir("prompt-run-");
+    runShort("git", ["init", "-q", repo]);
+    mkdirSync(join(repo, "loops/shared"), { recursive: true });
+    writeFileSync(join(repo, GUARD), "");
+    runShort("git", ["-C", repo, "add", "-A"]);
+    expect(promptRun([PROMPT, "docs/x.md"], repo)).toEqual([GUARD]);
+    expect(promptRun([PROMPT, "loops/a.ts"], repo)).toBe(null);
+    expect(promptRun(["docs/x.md"], repo)).toBe(null);
+  });
 });
