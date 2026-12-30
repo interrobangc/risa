@@ -54,7 +54,8 @@ let dir = "";
 beforeAll(async () => {
   made = await leadProject();
   // The launcher asks git for its main checkout.
-  runGroup("git", ["init", "-q", "-b", "main", made.main]);
+  const git = runGroup("git", ["init", "-q", "-b", "main", made.main], { encoding: "utf8" });
+  expect(git.status, git.stderr).toBe(0);
   dir = join(made.main, ".loops", ".requests");
   mkdirSync(dir, { recursive: true });
 });
@@ -276,7 +277,9 @@ describe("a lead the backlog session asks the coordinator for, by the tick's own
 
       // Taken by the keep-alive once any watch of galley's would have given it up.
       lost = false;
-      expect(tick("skiff", now)).toEqual([
+      // Ahead of its process's start by more than the second Linux's ps may put that too early: a record from
+      // before the opening is no session of it.
+      expect(tick("skiff", now - 5000)).toEqual([
         expect.stringMatching(/open-session\.sh lead-berths --main-checkout$/),
       ]);
       const lead = { kind: "backlog", role: "lead", leadRequest: id };
