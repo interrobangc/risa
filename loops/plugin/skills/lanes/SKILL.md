@@ -35,6 +35,7 @@ A stalled lane, a landing wait, or a dead or stuck piece of tooling, whether you
 Idle lanes are the dispatcher's (its reports come from `lane-idle`). It nudges a session idle 15 minutes, and ends one still idle after that, one that waits on a question, and a builder idle an hour.
 
 - **Not idle:** one whose last turn never ended (a refused login, a limit, the network). The stuck check reports it.
+- **Parked:** a worktree nobody is in and nothing is about to bring back (on hold, signed off, landed, on a named wait) holds no lane, and keeps its hot files. Back, it waits its turn: never raise the cap for it.
 - **Ended:** its topic is down. The worktree and branch are kept, it holds no lane, and its hot files are still its own. `risa status` lists it with what brings it back.
 - **What brings it back,** in its worktree, first in the queue when no lane is free: its question answered, its wait's end, a message from a session or the user, or a new item. `risa dispatch --wave-go <topic>` brings it back now.
 - **A session that couldn't be ended** is reported, and is yours to heal.

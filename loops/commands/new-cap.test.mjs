@@ -1,6 +1,6 @@
 // The PRD cap a start is judged by (new-first.ts firstFacts, RISA-5240): the worktrees the script counted, less
 // each topic down since its session was ended idle, read from real records in a temp folder. All made up.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { newRules } from "../build/door.ts";
@@ -32,5 +32,34 @@ describe("a start at the cap", () => {
     writeRecord(sessions, "prd-garden", { idleEnd: { at: "2027-01-15T03:00:00Z", items: [] } });
     expect(prds().count).toBe(1);
     expect(refused()).toBe("");
+    // The other one parked, as the dispatcher's last tick found it, and back once its session is live (RISA-6014).
+    mkdirSync(join(root, ".loops"));
+    const state = JSON.stringify({ parkedLanes: ["orchard"] });
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
+    expect(prds().count).toBe(0);
+    // One ended idle whose launch failed on its way back has its lane.
+    const failed = { ...JSON.parse(state), codexFailed: { "prd-garden": "no" } };
+    writeFileSync(join(root, ".loops", ".dispatch.json"), JSON.stringify(failed));
+    expect(prds().count).toBe(1);
+    // So has each while its launch is out.
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
+    const launch = (/** @type {string | undefined} */ launchingAt) => {
+      for (const topic of ["garden", "orchard"])
+        writeRecord(sessions, `prd-${topic}`, { started: "2026-01-15T01:00:00Z", launchingAt });
+    };
+    launch(new Date().toISOString());
+    expect(prds().count).toBe(2);
+    launch(undefined);
+    // One the tick couldn't tell of counts, one ended idle too.
+    const unsure = JSON.stringify({
+      parkedLanes: ["orchard", "garden"],
+      parkedUnsure: ["orchard", "garden"],
+    });
+    writeFileSync(join(root, ".loops", ".dispatch.json"), unsure);
+    expect(prds().count).toBe(2);
+    writeFileSync(join(root, ".loops", ".dispatch.json"), state);
+    const started = new Date(Date.now() - process.uptime() * 1000).toISOString();
+    writeRecord(sessions, "prd-orchard", { pid: process.pid, started });
+    expect(prds().count).toBe(1);
   });
 });

@@ -143,6 +143,7 @@ export const dropIn = onCall(claimsModule, "dropIn");
 const claimStepsModule = (): typeof import("./claim-steps.ts") => require("./claim-steps.ts");
 export const applyClaims = onCall(claimStepsModule, "applyClaims");
 export const claimStep = onCall(claimStepsModule, "claimStep");
+export const claimsFirst = onCall(claimStepsModule, "claimsFirst");
 export const laneStep = onCall(claimStepsModule, "laneStep");
 export const runningHere = onCall(claimStepsModule, "runningHere");
 
@@ -219,6 +220,9 @@ export const standingClose = onCall(closeRulesModule, "standingClose");
 const closeFactsModule = (): typeof import("./close-facts.ts") => require("./close-facts.ts");
 export const claimedItems = onCall(closeFactsModule, "claimedItems");
 export const claimedOf = onCall(closeFactsModule, "claimedOf");
+
+const pickViewModule = (): typeof import("./pick-view.ts") => require("./pick-view.ts");
+export const lanesNow = onCall(pickViewModule, "lanesNow");
 
 const pickHoldsModule = (): typeof import("./pick-holds.ts") => require("./pick-holds.ts");
 export const awaited = onCall(pickHoldsModule, "awaited");

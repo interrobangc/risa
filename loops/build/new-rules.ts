@@ -27,8 +27,8 @@ export const sliceOnlyRefusal = (f: { kind: string; restart: boolean; continuing
  */
 export const prdCap = (text: string): number => (/^[0-9]+$/.test(text) ? Number(text) : 0);
 
-/** The PRD worktrees of COUNT that hold a lane: less those of the topics DOWN, whose session was ended idle (RISA-5240). */
-export const prdsHeld = (count: number, down: unknown[]): number => Math.max(0, count - down.length);
+/** The PRD worktrees of COUNT that hold a lane: less those of the topics PARKED, nobody in their worktree (RISA-5240, RISA-6014). */
+export const prdsHeld = (count: number, parked: unknown[]): number => Math.max(0, count - parked.length);
 
 /**
  * One PRD worktree more than the cap allows, or "". A worktree that is there already is no new one.

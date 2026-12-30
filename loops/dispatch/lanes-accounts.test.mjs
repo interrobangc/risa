@@ -486,6 +486,21 @@ describe("the tick's start account (startAccountStep)", () => {
       () => {},
     );
 
+  it("names the account a reopened session launches on by its record as it is now, moved this tick or not (RISA-6014)", () => {
+    const w = world(TWO);
+    mkdirSync(w.p.sessions, { recursive: true });
+    const recorded = (/** @type {string | undefined} */ account) =>
+      writeFileSync(join(w.p.sessions, "prd-first.json"), JSON.stringify({ kind: "prd", account }));
+    recorded("personal");
+    const opens = stepIn(w);
+    expect(opens.backOn("first")).toBe("personal");
+    recorded("work");
+    expect(opens.backOn("first")).toBe("work");
+    // None recorded: the one any launch here takes.
+    recorded(undefined);
+    expect(opens.backOn("first")).toBe("personal");
+  });
+
   it("lets the topic allowed past the drain line start until the stop line, and no other (RISA-5366)", () => {
     const w = world(TWO);
     const lines = { RISA_USAGE_DRAIN: "95", RISA_USAGE_STOP: "98" };

@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { awaitsAnswer, isUsers } from "../attention/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { runningRelease } from "../fleet/door.ts";
-import { accountNameOf, downTopics } from "../scheduling/door.ts";
-import type { Pick as DispatchPick } from "../scheduling/door.ts";
+import { accountNameOf, lanesNow } from "../scheduling/door.ts";
+import type { Pick as DispatchPick, PickFacts } from "../scheduling/door.ts";
 import { readUsage } from "../usage/door.ts";
 import { readBacklogOf } from "./facts.ts";
 import type { DigestState } from "../fleet/door.ts";
@@ -27,6 +27,8 @@ export type DigestEarlier = {
   term: string | null;
   machine: string;
   choice: DispatchPick;
+  /** The pick's facts: which lanes are parked is judged on them. */
+  read: PickFacts;
   account: string | null;
   toolRoot: string;
   caps?: StepFacts["g"]["facts"]["caps"];
@@ -87,7 +89,7 @@ function digestNow({ p, g, env, handed }: Facts, earlier: DigestEarlier, project
     all: [...items, ...(read.closed ?? []).map((id) => ({ id }))],
     charter: fleet.charterOf(p.main, config),
     prefix: idPrefixOf(config),
-    down: [...downTopics(g.facts)],
+    down: [...lanesNow(earlier.read).parked],
     shared: telling?.on ?? on,
     ...(main ? { sharedWith: main } : {}),
     ...(telling && main ? { sharing: { ...telling, main } } : {}),

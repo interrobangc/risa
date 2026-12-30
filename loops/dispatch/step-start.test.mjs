@@ -239,6 +239,20 @@ describe("a reopen", () => {
     expect([closer.state, closer.calls]).toEqual([{}, ["supersede", "writeRecord", "reopen"]]);
   });
 
+  it("of a parked topic takes its lane back before the launch, which it keeps though that fails (RISA-6014)", () => {
+    const was = () => ({ parkedLanes: ["ebb", "flow"] });
+    const down = reopen({ returns: true }, { outcome: said(false, "no") }, was());
+    expect(down.state).toMatchObject({
+      parkedLanes: ["flow"],
+      codexFailed: { "prd-ebb": expect.any(String) },
+    });
+    // The machine's slot stays marked for the retry.
+    expect(down.calls).toEqual(["supersede", "reopen"]);
+    // Not launched at all: still parked, and the machine's slot is given back.
+    const not = reopen({ returns: true }, { midCall: true }, was());
+    expect([not.state, not.calls]).toEqual([was(), ["supersede", "writeRecord"]]);
+  });
+
   it("waits while the session it supersedes is mid-call", () => {
     expect(reopen({}, { midCall: true }).calls).toEqual(["supersede"]);
   });
