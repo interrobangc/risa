@@ -183,6 +183,7 @@ describe("tooOld", () => {
       store: true,
       pin: FIRST,
       linked: FIRST,
+      follows: true,
       worktrees: [],
       up: true,
       release: FIRST,
@@ -203,12 +204,9 @@ describe("tooOld", () => {
       checkout("yard", { project: "alone", store: false, release: OLDER }),
     ];
     const old = of({ bakery: digest() }, {}, facts);
-    expect(old.map((l) => l.split(" (")[0])).toEqual([
-      "bakery on attic",
-      "bakery on barn",
-      "bakery on scullery",
-      "bakery on stable",
-    ]);
+    expect(old.map((l) => l.split(" (")[0])).toEqual(
+      ["bakery on attic", "bakery on barn", "bakery on scullery", "bakery on stable", "alone on yard"].sort(),
+    );
   });
 
   it("names a checkout whose commands run an older release: a worktree's pin, or with no pin the machine's link", () => {
@@ -222,10 +220,11 @@ describe("tooOld", () => {
       checkout("galley", { pin: null, worktrees: pins(null) }),
       checkout("larder", { linked: OLDER, worktrees: pins(FIRST) }),
       checkout("stable", { worktrees: null }),
+      checkout("yard", { linked: OLDER, follows: false }),
     ];
     const old = of({ bakery: digest() }, {}, facts);
     expect(old.map((l) => l.split(" (")[0])).toEqual(
-      ["attic", "barn", "cellar", "dairy", "stable"].map((m) => `bakery on ${m}`),
+      ["attic", "barn", "cellar", "dairy", "stable", "yard"].map((m) => `bakery on ${m}`),
     );
     expect(old[0]).toMatch(/worktree ovens pins 0\.60\.2/);
   });
@@ -329,6 +328,7 @@ describe("clear", () => {
     const r = await run({ store, dryRun: true });
     expect(r.code).toBe(0);
     expect(r.out).toContain(MARKER_FILE);
+    expect(r.out).toMatch(/check by hand/);
     expect(head()).toBe(before);
   });
 

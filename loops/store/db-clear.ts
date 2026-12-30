@@ -80,7 +80,8 @@ type Fact = { machine: string; kind: string; fact: any };
  * its digest's age at NOW, and each digest that doesn't read; by the MACHINES' records and the tender FACTS each
  * machine whose tender is below it, names no release or isn't there to say; and by the `dispatcher` FACTS, one a
  * checkout of each machine, each whose own pin (with none, its machine's `risa` link), worktree's pin or
- * running dispatcher is below it (only the lead's is in the digest), whose config doesn't load, or whose project has a store and no digest. A tender at FIRST or later
+ * running dispatcher is below it (only the lead's is in the digest), whose config doesn't load, or whose project has a store and no digest. One of a project with no store counts too:
+ * its commands reach the machine's store. A tender at FIRST or later
  * publishes one for every checkout it is configured with, so none missing goes unsaid. Pure.
  */
 export function tooOld(
@@ -107,20 +108,22 @@ export function tooOld(
         (tender?.scanAgeMs > SCAN_OLD_MS ? `last scanned its machine ${ageOf(tender.scanAgeMs)} ago` : null));
     return why ? [`${name}'s state tender (${why})`] : [];
   });
-  /** What a command run in a checkout runs: its PIN's release, else the `risa` link's. */
-  const command = (pin: string | null, linked: string | null) =>
-    pin ? below("pins", pin, first) : below("pins none and its risa link runs", linked, first);
   const checkouts = facts
     .filter((f) => f.kind === "dispatcher")
     .flatMap(({ machine, fact }) => {
-      if (fact.store === false) return [];
+      const command = (pin: string | null) =>
+        !fact.follows
+          ? below("follows no pin and its risa link runs a checkout of", fact.linked, first)
+          : pin
+            ? below("pins", pin, first)
+            : below("pins none and its risa link runs", fact.linked, first);
       const why = [
         fact.store === null ? "its config doesn't load, so what it pins can't be told" : null,
-        command(fact.pin, fact.linked),
+        command(fact.pin),
         fact.up ? below("runs", fact.release, first) : null,
         ...(fact.worktrees
           ? fact.worktrees.map((w: { name: string; pin: string | null }) => {
-              const old = command(w.pin, fact.linked);
+              const old = command(w.pin);
               return old && `its worktree ${w.name} ${old}`;
             })
           : ["its worktrees' pins can't be told"]),
@@ -138,10 +141,18 @@ export function tooOld(
   return [...projects, ...read.problems, ...silent, ...checkouts.sort(), ...hosts];
 }
 
+/** What the marker's clear can't see, for whoever runs it to check by hand; FIRST: the first release without it. */
+const byHand = (first: string) => [
+  `check by hand first, as a release before ${first} goes back to the store's files without the marker:`,
+  "  - a branch with no worktree now that pins one: it takes its trunk's pin before it is resumed",
+  "  - a worktree made since the last scan, or outside the checkouts the machine config lists",
+  "  - a risa command run from a checkout by its path, or by another link than ~/.local/bin/risa",
+];
+
 /**
  * Remove KIND's files from STORE in one commit. Refuses, removing nothing, unless each holds, read fresh in this
  * order: FIRST is a version; the store's remote answers (then a fetch); the hub answers (HUB: a function
- * connecting to it); a project has a digest there; nothing is tooOld. DRYRUN lists the files. Needs no
+ * connecting to it); a project has a digest there; nothing is tooOld. DRYRUN lists the files; the marker's says what to check by hand (byHand) either way. Needs no
  * dispatcher stopped; safe to run twice. The exit code: 0 cleared or nothing to clear, 1 refused or the write
  * failed (nothing written), 2 an unknown kind.
  */
@@ -187,7 +198,17 @@ export async function clear({
       runs = {
         digests: await OPS["records.list"](db, { kind: "digest" }),
         machines: await OPS["records.list"](db, { kind: "machine" }),
-        facts: facts.rows,
+        // A tender's scan age is of its publish: the time since is added, by the hub's clock.
+        facts: facts.rows.map((f) => ({
+          ...f,
+          fact:
+            f.kind === "tender" && typeof f.fact?.scanAgeMs === "number"
+              ? {
+                  ...f.fact,
+                  scanAgeMs: f.fact.scanAgeMs + Date.parse(String(facts.at)) - Date.parse(f.seenAt),
+                }
+              : f.fact,
+        })),
       };
       if (!facts.ready) throw new HubDown("it has no facts table yet (risa db migrate)");
     } finally {
@@ -228,6 +249,7 @@ export async function clear({
     return 0;
   }
   const what = `${files.length} ${kind} file${files.length === 1 ? "" : "s"}: ${files.join(", ")}`;
+  if (kind === "marker") for (const line of byHand(first)) out(line);
   if (dryRun) {
     out(`would clear ${what}`);
     out("dry run: nothing cleared");
@@ -248,5 +270,6 @@ export async function clear({
     return 1;
   }
   out(commit ? `cleared ${what} (they remain in the store's history)` : none);
+  if (commit && kind === "marker") out(`to put it back: revert ${commit} in the store's repo`);
   return 0;
 }

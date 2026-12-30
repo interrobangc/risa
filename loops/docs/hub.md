@@ -53,7 +53,7 @@ One queue per project: `asks` rows by project and filing machine once moved (`.o
 
 Claims, messages, digests, machine records and answers are only on the hub. Files an older release left in the inbox store, and its marker `fleet-live.json`, are read by nothing; `db status` counts them.
 
-**`risa db clear <kind> [--dry-run]`** (`marker` too) removes a kind's in one store commit. Refused, exit 1: the hub down or old; no digest or machine on it; a project's pin or running release (the lead's, or any machine's `dispatcher` fact), or a machine's tender, below the first hub-only release (`FIRST_HUB_ONLY_RELEASE`), or unread; a configured project with no digest.
+**`risa db clear <kind> [--dry-run]`** (`marker` too) removes a kind's in one store commit. Refused, exit 1: the hub down or old; no digest or machine on it; a project's pin or running release (the lead's, or any machine's `dispatcher` fact), or a machine's tender, below the first hub-only release (`FIRST_HUB_ONLY_RELEASE`), or unread; a configured project with no digest. What `marker`'s can't see (a branch with no worktree, resumed later) it prints to check by hand: `--dry-run` first. Undo: revert its store commit.
 
 ## The landing queue
 
