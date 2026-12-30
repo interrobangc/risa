@@ -1349,14 +1349,17 @@ perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked";
     writeFileSync(join(kase, "pr-open"), "");
     const slow = GH.replace('"pr list")', '"pr list") touch "$CASE/looked";');
     writeFileSync(join(at, "bin/gh"), slow, { mode: 0o755 });
-    // Its turn, by its mark, comes a minute after it asks.
-    on("lease", `${TO_COMMAND}; "$@" && perl -e 'utime time + 60, time + 60, shift' "$4"`);
-    const real = Date.now.bind(Date);
-    vi.spyOn(Date, "now").mockImplementation(() => real() + (existsSync(join(kase, "looked")) ? 40_000 : 0));
+    // The clock stands still but for the look-up, which takes 40 s. Its turn, by its mark, came a minute
+    // after it asked, so any of that wait counted in the look-up's time shows.
+    const start = 1_800_000_000;
+    on("lease", `${TO_COMMAND}; "$@" && perl -e 'utime ${start + 60}, ${start + 60}, shift' "$4"`);
+    vi.spyOn(Date, "now").mockImplementation(
+      () => (start + (existsSync(join(kase, "looked")) ? 40 : 0)) * 1000,
+    );
     const r = await land(["--stop-at-ready"]);
     expect(r.code, r.text).toBe(0);
     expect(calls()).not.toContain("pr");
-    expect(r.text).toMatch(/^check-and-land: pr: took [4-9]\d s$/m);
+    expect(r.text).toMatch(/^check-and-land: pr: took 40 s$/m);
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {
