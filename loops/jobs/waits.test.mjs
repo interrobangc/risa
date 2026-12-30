@@ -53,6 +53,13 @@ const start = (/** @type {object} */ fields = {}, cwd = main) =>
     { env, cwd },
   );
 const read = (/** @type {string} */ id) => /** @type {any} */ (readRecord(dir, id));
+/** ID's record once its poll runs: a null pid would read as a poll that has ended (RISA-5952). */
+const polling = (/** @type {string} */ id) => {
+  const record = read(id);
+  expect(record).toMatchObject({ state: "running", pid: expect.any(Number) });
+  expect(record.pid).toBeGreaterThan(0);
+  return record;
+};
 const quiet = { out: () => {}, err: () => {} };
 const waitFor = (/** @type {string} */ id) => waitJob(id, { env, cwd: main, ...quiet });
 const kill = (/** @type {number} */ pid, sig = "SIGKILL") => {
@@ -88,7 +95,7 @@ const tickNow = (/** @type {object} */ probes = {}) => {
 };
 /** Kills a wait's runner and its poll's group, as a crash or a reboot does. */
 const lose = async (/** @type {string} */ id) => {
-  const { runnerPid, pid } = read(id);
+  const { runnerPid, pid } = polling(id);
   kill(runnerPid);
   kill(-pid);
   await until(() => !runnerAlive(read(id)) && !groupLive(pid));
@@ -171,7 +178,7 @@ const bothEnd = async (/** @type {{ pid: number, runnerPid: number }} */ { pid, 
 };
 
 it("a wait whose jobs folder is gone ends, its runner too, as nobody can hear of it (RISA-5870)", async () => {
-  const record = read(start());
+  const record = polling(start());
   removeTemp(dir);
   await bothEnd(record);
 });
@@ -185,7 +192,7 @@ it("so does one whose jobs folder is a file now, and its runner ends without a f
   const exits = join(root, "exits");
   const noted = `import{appendFileSync as a}from"node:fs";if(process.argv[2]==="supervise")process.on("exit",(c)=>a(${JSON.stringify(exits)},c+";"));`;
   env.NODE_OPTIONS += ` --import=data:text/javascript,${encodeURIComponent(noted)}`;
-  const record = read(start());
+  const record = polling(start());
   writeFileSync(join(root, "file"), "");
   symlinkSync(join(root, "file"), `${link}.next`);
   renameSync(`${link}.next`, link);
@@ -257,7 +264,7 @@ describe("poll", () => {
 describe("stopping a wait", () => {
   it("ends it stopped and stamped, its follow-up not run, and the tick leaves it", () => {
     const id = start();
-    const { runnerPid, pid } = read(id);
+    const { runnerPid, pid } = polling(id);
     stopJob(id, { env, cwd: main, out: () => {} });
     expect(read(id)).toMatchObject({ state: "stopped", watch: { stopAsked: expect.any(String) } });
     // Its runner is this process's child: runnerAlive reads its zombie as gone.
@@ -269,7 +276,7 @@ describe("stopping a wait", () => {
 
   it("still ends stopped when a re-arm slipped in under it and wrote over the stamp", async () => {
     const id = start();
-    const first = read(id);
+    const first = polling(id);
     /** @type {any} */ let second = null;
     let text = "";
     stopJob(id, {
@@ -284,7 +291,7 @@ describe("stopping a wait", () => {
         const { stopAsked: _, ...watch } = r.watch;
         writeRecord(dir, { ...r, state: "running", runnerPid: null, runnerCmd: null, pid: null, watch });
         spawnRunner(dir, id, env, main);
-        second = read(id);
+        second = polling(id);
       },
     });
     expect(second?.runnerPid).toBeTruthy();
@@ -342,7 +349,7 @@ describe("a wait whose runner is lost", () => {
 
   it("has its leftover poll ended first, and is never reported", async () => {
     const id = start();
-    const { runnerPid, pid } = read(id);
+    const { runnerPid, pid } = polling(id);
     kill(runnerPid);
     await until(() => !runnerAlive(read(id)));
     expect(tickNow()).toMatch(new RegExp(`ended ${id}'s poll \\(SIGTERM\\)`));
@@ -357,7 +364,7 @@ describe("a wait whose runner is lost", () => {
   ]))
     it(`by a SIGTERM to ${what} (a shutdown) stays for the tick, its follow-up not run`, async () => {
       const id = start();
-      const { runnerPid, pid } = read(id);
+      const { runnerPid, pid } = polling(id);
       kill(target === "runner" ? runnerPid : -pid, "SIGTERM");
       await until(() => !alive(runnerPid) && !groupLive(pid));
       expect(read(id).state).toBe("running");

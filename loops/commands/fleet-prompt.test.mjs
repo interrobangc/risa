@@ -185,8 +185,7 @@ describe("the desk skill's fleet section", () => {
   it("names the commands of each decision, and records a HARD call before it acts", () => {
     for (const c of [
       "`risa fleet brief`",
-      '`risa fleet answer <project> <ask id> <option> --said "<their words>"`',
-      '`risa fleet prefer "<their words>"',
+      "`risa fleet prefer ",
       "`risa skeptic run --kind hard --model fable ",
       "`risa skeptic record --kind hard --verdict decide|user",
       "--trigger charters|running|sent-back",
@@ -194,6 +193,12 @@ describe("the desk skill's fleet section", () => {
       "`--source fable --hard <id>`",
     ])
       expect(fleet).toContain(c);
+  });
+
+  it("answers another project's ask with the user's own words (RISA-5942)", () => {
+    const answers = [...fleet.matchAll(/`risa fleet answer [^`]*/g)].map(([c]) => c);
+    expect(answers.length).toBeGreaterThan(0);
+    for (const c of answers) expect(c).toContain("--said ");
   });
 
   it("sets a budget only with the user as its source", () => {
