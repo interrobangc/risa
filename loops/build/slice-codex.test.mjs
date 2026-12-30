@@ -257,7 +257,9 @@ describe("slice builders on Codex", () => {
   });
 
   it("restart stops the builder and starts a fresh one with the continue prompt", async () => {
-    const first = record().pid;
+    const { pid: first, started } = record();
+    // A restart leaves alone a session started in its own second, told by whole seconds (record.ts startedSince).
+    await new Promise((res) => setTimeout(res, Date.parse(started) + 1001 - Date.now()));
     const r = launcher(["restart", "t", "2"]);
     expect(r.status, r.out).toBe(0);
     drivers.add(record().pid);

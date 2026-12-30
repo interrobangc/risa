@@ -152,6 +152,17 @@ describe("a wait", () => {
   });
 });
 
+it("a wait whose jobs folder is gone ends, its runner too, as nobody can hear of it (RISA-5870)", async () => {
+  const { pid, runnerPid } = read(start());
+  removeTemp(dir);
+  try {
+    await until(() => !groupLive(pid) && !alive(runnerPid));
+  } finally {
+    kill(-pid);
+    kill(runnerPid);
+  }
+});
+
 describe("poll", () => {
   /** A script that counts its runs in COUNT, and the count. */
   const counted = (/** @type {string} */ then) => {

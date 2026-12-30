@@ -1,5 +1,7 @@
 // A command run beside others in one test case (check-plan.test.mjs, planning/plan-check.test.mjs).
-import { spawnGroup } from "./test-temp.mjs";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { removeTemp, spawnGroup, tempDir } from "./test-temp.mjs";
 
 /**
  * Writes INPUT to CHILD's stdin and closes it. A child that ends without reading it closes the pipe (EPIPE, or
@@ -20,7 +22,7 @@ export function feedStdin(
 /**
  * runGroup without blocking, so a case's CLI runs go at once: CMD ARGS in a process group
  * of its own, INPUT on its stdin (none: stdin closed), killed at LIMIT seconds; its status
- * and output. It rejects when the command can't be started.
+ * and output. It rejects when the command can't be started; a command's own 126 or 127 is its status.
  */
 export function runAsync(
   cmd: string,
@@ -31,7 +33,10 @@ export function runAsync(
     ...opts
   }: { input?: string; env?: NodeJS.ProcessEnv; cwd?: string; limit?: number } = {},
 ): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  const told = tempDir("run-async-");
+  const unstarted = join(told, "unstarted");
   const child = spawnGroup(cmd, args, {
+    unstarted,
     stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     limit,
     ...opts,
@@ -40,9 +45,12 @@ export function runAsync(
   let stderr = "";
   child.stdout?.setEncoding("utf8").on("data", (d: string) => (stdout += d));
   child.stderr?.setEncoding("utf8").on("data", (d: string) => (stderr += d));
-  return new Promise((resolve, reject) => {
+  return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
     child.on("error", reject);
-    child.on("close", (status: number | null) => resolve({ status, stdout, stderr }));
+    child.on("close", (status: number | null) => {
+      if (existsSync(unstarted)) reject(new Error(`${cmd} can't be started: ${stderr.trim()}`));
+      else resolve({ status, stdout, stderr });
+    });
     if (input !== undefined) feedStdin(child, input, reject);
-  });
+  }).finally(() => removeTemp(told));
 }
