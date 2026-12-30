@@ -172,7 +172,10 @@ stop_worktree_listeners() {
 held=()
 let_go() {
   local h
-  for h in ${held[@]+"${held[@]}"}; do session_record release "$h" $$ ${held_by:+--to "$held_by"} || true; done
+  for h in ${held[@]+"${held[@]}"}; do
+    # A slice's went with the steps after its removal (rm-steps.ts --start-held).
+    [[ ! -e $records/$h.pending ]] || session_record release "$h" $$ ${held_by:+--to "$held_by"} || true
+  done
 }
 trap let_go EXIT
 # end_judged NAME:PROCESS:PID → ends that session, judged idle by rm's caller; another process's by now keeps the
@@ -412,7 +415,7 @@ case $record in prd-* | plan-*) steps+=(--stop-for "$record") ;; esac
 fated=""
 if [[ $branch == "$slice_prefix"* ]]; then
   steps+=(--stop-from "${real_dir:-$dir}" --slice-end "$branch" --merged "$slice_merged")
-  steps+=(--slice-record "$slice_record" --sessions "$records")
+  steps+=(--slice-record "$slice_record" --sessions "$records" --start-held "$$")
   steps+=(--fate 1 "${fate[@]}")
   fated=1
 fi
