@@ -120,3 +120,22 @@ it("a connection unused for a while is made anew before the next call, one in us
   }
   expect(did).toEqual(["first", "soon", "drop", "late", "drop"]);
 });
+
+it("a command that waits keeps its hub to its end, and drops it when it fails too (RISA-5671)", async () => {
+  /** @type {string[]} */ const did = [];
+  const hold = () => ({
+    call: (/** @type {string} */ op) => void did.push(op),
+    drop: () => void did.push("drop"),
+  });
+  const waits = (/** @type {string} */ op, /** @type {Error | null} */ fault = null) =>
+    withHeldHub(hold, async () => {
+      hubCallNow(`${op} before`);
+      await new Promise((r) => setTimeout(r, 1));
+      hubCallNow(`${op} after`);
+      if (fault) throw fault;
+      return op;
+    });
+  expect(await waits("a")).toBe("a");
+  await expect(waits("b", new Error("the step failed"))).rejects.toThrow("the step failed");
+  expect(did).toEqual(["a before", "a after", "drop", "b before", "b after", "drop"]);
+});

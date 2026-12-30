@@ -45,6 +45,8 @@ import {
   listRecords,
   markLanded,
 } from "../review/door.ts";
+import { heldHub } from "../store/hub-worker.ts";
+import { withHeldHub } from "../store/tick-hub.ts";
 
 /** The topic's landing mark (review keeps it, in the records' store). */
 export { lastLanded, markLanded };
@@ -466,5 +468,6 @@ export function run(argv: string[]): number {
 if (isMain(import.meta.url)) {
   // land.sh reads the exit: a broken config is a 2 with one line, never a no-go's 1.
   loadConfigOrExit("land-skeptic");
-  process.exit(run(process.argv.slice(2)));
+  // One connection for its dozen reads, not a Node each (RISA-5671).
+  process.exit(withHeldHub(heldHub, () => run(process.argv.slice(2))));
 }
