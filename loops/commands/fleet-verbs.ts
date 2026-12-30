@@ -60,7 +60,7 @@ import { defaultHub, liveBackend } from "../store/live-backend.ts";
 import { storeFor } from "../store/private-store-write.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
 import type { AwayMarks } from "./away-answer.ts";
-import { WordRefusal, checkOrder, wordIn } from "./answer-word.ts";
+import { WordRefusal, checkOrder, keepsWord, noOrderThere, olderThanWord, wordIn } from "./answer-word.ts";
 import { UsageError, options, recordsStore, viewOptions, viewStore } from "./fleet-args.ts";
 import type { Ctx, Env } from "./fleet-args.ts";
 import { writeBrief } from "./fleet-brief.ts";
@@ -155,7 +155,7 @@ export async function answer({ main, args: argv, env }: Ctx) {
   // A digest is up to a tick old, a new project has none, and an older release's doesn't say what is a card: the hub does.
   const onlyHub = !digest;
   // An older release's says of no question whose it is, and its dispatcher drops the word.
-  const keepsWord = Boolean(digest?.asks?.some((a: any) => typeof a.users === "boolean"));
+  const keeps = keepsWord(digest);
   if (!ask || typeof ask.card !== "boolean") {
     const found = askOnHub(project, id, env);
     // Of another time, it is another ask under the same id: the digest's was renumbered as it moved to the hub.
@@ -184,10 +184,10 @@ export async function answer({ main, args: argv, env }: Ctx) {
       session: caller,
       word,
       accepted: !!marks.acceptedBy,
-      keepsWord,
+      keeps,
     });
     if (why) throw new FleetError(`not filed: ${why}`);
-    await orderHolds(word, project);
+    await orderHolds(word, project, main);
   }
   // With no digest only a card's acceptance is filed, for the dispatcher the project will have.
   if (onlyHub && !marks.acceptedBy) digest = null;
@@ -224,9 +224,9 @@ function answering(main: string, env: Env): string | null {
 }
 
 /** Refuses WORD, before anything is filed, when it is an order that doesn't hold for PROJECT now. */
-async function orderHolds(word: Word | null, project: string) {
+async function orderHolds(word: Word | null, project: string, main: string) {
   try {
-    await checkOrder(word, project);
+    await checkOrder(word, { project, at: main });
   } catch (e) {
     if (e instanceof WordRefusal) throw new FleetError(`not filed: ${e.message}`);
     throw e;
@@ -234,8 +234,9 @@ async function orderHolds(word: Word | null, project: string) {
 }
 
 /**
- * Why an answer to ASK (NAME), as a digest holds it, lacks the user's word, or null. KEEPSWORD: whether its project's
- * dispatcher is known to keep one; else an order would be recorded there as the user's own answer.
+ * Why an answer to ASK (NAME), as a digest holds it, lacks the user's word, or null. KEEPS: whether its project's
+ * dispatcher is known to keep one (keepsWord); an older one asks nothing as it applies an entry, so a session gives the
+ * user's words for it whosever the question is now: it may be marked theirs before then.
  */
 function wordLacks(
   name: string,
@@ -244,18 +245,16 @@ function wordLacks(
     session,
     word,
     accepted,
-    keepsWord,
-  }: { session: string | null; word: Word | null; accepted: boolean; keepsWord: boolean },
+    keeps,
+  }: { session: string | null; word: Word | null; accepted: boolean; keeps: boolean },
 ): string | null {
   const order = word !== null && "order" in word;
   if (order && ask.card === true) return noOrderOnCard(name);
-  const older = `${name}'s digest doesn't say whose its questions are, as its project's release is older or it listed none`;
-  if (order && !keepsWord)
-    return `${older}: an order isn't enough there; give the user's words, --said "<what they said>"`;
-  if (session === null || word || accepted || ask.users === false) return null;
-  return ask.users === true && keepsWord
-    ? wordAsked(name, ask.card === true)
-    : `${older}: give the user's words, --said "<what they said>", or relay the question to them`;
+  if (order && !keeps) return noOrderThere(name);
+  if (session === null || word || accepted) return null;
+  if (!keeps)
+    return `${olderThanWord(name)}: give the user's words, --said "<what they said>", or relay the question to them`;
+  return ask.users === false ? null : wordAsked(name, ask.card === true);
 }
 
 /** PROJECT's open ask ID as a digest holds it, from the hub; undefined: none there, or no hub that serves. */

@@ -397,6 +397,7 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
   const answer = (/** @type {string[]} */ args, over = {}) =>
     runAsync(process.execPath, [FLEET, "--main", bakery, "answer", ...args], {
       limit: 60,
+      cwd: bakery,
       env: { ...env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog", ...over },
     });
   /** What waits for NAME's dispatcher, by ask. */
@@ -433,6 +434,7 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
     ]);
     expect(tried.map((r) => r.status)).toEqual([1, 1, 1, 1]);
     for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
+    expect(tried[2].stderr).toContain("was dropped at");
     expect(filed("larder")).toEqual({});
   });
 
@@ -455,8 +457,9 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
     const tried = await Promise.all([
       answer(["attic", "a1", "1"]),
       answer(["attic", "a2", "1", "--order", "p1"]),
+      answer(["attic", "a2", "1"]),
     ]);
-    expect(tried.map((r) => r.status)).toEqual([1, 1]);
+    expect(tried.map((r) => r.status)).toEqual([1, 1, 1]);
     expect(filed("attic")).toEqual({});
     expect((await answer(["attic", "a1", "1", "--said", "top shelf"])).stderr).toBe("");
     expect(filed("attic").a1).toMatchObject({ word: { said: "top shelf" } });

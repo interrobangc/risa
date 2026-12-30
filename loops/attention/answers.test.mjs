@@ -290,6 +290,17 @@ describe("the user's word on a session's answer (RISA-5747)", () => {
     expect(applied({ order: "p7" }, {}, true).ok).toBe(false);
   });
 
+  it("one with an order or none is another ask's to an older dispatcher, which would drop the field", () => {
+    const asked = { id: "a1", kind: /** @type {const} */ ("answer"), reply: "1", by: BY, now: NOW };
+    const askedAt = (/** @type {any} */ word) => addAnswer(empty, d, { ...asked, word }).answers[0].askedAt;
+    expect([null, { order: "p7" }, { said: "go on" }, undefined].map(askedAt)).toEqual([
+      null,
+      null,
+      question.askedAt,
+      question.askedAt,
+    ]);
+  });
+
   it("applies a card's acceptance with none, and the console's or an older release's entry as before", () => {
     const taster = { project: "orchard", session: "taster" };
     const accepted = { by: { ...BY, ...taster }, acceptedBy: taster };
@@ -392,7 +403,7 @@ describe("an answer through the store, from mac-b to mac-a", () => {
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`^filed the answer "spelt" for bakery ${a.id} \\(entry \\d+\\)`));
-    expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, askedAt: a.askedAt, applied: null });
+    expect(entryFor(a.id)).toMatchObject({ reply: "2", by: BY, sessionAskedAt: a.askedAt, applied: null });
     const s = step();
     expect(s.applied).toBe(1);
     expect(s.lines).toEqual([

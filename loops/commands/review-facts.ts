@@ -77,17 +77,17 @@ export function orderRefusal(order: Order | undefined, id: string, project: stri
 }
 
 /**
- * RULE's refusal of ID for PROJECT (this one by default) in the ledger as the store has it now; an older copy says
- * nothing of an order dropped since.
+ * RULE's refusal of ID for PROJECT (this one by default) in the ledger as the store of the checkout AT (this one by
+ * default) has it now; an older copy says nothing of an order dropped since.
  */
 export async function orderRefused(
   id: string,
-  { rule, project }: { rule: typeof orderRefusal; project?: string | null },
+  { rule, project, at }: { rule: typeof orderRefusal; project?: string | null; at?: string },
 ): Promise<string | null> {
   try {
     // Loaded here: it brings the backlog, which the gate every start runs does without.
     const { recordsStore } = await import("./fleet-args.ts");
-    const { store } = recordsStore(repoHere(), process.env);
+    const { store } = recordsStore(at ?? repoHere(), process.env);
     if (!store.renew()) return `the user's order ${id} can't be read: the store can't be fetched now`;
     const { prefs } = parseLedger(store.read(LEDGER_FILE, { fetch: false, strict: true }));
     return rule(

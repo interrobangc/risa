@@ -1,10 +1,10 @@
 // The ledger of the user's words as a command under test reads it: a bare repo standing in for the inbox store, named
 // by a machine config of the test's own. The projects and the words are fictional.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "./config-fixture.mjs";
+import { runGroup } from "./test-temp.mjs";
 
 const AT = "2026-11-02T09:00:00.000Z";
 
@@ -14,7 +14,7 @@ export const ORDERS = { live: "p1", dropped: "p2", elsewhere: "p3", unknown: "p9
 /** A store under ROOT whose ledger holds ORDERS, PROJECT's own `live` one with no `pastRounds` mark: the env that reads it. */
 export function ledgerStore(root: string, project: string) {
   const remote = join(root, "ledger.git");
-  execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
+  runGroup("git", ["init", "-q", "--bare", "-b", "main", remote]);
   const keeper = join(root, "keeper");
   mkdirSync(keeper, { recursive: true });
   const config = {

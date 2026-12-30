@@ -318,6 +318,17 @@ describe("a session's pause needs the user's word (RISA-2636, RISA-5748)", () =>
     expect(run({ ...there, pause: "", order: "p7" }).code).toBe(0);
   });
 
+  it.each([
+    ['the user: "   " (2026-12-06)', 1],
+    ['the user: "hold until 2026-12-31" (2026-12-04)', 1],
+    ['the user, 2026-12-04: "hold it", as the fault of 2026-12-06 is back', 1],
+    ['the user: "hold it" (2026-99-99)', 1],
+    ['the oven of 2026-11-30 smokes; the user, 2026-12-06: "hold it"', 0],
+  ])("dates the quote by its own date, and takes no blank one: %s", (pause, code) => {
+    resumedAt("2026-12-05T12:00:00Z");
+    expect(run({ pause, caller: "backlog" }).code).toBe(code);
+  });
+
   it("asks nothing of the user's own terminal", () => {
     resumedAt("2026-12-05T12:00:00Z");
     expect(run({ pause: "", caller: null }).code).toBe(0);
@@ -400,7 +411,7 @@ it(
     };
     const paused = dispatch("--pause", "frost", "--project", "orchard");
     expect(paused.status, paused.out).toBe(0);
-    expect(onRealHub()).toMatchObject({ why: "frost", machine: "galley" });
+    expect(onRealHub()).toMatchObject({ why: "frost", by: "by hand", machine: "galley" });
     const resumed = dispatch("--resume", "--project", "orchard");
     expect(resumed.status, resumed.out).toBe(0);
     expect(onRealHub()).toBeUndefined();

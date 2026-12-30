@@ -211,12 +211,12 @@ import { STUCK_IDLE_OPTIONS } from "../dispatch/door.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR, callerIdentity, factsPaths } from "../sessions/door.ts";
 import type { ProjectSession } from "../sessions/door.ts";
-import { WordRefusal, checkOrder, wordIn } from "./answer-word.ts";
+import { WordRefusal, checkOrder, noOrderThere, wordIn } from "./answer-word.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
-import { answerAt } from "./shared-asks.ts";
+import { answerAt, keepsWordIn } from "./shared-asks.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
@@ -272,8 +272,13 @@ async function answer(argv: string[]) {
   const reply = words.join(" ");
   const ask = getAsk(at, id);
   const picked = ask ? resolveReply(ask.options, reply.trim()) : reply;
-  if (ask?.card === true && word && "order" in word) fail(noOrderOnCard(askNamed(at, id)));
-  await checkOrder(word, typeof at === "string" ? null : at.project);
+  const project = typeof at === "string" ? null : at.project;
+  if (word && "order" in word) {
+    if (ask?.card === true) fail(noOrderOnCard(askNamed(at, id)));
+    // Written on its own ask, where an older release would read it as the user's own answer.
+    if (project && !keepsWordIn(project)) fail(noOrderThere(askNamed(at, id)));
+  }
+  await checkOrder(word, { project });
   // The marks of a session's answer in away mode, in another project's queue too; a card not its to answer is refused here.
   const marks = ask
     ? awayMarks({

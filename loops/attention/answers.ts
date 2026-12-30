@@ -8,6 +8,7 @@
 //
 // `word` (RISA-5747): what a session gave of the user's for it, `{ said }` or `{ order }`, or null for a session
 // that gave none; absent, the user's own answer, the console's or an older release's. It is judged again by the ask.
+// One with an order, or none, keeps the ask's time as those two do: an older dispatcher would drop the field.
 // `acceptedBy` and `awayBy` (RISA-5788) are the session it was filed by while away mode was on: the first when
 // that session is the one named to accept cards. An entry with neither, the user's or an older release's, is
 // applied as it always was; one with `awayBy` alone is refused on a card, whatever the digest said it was.
@@ -164,7 +165,7 @@ export function addAnswer(
     if (ask.answer) throw new AnswerError(`${name} ${id} is already answered: ${ask.answer.text}`);
     if (!text) throw new AnswerError("an answer needs an option number or some text");
   }
-  const bySession = Boolean(acceptedBy || awayBy);
+  const bySession = Boolean(acceptedBy || awayBy || word === null || (word && "order" in word));
   if (bySession && !ask.askedAt)
     throw new AnswerError(`when ${name} ${id} was asked can't be told: it waits for the user`);
   const at = now ?? Date.now();

@@ -58,21 +58,28 @@ const dayOf = (ms: number) => {
 
 /**
  * What a session's pause why lacks (RISA-2636): a quoted word (`"…"` or `“…”`) and a date
- * (`YYYY-MM-DD`, an optional time) no earlier than RESUMED (ms; null: no resume). A date alone
- * compares by day. Null when it holds both.
+ * (`YYYY-MM-DD`, an optional time) no earlier than RESUMED (ms; null: no resume). The date is the quote's own: the
+ * nearest to it, never one inside a quote. A date alone compares by day. Null when it holds both.
  */
 export function pauseLacks(why: string, resumed: number | null): string | null {
   const lacks = [];
-  if (!/"[^"]+"|“[^”]+”/.test(why)) lacks.push("quotes no word of the user's");
+  const quoted = [...why.matchAll(/"[^"]*"|“[^”]*”/g)];
+  const said = quoted.filter(([q]) => q.slice(1, -1).trim());
+  if (!said.length) lacks.push("quotes no word of the user's");
+  // As long as WHY, so a date and a quote compare by place.
+  const unquoted = quoted.reduce((s, q) => s.replace(q[0], () => " ".repeat(q[0].length)), why);
   const dates = [
-    ...why.matchAll(/\b(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)(Z|[+-]\d{2}:?\d{2})?)?/g),
-  ];
+    ...unquoted.matchAll(/\b(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2})?)(Z|[+-]\d{2}:?\d{2})?)?/g),
+  ].filter(([, day]) => !Number.isNaN(Date.parse(day)));
   if (!dates.length) lacks.push("names no date (YYYY-MM-DD)");
   else if (resumed !== null) {
     const after = ([, day, time, zone]: RegExpMatchArray) =>
       time ? Date.parse(`${day}T${time}${zone ?? ""}`) >= resumed : day >= dayOf(resumed);
-    if (!dates.some(after))
-      lacks.push(`names no date since the dispatcher's last resume (${new Date(resumed).toISOString()})`);
+    const apart = (q: RegExpMatchArray, d: RegExpMatchArray) =>
+      d.index! > q.index! ? d.index! - q.index! - q[0].length : q.index! - d.index! - d[0].length;
+    const own = (q: RegExpMatchArray) => dates.reduce((a, b) => (apart(q, b) < apart(q, a) ? b : a));
+    if (said.length && !said.some((q) => after(own(q))))
+      lacks.push(`dates no quote since the dispatcher's last resume (${new Date(resumed).toISOString()})`);
   }
   return lacks.length ? lacks.join(", and ") : null;
 }

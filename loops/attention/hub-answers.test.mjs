@@ -234,7 +234,13 @@ describe("answers routed by the marker", () => {
     expect(f.store.read(answersFileFor(f.project))).toBeNull();
     const listed = await onDb((db) => listOf(db, f.project));
     expect(listed.answers).toEqual([
-      expect.objectContaining({ n: 1, id: f.ask.id, reply: "2", askedAt: f.ask.askedAt, applied: null }),
+      expect.objectContaining({
+        n: 1,
+        id: f.ask.id,
+        reply: "2",
+        sessionAskedAt: f.ask.askedAt,
+        applied: null,
+      }),
     ]);
 
     // The view lists it from the hub.

@@ -30,11 +30,32 @@ export function wordIn(argv: string[]): { word: Word | null; rest: string[] } {
   return { word: given[0] ?? null, rest };
 }
 
-/** Refuses WORD when it is an order that doesn't hold now for PROJECT, this one by default. */
-export async function checkOrder(word: Word | null, project?: string | null): Promise<void> {
+/**
+ * Whether the release of the project DIGEST is of is known to keep a word: its digest says whose its questions are. An
+ * older one takes an answer on an order for the user's own.
+ */
+export const keepsWord = (digest: Record<string, any> | null | undefined): boolean =>
+  Boolean(digest?.asks?.some((a: any) => typeof a.users === "boolean"));
+
+/** What stands for the reason where a digest of NAME's project doesn't show that (keepsWord). */
+export const olderThanWord = (name: string): string =>
+  `${name}: its project's digest doesn't say whose its questions are, as its release is older or it listed none`;
+
+/** What is said of an order there. */
+export const noOrderThere = (name: string): string =>
+  `${olderThanWord(name)}: an order isn't enough there; give the user's words, --said "<what they said>"`;
+
+/**
+ * Refuses WORD when it is an order that doesn't hold now for PROJECT, this one by default, by the ledger the checkout
+ * AT reads (the one this runs in by default).
+ */
+export async function checkOrder(
+  word: Word | null,
+  { project, at }: { project?: string | null; at?: string } = {},
+): Promise<void> {
   if (!word || !("order" in word)) return;
   // Loaded on this path alone: it brings the review's and the backlog's rules.
   const { orderRefused, standingRefusal } = await import("./review-facts.ts");
-  const why = await orderRefused(word.order, { rule: standingRefusal, project });
+  const why = await orderRefused(word.order, { rule: standingRefusal, project, at });
   if (why) throw new WordRefusal(`${why}; nothing was answered`);
 }
