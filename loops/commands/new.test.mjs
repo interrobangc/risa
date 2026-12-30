@@ -57,9 +57,7 @@ describe("commands/new.sh slice and the committed plan", () => {
     writeFileSync(join(main, "plans/t-plan.md"), PLAN + SLICE_2);
     let r = newSlice("t", 2);
     expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(
-      'refused: slice t-2: no "Slice 2" section in the committed plan (prd/t:plans/t-plan.md); commit the plan first',
-    );
+    expect(r.out).toMatch(/refused: slice t-2: .*committed plan \(prd\/t:plans\/t-plan\.md\)/);
     expect(branch("slice/t/2")).toBe("");
     expect(existsSync(join(loops, "t-2"))).toBe(false);
 
@@ -271,8 +269,8 @@ describe("commands/new.sh slice and the committed plan", () => {
         for (const n of [1, 2]) {
           const r = runNewSh(main, busy, ["slice", "lw", String(n)]);
           expect(r.status, r.out).toBe(0);
-          expect(r.out).toContain(
-            `The machine is busy (5-minute load 48, over 16): starting slice lw-${n} without waiting; its checks wait for the load at their own lease (RISA_SLICE_LOAD_WAIT=0).`,
+          expect(r.out).toMatch(
+            new RegExp(`load 48, over 16\\): starting slice lw-${n} without waiting.*RISA_SLICE_LOAD_WAIT=0`),
           );
           expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);

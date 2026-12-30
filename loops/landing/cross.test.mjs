@@ -82,9 +82,8 @@ describe("projectNamed", () => {
     const env = machine([{ path: home }]);
     const p = projectNamed("side", { env });
     expect(p.ok).toBe(false);
-    expect(!p.ok && p.refusal).toBe(
-      `slice: ${env.RISA_MACHINE_CONFIG} lists no repo named "side"; add its main checkout to "repos" there: { "path": "<side's main checkout>", "work": true }`,
-    );
+    expect(!p.ok && p.refusal).toContain(`slice: ${env.RISA_MACHINE_CONFIG} lists no repo named "side"`);
+    expect(!p.ok && p.refusal).toContain('"repos"');
   });
 
   it("refuses with no machine config", () => {
@@ -97,9 +96,9 @@ describe("projectNamed", () => {
   it("refuses a repo whose work switch is off, with the switch's own line", () => {
     const env = machine([{ path: home }, { path: side, work: false }]);
     const p = projectNamed("side", { env, who: "slice" });
-    expect(!p.ok && p.refusal).toBe(
-      `slice: the work switch is off ("work": false for ${side} in ${env.RISA_MACHINE_CONFIG}); RISA_WORK_SELF=1 turns it on for one shell or session`,
-    );
+    expect(!p.ok && p.refusal).toMatch(/^slice: the work switch is off/);
+    expect(!p.ok && p.refusal).toContain(`"work": false for ${side} in ${env.RISA_MACHINE_CONFIG}`);
+    expect(!p.ok && p.refusal).toContain("RISA_WORK_SELF=1");
   });
 });
 

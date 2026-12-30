@@ -705,7 +705,7 @@ describe("pnpm prd asks", () => {
     await prd(["ask", "--topic", "other", "--report", "Landed.", "--session", "prd-other"]);
     const r = raw(["asks"]);
     expect(r.stdout).toMatch(
-      /^a1 {2}question {2}demo {2}\d+s ago, dispatch\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)\n {4}2\. after the check\n\na2 {2}report {2}other {2}\d+s ago, prd-other\n {4}Landed\.\n$/,
+      /^a1 +question +demo +\d+s ago, dispatch\n[^]*yes +\(recommended\)\n +2\.[^]*\na2 +report +other +\d+s ago, prd-other\n +Landed\.\n$/,
     );
     expect(JSON.parse((await prd(["asks", "--json"])).stdout).map((a) => a.id)).toEqual(["a1", "a2"]);
     expect((await prd(["asks", "--done", "a2"])).stdout).toBe("a2 dismissed\n");
@@ -1240,7 +1240,7 @@ describe("the go-between (asks-relay)", () => {
     expect((await relay()).questions.map((q) => q.id)).toEqual(["a2", "a3"]);
     const text = (await here(["asks", "--relay"])).stdout;
     expect(text).toMatch(
-      /^a2 {2}demo {2}\d+s ago, prd-demo, blocks now \(its session has ended\), push no, needs you\n {4}Land wave 1 now\?\n {4}1\. yes {2}\(recommended\)/,
+      /^a2 +demo +\d+s ago, prd-demo, blocks now \(.*ended\), push no, needs you\n +Land wave 1 now\?\n +1\. yes +\(recommended\)/,
     );
     expect(text).toMatch(/\nreports: 1 \(0 stale\): .+ asks --relay --reports to read them\n?$/);
     expect(text).not.toContain("REPORTS (");

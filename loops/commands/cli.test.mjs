@@ -347,8 +347,9 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
     expect(stack).toMatchObject({
       status: 1,
       out: "",
-      err: `stack: this shell's folder ${gone} is gone (its worktree was removed): run it from the main checkout (cd ${f.repo})\n`,
+      err: expect.stringContaining(`stack: this shell's folder ${gone} is gone`),
     });
+    expect(stack.err).toContain(`cd ${f.repo}`);
     const doc = run(f, ["doc", "x"], { env: { RISA_GONE_CWD: gone } });
     expect(doc.status, doc.err).toBe(0);
     expect(doc.out).toContain(`env RISA_GONE_CWD=${gone}\n`);

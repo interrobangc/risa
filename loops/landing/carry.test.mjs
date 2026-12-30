@@ -814,8 +814,8 @@ describe("a clean verdict carried over dev merges", () => {
       const v = checkDocs(pr(head, [reviewed, "completed"]));
       expect(v.state).toBe("stale");
       expect(v.carriedFrom).toBeUndefined();
-      expect(v.notCarried).toBe(
-        `${head.slice(0, 7)} isn't a merge of dev, and changes mine.txt, not only docs; mine.txt changed since, not only docs`,
+      expect(v.notCarried).toMatch(
+        new RegExp(`^${head.slice(0, 7)} isn't a merge of dev.*mine\\.txt.*mine\\.txt changed since`),
       );
     });
 
@@ -827,8 +827,8 @@ describe("a clean verdict carried over dev merges", () => {
       expect(check(json).state).toBe("stale");
       const v = checkDocs(json);
       expect(v).toMatchObject({ state: "clean", findings: [], carriedFrom: reviewed, carriedOver: "mixed" });
-      expect(verdictLine(v)).toBe(
-        `codex: clean on ${head.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}: only plain dev merges and docs commits since, the PR's code diff unchanged)`,
+      expect(verdictLine(v)).toContain(
+        `codex: clean on ${head.slice(0, 7)} (carried from ${reviewed.slice(0, 7)}:`,
       );
     });
 

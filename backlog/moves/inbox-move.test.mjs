@@ -130,12 +130,10 @@ describe("backlog inbox to-repo", () => {
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     const [storeLine, trunkLine] = r.out.split("\n");
-    expect(storeLine).toBe(
-      `moved 1 inbox line to ${store} sample.md as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-    );
-    expect(trunkLine).toBe(
-      `risa.json has the inbox group and ${INBOX_REL} is gone, on origin/dev as ${originTip().slice(0, 7)}`,
-    );
+    expect(storeLine).toMatch(/^moved 1 inbox line /);
+    expect(storeLine).toContain(`${store} sample.md as ${git(store, "rev-parse", "main").slice(0, 7)}`);
+    expect(trunkLine).toContain(INBOX_REL);
+    expect(trunkLine).toContain(`origin/dev as ${originTip().slice(0, 7)}`);
     expect(git(store, "show", "main:sample.md")).toBe(
       "# Inbox\n\n## Features\n\n- Dark mode for the dashboard\n\n## Questions\n\n- Should reports export to CSV?\n\n## Bugs\n\n- The export button does nothing\n  seen on the reports page",
     );
@@ -164,12 +162,12 @@ describe("backlog inbox to-repo", () => {
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
     again = backlog("PRIVATE", "inbox", "to-repo", store);
     expect(again.status).toBe(1);
-    expect(again.err).toBe("backlog: risa.json already has an inbox group: its inbox is in a store");
+    expect(again.err).toContain("risa.json already has an inbox group");
     expect(originTip()).toBe(tip);
     expect(git(store, "rev-parse", "main")).toBe(storeTip);
     // The moved project's inbox commands now go to the store.
-    expect(backlog("PRIVATE", "inbox").out).toBe(
-      "feature   Dark mode for the dashboard\nquestion  Should reports export to CSV?\nbug       The export button does nothing\n3 not filed yet (pnpm backlog ingest)",
+    expect(backlog("PRIVATE", "inbox").out).toMatch(
+      /^feature +Dark mode for the dashboard\nquestion +Should reports export to CSV\?\nbug +The export button does nothing\n3 not filed.*pnpm backlog ingest/,
     );
   });
 

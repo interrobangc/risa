@@ -144,9 +144,7 @@ describe("tooling-lint", () => {
       const r = run(versioned("0.1.2", ["v0.1.1", "v0.1.10"]));
       expect(r.status).toBe(1);
       expect(r.stdout).toBe("");
-      expect(r.stderr).toBe(
-        "tooling lint: package.json's version 0.1.2 is below the newest tag v0.1.10; bump it (a release bumps the version, then tags)\n",
-      );
+      expect(r.stderr).toMatch(/^tooling lint: .*0\.1\.2 is below the newest tag v0\.1\.10[^\n]*\n$/);
     });
 
     it("passes when the newest tag is equal to or below the version", () => {

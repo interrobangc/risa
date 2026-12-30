@@ -36,9 +36,9 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
     expect(r.stderr).toContain("has moved since prd/throwaway-x last synced");
     expect(r.stderr).toContain("changed web/a.ts");
     expect(r.stderr).toContain("land's sync stopped: finish the merge in");
-    expect(r.stderr).toContain(
-      `the clash: ${topic} fix(fixes-x): wave 9 a change to a, ${hotfix} Merge branch 'hotfix/a-fix' into dev (hotfix), ${feature} feat(other): a change to a, then `,
-    );
+    // Each of dev's commits on the file, newest first; the merge of a hotfix marked as one.
+    const clash = r.stderr.split("the clash: ")[1] ?? "";
+    expect(clash).toMatch(new RegExp(`^${topic} .*, ${hotfix} [^,]*\\(hotfix\\), ${feature} `));
     expect(r.stderr).not.toContain("prd check");
     expect(c.steps()).toEqual([]);
   });
@@ -94,8 +94,8 @@ exec ${JSON.stringify(realGit)} "$@"
       expect(r.stdout).toContain("judging it once more");
       expect(c.steps()).toEqual(["typegen", "typecheck", "typegen", "typecheck"]);
       // RISA-1482: Markdown both sides changed isn't shared, but the merge takes it.
-      expect(r.stdout).toContain(
-        "`dev` had 2 commits since the last sync, sharing no code file with it (the merge also took 1 Markdown file both changed: docs/a.md)",
+      expect(r.stdout).toMatch(
+        /`dev` had 2 commits .*sharing no code file.*1 Markdown file.*: docs\/a\.md\)/,
       );
       expect(r.stdout).not.toContain("sharing no file with it");
     });

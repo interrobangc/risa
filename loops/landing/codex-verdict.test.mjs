@@ -126,8 +126,8 @@ describe("codex-review verdict", () => {
       headSha: FIXED,
       unread: "more than one page of review threads",
     });
-    expect(verdictLine(v)).toBe(
-      "codex: not clean on 2783795: the review is too long to read whole (more than one page of review threads); read the PR on GitHub, then land with --no-review",
+    expect(verdictLine(v)).toMatch(
+      /^codex: not clean on 2783795: .*\(more than one page of review threads\).*--no-review/,
     );
   });
 

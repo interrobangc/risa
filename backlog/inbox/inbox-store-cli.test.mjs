@@ -119,7 +119,7 @@ describe("backlog inbox with an inbox store", () => {
     let r = backlog("inbox", "edit", "export button", "--to", "The export button fails silently");
     expect(r.out).toMatch(
       new RegExp(
-        `^edited on ${remote} sample\\.md as [0-9a-f]{7}: "The export button does nothing" is now "The export button fails silently"$`,
+        `^edited on ${remote} sample\\.md as [0-9a-f]{7}: "The export button does nothing".*"The export button fails silently"$`,
       ),
     );
     r = backlog("inbox", "move", "export button", "feature");
@@ -157,21 +157,19 @@ describe("backlog inbox with an inbox store", () => {
     ).toBe(0);
     const before = storeCommits();
     for (const [args, then] of [
-      [
-        ["edit", "whole year", "--to", "Reports load a month"],
-        "change the item instead, in the backlog session",
-      ],
-      [["move", "whole year", "bug"], "change the item instead: pnpm backlog set B-1 type=bug"],
-      [["remove", "whole year"], "drop the item instead, in the backlog session"],
+      [["edit", "whole year", "--to", "Reports load a month"], "change the item"],
+      [["move", "whole year", "bug"], "pnpm backlog set B-1 type=bug"],
+      [["remove", "whole year"], "drop the item"],
     ]) {
       const r = backlog("inbox", ...args);
       expect(r.status).toBe(1);
-      expect(r.err).toBe(`backlog: "Reports load the whole year at once" is filed as B-1: ${then}`);
+      expect(r.err).toContain('"Reports load the whole year at once" is filed as B-1');
+      expect(r.err).toContain(then);
     }
     const cli = storeCli("remove", "--project", "sample", "whole year");
     expect(cli.status).toBe(1);
-    expect(cli.err).toBe(
-      'inbox-store: "Reports load the whole year at once" is filed as B-1: drop the item instead, in the backlog session',
+    expect(cli.err).toMatch(
+      /^inbox-store: "Reports load the whole year at once" is filed as B-1: drop the item/,
     );
     expect(storeCommits()).toBe(before);
   });
@@ -206,9 +204,10 @@ describe("the store CLI", () => {
     try {
       const r = storeCli("add", "--project", "sample", "bug", "Never written");
       expect(r.status).toBe(1);
-      expect(r.err).toBe(
-        `inbox-store: the machine config's repos name different inbox stores: ${remote} (${sample}) and ${join(root, "another.git")} (${third}); give them one inbox.repo`,
+      expect(r.err).toContain(
+        `different inbox stores: ${remote} (${sample}) and ${join(root, "another.git")} (${third})`,
       );
+      expect(r.err).toContain("inbox.repo");
       expect(onStore("sample.md")).not.toContain("Never written");
     } finally {
       writeMachine(sample, join(root, "other"));

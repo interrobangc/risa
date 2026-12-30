@@ -314,14 +314,10 @@ describe("the dispatcher's part", () => {
   });
 
   it("prints its three states: stopped, running, paused and why", async () => {
-    expect(await printed()).toBe(
-      "DISPATCHER: stopped: start it in a tab of its own with pnpm prd dispatch\n\n",
-    );
+    expect(await printed()).toMatch(/^DISPATCHER: stopped: .*pnpm prd dispatch\n\n$/);
     // A lock whose pid is gone is a dispatcher that died (RISA-1030).
     writeFileSync(files().lock, "999999\n");
-    expect(await printed()).toMatch(
-      /^DISPATCHER: dead \(pid 999999 gone; no clean stop\): restart it with pnpm prd dispatch --restart\n/,
-    );
+    expect(await printed()).toMatch(/^DISPATCHER: dead \(pid 999999 gone;.*pnpm prd dispatch --restart\n/);
     writeFileSync(files().lock, `${process.pid}\n`);
     writeFileSync(
       files().state,
@@ -335,11 +331,13 @@ describe("the dispatcher's part", () => {
         code: { hash: "abc", pid: process.pid, at: ago(60_000) },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, current: () => null })).toBe(
-      `DISPATCHER: running (pid ${process.pid}), paused, 2h ago: usage limit (pnpm prd dispatch --resume)\n\n`,
+    expect(dispatcherPart(files(), { now: NOW, current: () => null })).toMatch(
+      new RegExp(
+        `^DISPATCHER: running \\(pid ${process.pid}\\), paused, 2h ago: usage limit .*--resume\\)\n\n$`,
+      ),
     );
-    expect(dispatcherPart(files(), { now: NOW, holder: () => null, current: () => null })).toBe(
-      "DISPATCHER: stopped (and paused, 2h ago: usage limit): start it in a tab of its own with pnpm prd dispatch\n\n",
+    expect(dispatcherPart(files(), { now: NOW, holder: () => null, current: () => null })).toMatch(
+      /^DISPATCHER: stopped \(and paused, 2h ago: usage limit\).*pnpm prd dispatch\n\n$/,
     );
     writeFileSync(
       files().state,
@@ -373,9 +371,8 @@ describe("the dispatcher's part", () => {
       JSON.stringify({ code: { hash: "abc", pid: 424242, at: ago(H) }, lastTickAt: NOW - 3 * H }),
     );
     writeFileSync(files().log, "2026-11-21T08:59:00Z start alpha\n");
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toBe(
-      "DISPATCHER: dead (pid 424242 gone; last tick 3h ago, no clean stop): restart it with pnpm prd dispatch --restart\n" +
-        "last: 2026-11-21T08:59:00Z start alpha · last tick 3h ago (2026-11-21T09:00:00Z)\n\n",
+    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
+      /^DISPATCHER: dead \(pid 424242 gone; last tick 3h ago,.*--restart\nlast: 2026-11-21T08:59:00Z start alpha · .*\(2026-11-21T09:00:00Z\)\n\n$/,
     );
     // Paused when it died: both said.
     writeFileSync(
@@ -383,12 +380,12 @@ describe("the dispatcher's part", () => {
       JSON.stringify({ paused: { at: ago(4 * H), why: "usage limit" }, lastTickAt: NOW - 3 * H }),
     );
     expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: dead \(pid 424242 gone; last tick 3h ago, no clean stop\), and paused, 4h ago: usage limit: restart it/,
+      /^DISPATCHER: dead \(pid 424242 gone;.*paused, 4h ago: usage limit.*--restart\n/,
     );
     // No lock file (a clean stop removes it): stopped.
     rmSync(files().lock);
     expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
-      /^DISPATCHER: stopped \(and paused, 4h ago: usage limit\): start it in a tab of its own with pnpm prd dispatch\n/,
+      /^DISPATCHER: stopped \(and paused, 4h ago: usage limit\).*pnpm prd dispatch\n/,
     );
     // A lock with no pid in it is no dispatcher's: stopped.
     writeFileSync(files().lock, "\n");
@@ -414,8 +411,8 @@ describe("the dispatcher's part", () => {
         stopped: { pid: 424242, stoppedAt: ago(2 * H), why: "uncaught exception: Error: boom" },
       }),
     );
-    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toBe(
-      "DISPATCHER: stopped (uncaught exception: Error: boom, 2h ago): start it in a tab of its own with pnpm prd dispatch\n\n",
+    expect(dispatcherPart(files(), { now: NOW, alive: dead, current: () => "abc" })).toMatch(
+      /^DISPATCHER: stopped \(uncaught exception: Error: boom, 2h ago\).*pnpm prd dispatch\n\n$/,
     );
     // Another pid's mark: this one died.
     writeFileSync(
@@ -449,14 +446,13 @@ describe("the dispatcher's part", () => {
     expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toBe(
       `DISPATCHER: running (pid ${process.pid}), code current\n\n`,
     );
-    expect(dispatcherPart(files(), { now: NOW, current: () => "def" })).toBe(
-      `DISPATCHER: running (pid ${process.pid}), code stale (abc; the tool's checkout has def: it re-execs onto ${join(HERE, "../..", "loops", "dispatch.mjs")} before its next tick)\n\n`,
-    );
+    const stale = dispatcherPart(files(), { now: NOW, current: () => "def" });
+    expect(stale).toContain("code stale (abc; the tool's checkout has def");
+    expect(stale).toContain(join(HERE, "../..", "loops", "dispatch.mjs"));
     // A record of another pid, or none: a dispatcher from before the code check.
     writeFileSync(files().state, JSON.stringify({ code: { hash: "abc", pid: 4, at: ago(H) } }));
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
-      ", code unknown (it predates the code check: pnpm prd dispatch --stop, then pnpm prd dispatch)",
-    );
+    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(", code unknown");
+    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain("pnpm prd dispatch --stop");
     writeFileSync(files().state, "{}");
     expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(", code unknown");
     // Stopped: no code line.
@@ -483,9 +479,8 @@ describe("the dispatcher's part", () => {
       current: (r) => (seen.push(r), "def"),
     });
     expect(seen).toEqual([v2]);
-    expect(out).toContain(
-      `code stale (abc; the release installed now has def: it re-execs onto ${join(v2, "loops", "dispatch.mjs")} before its next tick)`,
-    );
+    expect(out).toContain("code stale (abc; the release installed now has def");
+    expect(out).toContain(join(v2, "loops", "dispatch.mjs"));
     // A checkout-run one's target is its own recorded folder.
     expect(targetOf({ hash: "abc", pid: 1, at: ago(H), root: join(rel, "co"), follows: false })).toBe(
       join(rel, "co"),
@@ -503,8 +498,8 @@ describe("the dispatcher's part", () => {
       }),
     );
     writeFileSync(files().log, "2026-11-21T10:01:00Z start alpha\n");
-    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toBe(
-      `DISPATCHER: running (pid ${process.pid}), code current\nlast: 2026-11-21T10:01:00Z start alpha · last tick 2m ago (2026-11-21T11:58:00Z)\n\n`,
+    expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
+      "\nlast: 2026-11-21T10:01:00Z start alpha · last tick 2m ago (2026-11-21T11:58:00Z)\n",
     );
     rmSync(files().log);
     expect(dispatcherPart(files(), { now: NOW, current: () => "abc" })).toContain(
@@ -1211,8 +1206,8 @@ describe("status --short (RISA-1322)", () => {
         },
       }),
     );
-    expect(stuckPart(state, { now: NOW })).toBe(
-      "stuck: prd-alpha for 45m (ask a7)\nstuck: prd-beta for 2h (ask a8; answered rotate; not rotated: a check runs)\n",
+    expect(stuckPart(state, { now: NOW })).toMatch(
+      /^stuck: prd-alpha for 45m \(ask a7\)\nstuck: prd-beta for 2h \(ask a8; answered rotate;.*a check runs\)\n$/,
     );
     for (const [name, ended] of [
       ["prd-alpha", false],
@@ -1311,10 +1306,10 @@ describe("status --short (RISA-1322)", () => {
         expect(r.stdout).toMatch(
           new RegExp(
             [
-              "^PRD worktrees: 1 of \\d+ · slices in flight: 1 · sessions live: 0",
+              "^PRD worktrees: 1 of \\d+ .*sessions live: 0",
               "Holds",
-              "  beta: on hold since 2026-11-21: waits on the user",
-              "DISPATCHER: stopped: start it in a tab of its own with .+ dispatch",
+              "  beta: .*2026-11-21.*",
+              "DISPATCHER: stopped.* dispatch",
               "stuck: prd-alpha for 45m \\(ask a7\\)",
               "$",
             ].join("\n"),

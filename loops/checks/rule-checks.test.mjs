@@ -347,8 +347,8 @@ describe("nodeModulesTs", () => {
     expect(nodeModulesTs(repo(files(DOOR, required)), RUN)).toEqual([]);
     const early = 'require("./check-plan.ts");\nrequire("./commands/ts-hook.mjs");';
     expect(nodeModulesTs(repo(files(DOOR, early)), RUN).map((f) => f.path)).toContain(`./${DOOR}`);
-    expect(lines(nodeModulesTs(repo(files(DOOR, rest)), RUN))).toContain(
-      `node-modules-ts: ${DOOR}: is a door with no ts hook: Node won't strip its .ts's types under node_modules`,
+    expect(lines(nodeModulesTs(repo(files(DOOR, rest)), RUN))).toContainEqual(
+      expect.stringContaining(`node-modules-ts: ${DOOR}: is a door with no ts hook`),
     );
     const other = nodeModulesTs(repo(files("loops/a.mjs", hook + rest)), RUN);
     expect(other.map((f) => f.path)).toContain("./loops/a.mjs");

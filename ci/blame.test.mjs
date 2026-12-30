@@ -807,8 +807,10 @@ describe("blame names the failures before it compares (RISA-1438)", () => {
     const w = parentGreen(["docs/a.md"]);
     expect(await run(w)).toBe(2);
     expect(w.calls.some((c) => c.startsWith("git push"))).toBe(false);
-    expect(w.lines).toContain(
-      `  dev ${DEV.slice(0, 8)} has none; reading dev ${TRUNK_PARENT.slice(0, 8)}'s green unit verdict (only docs, tooling or CI lists since): no run`,
+    expect(w.lines).toContainEqual(
+      expect.stringContaining(
+        `dev ${DEV.slice(0, 8)} has none; reading dev ${TRUNK_PARENT.slice(0, 8)}'s green unit`,
+      ),
     );
     expect(w.lines.some((l) => l.startsWith("  not yet compared"))).toBe(false);
     expect(w.lines.some((l) => l.startsWith("  the branch's:") && l.includes(UNIT))).toBe(true);

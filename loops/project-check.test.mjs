@@ -117,7 +117,7 @@ describe("the project-data check", () => {
       "tools/brakes.txt": "# brakes\nweb/**\ncheck:smoke\n",
     });
     expect(problems(main)).toEqual([
-      "tools/quarantine.txt:3: quarantine: a line needs <file><TAB><test name><TAB><SAM-n>: b.test.mjs\tit works\tB-1",
+      expect.stringMatching(/^tools\/quarantine\.txt:3: quarantine: .*b\.test\.mjs\tit works\tB-1$/),
     ]);
     writeFileSync(join(main, "tools/brakes.txt"), "web/** db/**\n");
     expect(problems(main)).toContain("tools/brakes.txt:1: not one glob or check:<name>: web/** db/**");

@@ -207,8 +207,8 @@ describe("the worktree's adding", () => {
     const { f, did } = facts({ ...hotfix, ahead: () => 2, behind: () => 3 });
     expect(rules.worktreeAdd(f)).toEqual({ add: ["/r/.loops/hotfix-leak", "hotfix/leak"] });
     expect(did).toEqual([
-      "say hotfix/leak has 2 commit(s) of its own and is 3 commit(s) behind dev: kept as is; its land will merge dev",
-      "say branch hotfix/leak exists: checking it out (base dev ignored)",
+      expect.stringMatching(/^say hotfix\/leak has 2 commit.*3 commit.*behind dev: kept/),
+      expect.stringMatching(/^say branch hotfix\/leak exists: .*base dev ignored/),
     ]);
   });
 

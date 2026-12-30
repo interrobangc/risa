@@ -160,10 +160,10 @@ describe("checkBudget with the steps the check will run (RISA-1073)", () => {
   it("names the steps in its line", () => {
     const at = { mode: "slice", branch: "slice/x/1" };
     expect(describeBudget(checkBudget(log, { ...query, steps: ["check", "tooling"] }), at)).toMatch(
-      /^Check budget 11m20s \(from 5 passing slice runs on slice branches that ran check, tooling, median 5m40s/,
+      /^Check budget 11m20s \(from 5 passing slice runs .*check, tooling, median 5m40s/,
     );
     expect(describeBudget(checkBudget([], { ...query, steps: ["check", "tooling"] }), at)).toMatch(
-      /the hard limit: 0 passing slice run\(s\) on slice branches that ran check, tooling, under the 5 it needs/,
+      /hard limit: 0 passing slice run.*check, tooling, under the 5/,
     );
   });
 });
@@ -384,11 +384,11 @@ describe("hardLimit", () => {
 describe("describeBudget", () => {
   it("says where the budget came from", () => {
     const at = { mode: "slice", branch: "slice/x/1" };
-    expect(describeBudget(checkBudget(runs(Array(5).fill(400)), { ...query, load: 15 }), at)).toBe(
-      "Check budget 20m00s (from 5 passing slice runs on slice branches, median 6m40s, slowest 6m40s, ×1.50 for the load); silence limit 12m00s.",
+    expect(describeBudget(checkBudget(runs(Array(5).fill(400)), { ...query, load: 15 }), at)).toMatch(
+      /^Check budget 20m00s \(from 5 passing slice runs .*median 6m40s, slowest 6m40s, ×1\.50 for the load\); silence limit 12m00s\./,
     );
     expect(describeBudget(checkBudget([], query), at)).toMatch(
-      /^Check budget 20m00s \(the hard limit: 0 passing slice run\(s\) on slice branches, under the 5 it needs\)/,
+      /^Check budget 20m00s \(the hard limit: 0 passing slice run.*under the 5/,
     );
   });
 });

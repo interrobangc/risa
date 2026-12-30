@@ -184,7 +184,9 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     expect(r.code).toBe(0);
     expect(r.runs).toEqual([]);
     expect(r.lines).toEqual([
-      "tooling: the slice's unit step already ran and passed every one of loops/a.test.mjs loops/b.test.mjs, so the tooling step starts no Vitest",
+      expect.stringMatching(
+        /^tooling: .*already ran and passed .*loops\/a\.test\.mjs loops\/b\.test\.mjs.*no Vitest$/,
+      ),
     ]);
   });
 
@@ -213,7 +215,9 @@ describe("toolingStep with --ran (RISA-1369)", () => {
     expect(r.code).toBe(0);
     expect(r.runs).toEqual([]);
     expect(r.lines).toEqual([
-      "tooling: the slice's unit step already ran and passed loops/sessions/rotate.test.mjs, so the tooling step doesn't run it again",
+      expect.stringMatching(
+        /^tooling: .*already ran and passed loops\/sessions\/rotate\.test\.mjs, .*run it again$/,
+      ),
     ]);
   });
 

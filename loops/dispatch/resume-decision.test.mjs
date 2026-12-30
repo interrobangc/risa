@@ -80,7 +80,7 @@ describe("resumeDecision", () => {
         type: "open",
         session: "prd-a",
         worktree: "a",
-        why: "ended by the account swap: the carry-on prompt on the current account (not counted toward the reopen limit)",
+        why: expect.stringMatching(/account swap.*not counted toward the reopen limit/),
       },
     ]);
     const held = decide({ marks: [mark("prd-a", ahead)], sessions: [dead("prd-a")] });

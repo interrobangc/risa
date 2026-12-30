@@ -247,7 +247,7 @@ describe("the front door's hotfix: the name check and --item", () => {
     const r = prd("y", "--item", "B-1", "--by", "agent", "--open");
     expect(r.status, r.out).toBe(0);
     expect(opened()).toMatch(
-      /\$'prompt hotfix y B-1: Widget export drops the last row\\n\\nIts notes:\\n- .*Hotfix hotfix-x opened by agent/,
+      /\$'prompt hotfix y B-1: Widget export drops the last row\\n.*Hotfix hotfix-x opened by agent/,
     );
     const text = show("B-1");
     expect(text).toMatch(/^ {2}status: in-progress$/m);

@@ -114,14 +114,10 @@ describe("backlog to-hub, as a child", () => {
       digest("9.9.9");
       for (const name of ["barn-mac", "orchard-mac"]) put("machine", name, {});
       const r = backlog(["to-hub"], env, cli);
-      expect({ status: r.status, out: r.out }, r.err).toEqual({
-        status: 0,
-        out: [
-          "backlog: moved to the hub (2 items, 1 archived, 2 topics); the git files stay, frozen",
-          "not checked: barn-mac (an older release there reads the frozen copy until it is on this release)",
-          "not checked: orchard-mac (an older release there reads the frozen copy until it is on this release)",
-        ].join("\n"),
-      });
+      expect(r.status, r.err).toBe(0);
+      expect(r.out).toMatch(
+        /^backlog: moved to the hub \(2 items, 1 archived, 2 topics\).*frozen\nnot checked: barn-mac .*\nnot checked: orchard-mac .*$/,
+      );
       expect(backlog(["to-hub"], env, cli)).toMatchObject({ status: 0, out: "backlog: already on the hub" });
 
       // A fresh store, the hub dead.

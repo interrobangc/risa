@@ -66,9 +66,7 @@ esac
       expect(r.stderr).toBe("");
       expect(r.status).toBe(0);
       expect(r.stdout).toContain("- ⚠ docs/x.md: 900 bytes, budget 800 (land dev --head prd/throwaway-x)");
-      expect(r.stdout).toContain(
-        "- ⚠ warning: prd/throwaway-x grows a doc past its budget (the config's docBudget hook): trim it before land",
-      );
+      expect(r.stdout).toMatch(/⚠ warning: prd\/throwaway-x .*past its budget.*docBudget/);
       expect(r.stdout).toContain('Say **"land throwaway-x"**');
     });
 

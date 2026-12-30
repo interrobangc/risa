@@ -183,8 +183,10 @@ describe("a moved project's outage tick", () => {
 
   it("with no hub configured here, its line carries the backlog command's own words", async () => {
     const r = await tick({}, { STUB_BACKLOG_EXIT: "69", STUB_BACKLOG_ERR: NO_HUB });
-    expect(r.lines).toContain(
-      "backlog: orchard's backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json); running work is tended, nothing starts, plans or reopens",
+    expect(r.lines).toContainEqual(
+      expect.stringMatching(
+        /^backlog: orchard's backlog is on the hub.*hub\.url in ~\/\.risa\/machine\.json.*nothing starts/,
+      ),
     );
     expect(dstate().hubDown).toBe(true);
   });

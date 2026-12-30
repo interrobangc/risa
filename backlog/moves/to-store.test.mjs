@@ -460,8 +460,9 @@ describe("backlog to-store", () => {
     const doctor = backlog(["doctor"], { at: other, clones: "clones-other" });
     expect(doctor.status).toBe(1);
     expect(doctor.out).toContain(
-      `${stranded.slice(0, 7)}  is a backlog commit ("chore(backlog): B-1: note") not on origin/dev, whose backlog moved to the inbox store (${store}): it is stranded; redo it after the pickup (dev-sync)`,
+      `${stranded.slice(0, 7)}  is a backlog commit ("chore(backlog): B-1: note") not on origin/dev`,
     );
+    expect(doctor.out).toContain(`(${store}): it is stranded`);
   });
 });
 

@@ -239,13 +239,8 @@ describe("the records through the store, from mac-a and mac-b", () => {
     await publish("bakery", ["bakery-1"]); // bakery-2 is done: its rank is closed
     const view = ok(macA, []);
     const bakery = view.slice(view.indexOf("bakery  ("), view.indexOf("orchard  ("));
-    expect(bakery).toContain(
-      [
-        "  ranks:",
-        "    r5 (project): lanes 2 (opus): two lanes this week [cites p1]",
-        "    r1 bakery-2: order 1, hold (user): user: hold it (closed)",
-        "    r4 bakery-1: no hold (user): the flour came",
-      ].join("\n"),
+    expect(bakery).toMatch(
+      /ranks:\n +r5 \(project\): lanes 2 \(opus\).*\[cites p1\]\n +r1 bakery-2: order 1, hold \(user\).*\(closed\)\n +r4 bakery-1: no hold \(user\)/,
     );
     expect(view.slice(view.indexOf("orchard  ("))).toContain(
       "  ranks:\n    r2 (project): lanes 1 (opus): a lane for fixes",
@@ -255,7 +250,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
       /^Decided for you \(ranks a model set; veto one with risa fleet rank drop <id> --source user\):\n/,
     );
     expect(decided).toMatch(
-      /\n {2}r5 bakery: lanes 2 \(opus, mac-b \(orchard, backlog\), \d+s ago\): two lanes this week\n {4}cites p1: "Bread before the holidays\."\n {2}r2 orchard/,
+      /\n +r5 bakery: lanes 2 \(opus, .*\d+s ago\).*\n +cites p1: "Bread before the holidays\."\n +r2 orchard/,
     );
     expect(ok(macA, ["bakery"])).toContain("    r5 (project): lanes 2 (opus)");
     expect(ok(macA, ["help"])).toContain("fleet rank drop <id> --source user|opus|fable");

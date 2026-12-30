@@ -68,11 +68,11 @@ describe("the rank records", () => {
       'unknown source "haiku": a rank\'s source is user, opus, fable',
     );
     const user = set(noRanks, { topic: "bakery-2", order: 1, source: "user" }).ranks;
-    expect(refused(() => set(user, { topic: "bakery-2", hold: true, source: "opus" }))).toBe(
-      "r1 (bakery/bakery-2) was set by the user: a opus write can't replace it (the user changes or drops it)",
+    expect(refused(() => set(user, { topic: "bakery-2", hold: true, source: "opus" }))).toMatch(
+      /^r1 \(bakery\/bakery-2\) was set by the user: a opus write can't replace it/,
     );
-    expect(refused(() => dropRank(user, "r1", "fable"))).toBe(
-      "r1 (bakery/bakery-2) was set by the user: a fable drop can't remove it (the user changes or drops it)",
+    expect(refused(() => dropRank(user, "r1", "fable"))).toMatch(
+      /^r1 \(bakery\/bakery-2\) was set by the user: a fable drop can't remove it/,
     );
     expect(refused(() => dropRank(user, "r9", "user"))).toBe("no rank r9 (there are r1)");
   });

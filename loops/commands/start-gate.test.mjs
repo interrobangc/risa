@@ -425,8 +425,8 @@ exec '${process.execPath}' "$@"
     it("prints a busy load against the threshold", async () => {
       busy();
       try {
-        expect((await run("commands/ls.sh", [])).out).toContain(
-          "load gate: 5-minute load 9 over 4 (RISA_LOAD_BUSY): BUSY, checks wait up to 600s, slice starts don't wait",
+        expect((await run("commands/ls.sh", [])).out).toMatch(
+          /load gate: 5-minute load 9 over 4 \(RISA_LOAD_BUSY\): BUSY.*600s/,
         );
       } finally {
         quiet();

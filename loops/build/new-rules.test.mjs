@@ -176,15 +176,15 @@ describe("a topic flagged replan", () => {
   });
 
   it("refuses a flagged topic, passes one that isn't, and refuses when the check can't tell", () => {
-    expect(rules.replanRefusal({ topic: "shelf", code: 0, said: "" })).toBe(
-      "refused: shelf is flagged replan: land what is merged, then rotate (no new slice until it is replanned)",
+    expect(rules.replanRefusal({ topic: "shelf", code: 0, said: "" })).toMatch(
+      /^refused: shelf is flagged replan:/,
     );
     expect(rules.replanRefusal({ topic: "shelf", code: 3, said: "anything" })).toBe("");
-    expect(rules.replanRefusal({ topic: "shelf", code: 1, said: "Error: no module\n    at x" })).toBe(
-      "refused: can't tell whether shelf is flagged replan (commands/close-verdict.ts replan-close exited 1): Error: no module",
+    expect(rules.replanRefusal({ topic: "shelf", code: 1, said: "Error: no module\n    at x" })).toMatch(
+      /^refused: can't tell whether shelf .*replan-close exited 1\): Error: no module$/,
     );
-    expect(rules.replanRefusal({ topic: "shelf", code: 2, said: "" })).toBe(
-      "refused: can't tell whether shelf is flagged replan (commands/close-verdict.ts replan-close exited 2): ",
+    expect(rules.replanRefusal({ topic: "shelf", code: 2, said: "" })).toMatch(
+      /^refused: can't tell whether shelf .*replan-close exited 2\): $/,
     );
   });
 });
@@ -337,11 +337,11 @@ describe("a slice's plan", () => {
       "## Slice 2_x",
       "text ## Slice 2",
     ])
-      expect(section(text)).toBe(
-        'refused: slice shelf-2: no "Slice 2" section in the committed plan (prd/shelf:plans/shelf-plan.md); commit the plan first',
+      expect(section(text)).toMatch(
+        /^refused: slice shelf-2: no "Slice 2" section in the committed plan \(prd\/shelf:plans\/shelf-plan\.md\)/,
       );
-    expect(section("# Plan", "2", { fromStore: true, ref: "inbox store: shelf-plan.md" })).toBe(
-      'refused: slice shelf-2: no "Slice 2" section in the saved plan (inbox store: shelf-plan.md); save the plan first (backlog plans save shelf)',
+    expect(section("# Plan", "2", { fromStore: true, ref: "inbox store: shelf-plan.md" })).toMatch(
+      /^refused: slice shelf-2: .* saved plan \(inbox store: shelf-plan\.md\).*backlog plans save shelf/,
     );
   });
 
@@ -428,10 +428,10 @@ describe("a slice's side", () => {
   });
 
   it("is refused to a project that isn't Risa's own", () => {
-    const line =
-      "refused: slice shelf-2: Repo: tribble is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first";
     for (const self of ["", "false", "yes"])
-      expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self })).toBe(line);
+      expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self })).toMatch(
+        /^refused: slice shelf-2: Repo: tribble .*tool\.self/,
+      );
     expect(rules.sideRefusal({ topic: "shelf", n: "2", repo: "tribble", self: "true" })).toBe("");
   });
 

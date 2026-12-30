@@ -65,8 +65,8 @@ describe("claimsListed", () => {
     utimesSync(join(dir, CLAIMS_CACHE), savedAt / 1000, savedAt / 1000);
     const got = claimsListed({ hub: down, dir });
     expect(got).toMatchObject({ from: "cache", claims: LIVE, cachedAt: savedAt });
-    expect(cacheNote(got, { now: savedAt + 7 * 60_000 })).toBe(
-      "the hub can't serve the claims (connect ECONNREFUSED 127.0.0.1:1): the dispatcher's last list, saved 7m ago",
+    expect(cacheNote(got, { now: savedAt + 7 * 60_000 })).toMatch(
+      /hub can't serve the claims \(connect ECONNREFUSED 127\.0\.0\.1:1\).*saved 7m ago$/,
     );
   });
 

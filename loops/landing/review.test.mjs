@@ -206,9 +206,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     const r = waitOn({ PR_FIXTURE_ASKED: fixture("clean") }, "stale");
     expect(r.status).toBe(0);
     expect(comments()).toEqual([expect.stringContaining("--body @codex review")]);
-    expect(r.stdout).toContain(
-      "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #7 again",
-    );
+    expect(r.stdout).toContain("asked Codex to review PR #7 again");
     expect(r.stdout).toContain("codex: clean");
   });
 

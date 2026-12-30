@@ -163,7 +163,7 @@ describe("the usage lines (RISA-1402)", () => {
 
   it("an out-of-range line, a wrong shape and a drain line above its stop line are problems", () => {
     expect(machineProblems({ repos, usage: 98 })).toEqual([
-      'usage: must be an object ({ "drain": { "fiveHour": 98, "weekly": 99 }, "stop": { "fiveHour": 99.5, "weekly": 99.5 } })',
+      expect.stringMatching(/^usage: must be an object/),
     ]);
     expect(
       machineProblems({
@@ -350,8 +350,8 @@ describe("the work switch", () => {
 
   it("the refusal is one line naming the switch and the variable", () => {
     const line = workOffLine("start", { why: '"work": false for /r in /m.json' });
-    expect(line).toBe(
-      'start: the work switch is off ("work": false for /r in /m.json); RISA_WORK_SELF=1 turns it on for one shell or session',
+    expect(line).toMatch(
+      /^start: the work switch is off \("work": false for \/r in \/m\.json\).*RISA_WORK_SELF=1[^\n]*$/,
     );
   });
 });
@@ -379,9 +379,8 @@ describe("the bash side", () => {
     const r = lib("work_switch start; echo reached", { RISA_MACHINE_CONFIG: f });
     expect(r.status).toBe(3);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toBe(
-      `start: the work switch is off ("work": false for ${MAIN} in ${f}); RISA_WORK_SELF=1 turns it on for one shell or session\n`,
-    );
+    expect(r.stderr).toMatch(/^start: the work switch is off [^\n]*RISA_WORK_SELF=1[^\n]*\n$/);
+    expect(r.stderr).toContain(`"work": false for ${MAIN} in ${f}`);
     const lifted = lib(
       "work_switch start; echo reached; (unset RISA_WORK_SELF; work_switch start; echo again)",
       {

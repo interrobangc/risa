@@ -316,10 +316,8 @@ describe("label and flavorLine", () => {
 
   it("writes the session's own narration to the pack's log, the starfleet captain's log (RISA-1041)", () => {
     const line = flavorLine("backlog", { rank: "Admiral", name: "Morrow" });
-    expect(line).toContain("narration of your own work as an entry in your captain's log");
-    expect(line).toContain(
-      "address the user as Fleet Admiral only when speaking to them directly (an answer to their message, a question to them)",
-    );
+    expect(line).toContain("captain's log");
+    expect(line).toMatch(/Fleet Admiral only when speaking to them directly/);
   });
 
   it("keeps a plain report voice, no log wording, for a pack with no log", () => {

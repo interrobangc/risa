@@ -128,8 +128,8 @@ describe("a start", () => {
     };
     const { did, lines, state } = start({ launched: said(false, "failed (exit 1): no such model"), read });
     expect(did).toEqual(["account", "make", "spend", "launch", "adopt", "undo", "unplace", "keep go"]);
-    expect(lines.at(-1)).toBe(
-      "  prd-ebb: its launch failed (failed (exit 1): no such model), so nothing started (failure 1 of 2; a later tick retries); ebb removed; its claim dropped",
+    expect(lines.at(-1)).toMatch(
+      /prd-ebb: its launch failed \(failed \(exit 1\): no such model\).*failure 1 of 2.*ebb removed; its claim dropped$/,
     );
     expect(state.standing).toEqual({});
   });

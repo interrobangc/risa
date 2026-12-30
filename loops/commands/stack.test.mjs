@@ -846,9 +846,8 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       const r = await underClaude("u", join(loops, "u"));
       expect(r.signal).toBeNull();
       expect(r.code).toBe("1");
-      expect(r.out).toContain(
-        `rm: this shell is inside u, which rm would delete under it; run instead: cd ${main} && pnpm prd rm u && pnpm prd end`,
-      );
+      expect(r.out).toContain("rm: this shell is inside u,");
+      expect(r.out).toContain(`cd ${main} && pnpm prd rm u && pnpm prd end`);
       expect(existsSync(join(loops, "u"))).toBe(true);
       // Another session's claude, in a folder of it: no end in the line, and its options kept.
       const other = await underClaude("u --keep-branch", join(loops, "u", "plans"), "backlog");

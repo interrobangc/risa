@@ -396,8 +396,8 @@ describe("a failed process inspection", () => {
     const out = [{ ref: "ci/full/prd-t", name: "prd-t", sha: "a", run: 7, url: "https://ci.example/7" }];
     let lists = sortFacts(facts(none, () => out));
     expect(lists.safe.some((f) => f.target === "t-1")).toBe(false);
-    expect(t1(lists)?.why).toBe(
-      "slice/t/1 is merged into prd/t, but its topic's run has no verdict: ci/full/prd-t (https://ci.example/7)",
+    expect(t1(lists)?.why).toMatch(
+      /^slice\/t\/1 is merged into prd\/t, .*no verdict: ci\/full\/prd-t \(https:\/\/ci\.example\/7\)$/,
     );
     lists = sortFacts(facts(none, () => null));
     expect(t1(lists)?.why).toMatch(/GitHub can't be read/);
@@ -488,7 +488,7 @@ describe("no TRUNK set", () => {
       expect(u1).toMatchObject({ kind: "branch", how: "git branch -d slice/u/1" });
       expect(safe.some((f) => f.target === "t-1")).toBe(false);
       expect(kept.find((f) => f.target === "t-1")?.why).toMatch(
-        /^slice\/t\/1 is merged .*, but its processes are unknown \(lsof failed, exit 3: lsof: kernel says no\)$/,
+        /^slice\/t\/1 is merged .*unknown \(lsof failed, exit 3: lsof: kernel says no\)$/,
       );
     } finally {
       writeFileSync(lsof, IDLE_LSOF);

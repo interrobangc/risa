@@ -87,12 +87,9 @@ describe("retrySignal", () => {
     expect(hash(three)).toBe(hash(two));
     expect(two?.what).toContain("push");
     expect(two?.what).not.toMatch(/\d/);
-    expect(two?.evidence).toBe(
-      `${BRANCH}: 2 failed attempts since its last landing, stopped at merge (exit 1), push (exit 3)`,
-    );
-    expect(three?.evidence).toBe(
-      `${BRANCH}: 3 failed attempts since its last landing, stopped at merge (exit 1), push (exit 3), push (exit ?)`,
-    );
+    expect(two?.evidence).toMatch(/: 2 failed .*merge \(exit 1\), push \(exit 3\)$/);
+    expect(three?.evidence).toMatch(/: 3 failed .*merge \(exit 1\), push \(exit 3\), push \(exit \?\)$/);
+    for (const said of [two, three]) expect(said?.evidence.startsWith(`${BRANCH}: `)).toBe(true);
   });
 });
 

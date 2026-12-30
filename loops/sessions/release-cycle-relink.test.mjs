@@ -128,7 +128,9 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     const left = cycleSessions({ main, root: next, env: f.env, live, ...landings(main, true), out });
     expect(left.map((a) => [a.kind, a.action])).toEqual([["coordinator", "left"]]);
     expect(lines).toEqual([
-      "release-cycle coordinator: left on v1.0.0 (its prompt changed in v1.1.0, but a landing is under way; cycled once it ends)",
+      expect.stringMatching(
+        /^release-cycle coordinator: left on v1\.0\.0 \(.*v1\.1\.0.*landing is under way/,
+      ),
     ]);
     expect(f.calls()).toEqual([]);
     expect(readRecord(join(main, ".loops", ".sessions"), "coordinator")?.release).toBe("1.0.0");
@@ -230,7 +232,9 @@ describe("a new release cycles a managed tender and coordinator on an older prom
     expect(acts.map((a) => [a.kind, a.action])).toEqual([["tender", "left"]]);
     expect(f.calls()).toEqual([]);
     expect(lines).toEqual([
-      `release-cycle tender (${alpha}): on v1.0.0; its dispatcher cycles it onto v1.1.0 on its next tick if its prompt changed (not while paused, draining or limited)`,
+      expect.stringContaining(
+        `release-cycle tender (${alpha}): on v1.0.0; its dispatcher cycles it onto v1.1.0`,
+      ),
     ]);
     expect(readRecord(join(alpha, ".loops", ".sessions"), "tender")?.release).toBe("1.0.0");
   });

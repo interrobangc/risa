@@ -232,7 +232,7 @@ describe("a due rerun at --handoff (RISA-3285)", () => {
       return String(r.stdout);
     };
     expect(said()).toMatch(
-      /the check failed twice \(2026-12-08T10:00:00Z, 2026-12-08T11:00:00Z\): run .* slice T 4 --redo check-failed-twice/,
+      /check failed twice \(2026-12-08T10:00:00Z, 2026-12-08T11:00:00Z\).* slice T 4 --redo check-failed-twice/,
     );
     await recordRedo(main, "T", 4, "check-failed-twice", { env, rows: [] });
     expect(said()).not.toContain("--redo");

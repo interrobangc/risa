@@ -98,10 +98,10 @@ describe("timeGate", () => {
       expect(at(4, end, 400)).toMatchObject({ verdict: "warn", quiet: true });
     }
     expect(at(4, 25, 200).lines).toEqual([
-      "Time gate quick: 3m20s (200 s); aim 5m00s, cutoff 6m00s (load 4 at the start, 25 at the end): ok.",
+      expect.stringMatching(/^Time gate quick: 3m20s \(200 s\).*: ok\.$/),
     ]);
-    expect(at(4, 25, 330).lines[0]).toBe(
-      "Time gate quick: 5m30s (330 s); aim 5m00s, cutoff 6m00s (load 4 at the start, 25 at the end): WARN, 30 s past the aim.",
+    expect(at(4, 25, 330).lines[0]).toMatch(
+      /^Time gate quick: 5m30s \(330 s\); aim 5m00s, cutoff 6m00s \(load 4 .* 25 .*\): WARN, 30 s past/,
     );
     expect(at(4, null).lines[0]).toContain(
       "(load 4 at the start, unread at the end): WARN, 40 s past the cutoff.",
@@ -121,7 +121,7 @@ describe("timeGate", () => {
       expect(r).toMatchObject({ verdict: "unjudged", quiet: false });
       expect(r.lines).toHaveLength(1);
       expect(r.lines[0]).toMatch(
-        /^Time gate quick: 6m40s \(400 s\).*: not judged \(load .* at the start, .* at the end; quiet is a start load of at most 10 on 10 cores\)\.$/,
+        /^Time gate quick: 6m40s \(400 s\).*: not judged \(load .*at most 10 on 10 cores\)\.$/,
       );
     }
     expect(at(25, 4).lines[0]).toContain("load 25 at the start, 4 at the end");

@@ -422,9 +422,7 @@ describe("pnpm prd bye", () => {
         expect(existsSync(wt)).toBe(false);
         expect(r.code, r.out).toBe("3");
         expect(r.out).toContain("bye: prd-h (prd) has 1 open thing; nothing was closed:");
-        expect(r.out).toContain(
-          "a branch not merged into the trunk: prd/h (1 commit never landed) (land it (pnpm prd land h), or hand it off)",
-        );
+        expect(r.out).toMatch(/not merged into the trunk: prd\/h \(1 commit never landed\).*pnpm prd land h/);
       } finally {
         git(main, "branch", "-q", "-D", "prd/h");
       }

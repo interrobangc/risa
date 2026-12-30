@@ -302,9 +302,7 @@ describe("pnpm prd rotate", { timeout: scaledWait(60_000) }, () => {
         const log = runLog();
         let r = run("sessions/rotate.sh", ["s"], { ...storeEnv, ...log.env });
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain(
-          "rotate: s's plan has unsaved changes (plan): pnpm backlog plans save s first, so the fresh session reads where you are",
-        );
+        expect(r.stderr).toMatch(/rotate: s's plan has unsaved changes .*pnpm backlog plans save s/);
         expect(log.rotations()).toEqual([
           expect.objectContaining({ topic: "s", name: "prd-s", outcome: "refused", line: r.stderr.trim() }),
         ]);
@@ -689,9 +687,7 @@ Intro.
         await rotatesAsNow();
         const r = run("commands/rm.sh", ["rp", "--replan"]);
         expect(r.status).toBe(1);
-        expect(r.stderr).toContain(
-          "rm --replan: prd/rp has 2 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",
-        );
+        expect(r.stderr).toMatch(/rm --replan: prd\/rp has 2 commit.*Markdown.*nothing was removed/);
         expect(existsSync(rpDir())).toBe(true);
       } finally {
         process.kill(pid, "SIGTERM");
@@ -717,7 +713,7 @@ Intro.
         const r = run("sessions/rotate.sh", ["rp"], log.env);
         expect(r.status).toBe(1);
         expect(r.stderr).toMatch(
-          /rm --replan: prd\/rp's 1 commit\(s\) past its last landing didn't merge into dev \(error: .*would be overwritten by merge.*\); nothing was removed/,
+          /prd\/rp's 1 commit.*didn't merge into dev \(error: .*would be overwritten by merge.*nothing was removed/,
         );
         expect(r.stderr).toContain("rotate: closing rp for a replan failed (above); prd-rp was left running");
         expect(r.stdout).not.toContain("Closing prd-rp for a replan");

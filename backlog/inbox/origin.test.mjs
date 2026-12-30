@@ -398,7 +398,7 @@ describe("inbox edit and remove", () => {
     let r = cli(["inbox", "edit", "for", "the", "calendar", "--to", "Dark mode for the agenda"], off);
     expect(r.status, r.err).toBe(0);
     expect(r.out).toMatch(
-      /^edited on origin\/dev as [0-9a-f]{7}: "Dark mode for the calendar" is now "Dark mode for the agenda"$/,
+      /^edited on origin\/dev as [0-9a-f]{7}: "Dark mode for the calendar".*"Dark mode for the agenda"$/,
     );
     expect(onOrigin()).toContain(
       "- Dark mode for the agenda\n  and the timeline\n- Dark mode for the settings",

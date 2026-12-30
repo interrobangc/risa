@@ -159,8 +159,8 @@ describe("with the hub up", () => {
   it("exits 1, the row written, when the digest's machine has no follower mark", () => {
     const r = run({ pause: "frost", project: "orchard" });
     expect(r.code).toBe(1);
-    expect(r.text.split("\n").at(-1)).toBe(
-      "orchard's dispatcher on pantry (release 0.9.1) hasn't shown it reads the hub's pause: run this on pantry too",
+    expect(r.text.split("\n").at(-1)).toMatch(
+      /^orchard's dispatcher on pantry \(release 0\.9\.1\) .*run this on pantry/,
     );
     expect(onHub("orchard")).toMatchObject({ why: "frost" });
   });

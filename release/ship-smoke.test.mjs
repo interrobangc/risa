@@ -119,7 +119,7 @@ describe("smoke", () => {
       const notes = r.out.split("\n").filter((l) => l.startsWith("note: "));
       expect(notes).toEqual([
         expect.stringMatching(
-          /^note: this machine's account links, not the release's: accounts: personal: skip {2}.*\/projects\/-x\/memory: a real folder, not replaced/,
+          /^note: .*account links.*accounts: personal: skip +.*\/projects\/-x\/memory: a real folder/,
         ),
       ]);
       expect(r.out).toContain(`install=${dir}\n`);

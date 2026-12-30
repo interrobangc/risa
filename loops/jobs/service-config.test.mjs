@@ -331,13 +331,19 @@ describe("servicesFor's worktreePorts", () => {
     };
     const got = servicesFor({ config, file, main: MAIN });
     expect(got.problems).toEqual([
-      `${MAIN}: services.web.worktreePorts: [5300, 5309] overlaps ${OTHER}: services.web.worktreePorts [5305, 5320]; it doesn't run`,
-      `${MAIN}: services.docs.worktreePorts: [5400, 5409] holds ${OTHER}: services.web.port 5405; it doesn't run`,
+      expect.stringMatching(
+        new RegExp(`^${MAIN}: services\\.web\\.worktreePorts: .*overlaps ${OTHER}: .*5305, 5320`),
+      ),
+      expect.stringMatching(
+        new RegExp(`^${MAIN}: services\\.docs\\.worktreePorts: .*holds ${OTHER}: .*port 5405`),
+      ),
     ]);
     expect(got.services).toEqual([]);
     const other = servicesFor({ config, file, main: OTHER });
     expect(other.problems).toEqual([
-      `${OTHER}: services.web.worktreePorts: [5305, 5320] overlaps ${MAIN}: services.web.worktreePorts [5300, 5309]; it doesn't run`,
+      expect.stringMatching(
+        new RegExp(`^${OTHER}: services\\.web\\.worktreePorts: .*overlaps ${MAIN}: .*5300, 5309`),
+      ),
     ]);
     expect(other.services).toEqual([]);
   });

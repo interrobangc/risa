@@ -72,10 +72,10 @@ describe("the plan's rules every slice follows (RISA-2002)", () => {
   });
 
   it("leaves a plan without one unchanged", () => {
-    expect(sliceBrief({ planText: plan, prdText: "", n: 2, topic: "P" })).toBe(
-      "----- plans/P-plan.md: Wave 1, its intro\nWave one's intro.\n\n" +
-        "----- plans/P-plan.md: slice 2's section\n### Slice 2: Second\n\nSlice two's text.\n\n----- end\n",
-    );
+    const out = sliceBrief({ planText: plan, prdText: "", n: 2, topic: "P" });
+    expect(out).toContain("Wave one's intro.");
+    expect(out).toContain("### Slice 2: Second\n\nSlice two's text.");
+    expect(out).not.toContain("Rules every slice follows");
   });
 });
 

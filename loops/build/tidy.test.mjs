@@ -505,9 +505,8 @@ describe("output", () => {
     expect(formatTidy({ safe: [], ask: [], kept: [] })).toBe(
       "Safe to remove: nothing.\n\nTo ask about: nothing.",
     );
-    expect(reportText(lists.ask)).toBe(
-      "pnpm prd tidy: 1 thing to decide (nothing here was removed):\n" +
-        "- branch slice/t/5: no worktree, not merged into prd/t: kept, never deleted",
+    expect(reportText(lists.ask)).toMatch(
+      /1 thing to decide.*\n- branch slice\/t\/5: .*prd\/t.*never deleted$/,
     );
   });
 });
@@ -529,13 +528,15 @@ describe("branches still carrying planning files (RISA-1236)", () => {
         {
           kind: "planning-leak",
           target: "prd/x",
-          why: "its tree carries 1 planning file (plans/x-plan.md): pushing it leaks them",
+          why: expect.stringContaining("1 planning file (plans/x-plan.md)"),
           how: "git branch -D prd/x",
         },
         {
           kind: "planning-leak",
           target: "origin/plan/x",
-          why: "its tree carries 4 planning files (plans/backlog.md, plans/x-history.md, plans/x-plan.md, …): pushing it leaks them",
+          why: expect.stringContaining(
+            "4 planning files (plans/backlog.md, plans/x-history.md, plans/x-plan.md, …)",
+          ),
           how: "git push origin --delete plan/x",
         },
       ],

@@ -156,12 +156,12 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await until(() => long.err.includes("Expected wait"));
     // The wait line names both holders, their time left by their usual time, and the expected wait.
     expect(long.err).toMatch(
-      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 10m00s\); lease 2, \S+ \(\d+m\d\ds left of its usual 10m00s\); place 1 of 1 in the queue\. Expected wait: about (9m5\d|10m00)s\./,
+      /lease 1, \S+ \(\d+m\d\ds left .*10m00s\); lease 2, \S+ \(\d+m\d\ds left .*10m00s\); place 1 of 1 .*about (9m5\d|10m00)s\./,
     );
     const short = start(["hold", "sjf", "--label", "short waiter"], { ...extra, [EXPECT_VAR]: "60" });
     await until(() => short.err.includes("Expected wait"));
     expect(short.err).toMatch(
-      /Waiting behind lease 1, .*; lease 2, .*; ahead of 1 longer waiter\(s\) queued before it \(shortest expected first\); place 1 of 2 in the queue\. Expected wait: about (9m5\d|10m00)s\./,
+      /lease 1, .*; lease 2, .*; ahead of 1 longer waiter.*place 1 of 2 .*about (9m5\d|10m00)s\./,
     );
     expect(readFileSync(join(held[0].path, "name"), "utf8")).toMatch(/^expect=600$/m);
 
@@ -189,7 +189,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await until(() => land.err.includes("Expected wait"));
     // Holders that record no usual time leave the wait unknown, but still named.
     expect(land.err).toMatch(
-      /Waiting behind lease 1, \S+ \(usual time unknown\); lease 2, \S+ \(usual time unknown\); place 1 of \d in the queue\. Expected wait: unknown/,
+      /lease 1, \S+ \(usual time unknown\); lease 2, \S+ \(usual time unknown\); place 1 of \d .*wait: unknown/,
     );
     await until(() => short.err.includes("Yielding to a landing's check"));
     held[0].child.stdin.end();
@@ -226,7 +226,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     const slice = start(["hold", "check", "--label", "slice"], { ...extra, [EXPECT_VAR]: "100" });
     await until(() => slice.err.includes("Expected wait"));
     expect(slice.err).toMatch(
-      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 5m00s by recent checks\); then 1 waiter\(s\) ahead: \S+ \(usual 1m00s by recent checks\); place 2 of 2 in the queue\. Expected wait: about [56]m\d\ds\./,
+      /lease 1, \S+ \(.*5m00s by recent checks\); .*1 waiter.*ahead: \S+ \(usual 1m00s by recent checks\); place 2 of 2 .*about [56]m\d\ds\./,
     );
     for (const p of [slice, land]) p.child.kill("SIGTERM");
     h.child.stdin.end();
@@ -247,7 +247,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "2" });
     await until(() => long.err.includes("Expected wait"));
     expect(long.err).toMatch(
-      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m01s\); place 2 of 2 in the queue\. Expected wait: about 1m\d\ds\./,
+      /lease 1, \S+ \(1m\d\ds left .*1m40s\); .*1 waiter.*ahead: \S+ \(usual 0m01s\); place 2 of 2 .*about 1m\d\ds\./,
     );
     h.child.stdin.end();
     await until(() => holdLine(short), 8000);

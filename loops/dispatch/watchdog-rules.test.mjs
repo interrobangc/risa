@@ -304,7 +304,7 @@ describe("decide", () => {
     expect(decide(facts({ dispatcher: { ...live(5 * 60), staleS: 120 } })).action).toBe("recover");
     const failed = { since: NOW - 24 * 60 * MIN, failures: 1, lastAttempt: NOW - 5 * MIN };
     expect(decide(facts({ dispatcher: live(20 * 60), state: failed })).reason).toMatch(
-      /^backing off after 1 failed recover, until 2026-11-24 12:05Z \(the dispatcher's pid 4242 is alive but last ticked 20 min ago\)/,
+      /^backing off after 1 failed recover, until 2026-11-24 12:05Z \(.*pid 4242 .*20 min ago\)/,
     );
   });
 

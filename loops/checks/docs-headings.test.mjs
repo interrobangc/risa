@@ -212,7 +212,9 @@ describe("unpinnedDocs (RISA-1368)", () => {
 
   it("names a doc with no LAST_HEADINGS entry and where to add it", () => {
     expect(unpinnedDocs(docsDir({ "brand-new.md": "# New\n\n## Only\n" }))).toEqual([
-      "loops/docs/brand-new.md: no pinned last heading (add it to LAST_HEADINGS in loops/checks/docs-headings.ts)",
+      expect.stringMatching(
+        /^loops\/docs\/brand-new\.md: .*LAST_HEADINGS in loops\/checks\/docs-headings\.ts/,
+      ),
     ]);
   });
 

@@ -82,7 +82,7 @@ describe("dueLine", () => {
     expect(dueLine({ ...r, open: 2, blocked: 0 })).toBe("checkpoint due: alpha-more (follows alpha)");
     expect(dueLine({ ...r, open: 0, blocked: 1 })).toBe("checkpoint due: alpha-more (follows alpha)");
     expect(dueLine({ ...r, open: 0, blocked: 0 })).toMatch(
-      /^checkpoint due: alpha-more \(follows alpha\) — NO ITEMS: file the parts it follows up .* into alpha-more before its checkpoint/,
+      /^checkpoint due: alpha-more \(follows alpha\).*NO ITEMS.*into alpha-more/,
     );
   });
 });

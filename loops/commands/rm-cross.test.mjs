@@ -175,9 +175,8 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     const s = sideTopic("t2", { merged: false });
     const r = rmSides(["t2"]);
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(
-      `rm: side side's feature/${HOME}-t2 isn't merged into its main yet (${side}): land it there first, or pass --force; nothing was removed`,
-    );
+    expect(r.stderr).toContain(`rm: side side's feature/${HOME}-t2 isn't merged into its main yet (${side})`);
+    expect(r.stderr).toContain("--force");
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t2")]) expect(existsSync(p), p).toBe(true);
   });
 

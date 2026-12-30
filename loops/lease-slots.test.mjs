@@ -38,7 +38,7 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     const short = await hold("check", "short one", { ...extra, [EXPECT_VAR]: "60" });
     expect(short.n).toBe(3);
     expect(short.err).toMatch(
-      /The 2 shared check leases are taken or queued for; as a short check \(usual 1m00s, under 3m00s\), took check lease 3, the short checks' own\./,
+      /2 shared check leases are taken or queued for.*short check \(usual 1m00s, under 3m00s\), took check lease 3/,
     );
     // A long taker waits: the short checks' slot isn't for it.
     const long = start(["hold", "check", "--label", "long waiter"], { ...extra, [EXPECT_VAR]: "600" });
@@ -151,7 +151,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
   const IDLE = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.00" };
   const BUSY = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.50" };
   const LOAD_FREE =
-    /The 2 shared check leases are taken and the 1-minute load leaves (\d+) of 8 cores free: took load-free check slot (\d+)\./;
+    /2 shared check leases are taken .*leaves (\d+) of 8 cores free: took load-free check slot (\d+)\./;
   const fill = async (name, load = IDLE) => {
     const extra = { [ROOT_VAR]: join(root, name, "leases") };
     const held = await holdAll("check", ["one", "two"], { ...extra, ...load });

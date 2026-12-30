@@ -363,15 +363,15 @@ describe("risa fleet budget through the store, from mac-a and mac-b", () => {
     );
     const view = ok(macA, []);
     const line =
-      "  budget: b2 personal: 3 lanes (opus): a quiet week; bakery share 1, running 1; orchard no share, running 2";
+      / +budget: b2 personal: 3 lanes \(opus\).*bakery share 1, running 1; orchard no share, running 2$/m;
     const bakery = view.slice(view.indexOf("bakery  ("), view.indexOf("orchard  ("));
-    expect(bakery).toContain(`  lanes: 1 (bakery-1)\n${line}\n`);
-    expect(view.slice(view.indexOf("orchard  ("))).toContain(line);
+    expect(bakery).toMatch(new RegExp(`  lanes: 1 \\(bakery-1\\)\\n${line.source}`, "m"));
+    expect(view.slice(view.indexOf("orchard  ("))).toMatch(line);
     const decided = view.slice(view.indexOf("Decided for you"));
     expect(decided).toMatch(
-      /^Decided for you \(ranks and budgets a model set; veto one with risa fleet rank drop <id> --source user, or risa fleet budget <account> --drop --source user\):\n {2}b2 budget personal: 3 lanes \(opus, mac-b \(orchard, backlog\), \d+s ago\): a quiet week\n/,
+      /^Decided for you \(.*rank drop .*budget .*--drop.*\):\n +b2 budget personal: 3 lanes \(opus, .*\d+s ago\): a quiet week\n/,
     );
-    expect(ok(macA, ["bakery"])).toContain(line);
+    expect(ok(macA, ["bakery"])).toMatch(line);
     expect(ok(macA, ["help"])).toContain("fleet budget <account> --drop --source user|opus|fable");
     // The user's own replace takes it out of Decided for you.
     expect(ok(macA, ["budget", "personal", "3", "--why", "as the model said", "--source", "user"])).toMatch(

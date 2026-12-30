@@ -164,9 +164,7 @@ describe("the tick pushes a headless session's question", () => {
   it("a helper that didn't start leaves it unpushed, and the next tick sends it", () => {
     fileTwo();
     const out = ok(["--once"], { STUB_BG_FAIL: "dispatch-push" });
-    expect(out).toContain(
-      "push: dispatch-push didn't start for a2 (tried again next tick): headless: dispatch-push didn't start headless: stub: --bg refused",
-    );
+    expect(out).toMatch(/push: dispatch-push didn't start for a2 .*stub: --bg refused/);
     expect(helperStarts()).toHaveLength(1);
     expect(askFile("a2")).not.toHaveProperty("pushedAt");
     expect(ok(["--once"])).toContain("push: pushed a2 (x) for prd-x");

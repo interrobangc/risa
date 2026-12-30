@@ -860,7 +860,9 @@ describe("a moved project without its hub", () => {
         expect(r).toEqual({
           status: 69,
           out: "",
-          err: "backlog: sample's backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json)",
+          err: expect.stringMatching(
+            /^backlog: sample's backlog is on the hub .*hub\.url in ~\/\.risa\/machine\.json/,
+          ),
         });
       }
     },

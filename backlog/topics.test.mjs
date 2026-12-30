@@ -54,7 +54,7 @@ describe("parseRegistry", () => {
     expect(r.format === "old" && r.rows[2].hot).toBe("`loops/`, the a|b form");
     expect(reg.parseRegistry(FORM, "# Backlog\n\nNo table.").format).toBe("none");
     expect(() => reg.rowsOf(FORM, OLD)).toThrow(
-      /old prose form \(PRD \| Doc \| Depends on \| Hot files\); the tooling reads only the registry's columns \(PRD \| Flags \| After \| Hot files \| Doc and notes\)/,
+      /old prose form .*PRD \| Flags \| After \| Hot files \| Doc and notes/,
     );
   });
 
@@ -377,8 +377,8 @@ describe("findings", () => {
 
   it("finds an After topic with no row, and an unknown flag", () => {
     expect(problems([row("a", { after: ["ghost"], flags: ["paused"] })])).toEqual([
-      'a: has an unknown flag "paused" (flags: hold, done, standing, alone, plan-skeptic-fable, code-skeptic-fable, skeptic-fable, design-fable, builder-fable, replan, draft, lander, no-card-wait, builder, slices)',
-      'a: comes after "ghost", which has no row in the PRD table',
+      expect.stringMatching(/^a: has an unknown flag "paused" \(flags: hold, done, /),
+      expect.stringMatching(/^a: comes after "ghost", .*no row/),
     ]);
   });
 

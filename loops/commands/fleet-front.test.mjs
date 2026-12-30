@@ -183,7 +183,7 @@ describe("risa fleet", () => {
     expect(out).not.toContain("bakery-0");
     expect(out).toContain("  next: start bakery-2 (a slot is free)");
     expect(out).toMatch(
-      /bakery-a7 \(question, bakery-2\): Which shelf takes the jars\? \[options: 1 top, 2 bottom; recommended: top; default in (19|20)m\]/,
+      /bakery-a7 \(question, bakery-2\): Which shelf takes the jars\? \[.*1 top, 2 bottom.*recommended: top.*(19|20)m\]/,
     );
     expect(out).not.toContain("bakery-a8");
     expect(out).toContain("  items: 2 triaged, 1 in-progress");

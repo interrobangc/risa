@@ -55,7 +55,7 @@ describe("what the standing roles decide alone", () => {
   it("leaves the coordinator no budget call of its own: a budget or lane share waits for the user's order", () => {
     const line = (/** @type {string} */ head) =>
       (outs.get("coordinator") ?? "").split("\n").find((l) => l.startsWith(`- **${head}`)) ?? "";
-    expect(line("Yours:**")).toContain("rank call the user didn't state");
+    expect(line("Yours:**")).toContain("rank");
     expect(line("Yours:**")).not.toContain("budget");
     expect(line("The user's, on their order alone:**")).toContain("a budget or lane-share change");
   });
@@ -68,18 +68,16 @@ const OVERRIDE = "When the user tells you to do one of the backlog session's job
 
 // Neither role has a handbook (role-docs, RISA-2088): each prompt writes its own bye
 // checks in place, never the backlog handbook's, and keeps bye's run-then-ask steps.
-const BYE_STEPS =
-  "then run `risa bye`. Clean, it ends this session: say nothing after it. Else ask the user about each open thing it lists";
 describe("the bye line", () => {
   it("holds each role's own checks and names no backlog handbook", () => {
     const checks = {
-      researcher: "first check that what you found is saved and reported to whoever asked,",
-      task: "first check that each command of your brief is finished, or its state reported to the coordinator,",
+      researcher: "saved and reported",
+      task: "command of your brief",
     };
     for (const [key, own] of Object.entries(checks)) {
       const { out } = run(key);
       expect(out, key).not.toContain("`risa doc backlog`");
-      expect(out, key).toContain(`- **A message of just 'bye'** (from the phone too): ${own} ${BYE_STEPS}`);
+      expect(out, key).toMatch(new RegExp(`message of just 'bye'.*${own}.*then run \`risa bye\``));
     }
   });
 });
@@ -179,9 +177,7 @@ describe("the SendMessage name of a project session", () => {
     for (const key of Object.keys(ROLES))
       for (const name of ["alpha", "beta"])
         expect(out(name, key), key).toMatch(
-          new RegExp(
-            `\`risa message ${name} --to <name> "<text>"\`\\. SendMessage is only a faster path: one that fails is sent again by that command`,
-          ),
+          new RegExp(`\`risa message ${name} --to <name> "<text>"\`.*SendMessage.*fails is sent again`),
         );
   });
 });

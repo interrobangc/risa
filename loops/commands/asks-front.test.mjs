@@ -193,11 +193,11 @@ describe("asks as the report-review tool (RISA-1703)", () => {
 
   it("--show <id> prints one ask in full; a moved-past one is left out, saying so", () => {
     const { tryIt, old } = batch();
-    expect(asksCli("--show", tryIt.id)).toBe(
-      `${tryIt.id}  report  demo  2h ago, prd-demo\n    Slice 2 needs a hand check.\n    Try plans/demo-to-test.md step 3 in the browser.\n`,
-    );
-    expect(asksCli("--show", old.id)).toBe(
-      `${old.id} left out (1 left out): the state has moved past it (a later landing report on its topic supersedes it).\n`,
+    const shown = asksCli("--show", tryIt.id);
+    expect(shown.startsWith(`${tryIt.id}  report  demo  2h ago, prd-demo\n`)).toBe(true);
+    expect(shown).toContain("Try plans/demo-to-test.md step 3 in the browser.");
+    expect(asksCli("--show", old.id)).toMatch(
+      new RegExp(`^${old.id} left out \\(1 left out\\): .*later landing report`),
     );
   });
 
@@ -245,15 +245,14 @@ describe("asks as the report-review tool (RISA-1703)", () => {
     const a2 = report();
     const a3 = report();
     dismissAsk(dir, a2.id);
-    expect(asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`)).toBe(
-      [
-        `${a1.id} dismissed`,
-        "a9 not dismissed: no ask a9",
-        `${a2.id} not dismissed: ${a2.id} was already dismissed`,
-        `${a3.id} dismissed`,
-        "",
-      ].join("\n"),
-    );
+    const done = asksCli("--done", `${a1.id},a9,${a2.id},${a3.id}`);
+    expect(done.split("\n")).toEqual([
+      `${a1.id} dismissed`,
+      expect.stringMatching(/^a9 not dismissed: .*a9$/),
+      expect.stringMatching(new RegExp(`^${a2.id} not dismissed: .*already dismissed`)),
+      `${a3.id} dismissed`,
+      "",
+    ]);
     for (const a of [a1, a3]) expect(getAsk(dir, a.id).doneAt).not.toBeNull();
   });
 

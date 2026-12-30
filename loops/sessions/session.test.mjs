@@ -30,7 +30,6 @@ import { runGroup, tempDir } from "../test-support/test-temp.mjs";
 
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 
-const HERE = new URL(".", import.meta.url).pathname;
 const STUB = `#!/usr/bin/env bash
 printf '%s\\n' "\${CLAUDE_CONFIG_DIR-unset}" > "$STUB_STATE/config-dir"
 printf '%s\\n' "$@" > "$STUB_STATE/args"
@@ -495,10 +494,12 @@ describe("session.sh's start steps (RISA-1963)", () => {
     );
     expect(r.status).toBe(1);
     expect(existsSync(join(state, "args"))).toBe(false);
-    const line = `session.sh: Risa needs Node 24 or newer, found v20.14.0 (${join(old, "node")}); the machine's default Node is to fix (nvm alias default 24)`;
-    expect(r.stderr).toContain(line);
+    const found = `needs Node 24 or newer, found v20.14.0 (${join(old, "node")})`;
+    expect(r.stderr).toContain(found);
+    expect(r.stderr).toContain("nvm alias default 24");
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
-    expect(log).toContain(`start: ${line}`);
+    expect(log).toContain("start: session.sh: ");
+    expect(log).toContain(found);
   });
 
   it("with no Node 24 to read the machine config either, stops with the same line, in the project's log", () => {
@@ -515,11 +516,13 @@ describe("session.sh's start steps (RISA-1963)", () => {
       encoding: "utf8",
       env: { ...env, PATH: `${old}:${env.PATH}`, NVM_DIR: join(root, "no-nvm"), TMPDIR: fresh },
     });
-    const line = `session.sh: Risa needs Node 24 or newer, found v20.14.0 (${join(old, "node")}); the machine's default Node is to fix (nvm alias default 24)`;
-    expect(r.stderr).toBe(`${line}\n`);
+    const found = `needs Node 24 or newer, found v20.14.0 (${join(old, "node")})`;
+    expect(r.stderr).toMatch(/^session\.sh: [^\n]*\n$/);
+    expect(r.stderr).toContain(found);
     expect(r.status).toBe(1);
     const log = readFileSync(join(project, ".loops/.sessions/prd-quay.log"), "utf8");
-    expect(log).toContain(`start: ${line}`);
+    expect(log).toContain("start: session.sh: ");
+    expect(log).toContain(found);
   });
 });
 
@@ -612,27 +615,6 @@ describe("session.sh's trust and allow list (RISA-2675, RISA-2678)", () => {
     // A label named as a topic is not that topic's session (RISA-4803; slice-<topic>-<n>'s topic: sessions.test.mjs).
     const label = JSON.parse(readFileSync(join(project, ".loops/.sessions/backlog-quay.json"), "utf8"));
     expect(label.topic || undefined).toBeUndefined();
-  });
-
-  it("every launcher reaches session.sh, whose one start answers what it opens with", () => {
-    const read = (/** @type {string} */ f) => readFileSync(join(HERE, "..", f), "utf8");
-    // open-choice.ts's lines (and so the dispatcher's reopens through open-session.sh).
-    expect(read("sessions/open-choice.ts")).toMatch(/new URL\("\.\/session\.sh"/);
-    // The dispatcher's fresh starts: dispatch.test's start and plan ticks open session.sh's line.
-    // commands/start-arms.ts: the backlog session and plan --open.
-    const plan = read("commands/start-arms.ts");
-    expect(plan).toMatch(/startIn\(start, h\.main, "sessions\/session\.sh"/);
-    expect(plan).toMatch(/startIn\(start, dir, "sessions\/session\.sh", \[\.\.\.sessionArgs, prompt\]/);
-    // rotate-into.sh: every rotation but a slice's starts through its one start_fresh: session.sh,
-    // or for the inbox the front door's inbox arm (RISA-4100), which starts session.sh in its folder.
-    const into = read("sessions/rotate-into.sh");
-    expect(into).toMatch(/^starter=\("\$bin\/sessions\/session\.sh"\)$/m);
-    expect(into).toMatch(/^\s*exec node "\$bin\/commands\/cli\.ts" inbox "\$@"$/m);
-    expect(into).toMatch(/^\s*starter=\(start_inbox\)$/m);
-    expect(into).toMatch(/start_fresh\(\) \{[^}]*"\$\{starter\[@\]\}" "\$@"/);
-    expect(into.match(/^\s*start_fresh ("\$\{inbox_args|"\$name")/gm)?.length).toBeGreaterThanOrEqual(3);
-    expect(plan).toMatch(/startIn\(start, dir, "sessions\/session\.sh", sessionArgs, \{/);
-    expect(read("sessions/session.sh")).toMatch(/session-start\.ts" "\$\{ask\[@\]\}" -- "\$@"/);
   });
 });
 

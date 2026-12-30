@@ -127,10 +127,9 @@ describe("check", () => {
       config: withStore,
     });
     expect(r.ok).toBe(false);
-    expect(r.line).toBe(
-      `land: pantry holds fixture/x's claim on the hub (fence 7, since ${AT}), not this machine (galley): ` +
-        "land it from pantry, or, once pantry has stopped running it, `risa fleet claims drop fixture/x` and land again",
-    );
+    expect(r.line).toContain(`pantry holds fixture/x's claim on the hub (fence 7, since ${AT})`);
+    expect(r.line).toContain("(galley)");
+    expect(r.line).toContain("`risa fleet claims drop fixture/x`");
   });
 
   it.each([

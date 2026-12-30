@@ -63,8 +63,8 @@ describe("the expected wait", () => {
     const { secs, line } = told([holder(1, 100), holder(2, 300), ...ahead], waiter("me", 70, 30));
     // a takes lease 1 at 100, b takes it again at 150, so it frees at 210.
     expect(secs).toBe(210);
-    expect(line).toBe(
-      "Waiting behind lease 1, h1 (1m40s left of its usual 1m40s); lease 2, h2 (5m00s left of its usual 5m00s); then 2 waiter(s) ahead: a (usual 0m50s), b (usual 1m00s); place 3 of 3 in the queue. Expected wait: about 3m30s.",
+    expect(line).toMatch(
+      /lease 1, h1 \(1m40s left .*lease 2, h2 \(5m00s left .*2 waiter.*a \(usual 0m50s\), b \(usual 1m00s\); place 3 of 3 .*about 3m30s\.$/,
     );
   });
 
@@ -76,7 +76,7 @@ describe("the expected wait", () => {
     const known = told([h, w], waiter("me", 60, 1), { slots, usual: usual([300, 40]) });
     expect(asked).toEqual([[h, w]]);
     expect(known.secs).toBe(340);
-    expect(known.line).toContain("5m00s left of its usual 5m00s by recent ovens); then 1 waiter(s) ahead: a (usual 0m40s by recent ovens)"); // prettier-ignore
+    expect(known.line).toMatch(/5m00s by recent ovens\); .*a \(usual 0m40s by recent ovens\)/);
     const unknown = told([h, w], waiter("me", 60, 1), { slots, usual: usual([300, null]) });
     expect(unknown.secs).toBeNull();
     expect(unknown.line).toContain(

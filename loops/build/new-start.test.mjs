@@ -282,9 +282,7 @@ describe("a slice's start, in the script's order", () => {
   it("refuses a topic flagged replan before its base is forwarded or its plan read", () => {
     const { f, read } = sliceFacts({ replan: () => ({ code: 0, said: "" }) });
     expect(newSlice(f)).toEqual({
-      refuse: [
-        "refused: shelf is flagged replan: land what is merged, then rotate (no new slice until it is replanned)",
-      ],
+      refuse: [expect.stringMatching(/^refused: shelf is flagged replan:/)],
     });
     expect(read).toEqual(["branchThere slice/shelf/2", "rows"]);
   });
@@ -292,7 +290,7 @@ describe("a slice's start, in the script's order", () => {
   it("refuses when the replan check can't tell", () => {
     expect(newSlice(sliceFacts({ replan: () => ({ code: 1, said: "Error: x\nat y" }) }).f)).toEqual({
       refuse: [
-        "refused: can't tell whether shelf is flagged replan (commands/close-verdict.ts replan-close exited 1): Error: x",
+        expect.stringMatching(/^refused: can't tell whether shelf .*replan-close exited 1\): Error: x$/),
       ],
     });
   });
@@ -325,9 +323,7 @@ describe("a slice's start, in the script's order", () => {
       refuse: ["--plan-file /tmp/side.md: no such file"],
     });
     expect(newSlice(sliceFacts({ planFile: "/tmp/side.md", fileText: () => "# Plan" }).f)).toEqual({
-      refuse: [
-        'refused: slice shelf-2: no "Slice 2" section in the committed plan (/tmp/side.md); commit the plan first',
-      ],
+      refuse: [expect.stringMatching(/^refused: slice shelf-2: no "Slice 2" section .*\/tmp\/side\.md/)],
     });
   });
 
@@ -341,9 +337,7 @@ describe("a slice's start, in the script's order", () => {
     const store = sliceFacts({ repoText: () => "", storeText: () => PLAN });
     expect(newSlice(store.f)).toMatchObject({ does: "make", fromStore: true });
     expect(newSlice(sliceFacts({ storeText: () => "# Store plan" }).f)).toEqual({
-      refuse: [
-        'refused: slice shelf-2: no "Slice 2" section in the saved plan (inbox store: shelf-plan.md); save the plan first (backlog plans save shelf)',
-      ],
+      refuse: [expect.stringMatching(/saved plan \(inbox store: shelf-plan\.md\).*backlog plans save shelf/)],
     });
   });
 
@@ -389,9 +383,7 @@ describe("a slice's start, in the script's order", () => {
 
   it("refuses a side to a project that isn't Risa's own", () => {
     expect(newSlice(sliceFacts({ self: "", probe: probing("field Repo: tribble") }).f)).toEqual({
-      refuse: [
-        "refused: slice shelf-2: Repo: tribble is another project; only Risa's own topics (tool.self) change a subproject: what this topic needs from Risa is a Risa backlog item first",
-      ],
+      refuse: [expect.stringMatching(/^refused: slice shelf-2: Repo: tribble .*tool\.self/)],
     });
   });
 

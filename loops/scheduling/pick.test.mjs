@@ -1157,8 +1157,8 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
     facts.rows.push(row("p", "to-write", { waiting: 1 }));
     const p = go(facts);
     expect(p.action).toBe("none");
-    expect(whyOf(p, "w")).toBe(
-      "the lookahead is full: 2 planned waiting and 1 being planned, lane cap 2 + 1 (plan it by hand: pnpm prd plan)",
+    expect(whyOf(p, "w")).toMatch(
+      /^the lookahead is full: 2 planned waiting and 1 being planned, lane cap 2 \+ 1 .*pnpm prd plan/,
     );
   });
 
@@ -1180,8 +1180,8 @@ describe("rule 6: the lookahead (lane cap + 1)", () => {
     );
     const runnable = go(facts(["web/", "docs/", "ci/", "loops/a/"]));
     expect(runnable).toMatchObject({ action: "start", topic: "p0" });
-    expect(whyOf(runnable, "w")).toBe(
-      "the lookahead is full: 3 planned waiting (1 more left out: on a running topic's hot files), lane cap 2 + 1 (plan it by hand: pnpm prd plan)",
+    expect(whyOf(runnable, "w")).toMatch(
+      /^the lookahead is full: 3 planned waiting \(1 more left out: .*hot files\), lane cap 2 \+ 1 /,
     );
   });
 
@@ -1331,8 +1331,8 @@ describe("rule 8: a landed topic is never started or reopened", () => {
   it("skips a planned topic whose last landing is in dev with no slice left, and starts the next", () => {
     const p = go({ rows: [row("a", "planned"), row("b", "planned")], landed });
     expect(p).toMatchObject({ action: "start", topic: "b" });
-    expect(whyOf(p, "a")).toBe(
-      "landed in dev as 8c1fa06 with no slice left: never started again (mark it done: pnpm backlog prd set a flags=done)",
+    expect(whyOf(p, "a")).toMatch(
+      /^landed in dev as 8c1fa06 with no slice left.*pnpm backlog prd set a flags=done/,
     );
     expect(go({ rows: [row("a", "planned")], landed }).action).toBe("none");
   });

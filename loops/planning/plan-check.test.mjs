@@ -396,12 +396,14 @@ describe("planRules and --plan before the skeptic", () => {
       { slice: 1, text: "no Blocked by field (`Blocked by: none` when it waits for nothing)" },
       {
         slice: 2,
-        text: "names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        text: expect.stringMatching(
+          /^names web\/hot\/h\.js, under beta's hot files \(web\/hot\/\).*after=beta/,
+        ),
       },
       // A hot entry is a path prefix: web/x covers web/xy.js.
       {
         slice: 4,
-        text: "names web/xy.js, under beta's hot files (web/x): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
+        text: expect.stringMatching(/^names web\/xy\.js, under beta's hot files \(web\/x\).*after=beta/),
       },
     ]);
     expect(planRules(budgetPlan(clean), { running: [] })).toEqual([]);
@@ -428,7 +430,9 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(budgetPlan(plain), { running: docsHot })).toEqual([
       {
         slice: 1,
-        text: "names loops/docs/planner.md, under usage-aware-drain's hot files (loops/docs): wait for a later wave, or, when this topic starts only after usage-aware-drain, give its row after=usage-aware-drain and check again",
+        text: expect.stringMatching(
+          /^names loops\/docs\/planner\.md, under usage-aware-drain's hot files \(loops\/docs\).*after=usage-aware-drain/,
+        ),
       },
     ]);
     expect(planRules(budgetPlan(noBlock), { merged: new Set([1]) })).toEqual([]);
@@ -445,7 +449,9 @@ describe("planRules and --plan before the skeptic", () => {
     expect(planRules(runs("pnpm exec vitest run -u web/1.test.js"))).toEqual([
       {
         slice: 1,
-        text: "runs `vitest … -u web/1.test.js`: Vitest reads web/1.test.js as -u's value and updates the whole suite; write `vitest run web/1.test.js --update` (or the file before -u)",
+        text: expect.stringMatching(
+          /^runs `vitest … -u web\/1\.test\.js`.*`vitest run web\/1\.test\.js --update`/,
+        ),
       },
     ]);
     for (const ok of [
@@ -479,8 +485,8 @@ describe("planRules and --plan before the skeptic", () => {
     const texts = planRules(plan).map((r) => `${r.slice}: ${r.text.split(" (")[0]}`);
     expect(texts).toEqual([
       "1: no Model field",
-      "2: Model: opus with no `Opus because: <test number>: <evidence>`",
-      "3: its `Opus because:` line names no test number and evidence: write `Opus because: <test number>: <evidence>`",
+      expect.stringMatching(/^2: Model: opus with no `Opus because:/),
+      expect.stringMatching(/^3: .*`Opus because:` line names no test number/),
     ]);
     // Only --plan's rules carry it: planBudget (anchors, on running plans) doesn't.
     expect(planBudget(plan).errors).toEqual([
@@ -532,9 +538,9 @@ describe("planRules and --plan before the skeptic", () => {
     ]);
     expect(r.status).toBe(1);
     expect(r.stderr.trim().split("\n")).toEqual([
-      "slice 1: no Blocked by field (`Blocked by: none` when it waits for nothing)",
-      "slice 2: names web/hot/h.js, under beta's hot files (web/hot/): wait for a later wave, or, when this topic starts only after beta, give its row after=beta and check again",
-      "slice 3: Build changes 5 files (budget: about 4): split it",
+      expect.stringMatching(/^slice 1: no Blocked by field/),
+      expect.stringMatching(/^slice 2: names web\/hot\/h\.js, under beta's hot files.*after=beta/),
+      expect.stringMatching(/^slice 3: Build changes 5 files/),
     ]);
     expect(r.stdout).toBe("3 to fix; one wave: the slices after the last merged one (none merged)\n");
     expect(door).toEqual(r);

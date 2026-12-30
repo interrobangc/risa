@@ -339,7 +339,7 @@ describe("the drain", () => {
       });
       const first = ok(["--once"], env);
       expect(first).toMatch(
-        /^\S+Z nothing: usage is draining: the account swap to backup: prd-x still on main \(ended at .* unless handed off first\)/,
+        /^\S+Z nothing: usage is draining: .*swap to backup: prd-x still on main \(ended at /,
       );
       expect(first).toContain("  a: no start while usage is draining: the account swap");
       expect(calls("new")).toEqual([]);

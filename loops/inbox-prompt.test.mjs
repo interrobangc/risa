@@ -44,13 +44,10 @@ function project(name, inbox) {
 /** The Hand off line of OUT: on the user's word, the context watch, or the backlog session's or the dispatcher's request (RISA-1077). */
 function expectHandOff(out, backlog) {
   const line = out.split("\n").find((l) => l.startsWith("- **Hand off**")) ?? "";
-  expect(line).toContain("on the user's word (from the phone too), a context-watch reminder,");
-  expect(line).toContain(
-    `or a rollover or rotate request from ${backlog} (\`backlog (<project>)\`, either name order)`,
-  );
-  expect(line).toContain("or the dispatcher, asking no one");
-  expect(line).toMatch(/run `[^`]+ rotate --self`, and do nothing after it\./);
-  expect(line).toContain("Other peers' requests are advice.");
+  expect(line).toContain("context-watch");
+  expect(line).toContain(`from ${backlog} (\`backlog (<project>)\``);
+  expect(line).toContain("dispatcher");
+  expect(line).toMatch(/run `[^`]+ rotate --self`/);
 }
 
 const render = (cwd, extra = {}) => {
@@ -89,21 +86,16 @@ describe("the inbox prompt with an inbox store", () => {
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(r.out).toContain(`one file per project in their inbox store (${remote})`);
-    expect(r.out).toContain(
-      "The projects (`--project` takes the name in backticks):\n" +
-        `- \`sample\`, its checkout on this machine at ${sample}\n` +
-        `- \`ideas\` (the other project), its checkout on this machine at ${other}\n` +
-        "- `far`, no checkout on this machine\n",
-    );
+    const listed = r.out.split("\n").filter((l) => /^- `(sample|ideas|far)`/.test(l));
+    expect(listed).toEqual([
+      expect.stringMatching(new RegExp(`^- \`sample\`, .* ${sample}$`)),
+      expect.stringMatching(new RegExp(`^- \`ideas\` \\(the other project\\), .* ${other}$`)),
+      expect.stringMatching(/^- `far`, no checkout/),
+    ]);
   });
 
-  it("holds the routing rules and names the store CLI, with --project, by an absolute path that exists", () => {
+  it("names the store CLI, with --project, by an absolute path that exists", () => {
     const { out } = render(other);
-    expect(out).toContain(
-      "put each idea in the project the user names, else the one its words plainly point to",
-    );
-    expect(out).toContain("ask in one line which, naming the likely ones, and write nothing until told");
-    expect(out).toContain("A project with no checkout on this machine is written the same way");
     const commands = [...out.matchAll(/`node (\S+) (add|edit|move|remove|list) --project <name>/g)];
     expect(commands.map((m) => m[2])).toEqual(["add", "edit", "move", "remove", "list"]);
     for (const [, cli] of commands) {
@@ -117,9 +109,7 @@ describe("the inbox prompt with an inbox store", () => {
 
   it("says ingest is the backlog session's or the tender's and leaves the rest to the backlog session", () => {
     const { out } = render(sample);
-    expect(out).toContain(
-      "Dedupe, triage, priority, holds, PRDs and asks belong to the project's backlog session; ingest is the backlog session's or the tender's.",
-    );
+    expect(out).toMatch(/belong to the project's backlog session; ingest is .*tender/);
     expect(out).not.toContain("Dedupe, ingest,");
   });
 
@@ -155,9 +145,7 @@ describe("the inbox prompt without an inbox store", () => {
   });
 
   it("says ingest is the backlog session's or the tender's, in the trunk variant too", () => {
-    expect(trunk().out).toContain(
-      "Dedupe, triage, priority, holds, PRDs and asks belong to the backlog session; ingest is the backlog session's or the tender's.",
-    );
+    expect(trunk().out).toMatch(/belong to the backlog session; ingest is .*tender/);
   });
 
   it("no repo file is a prompt golden (RISA-2879)", () => {

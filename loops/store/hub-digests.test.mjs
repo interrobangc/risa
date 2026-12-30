@@ -160,7 +160,7 @@ describe("digests on the hub", () => {
     expect(code).toBe(1);
     expect(err).toEqual([
       expect.stringMatching(
-        /^db migrate: the hub is down or too old, so the pins .*nothing migrated \(the hub at postgres:\/\/fleet:\*\*\*@.* doesn't answer/,
+        /^db migrate: .*nothing migrated \(the hub at postgres:\/\/fleet:\*\*\*@.* doesn't answer/,
       ),
     ]);
   });

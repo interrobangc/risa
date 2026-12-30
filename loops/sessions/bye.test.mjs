@@ -78,15 +78,13 @@ describe("the verdict", () => {
     ]);
     const lines = byeLines(f, v);
     expect(lines[0]).toBe("bye: prd-w (prd) has 9 open things; nothing was closed:");
-    expect(lines).toContain(
-      "  1. uncommitted work: 2 files in /r/.loops/w (a.ts, b.ts) (commit it, or drop it on the user's word)",
+    expect(lines).toContainEqual(
+      expect.stringMatching(/^ +1\. uncommitted work: 2 files in \/r\/\.loops\/w \(a\.ts, b\.ts\)/),
     );
-    expect(lines).toContain(
-      "  2. unpushed commits: 2 commits on prd/w on no remote and not in the trunk (push or land them (pnpm prd pr / land), or hand them off)",
+    expect(lines).toContainEqual(
+      expect.stringMatching(/^ +2\. unpushed commits: 2 commits on prd\/w .*pnpm prd pr/),
     );
-    expect(lines).toContain(
-      "  9. an open question it filed: a4: Which one? (wait for the answer, or dismiss it (pnpm prd asks --done a4))",
-    );
+    expect(lines).toContainEqual(expect.stringMatching(/^ +9\. .*a4: Which one\? .*pnpm prd asks --done a4/));
     expect(lines.at(-1)).toContain(
       "Ask the user about each, one at a time: finish it, hand it off or drop it",
     );
@@ -108,8 +106,8 @@ describe("the verdict", () => {
     const all = facts({ left, handed: ["w-1", "/r/.loops/w-2", "slice/w/3", "slice/w/4"] });
     const clean = byeVerdict(all);
     expect(clean.clean).toBe(true);
-    expect(byeLines(all, clean)[0]).toBe(
-      "bye: prd-w (prd) is clean: nothing open; handed off: /r/.loops/w-1, /r/.loops/w-2, slice/w/3, slice/w/4.",
+    expect(byeLines(all, clean)[0]).toMatch(
+      /^bye: prd-w \(prd\) is clean.*handed off: \/r\/\.loops\/w-1, \/r\/\.loops\/w-2, slice\/w\/3, slice\/w\/4\.$/,
     );
   });
 
@@ -169,8 +167,8 @@ describe("the verdict", () => {
         clear: "pnpm backlog plans save w",
       },
     ]);
-    expect(byeLines(f, v)).toContain(
-      "  1. the plan unsaved: w's pulled plan in /r/.loops/w differs from the store's (pnpm backlog plans save w)",
+    expect(byeLines(f, v)).toContainEqual(
+      expect.stringMatching(/^ +1\. the plan unsaved: .*\/r\/\.loops\/w .*pnpm backlog plans save w/),
     );
 
     const handed = byeVerdict(

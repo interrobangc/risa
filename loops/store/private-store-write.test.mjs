@@ -156,9 +156,7 @@ describe("read and write", () => {
       );
     expect(tried).toThrow(StoreError);
     expect(tried).toThrow(
-      new RegExp(
-        `refused ${TRIES} pushes over \\d+ s .*: ! \\[remote rejected\\] .*pre-receive hook declined.*; nothing was written`,
-      ),
+      new RegExp(`refused ${TRIES} pushes .*remote rejected.*pre-receive hook declined.*nothing was written`),
     );
     expect(edits).toBe(2 * TRIES);
     expect(commits()).toBe(1);
@@ -270,7 +268,7 @@ describe("read and write", () => {
         { ...fast, log: (line) => logged.push(line), input: "the user's note on B-9" },
       );
     expect(lost).toThrow(
-      /couldn't fetch .*; nothing was written; the edit failed on the last fetched copy too \(B-9: no such item\), so the input is printed above/,
+      /couldn't fetch .*nothing was written.*\(B-9: no such item\).*input is printed above/,
     );
     expect(logged).toContain("--- the unwritten input:\nthe user's note on B-9");
   });

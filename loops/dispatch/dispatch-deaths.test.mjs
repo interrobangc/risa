@@ -317,9 +317,7 @@ describe("the pickup", () => {
   it("a refused pickup logs one line and the tick still picks", () => {
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], { ...every, STUB_PICKUP: "refused" });
-    expect(out).toContain(
-      "pickup: failed (exit 1): dev-sync: the main checkout is in the middle of a merge, rebase or cherry-pick (MERGE_HEAD)",
-    );
+    expect(out).toMatch(/pickup: failed \(exit 1\): dev-sync: .*\(MERGE_HEAD\)/);
     expect(out.match(/pickup/g)).toHaveLength(1);
     expect(out).toContain("start a:");
     expect(calls("new")).toEqual(["prd a"]);

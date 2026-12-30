@@ -186,7 +186,7 @@ describe("the backlog command with inbox.planning", () => {
     const found = backlog(["doctor"]);
     expect(found.status).toBe(1);
     expect(found.out).toMatch(
-      /^B-2 {2}is filed, but its line \("The export button does nothing"\) is still in the inbox store .*; ingest removes it \(--fix\)$/m,
+      /^B-2 +is filed, but .*\("The export button does nothing"\).*inbox store .*--fix\)$/m,
     );
     const commits = storeCommits();
     const fixed = backlog(["doctor", "--fix"]);

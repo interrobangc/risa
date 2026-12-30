@@ -81,7 +81,7 @@ describe("the drain: the resume after a limit", () => {
     writeFileSync(join(loops, ".dispatch.json"), JSON.stringify({ reopens: { "prd-a": 2 } }));
     const first = ok(["--once"], on);
     expect(first).toMatch(
-      /^\S+Z resume prd-a: stopped on a usage limit that has reset: --continue with the carry-on prompt \(not counted toward the reopen limit\)/,
+      /^\S+Z resume prd-a: .*usage limit.*--continue.*not counted toward the reopen limit/,
     );
     expect(first).toContain("  n: waits a tick: the resume of prd-a goes first");
     expect(first).toContain(
@@ -126,9 +126,7 @@ describe("the drain: the resume after a limit", () => {
     setClock(T0 + 660);
     const failed = ok(["--once"], { ...on, STUB_SESSION_FAIL: "1" });
     expect(failed).toMatch(/^\S+Z resume prd-a:/);
-    expect(failed).toContain(
-      "  prd-a: it didn't start (failed (exit 1): headless: prd-a didn't start headless: no row in time); a later tick retries",
-    );
+    expect(failed).toMatch(/^ {2}prd-a: it didn't start \(failed \(exit 1\): .*no row in time\).*retries/m);
     expect(Object.keys(claimed())).toEqual(["prd-a"]);
     setClock(T0 + 720);
     expect(ok(["--once"], on)).toMatch(/^\S+Z resume prd-a:/);

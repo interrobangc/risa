@@ -127,8 +127,8 @@ describe("the answers codec", () => {
       /^bakery a5 was already settled by a triager with "spelt" at .*: too late/,
     );
     const one = add(empty, { id: "a1" });
-    expect(refused(() => add(one, { id: "a1", reply: "spelt", now: NOW + 120_000 }))).toBe(
-      'an answer ("1") for bakery a1 already waits to be applied: written by mac-b (orchard, backlog) 2m ago',
+    expect(refused(() => add(one, { id: "a1", reply: "spelt", now: NOW + 120_000 }))).toMatch(
+      /answer \("1"\) for bakery a1 already waits.*mac-b \(orchard, backlog\) 2m ago$/,
     );
   });
 
@@ -443,7 +443,7 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     const again = answer([a.id, "spelt"]);
     expect(again.status).toBe(1);
     expect(again.stderr).toMatch(
-      /fleet: not filed: an answer \("rye"\) for bakery a\d+ already waits to be applied: written by mac-b \(orchard, backlog\)/,
+      /fleet: not filed: .*\("rye"\) for bakery a\d+ already waits.*mac-b \(orchard, backlog\)/,
     );
     step();
     publish();

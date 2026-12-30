@@ -316,9 +316,7 @@ Intro.
       const r = await run("commands/rm.sh", ["tailp"]);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("Marked tailp done in the PRD registry (flags done)");
-      expect(r.stdout).toContain(
-        "Removed tailp and its branch prd/tailp, dropping its 1 commit(s) past its last landing in dev (they change only plans/tailp-plan.md)",
-      );
+      expect(r.stdout).toMatch(/Removed tailp .*prd\/tailp, dropping its 1 commit.*plans\/tailp-plan\.md/);
       expect(flagsOf("tailp")).toEqual(["done"]);
       expect(git(main, "branch", "--list", "prd/tailp")).toBe("");
     });
@@ -345,9 +343,7 @@ Intro.
         "code.mjs": "x\n",
       });
       const r = await run("commands/rm.sh", ["tailc"]);
-      expect(r.stdout).toContain(
-        "Not marking tailc done: prd/tailc has 1 commit(s) past its last landing in dev that aren't Markdown only",
-      );
+      expect(r.stdout).toMatch(/Not marking tailc done: prd\/tailc has 1 commit.*Markdown/);
       expect(r.stdout).toMatch(/kept prd\/tailc: it isn't merged/);
       expect(flagsOf("tailc")).toEqual([]);
     });

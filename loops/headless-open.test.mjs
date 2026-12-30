@@ -331,7 +331,7 @@ describe("open-session.sh on a headless record", () => {
     const r = run("sessions/open-session.sh", ["plan-T"], { STUB_BG: "untrusted" });
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(
-      /headless reopen of plan-T failed \(headless: plan-T didn't start headless: Workspace not trusted\.[^)]*\)/,
+      /headless reopen of plan-T failed \(.*plan-T didn't start headless: Workspace not trusted\.[^)]*\)/,
     );
     expect(existsSync(join(state, "osascript-args"))).toBe(false);
   });

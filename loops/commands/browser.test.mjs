@@ -482,7 +482,7 @@ describe("one spec", SLOW, () => {
     expect(status).toBe(0);
     expect(out).toMatch(/^FAIL flaky\n {2}Error: browserType\.launch: Timeout 180000ms exceeded/m);
     expect(out.match(/^↻ .*$/gm)).toEqual([
-      "↻ retrying specflaky.mjs once (a browser launch timeout: Error: browserType.launch: Timeout 180000ms exceeded.)",
+      expect.stringMatching(/^↻ retrying specflaky\.mjs once \(.*launch timeout.*Timeout 180000ms/),
     ]);
     expect(out).toMatch(/^■ specflaky\.mjs: FLAKY/m);
     expect(readFileSync(env.RISA_BROWSER_FLAKES, "utf8")).toMatch(/\tspecflaky\.mjs\t/);

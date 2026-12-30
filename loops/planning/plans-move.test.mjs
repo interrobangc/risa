@@ -216,9 +216,13 @@ describe("movePlans", () => {
     expect(git(origin, "show", "-s", "--format=%b", "dev")).toContain(`Store: ${store}`);
     expect(lines).toEqual([
       `moved the plans of a, b and fixes-bug-later to ${store} sample/ as ${storeTip().slice(0, 7)}`,
-      `plans/a-history.md, plans/a-plan.md, plans/a-prd.md, plans/b-plan.md and plans/fixes-bug-later-plan.md are gone, on origin/dev as ${originTip().slice(0, 7)}`,
-      "left c's plans on dev: a worktree on prd/c; a rerun moves them once it lands",
-      "left in plans/: fixes-rules.md (no topic's prd, plan or history)",
+      expect.stringMatching(
+        new RegExp(
+          `a-history\\.md, .*a-plan\\.md, .*a-prd\\.md, .*b-plan\\.md and .*fixes-bug-later-plan\\.md are gone.*${originTip().slice(0, 7)}$`,
+        ),
+      ),
+      expect.stringMatching(/^left c's plans on dev: a worktree on prd\/c/),
+      expect.stringMatching(/^left in plans\/: fixes-rules\.md /),
     ]);
     // The working tree, index and HEAD are the pickup's.
     expect(git(dir, "status", "--porcelain")).toBe("");
@@ -262,8 +266,10 @@ describe("movePlans", () => {
   it("skips a topic whose store plan differs, naming the store's copy as read", () => {
     seed({ "sample/b-plan.md": "# b plan, edited in the store\n" });
     const lines = movePlans(input());
-    expect(lines).toContain(
-      "skipped b: the store's sample/b-plan.md differs from origin/dev's, both kept; the store's copy is read (it holds b's plan or PRD): remove plans/b-*.md from dev to finish",
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^skipped b: .*sample\/b-plan\.md differs .*store's copy is read.*remove plans\/b-\*\.md from dev/,
+      ),
     );
     expect(showRaw(store, "main", "sample/b-plan.md")).toBe("# b plan, edited in the store\n");
     expect(trunkFiles()).toContain(`${PLANS}/b-plan.md`);
@@ -273,8 +279,10 @@ describe("movePlans", () => {
   it("skips a topic whose store history alone differs, naming the trunk's copy as read", () => {
     seed({ "sample/a-history.md": "# a history, another\n" });
     const lines = movePlans(input());
-    expect(lines).toContain(
-      `skipped a: the store's sample/a-history.md differs from origin/dev's plans/a-history.md, both kept; origin/dev's copy is read (the store holds no plan or PRD of a): remove sample/a-history.md from the store (${store}) and rerun to finish`,
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^skipped a: .*sample\/a-history\.md differs .*origin\/dev's copy is read.*remove sample\/a-history\.md from the store/,
+      ),
     );
     expect(showRaw(store, "main", "sample/a-history.md")).toBe("# a history, another\n");
     expect(storeFiles()).toEqual([
@@ -343,8 +351,10 @@ describe("movePlans", () => {
       expect(lines).toEqual([
         `moved the plans of a, b, c and fixes-bug-later to ${store} sample/ as ${storeTip().slice(0, 7)}`,
         `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
-        `plans/a-history.md, plans/a-plan.md, plans/a-prd.md, plans/b-plan.md, plans/c-plan.md, plans/fixes-bug-later-plan.md and ${PREFS} are gone, on origin/dev as ${originTip().slice(0, 7)}`,
-        "left in plans/: fixes-rules.md (no topic's prd, plan or history)",
+        expect.stringMatching(
+          new RegExp(`b-plan\\.md, plans/c-plan\\.md, .* and ${PREFS} are gone.*${originTip().slice(0, 7)}$`),
+        ),
+        expect.stringMatching(/^left in plans\/: fixes-rules\.md /),
       ]);
       expect(git(dir, "status", "--porcelain")).toBe("");
 
@@ -397,8 +407,10 @@ describe("movePlans", () => {
       expect(showRaw(store, "main", "sample/preferences.md")).toBe("# preferences, the store's\n");
       expect(onTrunk()).toBe(true);
       expect(trunkFiles()).toEqual([`${PLANS}/fixes-rules.md`]);
-      expect(lines).toContain(
-        `skipped the preferences doc: the store's sample/preferences.md differs from origin/dev's ${PREFS}, both kept; the store's copy is read: remove ${PREFS} from dev to finish, or remove sample/preferences.md from the store (${store}) and rerun to move origin/dev's`,
+      expect(lines).toContainEqual(
+        expect.stringMatching(
+          /^skipped the preferences doc: .*sample\/preferences\.md differs .*store's copy is read/,
+        ),
       );
       expect(lines.some((l) => l.includes(`${PREFS} are gone`) || l.includes(`${PREFS} is gone`))).toBe(
         false,
@@ -410,8 +422,10 @@ describe("movePlans", () => {
       expect(onTrunk()).toBe(true);
       expect(storeFiles()).not.toContain("sample/preferences.md");
       expect(git(store, "log", "--format=%s", "main")).not.toContain("preferences");
-      expect(lines).toContain(
-        `left the preferences doc ${PREFS} on dev, held back by c (a worktree on prd/c; its branch still tracks it); a rerun moves it once no busy branch holds it`,
+      expect(lines).toContainEqual(
+        expect.stringContaining(
+          `left the preferences doc ${PREFS} on dev, held back by c (a worktree on prd/c`,
+        ),
       );
       expect(lines.some((l) => l.startsWith("moved the preferences doc"))).toBe(false);
 
@@ -486,8 +500,10 @@ describe("movePlans", () => {
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
         expect(storeFiles()).not.toContain("sample/preferences.md");
-        expect(lines).toContain(
-          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins 0.5.3, before 0.5.4, so its sessions read the trunk's copy); a rerun moves it once no busy branch holds it`,
+        expect(lines).toContainEqual(
+          expect.stringContaining(
+            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins 0.5.3, before 0.5.4`,
+          ),
         );
       });
 
@@ -503,8 +519,10 @@ describe("movePlans", () => {
         branchAt("prd/c", { self: true, version: "0.5.3" });
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContain(
-          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: runs 0.5.3 by its package.json, before 0.5.4, so its sessions read the trunk's copy); a rerun moves it once no busy branch holds it`,
+        expect(lines).toContainEqual(
+          expect.stringContaining(
+            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: runs 0.5.3 by its package.json, before 0.5.4`,
+          ),
         );
       });
 
@@ -512,8 +530,10 @@ describe("movePlans", () => {
         branchAt("prd/c", { version: "0.5.4" });
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContain(
-          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins no risaVersion in risa.json); a rerun moves it once no busy branch holds it`,
+        expect(lines).toContainEqual(
+          expect.stringContaining(
+            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins no risaVersion`,
+          ),
         );
       });
 
@@ -521,8 +541,10 @@ describe("movePlans", () => {
         branchAt("prd/c", { pin: "0.5.4", doc: `${DOC}- a branch's rule\n` });
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContain(
-          `left the preferences doc ${PREFS} on dev, held back by c (prd/c: its copy of the doc differs from origin/dev's, so its next sync would conflict with or undo the removal); a rerun moves it once no busy branch holds it`,
+        expect(lines).toContainEqual(
+          expect.stringContaining(
+            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: its copy of the doc differs`,
+          ),
         );
       });
 
@@ -537,8 +559,10 @@ describe("movePlans", () => {
         const claimed = facts({ claims: { v: 1, claims: [claim("sample", "c", "other-mac", "running")] } });
         const lines = movePlans(busyInput(claimed));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContain(
-          `left the preferences doc ${PREFS} on dev, held back by c (running on other-mac: prd/c isn't on origin to read); a rerun moves it once no busy branch holds it`,
+        expect(lines).toContainEqual(
+          expect.stringContaining(
+            `left the preferences doc ${PREFS} on dev, held back by c (running on other-mac: prd/c isn't on origin`,
+          ),
         );
 
         git(dir, "push", "-q", "origin", "prd/c");

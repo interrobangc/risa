@@ -394,8 +394,8 @@ describe("risa fleet brief", () => {
       const line = r.stdout.split("\n")[0];
       expect(line).toMatch(
         mode === "fail"
-          ? /^brief not written: the writer failed \(.*exited 1: the stub refuses\); the brief below is out of date \(written \d+s ago on mac-a\)$/
-          : /^brief not written: the writer returned nothing; the brief below is out of date/,
+          ? /^brief not written: .*failed \(.*exited 1: the stub refuses\).*out of date \(written \d+s ago on mac-a\)$/
+          : /^brief not written: .*returned nothing.*out of date/,
       );
       expect(r.stdout).toContain("Write 2.");
       expect(stored()).toEqual(before);

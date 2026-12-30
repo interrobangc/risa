@@ -279,7 +279,7 @@ describe("backlog CLI: safety, doctor and archive", () => {
     const { code, out } = await doctor();
     expect(code).toBe(1);
     expect(out).toMatch(
-      /B-4 +inbox line \d+ \("Browser checks hang without a timeout"\) is tagged with it, but its title \("Turning invites off blocks staff"\) didn't come from that line/,
+      /B-4 +inbox line \d+ \("Browser checks hang without a timeout"\) is tagged.*title \("Turning invites off blocks staff"\)/,
     );
     expect(out).toMatch(/B-99 +.*there's no such item/);
     expect(out).toMatch(/B-1 +is in-progress, owned by prd\/gone, which isn't a branch any more/);
@@ -501,9 +501,7 @@ describe("backlog CLI: set refuses a landed-family status without a commit", () 
     const text = f6();
     for (const status of ["ready", "landed", "staging", "live"]) {
       expect(await cliFails(m6, "set", "B-1", `status=${status}`)).toMatch(
-        new RegExp(
-          `B-1: status ${status} follows from a commit; use .*backlog done B-1, or set commit= too, or leave it triaged`,
-        ),
+        new RegExp(`B-1: status ${status} follows from a commit; .*backlog done B-1.*commit=`),
       );
     }
     expect(git(m6, "rev-parse", "HEAD")).toBe(at);

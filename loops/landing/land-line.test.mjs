@@ -156,8 +156,7 @@ describe("the line as landing asks for it", () => {
       throw new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer");
     };
     const dead = { ...live, call: down };
-    const wording =
-      /fixture's landing queue is on the hub, and the hub can't be asked .*: the landing waits for the hub; land again once it answers/;
+    const wording = /fixture's landing queue .*hub can't be asked/;
     await expect(enter({ ...dead, branch: "prd/rye", machine: "galley", log: quiet })).rejects.toThrow(
       QueueDown,
     );

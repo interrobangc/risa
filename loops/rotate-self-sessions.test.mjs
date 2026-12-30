@@ -75,9 +75,8 @@ describe("pnpm prd rotate --self", () => {
           `the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended`,
         ],
       ]);
-      expect(old.out).toContain(
-        `rotate --self: the hand-off did not start: rotate-into: can't read the brief ${file}; nothing was ended. This session carries on (pid ${old.pid})`,
-      );
+      expect(old.out).toContain(`can't read the brief ${file}; nothing was ended`);
+      expect(old.out).toMatch(new RegExp(`hand-off did not start.*carries on \\(pid ${old.pid}\\)`));
       expect(old.out).not.toContain("The hand-off started");
       expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
       expect(alive(old.pid)).toBe(true);
@@ -95,9 +94,8 @@ describe("pnpm prd rotate --self", () => {
       const [, captain] = / --captain ([A-Za-z]+) --waiter \d+$/.exec(out.split("\n")[0] ?? "") ?? [];
       expect(ADMIRALS).toContain(captain);
       // The line names the fresh session as the phone shows it (RISA-1131).
-      expect(old.out).toContain(
-        `The hand-off started (marked rotating): this session (pid ${old.pid}) is about to be ended; a fresh headless backlog starts as "${shown("backlog", "backlog", captain)}" on Remote Control.`,
-      );
+      expect(old.out).toMatch(new RegExp(`hand-off started \\(marked rotating\\).*\\(pid ${old.pid}\\)`));
+      expect(old.out).toContain(`headless backlog starts as "${shown("backlog", "backlog", captain)}"`);
       expect(old.out).not.toContain("did not start");
       // Marked rotating as it ended.
       expect((await old.s.done).code).toBe(143);

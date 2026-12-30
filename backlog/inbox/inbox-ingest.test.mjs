@@ -206,7 +206,7 @@ describe("ingest from the inbox store", () => {
     const doctor = backlog(sample.dir, "doctor");
     expect(doctor.status).toBe(1);
     expect(doctor.out).toMatch(
-      /^B-2 {2}is filed, but its line \("The export button does nothing"\) is still in the inbox store .* \(--fix\)$/m,
+      /^B-2 +is filed, but .*\("The export button does nothing"\).*inbox store .*--fix\)$/m,
     );
     expect(doctor.out).toMatch(/^B-3 {2}is filed, but its line \("Dark mode for the dashboard"\)/m);
 

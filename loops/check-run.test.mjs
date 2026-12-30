@@ -329,7 +329,7 @@ describe("check-run.sh budget and silence limit", () => {
     expect(r.status).toBe(124);
     expect(r.stdout).toMatch(/^Check budget 0m01s \(the hard limit/m);
     expect(r.stderr).toMatch(
-      /passed its budget of 1s in the unit step and was stopped \(budget 1 s from hard limit; 310 files to run; the hard limit/,
+      /passed its budget of 1s in the unit step .*budget 1 s from hard limit; 310 files to run/,
     );
     expect(r.stderr).toContain("206 of 310 test files done when it was stopped.");
     expect(r.stderr).toContain("  | last words");

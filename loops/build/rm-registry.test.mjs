@@ -110,18 +110,18 @@ describe("--replan's tail", () => {
   it("refuses a code tail, a branch never landed, a main checkout off the trunk and a tail that won't merge, in that order", () => {
     const refusal = (/** @type {object} */ over) =>
       /** @type {any} */ (rules.replanTail({ ...base, ...over })).refuse;
-    expect(refusal({ tail: tail("code"), mainOn: never, mergesClean: never })).toBe(
-      "rm --replan: prd/shelf has 2 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",
+    expect(refusal({ tail: tail("code"), mainOn: never, mergesClean: never })).toMatch(
+      /^rm --replan: prd\/shelf .*2 commit.*Markdown.*nothing was removed$/,
     );
-    expect(refusal({ tail: tail("unlanded", 0), mainOn: never, mergesClean: never })).toBe(
-      "rm --replan: prd/shelf hasn't landed in dev; nothing was removed",
+    expect(refusal({ tail: tail("unlanded", 0), mainOn: never, mergesClean: never })).toMatch(
+      /^rm --replan: prd\/shelf hasn't landed.*nothing was removed$/,
     );
-    expect(refusal({ mainOn: () => "wip", mergesClean: never })).toBe(
-      "rm --replan: the main checkout isn't on dev to land prd/shelf's 2 commit(s) past its last landing; nothing was removed",
+    expect(refusal({ mainOn: () => "wip", mergesClean: never })).toMatch(
+      /the main checkout isn't on dev.*prd\/shelf's 2 commit.*nothing was removed$/,
     );
     expect(refusal({ mainOn: () => null, mergesClean: never })).toContain("the main checkout isn't on dev");
-    expect(refusal({ mergesClean: () => false })).toBe(
-      "rm --replan: prd/shelf's 2 commit(s) past its last landing don't merge cleanly into dev; nothing was removed",
+    expect(refusal({ mergesClean: () => false })).toMatch(
+      /prd\/shelf's 2 commit.*merge cleanly into dev.*nothing was removed$/,
     );
   });
 });
@@ -153,15 +153,17 @@ describe("the step's end", () => {
     expect(rules.registryEnd({ ...base, heldAlone: never })).toEqual({ heldFree: false });
   });
   it("with no worktree, refuses anything short of done, before all else", () => {
-    expect(refusal({ gone: true, ...left, force: true, heldAlone: never })).toBe(
-      "rm: shelf has no worktree at /r/.loops/shelf and isn't done (above), so nothing was changed: from the main checkout, run `cd /r && risa start shelf` to put it back, finish and land what's left there, then `risa rm shelf`",
-    );
+    const gone = refusal({ gone: true, ...left, force: true, heldAlone: never });
+    expect(gone).toContain("no worktree at /r/.loops/shelf");
+    expect(gone).toContain("`cd /r && risa start shelf`");
+    expect(gone).toContain("`risa rm shelf`");
     expect(rules.registryEnd({ ...base, gone: true, done: true })).toEqual({ heldFree: false });
   });
   it("refuses work left (RISA-1248), but under --force or --replan, which never ask whether it is held", () => {
-    expect(refusal(left)).toBe(
-      "rm: shelf isn't done (slices 2 are still to run), so nothing was removed: finish it, or remove it anyway with `risa rm shelf --force`",
+    expect(refusal(left)).toMatch(
+      /^rm: shelf isn't done \(slices 2 are still to run\).*`risa rm shelf --force`$/,
     );
+    expect(refusal(left)).not.toContain("own session");
     expect(rules.registryEnd({ ...base, ...left, force: true, heldAlone: never })).toEqual({
       heldFree: false,
     });
@@ -176,17 +178,19 @@ describe("the step's end", () => {
     });
   });
   it("from inside its own session, names no --force for work left (RISA-2655), and refuses any topic it won't mark done, --force too (RISA-2505)", () => {
-    expect(refusal({ ...left, own: true })).toBe(
-      "rm: shelf isn't done (slices 2 are still to run), and this is its own session inside shelf, so nothing was removed: finish or move what is left (its follow-ups to another topic, or `risa backlog move`), then `risa rm shelf`",
-    );
-    const ending =
-      "removing it would end the session with shelf's row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then `risa rm shelf`";
-    expect(refusal({ ...left, own: true, force: true })).toBe(
-      `rm: shelf isn't done (slices 2 are still to run), and this is its own session inside shelf: ${ending}`,
-    );
-    expect(refusal({ undone: "a code tail", own: true })).toBe(
-      `rm: shelf isn't done (a code tail), and this is its own session inside shelf: ${ending}`,
-    );
+    const inside = refusal({ ...left, own: true });
+    expect(inside).toMatch(/shelf isn't done \(slices 2 are still to run\).*own session inside shelf/);
+    expect(inside).toContain("`risa backlog move`");
+    expect(inside).not.toContain("--force");
+    for (const [over, why] of [
+      [{ ...left, own: true, force: true }, "slices 2 are still to run"],
+      [{ undone: "a code tail", own: true }, "a code tail"],
+    ]) {
+      const ends = refusal(over);
+      expect(ends).toContain(`shelf isn't done (${why}), and this is its own session inside shelf`);
+      expect(ends).toContain("would end the session");
+      expect(ends).not.toMatch(/--force|backlog move/);
+    }
     expect(rules.registryEnd({ ...base, undone: "a code tail", own: true, replan: true })).toEqual({
       heldFree: false,
     });

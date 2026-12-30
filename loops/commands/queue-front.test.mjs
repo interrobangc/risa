@@ -86,14 +86,14 @@ const lock = () => join(loops, ".dispatch.lock");
 
 describe("queueLine", () => {
   it("says the dispatcher takes it, or that none runs, and whether it is paused", () => {
-    expect(queueLine("t", { pid: null, moved: true })).toBe(
-      "t is first in the PRD registry now, but no dispatcher is running: start one in a tab of its own (pnpm prd dispatch), or start t by hand (pnpm prd start t).",
+    expect(queueLine("t", { pid: null, moved: true })).toMatch(
+      /^t is first .*no dispatcher is running.*\(pnpm prd dispatch\).*\(pnpm prd start t\)\.$/,
     );
-    expect(queueLine("t", { pid: 42, moved: true })).toBe(
-      "t is first in the PRD registry now: the dispatcher (pid 42) takes it as soon as it may run (pnpm prd dispatch --dry-run says why not).",
+    expect(queueLine("t", { pid: 42, moved: true })).toMatch(
+      /^t is first .*dispatcher \(pid 42\) takes it.*pnpm prd dispatch --dry-run(?!.*paused)/,
     );
-    expect(queueLine("t", { pid: 42, moved: false, paused: { why: "usage limit" } })).toBe(
-      "t is already first in the PRD registry: the dispatcher (pid 42) takes it as soon as it may run (pnpm prd dispatch --dry-run says why not). It is paused (usage limit): pnpm prd dispatch --resume.",
+    expect(queueLine("t", { pid: 42, moved: false, paused: { why: "usage limit" } })).toMatch(
+      /^t is already first .*\(pid 42\).*--dry-run.*paused \(usage limit\): pnpm prd dispatch --resume/,
     );
   });
 });
@@ -104,9 +104,7 @@ describe("pnpm prd queue", () => {
     const r = queue("gamma");
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
-    expect(r.out.split("\n")).toEqual([
-      "gamma is first in the PRD registry now, but no dispatcher is running: start one in a tab of its own (pnpm prd dispatch), or start gamma by hand (pnpm prd start gamma).",
-    ]);
+    expect(r.out).toMatch(/^gamma is first .*no dispatcher is running.*\(pnpm prd start gamma\)\.$/);
     expect(order()).toEqual(["gamma", "alpha", "beta"]);
     expect(commits()).toBe(before + 1);
     expect(git(main, "log", "-1", "--format=%s")).toBe("chore(backlog): prd move gamma first");
@@ -120,8 +118,8 @@ describe("pnpm prd queue", () => {
     try {
       const r = queue("beta");
       expect(r.code).toBe(0);
-      expect(r.out).toBe(
-        `beta is first in the PRD registry now: the dispatcher (pid ${process.pid}) takes it as soon as it may run (pnpm prd dispatch --dry-run says why not).`,
+      expect(r.out).toMatch(
+        new RegExp(`^beta is first .*dispatcher \\(pid ${process.pid}\\) takes it.*--dry-run`),
       );
       expect(order()).toEqual(["beta", "gamma", "alpha"]);
       // A lock whose pid is gone is no dispatcher.

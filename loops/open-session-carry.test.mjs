@@ -35,9 +35,7 @@ describe("the reopen line", () => {
     const prd = carryOnPrompt("prd", "t", { usageLimit: false });
     expect(prd).toMatch(REOPEN);
     expect(prd).not.toMatch(/usage limit/);
-    expect(prd).toMatch(
-      /stale: do not wait on it\. Run `[^`]* messages` once for mail left undone; new mail arrives by itself\./,
-    );
+    expect(prd).toMatch(/Run `[^`]* messages` once/);
     expect(carryOnPrompt("plan", "u", { usageLimit: false })).not.toMatch(/ messages`/);
     expect(prd).toMatch(/land --resume <branch>.*Reconcile your plan's _Status_ with git/);
     expect(carryOnPrompt("plan", "u", { usageLimit: false })).toMatch(

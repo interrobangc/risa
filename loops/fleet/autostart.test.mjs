@@ -133,8 +133,8 @@ describe("otherRelease (RISA-1436): the installed job runs another release's wat
     writeFileSync(join(main, ".loops/.watchdog.log"), "watchdog: ok\nhub: unknown key tool.self\n");
     const r = otherRelease({ env });
     expect(r?.log).toBe("hub: unknown key tool.self");
-    expect(otherReleaseLine(r, "risa")).toBe(
-      `watchdog: the autostart job runs another release's watchdog (/old/risa-v0.5.0/loops/prd.sh), its log ends "hub: unknown key tool.self", so recovery may have stopped: risa autostart install`,
+    expect(otherReleaseLine(r, "risa")).toMatch(
+      /^watchdog: .*\(\/old\/risa-v0\.5\.0\/loops\/prd\.sh\).*"hub: unknown key tool\.self".*risa autostart install$/,
     );
   });
 
