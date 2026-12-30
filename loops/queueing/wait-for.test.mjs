@@ -108,7 +108,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
         "--",
         "sh",
         "-c",
-        `while [ ! -f "${go}" ]; do sleep 0.05; done`,
+        `while [ ! -f "${go}" ] && [ -d "${root}" ]; do sleep 0.05; done`,
       ],
       { RISA_LEASE_NO_TESTS: "1" },
     );

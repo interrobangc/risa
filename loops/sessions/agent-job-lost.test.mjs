@@ -109,7 +109,10 @@ describe("a lost agent job (RISA-1223, RISA-2178)", () => {
     pids = join(fake, "pids");
     mkdirSync(pids, { recursive: true });
     // A stub claude (`claude` in ps) under a fake wrapper (`session.sh <name>` in ps).
-    writeFileSync(join(fake, "claude"), "#!/bin/bash\ntrap 'exit 0' TERM\nwhile :; do sleep 0.2; done\n");
+    writeFileSync(
+      join(fake, "claude"),
+      "#!/bin/bash\ntrap 'exit 0' TERM\nwhile [[ -d $FAKE_PIDS ]]; do sleep 0.2; done\n",
+    );
     chmodSync(join(fake, "claude"), 0o755);
     writeFileSync(
       join(fake, "session.sh"),

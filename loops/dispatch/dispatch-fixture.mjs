@@ -9,7 +9,7 @@
 // no worktrees, branches, records, asks or dispatcher state, the clock at T0.
 // ok()'s ticks run in the test's own process, dispatch()'s and okRun()'s as the command does.
 // Nothing here starts a real claude, opens a tab or reads the real load.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
@@ -35,7 +35,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyBacklog } from "../test-support/test-backlog-files.mjs";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
-import { removeTemp, stopGroupsUnder, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, stopGroupsUnder, tempDir } from "../test-support/test-temp.mjs";
 
 export const HERE = new URL(".", import.meta.url).pathname;
 export const git = (cwd, ...a) =>
@@ -520,7 +520,7 @@ export const liveSession = (
   name,
   { managed = true, script = "while :; do sleep 0.2; done", ...extra } = {},
 ) => {
-  const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" });
+  const child = spawnGroup("bash", ["-c", script], { stdio: "ignore" });
   procs.push(child);
   mkdirSync(sessions, { recursive: true });
   writeFileSync(

@@ -319,6 +319,12 @@ const PLAN = [
     env: machine((f) => [{ path: f.repo, work: false }]),
   },
   {
+    name: "the work switch off, with a model named",
+    want: { code: 3, ran: [] },
+    args: ["plan", "p", "--model", "opus"],
+    env: machine((f) => [{ path: f.repo, work: false }]),
+  },
+  {
     name: "--model= before the topic, in a topic's worktree",
     want: {
       code: 0,

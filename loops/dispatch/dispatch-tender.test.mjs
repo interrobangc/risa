@@ -3,7 +3,6 @@
 // the open through the stub opener, RISA_TENDER=off, and a stall question held for a
 // live tender; and the tender's own wait on the user (tender-wait-step.ts, RISA-2530), alone
 // and in the tick.
-import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,7 +12,7 @@ import { keepAliveDecision } from "./keep-alive.ts";
 import { KEEP_SESSION, KEPT_KINDS, keptKinds } from "../shared/dispatch-names.ts";
 import { pathsOf, readState } from "./state.ts";
 import { tenderWaitStep } from "./step-calls-fixture.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import {
   loops,
   sessions,
@@ -124,7 +123,7 @@ describe("a stall question while a tender is live", () => {
       }),
     );
     // A managed, run-through orchestrator whose last turn was 40 minutes ago.
-    const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
     procs.push(child);
     writeFileSync(
       join(sessions, "prd-x.json"),

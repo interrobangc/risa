@@ -3,7 +3,7 @@
 // a stub claude for the push helper's background start and the real asks. All sessions and
 // sizes are fictional.
 import { commandUnder, runsPrdCommand } from "../test-support/dispatch-calls.ts";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -37,7 +37,7 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import "../test-support/config-fixture.mjs";
 import { bgClaudeStub, bgLaunches } from "../test-support/bg-claude-stub.ts";
 import { leadDoor, leadsHere, ledBy } from "../test-support/test-lead.ts";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { removeTemp, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
 
 /** The main backlog session's pool: the starfleet admirals (roles/persona.ts). */
@@ -526,7 +526,7 @@ const liveKept = () => {
   }
 };
 const spawnLive = (/** @type {string} */ script) => {
-  const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" });
+  const child = spawnGroup("bash", ["-c", script], { stdio: "ignore" });
   procs.push(child);
   mkdirSync(sessions, { recursive: true });
   return child;
@@ -752,7 +752,7 @@ describe("the tick", () => {
     const backlogSize = () => join(loops, ".context", "backlog.json");
     const brief = () => join(loops, ".briefs", "backlog.md");
     const liveBacklog = (script = "while :; do sleep 1; done") => {
-      const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" });
+      const child = spawnGroup("bash", ["-c", script], { stdio: "ignore" });
       procs.push(child);
       mkdirSync(sessions, { recursive: true });
       writeFileSync(
@@ -875,7 +875,7 @@ describe("the tick", () => {
   });
 
   it("rotates a managed inbox session into a fresh one, with no brief", async () => {
-    const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
     procs.push(child);
     mkdirSync(sessions, { recursive: true });
     const record = { pid: child.pid, kind: "inbox", managed: true, started: new Date().toISOString() };

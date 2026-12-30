@@ -68,7 +68,7 @@ it("reads a plan as unsaved only when its status says so", () => {
 const STUB = `#!/usr/bin/env bash
 mkdir -p "$STUB_STATE"
 echo "$$" > "$STUB_STATE/pid"
-if [[ -n \${STUB_RECORDED:-} ]]; then until [[ -e $STUB_RECORDED ]]; do sleep 0.02; done
+if [[ -n \${STUB_RECORDED:-} ]]; then until [[ -e $STUB_RECORDED || ! -d $STUB_STATE ]]; do sleep 0.02; done
 elif [[ -n \${STUB_NAME:-} ]]; then node "$SESSIONS_MJS" set "$STUB_NAME" pid=$$ kind="$STUB_KIND" topic="\${STUB_TOPIC:-}" started="$(date -u +%Y-%m-%dT%H:%M:%SZ)" dir="$STUB_CWD"; fi
 if [[ -n \${STUB_LEASE:-} ]]; then
   mkdir -p "$RISA_LEASE_ROOT/check/1"

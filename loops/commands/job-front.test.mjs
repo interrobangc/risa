@@ -23,7 +23,7 @@ beforeEach(() => {
   risa = join(dir, "risa");
   writeFileSync(
     risa,
-    `#!/bin/bash\n[[ -z $RISA_JOB_BEGUN ]] || { until [[ -e "${dir}/held" ]]; do sleep 0.05; done; touch "$RISA_JOB_BEGUN"; }\necho "ran $*"\n`,
+    `#!/bin/bash\n[[ -z $RISA_JOB_BEGUN ]] || { until [[ -e "${dir}/held" || ! -d "${dir}" ]]; do sleep 0.05; done; touch "$RISA_JOB_BEGUN"; }\necho "ran $*"\n`,
   );
   chmodSync(risa, 0o755);
 });
@@ -366,7 +366,7 @@ describe("a heavy command (RISA-5772)", () => {
     const pid = join(dir, "stubborn");
     writeFileSync(
       vitest,
-      `#!/bin/bash\ntrap '' TERM\necho $$ > "${pid}.tmp"; mv "${pid}.tmp" "${pid}"\nwhile :; do sleep 0.1; done\n`,
+      `#!/bin/bash\ntrap '' TERM\necho $$ > "${pid}.tmp"; mv "${pid}.tmp" "${pid}"\nwhile [[ -d "${dir}" ]]; do sleep 0.1; done\n`,
     );
     const short = { ...more, RISA_JOB_KILL_GRACE: "0.5" };
     const id = front(["start", "--", vitest, "run", "apps/web"], short).stdout.trim();

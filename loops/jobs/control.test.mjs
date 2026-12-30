@@ -16,7 +16,7 @@ describe("a caller's clean-up (onLost)", () => {
     const line = `echo "$RISA_JOB_ID $1" >> "${join(dir, "cleaned")}"; echo swept; ${more}`;
     const { id } = startJob(
       {
-        cmd: (id) => ["bash", "-c", `echo ${id}; trap '' TERM; while :; do sleep 0.1; done`],
+        cmd: (id) => ["bash", "-c", `echo ${id}; trap '' TERM; while [ -d "${dir}" ]; do sleep 0.1; done`],
         onLost: (id) => ["bash", "-c", line, "_", id],
       },
       { env, cwd: dir },

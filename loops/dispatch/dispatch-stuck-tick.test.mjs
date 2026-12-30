@@ -1,7 +1,7 @@
 // The stuck orchestrator's tick (B-408): dispatch.mjs on dispatch-fixture.mjs's
 // throwaway repo, with a stub rotate.sh. Its decision is
 // dispatch-stuck-decision.test.mjs's.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -47,7 +47,7 @@ describe("the stuck tick", () => {
   const iso = (secs) => new Date(secs * 1000).toISOString();
   /** A live, managed, run-through orchestrator on a real process. */
   const liveOrchestrator = (script = "while :; do sleep 1; done", extra = {}) => {
-    const child = spawn("bash", ["-c", script], { detached: true, stdio: "ignore" });
+    const child = spawnGroup("bash", ["-c", script], { stdio: "ignore" });
     procs.push(child);
     mkdirSync(sessions, { recursive: true });
     writeFileSync(
@@ -343,7 +343,7 @@ describe("the stuck tick", () => {
   it("several going quiet together raise one report and no question", () => {
     const pid = liveOrchestrator();
     beat(pid, T0 - 40 * 60);
-    const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
     procs.push(child);
     writeFileSync(
       join(sessions, "prd-y.json"),

@@ -29,7 +29,7 @@ case \${1:-} in
   stop) echo "$*" >> "$STUB_STATE/stops"; [[ -z \${STOP_KILLS:-} ]] || kill -KILL "$STOP_KILLS"; [[ -z \${STOP_MOVES:-} ]] || echo "$STOP_MOVES" > "$STUB_STATE/rows.json"; exit "\${STOP_EXIT:-0}" ;;
 esac
 if [[ -n \${STUB_END:-} ]]; then
-  until [[ -e $STUB_STATE/go ]]; do sleep 0.02; done
+  until [[ -e $STUB_STATE/go || ! -d $STUB_STATE ]]; do sleep 0.02; done
   bash "$STUB_END" \${STUB_END_ARGS:-} > "$STUB_STATE/end.out" 2>&1
   echo "exit $?" >> "$STUB_STATE/end.out"
   exit 0

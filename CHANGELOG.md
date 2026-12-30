@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.63.0
+
+### Changes a project may need to act on
+
+- **No session opens a question dialog any more,** in any project, away mode or not: a hook refuses each, as the console can't show one and its session takes no message until it is answered. A question comes as text, and is filed with `risa ask` after 30 seconds without an answer. A project whose preferences still allow dialogs takes that out (RISA-6062)
+
 ### Other changes
 
 - **A Codex session keeps its conversation through a restart:** once its driver was stopped or killed, all that was said afterwards on the same thread was missing from the console, until there was as much of it as before. A message it had been about to read when it was killed reaches it after all, and a half-written reply goes. A project does nothing (RISA-6043)

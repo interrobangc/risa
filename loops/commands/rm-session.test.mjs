@@ -197,7 +197,7 @@ describe("rm holds the worktree it removes", () => {
   it("by its own process from its checks on, though its caller is killed, and lets go at its end", async () => {
     const t = made("held");
     const [seen, go, pid, code] = ["seen", "go", "pid", "code"].map((n) => join(root, `hold-${n}`));
-    const wait = `echo > "${seen}"; while [ ! -e "${go}" ]; do sleep 0.1; done`;
+    const wait = `echo > "${seen}"; while [ ! -e "${go}" ] && [ -d "${root}" ]; do sleep 0.1; done`;
     const caller = `(bash -c 'echo $$ > "${pid}"; exec bash "$@"' _ "$@"; echo $? > "${code}") & wait`;
     const child = spawnGroup("bash", ["-c", caller, "_", ...rmArgs([t.name])], {
       ...{ cwd: main, stdio: "ignore", env: { ...env, ...atStatus(wait) } },

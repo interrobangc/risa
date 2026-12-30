@@ -103,7 +103,7 @@ describe("the drain", () => {
     // The landing: a land.sh under the session (as `pnpm prd land` runs it), until a file says stop.
     const stop = join(root, "landing-done");
     rmSync(stop, { force: true });
-    writeFileSync(join(root, "land.sh"), `while [[ ! -e ${stop} ]]; do sleep 0.2; done\n`);
+    writeFileSync(join(root, "land.sh"), `while [[ ! -e ${stop} && -d "${root}" ]]; do sleep 0.2; done\n`);
     const y = liveSession("prd-y", {
       kind: "prd",
       topic: "y",

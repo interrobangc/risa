@@ -381,7 +381,7 @@ echo "$*" >> "$STUB_STATE/end.calls"
   let nowS = 0;
   /** A live backlog session on a real process, its heartbeat's last turn ended at nowS. */
   const liveBacklog = () => {
-    const child = spawn("bash", ["-c", "while :; do sleep 1; done"], { detached: true, stdio: "ignore" });
+    const child = spawnGroup("bash", ["-c", "while :; do sleep 1; done"], { stdio: "ignore" });
     procs.push(child);
     mkdirSync(sessions, { recursive: true });
     const started = Date.now();
