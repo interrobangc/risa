@@ -31,7 +31,7 @@ describe("a heavy command", () => {
     "npx vitest run --project web:components",
     "pnpm exec vitest run a.test.ts apps/web/components",
     "pnpm exec vitest related --run src/a.ts",
-    `pnpm exec vitest run ${Array.from({ length: 11 }, (_, i) => `t${i}.test.ts`).join(" ")}`,
+    `pnpm exec vitest run ${Array.from({ length: 11 }, (_, i) => `src/t${i}.test.ts`).join(" ")}`,
     "pnpm test",
     "pnpm run lint",
     "npm run lint",
@@ -88,6 +88,11 @@ describe("a heavy command", () => {
     'if [ "$RISA_JOB_EXIT" = 0 ]; then pnpm typecheck; fi',
     "for a in 1 2; do ! pnpm lint; done",
     "timeout 5m pnpm lint",
+    "timeout -s TERM -k 5s 60 pnpm exec eslint .",
+    "env -u CI nice -n 10 pnpm lint",
+    "pnpm -w t",
+    "pnpm tst",
+    "pnpm -w test page.test.mjs",
     "git diff --name-only | xargs pnpm exec eslint",
   ])("is %s", (text) => {
     expect(heavy(text)).toBe(true);

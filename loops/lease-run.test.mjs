@@ -78,33 +78,27 @@ describe("risa lease run", SLOW, () => {
     expect([r.status, checkLeases(root)]).toEqual([137, []]);
   });
 
-  it("--in-group ends what its command left, by the signal it died on, and no other worker of its caller's", () => {
+  it("--in-group ends what its command left in a group of its own, by the signal it died on", () => {
     const root = testTempDir("lease-run-");
-    const [ours, theirs] = [join(root, "ours"), join(root, "theirs")];
+    const ours = join(root, "ours");
     const cmd = noted([
       "bash",
       "-c",
       `sleep 600 & echo $! > "${ours}"; (sleep 0.3; kill -QUIT $$) & exec sleep 60`,
     ]);
-    const quoted = [RUN_SH, "run", "--in-group", "--", ...cmd].map((w) => `'${w.replaceAll("'", "'\\''")}'`);
-    const script = `sleep 601 & w=$!; bash ${quoted.join(" ")}; echo "rc=$?"; kill -0 $w && echo kept > "${theirs}"; kill $w`;
-    const r = runGroup("bash", ["-c", script], { env: envFor(root), encoding: "utf8" });
-    expect(r.stdout, r.stderr).toContain("rc=131");
-    expect(readFileSync(theirs, "utf8")).toBe("kept\n");
+    const r = runGroup("bash", [RUN_SH, "run", "--in-group", "--", ...cmd], { env: envFor(root) });
+    expect(r.signal).toBe("SIGQUIT");
     expect(running(Number(readFileSync(ours, "utf8")))).toBe(false);
     expect(checkLeases(root)).toEqual([]);
   });
 
-  it("under another still going runs at once with no second lease; under one that ended it takes its own", () => {
+  it("--in-group leaves its caller's other workers alone, one orphaned meanwhile too", () => {
     const root = testTempDir("lease-run-");
-    const listed = 'ls "$RISA_LEASE_ROOT/check"';
-    const inner = ["bash", RUN_SH, "run", "--wait", "1", "--", "bash", "-c", listed];
-    const nested = runGroup("bash", [RUN_SH, "run", "--", ...inner], { env: envFor(root), encoding: "utf8" });
-    expect([nested.status, nested.stdout.match(/^\d+$/gm)], nested.stderr).toEqual([0, ["1"]]);
-    const gone = runGroup("true", [], {}).pid;
-    const env = { ...envFor(root), RISA_LEASE_RUN: String(gone), RISA_FREE_CORES: "2" };
-    const own = runGroup("bash", inner.slice(1), { env, encoding: "utf8" });
-    expect([own.status, own.stdout.match(/^\d+$/gm)], own.stderr).toEqual([0, ["1"]]);
+    const pids = join(root, "pids");
+    const cmd = [RUN_SH, "run", "--in-group", "--", ...noted(["sleep", "2"])].map((w) => `'${w}'`);
+    const script = `(sleep 600 & echo $! >> "${pids}"; sleep 1) & sleep 601 & echo $! >> "${pids}"; bash ${cmd.join(" ")}; for p in $(cat "${pids}"); do kill "$p" && echo kept; done`;
+    const r = runGroup("bash", ["-c", script], { env: envFor(root), encoding: "utf8" });
+    expect(r.stdout, r.stderr).toBe("kept\nkept\n");
   });
 
   it("run directly, stops cleanly and releases its lease, with leases on and off", () => {

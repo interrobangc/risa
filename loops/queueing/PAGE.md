@@ -62,7 +62,7 @@ These names stay as they are: projects, CI and scripts set them.
 - **Any lease:** `RISA_LEASES` (`off` takes nothing), `RISA_LEASE_ROOT`, `RISA_LEASE_POLL`, `RISA_LEASE_REESTIMATE`, `RISA_LEASE_KILL_WAIT`.
 - **One kind:** `RISA_<KIND>_SLOTS`, `RISA_<KIND>_SHORT_SLOTS`, `RISA_<KIND>_WAIT`, `RISA_<KIND>_POLL` and `RISA_<KIND>_EXPECT`, which beat its declaration; and those only one kind has, which its declaration names: `RISA_CHECK_SLOTS_MAX`, `RISA_BROWSER_LEASES`, `RISA_BROWSER_OLD_LEASES`.
 - **A quiet run:** `RISA_LEASE_QUIET_LOAD`, `RISA_LEASE_QUIET_NEAR`, `RISA_LEASE_QUIET_MAX`, `RISA_LEASE_QUIET_LOOK`, `RISA_LEASE_QUIET_RUN`.
-- **Handed to the command that has the turn:** `RISA_LEASE_HELD`, `RISA_LEASE_QUEUED`, `RISA_FREE_CORES`, `RISA_LEASE_RUN` (the pid of the `lease run` it is under, which a second one inside goes on under), and in a quiet run `RISA_QUIET` and `RISA_QUIET_LOAD`.
+- **Handed to the command that has the turn:** `RISA_LEASE_HELD`, `RISA_LEASE_QUEUED`, `RISA_FREE_CORES`, `RISA_LEASE_RUN` (the pid of the `lease run` it is under), and in a quiet run `RISA_QUIET` and `RISA_QUIET_LOAD`.
 - **The load gate:** `RISA_LOAD_GATE`, `RISA_LOAD_BUSY`, `RISA_LOAD_LANE`, `RISA_LOAD_WAIT`, `RISA_LOAD_POLL`, `RISA_LOAD_TREND`.
 - **The landing line:** `RISA_LAND_QUEUE_CAP`, `RISA_LAND_QUEUE_KEEP`, `RISA_LAND_QUEUE_POLL`.
 - **Tests only:** `RISA_LEASE_LOAD`, `RISA_LEASE_LOAD_FILE`, `RISA_LEASE_CORES`, `RISA_LEASE_TEST_PAUSE`, `RISA_LOAD_FILE`, `RISA_LAND_QUEUE_FILE`.

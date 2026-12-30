@@ -91,7 +91,8 @@ export const pollMs = (env: Env) => numberOr(env.RISA_JOB_POLL_MS, () => 1000);
  * itself SIGSTOP, RISA-4512). A stop's TERM (or an INT) to the group is caught, not
  * obeyed, while the command runs, so the wrapper outlives the command's own cleanup and
  * the runner's KILL waits for the command or RISA_JOB_KILL_GRACE, as unwrapped. A command
- * that can't start exits 127 (126 when not executable), as bash's did.
+ * that can't start exits 127 (126 when not executable), as bash's did. The command is told the wrapper's
+ * pid, the job's process group, in RISA_JOB_GROUP (lease-run.sh ends what is left in it).
  */
 const EXIT_WRAPPER = `
 const { spawnSync } = require("node:child_process");
@@ -101,7 +102,8 @@ const [f, cmd, ...args] = process.argv.slice(1);
 const hold = () => {};
 process.on("SIGTERM", hold);
 process.on("SIGINT", hold);
-const r = spawnSync(cmd, args, { stdio: "inherit" });
+const env = { ...process.env, RISA_JOB_GROUP: String(process.pid) };
+const r = spawnSync(cmd, args, { stdio: "inherit", env });
 const say = (line) => {
   try {
     process.stderr.write("risa-job: " + line + "\\n");

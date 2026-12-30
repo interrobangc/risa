@@ -39,6 +39,9 @@ const TOOL_WORDS: Record<string, RegExp> = {
   biome: /^(?:check|lint|ci|format)$/,
   dprint: /^(?:check|fmt)$/,
 };
+/** The options of BEFORE's words whose next word is their value. */
+const BEFORE_VALUED =
+  /^(?:-[uCksnIPLdEfoa]|--(?:unset|chdir|kill-after|signal|adjustment|max-args|max-procs|max-lines|delimiter|replace|format|output))$/;
 /** A shell's words before a command. */
 const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 /** Risa's commands that wait their turn themselves. */
@@ -179,13 +182,19 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   const ground: Ground = { project, dirs: elsewhere ? [null] : there };
   if (own && !asked.rest[0]!.startsWith("run"))
     return weightOf(rest.slice(rest[0] === "--" ? 1 : 0), ground, depth + 1);
-  const [name = "", ...more] = rest;
+  const [typedName = "", ...more] = rest;
+  const name = /^t(?:st)?$/.test(typedName) ? "test" : typedName;
   const extra = more.filter((a) => a !== "--").map((a) => ` '${a.replaceAll("'", "'\\''")}'`);
-  const byName = () => (CHECK_NAME.test(name) ? (namesFiles(more, ground) ? "light" : "heavy") : null);
+  const byName = () =>
+    CHECK_NAME.test(name)
+      ? namesFiles(more, ground, { tests: /^test/.test(name) })
+        ? "light"
+        : "heavy"
+      : null;
   return together(
     ground.dirs.map((dir) => {
       if (dir === null) return weightOf(rest, ground, depth + 1) ?? byName();
-      const body = project.scriptOf(name === "t" ? "test" : name, dir);
+      const body = project.scriptOf(name, dir);
       // No such script: a tool of the project's, by its bare name (`pnpm vitest run x`).
       if (body === null) return weightOf(rest, ground, depth + 1);
       return weigh(body + extra.join(""), { project, dirs: [dir] }, depth + 1) ?? byName();
@@ -203,7 +212,9 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
   const again = (rest: string[]) => weightOf(rest, ground, depth + 1);
   if (/^\w+=/.test(first) || KEYWORD.test(first)) return again(args);
   if (BEFORE.test(first)) {
-    const i = args.findIndex((a) => !/^(?:-|\d+[smhd]?$|\w+=)/.test(a));
+    const i = args.findIndex(
+      (a, n) => !/^(?:-|[\d.]+[smhd]?$|\w+=)/.test(a) && !BEFORE_VALUED.test(args[n - 1] ?? ""),
+    );
     return i < 0 ? null : again(args.slice(i));
   }
   const program = first.split("/").at(-1)!;

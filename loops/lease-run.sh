@@ -17,12 +17,10 @@
 # Exits with the command's code (143 on TERM, 130 on INT, 75 when no lease came).
 #
 # --in-group (RISA-5772, a job's): the command stays in the caller's process group, so the KILL that
-# ends a stopped job's group reaches it too; at its end what it left running in that group, orphaned, is
-# ended before the lease is let go. One run through shared/noted-run.ts that died on a signal ends this script
-# by the same one, so the job's record says so.
-#
-# Under another lease run still going (RISA_LEASE_RUN, its pid) a run takes no second lease, which
-# would wait on the first: the command runs at once under that one. A --quiet run takes its own.
+# ends a stopped job's group reaches it too. Where that group is the job's alone (this script leads it, or
+# is the one child of the job's wrapper that does, RISA_JOB_GROUP), what the command left running in it is
+# ended before the lease is let go; in any other group only the command's own tree is. One run through
+# shared/noted-run.ts that died on a signal ends this script by the same one, so the job's record says so.
 #
 # --quiet (RISA-4065): a timing run gets a quiet machine of its own. Before its
 # take it marks itself a quiet run: while the 1-minute load is within
@@ -68,18 +66,18 @@ lease_run_gone() {
 lease_run_child=""
 lease_run_in_group="" # 1 with --in-group
 lease_run_signal=""   # the file naming the signal the command died on
-lease_run_before=""   # what was orphaned in this script's group before the command began
-# lease_run_group → the processes the command left behind in this script's group: those with no parent
-# there any more. One whose parent still lives is that parent's, as another worker of the shell that ran us.
+# lease_run_group → in a group that is the job's alone, its processes but this script, the wrapper above
+# it and what this script itself runs beside the command; in any other, none.
 lease_run_group() {
-  ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null | awk -v self="$$" -v before=" ${lease_run_before//$'\n'/ } " '
+  ps -A -o pid= -o ppid= -o pgid= -o stat= 2>/dev/null | awk -v self="$$" -v job="${lease_run_job:-}" '
     { up[$1] = $2; group[$1] = $3; if ($4 ~ /^Z/) dead[$1] = 1 }
     END {
-      for (p = self; p in up && p > 1; p = up[p]) mine[p] = 1
+      g = group[self]
+      if (g != self && !(g == job && up[self] == job)) exit
       for (p in up) {
-        if (group[p] != group[self] || p in mine || p in dead) continue
-        for (q = p; group[up[q]] == group[self] && !(q in mine); q = up[q]);
-        if (!(q in mine) && !index(before, " " p " ")) print p
+        if (group[p] != g || p == self || p == g || p in dead) continue
+        for (q = p; q in up && q > 1 && q != self; q = up[q]);
+        if (q != self) print p
       }
     }'
 }
@@ -128,9 +126,8 @@ lease_run_main() {
   (($#)) || die "lease run: give a command after --"
   [[ -z $wait || $wait =~ ^[0-9]+$ ]] || die "lease run: --wait takes whole seconds"
   [[ -z $expect || $expect =~ ^[0-9]+$ ]] || die "lease run: --expect takes whole seconds"
-  if [[ -z $lease_quiet && -n ${RISA_FREE_CORES:-} && ${RISA_LEASE_RUN:-} =~ ^[0-9]+$ ]] && kill -0 "$RISA_LEASE_RUN" 2>/dev/null; then
-    exec "$@"
-  fi
+  lease_run_job=${RISA_JOB_GROUP:-}
+  unset RISA_JOB_GROUP
   [[ -z $expect ]] || export RISA_LEASE_EXPECT=$expect
   trap 'lease_run_stop; lease_release; rm -f "$lease_run_signal"' EXIT
   trap 'lease_run_stop; exit 143' TERM
@@ -150,7 +147,6 @@ lease_run_main() {
   if [[ -n $lease_run_in_group ]]; then
     lease_run_signal=$(mktemp "${TMPDIR:-/tmp}/lease-signal.XXXXXX")
     export RISA_LEASE_SIGNAL=$lease_run_signal
-    lease_run_before=$(lease_run_group)
   else
     set -m # the command gets a process group of its own
   fi
