@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
-import { patchRecord, readRecord, readRecords } from "../jobs/record.ts";
+import { patchRecord, readRecord, readRecords, runnerAlive } from "../jobs/record.ts";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
 useJobs();
@@ -99,6 +99,14 @@ describe("a heavy command (RISA-5772)", () => {
     return { vitest, more };
   };
 
+  /** This process given the one check lease, and what a caller under it has in its environment. */
+  const held = () => {
+    const slot = join(dir, "leases", "check", "1");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(join(slot, "name"), `worktree=lamp\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
+    return { RISA_CHECK_SLOTS: "1", RISA_FREE_CORES: "2", RISA_LEASE_RUN: String(process.pid) };
+  };
+
   it("runs under a check lease, its own words kept, its exit passed on", () => {
     const { vitest, more } = stand();
     const r = front(["run", "--", vitest, "run", "apps/web"], more);
@@ -113,10 +121,7 @@ describe("a heavy command (RISA-5772)", () => {
     const { vitest, more } = stand();
     mkdirSync(join(dir, "apps/web"), { recursive: true });
     writeFileSync(join(dir, "apps/web/a.test.ts"), "");
-    // The lease of the caller, this process.
-    const slot = join(dir, "leases", "check", "1");
-    mkdirSync(slot, { recursive: true });
-    writeFileSync(join(slot, "name"), `worktree=lamp\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
+    held();
     for (const [words, set] of /** @type {[string[], object][]} */ ([
       [["run", "apps/web/a.test.ts"], more],
       [["run", "apps/web"], { ...more, RISA_LEASES: "off" }],
@@ -152,6 +157,13 @@ describe("a heavy command (RISA-5772)", () => {
     writeFileSync(vitest, `#!/bin/bash\nsleep 600 &\necho $! > "${left}"\n`);
     expect(front(["run", "--", vitest, "run", "apps/web"], more).status).toBe(0);
     expect(alive(Number(readFileSync(left, "utf8")))).toBe(false);
+    // Under its caller's lease too, which can't reach the job's own group (RISA-5817).
+    const under = { ...more, ...held() };
+    for (const own of [[], ["--rearm"]]) {
+      rmSync(left);
+      expect(front(["run", ...own, "--", vitest, "run", "apps/web"], under).status).toBe(0);
+      expect(alive(Number(readFileSync(left, "utf8"))), own.join()).toBe(false);
+    }
   });
 
   it("takes its own lease when it is started, or may outlive its wait, under its caller's (RISA-5772)", async () => {
@@ -164,26 +176,17 @@ describe("a heavy command (RISA-5772)", () => {
       expect(readFileSync(join(dir, `${r.id}.log`), "utf8")).toMatch(/^check=/m);
   });
 
-  it("one to be started again runs under its caller's lease, and takes its own once that is gone (RISA-5810)", async () => {
+  it("one to be started again runs under its caller's lease, and takes its own once nobody waits on it (RISA-5810)", async () => {
     const { vitest, more } = stand();
-    // Its caller's, this process's, in the one slot: a lease of its own would wait on it.
-    const slot = join(dir, "leases", "check", "1");
-    mkdirSync(slot, { recursive: true });
-    writeFileSync(join(slot, "name"), `worktree=lamp\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
-    const under = {
-      ...more,
-      RISA_CHECK_SLOTS: "1",
-      RISA_FREE_CORES: "2",
-      RISA_LEASE_RUN: String(process.pid),
-    };
+    // In the one slot: a lease of its own would wait on it.
+    const under = { ...more, ...held() };
     const args = ["--rearm", "--then", `'${vitest}' run apps/api`, "--", vitest, "run", "apps/web"];
     const r = front(["run", ...args], under);
     expect([r.status, r.stderr.includes("waits its turn")], r.stdout).toEqual([3, false]);
     expect(r.stdout.match(/^check=.*$/gm)).toEqual(["check=pnpm check", "check=pnpm check"]);
     expect(r.stdout).toMatch(/ran run apps\/web[^]*ran run apps\/api/);
 
-    // Its runner lost, the tick starts it again, with no lease of anyone's.
-    rmSync(slot, { recursive: true });
+    // Its runner lost, the tick starts it again; its caller goes on with other work under that lease.
     const [job] = readRecords(dir);
     rmSync(join(dir, `${job.id}.exit`));
     const lost = { state: "running", ended: undefined, exit: undefined, runnerPid: 999999, pid: 999999 };
@@ -193,6 +196,33 @@ describe("a heavy command (RISA-5772)", () => {
     await until(() => readRecord(dir, job.id).then?.exit === 3 && readRecord(dir, job.id).state === "failed");
     const again = readFileSync(join(dir, `${job.id}.log`), "utf8").split("--- re-armed")[1] ?? "";
     expect(again.match(/^check=.*vitest.* run apps\/(web|api)$/gm)).toHaveLength(2);
+  });
+
+  it("one started again while its caller still waits runs under that caller's lease (RISA-5816)", async () => {
+    const { vitest, more } = stand();
+    const [begun, go] = [join(dir, "begun"), join(dir, "go")];
+    writeFileSync(
+      vitest,
+      `#!/bin/bash\necho "cores=$RISA_FREE_CORES"; cat "$RISA_LEASE_ROOT"/check/*/name\ntouch "${begun}"; until [[ -e "${go}" ]]; do sleep 0.05; done\nexit 3\n`,
+    );
+    // Its wait looks once a minute, so it hasn't seen the runner go.
+    const under = { ...env, ...more, ...held(), RISA_JOB_POLL_MS: "60000" };
+    const waiter = spawnGroup(process.execPath, [FRONT, "run", "--rearm", "--", vitest, "run", "apps/web"], {
+      cwd: dir,
+      env: /** @type {NodeJS.ProcessEnv} */ (under),
+    });
+    await until(() => existsSync(begun));
+    const [job] = readRecords(dir);
+    process.kill(job.runnerPid, "SIGKILL");
+    process.kill(-job.pid, "SIGKILL");
+    // The runner is a zombie, its parent the wait: gone, as jobs read it.
+    await until(() => !runnerAlive(job) && !alive(job.pid));
+    writeFileSync(go, "");
+    expect(front(["tick"], { ...more, RISA_CHECK_SLOTS: "1" }).stdout).toContain(`re-armed ${job.id}`);
+    await until(() => readRecord(dir, job.id).state === "failed");
+    waiter.kill("SIGKILL");
+    const again = readFileSync(join(dir, `${job.id}.log`), "utf8").split("--- re-armed")[1] ?? "";
+    expect(again.match(/^(?:check|cores)=.*$/gm)).toEqual(["cores=2", "check=pnpm check"]);
   });
 
   it("is queued as a follow-up too, its words and the job's exit kept", () => {
