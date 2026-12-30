@@ -213,8 +213,24 @@ describe("risa card", () => {
     expect(readFileSync(prdFile(), "utf8")).toBe(PRD);
     expect(run(["demo", "--go", "yes, but smaller"]).code).toBe(0);
     const prd = readFileSync(prdFile(), "utf8");
-    expect(readCard(prd)).toMatchObject({ id: c.id, answer: "yes, but smaller", read: true });
+    expect(readCard(prd)).toMatchObject({ id: c.id, answer: "yes, but smaller", read: "yes, but smaller" });
     expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
+  });
+
+  it("reads the words a session gave the answer with, names the redraft's way, and keeps them in a retry", () => {
+    writeFileSync(prdFile(), PRD);
+    const text = `${TEXT}\n\nLater, if you want it (demo-later, held for your pick): a lamp timer.`;
+    const c = card("demo", { text });
+    answerAsk(dir, c.id, "Build it as carded", { now: T0 + MIN, word: { said: "yes, don't rush" } });
+    const none = run(["demo"]);
+    expect(none.code).toBe(1);
+    expect(none.err).toContain("yes, don't rush");
+    expect(none.err).toContain(`--replaces ${c.id}`);
+    const backlog = () => ({ status: 1, stdout: "", stderr: "the hub is down" });
+    const r = run(["demo", "--go", "yes, don't rush"], { backlog });
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`card demo --go 'yes, don'\\''t rush'`);
+    expect(readCard(readFileSync(prdFile(), "utf8"))).toMatchObject({ id: c.id, read: "yes, don't rush" });
   });
 
   it("refuses --go on an answer that isn't the user's own words", () => {
@@ -250,7 +266,7 @@ describe("risa card", () => {
 
   it("--ask attaches an answered unmarked question, archived too, leaving its file untouched", () => {
     writeFileSync(prdFile(), PRD);
-    const q = question("earlier");
+    const q = question("earlier", { options: ["Release it", "Wait"] });
     answerAsk(dir, q.id, "Release it", { now: T0 + MIN });
     archiveAsks(dir, { owed: isLateCard, now: T0 + 3 * DAY });
     const file = join(dir, "archive", `${q.id}.json`);
@@ -349,7 +365,7 @@ describe("risa card --answered (RISA-2183)", () => {
     const words = "yes, with part 2";
     expect(run(["demo", "--answered", words, "--go", words, "--text-file", cardFile()]).code).toBe(0);
     const prd = readFileSync(prdFile(), "utf8");
-    expect(readCard(prd)).toMatchObject({ answer: words, read: true });
+    expect(readCard(prd)).toMatchObject({ answer: words, read: words });
     expect(verifyCard(prd, { port: askPort(dir), topic: "demo", waitLine: askWaitCommand }).ok).toBe(true);
   });
 
@@ -359,7 +375,9 @@ describe("risa card --answered (RISA-2183)", () => {
     dir = env("taster").RISA_ASKS_DIR;
     const args = ["demo", "--answered", "Build it as carded", "--text-file", cardFile()];
     expect(run(args, { env: env("plan-demo") }).code).toBe(1);
-    expect(run(["demo", "--answered", "Go", ...args.slice(3)], { env: env("taster") }).code).toBe(1);
+    const own = run(["demo", "--answered", "Go", "--go", "Go", ...args.slice(3)], { env: env("taster") });
+    expect(own.code).toBe(1);
+    expect(own.err).toContain("nothing was filed");
     expect(asks()).toEqual([]);
     expect(run(args, { env: env("taster") }).code).toBe(0);
     expect(asks()[0].acceptedBy).toEqual({ project: "bakery", session: "taster" });
@@ -370,7 +388,8 @@ describe("risa card --answered (RISA-2183)", () => {
 
   it("--ask takes a checkpoint the user answered, and refuses one a session answered in away mode", () => {
     writeFileSync(prdFile(), PRD);
-    const [own, away] = [question("demo"), question("demo")];
+    const options = ["Go", "Wait"];
+    const [own, away] = [question("demo", { options }), question("demo", { options })];
     answerAsk(dir, own.id, "Go");
     answerAsk(dir, away.id, "Go", { awayBy: { project: "demo", session: "backlog" } });
     expect(run(["demo", "--ask", away.id]).code).toBe(1);

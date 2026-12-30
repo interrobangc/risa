@@ -148,32 +148,60 @@ describe("the gate over each state of the card", () => {
     }
   });
 
+  const LESS = "yes, but smaller";
   it.each([
-    "yes, but smaller",
-    "please don't",
-    "Go",
-    "not Build it as carded",
-    "Build it as carded, but smaller",
-  ])("takes %s on a card for no go until the planner has read it as one (RISA-6111)", (words) => {
-    const ask = card({ ...said, answer: words });
-    expect([isGo(ask), isUnread(ask)]).toEqual([false, true]);
-    expect(whyNoGo(ask)).toContain("the user's own words");
-    expect(reason(verifyCard(attached(ask), gate))).toMatch(/card demo --ask a1 --go .*--replaces a1/);
-    const read = format(PRD + cardSection(ask, { read: true }));
-    expect(verifyCard(/** @type {string} */ (read), { ...gate, format }).ok).toBe(true);
+    ["on a card", { answer: LESS }],
+    ["beside a build option", { answer: `${AS_CARDED}, but smaller` }],
+    ["that a session gave with the option it took them for", { said: LESS }],
+    ["that name another option than the session gave", { said: "Build it without the added parts" }],
+    ["on a question that isn't marked a card", { card: false, answer: "please don't", options: ["Go"] }],
+  ])(
+    "takes the user's own words %s for no go until the planner has read them as one (RISA-6111)",
+    (_, extra) => {
+      const ask = card({ ...said, ...extra });
+      const own = ask.said ?? ask.answer;
+      expect([isGo(ask), isUnread(ask)]).toEqual([false, true]);
+      expect(whyNoGo(ask)).toContain(`the user's own words, "${own}"`);
+      expect(reason(verifyCard(attached(ask), gate))).toMatch(/card demo --ask a1 --go .* a redraft/);
+      expect(verifyCard(PRD + cardSection(ask, { read: own }), gate).ok).toBe(true);
+      expect(verifyCard(PRD + cardSection(ask, { read: "yes" }), gate).ok).toBe(false);
+    },
+  );
+
+  it("reads own words back from a PRD that Prettier formatted", () => {
+    const own = "yes, but land-*, pr-* later";
+    const prd = format(PRD + cardSection(card({ ...said, said: own }), { read: own }));
+    expect(verifyCard(/** @type {string} */ (prd), { ...gate, format }).ok).toBe(true);
   });
 
-  it("takes the card's own options for a go however they are given, and a checkpoint's own words", () => {
+  it("holds a finished plan on a late answer relayed with own words, and on no plain pick", () => {
+    const late = (/** @type {string} */ words) =>
+      isLateCard(card({ ...said, planned: { at: iso(T0) }, said: words }));
+    expect([late(LESS), late(AS_CARDED)]).toEqual([true, false]);
+  });
+
+  it("takes the card's own options for a go however they are given, and a checkpoint's for one", () => {
     for (const words of ["1. Build it as carded", "build it as carded.", "Build it without the added parts"])
       expect(isGo(card({ ...said, answer: words })), words).toBe(true);
-    expect(isGo(card({ ...said, answer: "Release it", card: false }))).toBe(true);
+    const options = [AS_CARDED, "Build it without the added parts"];
+    for (const words of ["1", "build it as carded"])
+      expect(isGo(card({ ...said, options, said: words })), words).toBe(true);
+    expect(isGo(card({ ...said, options, said: "2" }))).toBe(false);
+    expect(isGo(card({ ...said, answer: "Release it", card: false, options: ["Release it", "Wait"] }))).toBe(
+      true,
+    );
   });
 
   it("never lets a reading turn a steer, a default or a session's answer into a go", () => {
-    for (const extra of [{ answer: "Steer: smaller" }, { defaulted: true }, { awayBy: TASTER }]) {
+    for (const extra of [
+      { answer: "Steer: smaller" },
+      { said: "Stop here" },
+      { defaulted: true },
+      { awayBy: TASTER },
+    ]) {
       const ask = card({ ...said, answer: "Go", ...extra });
       expect(isUnread(ask)).toBe(false);
-      expect(verifyCard(PRD + cardSection(ask, { read: true }), gate).ok).toBe(false);
+      expect(verifyCard(PRD + cardSection(ask, { read: "Go" }), gate).ok).toBe(false);
     }
   });
 
@@ -194,6 +222,8 @@ describe("the gate over each state of the card", () => {
     expect(secondCard(port, "demo", rows())).toMatch(/"hold this until spring".*--go .*--replaces a1/);
     expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toBeNull();
     expect(secondCard(port, "demo", rows("replan"))).toBeNull();
+    answer(ask.id, "Build it without the added parts");
+    expect(secondCard(port, "demo", { ...rows(), replaces: "a1" })).toMatch(/a1 isn't demo's waiting card/);
     for (const steer of ["Steer: smaller", "3. Steer: smaller"]) {
       answer(ask.id, steer);
       expect(secondCard(port, "demo", rows())).toBeNull();

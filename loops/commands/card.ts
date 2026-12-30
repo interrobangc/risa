@@ -35,6 +35,7 @@ import {
   fileLater,
   findCard,
   isUnread,
+  ownWords,
   laterOf,
   oneLine,
   planFile,
@@ -87,20 +88,19 @@ const backlogRows = (repo: string): { topic: string; flags?: string[] }[] => {
 };
 
 /**
- * Whether ASK's answer, in the user's own words, is read as a go: GO, what the planner gives as those words, is all of
- * them. Other words, or an answer that isn't the user's own words, are a Refusal.
+ * The user's own words on ASK, where they are read as a go: GO, what the planner gives as those words, is all of
+ * them; null without GO. Other words, or an answer that isn't the user's own words, are a Refusal.
  */
-function isRead(ask: CardAsk, go: string | null): boolean {
-  if (go === null) return false;
+function readWords(ask: CardAsk, go: string | null): string | null {
+  if (go === null) return null;
   if (!isUnread(ask))
     throw new Refusal(
-      `--go is for a card answered in the user's own words, and ${ask.id}'s answer isn't: run it without`,
+      `--go is for an ask answered in the user's own words, and ${ask.id}'s answer isn't: run it without`,
     );
-  if (oneLine(go) !== oneLine(ask.answer ?? ""))
-    throw new Refusal(
-      `--go "${oneLine(go)}" isn't the whole of what the user answered: "${oneLine(ask.answer ?? "")}"`,
-    );
-  return true;
+  const own = ownWords({ ...ask });
+  if (oneLine(go) !== own)
+    throw new Refusal(`--go "${oneLine(go)}" isn't the whole of what the user answered: "${own}"`);
+  return own;
 }
 
 /** Said after why an answer is no go, where the user's own words may be one. */
@@ -130,7 +130,7 @@ function fileAnswered(
     answer: words,
     card: true,
   };
-  const why = isRead(told, go) ? null : whyNoGo(told);
+  const why = readWords(told, go) === null ? whyNoGo(told) : null;
   if (why)
     throw new Refusal(
       `${why}${orRead(told)} attach only a card the user answered with a go; plan to their answer instead`,
@@ -160,9 +160,10 @@ function chooseCard(
   id: string | null,
   go: string | null,
   rows: () => { topic: string; flags?: string[] }[],
-): { ask: CardAsk; unwaited: boolean; read?: boolean } {
+): { ask: CardAsk; unwaited: boolean; read?: string | null } {
   const p = toolCmd.prd;
-  const refile = `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …\`) and run \`${p} card ${topic}\` once it is answered`;
+  const refile = (ask: CardAsk) =>
+    `file the redrafted card (\`${p} ask --card --topic ${topic} --waits …${ask.card && isUnread(ask) ? ` --replaces ${ask.id}` : ""}\`) and run \`${p} card ${topic}\` once it is answered`;
   if (id) {
     const ask = findCard(port, topic, { id });
     if (!ask)
@@ -177,13 +178,14 @@ function chooseCard(
       (rows().find((r) => r.topic === topic)?.flags ?? []).includes(NO_CARD_WAIT)
     )
       return { ask, unwaited: true };
-    if (isRead(ask, go)) return { ask, unwaited: false, read: true };
+    const read = readWords(ask, go);
+    if (read !== null) return { ask, unwaited: false, read };
     const why = whyNoGo(ask);
     if (why)
       throw new Refusal(
         ask.kind === "question" && !ask.answeredAt && !ask.doneAt
           ? `${why}: wait for the user's answer (\`${askWaitCommand(ask)}\`), then run \`${p} card ${topic} --ask ${id}\` again`
-          : `${why}${orRead(ask)} name a question the user answered with a go, or ${refile}`,
+          : `${why}${orRead(ask)} name a question the user answered with a go, or ${refile(ask)}`,
       );
     return { ask, unwaited: false };
   }
@@ -205,9 +207,10 @@ function chooseCard(
       );
     return { ask, unwaited: true };
   }
-  if (isRead(ask, go)) return { ask, unwaited: false, read: true };
+  const read = readWords(ask, go);
+  if (read !== null) return { ask, unwaited: false, read };
   const why = whyNoGo(ask);
-  if (why) throw new Refusal(`${topic}'s card: ${why}${orRead(ask)} plan to the answer and ${refile}`);
+  if (why) throw new Refusal(`${topic}'s card: ${why}${orRead(ask)} plan to the answer and ${refile(ask)}`);
   return { ask, unwaited: false };
 }
 
@@ -295,7 +298,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
       answered = fileAnswered(asksDir(env, cwd), topic, text, said, go, env as NodeJS.ProcessEnv);
     }
     const { ask, unwaited, read } = answered
-      ? { ask: answered, unwaited: false, read: go !== null }
+      ? { ask: answered, unwaited: false, read: go }
       : chooseCard(askPort(asksDir(env, cwd)), topic, id, go, rows);
     withCopies(root, topic, () =>
       writeFileSync(file, withCard(readFileSync(file, "utf8"), cardSection(ask, { unwaited, read }))),
@@ -332,7 +335,7 @@ export function cardCommand(args: string[], opts: CommandOpts = {}): number {
     for (const l of lines) out(`  later: ${l}`);
     if (!failed.length) return 0;
     err(
-      `${topic}: card ${ask.id}'s later parts not all filed in ${filed}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause (another row: --row <topic>) and run \`${toolCmd.prd} card ${topic}${id || answered ? ` --ask ${ask.id}` : ""}${row ? ` --row ${row}` : ""}\` again`,
+      `${topic}: card ${ask.id}'s later parts not all filed in ${filed}:\n${failed.map((f) => `  ${f}`).join("\n")}\nfile them by hand, or fix the cause (another row: --row <topic>) and run \`${toolCmd.prd} card ${topic}${id || answered ? ` --ask ${ask.id}` : ""}${read ? ` --go '${read.replaceAll("'", "'\\''")}'` : ""}${row ? ` --row ${row}` : ""}\` again`,
     );
     return 1;
   } catch (e) {

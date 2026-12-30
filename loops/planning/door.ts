@@ -75,7 +75,7 @@ export type { AskPort, CardAsk, WaitLine } from "./card-gate.ts";
 export { hotTopics, isStanding, runningHot } from "./hot-topics.ts";
 export type { PrdRow, RunningHot } from "./hot-topics.ts";
 export { fileLater, laterOf } from "./card-later.ts";
-export { AS_CARDED, CARD_BUILDS, isLateCard } from "./card-answer.ts";
+export { AS_CARDED, CARD_BUILDS, isLateCard, ownWords } from "./card-answer.ts";
 export { anchorsRun } from "./anchors.ts";
 export { planCli } from "./plan-check.ts";
 export type { RunningRead } from "./plan-check.ts";

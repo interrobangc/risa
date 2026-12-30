@@ -51,6 +51,7 @@
     "openRows",
     "opensField",
     "opusReason",
+    "ownWords",
     "parseFieldsLine",
     "planAnswer",
     "planCli",

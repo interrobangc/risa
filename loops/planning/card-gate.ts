@@ -11,7 +11,8 @@
 //   - isGo(ask): the user's go: a question answered, not defaulted nor settled by a triager, its answer
 //     not starting _Steer_, _Don't build it_ or _Stop here_. One the named session accepted in away mode
 //     (`acceptedBy`) is a go; one a session answered then (`awayBy`), or on a standing order (`onOrder`), isn't. On a card
-//     only its own options that build it are a go by themselves: words of the user's own (isUnread) are none until
+//     only its own options that build it are a go by themselves (on any other ask, its options): words of the user's
+//     own (isUnread), a relayed answer's `said` too, are none until
 //     the planner says it reads them as one, which the PRD's section then carries (`read`, RISA-6111).
 //     whyNoGo(ask): the same as words, null for a go.
 //   - verifyCard(prdText, { port, topic, waitLine, unwaitedOk, format }): the PRD's `## Card` section
@@ -25,7 +26,7 @@
 //     TOPIC (isLateCard) listed before the stamp are dismissed: the plan now finished accounts for them.
 //     A card answered after the stamp stays a late card for the next reader.
 import { toolCmd } from "../config/config.ts";
-import { AS_CARDED, CARD_BUILDS, isLateCard } from "./card-answer.ts";
+import { isLateCard, ownWords, stands, unnumbered } from "./card-answer.ts";
 import { NO_CARD_WAIT, cardIn, acceptorText, cardSection, oneLine, readCard } from "./card-text.ts";
 import type { Acceptor, Card } from "./card-text.ts";
 
@@ -37,6 +38,9 @@ export interface CardAsk {
   text: string;
   askedAt: string;
   answer?: string | null;
+  /** What the user said, where a session gave the answer for them. */
+  said?: string;
+  options?: string[];
   answeredAt?: string | null;
   defaulted?: boolean;
   settled?: boolean;
@@ -73,16 +77,6 @@ export type WaitLine = (ask: CardAsk) => string;
 /** The answers that are no go: the card's own options for a steer or a stop. */
 const NO_GO = [/^steer\b/i, /^don['’]t build it\b/i, /^stop here\b/i];
 
-/** An answer's words without the number its option was listed under ("3. Steer: smaller", RISA-3263). */
-const unnumbered = (answer: unknown) =>
-  String(answer ?? "")
-    .trim()
-    .replace(/^\d+[.):]\s*/, "");
-
-/** WORDS as one of the card's options is compared: no number, case or closing full stop. */
-const plain = (words: unknown) => oneLine(unnumbered(words)).replace(/\.$/, "").toLowerCase();
-const BUILDS = new Set(CARD_BUILDS.map(plain));
-
 /** Whether ASK was answered by the user, or whom they named, with nothing that steers or stops it. */
 function notStopped(ask: CardAsk): boolean {
   return (
@@ -93,20 +87,19 @@ function notStopped(ask: CardAsk): boolean {
     !ask.awayBy &&
     !ask.onOrder &&
     typeof ask.answer === "string" &&
-    !NO_GO.some((re) => re.test(unnumbered(ask.answer)))
+    !NO_GO.some((re) => re.test(unnumbered(ask.answer)) || re.test(unnumbered(ask.said)))
   );
 }
 
-/** Whether ASK is a card answered in words of the user's own: "yes, but smaller" and "please don't" alike, so the planner's to read. */
-export const isUnread = (ask: CardAsk): boolean =>
-  ask.card === true && notStopped(ask) && !BUILDS.has(plain(ask.answer));
+/** Whether ASK was answered in words of the user's own: "yes, but smaller" and "please don't" alike, so the planner's to read. */
+export const isUnread = (ask: CardAsk): boolean => notStopped(ask) && ownWords({ ...ask }) !== null;
 
 /** Whether ASK carries the user's go (see the header). */
 export const isGo = (ask: CardAsk): boolean => notStopped(ask) && !isUnread(ask);
 
 /** What to do with TOPIC's card ASK, answered in the user's own words. ID: named by its id. */
-const readIt = (topic: string, ask: Pick<CardAsk, "id">, id = false) =>
-  `if they approve it, say so with their words whole (\`${toolCmd.prd} card ${topic}${id ? ` --ask ${ask.id}` : ""} --go "<their words>"\`); any other wording is a steer: file a redraft in its place with --replaces ${ask.id}`;
+const readIt = (topic: string, ask: CardAsk, id = false) =>
+  `if they approve it, say so with their words whole (\`${toolCmd.prd} card ${topic}${id ? ` --ask ${ask.id}` : ""} --go "<their words>"\`); any other wording is a steer: file a redraft${ask.card ? ` in its place with --replaces ${ask.id}` : ""}`;
 
 /** Why ASK is no go, or null when it is one. */
 export function whyNoGo(ask: CardAsk): string | null {
@@ -119,8 +112,9 @@ export function whyNoGo(ask: CardAsk): string | null {
     return `${ask.id} was answered by ${acceptorText(ask.awayBy)} while the user was away, not by the user`;
   if (ask.onOrder) return `${ask.id} was answered on the user's order ${ask.onOrder}, not by the user`;
   if (isUnread(ask))
-    return `${ask.id} was answered in the user's own words, "${oneLine(ask.answer ?? "")}", which are no go by themselves`;
-  if (!isGo(ask)) return `${ask.id} was answered "${oneLine(ask.answer ?? "")}", which is no go`;
+    return `${ask.id} was answered in the user's own words, "${ownWords({ ...ask })}", which are no go by themselves`;
+  if (!isGo(ask))
+    return `${ask.id} was answered "${oneLine(ask.answer ?? "")}"${ask.said ? ` ("${oneLine(ask.said)}")` : ""}, which is no go`;
   return null;
 }
 
@@ -133,9 +127,6 @@ export function findCard(port: AskPort, topic: string, { id }: { id?: string | n
   const num = (a: CardAsk) => Number(a.id.slice(1));
   return cards.sort((x, y) => Date.parse(y.askedAt) - Date.parse(x.askedAt) || num(y) - num(x))[0] ?? null;
 }
-
-/** Whether ASK was answered in the user's own words, not the go as offered: whether they are a go is the asker's to read. */
-const inOwnWords = (ask: CardAsk) => !!ask.answeredAt && unnumbered(ask.answer) !== AS_CARDED;
 
 /**
  * Why a second card for TOPIC is refused, or null (see the header).
@@ -150,14 +141,14 @@ export function secondCard(
   }: {
     rows: () => { topic: string; flags?: string[] }[];
     waitLine: WaitLine;
-    /** the card a redraft takes the place of: a waiting one, or one answered in the user's own words (RISA-5253) */
+    /** the card a redraft takes the place of: a waiting one, or one whose answer is no go by itself (RISA-5253) */
     replaces?: string | null;
   },
 ): string | null {
   const p = toolCmd.prd;
   const card = findCard(port, topic);
-  if (replaces && (card?.id !== replaces || !(port.awaiting(card) || inOwnWords(card))))
-    return `${replaces} isn't ${topic}'s waiting card, nor one answered in the user's own words, so nothing takes its place (${card ? `its newest is ${card.id}` : "it has none"}): look at it (\`${p} card ${topic}\`), then file without --replaces; nothing was filed`;
+  if (replaces && (card?.id !== replaces || !(port.awaiting(card) || (card.answeredAt && !isGo(card)))))
+    return `${replaces} isn't ${topic}'s waiting card, nor one whose answer is no go by itself, so nothing takes its place (${card ? `its newest is ${card.id}` : "it has none"}): look at it (\`${p} card ${topic}\`), then file without --replaces; nothing was filed`;
   if (!card || replaces) return null;
   const why = port.awaiting(card)
     ? `${topic}'s card ${card.id} is still waiting: wait on it (\`${waitLine(card)}\`), or file a redraft in its place with --replaces ${card.id}; nothing was filed`
@@ -173,9 +164,6 @@ export function secondCard(
     ? null
     : why;
 }
-
-/** Whether an answered ASK keeps a finished plan standing: exactly AS_CARDED. */
-const stands = (ask: CardAsk) => !!ask.answeredAt && String(ask.answer ?? "").trim() === AS_CARDED;
 
 /**
  * Verify PRD's `## Card` section against the asks of PORT (see the header). UNWAITEDOK: whether
@@ -224,7 +212,12 @@ export function verifyCard(
   let unformatted = false;
   const asSaved = () => {
     if (shaped === undefined) {
-      const md = format?.(cardSection(ask, { unwaited: card.state === "not waited", read: card.read }));
+      const md = format?.(
+        cardSection(ask, {
+          unwaited: card.state === "not waited",
+          read: card.read === null ? null : ownWords({ ...ask }),
+        }),
+      );
       unformatted = format != null && md == null;
       shaped = md ? readCard(md) : null;
     }
@@ -245,6 +238,7 @@ export function verifyCard(
   };
   const text = (c: CardAsk | Card) => c.text;
   const answer = (c: CardAsk | Card) => c.answer ?? "";
+  const read = (c: CardAsk | Card) => ("state" in c ? c.read : ownWords({ ...c })) ?? "";
   const acceptor = (c: CardAsk | Card) => (c.acceptedBy ? acceptorText(c.acceptedBy) : "");
   if (!same(text))
     return differs(
@@ -269,7 +263,7 @@ export function verifyCard(
     if (ask.defaulted)
       return no(`${topic}'s card ${card.id} was defaulted, not answered by the user: ${refile}`);
     if (isUnread(ask))
-      return card.read
+      return card.read !== null && same(read)
         ? { ok: true, ask }
         : no(`${topic}'s card ${whyNoGo(ask)}: ${readIt(topic, ask, true)}`);
     if (!isGo(ask))
@@ -287,7 +281,7 @@ export function verifyCard(
     return no(
       `${topic}'s card ${card.id} wasn't filed as an unwaited card: file it with \`${p} ask --card --no-wait --topic ${topic} --waits …\` and run ${attach} again`,
     );
-  if (port.awaiting(ask) || stands(ask)) return { ok: true, ask };
+  if (port.awaiting(ask) || stands({ ...ask })) return { ok: true, ask };
   if (ask.doneAt && !ask.answeredAt)
     return no(`${topic}'s card ${card.id} was dismissed unanswered: ${refile}`);
   return no(
@@ -315,7 +309,7 @@ export function stampCard(
     port.change(ask.id, (fresh) => {
       stamped = port.awaiting(fresh);
       if (stamped) return { ...fresh, planned: { at: new Date(now).toISOString() } };
-      if (!stands(fresh))
+      if (!stands({ ...fresh }))
         why = fresh.answeredAt
           ? `${topic}'s card ${ask.id} was answered "${oneLine(fresh.answer ?? "")}" while the plan was finishing: run \`${toolCmd.prd} card ${topic}\` again and plan to the answer`
           : `${topic}'s card ${ask.id} was dismissed while the plan was finishing: file the redrafted card and run \`${toolCmd.prd} card ${topic}\` once it is answered`;
