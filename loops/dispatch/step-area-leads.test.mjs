@@ -2,11 +2,11 @@
 // in-memory hub and a real state file, and the record one is opened with. Fictional areas.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { leadsProject, readRecord } from "../sessions/door.ts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { leadsProject, openLeads, putLead, readRecord } from "../sessions/door.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
-import { recordsHub } from "../test-support/test-hub.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub, recordsHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { leadFields } from "./lead-door.ts";
 import { readState } from "./state.ts";
 import { areaLeadsStep, forgetClosed, leadsKept, standingOf } from "./step-area-leads.ts";
@@ -27,7 +27,8 @@ const lead = (/** @type {string} */ area, minutes = 60) => ({
 
 /**
  * One take of the step.
- * @param {{ leads?: any[], records?: any[], live?: Set<string> | null, down?: boolean, state?: object, dryRun?: boolean, requests?: any[] }} given
+ * @param {{ leads?: any[], records?: any[], live?: Set<string> | null, down?: boolean, state?: object, dryRun?: boolean, requests?: any[], url?: string }} given
+ * URL: a real hub's, which the step then reads and writes, LEADS being the rows put there before.
  */
 const take = ({
   leads = [],
@@ -37,6 +38,7 @@ const take = ({
   state = {},
   dryRun = false,
   requests = [],
+  url = "",
 }) => {
   const dir = testTempDir("area-leads-");
   const p = {
@@ -60,11 +62,11 @@ const take = ({
   const facts = /** @type {any} */ ({
     p,
     g: { records, facts: { now: NOW, sessions: records.map((r) => ({ name: r.name, live: r.live })) } },
-    env: { ...env, HOME: dir },
+    env: { ...env, HOME: dir, ...(url ? { RISA_HUB_URL: url } : {}) },
     mode: { dryRun, hubDown: false },
     handed: { sessionsLiveOnHub },
   });
-  const { result, lines } = takeStep(areaLeadsStep, facts, { hub });
+  const { result, lines } = takeStep(areaLeadsStep, facts, { hub: url ? null : hub });
   const why = Object.fromEntries((result?.kept ?? []).map((k) => [k.lead.area, k.elsewhere]));
   return {
     result,
@@ -118,26 +120,39 @@ describe("the open leads a tick reads", () => {
     expect([kept(5, undefined), kept(600, undefined)]).toEqual([0, 1]);
   });
 
-  it("takes back the row of one whose request was given up or withdrawn, on a real run alone", () => {
-    const leads = [
-      { ...lead("tides"), request: "r1" },
-      { ...lead("piers"), request: "r2" },
-    ];
-    const given = { leads };
-    const requests = [
-      { id: "r1", name: "tides", session: "lead-tides", role: "lead", state: "failed" },
-      {
-        id: "r2",
-        name: "piers",
-        session: "lead-piers",
-        role: "lead",
-        state: "opened",
-        confirmedAt: "x",
-      },
-    ];
-    expect(take({ ...given, requests }).why).toEqual({ piers: null });
-    expect(take({ ...given, requests }).lines.join()).toContain("lead-tides");
-    expect(take({ ...given, requests, dryRun: true }).lines).toEqual([]);
+  describe("on a migrated hub", () => {
+    const root = tempDir("area-leads-hub-");
+    /** @type {Awaited<ReturnType<typeof freshHub>>} */ let real;
+    beforeAll(async () => {
+      real = await freshHub(join(root, "hub"));
+    });
+    afterAll(async () => {
+      await real?.drop();
+      removeTemp(root);
+    });
+
+    it("takes back the row of one whose request was given up or withdrawn, on a real run alone", () => {
+      const { url } = real;
+      const at = { env: { ...env, HOME: root, RISA_HUB_URL: url } };
+      const requests = [
+        ["r1", "tides", { state: "failed" }],
+        ["r2", "piers", { state: "opened", confirmedAt: "x" }],
+        ["r3", "locks", { state: "cancelled" }],
+      ].map(([id, name, how]) => {
+        const { at: _at, ...row } = lead(String(name));
+        expect(putLead({ ...row, request: String(id) }, at)).toBe(true);
+        return { id, name, session: `lead-${name}`, role: "lead", .../** @type {object} */ (how) };
+      });
+      const rows = () => openLeads(PROJECT, at).map((l) => l.area);
+
+      expect(take({ requests, url, dryRun: true }).lines).toEqual([]);
+      expect(rows()).toEqual(["locks", "piers", "tides"]);
+      const { why, lines } = take({ requests, url });
+      expect(why).toEqual({ piers: null });
+      expect(rows()).toEqual(["piers"]);
+      expect(lines).toHaveLength(2);
+      expect(lines.join()).not.toContain("still there");
+    });
   });
 
   it("says another kind's live session of a lead's name", () => {
