@@ -27,7 +27,7 @@ import {
   recordChangedAt,
   writeRecord,
 } from "./door.ts";
-import { markEnd, readUnended, takeBackEnd } from "./record.ts";
+import { markEnd, readUnended, startedSince, takeBackEnd } from "./record.ts";
 
 /** Every field of SessionRecord, and the dispatcher's own, as a release writes them. */
 const FIELDS = {
@@ -388,5 +388,20 @@ describe("an end's marks (RISA-5629)", () => {
     expect(after({ ...marked, idleEnd: theirs })).toEqual({ pid: 7, idleEnd: theirs });
     const later = "2026-12-28T05:00:01.000Z";
     expect(after({ ...marked, bye: later })).toMatchObject({ bye: later });
+  });
+});
+
+describe("startedSince", () => {
+  it("tells a session that came up since a time from one that ran then, by whole seconds, and never an ended one", () => {
+    const began = Date.parse("2026-12-01T09:00:10.500Z");
+    const at = (/** @type {string} */ started, more = {}) =>
+      startedSince({ pid: 1, started, ...more }, began);
+    // One begun at 09:00:10.800, as a program's record keeps ps's start.
+    expect(at("2026-12-01T09:00:10.000Z")).toBe(true);
+    expect(at("2026-12-01T09:00:10Z")).toBe(true);
+    expect(at("2026-12-01T09:00:10.800Z")).toBe(true);
+    expect(at("2026-12-01T09:00:09.999Z")).toBe(false);
+    expect(at("2026-12-01T09:00:11Z", { ended: "2026-12-01T09:00:12Z" })).toBe(false);
+    expect(startedSince(null, began)).toBe(false);
   });
 });

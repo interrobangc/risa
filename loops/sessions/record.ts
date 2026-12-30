@@ -131,6 +131,13 @@ export const sameProcess = (a: SessionRecord | null, b: SessionRecord | null): b
 export const sessionIdOf = (record: Record<string, any> | null | undefined): string =>
   String(record?.bgId ?? record?.sessionId ?? record?.pid ?? "");
 
+/**
+ * Whether RECORD is of a session started in MS's second or later and not ended, seen running or not: one just started
+ * is in no list yet (RISA-4352). By whole seconds, as a program's record keeps ps's start, cut to the second.
+ */
+export const startedSince = (record: Record<string, any> | null | undefined, ms: number): boolean =>
+  !!record && !record.ended && Date.parse(String(record.started ?? "")) >= Math.floor(ms / 1000) * 1000;
+
 /** The fields that give a record to its session's claude PID, live now: its pid and start, no end. */
 export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Date.now()) => ({
   pid,

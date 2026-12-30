@@ -134,7 +134,8 @@ afterEach(() => {
 const oldSession = () => {
   mkdirSync(slState, { recursive: true });
   const p = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)", slState], { stdio: "ignore" });
-  const started = new Date().toISOString();
+  // Up a while: a restart leaves alone one begun in its own second.
+  const started = new Date(Date.now() - 5_000).toISOString();
   writeFileSync(
     join(slState, "rows.json"),
     JSON.stringify([{ pid: p.pid, id: BG, kind: "background", sessionId: SID }]),
@@ -211,13 +212,18 @@ describe("a restart beside a rotation (RISA-3511)", () => {
 
   it("stops and restarts the session live as the command began, never one that came up since", () => {
     const pid = oldSession();
-    const r = launcher(["restart", "w", "2", "--was", ""]);
+    // This process began before that session's record says it did.
+    writeRec({ started: new Date().toISOString() });
+    const r = launcher(["restart", "w", "2", "--begun-by", String(process.pid)]);
     expect(r.status, r.stdout + r.stderr).toBe(3);
     expect(starts()).toEqual([]);
     expect(alive(pid)).toBe(true);
-    const was = launcher(["holder", "w", "2"]).stdout.trim();
-    expect(was).toBe(BG);
-    const again = launcher(["restart", "w", "2", "--was", was]);
+    // No start to go by: it can't tell, so it stops nothing.
+    const unsaid = launcher(["restart", "w", "2", "--begun-by", "99999999"]);
+    expect(unsaid.status, unsaid.stdout + unsaid.stderr).toBe(3);
+    expect(alive(pid)).toBe(true);
+    writeRec({ started: ago(1) });
+    const again = launcher(["restart", "w", "2"]);
     expect(again.status, again.stdout + again.stderr).toBe(0);
     expect(starts().map((c) => c[0])).toEqual(["stop", "--bg"]);
     expect(readRec().pid).not.toBe(pid);

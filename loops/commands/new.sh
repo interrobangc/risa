@@ -247,13 +247,12 @@ if [[ $kind == slice ]]; then
   # one holding none waits for one.
   case $(told do) in
     restart)
-      # The session live as this command begins, which is the one to stop: another that came
-      # up during the wait (a rotation's) is left alone (RISA-3511).
-      was=()
-      ! was_id=$(node "$slice_session" holder "$topic" "$n") || was=(--was "$was_id")
+      # The session to stop is one that ran as this command began: another that came up since,
+      # during its checks or its wait (a rotation's), is left alone (RISA-3511). This pid's start is
+      # the command's own: bin/risa, the launch and the front door each exec the next, down to here.
       slice_slot_wait
       restart_rc=0
-      node "$slice_session" restart "$topic" "$n" ${was[@]+"${was[@]}"} || restart_rc=$?
+      node "$slice_session" restart "$topic" "$n" --begun-by $$ || restart_rc=$?
       exit "$restart_rc"
       ;;
     continue)
