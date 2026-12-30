@@ -32,6 +32,7 @@ import {
   closedIn,
   dropBudgetIn,
   dropPref,
+  markPastRounds,
   modeInForce,
   modeText,
   parseBudgets,
@@ -187,26 +188,29 @@ export function ranks({ main, args, env }: Ctx) {
 }
 
 /**
- * `prefer "<the user's words>" [--scope <project>]` and `prefer drop <id>`: one store
- * write each, the edit running addPref (dropPref) on the tip's copy. A scope other than
+ * `prefer "<the user's words>" [--scope <project>]`, `prefer drop <id>` and `prefer past-rounds <id>`: one
+ * store write each, the edit running addPref (dropPref, markPastRounds) on the tip's copy. A scope other than
  * `all` must be a project the digests know.
  */
 export function prefer({ main, args, env }: Ctx) {
-  if (args[0] === "drop") {
-    const { rest } = options("fleet prefer drop", args.slice(1), {});
-    if (rest.length !== 1) throw new UsageError("fleet prefer drop needs one entry id");
+  if (args[0] === "drop" || args[0] === "past-rounds") {
+    const verb = args[0];
+    const { rest } = options(`fleet prefer ${verb}`, args.slice(1), {});
+    if (rest.length !== 1) throw new UsageError(`fleet prefer ${verb} needs one entry id`);
     const { store, by } = recordsStore(main, env);
     let got: any = null;
     recordWrite(
       store,
       LEDGER_FILE,
       (t) => {
-        got = dropPref(parseLedger(t, LEDGER_FILE), rest[0], Date.now());
+        const ledger = parseLedger(t, LEDGER_FILE);
+        got = verb === "drop" ? dropPref(ledger, rest[0], Date.now()) : markPastRounds(ledger, rest[0]);
         return renderLedger(got.ledger);
       },
-      `fleet: drop preference ${rest[0]} from ${by.machine}`,
+      `fleet: ${verb === "drop" ? "drop preference" : "past-rounds order"} ${rest[0]} from ${by.machine}`,
     );
-    console.log(`dropped ${got.pref.id}: "${got.pref.text}"`);
+    const did = verb === "drop" ? "dropped" : "work past its review rounds may land on";
+    console.log(`${did} ${got.pref.id}: "${got.pref.text}"`);
     return;
   }
   const { opts, rest } = options("fleet prefer", args, { "--scope": "value" });
@@ -262,7 +266,10 @@ export function prefs({ main, args, env }: Ctx) {
     console.log("no preferences in the ledger");
     return;
   }
-  for (const p of live) console.log(`${p.id} (${p.scope}, ${byText(p.by)}, ${p.at}): "${p.text}"`);
+  for (const p of live)
+    console.log(
+      `${p.id} (${p.scope}, ${byText(p.by)}, ${p.at}${p.pastRounds ? ", for landings past the review rounds" : ""}): "${p.text}"`,
+    );
 }
 
 /**

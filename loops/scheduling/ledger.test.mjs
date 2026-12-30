@@ -10,6 +10,7 @@ import {
   addPref,
   checkTarget,
   dropPref,
+  markPastRounds,
   parseLedger,
   renderLedger,
 } from "./ledger.ts";
@@ -89,6 +90,15 @@ describe("the ledger and what a rank is checked against", () => {
     expect(refused(() => addPref(noLedger, { text: " ", by: BY }))).toBe(
       "a preference needs the user's words",
     );
+  });
+
+  it("marks an entry for landings past the review rounds, kept as others are added and once it is dropped (RISA-5766)", () => {
+    const marked = markPastRounds(oneLedger, "p1").ledger;
+    expect(oneLedger.prefs[0].pastRounds).toBeUndefined();
+    const more = addPref(parseLedger(renderLedger(marked)), { text: "Bread first.", by: BY }).ledger;
+    expect(more.prefs.map((p) => p.pastRounds)).toEqual([true, undefined]);
+    expect(refused(() => markPastRounds(dropPref(more, "p1", NOW).ledger, "p1"))).toMatch(/^p1 was dropped/);
+    expect(refused(() => markPastRounds(more, "p9"))).toContain("no preference p9");
   });
 
   it("refuses a project or topic the digests don't list", () => {

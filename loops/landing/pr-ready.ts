@@ -65,6 +65,8 @@ export type Pr = Landing & {
   codexOff: string;
   noReview: boolean;
   byUser: boolean;
+  /** the order of the user's `byUser` is (on-order.ts), which stands for the code review alone; "": their word on this landing */
+  order: string;
   /** land has synced the branch, so GitHub may lag its push */
   synced: boolean;
   /** Codex's state at the last reading, before land synced again; "" at the first */
@@ -233,15 +235,15 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     // Read again after a sync, the user's word holds and is noted once; a skeptic's go names a tip,
     // and carries to the synced one or not (land-skeptic.ts landCarriedGo; RISA-2534). A code go
     // stands in only while Codex is out of credits, so the refusal names Codex's state (RISA-2656).
+    const why = `Codex isn't out of credits on ${short(tip)} (${line}), so a code skeptic's go doesn't stand in`;
     const word =
       state === "out-of-credits"
         ? f.creditsGate("Codex is out of credits", tip)
-        : p.before && p.byUser
-          ? go({})
-          : f.authorize(
-              `Codex isn't out of credits on ${short(tip)} (${line}), so a code skeptic's go doesn't stand in`,
-              tip,
-            );
+        : p.order
+          ? refuse("codex", `${why}, nor does --order ${p.order}, which stands for the code review alone`)
+          : p.before && p.byUser
+            ? go({})
+            : f.authorize(why, tip);
     if (refused(word)) return word;
     p.say(`${line}: merging without a clean review (--no-review)`);
   } else {

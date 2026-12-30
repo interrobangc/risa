@@ -248,9 +248,6 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
     if ("no" in said) throw new Refused(`nothing landed: ${said.no}`);
     return said.word;
   };
-  // A hotfix's review stands in for Codex's, so an order would pass more than the review rounds.
-  if (o.order && hotfix)
-    throw new Refused("--order lands a topic; a hotfix past its review rounds goes to the user (--by-user)");
   orderWord(at, { cwd: d.dir, env: d.env });
   let fixed = fixedOf(readRunLog(runLog), branch);
   /** The small findings to file once the tip AT has landed. */
@@ -406,8 +403,9 @@ async function landHeld(o: Options, d: Deps, groups: Groups, hold: Hold, target:
         `${topic}'s plan, edited since the landing was called, couldn't be saved: ${unsaved}\nIt lands by the plan saved before it. Save yours when it is whole (risa backlog plans save ${topic}).`,
       );
     const noCredits = checks.some((c) => c.codexState === "out-of-credits");
-    // A hotfix's land takes the user's word only beside --no-review.
-    const noReview = hotfix && (noCredits || onTheirWord);
+    // A hotfix's land takes the user's word only beside --no-review; an order (LAND_ORDER) stands in for its code
+    // review alone, never for a review of Codex's that can be had (RISA-5767).
+    const noReview = hotfix && (noCredits || (onTheirWord && !o.order));
     const land = [
       "--no-pin",
       "land",
