@@ -15,12 +15,14 @@ import {
   useLandHub,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { useCompileCache } from "../test-support/compile-cache.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
 import { journalOf } from "./journal-store.ts";
 import { LANDED_AS, reportBody } from "./land-report.ts";
 import { quarantineLines } from "./quarantine-drop.ts";
 
 useLandRepo();
+const compileCache = useCompileCache();
 
 describe("the steps past a merge, from a journal", () => {
   const folder = () => join(root, "landing");
@@ -56,7 +58,12 @@ describe("the steps past a merge, from a journal", () => {
     const r = runGroup("node", [join(repo, "loops/landing/land-after-acts.ts"), ...args, ...more], {
       cwd: repo,
       encoding: "utf8",
-      env: { ...process.env, RISA_NOTICES_DIR: join(root, "notices"), RISA_LANDING_DIR: folder() },
+      env: {
+        ...process.env,
+        ...compileCache(root),
+        RISA_NOTICES_DIR: join(root, "notices"),
+        RISA_LANDING_DIR: folder(),
+      },
     });
     return { ...r, result: existsSync(out) ? readFileSync(out, "utf8") : "" };
   };
@@ -263,7 +270,8 @@ else console.log('[{"id":"B-1","status":"landed"}]');
       rmSync(journal());
       journalOf({ config: JSON.parse(readFileSync(config, "utf8")) }).step(of, step, fields);
     };
-    it("a plan edited in the builder's worktree and not saved: the topic isn't marked done, and why is said", () => {
+    /** The builder's worktree holding the file STATE, its plan's; what the steps, run again, say of it. */
+    const ranWith = (state) => {
       const raw = JSON.parse(readFileSync(config, "utf8"));
       writeFileSync(
         config,
@@ -286,20 +294,24 @@ else console.log('[{"id":"B-1","status":"landed"}]');
       );
       const home = join(repo, ".loops", "throwaway-x");
       mkdirSync(home, { recursive: true });
-      writeFileSync(join(home, "edited"), "");
+      if (state) writeFileSync(join(home, state), "");
       cutOffOnHub();
-      const r = run();
+      return run();
+    };
+    // A case each: every run is a dozen node starts and hub calls (RISA-5966).
+    it("a plan edited in the builder's worktree and not saved: the topic isn't marked done, and why is said", () => {
+      const r = ranWith("edited");
       expect(r.stdout, r.stderr).toContain("Not marking throwaway-x done");
       expect(r.stdout).toContain("flags=builder,done");
-      rmSync(join(home, "edited"));
-      writeFileSync(join(home, "unread"), "");
-      cutOffOnHub();
-      const unread = run().stdout;
-      expect(unread).toContain("can't be read (no store)");
-      expect(unread).not.toContain("Marked throwaway-x done");
-      rmSync(join(home, "unread"));
-      cutOffOnHub();
-      expect(run().stdout).toContain("Marked throwaway-x done");
+    });
+    it("a plan there that can't be read: the topic isn't marked done, and why is said", () => {
+      const r = ranWith("unread");
+      expect(r.stdout, r.stderr).toContain("can't be read (no store)");
+      expect(r.stdout).not.toContain("Marked throwaway-x done");
+    });
+    it("a plan there that is saved: the topic is marked done", () => {
+      const r = ranWith(null);
+      expect(r.stdout, r.stderr).toContain("Marked throwaway-x done");
     });
   });
 
