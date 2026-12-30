@@ -4,7 +4,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
-### Changes a project may need to act on`, each saying what a project does (a config key, a command, nothing); `risa ship` fills it from `git log <prev>..HEAD` before tagging (`loops/docs/ship.md`). A change to a generic role doc's `##` headings or its last section (`loops/docs/*.md`; a project's additions name them) gets a line here naming the doc and the heading, or `pnpm check` fails (`loops/docs-headings.mjs`).
+### Changes a project may need to act on`, each saying what a project does (a config key, a command, nothing); `risa ship`fills it from`git log <prev>..HEAD` before tagging (`loops/docs/ship.md`). A change to a generic role doc's `##` headings or its last section (`loops/docs/*.md`; a project's additions name them) gets a line here naming the doc and the heading, or `pnpm check` fails (`loops/docs-headings.mjs`).
 
 ## Unreleased
 
