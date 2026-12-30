@@ -33,6 +33,13 @@ describe.runIf(process.env.RISA_TEST_PG_URL)("risa courier project", () => {
     const typo = `${m.project}-typo`;
     expect((await run(typo, "on")).code).toBe(1);
     expect(await isOn(typo)).toBe(false);
+    // Known by another machine's config alone, and on already.
+    const elsewhere = `${m.project}-elsewhere`;
+    await OPS["console.switch"](db, { project: elsewhere });
+    expect(await run(elsewhere, "on")).toMatchObject({
+      code: 0,
+      out: expect.stringContaining("was on already"),
+    });
     expect((await run(m.project, "sideways")).code).toBe(2);
   });
 });
