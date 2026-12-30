@@ -4,6 +4,12 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
+
+## v0.60.0
+
 ### Changes a project may need to act on
 
 - **A landing can leave the static check to GitHub:** `risa check-and-land` ran the project's whole `commands.staticCheck` on the machine, and the CI run it then waits for made the same check again. Name the lowest CI tier whose run makes all of that check in the tier data (`"staticTier": "static"`), and the landing no longer runs it locally where that run is on the very commit that lands, after its sync. It still runs on the machine with no `staticTier`, no CI workflow, a tier `none` or a verdict carried from an earlier commit. A project does nothing to keep today's local run; set the key only after moving its pin, since an older release refuses it (RISA-5774)
@@ -13,7 +19,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 - **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint or formatting, a type check, a build or the project's own check commands, and for a `--then` follow-up; tests, lint and formatting on named files start at once, and `RISA_LEASES=off` turns it off. One command mixing a heavy check with one that takes its own lease (`risa check`, `risa lease run`) is refused, naming the way. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
 - **One backlog session can serve several projects:** with `"shared": true` under `backlog` in its config, a project keeps no backlog session of its own, and the main project's (the one that sets `tool.self`) serves it. Its backlog mail goes to its coordinator, its questions reach you through the main session as `<project>/<id>`, and one is pushed to you when that session isn't open or hasn't relayed it in 10 minutes. `risa asks --go-between` has a third word for it, `away`. It is off by default. It needs the hub and an inbox store: without either it counts as off, and the dispatcher says why. Keep a coordinator with it, since backlog mail waits until one is open. A project does nothing; to turn it on, see `risa doc desk`, _Close a project's own chat_ (RISA-1426)
-- **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
 
 ## v0.59.0
 

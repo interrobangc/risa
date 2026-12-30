@@ -6,10 +6,14 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
 import { patchRecord, readRecord, readRecords, runnerAlive } from "../jobs/record.ts";
+import { useCompileCache } from "../test-support/compile-cache.ts";
+import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { alive, runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 
 useJobs();
+const compileCache = useCompileCache();
 const FRONT = new URL("./job-front.ts", import.meta.url).pathname;
+const QUEUED = new URL("./queued-job.ts", import.meta.url).pathname;
 
 /** @type {string} */ let risa;
 beforeEach(() => {
@@ -266,6 +270,47 @@ describe("a heavy command (RISA-5772)", () => {
     expect([first, leases]).toEqual([expect.stringMatching(/ quiet=\/\/ /), expect.arrayContaining([expect.stringMatching(/^check=.*vitest/)])]); // prettier-ignore
     writeFileSync(go, "");
     await until(() => readRecord(dir, id).state === "failed");
+  });
+
+  it("one whose wait can't be read, `ps` failing, says so before it takes a lease of its own (RISA-5848)", () => {
+    held();
+    const looks = (/** @type {number} */ waiter, /** @type {object} */ set = {}) => {
+      const words = ["held", join(dir, "leases"), String(process.pid), "1", String(waiter), "1"];
+      const r = runGroup(process.execPath, [QUEUED, ...words], {
+        ...{ cwd: dir, encoding: "utf8" },
+        env: /** @type {NodeJS.ProcessEnv} */ ({ ...env, ...set }),
+      });
+      return [r.status, r.stderr];
+    };
+    writeFileSync(join(dir, "ps"), "#!/bin/bash\nexit 2\n");
+    chmodSync(join(dir, "ps"), 0o755);
+    expect(looks(process.pid, { PATH: `${dir}:${process.env.PATH}` })).toEqual([
+      1,
+      expect.stringMatching(/pid \d+, can't be read \(ps failed \(exit 2\)\)/),
+    ]);
+    // One that is gone is no failed read.
+    expect(looks(Number(runGroup("true", [], {}).pid))).toEqual([1, ""]);
+  });
+
+  it("finds its caller's lease in the tool's checkout, with no machine config and a project it doesn't list (RISA-5847)", () => {
+    const { vitest, more } = stand();
+    const [tool, project] = [join(dir, "tool"), join(dir, "project")];
+    for (const at of [tool, project]) expect(runGroup("git", ["init", "-q", at], { env }).status).toBe(0);
+    copyLoops(tool, { roots: ["loops/commands/job-front.ts", "loops/queueing/lease.ts"], extra: ["lease-run.sh"], shell: true }); // prettier-ignore
+    const slot = join(tool, ".loops", ".lease", "check", "1");
+    mkdirSync(slot, { recursive: true });
+    writeFileSync(join(slot, "name"), `worktree=lamp\ncheck=pnpm check\npid=${process.pid}\nstarted=1\n`);
+    const under = { ...env, ...more, ...compileCache(tool), RISA_LEASE_ROOT: "", RISA_MACHINE_CONFIG: "", RISA_CHECK_SLOTS: "1", RISA_LEASE_RUN: String(process.pid) }; // prettier-ignore
+    for (const own of [[], ["--rearm"]]) {
+      const front = join(tool, "loops/commands/job-front.ts");
+      const r = runGroup(process.execPath, [front, "run", ...own, "--", vitest, "run", "apps/web"], {
+        ...{ cwd: project, encoding: "utf8" },
+        env: /** @type {NodeJS.ProcessEnv} */ (under),
+      });
+      expect([r.status, r.stderr.includes("waits its turn")], r.stdout + r.stderr).toEqual([3, false]);
+      expect(r.stdout).toContain("ran run apps/web");
+    }
+    expect(existsSync(join(project, ".loops", ".lease"))).toBe(false);
   });
 
   it("is queued as a follow-up too, its words and the job's exit kept", () => {
