@@ -56,6 +56,11 @@ export type SendFacts = Naming & {
   /** The session a send of TEXT to this own project goes to when it names none; null: the project's mailbox. */
   defaultTo: (text: string) => string | null;
   /**
+   * The project whose backlog session is this own project's too, while none of its own is live here; null: it has
+   * its own. Asked only of its coordinator's send to `backlog`, which would come back to that coordinator unseen.
+   */
+  chatOf: () => string | null;
+  /**
    * Who reads a row for SESSION (null: none named) of PROJECT, for the send's line: the machine whose claim
    * holds its topic, else the project's lead (null: nobody yet, or it can't be told). Never throws. HERE: the
    * send's hub call when it runs in this process (sendResultHere), so naming the reader starts no child
@@ -190,6 +195,13 @@ function sendWork(
   }
   const now = hubOpts.now ?? Date.now();
   const addressed = to ?? (project === routes.self ? facts.defaultTo(text) : null);
+  if (session === "coordinator" && addressed === "backlog" && project === routes.self) {
+    const chat = facts.chatOf();
+    if (chat)
+      throw new MessageError(
+        `not sent: ${project} shares ${chat}'s backlog session and has none of its own: write to it with \`${toolCmd.prd} message ${chat} --to backlog "<text>"\``,
+      );
+  }
   const message = {
     id: localId({ project: routes.self, machine: routes.machine }, storeId, now),
     from,

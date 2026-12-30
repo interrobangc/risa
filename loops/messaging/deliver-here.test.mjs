@@ -62,6 +62,18 @@ describe("forReader (RISA-1426)", () => {
     expect(dropDue({ row: { ...row, sentAt: ago(9 * SESSION_KEEP_MS) }, lead: true, now: NOW })).toBe(false);
   });
 
+  it("leaves the coordinator's own to the backlog session while that is still live here (RISA-5878)", () => {
+    const own = { session: "backlog", from: { machine: "pantry", session: "coordinator" } };
+    const both = new Set(["backlog", "coordinator"]);
+    expect(forReader(own, { shared: true }, both)).toBe(own);
+    expect(forReader(own, { shared: true }, new Set(["coordinator"]))).toMatchObject({
+      session: "coordinator",
+    });
+    expect(forReader({ ...own, from: { machine: "pantry" } }, { shared: true }, both).session).toBe(
+      "coordinator",
+    );
+  });
+
   it("leaves every other row, and every row of a project that isn't shared, as it is", () => {
     expect(forReader(kept, { shared: false })).toBe(kept);
     for (const row of [{ ...kept, session: "prd-kiln" }, { session: "coordinator" }, {}])

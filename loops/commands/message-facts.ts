@@ -36,6 +36,7 @@ import {
 } from "../sessions/door.ts";
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
+import { sharedOf } from "./shared-facts.ts";
 import { liveBackend } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
@@ -311,6 +312,10 @@ export function sendFacts(
       return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
+    chatOf: () => {
+      const shared = sharedOf(main, env);
+      return shared.on && !backlogLiveIn(sessionsDirFor(main, env)) ? shared.main : null;
+    },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
       if (inProcess) return readerHere(project, topic, here, inProcess);

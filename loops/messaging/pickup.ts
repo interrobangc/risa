@@ -239,10 +239,10 @@ function sortEntries(
     verified: Map<string, boolean>;
   },
 ) {
-  // A shared project's backlog rows are its coordinator's, from here to their mailbox.
-  const entries = rows.map((m) => forReader(m, where));
   // The backlog's rows too: they are taken where a backlog session is live.
-  const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
+  const here = rows.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
+  // A shared project's backlog rows are its coordinator's, from here to their mailbox.
+  const entries = rows.map((m) => forReader(m, where, here));
   const steps = entryStep(entries, { live: here, now, where, machine });
   const delivered: object[] = [];
   const boxed: { id: string; box: string; verified: boolean }[] = [];
