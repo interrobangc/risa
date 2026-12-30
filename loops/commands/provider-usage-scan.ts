@@ -93,7 +93,7 @@ const tilde = (dir: string, home: string) =>
   dir.startsWith(`${home}/`) ? `~${dir.slice(home.length)}` : dir;
 
 /** ENV as MAIN's own: the project config a choice of account reads is that checkout's, not this process's. */
-function envOf(main: string, env: Env): Env {
+function checkoutEnv(main: string, env: Env): Env {
   let file = join(main, CONFIG_NAME);
   try {
     file = configIn(main) ?? file;
@@ -107,7 +107,7 @@ function envOf(main: string, env: Env): Env {
 function opened(config: Machine | null, env: Env): (string | null)[] {
   const pins = [...new Set(namesOf("kinds").map((kind) => countsAs(kind).login))];
   return (config?.repos ?? []).flatMap(({ path, claudeConfigDir }) => {
-    const own = envOf(path, env);
+    const own = checkoutEnv(path, env);
     // Without a pin every role opens on the same one: each choice reads the configs again.
     return (claudeConfigDir ? pins : [undefined]).map((pin) =>
       accountKey(accountChoice({ main: path, pin, env: own, lock: false })?.dir, env),

@@ -1,11 +1,12 @@
 // Every account's limits on the hub (loops/usage/hub-provider-usage.ts and the views of its migration), on one
-// migrated in-memory PGlite. Each test has a machine of its own. Machines, accounts and logins are fictional.
+// hub of its own (freshHub). Each test has a machine of its own. Machines, accounts and logins are fictional.
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HubOld, MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { testTempDir } from "../test-support/test-temp.mjs";
+import { freshHub } from "../test-support/test-hub.ts";
+import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { createReader } from "../../types/hub-read.mjs";
 import { LIMIT_MINUTES, providerUsageSchema } from "./hub-provider-usage.ts";
 
@@ -18,11 +19,21 @@ const iso = (/** @type {number} */ ms) => new Date(ms).toISOString();
 
 /** @type {any} */
 let db;
+/** @type {() => Promise<void>} */
+let drop;
+/** @type {string} */
+let folder;
 beforeAll(async () => {
-  db = await connect("pglite:", { cache: true });
-  await migrate(db);
+  folder = tempDir("hub-provider-usage-");
+  const hub = await freshHub(folder);
+  drop = hub.drop;
+  db = await connect(hub.url);
 });
-afterAll(async () => db?.end());
+afterAll(async () => {
+  await db?.end();
+  await drop?.();
+  if (folder) removeTemp(folder);
+});
 
 /** A figure of PERCENT that changed at AT, read then too unless READ says when, resetting at RESET. */
 const fig = (/** @type {any} */ percent, at = NOW, { read = at, reset = NOW + 3 * DAY } = {}) => ({
@@ -153,6 +164,9 @@ describe("provider_usage.put", () => {
       ["quiet", 3],
     ]);
     expect(await percents("crate")).toEqual([3, 4]);
+    // A figure already past them isn't stored to be dropped again; its limit is still told of.
+    expect(await put("crate", fig(1, old), { account: "gone" })).toEqual({ added: 0 });
+    expect((await current("crate")).map((r) => [r.account, r.percent])).toContainEqual(["gone", null]);
   });
 
   it("refuses what it can't take, and stores nothing of that put", async () => {
@@ -192,12 +206,14 @@ describe("provider_usage.put", () => {
     const dir = testTempDir("hub-provider-usage-");
     for (const f of migrationFiles())
       if (f.n < providerUsageSchema()) copyFileSync(join(MIGRATIONS_DIR, f.file), join(dir, f.file));
-    const old = await connect("pglite:");
+    const hub = await freshHub(testTempDir("hub-provider-usage-old-"), undefined, { migrate: false });
+    const old = await connect(hub.url);
     try {
       await migrate(old, { dir });
       await expect(OPS["provider_usage.put"](old, { machine: "m", accounts: [] })).rejects.toThrow(HubOld);
     } finally {
       await old.end();
+      await hub.drop();
     }
   });
 });

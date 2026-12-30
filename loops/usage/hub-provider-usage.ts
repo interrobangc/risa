@@ -112,7 +112,7 @@ const ms = (v: unknown) => new Date(v as string).getTime();
 const msOrNull = (v: unknown) => (v == null ? null : ms(v));
 
 /** Stores ROW's limit and its figure; whether that added a row. */
-async function putLimit(t: any, machine: string, row: Row, now: string): Promise<boolean> {
+async function putLimit(t: any, machine: string, row: Row, now: string, old: string): Promise<boolean> {
   const key = [machine, row.provider, row.account, row.name];
   // The stored login as it was, read under the row's lock: the insert that does nothing takes none.
   await t.query(
@@ -134,7 +134,8 @@ async function putLimit(t: any, machine: string, row: Row, now: string): Promise
   );
   if (was.login === null && login !== null)
     await t.query(`update provider_usage set login = $5 where ${FOUR} and login is null`, [...key, login]);
-  if (!f || former) return false;
+  // One past its keeping would be stored and dropped again at every put.
+  if (!f || former || ms(f.readAt) < ms(old)) return false;
   const [last] = await t.query(
     `select seq, percent, resets_at, changed_at from provider_usage
      where ${FOUR} and login is not distinct from $5 order by seq desc limit 1`,
@@ -167,10 +168,10 @@ async function put(db: any, a: any): Promise<{ added: number }> {
   const schema = await schemaOf(db);
   const needed = providerUsageSchema();
   if (schema < needed) throw new HubOld(schema, needed);
+  const old = new Date(Date.parse(now) - KEEP_DAYS * 86_400_000).toISOString();
   return db.tx(async (t: any) => {
     let added = 0;
-    for (const row of rows) if (await putLimit(t, machine, row, now)) added++;
-    const old = new Date(Date.parse(now) - KEEP_DAYS * 86_400_000).toISOString();
+    for (const row of rows) if (await putLimit(t, machine, row, now, old)) added++;
     await t.query("delete from provider_usage where read_at < $1", [old]);
     await t.query("delete from provider_limits where seen_at < $1", [old]);
     return { added };
