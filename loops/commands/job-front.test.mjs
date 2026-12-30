@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dir, env, until, useJobs } from "../jobs/job-fixture.ts";
 import { patchRecord, readRecord, readRecords, runnerAlive } from "../jobs/record.ts";
+import { Processes } from "../queueing/lease-files.ts";
+import { ownRecord } from "../queueing/lease-marks.ts";
 import { startOf } from "../shared/processes.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
@@ -275,14 +277,12 @@ describe("a heavy command (RISA-5772)", () => {
 
   it("one whose wait can't be read, `ps` failing, says so before it takes a lease of its own (RISA-5848)", () => {
     held();
-    // As a lease's real holder is recorded: known by its command line and its start, which ps is asked for too.
-    const ofPs = (/** @type {string} */ field) =>
-      runGroup("ps", ["-ww", "-p", String(process.pid), "-o", `${field}=`], {
-        ...{ encoding: "utf8", env: { ...process.env, LC_ALL: "C" } },
-      }).stdout.trim();
+    // As a lease's real holder is recorded: known by its program and its start, which ps is asked for too.
+    const who = { pid: process.pid, worktree: dir, label: "vitest" };
+    const { cmd, pstart } = ownRecord(who, "check", new Processes())();
+    expect([cmd, pstart]).toEqual([expect.stringMatching(/./), expect.stringMatching(/:/)]);
     const name = join(dir, "leases", "check", "1", "name");
-    const known = `cmd=${ofPs("command")}\npstart=${ofPs("lstart").split(/\s+/).join(" ")}\n`;
-    writeFileSync(name, `${readFileSync(name, "utf8")}${known}`);
+    writeFileSync(name, `${readFileSync(name, "utf8")}cmd=${cmd}\npstart=${pstart}\n`);
     // A `ps` that fails for the read that asks for FAILS, and is the machine's for any other.
     writeFileSync(
       join(dir, "ps"),

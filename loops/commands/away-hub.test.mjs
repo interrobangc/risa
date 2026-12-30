@@ -275,9 +275,17 @@ it("goes on, on again, off and off again on the hub's one row, each seen by the 
     return said.join("\n");
   };
   const view = async () => JSON.parse(await run("--json"));
-  await run("off");
-  expect(await view()).toMatchObject({ on: false, unread: null });
-  expect(await run("off")).toContain("off already");
+  /** The row after an off, and after an off again: written anew, off since the first. */
+  const twiceOff = async () => {
+    await run("off");
+    const once = await view();
+    expect(once).toMatchObject({ on: false, unread: null });
+    await run("off");
+    const twice = await view();
+    expect(twice).toEqual({ ...once, at: expect.any(String) });
+    expect(Date.parse(twice.at)).toBeGreaterThan(Date.parse(once.at));
+  };
+  await twiceOff();
 
   await run("on", "--why", "to the market");
   const { unread, ...first } = await view();
@@ -290,8 +298,7 @@ it("goes on, on again, off and off again on the hub's one row, each seen by the 
   // Made from the row before: another has come between, and stays.
   expect(setAway(nextAway(first, { on: false, by: first.by }), first, { env })).toBe(false);
   expect(await view()).toEqual(second);
-  expect(await run("off")).toContain("Away mode is off");
-  expect(await view()).toMatchObject({ on: false, unread: null });
+  await twiceOff();
 });
 
 it("queues the acceptor's build of a card of its own, and nothing for its settle (RISA-5823)", () => {

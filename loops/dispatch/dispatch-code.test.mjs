@@ -162,14 +162,18 @@ describe("re-exec on new code (B-809)", () => {
       );
       // A dispatcher's start takes seconds on a busy runner; one that ended never gets there (RISA-5775).
       const reached = async (/** @type {string} */ what, /** @type {() => boolean} */ there) => {
+        let ok = false;
+        /** @type {unknown} */
+        let cause;
         try {
-          await until(() => there() || ended !== null, 60_000);
-        } catch {
-          // fallback: said below, with what the dispatcher printed
+          await until(() => (ok = there()) || ended !== null, 60_000);
+        } catch (e) {
+          cause = e;
         }
-        if (!there())
+        if (!ok)
           throw new Error(
-            `the dispatcher ${ended === null ? "runs" : `ended (${ended})`} but never ${what}:\n${readFileSync(said, "utf8")}\n${logSoFar()}`,
+            `the dispatcher ${ended === null ? "runs" : `ended (${ended})`} but never ${what}${cause ? ` (${cause})` : ""}:\n${readFileSync(said, "utf8")}\n${logSoFar()}`,
+            { cause },
           );
       };
       try {
