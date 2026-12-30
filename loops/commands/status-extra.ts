@@ -41,7 +41,7 @@
 // the same child, and writes each text to its file in DIR (INTO_FILES) for ls.sh to print in its
 // place: the holds, the parts above (`extra`), the usage, the notices, the CI verdicts
 // (RISA_STATUS_BRANCHES's, one a line), the load gate and the lease holders (under
-// RISA_LEASE_ROOT, else the checkout RISA_STATUS_MAIN's). ls.sh starts it
+// RISA_LEASE_ROOT, else the machine's). ls.sh starts it
 // before its worktree table (RISA-4558): TABLE_PARTS wait, unbounded, for the line `go` on stdin, which
 // says the table is read; stdin ended without it (ls.sh is gone) ends the child with them unrun.
 //
@@ -49,8 +49,7 @@
 //                              RISA_SESSIONS_DIR and RISA_ASKS_DIR name the folders;
 //                              the dispatcher's files are in the main checkout's .loops
 //                              (RISA_DISPATCH_MAIN names another main checkout); the
-//                              workers' worktrees, heartbeats, leases (RISA_LEASE_ROOT,
-//                              RISA_BROWSER_LEASES) and logs (RISA_RUN_LOG,
+//                              workers' worktrees, heartbeats and logs (RISA_RUN_LOG,
 //                              RISA_CHECK_LOG) are beside the sessions folder; the worktrees
 //                              ls.sh has read are in RISA_STATUS_WORKTREES (workers.ts readProgress)
 import { spawn } from "node:child_process";

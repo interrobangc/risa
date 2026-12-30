@@ -10,6 +10,7 @@ const lease = (over) => ({
   ...{ role: "holder", kind: "mill", slot: null, path: `/l/${++pids}`, old: false, recorded: true },
   ...{
     worktree: "w",
+    project: null,
     label: "l",
     pid: pids,
     started: NOW / 1000 - 10,

@@ -12,7 +12,8 @@ import {
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { runShort, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
-import { dropDeadMarks, dropStale, letGo, listLeases } from "./leases.ts";
+import { leaseRoot } from "../shared/lease-root.ts";
+import { dropDeadMarks, dropStale, leaseLine, letGo, listLeases } from "./leases.ts";
 
 let root, loops, kinds;
 const ENV = {};
@@ -49,6 +50,28 @@ const running = () => {
   return { pid, cmd: "cat", pstart: ps.stdout.trim().split(/\s+/).join(" ") };
 };
 const deadPid = () => runShort("true", []).pid;
+
+describe("leases of several projects (RISA-5771)", () => {
+  const at = (/** @type {string} */ main) => listLeases({ main, root }, { kinds, env: ENV });
+
+  it("are all listed, another project's named with it, one that records none taken as the asker's", () => {
+    record(slot(1), { pid: process.pid, main: "/work/cafe" });
+    record(slot(2), { pid: process.pid, main: "/work/mill" });
+    record(slot(3), { pid: process.pid });
+    expect(at("/work/cafe").map((l) => l.project)).toEqual([null, "mill", null]);
+    expect(at("/work/cafe").map((l) => leaseLine(l).split(":")[0])).toEqual(["bakery", "mill/bakery", "bakery"]); // prettier-ignore
+    expect(at("/work/mill").map((l) => l.project)).toEqual(["cafe", null, null]);
+  });
+
+  it("are in one folder beside the machine config, in the checkout's own with none, and where RISA_LEASE_ROOT says", () => {
+    const [cafe, mill] = ["/work/cafe", "/work/mill"];
+    expect(leaseRoot(cafe, { HOME: "/home/sam" })).toBe("/home/sam/.risa/leases");
+    expect(leaseRoot(mill, { HOME: "/home/sam" })).toBe("/home/sam/.risa/leases");
+    expect(leaseRoot(mill, { HOME: "/home/sam", RISA_MACHINE_CONFIG: "/etc/r/machine.json" })).toBe("/etc/r/leases"); // prettier-ignore
+    expect(leaseRoot(cafe, { RISA_MACHINE_CONFIG: "" })).toBe("/work/cafe/.loops/.lease");
+    expect(leaseRoot(cafe, { RISA_LEASE_ROOT: "/elsewhere" })).toBe("/elsewhere");
+  });
+});
 
 describe("who is alive", () => {
   it("is a holder whose pid runs as the process it recorded, never a dead or reused pid", () => {

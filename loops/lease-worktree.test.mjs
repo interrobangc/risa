@@ -1,7 +1,7 @@
 // `lease.sh`: one worktree's takers share a lease and a place in the queue.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { describe, expect, it } from "vitest";
 import { LEASE_SH } from "./checks/lease.ts";
@@ -52,6 +52,54 @@ describe("one worktree's takers share a lease and a place in the queue (RISA-178
     b.child.stdin.end();
     await b.exit;
     expect(existsSync(join(extra.RISA_BROWSER_LEASES, String(a.n)))).toBe(false);
+  });
+
+  it("gives a worktree of the same name in another project a slot of its own on this machine, and waits for its own alone (RISA-5771)", async () => {
+    const at = join(root, "two-projects");
+    const [cafe, mill] = ["cafe", "mill"].map((name) => {
+      const repo = join(at, name);
+      mkdirSync(repo, { recursive: true });
+      expect(runGroup("git", ["init", "-q", repo], { env }).status).toBe(0);
+      writeFileSync(join(repo, "lease.sh"), `cd "${repo}" && exec bash "${LEASE_SH}" "$@"\n`);
+      return repo;
+    });
+    // No lease root of the test's: the machine's own, beside its config.
+    const machine = join(at, "machine.json");
+    writeFileSync(machine, JSON.stringify({ repos: [{ path: cafe }, { path: mill }] }));
+    const extra = {
+      ...{ [ROOT_VAR]: "", RISA_MACHINE_CONFIG: machine, RISA_MAIN: "" },
+      ...{ RISA_CHECK_SLOTS: "2", RISA_CHECK_SLOTS_MAX: "2", RISA_CHECK_SHORT_SLOTS: "0" },
+    };
+    const take = (/** @type {string} */ main) =>
+      start(
+        ["hold", "check", "--worktree", "fixes", "--label", basename(main)],
+        extra,
+        join(main, "lease.sh"),
+      );
+    const inProject = (/** @type {string} */ main, /** @type {string[]} */ args) => {
+      const r = runGroup("bash", [join(main, "lease.sh"), ...args], {
+        env: { ...env, ...extra },
+        encoding: "utf8",
+      });
+      return { out: r.stdout, status: r.status };
+    };
+    const a = take(cafe);
+    await until(() => holdLine(a), 10_000, () => a.err); // prettier-ignore
+    const b = take(mill);
+    await until(() => holdLine(b), 10_000, () => b.err); // prettier-ignore
+    expect([holdLine(a), holdLine(b)].map((l) => l[2])).toEqual([1, 2].map((n) => join(at, "leases", "check", String(n)))); // prettier-ignore
+    const { out } = inProject(cafe, ["holders", "check"]);
+    expect(out).toMatch(
+      /^check leases: 2 of 2 held\n {2}lease 1: fixes: cafe .*\n {2}lease 2: mill\/fixes: mill /,
+    );
+
+    a.child.stdin.end();
+    await a.exit;
+    const over = inProject(cafe, ["wait", "check", "--worktree", "fixes", "--timeout", "1"]);
+    expect([over.status, over.out]).toEqual([0, expect.stringContaining("fixes holds no check lease.")]);
+    expect(inProject(mill, ["wait", "check", "--worktree", "fixes", "--timeout", "1"]).status).toBe(75);
+    b.child.stdin.end();
+    await b.exit;
   });
 
   it("queues three takers of one worktree as one waiter, and gives them one lease when it frees", async () => {

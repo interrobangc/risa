@@ -92,15 +92,14 @@ describe("machineBusy", () => {
     expect(machineBusy({ env: {}, holders: idleHolders, procs: () => [] })).toBeNull();
   });
 
-  // RISA-1873: under each repo's lease root lease.sh counts no load-free slots, so a
-  // check in slot 4 or 5 went unlisted and the machine read idle.
-  it("reads every check slot under a machine repo's lease root", () => {
+  // RISA-1873: a check in slot 4 or 5 went unlisted and the machine read idle.
+  it("reads every check slot of the machine's leases", () => {
     const root = realpathSync(testTempDir("install-busy-"));
     const repo = join(root, "fixture");
     const machine = join(root, "machine.json");
     writeFileSync(machine, JSON.stringify({ repos: [{ path: repo }] }));
     const hold = (/** @type {number} */ n, /** @type {number} */ pid) => {
-      const d = join(repo, ".loops", ".lease", "check", String(n));
+      const d = join(root, "leases", "check", String(n));
       mkdirSync(d, { recursive: true });
       writeFileSync(join(d, "name"), `worktree=fixture-${n}\ncheck=pnpm check\npid=${pid}\nstarted=1\n`);
     };

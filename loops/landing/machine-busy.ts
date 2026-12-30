@@ -1,6 +1,6 @@
 // machineBusy (RISA-1672, RISA-1489): whether this machine is busy, so that nothing
 // relinks `risa` under running work. Busy is a live check lease holder (queueing's
-// listLeases, in each machine repo) or a running landing (a process whose script is
+// listLeases: the machine's, whatever project holds it) or a running landing (a process whose script is
 // `land.sh`: `pgrep -f` finds the candidates, isLandCommand keeps those running it, not
 // merely naming it as an argument, RISA-1983): a landing holds a check lease only around
 // its checks, so its process counts on its own. A test fixture running `land.sh` itself
@@ -12,29 +12,19 @@ import { existsSync } from "node:fs";
 import { LEASE_KINDS } from "../testing/door.ts";
 import { leaseLine, listLeases } from "../queueing/door.ts";
 import type { Lease } from "../queueing/door.ts";
-import { machineRepos } from "../fleet/door.ts";
+import { machineLeases } from "../shared/lease-root.ts";
 
 /** An environment: process.env or a test's. */
 type Env = Record<string, string | undefined>;
 
 /**
- * The live check leases of each machine repo (link-check.ts machineRepos), or of the one folder
- * RISA_LEASE_ROOT names for them all. A repo whose leases can't be read has none, said on stderr.
+ * The live check leases of the machine (shared/lease-root.ts), whatever project holds them. With no
+ * machine config there is no such folder, and so none.
  */
 const checkLeases = (env: Env): Lease[] => {
-  const repos = env.RISA_LEASE_ROOT ? [""] : [...new Set(machineRepos(env))];
-  return repos.flatMap((main) => {
-    try {
-      return listLeases({ main }, { kinds: LEASE_KINDS, only: ["check"], env }).filter(
-        (l) => l.role === "holder",
-      );
-    } catch (e) {
-      console.error(
-        `machine-busy: couldn't read the leases of ${main || env.RISA_LEASE_ROOT}: ${(e as Error).message}`,
-      );
-      return [];
-    }
-  });
+  const root = env.RISA_LEASE_ROOT || machineLeases(env);
+  if (!root) return [];
+  return listLeases(root, { kinds: LEASE_KINDS, only: ["check"], env }).filter((l) => l.role === "holder");
 };
 
 /**

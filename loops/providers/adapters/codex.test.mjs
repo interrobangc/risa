@@ -211,6 +211,7 @@ describe("a one-off run", () => {
       join("/home/test", ".risa", "outbox"),
       join("/home/test", ".risa", "inbox-store"),
       join("/home/test", ".risa", "workers"),
+      join("/home/test", ".risa", "leases"),
       "/main/.loops/.lander",
     ]);
     // Never the home itself nor anything holding the installed releases.
@@ -266,8 +267,8 @@ describe("worktreeGitdir", () => {
       return argv.filter((_, i) => argv[i - 1] === "--add-dir");
     };
     const planner = addedFor([join(main, ".loops"), join(main, ".git")]);
-    expect(planner.length).toBe(6);
+    expect(planner.length).toBe(7);
     expect(realpathSync(planner.at(-1))).toBe(gitdir);
-    expect(addedFor([join(main, ".loops", ".lander")]).length).toBe(4);
+    expect(addedFor([join(main, ".loops", ".lander")]).length).toBe(5);
   });
 });

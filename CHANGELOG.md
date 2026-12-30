@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **One queue for checks and browser runs per machine, across its projects:** leases are in `~/.risa/leases`, no longer in each main checkout's `.loops/.lease`, so the slots (`RISA_CHECK_SLOTS` and the like) are shared by every project on the machine. `risa lease holders` and `risa status` name another project's holder as `<project>/<worktree>`. A project does nothing but move its pin: one on an older release still keeps a queue of its own, and its old `.loops/.lease` can be deleted once no check of that release runs (RISA-5771)
+
 ### Other changes
 
 - **A landing past its review rounds needs two yeses, not three:** the coordinator's and a fresh Fable skeptic's own run (`risa skeptic run --kind land --past-rounds <tip>`); no Opus skeptic's. A no goes back to the builder, and to the user only where the builder still disagrees after a fix. A yes a Fable session recorded under v0.58.0 no longer counts; its no does. A project whose own docs name a third reader drops it (RISA-5745)

@@ -69,7 +69,11 @@ export const byeGiven: ByeGiven<Lease> = {
     }
     return { kind, commits, row };
   },
-  leases: (main, env) => listLeases({ main }, { kinds: LEASE_KINDS, env }),
+  // Another project's worktree of the same name isn't this session's; one its own process holds is, wherever.
+  leases: (main, env) =>
+    listLeases({ main }, { kinds: LEASE_KINDS, env }).map((l) =>
+      l.project ? { ...l, worktree: `${l.project}/${l.worktree}` } : l,
+    ),
   release: (lease) => (lease.alive ? letGo(lease) : dropStale(lease.path)) ?? "gone",
   asks: (main, name, env) => openAsksOf(asksDirOf(main, env), name, thisMachine(env)),
   notices: (main, topic, name, env) =>
