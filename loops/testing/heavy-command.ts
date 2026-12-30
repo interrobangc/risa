@@ -32,6 +32,8 @@ const PACKAGER = /^(?:pnpm|npm|yarn|bun)$/;
 const BEFORE = /^(?:command|exec|eval|nohup|time|g?timeout|nice|env|caffeinate|xargs)$/;
 /** A script's name that says it is a check, where its body doesn't. */
 const CHECK_NAME = /^(?:build|check|fmt|format|lint|static|test|typecheck)(?::|$)/;
+/** Of those, the ones that check only the files they are given. */
+const BY_FILES = /^(?:fmt|format|lint|test)(?::|$)/;
 const TESTS = /^(?:vitest|jest|mocha|ava|playwright|cypress)$/;
 const LINTS = /^(?:eslint|biome|oxlint|stylelint)$/;
 const FORMATS = /^(?:prettier|dprint|oxfmt)$/;
@@ -46,30 +48,38 @@ const TOOL_WORDS: Record<string, RegExp> = {
   biome: /^(?:check|lint|ci|format)$/,
   dprint: /^(?:check|fmt)$/,
 };
-/** What has a tool only say something of itself or its setup, no check: by its option, or its first word. */
-const SAYS: [tool: RegExp, option: RegExp | null, word: RegExp | null][] = [
-  [TYPES, /^(?:--(?:showConfig|listFilesOnly|init|all|clean)|-v)$/, null],
-  [LINTS, /^--(?:print-config|inspect-config|env-info|init)$/, null],
-  [FORMATS, /^--(?:find-config-path|file-info|support-info)(?:=|$)/, null],
-  [/^xcodebuild$/, /^-(?:list|showsdks|showBuildSettings|showdestinations|version)$/, null],
-  [/^gradlew?$/, null, /^(?:tasks|projects|properties|dependencies)$/],
-  [/^(?:nx|turbo)$/, null, /^(?:graph|show|list|report|ls|login|link)$/],
+const anyOf = (option: RegExp) => (args: string[]) => args.some((a) => option.test(a));
+/** When a tool only says something of itself or its setup, no check. */
+const SAYS: [tool: RegExp, only: (args: string[]) => boolean][] = [
+  [TYPES, anyOf(/^(?:--(?:showConfig|listFilesOnly|init|all|clean)|-v)$/)],
+  [LINTS, anyOf(/^--(?:print-config|inspect-config|env-info|init)$/)],
+  [FORMATS, anyOf(/^--(?:find-config-path|file-info|support-info)(?:=|$)/)],
+  [/^xcodebuild$/, anyOf(/^-(?:list|showsdks|showBuildSettings|showdestinations|version)$/)],
+  [
+    /^gradlew?$/,
+    (args) =>
+      args.length > 0 && args.every((a) => /^(?:-.*|tasks|projects|properties|dependencies)$/.test(a)),
+  ],
+  [/^(?:nx|turbo)$/, ([first = ""]) => /^(?:graph|show|list|report|ls|login|link)$/.test(first)],
 ];
 /** A shell's words before a command. */
 const KEYWORD = /^(?:if|then|else|elif|while|until|do|!)$/;
 /** Risa's commands that wait their turn themselves. */
 const OWN_TURN = /^(?:check|check-and-land|land|browser|lease)$/;
 
-/** A simple command: its words, their quotes gone, and where each stands in the text (its start and its end). */
-type Piece = { words: string[]; spans: [number, number][] };
+/**
+ * A simple command: its words, their quotes gone, where each stands in the text (its start and its end), and the
+ * subshells and substitutions it is in, outermost first, each by where it starts.
+ */
+type Piece = { words: string[]; spans: [number, number][]; within: number[] };
 
 /**
  * TEXT's simple commands, in order; an operator of the shell ends one. A comment and a heredoc's body are no
  * commands. A substitution's are its own, before the command it stands in, quoted or not; there it stays a
- * word's part, as typed. BASE is where TEXT starts in the whole.
+ * word's part, as typed. BASE is where TEXT starts in the whole, WITHIN what it stands in there.
  */
-function piecesOf(text: string, base = 0): Piece[] {
-  const out: Piece[] = [{ words: [], spans: [] }];
+function piecesOf(text: string, base = 0, within: number[] = []): Piece[] {
+  const out: Piece[] = [{ words: [], spans: [], within }];
   let word: string | null = null;
   let from = 0;
   let docs: { delim: string; dash: boolean }[] = [];
@@ -85,7 +95,8 @@ function piecesOf(text: string, base = 0): Piece[] {
     word = null;
   };
   const cut = () => {
-    if (out.at(-1)!.words.length) out.push({ words: [], spans: [] });
+    if (out.at(-1)!.words.length) out.push({ words: [], spans: [], within });
+    else out.at(-1)!.within = within;
   };
   /** The end of the substitution at I, its commands taken; null where none starts. */
   const substitution = (i: number, quoted: boolean): number | null => {
@@ -93,7 +104,7 @@ function piecesOf(text: string, base = 0): Piece[] {
     if (!tick && !(text[i + 1] === "(" && (quoted ? "$" : "$<>").includes(text[i]!))) return null;
     const start = i + (tick ? 1 : 2);
     const close = tick ? closeTick(text, start) : closeParen(text, start);
-    out.splice(-1, 0, ...piecesOf(text.slice(start, close), base + start));
+    out.splice(-1, 0, ...piecesOf(text.slice(start, close), base + start, [...within, base + start]));
     return Math.min(close, text.length - 1);
   };
   for (let i = 0; i < text.length; i++) {
@@ -143,6 +154,8 @@ function piecesOf(text: string, base = 0): Piece[] {
       (/[{}]/.test(c) && word === null && /^(?:$|[\s;)&|])/.test(text.slice(i + 1, i + 2)))
     ) {
       end(i);
+      if (c === "(") within = [...within, base + i];
+      else if (c === ")") within = within.slice(0, -1);
       cut();
     } else if (/\s/.test(c)) end(i);
     else add(c, i);
@@ -277,7 +290,7 @@ function packaged(npm: boolean, args: string[], { project, dirs }: Ground, depth
   const extra = more.filter((a) => a !== "--").map((a) => ` '${a.replaceAll("'", "'\\''")}'`);
   const byName = () =>
     CHECK_NAME.test(name)
-      ? namesFiles(more, ground, { tests: /^test/.test(name) })
+      ? BY_FILES.test(name) && namesFiles(more, ground, { tests: /^test/.test(name) })
         ? "light"
         : "heavy"
       : null;
@@ -330,11 +343,7 @@ function weightOf(words: string[], ground: Ground, depth: number): Weight {
   if (RUNNER.test(program)) return again(pastOptions(args).rest);
   if (PACKAGER.test(program)) return packaged(program === "npm", args, ground, depth);
   if (args.some((a) => /^(?:--version|-v|--help|-h)$/.test(a))) return "light";
-  const says = SAYS.some(
-    ([tool, option, word]) =>
-      tool.test(program) && (args.some((a) => option?.test(a)) || word?.test(args[0] ?? "")),
-  );
-  if (says) return "light";
+  if (SAYS.some(([tool, only]) => tool.test(program) && only(args))) return "light";
   const on = TOOL_WORDS[program]?.test(args[0] ?? "") ? args.slice(1) : args;
   if (program === "node")
     return !args.includes("--test") ? null : namesFiles(args, ground) ? "light" : "heavy";
@@ -380,56 +389,79 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
 export const checkWeight = (cmd: string[], project: Project): Weight =>
   weightOf(cmd, { project, dirs: [""] }, 0);
 
+/** What a later command of the line runs by: its folder, its settings. */
+const SETS = /^(?:cd|pushd|popd|export|source|\.|set|unset)$/;
+/** What a line runs over and over, or later: a command of it alone would miss what it is run on. */
+const LOOPS = /^(?:for|while|until|select|case|function)$/;
+
 /**
- * TEXT with each command that waits its own turn out of it (a `:` in its place, so the rest keeps its folder, its
- * settings and its shape), in a `sh -c` too; null where one is mixed in a script of the project's.
+ * Of TEXT, which mixes heavy checks with commands that wait their own turn, each heavy check as a line of its own,
+ * after what sets its folder and its settings: alone, so it runs whatever the others came to and its exit is its
+ * own. A project's script that has both is left out: nothing here can part it. null: the line can't be parted.
  */
-function withoutOwnTurn(text: string, ground: Ground, depth: number): string | null {
-  let [out, at] = ["", 0];
-  const found = weighed(text, ground, depth).filter(
-    ({ weight }) => weight === "own turn" || weight === "mixed",
-  );
-  for (const { piece, here, weight } of found.toSorted(
-    (a, b) => a.piece.spans[0]![0] - b.piece.spans[0]![0],
-  )) {
+function heavyAlone(text: string, ground: Ground, depth: number): string[] | null {
+  const found = weighed(text, ground, depth).map(({ piece, here, weight }) => {
     const { words, spans } = piece;
-    let [from, to] = [spans[words.findIndex((w) => !KEYWORD.test(w))]![0], spans.at(-1)![1]];
-    if (from < at) continue;
-    let put = ":";
-    if (weight === "mixed") {
-      const c = words.findIndex((w, i) => /^-\w*c$/.test(w) && words.slice(0, i).some((s) => SHELL.test(s)));
-      const inner = c < 0 || !words[c + 1] ? null : withoutOwnTurn(words[c + 1]!, here, depth + 1);
+    const at = words.findIndex((w) => !KEYWORD.test(w));
+    const [from, to] = [spans[Math.max(at, 0)]![0], spans.at(-1)![1]];
+    const sets = at >= 0 && (SETS.test(words[at]!) || words.slice(at).every((w) => /^\w+=/.test(w)));
+    return { ...piece, here, weight, from, to, sets };
+  });
+  const lines: string[] = [];
+  for (const [i, piece] of found.entries()) {
+    const { words, spans, here, weight, from, to } = piece;
+    let alone: string[] = [];
+    if (weight === "heavy") alone = [text.slice(from, to)];
+    else if (weight === "mixed") {
+      const c = words.findIndex((w, j) => /^-\w*c$/.test(w) && words.slice(0, j).some((s) => SHELL.test(s)));
+      const inner = c < 0 || !words[c + 1] ? [] : heavyAlone(words[c + 1]!, here, depth + 1);
       if (inner === null) return null;
-      [from, to] = spans[c + 1]!;
-      put = /^"[^\\]*"$/.test(text.slice(from, to)) ? `"${inner}"` : shellWord(inner);
+      const [start, end] = spans[c + 1] ?? [to, to];
+      const quoted = (line: string) =>
+        /^"[^\\]*"$/.test(text.slice(start, end)) ? `"${line}"` : shellWord(line);
+      alone = inner.map((line) => text.slice(from, start) + quoted(line) + text.slice(end, to));
     }
-    out += text.slice(at, from) + put;
-    at = to;
+    if (!alone.length) continue;
+    if (found.some(({ words: [first = ""] }) => LOOPS.test(first))) return null;
+    // A subshell's folder and settings end with it.
+    const before = found
+      .slice(0, i)
+      .filter(({ sets, within }) => sets && within.every((g, j) => piece.within[j] === g));
+    const holds = (set: (typeof found)[number]) =>
+      found.some((p) => p !== set && p.from >= set.from && p.to <= set.to && p.weight !== null);
+    if (before.some(holds)) return null;
+    const by = before.map((set) => text.slice(set.from, set.to));
+    lines.push(...alone.map((line) => [...by, line].join(" && ")));
   }
-  return (out + text.slice(at))
-    .trim()
-    .replace(/^(?::\s*(?:&&|;|\n)\s*)+/, "")
-    .replace(/(?:\s*(?:&&|\|\||;|\n)\s*:)+$/, "");
+  return lines;
 }
 
 /**
  * Why a session's shell may not run COMMAND in PROJECT itself, or "": it has a heavy check, which waits its turn
- * in the machine's check queue. The words give the line that queues it, on RISA, the command's name here. Where a
- * script of the project's has both a heavy check and one that waits its own turn, no line can part them: it runs.
+ * in the machine's check queue. The words give the line that queues it, on RISA, the command's name here. A script
+ * of the project's that has both a heavy check and one that waits its own turn runs: no line could part them.
  */
 export function heavyRefusal(command: string, project: Project, risa: string): string {
   const ground: Ground = { project: { ...project, lenient: true }, dirs: [""] };
   const weight = weigh(command, ground, 0);
   if (weight !== "heavy" && weight !== "mixed") return "";
-  const text = weight === "heavy" ? command : withoutOwnTurn(command, ground, 0);
-  if (text === null || (weight === "mixed" && weigh(text, ground, 0) !== "heavy")) return "";
+  const texts = weight === "heavy" ? [command] : heavyAlone(command, ground, 0);
+  if (texts?.length === 0) return "";
   // One command of plain words is queued as it is; any other through a shell, with its own text.
-  const parts = commandsOf(text);
-  const plain = parts.length === 1 && parts[0]!.join(" ") === text.trim() && !/[$`*?~<>=#]|^!/.test(text);
-  const line = (plain ? parts[0]! : ["bash", "-c", text]).map(shellWord).join(" ");
+  const queued = (text: string) => {
+    const parts = commandsOf(text);
+    const plain = parts.length === 1 && parts[0]!.join(" ") === text.trim() && !/[$`*?~<>=#]|^!/.test(text);
+    return `  ${risa} job start -- ${(plain ? parts[0]! : ["bash", "-c", text]).map(shellWord).join(" ")}`;
+  };
   const how =
-    weight === "mixed"
-      ? "This line also has a command that waits its own turn: run that by itself, and the rest as this"
-      : "Run this instead";
-  return `Not run: a heavy check (a type check, a build, a whole lint, a folder of tests) waits its turn in the machine's check queue, never straight in a shell. ${how}, and read it by its job when it ends:\n  ${risa} job start -- ${line}\nTests and lint on files named one by one run here. A check of the project's that is light goes in its config's \`commands.light\`.`;
+    weight === "heavy"
+      ? "Run this instead, and read it by its job when it ends:"
+      : texts
+        ? "This line also has a command that waits its own turn: run that by itself, and each heavy check as a job of its own:"
+        : "This line also has a command that waits its own turn, and can't be parted here: type the two apart, and the heavy one's refusal gives the line that queues it.";
+  return [
+    `Not run: a heavy check (a type check, a build, a whole lint, a folder of tests) waits its turn in the machine's check queue, never straight in a shell. ${how}`,
+    ...(texts ?? []).map(queued),
+    "Tests and lint on files named one by one run here. A check of the project's that is light goes in its config's `commands.light`.",
+  ].join("\n");
 }

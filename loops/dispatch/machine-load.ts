@@ -1,9 +1,8 @@
 // What the brake on starts over the load (scheduling's loadBrake, RISA-6015) reads of this machine: the CPU's
 // counters, whether memory is short, and when a session last began to work here.
 import { spawnSync } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
-import { join } from "node:path";
 import { loadMachineConfig } from "../config/machine.ts";
 import { READ_MOST_MS } from "../scheduling/door.ts";
 import type { CpuMark, MachineReads } from "../scheduling/door.ts";
@@ -57,17 +56,15 @@ export function memoryShort(
 const WORKERS = new Set(["prd", "plan", "hotfix"]);
 
 /**
- * When the session of the record in FILE began (epoch ms; 0: never), or null while one may be coming up: its
- * record is written, and its account chosen, before its launch, which gives it its start. One still without after
- * READ_MOST_MS never came up.
+ * When RECORD's session began (epoch ms; 0: never), or null while the dispatcher's launch of it is out: marked
+ * (`launchingAt`, step-start.ts) before it, its start written once it is up. One cut off holds no longer than a
+ * reading may span.
  */
-function startOf(record: SessionRecord, file: string, now: number): number | null {
+function startOf(record: SessionRecord, now: number): number | null {
   const at = (value: unknown) => Date.parse(String(value)) || 0;
-  const started = at(record.started);
-  const opened = at(record.accountAt);
+  const [started, launching] = [at(record.started), at(record.launchingAt)];
   // A start is known to the second.
-  if (started && opened < started + 1000) return started;
-  return now - (opened || statSync(file).mtimeMs) < READ_MOST_MS ? null : started;
+  return launching >= started + 1000 && now - launching < READ_MOST_MS ? null : started;
 }
 
 /**
@@ -80,7 +77,7 @@ export function lastStartOf(sessions: string, env: NodeJS.ProcessEnv, now = Date
     const starts = [...new Set([sessions, ...repos.map((r) => sessionsDirOf(r.path))])].flatMap((dir) =>
       readRecords(dir, undefined, { strict: true })
         .filter(({ record }) => WORKERS.has(String(record?.kind)))
-        .map(({ name, record }) => startOf(record, join(dir, `${name}.json`), now)),
+        .map(({ record }) => startOf(record, now)),
     );
     return starts.includes(null) ? null : Math.max(0, ...(starts as number[]));
   } catch (e) {

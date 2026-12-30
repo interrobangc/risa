@@ -229,9 +229,22 @@ describe("a session's shell (RISA-6020)", () => {
     ["CI=1 pnpm lint && risa check-and-land lamp", "risa job start -- bash -c 'CI=1 pnpm lint'"],
     [
       "cd apps && risa check-and-land lamp > out.txt; pnpm lint",
-      "risa job start -- bash -c 'cd apps && :; pnpm lint'",
+      "risa job start -- bash -c 'cd apps && pnpm lint'",
     ],
     ["risa check-and-land lamp && pnpm lint", "risa job start -- pnpm lint"],
+    // It runs whatever the other came to, and its exit is its own.
+    ["risa check --quick hand-off || pnpm lint", "risa job start -- pnpm lint"],
+    ["pnpm lint; risa check --quick hand-off;", "risa job start -- pnpm lint"],
+    ["if ! risa check --quick a; then pnpm lint | tail; fi", "risa job start -- pnpm lint"],
+    ["(cd apps && risa check --quick a); pnpm lint", "risa job start -- pnpm lint"],
+    [
+      "export CI=1; (cd apps && pnpm lint); risa check --quick a",
+      "risa job start -- bash -c 'export CI=1 && cd apps && pnpm lint'",
+    ],
+    ["pnpm lint && risa check --quick a && pnpm typecheck", "risa job start -- pnpm typecheck"],
+    // No file it is given makes a type check or a build light.
+    ["pnpm --filter web typecheck src/a.ts", "risa job start -- pnpm --filter web typecheck src/a.ts"],
+    ["./gradlew tasks build", "risa job start -- ./gradlew tasks build"],
     [
       "bash -c 'pnpm lint && risa check-and-land lamp' 2>&1",
       "risa job start -- bash -c 'bash -c '\\''pnpm lint'\\'' 2>&1'",
@@ -264,5 +277,15 @@ it("lets a project's whole check be named light (RISA-6020)", () => {
 
 it("lets a script of the project's run that no line could part (RISA-6020)", () => {
   const scriptOf = () => "eslint . && risa browser --changed";
-  expect(heavyRefusal("pnpm ship", { ...project, scriptOf }, "risa")).toBe("");
+  const mixed = { ...project, scriptOf };
+  expect(heavyRefusal("pnpm ship", mixed, "risa")).toBe("");
+  // Never what stands beside it.
+  expect(heavyRefusal("pnpm exec tsc --noEmit && pnpm ship", mixed, "risa")).toContain(
+    "\n  risa job start -- pnpm exec tsc --noEmit\n",
+  );
+});
+
+it("refuses a loop of both, saying to type them apart (RISA-6020)", () => {
+  const text = "for d in web api; do pnpm --filter $d lint; risa check --quick $d; done";
+  expect(heavyRefusal(text, project, "risa")).toMatch(/type the two apart/);
 });

@@ -72,7 +72,7 @@ What is stored and what is printed for another program never changes with the co
 
 ## Not here yet
 
-- The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`): existing data, the user's to change.
+- The dispatcher's fields in a session's record (`lander`, `landerBack`, `account`, `accountAt`, and `launchingAt`: when its launch went out): existing data, the user's to change.
 
 ## Imports
 

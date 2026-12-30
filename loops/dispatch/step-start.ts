@@ -103,6 +103,8 @@ function recordStart({ session, kind, topic }: Job, on: Opened | null, now: numb
     settingsFile: undefined,
     account: on?.account.name,
     accountAt: on ? new Date(now).toISOString() : undefined,
+    // The launch is out: the brake on the load waits for its start (machine-load.ts).
+    launchingAt: new Date(now).toISOString(),
   });
 }
 
@@ -195,7 +197,10 @@ export function actOnStart(job: Job, { read, account }: StartRead, door: StartDo
   }
   // One cut off at its limit may have started its session first (RISA-4610): never removed under it.
   // An earlier run's process and end go first: the record of a failed launch names no pid.
-  door.writeRecord(session, { pid: undefined, started: undefined, ended: undefined, exit: undefined });
+  door.writeRecord(session, {
+    ...{ pid: undefined, started: undefined, ended: undefined, exit: undefined },
+    launchingAt: undefined,
+  });
   const left = door.adopt(job, say);
   launchedOn();
   if (left === "live") return up();
