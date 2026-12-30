@@ -205,7 +205,7 @@ function leadPrompt(args: string[], g: Gathering, given: StandingGiven): Prompt 
   const area = named("lead", args[0]);
   if (args.length > 1 && (args[1] !== "--brief" || args.length !== 3))
     throw new PromptRefusal(
-      "lead <area> takes only --brief <file>: it reaches the user through the backlog session, so it has no --interactive",
+      "lead <area> takes only --brief <file>: it always talks to the user, so it has no --interactive",
     );
   const project = storeNameOf(g.project.config);
   const { charter, record } = leadNotes(project, area);

@@ -245,14 +245,14 @@ export const ROLES = {
   }),
   backlog: role("backlog", backlog),
   researcher: role("researcher", { ...backlog, names: { lead: "researcher-" } }),
-  // The lead of an area (RISA-1427). It reaches the user through the backlog session, and its limits are its own:
+  // The lead of an area (RISA-1427). The user talks with it in its own chat (RISA-6049), and its limits are its own:
   // a project's for its backlog session say nothing of it.
   lead: role("lead", {
     ...backlog,
     names: { lead: "lead-" },
     limits: PLAN_LIMITS,
     limitsSet: false,
-    attended: false,
+    attended: true,
   }),
   task: role("task", {
     ...backlog,

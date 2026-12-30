@@ -315,11 +315,13 @@ describe("a console's facts", () => {
     for (const topic of ["bran", "spelt"]) session(`prd-${topic}`, { ...down, topic });
     mkdirSync(join(main, ".loops", "bran"), { recursive: true });
     const facts = consoleFacts(main, { env });
-    expect(Object.fromEntries(facts.records())).toEqual({
+    const names = ["prd-rye", "plan-oats", "prd-bran", "prd-spelt", "prd-millet"];
+    expect(Object.fromEntries(names.map((name) => [name, facts.record(name)]))).toEqual({
       "prd-rye": { topic: "rye", live: true, idle: false },
       "plan-oats": { topic: null, live: false, idle: false },
       "prd-bran": { topic: "bran", live: false, idle: true },
       "prd-spelt": { topic: "spelt", live: false, idle: false },
+      "prd-millet": undefined,
     });
     expect([facts.self(), facts.lead()]).toEqual([{ project: "bakery", machine: "alpha" }, { lead: null }]);
   });

@@ -65,8 +65,9 @@ export function idleDownTopics(
   sessions: string,
   loops: string,
   state: (record: Record<string, any>) => { state: string } = liveState,
+  names?: string[],
 ): { topic: string; end: IdleEnd }[] {
-  return readRecords(sessions).flatMap(({ name, record }) => {
+  return readRecords(sessions, names).flatMap(({ name, record }) => {
     const idleEnd = record.kind === "prd" ? idleEndOf(record) : null;
     const topic = record.topic;
     if (!idleEnd || typeof topic !== "string" || !topic || !existsSync(join(loops, topic))) return [];

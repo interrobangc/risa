@@ -28,7 +28,7 @@ Each rule prevents a mistake already made once.
 - Which names other live sessions wear: the caller hands in the held names. _Mistake: the prompts' `flavor-line.ts` imported `sessions/captain.ts`._
 - Jobs and sandboxes. _Mistake: a planner job's role rule lived in `job-agent.ts` (RISA-3754)._
 
-**A lead** owns one area for the user until it is closed, and changes nothing itself: it asks the coordinator, and reaches the user through the backlog session (RISA-1427). It runs as a backlog-kind session, told from the others by the role in its record, with a planner's context limits. No kin of the machine that leads a project.
+**A lead** owns one area for the user until it is closed, and changes nothing itself: it asks the coordinator, and talks to the user in its own chat (RISA-1427, RISA-6049). It runs as a backlog-kind session, told from the others by the role in its record, with a planner's context limits. No kin of the machine that leads a project.
 
 **Whom a person attends** turns on facts for three: a hotfix by its starter, a researcher and an extra backlog session by their mark (`attended`, RISA-5728).
 

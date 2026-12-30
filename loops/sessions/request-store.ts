@@ -345,9 +345,7 @@ export function checkAsked({
   if (role === "task" && interactive)
     throw new RequestError("a task never talks to the user: no --interactive");
   if (role === "lead" && interactive)
-    throw new RequestError(
-      "a lead reaches the user through the backlog session, and answers them in its own chat all the same: no --interactive",
-    );
+    throw new RequestError("a lead always talks to the user in its own chat: it takes no --interactive");
   if (reason && (role || !REASONS.includes(reason as any)))
     throw new RequestError(`--for says what an extra backlog session is for: ${REASONS.join(", ")}`);
 }

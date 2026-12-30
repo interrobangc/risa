@@ -332,6 +332,15 @@ async function message(argv: string[], main: string) {
     ["session", "to", "main", "reply", "box", "thread"],
     ["console", "sent", "json"],
   );
+  // Before the sender's session is looked for: a console's message says who sent it.
+  if (opts.console) {
+    if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
+    // The shape first, so a bad one exits 1 before the config is read.
+    const raw = readFileSync(0, "utf8");
+    parseConsole(raw);
+    console.log(consoleTo(main, raw));
+    return;
+  }
   // The sender's session: --session, else callerSession's (RISA_SESSION_NAME, the launchers'
   // and the reader's, else RISA_SESSION, else the live record of this checkout); a reply comes
   // back to it.
@@ -357,14 +366,6 @@ async function message(argv: string[], main: string) {
     const box = opts.box == null ? null : String(opts.box);
     await askHub();
     console.log(await reply({ main, id: String(opts.reply), text: rest[0], box, session }));
-    return;
-  }
-  if (opts.console) {
-    if (rest.length) fail(`usage: ${toolCmd.prd} message --console (the signed JSON object on stdin)`);
-    // The shape first, so a bad one exits 1 before the config is read.
-    const raw = readFileSync(0, "utf8");
-    parseConsole(raw);
-    console.log(consoleTo(main, raw));
     return;
   }
   if (rest.length !== 2)

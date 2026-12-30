@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { asks, reserveRun } from "./chat-run.ts";
+import { CHAT_FOLDER, readRun, reserveRun } from "./chat-run.ts";
 import { readHeartbeats } from "./heartbeat.ts";
 import { scanSessions } from "./state-scan.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
@@ -124,10 +124,16 @@ describe("scanSessions", () => {
     const run = { sessions: join(fix, ".loops", ".sessions"), name: "hotfix-oven", launch: String(A) };
     reserveRun(run, { now: NOW });
     expect(scan(v)[0].asking).toBe(false);
-    asks(run, "t3", NOW - 60_000);
+    // As an older release's hook noted an open question.
+    const asks = (/** @type {string} */ call, /** @type {number} */ since) =>
+      writeFileSync(
+        join(fix, ".loops", CHAT_FOLDER, run.name, `${run.launch}.json`),
+        JSON.stringify({ ...readRun(run), asking: { call, at: since } }),
+      );
+    asks("t3", NOW - 60_000);
     expect(scan(v)[0]).toMatchObject({ state: "unknown", asking: true, askingSince: at(1) });
     // One open too long for that file to vouch for may be there yet: it can't be told.
-    asks(run, "t4", NOW - 3 * 3_600_000);
+    asks("t4", NOW - 3 * 3_600_000);
     expect(scan(v)[0].asking).toBeNull();
   });
 
