@@ -122,6 +122,11 @@
 //                                     once it no longer is), or whose relay turned overdue; never
 //                                     on a timer. One filed since the last watch exited 0 (in the
 //                                     gap before this one started) is printed at once (RISA-1787)
+//   In a backlog chat of the main project (agent-roles-2, shared-asks.ts), `--show`, `--relayed`, `--done` and
+//                                     `answer` take `<project>/<id>` too, an ask of a project that shares the
+//                                     chat (its `backlog.shared`); the main one's --relay, --short and --watch bring
+//                                     those projects' asks as well, each under that name (in --json: its
+//                                     `project`, and `unread` for a project that couldn't be read)
 //   answer <id> <option number or text…> [--settled]   (refused on a defaulted ask); --settled:
 //                                     a triager settles it (`settled: true`, listed as decided for
 //                                     you), refused on a question marked as needing the user, save
@@ -180,13 +185,14 @@
 // holding epoch seconds that `ask` files at, `answer` and `asks --done` stamp, and `asks`
 // lists (and tidies) from, so a countdown or an age reads from a fixed now; `--wait` keeps
 // the real clock.
-import { AskError, answerAsk, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
+import { AskError, answerAsk, askNamed, hubOut, queueEntries, waitAsk } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR } from "../sessions/door.ts";
 import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
+import { answerAt } from "./shared-asks.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
@@ -216,16 +222,17 @@ const callerRole = (name: string | undefined) =>
  */
 function answer(argv: string[]) {
   const settled = argv.includes("--settled");
-  const [id, ...words] = argv.filter((w) => w !== "--settled");
-  if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
+  const [word, ...words] = argv.filter((w) => w !== "--settled");
+  if (!word || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
   const dir = dirOf();
+  const { at, id } = answerAt(word, settled, { dir });
   const by = callerRole(process.env.RISA_SESSION_NAME);
   const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
-  const a = answerAsk(dir, id, words.join(" "), {
+  const a = answerAsk(at, id, words.join(" "), {
     now: nowOf(),
     ...(settled ? { settled, by, coordinated } : {}),
   });
-  console.log(`${a.id} ${settled ? "settled" : "answered"}: ${a.answer}`);
+  console.log(`${askNamed(at, a.id)} ${settled ? "settled" : "answered"}: ${a.answer}`);
 }
 
 /** `ask`: filing loads the review's, landing's and planning's rules, which a list or an answer never asks (RISA-5323). */

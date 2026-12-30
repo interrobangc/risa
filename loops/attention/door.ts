@@ -70,12 +70,15 @@ export {
   asksConfigOf,
   asksDirOf,
   asksIn,
+  askNamed,
   asksProjectOf,
   drainQueue,
   listStored,
   onHub,
 } from "./asks-store.ts";
+export type { AsksAt } from "./asks-store.ts";
 export {
+  ALL_THERE,
   COORDINATOR_MIN,
   IDLE_MIN,
   RELAY_MIN,
@@ -84,6 +87,7 @@ export {
   fallbackPushes,
   filedReach,
   heldFor,
+  joinPlans,
   rankedQuestions,
   relayFrom,
   relayOverdue,

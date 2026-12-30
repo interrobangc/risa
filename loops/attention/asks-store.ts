@@ -560,6 +560,16 @@ export function readAskFile(dir: string, id: string): { ask: any; text: string; 
   return read ? { ask: JSON.parse(read.text), text: read.text, mtimeMs: read.mtimeMs } : null;
 }
 
+/**
+ * Where asks are kept: a checkout's asks folder, or `{ project }`, another project's rows on the hub by its store
+ * name (agent-roles-2), which are read and changed from here and never filed.
+ */
+export type AsksAt = string | { project: string };
+
+/** The ask ID of AT as a reader here names it: another project's as `<project>/<id>`. */
+export const askNamed = (at: AsksAt, id: string): string =>
+  typeof at === "string" ? id : `${at.project}/${id}`;
+
 /** Whether the asks folder DIR is on the hub: it holds the marker file ON_HUB. */
 export const onHub = (dir: string) => existsSync(join(dir, ON_HUB));
 
@@ -602,15 +612,18 @@ const storedRow = (row: any): Stored => ({
 const toIso = (at: number | undefined) => (at === undefined ? undefined : new Date(at).toISOString());
 
 /**
- * The hub form of the store for the asks folder DIR. LIMITED is the hub call a queue drain
- * makes, with a time limit.
+ * The hub form of the store for the asks at AT. LIMITED is the hub call a queue drain
+ * makes, with a time limit. The queue and the marker of renumbered ids are a folder's: another project's
+ * asks have neither here, and none is filed.
  */
 function hubStore(
-  dir: string,
+  at: AsksAt,
   { env, hub, limited }: { env: Env; hub: HubCall; limited: LimitedCall },
 ): AsksStore {
-  const project = asksProjectOf(dir, env);
+  const project = typeof at === "string" ? asksProjectOf(at, env) : at.project;
   const machine = thisMachine(env);
+  if (typeof at !== "string") return hubRows(at, project, { hub, notRenumbered: () => {} });
+  const dir = at;
   /** Drain DIR's queue now (drain's result). */
   const drainNow = () => drainOn(dir, project, machine, limited);
   /** A queue entry for a q<n> id: refused ones fail with the hub's message. */
@@ -619,26 +632,15 @@ function hubStore(
     if (entry?.refused != null) throw new AskError(`${id} was refused by the hub: ${entry.refused}`);
     return entry;
   };
-  const stored = storedRow;
-  /** The document a row keeps: the ask without the machine (its own column). */
-  const docOf = (ask: any) => {
-    const { machine: _m, archived: _a, ...doc } = ask;
-    return doc;
-  };
   /** Refuse ID when the marker names it renumbered, for a day after the move. */
   const notRenumbered = (id: string) => {
     const to = renumberedTo(dir, id);
     if (to)
       throw new AskError(`${id} is now ${to}: it was renumbered when this folder's asks moved to the hub`);
   };
+  const rows = hubRows(at, project, { hub, notRenumbered });
   const store: AsksStore = {
-    form: "hub",
-    list({ archived = false, sessions } = {}) {
-      // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
-      // Not past 12 s: a call that ran out its whole 30 s isn't waited for twice.
-      const ask = withRetry(hub, { delays: [1], budgetMs: 12_000, log: () => {} });
-      return ask("asks.list", { project, archived, ...(sessions ? { sessions } : {}) }).map(stored);
-    },
+    ...rows,
     read(id) {
       if (/^q\d+$/.test(id)) {
         const entry = entryOf(id);
@@ -649,10 +651,7 @@ function hubStore(
           archived: false,
         };
       }
-      if (!/^a\d+$/.test(id)) return null;
-      notRenumbered(id);
-      const row = hub("asks.get", { project, id });
-      return row ? stored(row) : null;
+      return rows.read(id);
     },
     create(ask, { queue = false, once = null } = {}) {
       // A create that may queue carries its queue key from the first try, so one the hub
@@ -694,21 +693,57 @@ function hubStore(
         if (!entry.hubId) throw new AskError(`${id} is queued here, not filed yet`);
         return store.change(entry.hubId, fn, opts);
       }
-      const { lockWaitMs = LOCK_WAIT_MS } = opts;
-      if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${id}`);
+      return rows.change(id, fn, opts);
+    },
+  };
+  return store;
+}
+
+/** The document a row keeps: the ask without the machine (its own column). */
+const docOf = (ask: any) => {
+  const { machine: _m, archived: _a, ...doc } = ask;
+  return doc;
+};
+
+/** PROJECT's rows on the hub, its asks at AT. NOTRENUMBERED refuses an id the move to the hub gave another. */
+function hubRows(
+  at: AsksAt,
+  project: string,
+  { hub, notRenumbered }: { hub: HubCall; notRenumbered: (id: string) => void },
+): AsksStore {
+  const stored = storedRow;
+  const named = (id: string) => askNamed(at, id);
+  return {
+    form: "hub",
+    list({ archived = false, sessions } = {}) {
+      // A read changes nothing, so one that didn't get through is asked once more (RISA-3898).
+      // Not past 12 s: a call that ran out its whole 30 s isn't waited for twice.
+      const ask = withRetry(hub, { delays: [1], budgetMs: 12_000, log: () => {} });
+      return ask("asks.list", { project, archived, ...(sessions ? { sessions } : {}) }).map(stored);
+    },
+    read(id) {
+      if (!/^a\d+$/.test(id)) return null;
+      notRenumbered(id);
+      const row = hub("asks.get", { project, id });
+      return row ? stored(row) : null;
+    },
+    create() {
+      throw new AskError(`no ask is filed for ${project} from here: its own sessions file theirs`);
+    },
+    change(id, fn, { lockWaitMs = LOCK_WAIT_MS } = {}) {
+      if (!/^a\d+$/.test(id)) throw new AskError(`no ask ${named(id)}`);
       notRenumbered(id);
       const end = Date.now() + lockWaitMs;
       for (;;) {
         const row = hub("asks.get", { project, id });
-        if (!row) throw new AskError(`no ask ${id}`);
-        if (row.archived) throw new AskError(`${id} is archived (answered or dismissed): read-only`);
+        if (!row) throw new AskError(`no ask ${named(id)}`);
+        if (row.archived) throw new AskError(`${named(id)} is archived (answered or dismissed): read-only`);
         const next = fn(stored(row).ask);
         if (next == null) return null;
         const doc = { ...docOf(next), id };
         if (hub("asks.update", { project, id, rev: row.rev, ask: doc })?.ok)
           return { ...doc, machine: row.machine };
-        if (Date.now() >= end)
-          throw new AskError(`${id} is busy: another answer or default holds it (try again)`);
+        if (Date.now() >= end) throw new AskError(askBusy(named(id)));
         pause(20);
       }
     },
@@ -725,19 +760,18 @@ function hubStore(
       return due;
     },
   };
-  return store;
 }
 
 /**
- * The store for the asks folder DIR: the hub form when DIR holds ON_HUB (hub: the hub call,
+ * The store for the asks at AT: another project's rows on the hub, or for a folder DIR the hub form when DIR holds ON_HUB (hub: the hub call,
  * by default defaultHub(env)), never chosen by whether the hub answers; files otherwise.
  */
 export function storeFor(
-  dir: string,
+  at: AsksAt,
   { env = process.env, hub }: { env?: Env; hub?: HubCall } = {},
 ): AsksStore {
-  if (!onHub(dir)) return filesStore(dir, { env, hub });
-  return hubStore(dir, {
+  if (typeof at === "string" && !onHub(at)) return filesStore(at, { env, hub });
+  return hubStore(at, {
     env,
     hub: hub ?? storeHooks.hub ?? defaultHub(env),
     limited: limitedCall(env, hub),

@@ -2,7 +2,7 @@
 // waiting loops (`ask --wait`, `asks --watch`, `tend --watch`) sleep on when an asks folder is
 // on the hub, and the first two loops themselves.
 //
-// - asksWaiter({ project, env, connect }): one connection to the hub (connect and listen,
+// - asksWaiter({ project, env, connect }): PROJECT one or a list, asked anew for each notification; one connection to the hub (connect and listen,
 //   the store's hub-db.ts) listening on the `asks` channel, whose payload is the project an ask
 //   was created, changed or archived in (hub-asks.ts). next(ms) resolves "notified" once a
 //   notification names PROJECT, "listening" each time a listen starts (the first, and every
@@ -34,8 +34,8 @@ import { span } from "../shared/span.ts";
 import { awaitingAsks, getAsk, settleAsk } from "./asks.ts";
 import { AskError, isDue } from "./ask-record.ts";
 import { clock } from "./ask-text.ts";
-import { asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
-import { heldFor, relayOverdue } from "./reach.ts";
+import { askNamed, asksProjectOf, drainQueue, storeFor } from "./asks-store.ts";
+import { ALL_THERE, heldFor, relayOverdue } from "./reach.ts";
 import { markAskerPush } from "./reach-marks.ts";
 import { pushLine } from "./reach-text.ts";
 import type { Ask } from "./ask-record.ts";
@@ -62,14 +62,14 @@ type Waiter = {
 };
 type Store = (dir: string) => { form: string };
 
-/** A waiter on the `asks` channel for PROJECT. */
+/** A waiter on the `asks` channel for PROJECT, or for each project of the list it gives now. */
 export function asksWaiter({
   project,
   env = process.env,
   connect = connectHub,
   retryMs = RETRY_MS,
 }: {
-  project: string;
+  project: string | (() => readonly string[]);
   env?: Env;
   connect?: (url: string, opts?: any) => Promise<any>;
   retryMs?: number;
@@ -109,7 +109,8 @@ export function asksWaiter({
       const s = await d.listen(
         "asks",
         (payload: unknown) => {
-          if (String(payload) !== project) return;
+          const named = String(payload);
+          if (typeof project === "string" ? named !== project : !project().includes(named)) return;
           notified = true;
           nudge();
         },
@@ -174,7 +175,13 @@ export function asksWaiter({
  */
 function sleeper(
   dir: string,
-  { env, poll, waiter, store }: { env: Env; poll: number; waiter?: Waiter; store: Store },
+  {
+    env,
+    poll,
+    waiter,
+    store,
+    others = () => [],
+  }: { env: Env; poll: number; waiter?: Waiter; store: Store; others?: () => string[] },
 ) {
   let w: Waiter | null = null;
   return {
@@ -185,7 +192,10 @@ function sleeper(
         await new Promise((r) => setTimeout(r, Math.max(0, Math.min(poll, ms))));
         return;
       }
-      w ??= waiter ?? asksWaiter({ project: asksProjectOf(dir, env), env });
+      if (!w) {
+        const own = waiter ? "" : asksProjectOf(dir, env);
+        w = waiter ?? asksWaiter({ project: () => [own, ...others()], env });
+      }
       await w.next(Math.max(0, Math.min(soon ? poll : SAFETY_SEC * 1000, ms)));
     },
     async close() {
@@ -352,6 +362,56 @@ function recordSeen(dir: string, ids: Iterable<string>) {
   renameSync(tmp, seenFile(dir));
 }
 
+/** The awaiting, unrelayed asks of the projects SHARED names, asked anew once SAFETY_SEC have passed. */
+function sharedReader({
+  shared,
+  warn,
+  now,
+}: {
+  shared: () => string[];
+  warn: (line: string) => void;
+  now: () => number;
+}) {
+  let projects: string[] = [];
+  let listedAt = -Infinity;
+  const wasRead = new Set<string>();
+  const told = new Set<string>();
+  /** RUN's result, or MISS when it fails: said once a watch. */
+  const tried = <T>(what: string, run: () => T, miss: T): T => {
+    try {
+      return run();
+    } catch (e) {
+      if (!told.has(what)) warn(`${what} can't be read now: ${e instanceof Error ? e.message : String(e)}`);
+      told.add(what);
+      return miss;
+    }
+  };
+  return {
+    projects: () => projects,
+    read(): Ask[] {
+      const at = now();
+      if (at - listedAt >= SAFETY_SEC * 1000) {
+        projects = tried("the projects that share this chat", shared, projects);
+        listedAt = at;
+      }
+      return projects.flatMap((project) =>
+        tried(
+          `${project}'s questions`,
+          () => {
+            const asks = awaitingAsks({ project }).filter((a) => !a.relayedAt);
+            wasRead.add(project);
+            return asks.map((a) => ({ ...a, id: askNamed({ project }, a.id) }));
+          },
+          [],
+        ),
+      );
+    },
+    /** Those of IDS that are of a project this watch never read. */
+    unread: (ids: Iterable<string>) =>
+      [...ids].filter((id) => id.includes("/") && !wasRead.has(id.slice(0, id.indexOf("/")))),
+  };
+}
+
 /**
  * `asks --watch`: wait until an awaiting, unrelayed question appears that wasn't there at the
  * start (a held one counts once it no longer is), or one there turns overdue; print their ids
@@ -360,6 +420,11 @@ function recordSeen(dir: string, ids: Iterable<string>) {
  * not in that record (filed in the gap between the two) as woken at once (RISA-1787). No record,
  * or a corrupt one: it waits, its own start recorded at once. A watch that ends any other way
  * records nothing more.
+ *
+ * SHARED: the projects whose questions this watch brings too (agent-roles-2), asked again on each safety pass; an id
+ * of theirs is `<project>/<id>` in what is printed and recorded. What waits in one read for the first time and isn't in the
+ * record is told at once, so one that joins is heard of. One that can't be read stops nothing: it is said on
+ * stderr, and what the record had of it stays.
  */
 export async function watchAsks(
   dir: string,
@@ -372,9 +437,13 @@ export async function watchAsks(
     waiter,
     store = (d: string) => storeFor(d, { env }),
     now = Date.now,
+    shared = () => [],
+    warn = console.error,
   }: {
     print?: (line: string) => void;
     live: (dir: string) => Live;
+    shared?: () => string[];
+    warn?: (line: string) => void;
     windows?: Windows;
     poll?: number;
     env?: Env;
@@ -383,11 +452,14 @@ export async function watchAsks(
     now?: () => number;
   },
 ): Promise<number> {
-  const held = (a: any, facts: any, at: number) => heldFor(a, facts, at, windows);
+  // Another project's holders are taken as there (reach.ts ALL_THERE): its records aren't read here.
+  const held = (a: any, facts: any, at: number) =>
+    heldFor(a, a.id.includes("/") ? { live: ALL_THERE } : facts, at, windows);
+  const others = sharedReader({ shared, warn, now });
   // The asks awaiting an answer, unrelayed, and who is live (asked only when one is for someone).
   const read = () => {
-    const asks = awaitingAsks(dir).filter((a) => !a.relayedAt);
-    return { asks, facts: { live: asks.some((a) => a.for) ? live(dir) : NOBODY } };
+    const own = awaitingAsks(dir).filter((a) => !a.relayedAt);
+    return { asks: [...own, ...others.read()], facts: { live: own.some((a) => a.for) ? live(dir) : NOBODY } };
   };
   const due = (a: any, at: number) => relayOverdue(a, at, windows);
   let seen: Set<string> | null = null;
@@ -396,10 +468,10 @@ export async function watchAsks(
   const before = lastSeen(dir);
   const done = (ids: string[]) => {
     print(ids.join(" "));
-    recordSeen(dir, [...(seen ?? []), ...ids]);
+    recordSeen(dir, [...(seen ?? []), ...ids, ...others.unread(before ?? [])]);
     return 0;
   };
-  const nap = sleeper(dir, { env, poll, waiter, store });
+  const nap = sleeper(dir, { env, poll, waiter, store, others: others.projects });
   try {
     // The start; the ids filed since the last watch exited (none with no record of it).
     const first = (t0: number): string[] => {
@@ -439,7 +511,8 @@ export async function watchAsks(
       const s = seen as Set<string>;
       const woke = r.asks
         .filter((a: any) => !held(a, r.facts, at))
-        .filter((a: any) => !s.has(a.id) || (!overdue.has(a.id) && due(a, at)));
+        // One of a project first read since the start, told by an earlier watch, isn't new.
+        .filter((a: any) => (!s.has(a.id) && !before?.has(a.id)) || (!overdue.has(a.id) && due(a, at)));
       if (woke.length) return done(woke.map((a: any) => a.id));
     }
   } finally {

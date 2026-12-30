@@ -19,6 +19,7 @@ import {
 import type { Ask, Owed } from "./ask-record.ts";
 import { asRead } from "./asks.ts";
 import { storeFor } from "./asks-store.ts";
+import type { AsksAt } from "./asks-store.ts";
 
 /** A session record as the ranking reads it. */
 export type SessionFact = {
@@ -89,15 +90,15 @@ export function rankAsks(
 }
 
 /**
- * The asks of DIR, oldest first: the listed ones (isListed, by OWED), or with ALL every one, the archive's too.
+ * The asks at AT, oldest first: the listed ones (isListed, by OWED), or with ALL every one, the archive's too.
  * HUB: the hub call, the store's own by default.
  */
 export function listAsks(
-  dir: string,
+  at: AsksAt,
   which: { all: true } | { owed: Owed },
   { hub }: { hub?: (op: string, args?: any) => any } = {},
 ): Ask[] {
-  const asks = storeFor(dir, { hub })
+  const asks = storeFor(at, { hub })
     .list({ archived: "all" in which })
     .map(asRead);
   return "all" in which ? asks : asks.filter((a) => isListed(a, which.owed));

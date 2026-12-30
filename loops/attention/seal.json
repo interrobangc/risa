@@ -13,6 +13,7 @@
     "messaging"
   ],
   "exports": [
+    "ALL_THERE",
     "ANSWERS_SUFFIX",
     "ARCHIVE_DAYS",
     "AnswerError",
@@ -41,6 +42,7 @@
     "answersFileFor",
     "answersOps",
     "answersStep",
+    "askNamed",
     "askOrMessage",
     "askState",
     "asksConfigOf",
@@ -90,6 +92,7 @@
     "isDue",
     "isListed",
     "isReport",
+    "joinPlans",
     "lastShown",
     "leftToTender",
     "listAsks",
