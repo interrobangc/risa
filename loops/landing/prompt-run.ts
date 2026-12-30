@@ -9,32 +9,49 @@
 // The landing's tooling gate (tip-checks.ts) runs the same tests of a diff that is prompts' words alone.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { join, posix } from "node:path";
 
-import { GUARD_TESTS, guardTests, pinTests } from "../check-plan.ts";
+import { GUARD_TESTS, guardTests, pinTests, promptsAlone } from "../check-plan.ts";
 import { loadConfig } from "../config/config.ts";
-import { isPromptText, promptsAlone } from "../package-diff.ts";
+import { importerTests } from "../importer-tests.ts";
+import { isPromptText } from "../package-diff.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { shellWord } from "../shared/rerun-words.ts";
 import { exitOf, gitIn } from "./phase-run.ts";
 
+type Source = { file: string; text: string };
+
 const TEST_FILE = /\.test\.mjs$/;
+const MODULE = /\.(ts|mjs)$/;
 /** A test named for what is composed from the words, and one of a brief, which reads those of its own folder. */
 const OF_PROMPTS = /(prompt|persona)/;
 const OF_BRIEFS = /brief/;
 /** The guards of a file the change touches: the rest scan code, whatever a diff is. */
 const GUARDS = GUARD_TESTS.filter((guard) => !guard.always);
+/** The Markdown a module names beside itself, which is how every reader of a prompt's words finds them. */
+const BESIDE = /new URL\("([^"]+\.md)", import\.meta\.url\)/g;
 
-/** The tests, of TESTS, that a change to the prompts' words among CHANGED needs. */
-export function promptTests(changed: string[], tests: { file: string; text: string }[]): string[] {
+const reads = ({ file, text }: Source, words: string[]) =>
+  [...text.matchAll(BESIDE)].some((m) => words.includes(posix.join(posix.dirname(file), m[1]!)));
+
+/** The tests, of TESTS, that CHANGED needs where it is prompts' words and docs: MODULES are the code that may read them. */
+export function promptTests(changed: string[], tests: Source[], modules: Source[]): string[] {
   const words = changed.filter(isPromptText);
   if (!words.length) return [];
   const files = tests.map((t) => t.file);
-  const folders = new Set(words.map((file) => dirname(file)));
-  const named = files.filter(
-    (file) =>
-      OF_PROMPTS.test(basename(file)) || (OF_BRIEFS.test(basename(file)) && folders.has(dirname(file))),
-  );
-  return [...new Set([...guardTests(words, files, GUARDS), ...pinTests(words, tests), ...named])].sort();
+  const folders = new Set(words.map((file) => posix.dirname(file)));
+  const named = (file: string) => {
+    const name = posix.basename(file);
+    return OF_PROMPTS.test(name) || (OF_BRIEFS.test(name) && folders.has(posix.dirname(file)));
+  };
+  const readers = modules.filter((m) => reads(m, words)).map((m) => m.file);
+  const picked = [
+    ...guardTests(changed, files, GUARDS),
+    ...pinTests(changed, tests),
+    ...importerTests(readers, tests, false),
+    ...files.filter(named),
+  ];
+  return [...new Set(picked)].sort();
 }
 
 /**
@@ -45,11 +62,16 @@ export function promptTests(changed: string[], tests: { file: string; text: stri
 export function promptRun(changed: string[], dir: string, testFile: string | undefined): string | null {
   if (!testFile || !promptsAlone(changed)) return null;
   const tracked = gitIn(dir)("ls-files", "-z")?.split("\0") ?? [];
-  const tests = tracked
-    .filter((file) => TEST_FILE.test(file) && existsSync(join(dir, file)))
+  const sources = tracked
+    .filter((file) => MODULE.test(file) && existsSync(join(dir, file)))
     .map((file) => ({ file, text: readFileSync(join(dir, file), "utf8") }));
-  const picked = promptTests(changed, tests);
-  return picked.length ? `${testFile} ${picked.join(" ")}` : null;
+  const isTest = (s: Source) => TEST_FILE.test(s.file);
+  const picked = promptTests(
+    changed,
+    sources.filter(isTest),
+    sources.filter((s) => !isTest(s)),
+  );
+  return picked.length ? `${testFile} ${picked.map(shellWord).join(" ")}` : null;
 }
 
 if (isMain(import.meta.url)) {

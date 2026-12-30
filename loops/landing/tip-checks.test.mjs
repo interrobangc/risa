@@ -122,13 +122,21 @@ describe("the short run of prompts' words (RISA-6000)", () => {
       { file: "loops/b.test.mjs", text: "" },
       { file: "loops/review/code-brief.test.mjs", text: "" },
     ];
-    expect(promptTests(["loops/review/words.md"], tests)).toContain("loops/review/code-brief.test.mjs");
-    expect(promptTests([PROMPT], tests)).not.toContain("loops/review/code-brief.test.mjs");
-    expect(promptTests([PROMPT, "docs/x.md"], tests)).not.toContain("loops/b.test.mjs");
-    expect(promptTests([PROMPT], tests)).toEqual(
-      expect.arrayContaining([GUARD, "loops/sessions/role-prompts.test.mjs"]),
-    );
-    expect(promptTests(["docs/x.md"], tests)).toEqual([]);
+    const READER = 'wordsAt(new URL("./words.md", import.meta.url))';
+    const modules = [
+      { file: "release/ship.ts", text: READER },
+      { file: "loops/review/brief-words.ts", text: READER },
+    ];
+    const ship = { file: "release/ship-changelog.test.mjs", text: 'import { draft } from "./ship.ts";' };
+    const picked = (...changed) => promptTests(changed, [...tests, ship], modules);
+    expect(picked("loops/review/words.md")).toContain("loops/review/code-brief.test.mjs");
+    expect(picked("loops/review/words.md")).not.toContain(ship.file);
+    expect(picked("release/words.md")).toContain(ship.file);
+    expect(picked(PROMPT)).toEqual(["loops/a.test.mjs", "loops/sessions/role-prompts.test.mjs", GUARD]);
+    // The docs beside the words bring their own guards; docs alone need none of this run.
+    const docs = { file: "loops/roles/docs.test.mjs", text: "" };
+    expect(promptTests([PROMPT, "loops/docs/loop.md"], [docs], [])).toEqual([docs.file]);
+    expect(picked("docs/x.md")).toEqual([]);
   });
 
   it("is for a diff of words and docs alone, where the project runs a file and has such a test", () => {
@@ -137,8 +145,10 @@ describe("the short run of prompts' words (RISA-6000)", () => {
     expect(promptRun([PROMPT], repo, "run")).toBe(null);
     mkdirSync(join(repo, "loops/shared"), { recursive: true });
     writeFileSync(join(repo, GUARD), "");
+    writeFileSync(join(repo, "loops/shared/prompt-$(x).test.mjs"), "");
     runShort("git", ["-C", repo, "add", "-A"]);
-    expect(promptRun([PROMPT, "docs/x.md"], repo, "run")).toBe(`run ${GUARD}`);
+    const quoted = "'loops/shared/prompt-$(x).test.mjs'";
+    expect(promptRun([PROMPT, "docs/x.md"], repo, "run")).toBe(`run ${quoted} ${GUARD}`);
     for (const [diff, testFile] of [
       [[PROMPT, "loops/a.ts"], "run"],
       [["docs/x.md"], "run"],
@@ -154,6 +164,7 @@ describe("the tooling gate", () => {
     changed: () => ["loops/a.sh", "docs/a.md"],
     tooling: vi.fn(() => true),
     command: () => "pnpm tools",
+    prompts: () => false,
     ready: () => true,
     record: record(),
     checkedLine: () => "",
@@ -245,6 +256,12 @@ describe("the tooling gate", () => {
       expect(f.log.mock.calls).toEqual([[0, 0, mode]]);
       expect(f.run).not.toHaveBeenCalled();
     }
+    // A quick check picks its own tests, not all that read a prompt's words (RISA-6000).
+    const quick = { checkedLine: () => `${TIP} quick trunk` };
+    expect((await toolingGate(facts(quick))).values.checkline).toContain("not run again");
+    const words = facts({ ...quick, prompts: () => true });
+    await toolingGate(words);
+    expect(words.run).toHaveBeenCalledTimes(1);
     const capped = facts({ checkedLine: () => `${TIP} full --capped`, ranLine: () => "t capped pnpm tools" });
     await toolingGate(capped);
     expect(capped.run).toHaveBeenCalledTimes(1);

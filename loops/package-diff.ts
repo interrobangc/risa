@@ -33,9 +33,6 @@ export const isPromptText = (file: string) => new RegExp(`^${PROMPT_TEXT}$`).tes
  * Whether a changed file is Markdown that is no code: any but a prompt's words.
  */
 export const isMarkdownDoc = (file: string) => file.endsWith(".md") && !isPromptText(file);
-/** Whether a diff is prompts' words, with nothing beside them but docs (RISA-6000). */
-export const promptsAlone = (files: string[]) =>
-  files.some(isPromptText) && files.every((file) => isPromptText(file) || isMarkdownDoc(file));
 
 export const PACKAGE_JSON = /(^|\/)package\.json$/;
 export const PNPM_LOCK = /(^|\/)pnpm-lock\.yaml$/;

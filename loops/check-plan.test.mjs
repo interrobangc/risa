@@ -194,7 +194,8 @@ describe("Risa's own rules", () => {
 
   it("prompts' words, alone or with docs, ask for none, and keep no verdict from before them (RISA-6000)", () => {
     const words = ["loops/roles/words/tidy.md", "loops/build/words.md"];
-    for (const diff of [words, [...words, "docs/check.md"]]) expect(risa.proposeTier(diff).tier).toBe("none");
+    for (const diff of [words, [...words, "docs/check.md", "docs/context-map.json"]])
+      expect(risa.proposeTier(diff).tier).toBe("none");
     expect(risa.keepsVerdict(words)).toBe(false);
     expect(risa.syncTier(words, []).tier).toBe("unit");
     // A project without the tests that read them keeps the tier: no short run of its landing would stand in.

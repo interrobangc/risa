@@ -17,7 +17,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } fr
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { checkPlanFor, isDocsFile } from "../check-plan.ts";
+import { checkPlanFor, isDocsFile, promptsAlone } from "../check-plan.ts";
 import { MAP_PATH, configPath, loadConfig, sharedNames } from "../config/config.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { type Cause, type PhaseResult } from "./phase-result.ts";
@@ -159,6 +159,8 @@ export type ToolingFacts = {
   tooling(files: string[]): boolean | null;
   /** the project's tooling tests; null when its config sets none */
   command(): string | null;
+  /** the change is prompts' words alone, which a quick check doesn't test whole (prompt-run.ts) */
+  prompts(): boolean;
   ready(): boolean;
   record: RecordFacts;
   /** the worktree's check record, and its tooling run's; "" with none */
@@ -203,11 +205,12 @@ export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
     return checked(line);
   };
   const recorded = checkRecord(f.checkedLine(), f.record);
-  if (recorded?.says === "read") {
+  const partial = recorded?.mode === "quick" && f.prompts();
+  if (recorded?.says === "read" && !partial) {
     f.log(0, 0, recorded.mode);
     return passed(`tooling tests not run again: read the passing ${recorded.mode} check recorded on ${at}`);
   }
-  if (recorded)
+  if (recorded?.says === "capped")
     f.say(
       `the ${recorded.mode} check recorded on ${at} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it`,
     );
@@ -346,7 +349,7 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     return dir ? recordLine(join(dir, name), warn) : "";
   };
   const changed = () =>
-    git("diff", "--name-only", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null;
+    git("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null;
   const commit = (ref: string) => ask("rev-parse", "-q", "--verify", `${ref}^{commit}`);
   const tree = () => git("rev-parse", `${o.tip}^{tree}`) ?? "";
   return toolingGate({
@@ -357,6 +360,7 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     synced: o.synced,
     changed,
     tooling,
+    prompts: () => promptsAlone(changed() ?? []),
     command: () =>
       promptRun(changed() ?? [], o.worktree, config.commands?.testFile) ??
       config.commands?.toolingTests ??

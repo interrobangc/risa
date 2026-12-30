@@ -98,8 +98,8 @@ import { basename, dirname, join } from "node:path";
 import {
   PROJECT_CONFIGS,
   isMarkdownDoc,
+  isPromptText,
   pinMoveFiles,
-  promptsAlone,
   readPackages,
   scriptsOnlyFiles,
 } from "./package-diff.ts";
@@ -603,6 +603,9 @@ export const CONTEXT_MAP = "docs/context-map.json";
  * words (package-diff.ts), or the context map.
  */
 export const isDocsFile = (file: string) => isMarkdownDoc(file) || file === CONTEXT_MAP;
+/** Whether a diff is prompts' words, with nothing beside them but docs (RISA-6000). */
+export const promptsAlone = (files: string[]) =>
+  files.some(isPromptText) && files.every((file) => isPromptText(file) || isDocsFile(file));
 
 /**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
