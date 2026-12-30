@@ -445,7 +445,7 @@ export interface RunLogRow {
  * points of percent an hour since then, as of READ_AT; RUNS_OUT_AT when 100% is reached at that rate; LASTS whether
  * that isn't before the reset. All three are null with no figure or no reset, once the reset has passed, and until 2%
  * of the window had passed at READ_AT, when it is too early to tell; but at 100% LASTS is false however early.
- * RUNS_OUT_AT null beside a rate of 0: nothing is used, so it never runs out.
+ * RUNS_OUT_AT null beside a rate: nothing is used, so it never runs out, or not before the year 10000.
  */
 export interface ProviderUsageRow {
   machine: string;

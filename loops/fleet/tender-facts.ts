@@ -93,7 +93,7 @@ export type Scanners = AccountScanners & {
     call: (op: string, args: Record<string, unknown>) => Promise<any>;
     log: (line: string) => void;
   }) => Promise<Fact[]>;
-  /** Tells the hub of each account's limits, given the round's FACTS (null: none yet) and the machine's CONFIG. Fleet doesn't know what they mean. */
+  /** Tells the hub of each account's limits, given the round's FACTS (null: none yet) and the machine's CONFIG. Fleet doesn't know what they mean. False: it did nothing this round. */
   usage: (o: {
     machine: string;
     config: Machine | null;

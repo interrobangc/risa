@@ -14,12 +14,12 @@
 // migration, found by its name. Answers { added }: the new rows.
 import { HubOld, iso, migrationFiles, schemaOf } from "../store/hub-db.ts";
 import type { LimitName } from "../providers/door.ts";
+import { can, unknownProgram } from "../providers/door.ts";
 import { finite } from "../shared/finite.ts";
+import { sameReset } from "./limits.ts";
 
 /** How long a figure is kept after it was last read, and a limit after its machine last named it. */
 const KEEP_DAYS = 90;
-/** Two resets this close are the same window's (a reading's rounding). */
-const SAME_RESET_MS = 60_000;
 
 /** The limits there are, and each one's window in minutes. */
 export const LIMIT_MINUTES: Readonly<Record<LimitName, number>> = {
@@ -85,6 +85,8 @@ function checkedRows(accounts: unknown): Row[] {
   if (!Array.isArray(accounts)) return refuse("no accounts");
   return accounts.flatMap((a) => {
     const provider = named(a?.provider, "provider");
+    const unknown = unknownProgram(provider);
+    if (unknown) return refuse(unknown);
     const account = named(a?.account, "account");
     const login = a.login == null ? null : named(a.login, "login");
     const loginAt = a.loginAt == null ? null : timed(a.loginAt, "loginAt");
@@ -93,19 +95,21 @@ function checkedRows(accounts: unknown): Row[] {
       const where = `${provider} ${account} ${l?.name}`;
       if (typeof l?.name !== "string" || !Object.hasOwn(LIMIT_MINUTES, l.name))
         return refuse(`${where} is no limit known here`);
-      if (!Number.isSafeInteger(l.minutes) || l.minutes <= 0) return refuse(`${where} has no window length`);
+      const name = l.name as LimitName;
+      // A model's own limit is of the program the machine's accounts are of.
+      if (name === "weekly:fable" && !can(provider, "accounts")) return refuse(`${where} is no limit of it`);
+      if (l.minutes !== LIMIT_MINUTES[name]) return refuse(`${where}'s window is not ${l.minutes} minutes`);
       const problem = l.problem == null ? null : named(l.problem, `problem in words for ${where}`);
       const figure = l.figure == null ? null : checkedFigure(l.figure, where);
       if (!problem && !figure) return refuse(`${where} has neither a figure nor a problem`);
-      return { provider, account, login, loginAt, name: l.name, minutes: l.minutes, problem, figure };
+      return { provider, account, login, loginAt, name, minutes: l.minutes, problem, figure };
     });
   });
 }
 
 const FOUR = "machine = $1 and provider = $2 and account = $3 and name = $4";
 const ms = (v: unknown) => new Date(v as string).getTime();
-const sameReset = (a: unknown, b: unknown) =>
-  a == null || b == null ? a == b : Math.abs(ms(a) - ms(b)) <= SAME_RESET_MS;
+const msOrNull = (v: unknown) => (v == null ? null : ms(v));
 
 /** Stores ROW's limit and its figure; whether that added a row. */
 async function putLimit(t: any, machine: string, row: Row, now: string): Promise<boolean> {
@@ -137,7 +141,11 @@ async function putLimit(t: any, machine: string, row: Row, now: string): Promise
     [...key, login],
   );
   if (last && ms(f.changedAt) < ms(last.changed_at)) return false;
-  if (last && Number(last.percent) === f.percent && sameReset(last.resets_at, f.resetsAt)) {
+  if (
+    last &&
+    Number(last.percent) === f.percent &&
+    sameReset(msOrNull(last.resets_at), msOrNull(f.resetsAt))
+  ) {
     await t.query("update provider_usage set read_at = greatest(read_at, $2::timestamptz) where seq = $1", [
       last.seq,
       f.readAt,

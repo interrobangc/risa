@@ -85,12 +85,14 @@ left join lateral (
     u.resets_at > now() and u.read_at - w.started_at >= make_interval(mins => l.window_minutes) * 0.02, false
   ) as told
 ) r on true
--- What is left at that rate, in times of what has passed; capped, as a tiny percent would pass the last date there is.
+-- What is left at that rate; null for one past the year 9999, which no reader's dates hold.
+left join lateral (
+  select extract(epoch from u.read_at - w.started_at)::numeric * (100 - u.percent) / nullif(u.percent, 0) as secs
+) s on true
 left join lateral (
   select case
     when u.percent >= 100 then u.read_at
-    when u.percent > 0 then
-      u.read_at + (u.read_at - w.started_at) * least((100 - u.percent) / u.percent, 100000)::double precision
+    when s.secs < 250000000000 then u.read_at + make_interval(secs => s.secs::double precision)
   end as runs_out_at
 ) o on true;
 

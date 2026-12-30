@@ -10,7 +10,7 @@
 //   readAccounts({ folders, accounts, now, staleMs })
 //       that for each of ACCOUNTS over every folder: a folder named twice is read once, an empty one
 //       skipped, one that isn't there has none; readings under a program's own account are left out.
-//   lastLimits({ folders, asked, now })
+//   lastLimits({ folders, asked })
 //       every account the readings or ASKED name, a program's own too: each limit's last figure, however old
 //       and though its reset has passed (the hub's table of limits; placement asks readAccounts)
 //   nextAsked(before, windows, { account, now })
@@ -18,9 +18,18 @@
 import { join } from "node:path";
 import { isOwnAccount } from "../providers/door.ts";
 import type { InputWindow, LimitName, LimitsAnswer } from "../providers/door.ts";
+import { finite } from "../shared/finite.ts";
 import { timeOf } from "../shared/time-of.ts";
-import { mergeReadings, nextReading, readReadings, stallEnd, stallHolds, usageDirOf } from "./limits.ts";
-import type { Merged, Reading, Window } from "./limits.ts";
+import {
+  mergeReadings,
+  nextReading,
+  readReadings,
+  sameReset,
+  stallEnd,
+  stallHolds,
+  usageDirOf,
+} from "./limits.ts";
+import type { Merged, Reading } from "./limits.ts";
 
 /**
  * What was last known of an account, however old, while it can still hold: use only grows until a window
@@ -147,22 +156,38 @@ export function nextAsked(
 /** A limit's last figure, its times in ms: when it was read, and when it last changed. */
 export type LastFigure = { percent: number; resetsAt: number | null; at: number; changedAt: number };
 
-const lastFigure = (w: Window | null): LastFigure | null =>
-  w && { percent: w.percent, resetsAt: w.resetsAt, at: w.at, changedAt: timeOf(w.changedAt) ?? w.at };
+/**
+ * The window NAME's last figure in READINGS: the one that changed last, whatever its reset (after a change of
+ * login the former one's may be later), then the higher percent, then the later read. One with no time of its
+ * change counts as changed first. Read when any reading last held that figure: another may have confirmed it since.
+ */
+function lastFigure(readings: readonly Reading[], name: "fiveHour" | "sevenDay"): LastFigure | null {
+  const all = readings.flatMap((r) => {
+    const w = r?.windows?.[name];
+    const [percent, at] = [finite(w?.percent), timeOf(w?.at)];
+    if (!w || percent === null || at === null) return [];
+    const resetsAt = w.resetsAt == null ? null : timeOf(w.resetsAt);
+    return [{ percent, resetsAt, at, changedAt: timeOf(w.changedAt) }];
+  });
+  const [last] = all.sort(
+    (a, b) => (b.changedAt ?? 0) - (a.changedAt ?? 0) || b.percent - a.percent || b.at - a.at,
+  );
+  if (!last) return null;
+  const same = all.filter((f) => f.percent === last.percent && sameReset(f.resetsAt, last.resetsAt));
+  return { ...last, at: Math.max(...same.map((f) => f.at)), changedAt: last.changedAt ?? last.at };
+}
 
 /**
  * Each account's last figures by limit, over FOLDERS and ASKED (by account key): of a session's figure and an
- * asked one, that which changed last. READ: a folder's readings (tests).
+ * asked one, that which changed last (not mergeReadings, whose order by reset is placement's). READ: a folder's readings (tests).
  */
 export function lastLimits({
   folders,
   asked,
-  now,
   read = readReadings,
 }: {
   folders: readonly (string | null | undefined)[];
   asked: ReadonlyMap<string | null, Asked>;
-  now: number;
   read?: (dir: string) => Reading[];
 }): Map<string | null, Partial<Record<LimitName, LastFigure>>> {
   const byAccount = new Map<string | null, Reading[]>([...asked].map(([key, { own }]) => [key, [own]]));
@@ -173,15 +198,13 @@ export function lastLimits({
       if (mine) mine.push(one);
       else byAccount.set(key, [one]);
     }
-  const merged = (readings: Reading[]) => mergeReadings(readings, { now, staleMs: Infinity, over: true });
   return new Map(
     [...byAccount].map(([key, readings]) => {
-      const { fiveHour, sevenDay } = merged(readings);
       const fable = asked.get(key)?.fable;
       const figures = {
-        five_hour: lastFigure(fiveHour),
-        weekly: lastFigure(sevenDay),
-        "weekly:fable": fable ? lastFigure(merged([fable]).sevenDay) : null,
+        five_hour: lastFigure(readings, "fiveHour"),
+        weekly: lastFigure(readings, "sevenDay"),
+        "weekly:fable": fable ? lastFigure([fable], "sevenDay") : null,
       };
       return [key, Object.fromEntries(Object.entries(figures).filter(([, f]) => f))];
     }),

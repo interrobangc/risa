@@ -1,8 +1,9 @@
 // The state tender's recorder of every account's limits (provider-usage-scan.ts), with a stand-in for the hub's
 // call and for the asking of a program. The machine, its accounts and its sessions are fictional.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { markStalled, usageFolder, writeReading } from "../usage/door.ts";
 import { providerUsageScan } from "./provider-usage-scan.ts";
@@ -128,7 +129,8 @@ it("puts a session's readings under their provider, account and limits, with the
   await m.round();
   const [{ machine: name, accounts }] = m.puts;
   expect(name).toBe("galley");
-  expect(accounts.map((/** @type {any} */ a) => [a.provider, a.account, a.login])).toEqual([
+  const told = accounts.map((/** @type {any} */ a) => [a.provider, a.account, a.login]);
+  expect(told.sort()).toEqual([
     ["claude", "crew", "crew-1"],
     ["claude", "spare", "spare-1"],
     ["codex", "~/.codex", null],
@@ -167,10 +169,36 @@ it("puts an account a repo pins and one only a reading names once each, and `def
   m.read("s2", join(m.home, "gone"), { fiveHour: { percent: 5, resetsAt: NOW + HOUR } });
   await m.round();
   const names = m.puts[0].accounts.map((/** @type {any} */ a) => a.account).sort();
-  expect(names).toEqual(["crew", "spare", "~/pinned", "~/seen"]);
+  expect(names).toEqual(["crew", "spare", "~/gone", "~/pinned", "~/seen"]);
+  // One whose folder is gone keeps its figure, and is never asked.
+  expect(m.limits("~/gone").five_hour).toMatchObject({ problem: null, figure: { percent: 5 } });
+  m.says = answer();
+  for (let i = 0; i < 5; i++) await m.round(20 * SEC);
+  expect(m.asks.map((a) => a.dir)).not.toContain(join(m.home, "gone"));
   const bare = machine({ accounts: [] });
   await bare.round();
   expect(bare.puts[0].accounts.map((/** @type {any} */ a) => a.account)).toEqual(["default"]);
+});
+
+it("puts the folder each repo's own project config names, with no account listed", async () => {
+  const m = machine({ accounts: [] });
+  writeFileSync(
+    join(m.home, "bakery", "risa.json"),
+    JSON.stringify({
+      ...JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8")),
+      claude: { configDir: m.dir("ember") },
+    }),
+  );
+  await m.round();
+  expect(m.puts[0].accounts.map((/** @type {any} */ a) => a.account)).toEqual(["~/ember"]);
+});
+
+it("tells an unlisted default account from a listed one named default", async () => {
+  const m = machine({ accounts: ["default", "spare"] });
+  m.dir(".claude");
+  await m.round();
+  const names = m.puts[0].accounts.map((/** @type {any} */ a) => a.account);
+  expect(names.sort()).toEqual([join(m.home, ".claude"), "default", "spare"]);
 });
 
 it("puts both limits of a Codex home with no reading, each with its problem", async () => {

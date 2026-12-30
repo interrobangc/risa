@@ -13,12 +13,15 @@
 // restarts.
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
+import { CONFIG_NAME, configIn } from "../config/config.ts";
 import { namesOf } from "../config/names.ts";
 import { accountsOf } from "../config/machine.ts";
 import type { Machine } from "../config/machine.ts";
 import type { Scanners } from "../fleet/door.ts";
 import {
   accountChoice,
+  accountEnv,
   accountKey,
   accountsProgram,
   adapters,
@@ -33,6 +36,7 @@ import {
   nextAsked,
   readAccounts,
   readReadings,
+  sameReset,
   staleMsOf,
   usageFolder,
 } from "../usage/door.ts";
@@ -48,6 +52,9 @@ const ASK_MS = 30 * MIN_MS;
 const LIMITED_MS = 60 * MIN_MS;
 /** How long after a known reset an account is asked. */
 const RESET_MS = MIN_MS;
+
+/** How long after its last reading an account only the readings name is still told of: as long as the hub keeps one. */
+const SEEN_MS = 90 * 24 * 60 * MIN_MS;
 
 type Scan = Parameters<Scanners["usage"]>[0];
 type Env = Scan["env"];
@@ -88,57 +95,67 @@ const isoOrNull = (ms: number | null) => (ms === null ? null : iso(ms));
 const tilde = (dir: string, home: string) =>
   dir.startsWith(`${home}/`) ? `~${dir.slice(home.length)}` : dir;
 
-/** The folders the roles of CONFIG's repos open on, null for the default one. No hub is asked for the fleet's lock. */
-function opened(config: Machine | null, env: Env): (string | null)[] {
-  const repos = config?.repos ?? [];
-  const opens = (main?: string, pin?: string) => accountChoice({ main, pin, env, lock: false })?.dir ?? null;
-  const pins = [...new Set(namesOf("kinds").map((kind) => countsAs(kind).login))];
-  const pinned = repos.filter((r) => r.claudeConfigDir);
-  return [
-    // Every repo that pins no folder opens on the same one: each choice reads the configs again.
-    ...(pinned.length < repos.length ? [opens()] : []),
-    ...pinned.flatMap(({ path }) => pins.map((pin) => opens(path, pin))),
-  ];
+/** ENV as MAIN's own: the project config a choice of account reads is that checkout's, not this process's. */
+function envOf(main: string, env: Env): Env {
+  let file = join(main, CONFIG_NAME);
+  try {
+    file = configIn(main) ?? file;
+  } catch {
+    // fallback: two configs, which the round's own scan of the checkout says: the plain one
+  }
+  return { ...env, RISA_CONFIG: file, RISA_CONFIG_FOUND: undefined };
 }
 
-/** Every account to tell of, once each; SEEN: the keys the readings name. */
+/** The folders the roles of CONFIG's repos open on, null for the default one. No hub is asked for the fleet's lock. */
+function opened(config: Machine | null, env: Env): (string | null)[] {
+  const pins = [...new Set(namesOf("kinds").map((kind) => countsAs(kind).login))];
+  return (config?.repos ?? []).flatMap(({ path, claudeConfigDir }) => {
+    const own = envOf(path, env);
+    // Without a pin every role opens on the same one: each choice reads the configs again.
+    return (claudeConfigDir ? pins : [undefined]).map(
+      (pin) => accountChoice({ main: path, pin, env: own, lock: false })?.dir ?? null,
+    );
+  });
+}
+
+/**
+ * Every account to tell of, once each: the listed ones, those a role opens on, each program's own whose home is
+ * here, and those SEEN, by a reading not older than the hub keeps one.
+ */
 function placesOf({ config, facts, env }: Scan, seen: Iterable<string | null>): Place[] {
   const home = env.HOME || homedir();
-  const { id: provider, label } = accountsProgram();
+  const { id: provider, label, account: its } = accountsProgram();
   const logins = new Map((facts ?? []).flatMap((f) => (f.kind === "account" ? [[f.key, f.fact]] : [])));
   const places = new Map<string | null, Place>();
-  const unknown = { fingerprint: null, loggedIn: null };
-  const add = (key: string | null, account: string, login: Partial<Place> = {}) => {
+  const add = (key: string | null, place: Partial<Place> & { account: string }) => {
     if (places.has(key)) return;
-    places.set(key, { key, provider, label, account, dir: key, own: false, ...unknown, ...login });
+    const base = { key, provider, label, dir: key, own: false, fingerprint: null, loggedIn: null };
+    places.set(key, { ...base, ...place });
   };
-  for (const { name, dir } of accountsOf(config)) {
+  const listed = accountsOf(config);
+  for (const { name, dir } of listed) {
     const { fingerprint = null, loggedIn = null } = logins.get(name) ?? {};
-    add(accountKey(dir, env), name, { fingerprint, loggedIn });
+    add(accountKey(dir, env), { account: name, fingerprint, loggedIn });
   }
-  for (const dir of opened(config, env)) add(dir, dir === null ? "default" : tilde(dir, home));
+  const standard = its.home(accountEnv(env, null));
+  /** The account KEY, not a listed one: by a name no listed one has, as the hub knows it by that. */
+  const unlisted = (key: string | null) => {
+    const [name, whole] = key === null ? ["default", standard] : [tilde(key, home), key];
+    add(key, { account: listed.some((a) => a.name === name) ? whole : name });
+  };
+  for (const dir of opened(config, env)) unlisted(dir);
+  if (existsSync(standard)) unlisted(null);
   const others = adapters().filter((a) => !a.can.accounts && a.can.ownUsage);
   const own = (key: string) => {
     const program = others.find((a) => key.startsWith(`${a.id}:`));
+    if (!program) return;
     const dir = key.slice(key.indexOf(":") + 1);
-    if (!program || !existsSync(dir)) return;
-    const { id, label: called } = program;
-    places.set(key, {
-      key,
-      provider: id,
-      label: called,
-      account: tilde(dir, home),
-      dir,
-      own: true,
-      ...unknown,
-    });
+    add(key, { provider: program.id, label: program.label, account: tilde(dir, home), dir, own: true });
   };
-  for (const { account } of others) own(String(account.key(env)));
+  for (const { account } of others) if (existsSync(account.home(env))) own(String(account.key(env)));
   for (const key of seen)
-    if (key === null) add(null, "default");
-    else if (isOwnAccount(key)) own(key);
-    // One whose folder is gone can't be opened on again.
-    else if (existsSync(key)) add(key, tilde(key, home));
+    if (isOwnAccount(key)) own(key);
+    else unlisted(key);
   return [...places.values()];
 }
 
@@ -153,12 +170,12 @@ const spent = (figures: Figures, now: number) =>
     return f !== undefined && f.percent >= 100 && f.resetsAt !== null && f.resetsAt > now;
   });
 
-/** KNOWN with the resets of FIGURES, two within a minute as the later one, less those an asking has followed. */
+/** KNOWN with the resets of FIGURES, two of one window as the later one, less those an asking has followed. */
 function resetsAfter(known: number[], figures: Figures, askedAt: number | null): number[] {
   const out: number[] = [];
   const all = [...known, ...Object.values(figures).flatMap((f) => (f.resetsAt === null ? [] : [f.resetsAt]))];
   for (const reset of all.sort((a, b) => b - a))
-    if (!out.some((r) => r - reset <= MIN_MS) && (askedAt === null || askedAt < reset + RESET_MS))
+    if (!out.some((r) => sameReset(r, reset)) && (askedAt === null || askedAt < reset + RESET_MS))
       out.push(reset);
   return out;
 }
@@ -170,9 +187,10 @@ export function providerUsageScan({
   const kept = new Map<string | null, Kept>();
   let gatheredAt = -Infinity;
   let asking = false;
-  // What the asking that cost something cost, until it is told; then why none is asked.
+  // Whether an asking cost something: none is asked then.
   let costly = false;
-  let untold = "";
+  // What the askings have to tell, until the next gathering does.
+  let untold: string[] = [];
   let last = { text: "", at: -Infinity };
 
   /** What is kept of PLACE, afresh when its login is another than the last one known. */
@@ -203,15 +221,20 @@ export function providerUsageScan({
     asking = true;
     k.askedAt = now;
     void (ask as Ask)(place.dir, { env: withoutSession(env as NodeJS.ProcessEnv) })
-      .then(({ windows, problems, cost }) => {
+      .then(({ windows, problems, cost, fault }) => {
+        if (fault) untold.push(`asking ${place.label} for ${place.account}'s limits: ${fault}`);
         k.asked = nextAsked(k.asked, windows, { account: place.key, now });
         k.failed = { at: now, problems };
         if (cost === null || cost <= 0 || costly) return;
         costly = true;
-        untold = `asking ${place.label} for ${place.account}'s limits cost $${cost}: no account is asked again until the state tender restarts`;
+        untold.push(
+          `asking ${place.label} for ${place.account}'s limits cost $${cost}: no account is asked again until the state tender restarts`,
+        );
       })
       .catch((e) => {
-        untold = `asking ${place.label} for ${place.account}'s limits failed: ${e instanceof Error ? e.message : e}`;
+        untold.push(
+          `asking ${place.label} for ${place.account}'s limits failed: ${e instanceof Error ? e.message : e}`,
+        );
         const problem = "the asking failed";
         k.failed = { at: now, problems: { five_hour: problem, weekly: problem, "weekly:fable": problem } };
       })
@@ -232,10 +255,10 @@ export function providerUsageScan({
 
   return async (o) => {
     const { machine, config, now, env, call, log } = o;
-    if (now - gatheredAt < GATHER_MS) return;
+    if (now - gatheredAt < GATHER_MS) return false;
     gatheredAt = now;
-    if (untold) log(untold);
-    untold = "";
+    for (const line of untold) log(line);
+    untold = [];
     const folders = (config?.repos ?? []).map((r) => usageFolder(r.path));
     // Read once a gathering: there is a file for every session there has been.
     const readings = new Map(folders.map((dir) => [dir, readReadings(dir)]));
@@ -245,9 +268,14 @@ export function providerUsageScan({
         folders,
         read,
         asked: new Map([...kept].flatMap(([key, k]) => (k.asked ? [[key, k.asked]] : []))),
-        now,
       });
-    const places = placesOf(o, figuresNow().keys());
+    const lately = [...figuresNow()].filter(([, figures]) =>
+      Object.values(figures).some((f) => now - f.at < SEEN_MS),
+    );
+    const places = placesOf(
+      o,
+      lately.map(([key]) => key),
+    );
     const all = places.map((place) => ({ place, k: keptOf(place, now) }));
     // Read again: what was asked of a login that has changed is gone.
     const figures = figuresNow();
@@ -298,8 +326,9 @@ export function providerUsageScan({
       };
     });
     const text = JSON.stringify(accounts, (key, v) => (key === "readAt" ? undefined : v));
-    if (text === last.text && now - last.at < PUT_MS) return;
+    if (text === last.text && now - last.at < PUT_MS) return true;
     await call("provider_usage.put", { machine, accounts, now: iso(now) });
     last = { text, at: now };
+    return true;
   };
 }

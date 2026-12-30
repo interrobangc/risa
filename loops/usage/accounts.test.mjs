@@ -183,7 +183,7 @@ describe("accountReading", () => {
 describe("lastLimits", () => {
   const CODEX = "codex:/acct/codex";
   const last = (/** @type {any[]} */ list, asked = new Map()) =>
-    lastLimits({ folders: ["/a"], asked, now: NOW, read: () => list });
+    lastLimits({ folders: ["/a"], asked, read: () => list });
 
   it("gives a program's own account its last figures, however old and past their reset, and readAccounts still none", () => {
     const at = iso(NOW - 9 * HOUR);
@@ -218,6 +218,31 @@ describe("lastLimits", () => {
       weekly: { percent: 45, resetsAt, at: NOW - MIN, changedAt: NOW - 3 * MIN },
       "weekly:fable": { percent: 7, resetsAt, at: NOW - 3 * MIN, changedAt: NOW - 3 * MIN },
     });
+  });
+});
+
+describe("lastLimits, of several readings", () => {
+  const week = (/** @type {string} */ session, /** @type {any} */ w) => ({
+    session,
+    windows: {
+      sevenDay: { ...w, at: iso(w.at), changedAt: iso(w.changedAt), resetsAt: w.resetsAt && iso(w.resetsAt) },
+    },
+  });
+  const weekly = (/** @type {any[]} */ ...list) =>
+    lastLimits({ folders: ["/a"], asked: new Map(), read: () => list }).get(null)?.weekly;
+
+  it("takes the figure that changed last over one with a later reset, and one with no reset over an old dated one", () => {
+    const former = week("s1", { percent: 60, resetsAt: NOW + 9 * HOUR, at: NOW, changedAt: NOW - HOUR });
+    const now = { percent: 5, at: NOW - MIN, changedAt: NOW - MIN };
+    expect(weekly(former, week("s2", { ...now, resetsAt: NOW + HOUR }))?.percent).toBe(5);
+    expect(weekly(former, week("s2", { ...now, resetsAt: null }))?.percent).toBe(5);
+  });
+
+  it("dates a figure by the last reading that held it, whichever changed last", () => {
+    const resetsAt = NOW + HOUR;
+    const idle = week("s1", { percent: 31, resetsAt, at: NOW - HOUR, changedAt: NOW - HOUR });
+    const confirmed = week("s2", { percent: 31, resetsAt, at: NOW, changedAt: NOW - 2 * HOUR });
+    expect(weekly(idle, confirmed)).toMatchObject({ percent: 31, at: NOW, changedAt: NOW - HOUR });
   });
 });
 

@@ -40,6 +40,8 @@ export type LimitsAnswer = {
   windows: Partial<Record<LimitName, { percent: number; resetsAt: number | null }>>;
   problems: Partial<Record<LimitName, string>>;
   cost: number | null;
+  /** What of the answer couldn't be read, naming nobody; the rest stands. */
+  fault?: string;
 };
 
 /** What is asked of a program's accounts. DIR is an account's folder; null, the one a start with nothing chosen gets. */

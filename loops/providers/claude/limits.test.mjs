@@ -3,6 +3,7 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { childEnv } from "../../test-support/test-env.mjs";
 import { testTempDir } from "../../test-support/test-temp.mjs";
 import { askLimits, parseLimits } from "./limits.ts";
 
@@ -68,6 +69,13 @@ describe("parseLimits", () => {
   });
 });
 
+it("says that a line of the answer was torn, and reads the rest", () => {
+  const whole = limits(row("weekly_all", 52));
+  expect(parseLimits(whole).fault).toBeUndefined();
+  const torn = parseLimits(whole.slice(0, -5));
+  expect(torn).toMatchObject({ windows: { weekly: { percent: 52 } }, cost: null, fault: expect.any(String) });
+});
+
 describe("askLimits", () => {
   /** A stub claude that notes how it was run, then runs SCRIPT; and the env that names it. */
   const stub = (/** @type {string} */ script) => {
@@ -82,7 +90,7 @@ describe("askLimits", () => {
     );
     return {
       home,
-      env: { PATH: process.env.PATH, HOME: home, RISA_CLAUDE_BIN: bin },
+      env: childEnv({ HOME: home, RISA_CLAUDE_BIN: bin }),
       ran: () => readFileSync(join(home, "ran"), "utf8").trim().split("\n"),
     };
   };
@@ -99,12 +107,14 @@ describe("askLimits", () => {
 
   it("says a failed run, one that doesn't start and one that doesn't end as every limit's problem", async () => {
     const failed = stub(`cat "$HOME/answer"; exit 3`);
-    const slow = stub("exec sleep 30");
+    const slow = stub(`cat "$HOME/answer"; exec sleep 30`);
     const answers = [
       await askLimits(null, { env: failed.env }),
       await askLimits(null, { env: { ...failed.env, RISA_CLAUDE_BIN: join(failed.home, "none") } }),
-      await askLimits(null, { env: slow.env, limitMs: 200 }),
+      await askLimits(null, { env: slow.env, limitMs: 2000 }),
     ];
+    // One that hangs once it has answered still says what it cost.
+    expect(answers.map((a) => a.cost)).toEqual([0, null, 0]);
     for (const got of answers) {
       expect(got.windows).toEqual({});
       expect(Object.keys(got.problems).sort()).toEqual(ALL);

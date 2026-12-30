@@ -138,7 +138,7 @@ export function tenderHub({
       if (!db) return;
       const faults: string[] = [];
       try {
-        await usage({
+        const did = await usage({
           machine,
           config: loadMachineConfig({ env }),
           facts,
@@ -147,6 +147,8 @@ export function tenderHub({
           call: (op, args) => call(db, op, args),
           log: (line) => faults.push(line),
         });
+        // A round it had nothing to do in says nothing of the last fault.
+        if (did === false) return;
       } catch (e) {
         faults.push(`the accounts' limits couldn't be told to the hub: ${message(e)}`);
       }

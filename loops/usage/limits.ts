@@ -174,15 +174,17 @@ function leftAfter(
   return [...byAccount.values()].filter((l) => l.stalled || Object.keys(l.windows ?? {}).length);
 }
 
+/** Whether resets A and B (ms, null for none) are one window's, a reading's rounding apart. Pure. */
+export const sameReset = (a: number | null, b: number | null) =>
+  a === null || b === null ? a === b : Math.abs(a - b) <= SAME_RESET_MS;
+
 /**
  * Whether input window W restates stored window WAS: the same percent and the same reset
  * (within SAME_RESET_MS, a reading's rounding). Pure.
  */
 function sameFigure(was: StoredWindow | undefined, w: InputWindow) {
   if (!was || typeof was !== "object" || finite(was.percent) !== w.percent) return false;
-  const before = was.resetsAt == null ? null : timeOf(was.resetsAt);
-  if (before === null || w.resetsAt === null) return before === w.resetsAt;
-  return Math.abs(before - w.resetsAt) <= SAME_RESET_MS;
+  return sameReset(was.resetsAt == null ? null : timeOf(was.resetsAt), w.resetsAt);
 }
 
 /**
@@ -305,13 +307,13 @@ export const stallHolds = (stalled: Stall | null | undefined, now: number) =>
 
 /**
  * The readings merged. Pure.
- * READINGS: every session's. OVER: a window past its reset counts too, while no later one is known. In the result, known: a current reading of some window; overage:
+ * READINGS: every session's. In the result, known: a current reading of some window; overage:
  * a plan window at 100% or more (extra usage, if it's on, is being spent); resetsAt: when the
  * binding limit resets (a stall's latest, else the most used window's).
  */
 export function mergeReadings(
   readings: readonly (Reading | null)[],
-  { now, staleMs, over = false }: { now: number; staleMs: number; over?: boolean },
+  { now, staleMs }: { now: number; staleMs: number },
 ): Merged {
   const merged: Record<WindowName, Window | null> = { fiveHour: null, sevenDay: null, spend: null };
   let newest = null;
@@ -325,7 +327,7 @@ export function mergeReadings(
       const percent = finite(w.percent);
       const resetsAt = w.resetsAt == null ? null : timeOf(w.resetsAt);
       if (at === null || percent === null || now - at > staleMs || at - now > staleMs) continue;
-      if (!over && resetsAt !== null && resetsAt <= now) continue;
+      if (resetsAt !== null && resetsAt <= now) continue;
       sessions.add(r?.session);
       if (newest === null || at > newest) newest = at;
       const cand = { ...w, percent, resetsAt, at } as Window;

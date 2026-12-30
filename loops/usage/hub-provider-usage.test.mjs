@@ -164,12 +164,25 @@ describe("provider_usage.put", () => {
       { ...good, figure: { ...fig(9), readAt: "soon" } },
       { ...good, figure: null },
       { ...good, name: "monthly" },
+      { ...good, minutes: 300 },
     ];
     for (const limit of bad)
       await expect(
         OPS["provider_usage.put"](db, {
           machine: "scale",
           accounts: [{ provider: "claude", account: "crew", login: null, limits: [good, limit] }],
+        }),
+      ).rejects.toThrow(/provider_usage\.put/);
+    const fable = { ...good, name: "weekly:fable" };
+    for (const [provider, limit] of /** @type {[string, any][]} */ ([
+      ["codex", fable],
+      ["abacus", good],
+    ]))
+      // prettier-ignore
+      await expect(
+        OPS["provider_usage.put"](db, {
+          machine: "scale",
+          accounts: [{ provider, account: "crew", login: null, limits: [limit] }],
         }),
       ).rejects.toThrow(/provider_usage\.put/);
     expect(await current("scale")).toEqual([]);
@@ -223,8 +236,12 @@ describe("the burn rate", () => {
     });
     // The 5-hour window: 7 minutes in is past its 2%.
     expect((await after("quick", 7, 7 * MIN, "five_hour")).row.burn_per_hour).toBeCloseTo(60, 6);
-    // A share so small that its end is past any date still reads.
-    expect((await after("speck", 1e-9, 2 * DAY)).row.lasts).toBe(true);
+    // A share so small that its end is past any date a reader holds has none, and lasts; a small one has its own.
+    expect((await after("speck", 1e-9, 2 * DAY)).row).toMatchObject({ runs_out_at: null, lasts: true });
+    expect(at((await after("grain", 0.001, 2 * DAY)).row.runs_out_at)).toBeCloseTo(
+      NOW + 99_999 * 2 * DAY,
+      -4,
+    );
   });
 
   it("counts from the reading before an early reset, and not from a fall of a point", async () => {

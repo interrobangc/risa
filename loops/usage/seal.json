@@ -55,6 +55,7 @@
     "reportBody",
     "runStatusLine",
     "runStopFailure",
+    "sameReset",
     "staleMsOf",
     "stallHolds",
     "statusLine",

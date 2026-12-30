@@ -26,6 +26,7 @@ export {
   readUsage,
   runStatusLine,
   runStopFailure,
+  sameReset,
   staleMsOf,
   stallHolds,
   usageDirOf,

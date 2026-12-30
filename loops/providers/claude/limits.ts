@@ -42,23 +42,31 @@ const allFailed = (problem: string, cost: number | null = null): LimitsAnswer =>
   cost,
 });
 
-/** OUT's lines as objects; one that isn't a JSON object is skipped. */
-function messagesOf(out: string): any[] {
-  return out.split("\n").flatMap((line) => {
-    if (!line.trim()) return [];
+/** OUT's lines as objects, and how many that began as one couldn't be read. */
+function messagesOf(out: string): { messages: any[]; torn: number } {
+  let torn = 0;
+  const messages = out.split("\n").flatMap((line) => {
+    if (!line.trim().startsWith("{")) return [];
     try {
-      const o = JSON.parse(line);
-      return o && typeof o === "object" ? [o] : [];
+      return [JSON.parse(line)];
     } catch {
-      // fallback: a torn line, or a word that isn't the answer's: the report is looked for in the others
+      // Told by the answer's `fault`: the report is looked for in the other lines.
+      torn++;
       return [];
     }
   });
+  return { messages, torn };
 }
 
 /** OUT, `/usage`'s stream-json lines, as the three limits and what the run cost. Pure. */
 export function parseLimits(out: string): LimitsAnswer {
-  const messages = messagesOf(out);
+  const { messages, torn } = messagesOf(out);
+  const answer = answerOf(messages);
+  return torn ? { ...answer, fault: `${torn} of its answer's lines couldn't be read` } : answer;
+}
+
+/** MESSAGES, the answer's lines, as parseLimits gives them. */
+function answerOf(messages: any[]): LimitsAnswer {
   const cost = messages.find((m) => m.type === "result")?.total_cost_usd;
   const spent = typeof cost === "number" ? finite(cost) : null;
   const report = messages.find((m) => m.usage_report)?.usage_report;
@@ -111,12 +119,14 @@ export function askLimits(
         running.delete(kill);
         if (!running.size) process.off("exit", killAll);
       };
+      let out = "";
       const timer = setTimeout(() => {
         kill();
         over();
-        resolve(allFailed(`Claude's usage command didn't answer within ${limitMs / 1000} seconds`));
+        // What it had already said it cost still counts.
+        const { cost } = parseLimits(out);
+        resolve(allFailed(`Claude's usage command didn't answer within ${limitMs / 1000} seconds`, cost));
       }, limitMs);
-      let out = "";
       child.stdout.setEncoding("utf8").on("data", (text: string) => (out += text));
       child.on("error", (e: Error) => {
         over();
