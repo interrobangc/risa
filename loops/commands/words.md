@@ -182,12 +182,12 @@ the previous brief and the ranks and ledger texts, to {{chars}} characters each
 the ledger, to its newest entries: {{left}} older ones still in force are left out
 {{/fragment}}
 
-The tail of a prompt cut at the size cap, `max` the cap in bytes: it ends the prompt.
+What follows the projects' part of a prompt where that is cut at the size cap, before the ledger.
 
 {{fragment cut-tail}}
 ## Cut to fit
 
-- the data past {{max}} bytes: the prompt ends here
+- the projects' data ends here: the rest of it didn't fit
 {{/fragment}}
 
 The backlog prompt's fleet rules (`loops/commands/fleet-prompt-lines.ts`'s `promptLines`); `cmd` is the tool's command.

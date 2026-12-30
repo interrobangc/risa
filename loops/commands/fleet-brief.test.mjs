@@ -82,6 +82,12 @@ const digest = (
     charter: project === "bakery" ? "Bread before the holidays." : null,
   });
 
+/** PREFS as the ledger's file. */
+const ledgerOf = (/** @type {any[]} */ prefs) => JSON.stringify({ v: 1, seq: prefs.length, prefs });
+/** The ledger's entries in PROMPT, which must hold it whole. */
+const prefsIn = (/** @type {string} */ prompt) =>
+  JSON.parse(/^\{"prefs":\[[^]*?\]\}$/m.exec(prompt)?.[0] ?? "{}").prefs;
+
 describe("basisOf", () => {
   const base = { bakery: digest("bakery"), orchard: digest("orchard") };
   const b0 = basisOf(base, { ranksText: null, ledgerText: '{"v":1}' });
@@ -190,25 +196,23 @@ describe("briefPrompt", () => {
       ...{ id: `p${i + 1}`, text: `Order ${i + 1}: ${"flour ".repeat(100)}end`, scope: "all", at },
       droppedAt: i === 398 ? at : null,
     }));
-    const ledgerText = JSON.stringify({ v: 1, seq: 400, prefs });
+    const ledgerText = ledgerOf(prefs);
     const long = briefPrompt({ digests, ledgerText, now: NOW });
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
-    const prefsIn = (/** @type {string} */ prompt) =>
-      JSON.parse(/^\{"prefs":\[[^]*?\]\}$/m.exec(prompt)?.[0] ?? "null").prefs;
     const given = prefsIn(long);
     const inForce = prefs.filter((p) => !p.droppedAt).reverse();
-    expect(given.length).toBeGreaterThan(0);
-    expect(given.map((/** @type {any} */ p) => p.text)).toEqual(
-      inForce.slice(0, given.length).map((p) => p.text),
-    );
-    expect(long).toContain(String(inForce.length - given.length));
-    // One too long by itself is cut, and says so; it takes no more than the ledger's share.
+    const row = (/** @type {any} */ { id, scope, at: asked, text }) => ({ id, scope, at: asked, text });
+    expect(given).toEqual(inForce.slice(0, given.length).map(row));
+    // As many as its share holds: one more would pass it.
+    const size = (/** @type {any[]} */ list) => Buffer.byteLength(JSON.stringify({ prefs: list }));
+    expect(size(given)).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
+    expect(size(inForce.slice(0, given.length + 1).map(row))).toBeGreaterThan(LEDGER_MAX_BYTES - 1000);
+    expect(long).toContain(`${inForce.length - given.length} older ones still in force`);
+    // One too long by itself is cut, and says so.
     const huge = [prefs[0], { ...prefs[1], text: '"é'.repeat(PROMPT_MAX_BYTES) }];
-    const one = prefsIn(
-      briefPrompt({ digests, ledgerText: JSON.stringify({ v: 1, seq: 2, prefs: huge }), now: NOW }),
-    );
+    const one = prefsIn(briefPrompt({ digests, ledgerText: ledgerOf(huge), now: NOW }));
     expect(one).toEqual([expect.objectContaining({ id: "p2", cut: true })]);
-    expect(Buffer.byteLength(JSON.stringify(one))).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
+    expect(size(one)).toBeLessThanOrEqual(LEDGER_MAX_BYTES);
     // It no longer costs the projects their item lists.
     expect(long).toContain("Sweep shelf 40");
   });
@@ -222,6 +226,19 @@ describe("briefPrompt", () => {
     expect(big).toContain("every project's item list (the counts stay)");
     expect(big).not.toContain("Sweep shelf");
     expect(big).toContain("## Project farm29");
+  });
+
+  it("cuts the projects' data, never the ledger, when all else is as short as it gets (RISA-5884)", () => {
+    const many = Object.fromEntries(
+      Array.from({ length: 400 }, (_, i) => [`farm${i}`, digest(`farm${i}`, { items: 1 })]),
+    );
+    const at = "2026-12-01T09:00:00.000Z";
+    const prefs = [1, 2, 3].map((i) => ({ id: `p${i}`, text: "é".repeat(3000), scope: "all", at }));
+    const big = briefPrompt({ digests: many, ledgerText: ledgerOf(prefs), now: NOW });
+    expect(Buffer.byteLength(big)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
+    expect(big).not.toContain("## Project farm99\n");
+    expect(prefsIn(big)).toEqual([expect.objectContaining({ id: "p3", text: prefs[2].text })]);
+    expect(big).toContain("2 older ones still in force");
   });
 
   it("says there is no previous brief", () => {

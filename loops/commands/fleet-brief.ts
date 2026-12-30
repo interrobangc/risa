@@ -231,7 +231,7 @@ function ledgerFor(text: string | null, max: number): { json: string | null; lef
 /**
  * The writer's prompt. Pure. Each project's item list is cut to its first 40 titles; past
  * the size cap the item lists go first, then the charters, the previous brief and the
- * records are shortened, and last the whole is cut; a closing note names what was cut.
+ * records are shortened, and last what comes before the ledger is cut; a closing note names what was cut.
  */
 export function briefPrompt({
   digests,
@@ -265,7 +265,8 @@ export function briefPrompt({
     part(lim.note, {
       chars: (lim.note === "cut-texts" ? lim.text : lim.charter)?.toLocaleString("en-US") ?? "",
     });
-  const build = (lim: (typeof levels)[number], cut: string[]) => {
+  /** The prompt at LIM as what comes before the ledger, and the ledger with what follows it. */
+  const build = (lim: (typeof levels)[number], cut: string[]): [string, string] => {
     const parts = [instructions(cmd), "", part("data", { now: new Date(now).toISOString() }), ""];
     for (const n of names) {
       const d = digestFor(digests[n], now, lim);
@@ -285,6 +286,7 @@ export function briefPrompt({
       part(name, { json: text?.trimEnd() ?? "" }, text === null ? [] : ["given"]);
     parts.push(record("ranks", cutText(ranksText, lim.text)), "");
     const ledger = ledgerFor(ledgerText, Math.min(lim.text ?? LEDGER_MAX_BYTES, LEDGER_MAX_BYTES));
+    const before = parts.splice(0);
     parts.push(record("ledger", ledger.json), "");
     const prev = cutText(previous, lim.text);
     parts.push(part("previous", { previous: prev?.trimEnd() ?? "" }, prev === null ? [] : ["given"]), "");
@@ -297,20 +299,22 @@ export function briefPrompt({
       ...cut,
     ];
     if (notes.length) parts.push(part("cut", { rows: rowsOf(notes) }), "");
-    return parts.join("\n");
+    return [before.join("\n"), parts.join("\n")];
   };
   const cut: string[] = [];
-  let text = "";
+  let [head, rest] = ["", ""];
   for (const lim of levels) {
     const note = noteOf(lim);
     if (note) cut.push(note);
-    text = build(lim, cut);
-    if (bytes(text) <= PROMPT_MAX_BYTES) return text;
+    [head, rest] = build(lim, cut);
+    if (bytes(`${head}\n${rest}`) <= PROMPT_MAX_BYTES) return `${head}\n${rest}`;
   }
-  const tail = `\n\n${part("cut-tail", { max: PROMPT_MAX_BYTES })}\n`;
-  let end = PROMPT_MAX_BYTES - bytes(tail);
-  while (bytes(text.slice(0, end)) > PROMPT_MAX_BYTES - bytes(tail)) end -= 1024;
-  return `${text.slice(0, end)}${tail}`;
+  // The projects' part ends early: the ledger and what follows are short by now, and stay whole.
+  const tail = `\n\n${part("cut-tail")}\n\n`;
+  const room = PROMPT_MAX_BYTES - bytes(tail + rest);
+  let end = Math.min(head.length, room);
+  while (end > 0 && bytes(head.slice(0, end)) > room) end -= 1024;
+  return `${head.slice(0, Math.max(end, 0))}${tail}${rest}`;
 }
 
 /**
