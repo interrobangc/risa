@@ -414,14 +414,7 @@ export const cutTurn = (run: Run) => {
   dropStops(run);
 };
 
-/** The question CALL is about to open. */
-export const asks = (run: Run, call: string | null, now = Date.now()) =>
-  change(run, undefined, (file) => {
-    file.turn ??= { id: null, at: now };
-    file.asking = { call, at: now };
-  });
-
-/** Whether FILE's session is on an open question. */
+/** Whether FILE's session is on an open question, which an older release's hook let open and noted. */
 export const isAsking = (file: RunFile, now = Date.now()) =>
   file.asking !== null && now - file.asking.at < ASKING_MS;
 

@@ -194,7 +194,10 @@ export type SessionSeen = { topic: string | null; live: boolean; idle?: boolean 
  */
 export function consoleTarget(
   to: string,
-  { records, claimed }: { records: ReadonlyMap<string, SessionSeen>; claimed: (topic: string) => boolean },
+  {
+    records,
+    claimed,
+  }: { records: Pick<ReadonlyMap<string, SessionSeen>, "get">; claimed: (topic: string) => boolean },
   naming: Naming,
 ): ConsoleTarget {
   if (to === "backlog") return { kind: "backlog" };
