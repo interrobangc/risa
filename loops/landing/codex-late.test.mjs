@@ -143,18 +143,32 @@ describe("Codex's findings below P1", () => {
     // One an earlier call filed, its thread left open by a failed reply, is not filed twice: its note names
     // the thread. The same words under another thread are another fault.
     const like = "looks like:\n  RISA-901  triaged  fixes-bug  src/dose.ts:1: finding 1\n";
-    const beside901 = (note) =>
+    const beside901 = (note, stderr = like) =>
       facts({
         backlog: ([word, ...args]) =>
           word === "show"
-            ? { stdout: note }
+            ? typeof note === "string"
+              ? { stdout: note }
+              : note
             : args.includes("--anyway")
               ? { stdout: "added RISA-902\n" }
-              : { status: 3, stderr: like },
+              : { status: 3, stderr },
       });
     const item = async (f) => (await fileLate(failed([finding("P2", 1)], 2), f)).others[0].item;
     expect(await item(beside901(alike.calls.backlog.at(-1).at(-1)))).toBe("RISA-901");
     expect(await item(beside901("Codex thread T_11."))).toBe("RISA-902");
+    // So are they on an item landed since: a finding that comes back gets a new one (RISA-5801).
+    expect(await item(beside901("Codex thread T_11.", like.replace("triaged", "landed")))).toBe("RISA-902");
+
+    // An item that can't be read may be this thread's own: nothing is filed beside it, its thread left open (RISA-5800).
+    const down = beside901({ status: 1, stderr: "backlog: the hub said no\n" });
+    const unread = await fileLate(failed([finding("P2", 1)], 2), down);
+    expect(unread.result).toBe("failed");
+    expect(unread.findings[0].what).toContain(
+      "RISA-901 looks like it and can't be read: backlog: the hub said no",
+    );
+    expect(down.calls.backlog.some((args) => args.includes("--anyway"))).toBe(false);
+    expect(down.calls.review).toEqual([]);
   });
 
   it("files nothing while another check of the call hasn't passed, and says which (RISA-5167)", async () => {
