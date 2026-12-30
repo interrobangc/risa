@@ -24,7 +24,8 @@
     "place",
     "pollMs",
     "readLoadGate",
-    "sayGate"
+    "sayGate",
+    "whoseLease"
   ],
   "temporary": {}
 }

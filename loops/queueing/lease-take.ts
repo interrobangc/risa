@@ -54,7 +54,7 @@ export type Take = Who & {
   /** the file declaring the kinds */
   kinds: string;
   kind: string;
-  /** takes of one group share a lease and a place in the queue; null: none */
+  /** takes of one group in one project share a lease and a place in the queue; null: none */
   group: string | null;
   /** a landing's, ahead of every other */
   priority: boolean;
@@ -160,7 +160,15 @@ export async function takeLease(
 
   const me: Lease = {
     ...{ role: "waiter", kind, slot: null, path: markPath, old: false, recorded: true },
-    ...{ worktree: want.worktree, label: want.label, pid, started: null, expect: want.expect, group },
+    ...{
+      worktree: want.worktree,
+      project: null,
+      label: want.label,
+      pid,
+      started: null,
+      expect: want.expect,
+      group,
+    },
     ...{ from: null, order: [Number(order.slice(0, -9)), Number(order.slice(-9))], priority },
     ...{ taking: false, loadRun, near: null, alive: true },
   };
@@ -176,11 +184,17 @@ export async function takeLease(
 
   /** Everyone on the kind's leases now but this take's own marks. */
   const look = (): Lease[] => {
-    const all = listLeases(root, { kinds, only: [kind], quiet: true, processes, env });
+    const all = listLeases(
+      { main: want.main ?? "", root },
+      { kinds, only: [kind], quiet: true, processes, env },
+    );
     if (want.quiet) taker.quiet = all.find((l) => l.path === want.quiet) ?? taker.quiet;
     dropDeadMarks(all.filter((l) => l.role === "quiet"));
     return all.filter((l) => l.path !== markPath && l.path !== want.quiet);
   };
+
+  /** Whether L is the take's group's: a group is one project's. */
+  const inGroup = (l: Lease) => l.group === group && !l.project;
 
   /** Gives back the slot just made. */
   const giveBack = () => {
@@ -268,7 +282,7 @@ export async function takeLease(
       return { ...taken, joined: false };
     }
     const still = look().find((l) => l.role === "holder" && l.path === held.path);
-    if (still?.alive && still.group === group) return { ...taken, joined: true };
+    if (still?.alive && inGroup(still)) return { ...taken, joined: true };
     rmSync(mineIn, { recursive: true, force: true });
     joinedPath = null;
     return null;
@@ -523,7 +537,7 @@ export async function takeLease(
 
   /** The live lease the take's group holds: one whose holder died with a joiner still running is handed to that joiner first, so it is joined rather than another slot taken. */
   async function groupLease(leases: Lease[]): Promise<Lease | null> {
-    const held = (l: Lease) => l.role === "holder" && !l.old && l.group === group;
+    const held = (l: Lease) => l.role === "holder" && !l.old && inGroup(l);
     for (const l of leases.filter(held)) {
       if (l.alive) return l;
       if (!leases.some((j) => j.role === "joiner" && j.slot === l.slot && j.alive)) continue;
@@ -541,7 +555,7 @@ export async function takeLease(
       const by = w.order[0] - me.order![0] || w.order[1] - me.order![1];
       return by < 0 || (by === 0 && (w.pid ?? Infinity) < pid);
     };
-    const fits = (w: Lease) => w.group === group && w.priority === priority && (!w.loadRun || loadRun);
+    const fits = (w: Lease) => inGroup(w) && w.priority === priority && (!w.loadRun || loadRun);
     return leases.find((w) => w.role === "waiter" && w.alive && fits(w) && earlier(w)) ?? null;
   }
 

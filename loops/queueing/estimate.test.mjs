@@ -10,7 +10,7 @@ let pids = 100;
 const lease = (over = {}) => ({
   ...{ role: "holder", kind: "oven", slot: null, path: "", old: false, recorded: true, label: "bake" },
   ...{ pid: pids++, started: NOW, expect: null, group: null, from: null, order: null },
-  ...{ priority: false, taking: false, loadRun: false, alive: true, worktree: "bakery" },
+  ...{ priority: false, taking: false, loadRun: false, alive: true, worktree: "bakery", project: null },
   .../** @type {any} */ (over),
 });
 /** A holder of slot N that began RAN seconds ago. */

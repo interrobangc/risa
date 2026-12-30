@@ -22,7 +22,7 @@ export {
 } from "./line-wait.ts";
 export type { QueueOpts } from "./line-wait.ts";
 export { holderLines } from "./holder-lines.ts";
-export { dropStale, leaseLine, letGo, listLeases } from "./leases.ts";
+export { dropStale, leaseLine, letGo, listLeases, whoseLease } from "./leases.ts";
 export type { Lease, Place } from "./leases.ts";
 export { gateLine, readLoadGate, sayGate } from "./load-gate.ts";
 export type { Gate } from "./load-gate.ts";

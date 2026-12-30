@@ -141,10 +141,10 @@ describe("the front by its path", () => {
     expect(existsSync(f.folder)).toBe(false);
   });
 
-  it("waits with 75 while a check holds a machine repo's lease, and links once it is over", () => {
+  it("waits with 75 while a check holds one of the machine's leases, and links once it is over", () => {
     const f = fixture();
     const repo = join(f.root, "fixture");
-    const lease = join(repo, ".loops", ".lease", "check", "1");
+    const lease = join(f.root, "leases", "check", "1");
     mkdirSync(lease, { recursive: true });
     const name = (/** @type {number} */ pid) =>
       writeFileSync(join(lease, "name"), `worktree=fixture-1\ncheck=pnpm check\npid=${pid}\nstarted=1\n`);

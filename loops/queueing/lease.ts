@@ -1,5 +1,6 @@
 // The lease commands' own process (RISA-4798), started by loops/lease.sh; the door never imports it.
-// Each command takes --root <lease root> and --kinds <the file declaring the kinds>. A take is for
+// Each command takes --main <the project's main checkout>, whose leases are the machine's
+// (shared/lease-root.ts) unless --root <folder> says others, and --kinds <the file declaring the kinds>. A take is for
 // the process --pid P, which outlives this one: nothing here runs while a lease is held.
 //
 //   node loops/queueing/lease.ts take KIND <who> <take>
@@ -30,6 +31,7 @@ import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { isMain } from "../shared/is-main.mjs";
+import { leaseRoot } from "../shared/lease-root.ts";
 import { processLive } from "../shared/live.ts";
 import { holderLines } from "./holder-lines.ts";
 import { kindDirs, kindPollMs, kindSlots, readKinds } from "./kinds.ts";
@@ -49,11 +51,12 @@ import type { Who } from "./lease-marks.ts";
 import { takeLease } from "./lease-take.ts";
 import type { Take } from "./lease-take.ts";
 import { leaseLine, letGo, listLeases } from "./leases.ts";
+import type { Place } from "./leases.ts";
 import { quietBounds, quietWait } from "./quiet.ts";
 import { waitFor } from "./wait-for.ts";
 
 const USAGE =
-  "usage: lease.ts take|quiet|release|give|mark|label|slots|cores|holders|wait KIND … --root <lease root> --kinds <file> (the head of loops/queueing/lease.ts)";
+  "usage: lease.ts take|quiet|release|give|mark|label|slots|cores|holders|wait KIND … --main <main checkout> --kinds <file> (the head of loops/queueing/lease.ts)";
 /** A refused turn's exit, and nothing else's. */
 const REFUSED = 75;
 const env = process.env;
@@ -61,7 +64,16 @@ const env = process.env;
 const TEXT = { type: "string" } as const;
 const FLAG = { type: "boolean" } as const;
 const OPTIONS = {
-  ...{ root: TEXT, kinds: TEXT, worktree: TEXT, timeout: TEXT, since: TEXT, pid: TEXT, cmd: TEXT },
+  ...{
+    main: TEXT,
+    root: TEXT,
+    kinds: TEXT,
+    worktree: TEXT,
+    timeout: TEXT,
+    since: TEXT,
+    pid: TEXT,
+    cmd: TEXT,
+  },
   ...{ label: TEXT, why: TEXT, parent: TEXT, wait: TEXT, expect: TEXT, group: TEXT, beat: TEXT },
   ...{ "small-under": TEXT, pass: TEXT, priority: FLAG, "load-run": FLAG, off: FLAG, marks: FLAG },
 };
@@ -92,11 +104,13 @@ const answer = (values: Record<string, string | number | null>) => process.stdou
 async function main(args: string[]): Promise<number> {
   const { values: o, positionals } = parseArgs({ args, allowPositionals: true, options: OPTIONS });
   const [command, kind, ...more] = positionals;
-  const { root, kinds } = o;
+  const { main, kinds } = o;
+  const root = o.root ?? (main === undefined ? "" : leaseRoot(main, env));
   if (!root || !kinds) throw new Error(USAGE);
+  const place = { main: main ?? "", root };
   if (command === "holders") {
     const only = kind ? [kind, ...more] : undefined;
-    console.log(holderLines(root, { kinds, only }).join("\n"));
+    console.log(holderLines(place, { kinds, only }).join("\n"));
     return 0;
   }
   if (command === "cores") {
@@ -112,7 +126,15 @@ async function main(args: string[]): Promise<number> {
   if (command === "wait") {
     if (!o.worktree || !o.timeout) throw new Error(USAGE);
     const since = o.since ? Number(o.since) : Date.now();
-    return waitFor({ root, kinds, kind, worktree: o.worktree, timeoutMs: Number(o.timeout) * 1000, since });
+    return waitFor({
+      main,
+      root,
+      kinds,
+      kind,
+      worktree: o.worktree,
+      timeoutMs: Number(o.timeout) * 1000,
+      since,
+    });
   }
 
   const pid = numberOf(o.pid);
@@ -158,7 +180,7 @@ async function main(args: string[]): Promise<number> {
   }
 
   if (!o.worktree || o.label === undefined) throw new Error(USAGE);
-  const who: Who = { pid, cmd: o.cmd, worktree: o.worktree, label: o.label };
+  const who: Who = { pid, cmd: o.cmd, worktree: o.worktree, main, label: o.label };
   if (command === "mark") {
     console.log(markUnleased({ ...who, root, kinds, kind }, o.why ?? "no lease"));
     return 0;
@@ -192,7 +214,7 @@ async function main(args: string[]): Promise<number> {
       const { load, quiet } = await quietWait({
         ...{ kind, bounds, cores: readMachine(env).cores, since: want.since, pollMs: kindPollMs(kind) },
         readLoad: () => readMachine(env).load,
-        holders: () => otherHolders(root, kinds, path, pid),
+        holders: () => otherHolders(place, kinds, path, pid),
         sleep: async (ms) => {
           await sleepFor(ms, undefined, { signal: stopped });
           if (!processLive(want.parent)) throw new Error("the process the take was for is gone");
@@ -213,8 +235,8 @@ async function main(args: string[]): Promise<number> {
 }
 
 /** The live leases of every kind but PID's and the one in PATH (empty: none), a line each. */
-function otherHolders(root: string, kinds: string, path: string, pid: number): string[] {
-  const leases = listLeases(root, { kinds }).filter(
+function otherHolders(place: Place, kinds: string, path: string, pid: number): string[] {
+  const leases = listLeases(place, { kinds }).filter(
     (l) => l.pid !== pid && (!path || (l.path !== path && !l.path.startsWith(`${path}/`))),
   );
   const joined = (l: { kind: string; slot: number | null }) =>
