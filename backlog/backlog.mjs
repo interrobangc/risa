@@ -207,15 +207,16 @@
 if (import.meta.url.includes("/node_modules/")) await import("../loops/commands/ts-hook.mjs");
 const { loadConfigOrExit } = await import("../loops/config/config.ts");
 const { runBacklog } = await import("./command.ts");
-const { BacklogError } = await import("./items.ts");
 const ran = await runBacklog({
   config: loadConfigOrExit("backlog"),
   argv: process.argv.slice(2),
   env: process.env,
   here: process.cwd(),
-  orderItems: () => {
-    throw new BacklogError("which items carry an order wasn't handed in: run `risa backlog`, not this file");
-  },
+  // Only an item of Risa's own can carry an order (tool.self); which do, this file can't tell.
+  orderItems: ({ config }) => ({
+    items: new Map(),
+    unread: config.tool?.self ? ["the orders (run `risa backlog`, not this file)"] : [],
+  }),
 });
 // It tells nobody (notices.ts): a later run through the front does.
 ran.end();

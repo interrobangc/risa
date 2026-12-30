@@ -33,11 +33,17 @@ const FORMS =
 /** The order a reviewer's never list is read from: its first line has to end in its date. */
 const SILENCE = "**Default on silence:**";
 
-/** The mark LINE ends in, or null: none, or one that names nothing. */
-function markOf(line: string): Mark | null {
-  const m = /^(?:.*\s)?\[(risa|code|agents only):(.*)\]$/.exec(line.trim());
-  if (!m) return null;
-  const inner = (m[2] ?? "").trim();
+/** The mark LINE ends in and where it opens, or null: none, or one that names nothing. */
+function markAt(line: string): { mark: Mark; at: number } | null {
+  const m = /^(|.*\s)\[(risa|code|agents only):(.*)\]$/.exec(line.trimEnd());
+  const mark = m && markIn(m[2] ?? "", (m[3] ?? "").trim());
+  return mark ? { mark, at: (m[1] ?? "").length } : null;
+}
+
+const markOf = (line: string): Mark | null => markAt(line)?.mark ?? null;
+
+/** The mark of KIND that names INNER, or null. */
+function markIn(kind: string, inner: string): Mark | null {
   // A file's name may hold brackets; one closed before the end is a mark in mid-text.
   let depth = 0;
   for (const c of inner) {
@@ -45,13 +51,13 @@ function markOf(line: string): Mark | null {
     if (depth < 0) return null;
   }
   if (depth) return null;
-  if (m[1] === "agents only") {
+  if (kind === "agents only") {
     const why = inner.startsWith(RISA) ? inner.slice(RISA.length).trim() : inner;
     return why ? { kind: "agents only", why: inner } : null;
   }
   const names = inner.split(",").map((n) => n.trim());
   if (names.some((n) => !n || n === RISA)) return null;
-  return m[1] === "risa" ? { kind: "risa", ids: names } : { kind: "code", files: names };
+  return kind === "risa" ? { kind: "risa", ids: names } : { kind: "code", files: names };
 }
 
 /** ORDER's words without its mark: what the user said. */
@@ -59,9 +65,7 @@ export function unmarked({ text, mark }: Order): string {
   if (!mark) return text;
   const lines = text.split("\n");
   const last = lines.pop() ?? "";
-  // The opener of the mark at its end, as markOf finds it: the last one.
-  const at = Math.max(...["[risa:", "[code:", "[agents only:"].map((o) => last.lastIndexOf(o)));
-  const words = last.slice(0, at).trimEnd();
+  const words = last.slice(0, markAt(last)?.at).trimEnd();
   return [...lines, ...(/^\s*-?$/.test(words) ? [] : [words])].join("\n");
 }
 

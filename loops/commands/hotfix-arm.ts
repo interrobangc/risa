@@ -231,6 +231,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
         `hotfix: no fix given, so ${session}'s new session starts with none in its prompt: give the fix as the last argument to brief it.\n`,
       );
   } else {
+    // A new worktree's opening is its own, whatever an old record of the name said.
+    if (field("opening") && !record(["opening="])) die(`hotfix: couldn't clear ${session}'s old opening`);
     const made = shown(join(LOOPS_DIR, "commands/new.sh"), ["hotfix", name], h.dir, env);
     if (made !== 0) throw new Exit(made);
   }
@@ -239,13 +241,8 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
   // first start records defaultStarter's pick (an agent's Bash shell is no terminal of the user's,
   // RISA-2446), and a rerun keeps it.
   by ||= defaultStarter(Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY), env);
-  // The fix text as it was given goes there too, for its review (RISA-4768): a new worktree's is its own,
-  // whatever an old record of the name said.
-  if (!starter && !record(["kind=hotfix", `topic=${name}`, `by=${by}`, `opening=${given.fix}`]))
+  if (!starter && !record(["kind=hotfix", `topic=${name}`, `by=${by}`]))
     die(`hotfix: couldn't record who started ${session}`);
-  const opening = openedAgain(field("opening"), given.fix);
-  if (starter && opening !== null && !record([`opening=${opening}`]))
-    die(`hotfix: couldn't record what ${session} was opened with`);
   // Its item, in its record too. With no item given or restored, an agent-started hotfix (by
   // anyone but the user) files one (RISA-2156): an urgent item, in progress with the claim note.
   let filed = false;
@@ -297,6 +294,23 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
     }
     release(res);
   };
+  // The fix text as it was given, in the record for its review (RISA-4768): once this start is the one that
+  // won, so another's refused words never stand there, and below what the record says by then.
+  const keepOpening = (): void => {
+    try {
+      for (let kept = false; !kept;) {
+        const was = String(readRecord()?.opening ?? "");
+        const opening = openedAgain(was, given.fix);
+        if (opening === null) return;
+        const when = (now: SessionRecord | null) => String(now?.opening ?? "") === was;
+        kept = sessions.writeRecord(sessionsDir, session, { opening }, { when }) !== null;
+      }
+    } catch (e) {
+      die(
+        `hotfix: ${session} is open, but the words it was opened with weren't recorded for its review (${e instanceof Error ? e.message : e})`,
+      );
+    }
+  };
   // The mode every other session gets (RISA-1422): sessions/open-choice.ts's, from one source.
   const pmode = permissionMode(env);
   const wrapper = join(LOOPS_DIR, "sessions", "session.sh");
@@ -347,16 +361,19 @@ function hotfixIn(args: string[], h: Here, env: Env, start: Start, res: Reservat
       }
       if (started.out) put(1, `${started.out}\n`);
       claim();
+      keepOpening();
       return 0;
     }
     // In place, the session runs in this process from here: it is opening.
     claim();
+    keepOpening();
     const text = prompt();
     process.chdir(dir);
     return start(wrapper, [wrapper, ...sessionArgs([]), text], inDir, { runs: true });
   }
   // No --open: the session that asked carries on in it, so the item is its now.
   claim();
+  keepOpening();
   // On another program than the default one the line names it, and whose prompt it renders.
   const promptVars = Object.entries(program.promptEnv)
     .map(([k, v]) => `${k}=${v} `)

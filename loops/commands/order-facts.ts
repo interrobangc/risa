@@ -2,8 +2,8 @@
 // time and stored nowhere: whether what an order's mark names is there, which of Risa's items carry an
 // order, and, for reviewers, the other projects' orders about how Risa works and the words a hotfix was
 // opened with.
-import { statSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
 import { readBacklog, waitsOnHold } from "../../backlog/door.ts";
 import type { OrderItem, OrderItems } from "../../backlog/door.ts";
 import { backlogIds, configIn, loadConfig } from "../config/config.ts";
@@ -40,12 +40,14 @@ function projects(env: Env): Project[] {
   });
 }
 
+const NO_DOC = "it has no preferences doc";
+
 /** The text of P's preferences, or why it can't be read. */
 function preferencesOf(p: Project, env: Env): { text: string } | { why: string } {
   if ("why" in p) return p;
   try {
     const text = prefsText(p.config, p.main, { env });
-    return text === null ? { why: "it has no preferences doc" } : { text };
+    return text === null ? { why: NO_DOC } : { text };
   } catch (e) {
     return { why: messageOf(e) };
   }
@@ -80,7 +82,12 @@ function readRisa(env: Env) {
   };
 }
 
-const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+/** Whether FILE, a path in the folder ROOT, is a file there: one that leads out of it isn't. */
+function isFileIn(root: string, file: string): boolean {
+  const path = join(root, file);
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false;
+  return realpathSync(path).startsWith(realpathSync(root) + sep);
+}
 
 /** Whether what a mark names is there, for the preferences in the checkout DIR: orders.ts asks it of each. */
 export function markKnown(dir: string, env: Env = process.env): Known {
@@ -89,28 +96,34 @@ export function markKnown(dir: string, env: Env = process.env): Known {
   return (carrier) => {
     if ("item" in carrier) return itemRefusal(carrier.item, env, read);
     const { file, ofRisa } = carrier;
-    if (isFile(join(ofRisa ? RISA_ROOT : dir, file))) return null;
+    if (isFileIn(ofRisa ? RISA_ROOT : dir, file)) return null;
     return ofRisa
       ? `the Risa that runs (${RISA_ROOT}) has no file ${file}`
-      : `there is no file ${file} in ${dir}${isFile(join(RISA_ROOT, file)) ? ` (Risa has one: risa:${file})` : ""}`;
+      : `there is no file ${file} in ${dir}${isFileIn(RISA_ROOT, file) ? ` (Risa has one: risa:${file})` : ""}`;
   };
 }
 
 /**
  * The items of Risa's that carry an order, by id, each with the orders that name it, in every project on
- * this machine; none in a project that isn't Risa's own, as an order names Risa's items alone. A project
- * whose preferences can't be read is said on stderr.
+ * this machine; none in a project that isn't Risa's own, as an order names Risa's items alone. What
+ * couldn't be read is named, each with why; a project with no preferences doc has no orders.
  */
 export const orderItems: OrderItems = ({ config, env }) => {
   const found = new Map<string, OrderItem[]>();
-  if (!isRisa(config)) return found;
+  const unread: string[] = [];
+  if (!isRisa(config)) return { items: found, unread };
   const ids = backlogIds(config);
-  for (const p of projects(env)) {
+  let all: Project[] = [];
+  try {
+    all = projects(env);
+    if (!all.length) unread.push("the machine config (it names no project)");
+  } catch (e) {
+    unread.push(`the machine config (${messageOf(e)})`);
+  }
+  for (const p of all) {
     const read = preferencesOf(p, env);
     if ("why" in read) {
-      console.error(
-        `orders: ${p.name}'s preferences can't be read, so its orders' items aren't known: ${read.why}`,
-      );
+      if (read.why !== NO_DOC) unread.push(`${p.name}'s preferences (${read.why})`);
       continue;
     }
     for (const { lead, mark } of ordersIn(read.text)) {
@@ -119,7 +132,7 @@ export const orderItems: OrderItems = ({ config, env }) => {
         found.set(id, [...(found.get(id) ?? []), { project: p.name, lead }]);
     }
   }
-  return found;
+  return { items: found, unread };
 };
 
 /**

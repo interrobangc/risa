@@ -35,7 +35,7 @@ Each rule prevents a mistake already made once.
 
 ## How to abstract here
 
-A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs, why nothing can wait on an id of another's (`waitRefusal`; not handed in, any well-formed wait is taken), which items carry a standing order of the user's (`orderItems`, which every run must be given: such an item never goes into a topic on hold, and a hold lists those it catches). A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
+A fact of another area is a value the caller hands in: the states of what is waited for, the topics that have a plan, the area map, who claims a topic, which release a machine runs, why nothing can wait on an id of another's (`waitRefusal`; not handed in, any well-formed wait is taken), which items carry a standing order of the user's (`orderItems`, which every run must be given: such an item never goes into a topic on hold, nor does any while an order can't be read, and a hold lists those it catches). A command that needs one and wasn't given it refuses; it never guesses: `backlog.mjs` run by itself gives no topic's state where the plans are in the store, nor the hot paths of a topic that claims an area where the repo has a map. When a builder feels the urge to read another area, that's the signal to add a value to hand in instead.
 
 ## Three homes, one write path
 

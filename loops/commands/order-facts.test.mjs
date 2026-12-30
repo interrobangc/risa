@@ -3,7 +3,7 @@
 // loops/roles/prefs-copy.test.mjs's, through the save.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -49,9 +49,8 @@ beforeAll(() => {
 afterAll(() => removeTemp(root));
 
 describe("the items that carry an order", () => {
-  it("are those every project's marks name, a former id as today's; an unread project is said", () => {
-    const said = vi.spyOn(console, "error").mockImplementation(() => {});
-    const items = orderItems({ config: configOf("tool"), env });
+  it("are those every project's marks name, a former id as today's; a project that can't be read is named, one with no doc isn't", () => {
+    const { items, unread } = orderItems({ config: configOf("tool"), env });
     expect(Object.fromEntries(items)).toEqual({
       "RISA-12": [{ project: "pond", lead: "One pass" }],
       "RISA-15": [
@@ -59,13 +58,18 @@ describe("the items that carry an order", () => {
         { project: "pond", lead: "One pass" },
       ],
     });
-    expect(said.mock.calls.map(([l]) => /orders: (\S+)'s/.exec(l)?.[1])).toEqual(["hill", "gone"]);
-    said.mockRestore();
+    expect(unread).toEqual([expect.stringContaining("gone's")]);
+  });
+
+  it("are not known where the machine names no project", () => {
+    const none = { ...env, RISA_MACHINE_CONFIG: join(root, "none.json") };
+    const { items, unread } = orderItems({ config: configOf("tool"), env: none });
+    expect([items.size, unread.length]).toEqual([0, 1]);
   });
 
   it("are none in a project that isn't Risa's own, and no other project's preferences are read", () => {
     const none = { ...env, RISA_MACHINE_CONFIG: join(root, "no-such-folder", "\0") };
-    expect(orderItems({ config: configOf("pond"), env: none }).size).toBe(0);
+    expect(orderItems({ config: configOf("pond"), env: none })).toEqual({ items: new Map(), unread: [] });
   });
 });
 

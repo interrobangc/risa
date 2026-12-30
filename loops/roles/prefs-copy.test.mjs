@@ -177,12 +177,21 @@ describe("backlog prefs, what carries an order", () => {
       "- **Missing:** c [risa: B-9]",
       "- **No file:** d [code: none.ts]",
       "- **No file of Risa's:** e [code: risa:none.ts]",
+      "- **Another folder's:** f [code: ../sample/risa.json]",
       `${RULE} [agents only: x]`,
     ];
     writeFileSync(local(), `${TASTE}${old}${bad.join("\n")}\n`);
     const refused = backlog(["prefs", "save", "--dir", wt, "-m", "rules"]);
     expect(refused.status).toBe(1);
-    const named = ["Unmarked", "Held", "Missing", "No file", "No file of Risa's", "Default on silence"];
+    const named = [
+      "Unmarked",
+      "Held",
+      "Missing",
+      "No file",
+      "No file of Risa's",
+      "Another folder's",
+      "Default on silence",
+    ];
     expect([...refused.err.matchAll(/^ {2}"(.+?)"/gm)].map((m) => m[1])).toEqual(named);
     expect(storeCommits()).toBe(before);
 
@@ -197,6 +206,14 @@ describe("backlog prefs, what carries an order", () => {
     const saved = backlog(["prefs", "save", "--dir", wt, "-m", "rules"]);
     expect(saved.status, saved.err).toBe(0);
     expect(storeCommits()).toBe(before + 1);
+  });
+
+  it("an unchanged copy with an unmarked order is refused too", () => {
+    elsewhere().write(STORE_FILE, () => `${TASTE}- **Old:** x\n`, "seed prefs", { log: () => {} });
+    backlog(["prefs", "pull", "--dir", wt]);
+    const r = backlog(["prefs", "save", "--dir", wt]);
+    expect(r.status).toBe(1);
+    expect(r.err).toContain('"Old"');
   });
 
   it("says no item can be looked up where no project on the machine is Risa's own", () => {

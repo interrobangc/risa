@@ -23,7 +23,7 @@ useQueueFixture("report-filing-");
 const file = (
   /** @type {any} */ report,
   /** @type {Record<string, string>} */ over = {},
-  orderItems = () => new Map(),
+  orderItems = () => ({ items: new Map(), unread: [] }),
 ) => {
   const env = envOf(over);
   return fileReport(loadConfig({ path: side.config, env }), side.dir, report, { env, orderItems });
@@ -59,7 +59,10 @@ describe("a report on the hub", () => {
   it("that would reopen an order's item in a held topic sends it to the inbox", async () => {
     expect((await backlog(["done", "B-2", "--no-commit", "dug"])).status).toBe(0);
     expect((await backlog(["prd", "set", "garden", "flags+=hold"])).status).toBe(0);
-    const carried = () => new Map([["B-2", [{ project: "pond", lead: "One pass" }]]]);
+    const carried = () => ({
+      items: new Map([["B-2", [{ project: "pond", lead: "One pass" }]]]),
+      unread: [],
+    });
     const { filed } = file({ title: "Beds rot", note: "Report m5: they rot.", item: "B-2" }, {}, carried);
     expect(filed.end).toBe("reopened");
     const now = hubItems().find((/** @type {any} */ i) => i.id === "B-2");

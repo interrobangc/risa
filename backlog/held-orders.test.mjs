@@ -25,7 +25,7 @@ const TEXT = [
 
 /** @type {string} */ let main;
 /** @type {number} */ let asked;
-/** @type {() => ReadonlyMap<string, any[]>} */ let orders;
+/** @type {() => { items: ReadonlyMap<string, any[]>, unread: string[] }} */ let orders;
 const file = () => readFileSync(join(main, OWN.paths.backlog), "utf8");
 /** B-N's status and topic. */
 const at = (/** @type {number} */ n) =>
@@ -58,7 +58,10 @@ const run = (/** @type {string[]} */ ...argv) => {
 beforeEach(() => {
   main = testTempDir("held-orders-");
   asked = 0;
-  orders = () => new Map([1, 3, 4, 6].map((n) => [`B-${n}`, [{ project: "pond", lead: `Order ${n}` }]]));
+  orders = () => ({
+    items: new Map([1, 3, 4, 6].map((n) => [`B-${n}`, [{ project: "pond", lead: `Order ${n}` }]])),
+    unread: [],
+  });
   git("init", "-q", "-b", "dev");
   writeFileSync(join(main, "risa.json"), JSON.stringify(OWN));
   mkdirSync(join(main, "plans"), { recursive: true });
@@ -99,6 +102,24 @@ describe("an item that carries an order", () => {
     expect(file()).toBe(before);
     expect((await run("set", "B-4", "status=in-progress", "--note", "seen")).status).toBe(0);
     expect(at(4)).toEqual(["in-progress", "jam"]);
+  });
+
+  it("isn't told from another while a project can't be read: neither goes in, and the refusal names it", async () => {
+    orders = () => ({ items: new Map(), unread: ["hill's preferences (gone)"] });
+    const before = file();
+    for (const args of [
+      ["set", "B-2", "prd=jam"],
+      ["reopen", "B-5", "--why", "again"],
+    ]) {
+      const r = await run(...args);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain("hill's preferences (gone)");
+    }
+    expect(file()).toBe(before);
+    expect((await run("set", "B-6", "status=triaged", "prd=tea")).status).toBe(0);
+    const held = await run("prd", "set", "tea", "flags+=hold");
+    expect(held.status).toBe(0);
+    expect(held.stderr).toContain("hill's preferences (gone)");
   });
 
   it("is looked for only where a topic is on hold", async () => {

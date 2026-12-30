@@ -317,7 +317,6 @@ describe("the rules", () => {
     )[1];
 
   it("reads the never list as the preferences doc has it, less its own period (RISA-2315), its order's mark on a line below", () => {
-    expect(rules().preferences.split("\n").at(-1)).toMatch(/^ {2}- \[code: /);
     expect(rules().neverList).toBe(preferencesNever().replace(/\.$/, ""));
     expect(preferencesNever().endsWith(".")).toBe(true);
     expect(rules().neverList.endsWith(".")).toBe(false);

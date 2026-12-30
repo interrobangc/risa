@@ -35,7 +35,7 @@ import {
 useQueueFixture("tick-read-");
 
 /** No item carries an order. */
-const orderItems = () => new Map();
+const orderItems = () => ({ items: new Map(), unread: [] });
 
 /** The programs this process starts from now on, by name; what the synchronous ones print goes to OUT, each one's time to LIMITS. */
 function programs(/** @type {string[]} */ out = [], /** @type {number[]} */ limits = []) {
@@ -289,7 +289,7 @@ it("a queued move of an item that carries an order into a held topic is refused 
   const config = loadConfig({ path: side.config, env });
   put(side.queue, entry(["set", "B-1", "prd=garden"]));
   put(side.queue, entry(["set", "B-2", "status=in-progress"]));
-  const carried = () => new Map([["B-1", [{ project: "pond", lead: "One pass" }]]]);
+  const carried = () => ({ items: new Map([["B-1", [{ project: "pond", lead: "One pass" }]]]), unread: [] });
   const { notices } = topicItems(config, side.dir, "garden", { env, orderItems: carried });
   expect(notices.map((n) => n.ids)).toEqual([["f1"]]);
   expect(notices[0]?.text).toContain("One pass");

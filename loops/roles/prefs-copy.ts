@@ -144,6 +144,8 @@ export function save(
   }
   if (base === null) throw new PrefsError("this worktree hasn't pulled the preferences: prefs pull first");
   const text = readLocal(localPath(config, dir));
+  // An unchanged copy may hold an order saved by a release that didn't ask for its mark.
+  if (text !== null && blob(text) === base) checkMarks(text, text, known);
   if (text === null || blob(text) === base)
     return { code: 0, lines: ["nothing to save: the preferences are saved"] };
   const planning = planningStore(config) as { repo: string };

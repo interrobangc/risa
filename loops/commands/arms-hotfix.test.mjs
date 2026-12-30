@@ -6,7 +6,7 @@
 // copy of loops/ and bin/risa, a topic's worktree .loops/t, a real machine config naming the repo
 // (ROOT/machine.json), and every program the command starts or reads replaced by a stub
 // (test-support/arms-hotfix-stubs.ts): commands/new.sh (makes only the hotfix's folder),
-// session.sh (exit STUB_SESSION),
+// session.sh (exit STUB_SESSION; with STUB_REOPENED, another start has recorded those words meanwhile),
 // prompt.sh (answers `prompt <its args>`), the backlog command
 // (loops/commands/backlog-front.ts: `show` answers an item whose status STUB_ITEM picks, `add` answers as
 // STUB_ADD says, `list` as STUB_LIST says, `set` succeeds) and sessions.ts (the real module, its records in a JSON file, STUB_SESSIONS, a record's `live` and
@@ -360,6 +360,29 @@ const CASES = [
     name: `opened again with ${fix}`,
     want: { code: 0, launch: [HEADLESS], prompt: P(fix), sessions: BY_USER, opening },
     args: ["hotfix", "x", "--open", fix],
+    setup: (/** @type {Project} */ f) => {
+      worktree("hotfix-x")(f);
+      records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } })(f);
+    },
+  })),
+  ...[
+    {
+      name: "refused by the session's start: its words aren't kept",
+      env: { STUB_SESSION: "1" },
+      code: 1,
+      opening: "Fix it",
+    },
+    {
+      name: "beside another start's words: below what the record says once it is open",
+      env: { STUB_REOPENED: "Not the legal pages" },
+      code: 0,
+      opening: "Not the legal pages\n\nOpened again with:\n\nAnd the lamp",
+    },
+  ].map(({ name, env, code, opening }) => ({
+    name: `opened again, ${name}`,
+    want: { code, launch: [HEADLESS], prompt: P("And the lamp"), sessions: BY_USER, opening },
+    args: ["hotfix", "x", "--open", "And the lamp"],
+    env,
     setup: (/** @type {Project} */ f) => {
       worktree("hotfix-x")(f);
       records({ "hotfix-x": { ...KINDS, by: "user", opening: "Fix it" } })(f);

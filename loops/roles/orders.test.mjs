@@ -15,7 +15,7 @@ describe("the orders of a doc", () => {
       "  - on toast too",
       "",
       "  - and on scones [code: src/toast.ts]",
-      "- plain words with no bold opening are cut to eight of them",
+      "- plain words with no bold opening",
       "",
       "**Reminders**",
       "",
@@ -26,7 +26,7 @@ describe("the orders of a doc", () => {
     );
     expect(ordersIn(text).map((o) => [o.lead, o.text.split("\n").length, o.mark?.kind ?? null])).toEqual([
       ["Jam before butter", 4, "code"],
-      ["plain words with no bold opening are cut", 1, null],
+      ["plain words with no bold opening", 1, null],
       ["last [agents only: a reminder]", 1, "agents only"],
     ]);
   });

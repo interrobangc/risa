@@ -50,7 +50,7 @@ The PRD opens with it, the costliest to change first, so the user vetoes from on
 | Keep reminders until wave 2 | the user's call | asked: recommended drop, chose keep | high |
 ```
 
-**Source:** `assumed` (you decided), `asked: as recommended`, `asked: recommended X, chose Y`, or `preference` (from the preferences doc). A `chose` row stating a rule that outlasts the topic goes into the preferences doc: on your branch, or with `{{backlog}} prefs save` when the store holds it, ending in what carries it: `[risa: <item id>]`, `[code: <file>]` or `[agents only: <why>]`.
+**Source:** `assumed` (you decided), `asked: as recommended`, `asked: recommended X, chose Y`, or `preference` (from the preferences doc). A `chose` row stating a rule that outlasts the topic goes into the preferences doc: with `{{backlog}} prefs save` (preferences in the repo: it checks the file, then commit that), ending in what carries it: `[risa: <item id>]`, `[code: <file>]` or `[agents only: <why>]`.
 
 ## The PRD's shape
 

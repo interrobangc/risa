@@ -106,19 +106,24 @@ const ordersOf = (run: BacklogRun) =>
 
 /** `project: "lead"` of each order ITEM carries, or "" for none. */
 const ordersNamed = (run: BacklogRun, item: Item): string =>
-  (ordersOf(run).get(item.id) ?? []).map((o) => `${o.project}: "${o.lead}"`).join("; ");
+  (ordersOf(run).items.get(item.id) ?? []).map((o) => `${o.project}: "${o.lead}"`).join("; ");
 
 /**
  * Why one of ITEMS can't wait in its topic, or null: it carries an order of the user's, and the topic is
- * on hold, where it would lie unseen. The orders are read only for an item in a held topic.
+ * on hold, where it would lie unseen; or whether it carries one can't be told. The orders are read only
+ * for an item in a held topic.
  */
 export function heldOrderRefusal(run: BacklogRun, preamble: string, items: Item[]): string | null {
-  if (reg.parseRegistry(run.form, preamble).format !== "new") return null;
+  if (!items.length || reg.parseRegistry(run.form, preamble).format !== "new") return null;
   const rows = reg.rowsOf(run.form, preamble);
   for (const it of items) {
-    const orders = waitsOnHold(it, rows) && ordersNamed(run, it);
+    if (!waitsOnHold(it, rows)) continue;
+    const orders = ordersNamed(run, it);
     if (orders)
       return `${it.id} carries an order of the user's (${orders}), and ${it.prd} is on hold, where nothing picks it up: put it in a topic that isn't (${run.form.tool.backlog} set ${it.id} prd=<topic>)`;
+    const { unread } = ordersOf(run);
+    if (unread.length)
+      return `${it.prd} is on hold, and whether ${it.id} carries an order of the user's can't be told: not read: ${unread.join("; ")}. Try again once it can be, or put it in a topic that isn't on hold`;
   }
   return null;
 }
@@ -135,6 +140,9 @@ export function refuseHeldOrder(run: BacklogRun, preamble: string, items: Item[]
  */
 export function tellHeldOrders(run: BacklogRun, topic: string, items: Item[]): void {
   try {
+    if (items.length)
+      for (const what of ordersOf(run).unread)
+        run.warn(`more items in ${topic}, now on hold, may carry an order of the user's: not read: ${what}`);
     for (const it of items) {
       const orders = ordersNamed(run, it);
       if (orders)

@@ -21,7 +21,8 @@ const script = (body: string) =>
 const NEW_SH = script(`main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
 mkdir -p "$main/.loops/hotfix-$2"`);
 const SESSION_SH = script(
-  `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi`,
+  `if [[ -n \${STUB_SESSION:-} ]]; then echo "session stub: no start" >&2; exit "$STUB_SESSION"; fi
+if [[ -n \${STUB_REOPENED:-} ]]; then sed -i.bak "s/Fix it/$STUB_REOPENED/" "$STUB_SESSIONS"; fi`,
 );
 const PROMPT_SH = script(`echo "prompt $*"`);
 
@@ -78,7 +79,8 @@ export * from "./door-real.ts";
 const file = process.env.STUB_SESSIONS;
 const all = () => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {});
 export const readRecordStrict = (_dir, name) => all()[name] ?? null;
-export const writeRecord = (_dir, name, fields) => {
+export const writeRecord = (_dir, name, fields, { when } = {}) => {
+  if (when && !when(readRecordStrict(_dir, name))) return null;
   const next = { ...readRecordStrict(_dir, name), ...fields };
   fs.writeFileSync(file, JSON.stringify({ ...all(), [name]: next }));
   return next;

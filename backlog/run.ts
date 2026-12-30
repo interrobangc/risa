@@ -36,8 +36,14 @@ export type WaitRefusal = (main: string, waits: string) => string | null;
 /** An order of the user's that an item carries: the project whose preferences hold it, and its opening words. */
 export type OrderItem = { project: string; lead: string };
 
-/** The items that carry an order of the user's, by id, for the project of CONFIG: asked only where an item meets a hold. */
-export type OrderItems = (at: { config: Config; env: BacklogRun["env"] }) => ReadonlyMap<string, OrderItem[]>;
+/**
+ * The items that carry an order of the user's, by id, for the project of CONFIG, and what couldn't be read
+ * to tell (with any, an item not named may carry one too): asked only where an item meets a hold.
+ */
+export type OrderItems = (at: { config: Config; env: BacklogRun["env"] }) => {
+  items: ReadonlyMap<string, OrderItem[]>;
+  unread: string[];
+};
 
 /** What a read or the command is handed of other areas: which topics have a plan, and the repo's areas. */
 export interface Handed {
