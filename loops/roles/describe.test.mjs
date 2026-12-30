@@ -299,6 +299,8 @@ describe("what else a role gets", () => {
         role,
       ).toEqual([true, false, true]);
     expect(gets("task", { interactive: true }).attended).toBe(false);
+    // Always, whatever its record says (RISA-6049).
+    expect(gets("lead", { interactive: false }).attended).toBe(true);
   });
 });
 

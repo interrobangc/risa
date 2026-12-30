@@ -111,15 +111,21 @@ describe("who may do what", () => {
   it("refuses every dialog, and by day tells the user's own chats to ask in text, a subagent and a session nobody watches to file it (RISA-6062)", () => {
     const backlog = { name: "backlog", kind: "backlog" };
     const planner = { name: "plan-tarts", kind: "plan" };
+    const lead = { name: "lead-ovens", kind: "backlog", role: "lead", interactive: false };
     const inText = (/** @type {any} */ session, /** @type {boolean} */ subagent, /** @type {any} */ away) => {
       const why = dialogRefusal({ session, subagent, away });
       expect(why).toContain("question dialog");
       return why.includes("no answer in 30 seconds");
     };
-    for (const session of [backlog, planner, null])
+    for (const session of [backlog, lead, planner, null])
       for (const subagent of [true, false]) expect(inText(session, subagent, on(T0))).toBe(false);
     const off = nextAway(on(T0), { on: false, by }, T0);
-    expect([backlog, planner, null].map((s) => inText(s, false, off))).toEqual([true, false, true]);
+    expect([backlog, lead, planner, null].map((s) => inText(s, false, off))).toEqual([
+      true,
+      true,
+      false,
+      true,
+    ]);
     expect([backlog, null].map((s) => inText(s, true, null))).toEqual([false, false]);
   });
 
