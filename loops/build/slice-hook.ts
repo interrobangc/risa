@@ -13,6 +13,7 @@ import { hookStartWatch } from "../messaging/door.ts";
 import { hookInput } from "../providers/door.ts";
 import {
   contextDirOf,
+  denyDialog,
   hookDecision,
   hookSession,
   inboxEvent,
@@ -43,6 +44,11 @@ export function runSliceHook(raw: string, env: NodeJS.ProcessEnv = process.env, 
   const c = hookInput(input);
   const { name, sessions, pid, record } = session;
   if (!c || !pid) return "";
+  // Before the heartbeat, which would hold a call that never opened.
+  if (c.event === "PreToolUse" && c.tool === "AskUserQuestion") {
+    const denied = denyDialog({ subagent: Boolean(c.agent), env });
+    if (denied) return denied;
+  }
   try {
     recordHeartbeat(input, env, now, { ...record, pid });
   } catch (e) {

@@ -4,11 +4,15 @@
 //
 //   node chat-hand.ts hook prompt|ask|tool|stop|cut     (stdin: the hook's input)
 //
+// At `ask` it is also the guard on question dialogs (away.ts), before anything else: a subagent's and one of a launch
+// not bound yet are refused too, and a refused one is never written as open.
+//
 // It never fails the call: a fault is one line on stderr, which context-link.sh shows the session.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { hookInput, saidAtStop } from "../providers/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { denyDialog } from "./away.ts";
 import { noteStop } from "./chat-logs.ts";
 import * as chat from "./chat-run.ts";
 import { take } from "./chat-take.ts";
@@ -22,6 +26,10 @@ export async function runHand(
 ) {
   const run = chat.runOf(env);
   const input = hookInput(raw);
+  if (event === "ask" && input) {
+    const denied = denyDialog({ subagent: Boolean(input.agent), env });
+    if (denied) return void (await print(denied));
+  }
   // A subagent's events are none of the conversation's.
   if (!run || !input || input.agent) return;
   const conversation = input.sessionId;

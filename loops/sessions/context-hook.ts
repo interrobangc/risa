@@ -6,7 +6,8 @@
 // context-size.ts sessionSize), writes the size record and stays silent under the limit; past it, it
 // adds a reminder to the agent's context (context-reminder.ts). It blocks only a PreToolUse call a
 // guard refuses (guardDenial: a Bash kill by pattern, an Agent or Task prompt that is a
-// `$(…)` or a placeholder) and a retired session's (standDownOf). Whose session the hook runs for, a tab's or a headless one's,
+// `$(…)` or a placeholder, a question dialog in away mode or where nobody watches) and a retired
+// session's (standDownOf). Whose session the hook runs for, a tab's or a headless one's,
 // is heartbeat.ts sessionPidFor's rule.
 //
 // An account swap (`risa account swap`; the machine config's `accounts`): an orchestrator,
@@ -35,6 +36,7 @@ import {
 } from "../providers/door.ts";
 import { countsAs, topicOfName } from "../roles/door.ts";
 import { updateRecord } from "../shared/update-record.ts";
+import { denyDialog } from "./away.ts";
 import { reportGoneCompanion } from "./companion-gone.ts";
 import { hookDecision, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
 import type { Reason } from "./context-reminder.ts";
@@ -83,7 +85,7 @@ export function hookTurn(
   now: number,
 ): { output: string; told: Reason | null } {
   const quiet = { output: "", told: null };
-  const denied = guardDenial(raw);
+  const denied = guardDenial(raw, env);
   if (denied) return { ...quiet, output: denied };
   const name = env.RISA_SESSION_NAME;
   const sessions = env.RISA_SESSIONS_DIR;
@@ -185,14 +187,18 @@ function standDownOf(
  * deny decision, or "". Each guard runs as its own process: a module backlog.mjs reaches
  * imports no .ts, and a copy of the scripts without it has none. A guard that fails allows
  * the call and says so on stderr, which context-link.sh shows the session as the hook's
- * systemMessage (RISA-2928).
+ * systemMessage (RISA-2928). An AskUserQuestion call is refused in this process, by away.ts, with no
+ * field of it read: the hand (chat-hand.ts) refuses it too, and here it keeps the heartbeat from
+ * holding a call that never opened.
  */
-function guardDenial(raw: string): string {
+function guardDenial(raw: string, env: NodeJS.ProcessEnv): string {
   let text: unknown;
   let guards: { file: string; name: string; field: string; args?: string[] }[];
   try {
     const input = JSON.parse(raw);
     if (input?.hook_event_name !== "PreToolUse") return "";
+    if (input.tool_name === "AskUserQuestion")
+      return denyDialog({ subagent: Boolean(hookInput(input)?.agent), env });
     const guard = Object.hasOwn(GUARDS, input?.tool_name) ? GUARDS[input.tool_name] : undefined;
     if (!guard) return "";
     text = input?.tool_input?.[guard.field];
