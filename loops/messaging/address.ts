@@ -96,7 +96,7 @@ export function resolveTo(
   const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
   if (noClaims)
     throw new MessageError(
-      `not sent: no live session here is named ${to}, and the fleet claims can't be read to look for one on another machine: ${why(noClaims)}`,
+      `not sent: no live session here is named ${to}, and the hub can't be read to look for one on another machine: ${why(noClaims)}`,
     );
   if (unread)
     throw new MessageError(

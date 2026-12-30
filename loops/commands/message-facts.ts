@@ -41,7 +41,7 @@ import {
 import type { HoldersWatch, SessionRecord } from "../sessions/door.ts";
 import { isSessionName } from "../shared/session-name.ts";
 import { sharedOf } from "./shared-facts.ts";
-import { hubConfigured } from "../store/live-backend.ts";
+import { defaultHub, hubConfigured } from "../store/live-backend.ts";
 import { StoreError } from "../store/private-store-read.ts";
 import { findStoreRepo, storeFor, storeProjects } from "../store/private-store-write.ts";
 import { isReport, reportMinOf, reportWindowEnd } from "../attention/door.ts";
@@ -179,6 +179,22 @@ const heldElsewhere = (topic: string, project: string, here: Here, opts: ClaimOp
   const holder = holderOf(topic, project, here, opts);
   return holder !== null && holder !== here.machine;
 };
+
+/**
+ * The machine other than this one that says it runs the session NAME of PROJECT, whose name holds no topic to look
+ * a claim up by (a hotfix's), or null: by the sessions each machine lists on the hub (RISA-6036). One that has ended
+ * stays listed for up to a minute. No store or no hub: null. Throws when the hub can't be asked.
+ */
+function listedElsewhere(name: string, project: string, here: Here, { env, hub }: ClaimOpts): string | null {
+  if (!leased(here, { env, hub })) return null;
+  const call = hub ?? defaultHub(env as NodeJS.ProcessEnv);
+  const { ready, rows } = call("facts.list", { kind: "presence" });
+  if (ready === false || !rows) throw new Error("the hub keeps no session list yet");
+  const row = rows.find(
+    ({ machine, fact }: any) => machine !== here.machine && fact?.store === project && fact.session === name,
+  );
+  return row?.machine ?? null;
+}
 
 /** E in one line, as the reason a lead isn't known. */
 const unreadBy = (e: unknown): Leader => ({
@@ -322,11 +338,13 @@ export function sendFacts(
     refetched: () => ({ ...routes(), ...storeFacts(here().store(), true) }),
     address: (there, project) => ({
       ...addressFacts(there, project === here().self, env),
-      // A name with no topic is never found: a hotfix's claim is `fixes-urgent`'s, not its own name's, so
-      // one live only on another machine can't be told here without session presence on the hub (RISA-2727).
+      // A hotfix's claim is `fixes-urgent`'s, not its own name's: a name with no topic is asked of the session list.
       elsewhere: (name) => {
         const topic = topicInName(name, naming);
-        return !!topic && heldElsewhere(topic, project, here(), { env, hub, log, now });
+        const given = { env, hub, log, now };
+        return topic
+          ? heldElsewhere(topic, project, here(), given)
+          : listedElsewhere(name, project, here(), given) !== null;
       },
       openLead: (name) => leadsOpen(project, env, { hub, log })(name) !== false,
     }),
