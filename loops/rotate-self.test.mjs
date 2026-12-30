@@ -4,6 +4,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { leadOf, leadsProject, putLead } from "./sessions/door.ts";
+import { leadRow } from "./test-support/lead-fixture.ts";
+import { freshHub, linkHubClients } from "./test-support/test-hub.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import {
@@ -156,10 +159,12 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
 
 describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
   const {
+    env,
     loops,
     main,
     newArgs,
     record,
+    root,
     rotatedInto,
     run,
     runInto,
@@ -214,14 +219,33 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         expect(promptOf(newArgs())).toContain('You are the researcher "lab"');
       });
 
-      it("rotates a lead under its name and role, with no sign-off, which would close it (RISA-1427)", async () => {
-        const lead = { kind: "backlog", role: "lead", model: "opus", remote: "lead - lab" };
-        const old = await seededSession("lead-lab", lead, { args: "" });
+      it("rotates a lead under its name and role, its open row on the hub left as it was (RISA-1427)", async ({
+        onTestFinished,
+      }) => {
+        linkHubClients(main);
+        const hub = await freshHub(join(root, "hub"));
+        onTestFinished(hub.drop);
+        // A home of its own: the cases beside it have no hub, which marks the shared home's as down for a while.
+        const extra = { RISA_HUB_URL: hub.url, HOME: join(root, "lead-home") };
+        const at = { env: { ...env, ...extra } };
+        const project = leadsProject(at.env);
+        expect(putLead(leadRow(project, "lab", { request: "r7" }), at)).toBe(true);
+        const row = leadOf(project, "lab", at);
+        const lead = {
+          kind: "backlog",
+          role: "lead",
+          model: "opus",
+          remote: "lead - lab",
+          leadRequest: "r7",
+        };
+        const old = await seededSession("lead-lab", lead, { args: "", extra });
         await rotatedInto("lead-lab");
         expect((await old.s.done).code).toBe(143);
-        expect(record("lead-lab")).toMatchObject({ kind: "backlog", role: "lead" });
+        // Its request too, by which its own sign-off and charter find the row.
+        expect(record("lead-lab")).toMatchObject({ kind: "backlog", role: "lead", leadRequest: "r7" });
         expect(record("lead-lab").pid).not.toBe(old.pid);
         expect(record("lead-lab")).not.toHaveProperty("bye");
+        expect(leadOf(project, "lab", at)).toEqual(row);
       });
 
       it("refuses a task's rotate --self and its rotate-into, ending nothing", async () => {

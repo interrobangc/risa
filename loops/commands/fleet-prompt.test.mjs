@@ -198,7 +198,10 @@ describe("the desk skill's fleet section", () => {
   it("answers another project's ask with the user's own words (RISA-5942)", () => {
     const answers = [...fleet.matchAll(/`risa fleet answer [^`]*/g)].map(([c]) => c);
     expect(answers.length).toBeGreaterThan(0);
-    for (const c of answers) expect(c).toContain("--said ");
+    // A flag of its own with words after it: what quotes hold is one argument, and none when blank.
+    const plain = (/** @type {string} */ c) =>
+      c.replace(/"([^"]*)"|'([^']*)'/g, (_, a, b) => ((a ?? b).trim() ? "WORDS" : ""));
+    for (const c of answers) expect(plain(c)).toMatch(/ --said WORDS(\s|$)/);
   });
 
   it("sets a budget only with the user as its source", () => {

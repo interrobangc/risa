@@ -4,15 +4,20 @@
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ON_HUB } from "../attention/asks-store.ts";
 import { standingGiven } from "../commands/prompt-given.ts";
+import { loadConfig, storeNameOf } from "../config/config.ts";
+import { ON_HUB as MAIL_ON_HUB, mailboxDir } from "../messaging/messages.ts";
 import { flavorLine, personaFor } from "../roles/door.ts";
 import { SKILLS } from "../roles/docs.ts";
 import { sectionOf } from "../shared/headings.ts";
 import { makeRepo, SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { processOf } from "../shared/processes.ts";
 import { writeRecord as writeJob } from "../test-support/job-record.ts";
+import { runAsync } from "../test-support/run-async.ts";
 import { childEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
+import { leadNotes } from "./area-leads.ts";
 import { writeRecord } from "./record.ts";
 import { GUIDE_MOVED, standingPrompt } from "./standing-prompt.ts";
 
@@ -168,6 +173,82 @@ describe("a marked and an unmarked session (RISA-5728)", () => {
     expect((await ask("backlog", ["--name", "tides", "--interactive"])).sections).toContain("flavor");
     await expect(ask("backlog", ["--interactive"])).rejects.toThrow(/--name/);
     await expect(ask("backlog", ["--name", "Bad Name"])).rejects.toThrow(/lowercase words and dashes/);
+  });
+});
+
+describe("a lead's prompt, by the prompt command (RISA-1427)", () => {
+  const FRONT = new URL("../commands/prompt-front.ts", import.meta.url).pathname;
+  /** \`risa prompt lead ARGS\` as a child: its exit code, its text and what it said. */
+  const lead = (/** @type {string[]} */ args, extra = {}) =>
+    runAsync(process.execPath, [FRONT, "lead", ...args], { cwd: main, env: env(extra) });
+  /** The project a lead writes to the backlog session of, by the prompt TEXT. */
+  const writesTo = (/** @type {string} */ text) => /message (\S+) --to backlog "/.exec(text)?.[1];
+
+  it("names the area's two notes and its own project's backlog session", async () => {
+    const { status, stdout, stderr } = await lead(["tides"]);
+    expect(status, stderr).toBe(0);
+    const project = storeNameOf(loadConfig({ env: env() }).config);
+    const { charter, record } = leadNotes(project, "tides");
+    expect(stdout.match(/research show [\w-]+/g)).toEqual([
+      `research show ${charter}`,
+      `research show ${record}`,
+    ]);
+    expect(writesTo(stdout)).toBe(project);
+  });
+
+  it("in a project that shares the main backlog chat writes to that one, its notes its own project's", async () => {
+    const raw = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
+    const repo = join(root, "store.git");
+    /** @param {string} name @param {object} more */
+    const project = (name, more) => {
+      const at = join(root, name);
+      mkdirSync(join(at, ".loops", ".asks"), { recursive: true });
+      const config = { ...raw, name, inbox: { repo, file: `${name}.md` }, ...more };
+      writeFileSync(join(at, "risa.json"), JSON.stringify(config));
+      return at;
+    };
+    const quay = project("quay", { tool: { ...raw.tool, self: true } });
+    const cove = project("cove", { backlog: { ...raw.backlog, shared: true } });
+    // Its questions and its mail are both on the hub, which sharing needs.
+    writeFileSync(join(cove, ".loops", ".asks", ON_HUB), "{}");
+    mkdirSync(mailboxDir(cove), { recursive: true });
+    const moved = { v: 1, project: "cove", machine: "galley" };
+    writeFileSync(join(mailboxDir(cove), MAIL_ON_HUB), JSON.stringify(moved));
+    const machine = file("shared.json", JSON.stringify({ repos: [{ path: quay }, { path: cove }] }));
+    const { status, stdout, stderr } = await lead(["tides"], {
+      RISA_MAIN: cove,
+      RISA_CONFIG: join(cove, "risa.json"),
+      RISA_MACHINE_CONFIG: machine,
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+    });
+    expect(status, stderr).toBe(0);
+    expect(writesTo(stdout)).toBe("quay");
+    expect(stdout).toContain(leadNotes("cove", "tides").charter);
+    expect(stdout).toContain('message cove --to coordinator "');
+  });
+
+  it("opens with a rotation's brief, and goes on from it", async () => {
+    const text = "Fictional hand-over: the east pier's table is drawn.";
+    const { status, stdout, stderr } = await lead(["tides", "--brief", file("lead-brief.md", `${text}\n`)]);
+    expect(status, stderr).toBe(0);
+    expect(stdout.indexOf(text)).toBeGreaterThan(-1);
+    expect(stdout.indexOf(text)).toBeLessThan(stdout.indexOf("research show"));
+  });
+
+  it("refuses to be interactive or wear a persona, and a brief that isn't there", async () => {
+    const tried = await Promise.all([
+      lead(["tides", "--interactive"]),
+      lead(["tides", "--persona", "Morrow"]),
+      lead(["tides", "--brief", join(root, "nowhere.md")]),
+      lead([]),
+    ]);
+    for (const { status, stdout } of tried) expect([status, stdout]).toEqual([1, ""]);
+    expect(tried.map((r) => r.stderr)).toEqual([
+      expect.stringContaining("takes only --brief"),
+      expect.stringContaining("takes only --brief"),
+      expect.stringContaining("can't read the brief"),
+      expect.stringContaining("lead <area>"),
+    ]);
   });
 });
 
