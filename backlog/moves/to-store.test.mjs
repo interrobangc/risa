@@ -398,7 +398,8 @@ describe("backlog to-store", () => {
     it("while the hub is down: this machine can't tell what the others run (RISA-1827)", () => {
       commitPlans("a");
       const tip = originTip();
-      // Nothing listens on port 1.
+      // Its own home: the hub reads as down for a while after, by a file there. Nothing listens on port 1.
+      env.HOME = join(root, "outage-home");
       env.RISA_HUB_URL = "postgres://fleet@127.0.0.1:1/fleet";
       const r = backlog(["to-store"]);
       expect(r.err).toMatch(/couldn't read the fleet's claims \(.*\); nothing was written$/);
