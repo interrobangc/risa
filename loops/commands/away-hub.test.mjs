@@ -185,3 +185,64 @@ it("in its own project the named session's answer waits behind the user's too, a
   digest("orchard", { asks: [old] });
   expect(fleet("answer", "orchard", taken, AS_CARDED).status).toBe(1);
 });
+
+it("answers another project's asks from the main chat by the same rules, in that project's queue, and ends none", () => {
+  const file = join(main, "risa.json");
+  const before = readFileSync(file, "utf8");
+  const config = JSON.parse(before);
+  writeFileSync(file, JSON.stringify({ ...config, tool: { ...config.tool, self: true } }));
+  try {
+    awayOn();
+    digest("orchard", { shared: true });
+    const run = (/** @type {string} */ front, /** @type {string[]} */ args, more = {}) =>
+      runGroup("node", [new URL(front, import.meta.url).pathname, ...args], {
+        encoding: "utf8",
+        env: { ...env, RISA_CONFIG: file, RISA_ASKS_DIR: asksDirOf(main, {}), ...more },
+      });
+    const answer = (/** @type {string} */ id, /** @type {string} */ reply, more = {}) =>
+      run("./ask-front.ts", ["answer", `orchard/${id}`, reply], more);
+    const ofOrchard = (/** @type {string} */ id) => hub("asks.get", { project: "orchard", id }).ask;
+    const queued = (/** @type {string} */ project, /** @type {string} */ id) =>
+      (hub("answers.list", { project })[project]?.answers ?? []).filter(
+        (/** @type {any} */ e) => e.id === id,
+      );
+    const acceptedBy = { project: "bakery", session: "backlog" };
+
+    // A card: the named session's build waits in orchard's queue, behind any answer of the user's there.
+    const id = card("orchard");
+    const bakerys = hub("answers.list", { project: "bakery" }).bakery?.answers.length ?? 0;
+    expect(answer(id, "Steer").status).toBe(1);
+    expect(queued("orchard", id)).toEqual([]);
+    const taken = answer(id, "1");
+    expect(taken.status, taken.stderr).toBe(0);
+    expect(taken.stdout).toContain(`orchard/${id} accepted: ${AS_CARDED}`);
+    expect(ofOrchard(id).answeredAt ?? null).toBeNull();
+    expect(queued("orchard", id)).toMatchObject([{ reply: "1", acceptedBy }]);
+    expect(hub("answers.list", { project: "bakery" }).bakery?.answers.length ?? 0).toBe(bakerys);
+    expect(answer(id, "1").stderr).toMatch(/already waits to be applied/);
+
+    // Another backlog session of the main project isn't the one named for cards.
+    const sessions = join(main, ".loops", ".sessions");
+    writeFileSync(join(sessions, "backlog-pears.json"), JSON.stringify({ kind: "backlog", pid: 4343 }));
+    const extra = { RISA_SESSION_NAME: "backlog-pears", RISA_SESSION_PID: "4343" };
+    const other = card("orchard");
+    const refused = answer(other, "1", extra);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toMatch(/away mode/);
+    expect(queued("orchard", other)).toEqual([]);
+    expect(ofOrchard(other).answeredAt ?? null).toBeNull();
+
+    // Any other question says which session answered it, and one that waits for the user isn't dismissed.
+    const ask = { kind: "question", askedAt: at, topic: "pears-0", text: "Ripe?", options: ["yes", "no"] };
+    const plain = hub("asks.create", { project: "orchard", machine: "larder", ask }).id;
+    const done = run("./ask-front.ts", ["asks", "--done", `orchard/${plain}`]);
+    expect(done.status).toBe(1);
+    expect(done.stderr).toMatch(/away mode is on/);
+    expect(ofOrchard(plain).doneAt ?? null).toBeNull();
+    const said = answer(plain, "1");
+    expect(said.status, said.stderr).toBe(0);
+    expect(ofOrchard(plain)).toMatchObject({ answer: "yes", awayBy: acceptedBy });
+  } finally {
+    writeFileSync(file, before);
+  }
+});

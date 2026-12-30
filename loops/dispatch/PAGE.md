@@ -39,6 +39,10 @@ The door is light: `risa status`, the tender and `risa recover` load it on every
 - How a topic's items are read: a step asks `topic-items.ts`, which reads them in the tick's process and afresh each time, never by a child process. The store is fetched once a tick; `step-finish.ts` fetches it again and decides again just before it closes a topic, and `step-land-idle.ts` before it rotates an idle one.
 - How the hub stores a row: it is handed "the hub is down" as a value. The tick's hub calls share one connection, held in `tick.ts` (the store's `tick-hub.ts`) and closed as the tick ends.
 
+## A shared backlog chat
+
+A project whose key `backlog.shared` counts keeps no backlog session (RISA-1426). `step-shared.ts` reads that once a tick, and the keep-alive, the drain, the digest and the asks' fallback are handed the answer; a tick that can't read it goes by the last one told. A change, either way, is told the tick it is seen: the digest, the project's coordinator, then the main project's backlog session, each once. One told to only some of them is told again, or taken back when the key went back. A machine that has just taken the lead goes by the project's published digest, not its own state: another machine may have told a change meanwhile, or died with one half told (the digest's `sharing`). While it can't read that, it writes no digest over it. Whether the main one is live is the hub's to say, handed in (`mainChatLive`).
+
 ## Others must never
 
 - Read or write `.dispatch.json`, `.dispatch.lock`, `.dispatch.log`, `.watchdog.json`, `.dispatch-intent.json` or the incident file by path, or build those paths. _Mistake: fourteen files did._

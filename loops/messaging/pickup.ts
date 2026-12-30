@@ -98,7 +98,7 @@ import {
   writeNote,
 } from "./messages.ts";
 import type { Backoff } from "./inbox-sweep.ts";
-import { ALONE, SESSION_KEEP_MS, deliverSteps, forSession } from "./deliver-here.ts";
+import { ALONE, SESSION_KEEP_MS, deliverSteps, forReader, forSession } from "./deliver-here.ts";
 import type { Where } from "./deliver-here.ts";
 import { OUTBOX, drain, queueSigned } from "./outbox.ts";
 import { releaseWatchLock, takeWatchLock, watchLockOf, watcherLive } from "./watch-lock.ts";
@@ -119,7 +119,9 @@ export type PickupFacts = {
    * Where PROJECT's mail goes, by STORE (deliver-here.ts Where): whether this machine leads it, and the
    * machine whose running claim holds a session's topic. Throws when the claims can't be read.
    */
-  where: (store: ReturnType<typeof storeFor>, project: string, env: Env) => Where;
+  where: (store: ReturnType<typeof storeFor>, project: string, env: Env) => Omit<Where, "shared">;
+  /** Whether the project whose main checkout is MAIN shares the main backlog chat. Throws when it can't be told. */
+  shared: (main: string, env: Env) => boolean;
   liveSessions: LiveSessions;
   /** Whether MAIN's dispatcher runs. */
   dispatcherLive: (main: string) => boolean;
@@ -158,7 +160,7 @@ export const storeName = (config: Record<string, any>): string =>
 /**
  * One pickup of PROJECT's mail from the hub (pickupFromHub, its only route): no store is read
  * or written. A dry run reads and prints, writing neither side. FACTS says which sessions live on
- * this machine (asked only when a row names a session, or an empty session folder is found), NOW the time in ms, WHERE which rows are this machine's (deliver-here.ts; default: one machine alone). HUB is the hub call
+ * this machine (asked only when a row names a session, or an empty session folder is found), NOW the time in ms, WHERE which rows are this machine's (deliver-here.ts; default: one machine alone); a function is asked once the hub has answered, just before the rows are filed. HUB is the hub call
  * (default: hubCall with this machine's hub URL), STATEDIR viaHub's state folder (default
  * ~/.risa). A hub call that returns a promise makes the result one.
  */
@@ -183,7 +185,7 @@ export function pickup({
   stateDir?: string;
   liveSessions: LiveSessions;
   now?: number;
-  where?: Where;
+  where?: Where | (() => Where);
 }): PickupResult | Promise<PickupResult> {
   return pickupFromHub({ main, project, dryRun, out, env, hub, stateDir, liveSessions, now, where });
 }
@@ -212,7 +214,7 @@ export type PickupResult = {
  * box, for mailbox.file.
  */
 function sortEntries(
-  entries: any[],
+  rows: any[],
   {
     main,
     env,
@@ -237,6 +239,8 @@ function sortEntries(
     verified: Map<string, boolean>;
   },
 ) {
+  // A shared project's backlog rows are its coordinator's, from here to their mailbox.
+  const entries = rows.map((m) => forReader(m, where));
   // The backlog's rows too: they are taken where a backlog session is live.
   const here = entries.some((m) => m?.session) ? liveSessions(main, now) : new Set<string>();
   const steps = entryStep(entries, { live: here, now, where, machine });
@@ -462,7 +466,7 @@ export function pickupFromHub({
   stateDir?: string;
   liveSessions: LiveSessions;
   now?: number;
-  where?: Where;
+  where?: Where | (() => Where);
 }): PickupResult | Promise<PickupResult> {
   const call = hub ?? defaultHub(env as NodeJS.ProcessEnv);
   const dir = stateDir ?? cacheDir(env as NodeJS.ProcessEnv);
@@ -668,7 +672,7 @@ function pickRows({
   via: Via;
   liveSessions: LiveSessions;
   now?: number;
-  where: Where;
+  where: Where | (() => Where);
   moved: ReturnType<typeof movedBox>;
 }): PickupResult | Promise<PickupResult> {
   const at = now ?? Date.now();
@@ -710,7 +714,7 @@ function pickRows({
         env,
         liveSessions,
         now,
-        where,
+        where: typeof where === "function" ? where() : where,
         machine,
         moved: !!moved,
         dryRun,
@@ -996,7 +1000,7 @@ export async function pickupPass({
   };
   try {
     const store = storeFor(where.repo, { env: penv });
-    const mine = facts.where(store, project, penv);
+    const mine = () => ({ ...facts.where(store, project, penv), shared: facts.shared(main, penv) });
     const call = withRetry(hub ?? defaultHub(penv as NodeJS.ProcessEnv), {
       delays: [2, 5],
       budgetMs: 15_000,

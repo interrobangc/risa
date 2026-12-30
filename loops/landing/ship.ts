@@ -90,7 +90,14 @@ export async function runShip(
     for: forId,
     handed,
   }: {
-    handed: { asker: string; urgentTopic: string; cli: string; send: Send };
+    handed: {
+      asker: string;
+      urgentTopic: string;
+      cli: string;
+      send: Send;
+      /** Whether the main backlog chat is live, for the project of an asks folder that shares it; null: it doesn't. */
+      sharedChat?: (asks: string) => boolean | null;
+    };
     dryRun?: boolean;
     from?: string;
     at?: string;
@@ -172,7 +179,8 @@ export async function runShip(
     // in the first hook leaves a record a plain re-run resumes at that phase.
     if (record && JSON.stringify(record) !== JSON.stringify(rec)) writeRecord(dir, rec);
     const project = { name: config.name, cmd: toolCmd.prd };
-    const push = by === "coordinator" ? await headlessPush(asks) : null;
+    const push =
+      by === "coordinator" ? await headlessPush(asks, {}, handed.sharedChat?.(asks) ?? null) : null;
     for (const name of next.run) {
       const phase = PHASES.find((p) => p.name === name) as { name: string; hook: string | null };
       const hook = phase.hook;

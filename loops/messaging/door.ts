@@ -33,6 +33,7 @@ export {
   isShownTo,
   listMessages,
   listMessagesHere,
+  mailMoved,
   markDelivered,
   markDone,
   markDoneHere,

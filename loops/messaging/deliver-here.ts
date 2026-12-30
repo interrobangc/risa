@@ -10,6 +10,9 @@
 //   any other session                     a machine where it is live
 //   no session                            the lead
 //
+// In a project that shares the main backlog chat (agent-roles-2) a row for `backlog` is one for `coordinator`
+// (readerOf), a `keep` one too: it is judged as any other row for the coordinator, wherever it was sent.
+//
 // A row nobody took in SESSION_KEEP_MS is dropped by the lead, when it is for a named session or is a `keep`
 // row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader.
 
@@ -32,10 +35,25 @@ export type Where = {
   lead: boolean;
   /** The machine whose running claim holds SESSION's topic, an orchestrator's or a planner's; null: none, or no topic. */
   holderOf: (session: string) => string | null;
+  /**
+   * Whether the project shares the main backlog chat: it has no backlog session, and its coordinator reads for one.
+   * null: not known, so whose a row for `backlog` is isn't either, and it is left on the hub.
+   */
+  shared: boolean | null;
 };
 
 /** One machine alone, or a reader with nothing to go on: it leads, and no claim names a holder. */
-export const ALONE: Where = { lead: true, holderOf: () => null };
+export const ALONE: Where = { lead: true, holderOf: () => null, shared: false };
+
+/** The session ROW is for: `coordinator` for a `backlog` row of a project that shares the main chat, else its own. */
+export const readerOf = (row: Row, { shared }: Pick<Where, "shared">): string | null =>
+  shared && row.session === "backlog" ? "coordinator" : (row.session ?? null);
+
+/** ROW as its reader's: one sent on to the coordinator is no longer kept for its sender's machine. */
+export function forReader<R extends Row>(row: R, where: Pick<Where, "shared">): R {
+  const session = readerOf(row, where);
+  return session === (row.session ?? null) ? row : { ...row, session, keep: false };
+}
 
 /**
  * Whether MACHINE takes ROW: HOLDER is the machine whose running claim holds its topic (null: none), LIVE
@@ -81,6 +99,7 @@ export function deliverSteps(
   }: { live: ReadonlySet<string>; now: number; machine?: string; where?: Where },
 ): ("copy" | "leave" | "drop")[] {
   return rows.map((row) => {
+    if (where.shared === null && row.session === "backlog") return "leave";
     const holder = row.keep !== true && forSession(row) ? where.holderOf(row.session ?? "") : null;
     if (deliverHere({ row, machine, holder, live, lead: where.lead })) return "copy";
     return dropDue({ row, lead: where.lead, now }) ? "drop" : "leave";

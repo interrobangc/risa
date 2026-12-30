@@ -34,6 +34,8 @@
 
 **Line limit:** `checks.lineLimit` (600). `lines:check` only warns, on a code file a change takes past it; `risa land` files the split. Both run only where package.json has `lines:check`. `checks.off` skips Risa's checks (`line-limit`, `runtime-deps`, `tests-beside`, `silent-catch`).
 
+**Shared backlog chat:** `backlog.shared` (`true`; default off): the project keeps no backlog session of its own; Risa's own project's chat brings the user its questions, and its backlog mail goes to its coordinator. It counts within a minute of reaching the main checkout, and only with a hub, an inbox store, asks and mail on the hub, and a `tool.self` repo in the machine config. Refused beside `tool.self`. Take it out before an older release, which refuses it.
+
 **Card gate:** `planning.card` (`false`: off).
 
 **Services:** `risa doc services "Declaring and opting in"`.

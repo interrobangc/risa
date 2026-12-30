@@ -11,7 +11,7 @@ import { JOB_USAGE, JobRefusal, jobCommand, jobOver, readRecord, runToExit } fro
 import { foregroundWait, keepsOneWait, startAgent } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { jobWatch } from "./job-watch.ts";
-import { leaveLease, queued, queuedThen, underLease } from "./queued-job.ts";
+import { callersLease, leaveLease, queued, queuedThen } from "./queued-job.ts";
 
 const USAGE = `usage: risa job ${JOB_USAGE} | watch --for <condition> --tell <role> [--label L] [--note "<text>"] [--blocked "<step>" --meanwhile "<work>"] [-- <command…>] | watch --stop-for <session> | watch --stop-from <worktree> | agent [--label L] [--model M] [--then "<cmd>"] -- "<prompt>"`;
 
@@ -68,7 +68,7 @@ function main(given: string[]): number {
     wrap: (cmd) => {
       const wrapped = wrapTooling(cmd, env, cwd);
       const inQueue = queued(cmd, wrapped ?? cmd, env, cwd, rearm);
-      if (inQueue && !underLease(env, cwd))
+      if (inQueue && !callersLease(env, cwd))
         console.error(
           "a heavy check: it waits its turn for a check lease first (`risa status` names the holders)",
         );

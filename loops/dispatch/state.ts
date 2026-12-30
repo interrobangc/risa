@@ -7,6 +7,7 @@ import { landingDirOf } from "../landing/door.ts";
 import { waveFiles } from "../scheduling/door.ts";
 import type { PauseState, SelfEnd, StandingRun, SwapEnded } from "../scheduling/door.ts";
 import type { DigestState, MachineState } from "../fleet/door.ts";
+import type { SharedState } from "./step-shared.ts";
 import type { ContextEntry } from "./dispatch-context.ts";
 import type { StuckEntry } from "./dispatch-stuck.ts";
 import type { KeepState, ToldLimit } from "./keep-alive.ts";
@@ -95,6 +96,9 @@ export type DispatchState = PauseState & {
   /** The last lead step's answer: who said it, whether this machine led (null: no lease in use), and what it said. */
   lead?: LeadState;
   fleet?: DigestState;
+  /** Whether the project shares the main backlog chat, as last told, and why its key doesn't count, as last said (step-shared.ts). */
+  shared?: SharedState;
+  sharedWhy?: string;
   machine?: MachineState;
   resume?: { claimed?: Record<string, Claim> };
   finish?: { reported?: string[] };

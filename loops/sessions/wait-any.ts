@@ -344,6 +344,9 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   const begin = (thing: Thing) => children.push(start(thing, env, () => wake()));
   const standing = (kind: "messages" | "relay", title: string, args: string[]) =>
     begin({ key: kind, kind, ids: [], title, args, at: 0, over: false });
+  /** Whether other sessions' questions are this one's to relay. */
+  const relays = session === "backlog" && (record ? record.kind === "backlog" : true);
+  let unlisted = false;
   const missed = new Set<string>();
   let readAll = true;
   let over = false;
@@ -354,9 +357,17 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
       asks = await questions(scan, readAll);
       readAll = false;
     } catch (e) {
-      if (!hubOut(e)) throw e;
       // The hub is down: its waits ride it out, and the next look reads all it missed.
       readAll = true;
+      if (!hubOut(e)) {
+        // One that can't be read here must not silence the relay, which brings other projects' too: said once.
+        if (!relays) throw e;
+        if (!unlisted)
+          console.error(
+            `wait any: this session's own questions can't be listed (${(e as Error).message}): waiting on the rest`,
+          );
+        unlisted = true;
+      }
     }
     // The wait ended while the hub was read: nothing more is started.
     if (over) return;
@@ -385,7 +396,7 @@ async function waitAny(main: string, timeoutS: number | null): Promise<number> {
   let broke: unknown = null;
   try {
     standing("messages", "a message", ["commands/message-front.ts", "messages", "--wait", "--main", main]);
-    if (session === "backlog" && (record ? record.kind === "backlog" : true))
+    if (relays)
       standing("relay", "other sessions' questions to relay", ["commands/ask-front.ts", "asks", "--watch"]);
     let lookAt = 0;
     let looking = false;

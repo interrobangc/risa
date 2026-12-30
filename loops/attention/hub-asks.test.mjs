@@ -6,6 +6,8 @@ import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MIGRATIONS_DIR, connect, migrate, migrationFiles } from "../store/hub-db.ts";
+import { storeFor, storeHooks } from "./asks-store.ts";
+import { answerAsk } from "./asks.ts";
 import { asksSchema } from "./hub-asks.ts";
 import { OPS, runOp } from "../store/hub-ops.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
@@ -125,6 +127,41 @@ describe("asks.archive and asks.list", () => {
       machine: "range",
       archived: false,
     });
+  });
+});
+
+describe("the store by project (storeFor, RISA-1426)", () => {
+  it("lists, reads and changes another project's rows, a second answer refused, and files none", async () => {
+    await op("asks.create", { project: "undercroft", machine: "galley", ask: question("Hot?") });
+    // The store calls the hub as a plain function: its rows are read ahead, and what it writes is run after.
+    const row = await op("asks.get", { project: "undercroft", id: "a1" });
+    /** @type {any} */ let wrote = null;
+    const hub = (/** @type {string} */ name, /** @type {any} */ a) => {
+      expect(a.project).toBe("undercroft");
+      if (name === "asks.list") return [row];
+      if (name === "asks.get") return a.id === "a1" ? row : null;
+      wrote = { name, a };
+      return { ok: true };
+    };
+    const store = storeFor({ project: "undercroft" }, { hub });
+    expect(store.list().map((s) => s.ask.text)).toEqual(["Hot?"]);
+    expect(store.read("a1")?.ask.machine).toBe("galley");
+    expect(store.read("a2")).toBeNull();
+    expect(() => store.change("a2", (a) => a)).toThrow("no ask undercroft/a2");
+    expect(() => store.create({ kind: "question" })).toThrow(/no ask is filed for undercroft/);
+
+    store.change("a1", (a) => ({ ...a, answer: "rye", answeredAt: "2026-12-01T09:00:00.000Z" }));
+    expect(await op(wrote.name, wrote.a)).toEqual({ ok: true, rev: 2 });
+    const answered = await op("asks.get", { project: "undercroft", id: "a1" });
+    expect(answered.ask.answer).toBe("rye");
+    storeHooks.hub = () => answered;
+    try {
+      expect(() => answerAsk({ project: "undercroft" }, "a1", "spelt")).toThrow(
+        "undercroft/a1 is already answered: rye",
+      );
+    } finally {
+      delete storeHooks.hub;
+    }
   });
 });
 

@@ -17,7 +17,15 @@
 import { thisMachine } from "../store/live-backend.ts";
 import { rankAsks } from "./ask-list.ts";
 import type { AskFacts } from "./ask-list.ts";
-import { DISPATCHER_SESSIONS, awaitsAnswer, fromHere, needsUser, openNotice, toldAt } from "./ask-record.ts";
+import {
+  BLOCKS,
+  DISPATCHER_SESSIONS,
+  awaitsAnswer,
+  fromHere,
+  needsUser,
+  openNotice,
+  toldAt,
+} from "./ask-record.ts";
 import type { Ask } from "./ask-record.ts";
 import { pushLine } from "./reach-text.ts";
 
@@ -176,6 +184,29 @@ export function relayPlan(
     .filter((a) => a.kind === "report" && !a.doneAt && !openNotice(a))
     .map((a) => (isStale(a, now) ? { ...a, stale: true } : a));
   return { questions, reports };
+}
+
+/** Everyone there: another project's question held for its coordinator or tender is held until its time ends. */
+export const ALL_THERE: Live = { goBetween: true, tender: true, coordinator: true };
+
+/** One question before another across projects: by urgency, a notice last, then the older. */
+const sooner = (x: Ask, y: Ask): boolean => {
+  const order = (a: Ask) => (a.urgency ? BLOCKS.indexOf(a.urgency) : BLOCKS.length);
+  return order(x) - order(y) < 0 || (order(x) === order(y) && Date.parse(x.askedAt) < Date.parse(y.askedAt));
+};
+
+/** The relay lists of several projects as one, each keeping its own order; one alone stays as it is. */
+export function joinPlans([first, ...rest]: [RelayPlan, ...RelayPlan[]]): RelayPlan {
+  return rest.reduce((all, plan) => {
+    const [left, right] = [[...all.questions], [...plan.questions]];
+    const questions: Ask[] = [];
+    while (left.length && right.length)
+      questions.push(sooner(right[0]!, left[0]!) ? right.shift()! : left.shift()!);
+    const reports = [...all.reports, ...plan.reports].sort(
+      (x, y) => Date.parse(x.askedAt) - Date.parse(y.askedAt),
+    );
+    return { questions: [...questions, ...left, ...right], reports };
+  }, first);
 }
 
 /** An open question as the ranking and the relay judge it: how urgent, why, and whether to push it now. */

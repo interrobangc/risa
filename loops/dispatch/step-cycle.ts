@@ -13,11 +13,11 @@ import { stepDoor } from "./step-door.ts";
 import type { Step } from "./step.ts";
 
 /** Not while the work switch is off, as the keep-alive opens nothing then. Returns whether it cycled one. */
-export const cycleStep: Step<{ drain: Drain }> = {
+export const cycleStep: Step<{ drain: Drain; shared: boolean }> = {
   name: "release-cycle",
   runs: ({ dryRun, paused, notLead, hubDown }) => !dryRun && !paused && !notLead && !hubDown,
   fails: "said",
-  step(facts, { drain }, say) {
+  step(facts, { drain, shared }, say) {
     const { p, g, env } = facts;
     const { now, work } = g.facts;
     if (work?.on === false || drain.state !== "normal" || !sessionsKept(env)) return false;
@@ -43,7 +43,7 @@ export const cycleStep: Step<{ drain: Drain }> = {
       sessions: p.sessions,
       ...cycleLandings({ main: p.main, env, landingDir: p.landing }),
       env,
-      kinds: keptKinds(env, { hub: hubConfigured(env) }),
+      kinds: keptKinds(env, { hub: hubConfigured(env), shared }),
       out: say,
       run,
     });

@@ -74,7 +74,9 @@ For the main backlog session, through which the other sessions' questions reach 
 4. **Push only a question `--relay` marks push,** with the push line it prints, then `risa asks --relayed <id> --pushed`. One you hold back rather than show at once is pushed and marked the same way.
 5. **Record the user's pick:** `risa answer <id> <option>`. Never answer a marked question without it.
 
-**The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. Check one marked stale against `risa status` and the registry (`risa backlog prd list`) first: one the state has moved past, dismiss with `risa asks --done <id>`.
+**A question named `<project>/<id>`** is one of another project that shares this backlog session. Take it through the same steps by that name (`risa asks --relayed <project>/<id>`, `risa answer <project>/<id> <option>`), but never settle it: that is its coordinator's. Ask that coordinator for what the question leaves open (`risa message <project> --to coordinator "<text>"`).
+
+**The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. Check one marked stale against `risa status` and the registry (`risa backlog prd list`) first: one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
 **While the user writes from the console** (a message printed `from the user (console)`, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`, never AskUserQuestion. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 

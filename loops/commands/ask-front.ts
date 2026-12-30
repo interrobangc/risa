@@ -122,6 +122,11 @@
 //                                     once it no longer is), or whose relay turned overdue; never
 //                                     on a timer. One filed since the last watch exited 0 (in the
 //                                     gap before this one started) is printed at once (RISA-1787)
+//   In a backlog chat of the main project (agent-roles-2, shared-asks.ts), `--show`, `--relayed`, `--done` and
+//                                     `answer` take `<project>/<id>` too, an ask of a project that shares the
+//                                     chat (its `backlog.shared`); the main one's --relay, --short and --watch bring
+//                                     those projects' asks as well, each under that name (in --json: its
+//                                     `project`, and `unread` for a project that couldn't be read)
 //   answer <id> <option number or text…> [--settled]   (refused on a defaulted ask); --settled:
 //                                     a triager settles it (`settled: true`, listed as decided for
 //                                     you), refused on a question marked as needing the user, save
@@ -185,13 +190,14 @@
 import {
   AskError,
   answerAsk,
+  askNamed,
   getAsk,
   hubOut,
   queueEntries,
   resolveReply,
   waitAsk,
 } from "../attention/door.ts";
-import type { Ask } from "../attention/door.ts";
+import type { Ask, AsksAt } from "../attention/door.ts";
 import { toolCmd } from "../config/config.ts";
 import { kindOfName } from "../roles/door.ts";
 import { COORDINATOR, factsPaths } from "../sessions/door.ts";
@@ -200,6 +206,7 @@ import { dirOf, fail, nowOf } from "./ask-args.ts";
 import { askerHeadless, pushLabel, whoIsLiveIn, windowsOf } from "./ask-facts.ts";
 import { asks } from "./asks-front.ts";
 import { AwayRefusal, awayMarks } from "./away-answer.ts";
+import { answerAt } from "./shared-asks.ts";
 
 /** `ask --wait`: attention/listen.ts waitAsk with this command's own helpers. */
 async function wait(dir: string, id: string, timeout: string | undefined) {
@@ -229,14 +236,15 @@ const callerRole = (name: string | undefined) =>
  */
 async function answer(argv: string[]) {
   const settled = argv.includes("--settled");
-  const [id, ...words] = argv.filter((w) => w !== "--settled");
-  if (!id || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
+  const [word, ...words] = argv.filter((w) => w !== "--settled");
+  if (!word || !words.length) fail(`usage: ${toolCmd.prd} answer <id> <option number or text> [--settled]`);
   const dir = dirOf();
+  const { at, id } = answerAt(word, settled, { dir });
   const by = callerRole(process.env.RISA_SESSION_NAME);
   const coordinated = settled && (by === "coordinator" || (by === "backlog" && whoIsLiveIn(dir).coordinator));
   const reply = words.join(" ");
-  const ask = getAsk(dir, id);
-  // The marks of a session's answer in away mode; a card not its to answer is refused here.
+  const ask = getAsk(at, id);
+  // The marks of a session's answer in away mode, in another project's queue too; a card not its to answer is refused here.
   const marks = ask
     ? awayMarks({
         main: factsPaths(dir).main,
@@ -245,27 +253,39 @@ async function answer(argv: string[]) {
         answer: resolveReply(ask.options, reply.trim()),
       })
     : {};
-  if (ask && marks.acceptedBy && (await acceptQueued(dir, ask, reply, marks.acceptedBy))) return;
-  const a = answerAsk(dir, id, reply, {
+  if (ask && marks.acceptedBy && (await acceptQueued(dir, at, ask, reply, marks.acceptedBy))) return;
+  const a = answerAsk(at, id, reply, {
     now: nowOf(),
     ...marks,
     ...(settled ? { settled, by, coordinated } : {}),
   });
-  console.log(`${a.id} ${settled ? "settled" : marks.acceptedBy ? "accepted" : "answered"}: ${a.answer}`);
+  const how = settled ? "settled" : marks.acceptedBy ? "accepted" : "answered";
+  console.log(`${askNamed(at, a.id)} ${how}: ${a.answer}`);
 }
 
-/** Files the acceptance of card ASK where the user's own answers wait, and says so; false: nowhere, in a project with no inbox store. */
-async function acceptQueued(dir: string, ask: Ask, reply: string, by: ProjectSession): Promise<boolean> {
+/**
+ * Files the acceptance of card ASK, kept at AT, where the user's own answers to its project wait, and says so; false:
+ * nowhere, in a project with no inbox store.
+ */
+async function acceptQueued(
+  dir: string,
+  at: AsksAt,
+  ask: Ask,
+  reply: string,
+  by: ProjectSession,
+): Promise<boolean> {
   const { fileAcceptance } = await import("./fleet-verbs.ts");
   const { FleetError } = await import("./fleet-view.ts");
+  const name = askNamed(at, ask.id);
   try {
-    const n = fileAcceptance({ main: factsPaths(dir).main, env: process.env }, ask, reply, by);
+    const project = typeof at === "string" ? null : at.project;
+    const n = fileAcceptance({ main: factsPaths(dir).main, env: process.env }, ask, reply, by, project);
     if (n === null) return false;
     const words = resolveReply(ask.options, reply.trim());
-    console.log(`${ask.id} accepted: ${words} (entry ${n}: the dispatcher applies it within about a tick)`);
+    console.log(`${name} accepted: ${words} (entry ${n}: the dispatcher applies it within about a tick)`);
     return true;
   } catch (e) {
-    if (e instanceof FleetError) fail(`${ask.id}: ${e.message}`);
+    if (e instanceof FleetError) fail(`${name}: ${e.message}`);
     throw e;
   }
 }

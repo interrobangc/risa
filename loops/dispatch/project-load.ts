@@ -36,6 +36,7 @@ export type FleetDigest = Pick<
       typeof import("../fleet/door.ts"),
       | "digestBuilds"
       | "digestsNow"
+      | "publishedDigest"
       | "machineStep"
       | "machineRecordOf"
       | "machinesNow"
@@ -103,6 +104,7 @@ async function loadFleet(door: typeof import("../fleet/door.ts")) {
     targetOf: door.targetOf,
     digestBuilds: door.digestBuilds,
     digestsNow: door.digestsNow,
+    publishedDigest: door.publishedDigest,
     answersStep,
     applyRanks: scheduling.applyRanks,
     ranksNow: scheduling.ranksNow,

@@ -20,7 +20,10 @@ import {
   digestDue,
   digestHashes,
   digestOf,
+  DigestError,
   digestStep,
+  digestsNow,
+  publishedDigest,
   digestText,
   parseDigest,
   statusFileFor,
@@ -389,6 +392,17 @@ describe("digestDue", () => {
     expect(digestDue(written, askChanged, later(URGENT_MS - 1))).toBeNull();
   });
 
+  it("says a project shares the main backlog chat only when it does, and a change of it is urgent", () => {
+    const shared = digestOf(input({ shared: true, sharedWith: "oven" }));
+    expect([shared.shared, shared.sharedWith, "shared" in d]).toEqual([true, "oven", false]);
+    const sharing = { on: true, main: "oven", at: NOW };
+    expect(parseDigest(digestText(digestOf(input({ shared: true, sharing }))), "f")).toMatchObject({
+      sharing,
+    });
+    expect(digestDue(written, shared, later(URGENT_MS))).toBe("urgent");
+    expect(digestDue({ at: NOW, ...digestHashes(shared) }, d, later(URGENT_MS))).toBe("urgent");
+  });
+
   it("changed: anything but `at` changed and 5 minutes passed", () => {
     expect(digestDue(written, itemsChanged, later(CHANGED_MS - 1))).toBeNull();
     expect(digestDue(written, itemsChanged, later(CHANGED_MS))).toBe("changed");
@@ -416,6 +430,39 @@ describe("digestStep against a temp bare store", () => {
     reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
   });
   afterAll(() => removeTemp(root));
+
+  it("publishedDigest reads the one there is now, whatever was fetched, and throws where it can't", () => {
+    const other = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-c") } });
+    const put = (/** @type {string} */ text) =>
+      store.write("mill.status.json", () => text, "mill", { log: () => {} });
+    const at = (/** @type {string} */ now) => JSON.stringify({ v: 1, project: "mill", at: now });
+    const read = (over = {}) => publishedDigest({ store: { ...other, ...over }, project: "mill" });
+    expect(read()).toBeNull();
+    for (const now of ["one", "two"]) {
+      put(at(now));
+      expect(read()?.at).toBe(now);
+    }
+    expect(() => read({ renew: () => false })).toThrow(/fetched/);
+    const unread = (/** @type {string} */ file, /** @type {any} */ opts) => {
+      if (file !== "mill.status.json") return other.read(file, opts);
+      if (opts.strict) throw new Error("git show failed");
+      return null;
+    };
+    expect(() => read({ read: unread })).toThrow("git show failed");
+    put("{");
+    expect(() => read()).toThrow(DigestError);
+  });
+
+  it("publishedDigest asks the hub anew, past what a list just read", () => {
+    const marker = JSON.stringify({ v: 1, kinds: ["digests"] });
+    const moved = { read: () => marker, names: () => [], renew: () => expect.fail("fetched") };
+    let now = "one";
+    const hub = () => [{ key: "mill", record: { v: 1, project: "mill", at: now } }];
+    expect(digestsNow({ store: moved, hub }).mill?.at).toBe("one");
+    now = "two";
+    expect(publishedDigest({ store: moved, project: "mill", hub })?.at).toBe("two");
+    expect(publishedDigest({ store: moved, project: "well", hub })).toBeNull();
+  });
 
   /** One step at NOW+MS with the digest INPUT builds; how often build ran. */
   const step = (/** @type {any} */ state, /** @type {number} */ ms, over = {}, opts = {}) => {
