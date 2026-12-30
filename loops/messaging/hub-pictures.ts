@@ -19,7 +19,7 @@ export const MAX_PICTURES = 4;
 export const MAX_PICTURE_BYTES = 2 * 1024 * 1024;
 export const MAX_WAITING_BYTES = 100 * 1024 * 1024;
 /** The first release whose dump of the hub leaves the pictures out. */
-export const PICTURES_SINCE = "0.64.0";
+export const PICTURES_SINCE = "0.65.0";
 /** The most bytes of a picture one call gives. */
 const PIECE_BYTES = 256 * 1024;
 /**

@@ -87,12 +87,12 @@ describe("a message with pictures", () => {
     async (who, add, move) => {
       const project = await switchedProject(db);
       const on = (/** @type {string} */ release) => [JSON.stringify({ release })];
-      await db.query(add, on("0.63.1"));
+      await db.query(add, on("0.64.9"));
       const m = pictured([png()], { project });
       const { state, reason } = await send(m);
       const text = await call("console.send", envelope({ project }));
       await db.query(move, on(PICTURES_SINCE));
-      expect([state, [reason]]).toEqual(["refused", lineWith(who, "0.63.1", PICTURES_SINCE)]);
+      expect([state, [reason]]).toEqual(["refused", lineWith(who, "0.64.9", PICTURES_SINCE)]);
       expect([await kept(m.e.id), text.state]).toEqual([[], "queued"]);
       expect((await send(pictured([png()], { project }))).state).toBe("queued");
     },
