@@ -2090,6 +2090,20 @@ describe("ci cancel", () => {
     }
   });
 
+  it("a wait whose note can't be written ends without a throw, and its folder unread counts as waited for (RISA-5797)", () => {
+    const main = tempDir("ci-waits-");
+    try {
+      // A file where the folder goes: nothing is written, read or removed under it.
+      mkdirSync(join(main, ".loops"));
+      writeFileSync(join(main, ".loops/.ci-waits"), "");
+      const waits = runWaits(main);
+      expect(waits.hold(7)).not.toThrow();
+      expect(waits.others(7)).toBe(true);
+    } finally {
+      removeTemp(main);
+    }
+  });
+
   it("drops the commit's ci/ ref no run started for, and no other commit's (RISA-3172)", async () => {
     const w = cancelWorld([]);
     const git = w.io.git;
