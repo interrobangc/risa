@@ -43,7 +43,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { limitOf, msLeft } from "../shared/deadline.ts";
 import { tickRead } from "../shared/tick-memo.ts";
-import { clearLocks, endable } from "./ref-writer.ts";
+import { clearLocks, endable } from "../shared/ref-writer.ts";
 
 /** Pushes tried before a write gives up: about 11 s of backoff, past a busy fleet's burst. */
 export const TRIES = 7;
@@ -320,7 +320,7 @@ export function cloneOf(
         killSignal: sure && !gently ? "SIGKILL" : "SIGTERM",
       });
     } catch (e) {
-      if (gently) clearLocks(e, { dir, ref: TRACKING, began, sleep: sleepSync });
+      if (gently) clearLocks(e, { dir, ref: TRACKING, began });
       throw e;
     } finally {
       if (fd !== null) closeSync(fd);

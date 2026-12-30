@@ -3,6 +3,7 @@
 // it left is cleared, as that would fail every later fetch.
 import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { sleep as pause } from "./processes.ts";
 
 /** How long git has from the TERM until the KILL. */
 const ENDS_IN_S = 2;
@@ -44,10 +45,15 @@ export const endable = (args: string[]): [string, string[]] => [
   ["-c", SHELL, "ref-writer", "git", ...args],
 ];
 
-/** After a failure E of one run from BEGAN (ms) in the bare repo DIR: the locks of REF it left are cleared, where it was ended by the KILL. */
+/** After a failure E of one run from BEGAN (ms) in the repo whose git folder is DIR: the locks of REF it left are cleared, where it was ended by the KILL. */
 export function clearLocks(
   e: unknown,
-  { dir, ref, began, sleep }: { dir: string; ref: string; began: number; sleep: (ms: number) => void },
+  {
+    dir,
+    ref,
+    began,
+    sleep = pause,
+  }: { dir: string; ref: string; began: number; sleep?: (ms: number) => void },
 ): void {
   if ((e as { status?: unknown } | null)?.status !== KILLED) return;
   const seen = [`${ref}.lock`, "packed-refs.lock"].flatMap((name) => {
@@ -58,7 +64,13 @@ export function clearLocks(
   });
   if (!seen.length) return;
   sleep(LEFT_MS);
-  for (const { file, stamp } of seen) if (stampOf(file)?.stamp === stamp) rmSync(file, { force: true });
+  for (const { file, stamp } of seen)
+    try {
+      if (stampOf(file)?.stamp === stamp) rmSync(file, { force: true });
+    } catch (fault) {
+      // The caller's failure is git's, E: this one is only said.
+      console.error(`warning: a killed git's lock ${file} is left: ${(fault as Error).message}`);
+    }
 }
 
 const stampOf = (file: string) => {

@@ -21,6 +21,8 @@ import type {
 } from "../build/door.ts";
 import { newRules } from "../build/door.ts";
 import { idleDownTopics, sessionsDirFor } from "../sessions/door.ts";
+import { clearLocks, endable } from "../shared/ref-writer.ts";
+import { sh } from "../shared/shell-word.ts";
 import { type Asked, Ended, captured } from "./rm-read.ts";
 
 // The programs a start runs, each by a path written out: the fixtures' walk of what a script reaches reads them here.
@@ -307,8 +309,12 @@ export function sideOf(a: Asked, repo: string): string[] {
 /** How long one git call may wait for origin, as the dispatcher's own checkout check has it (fleet/ready.ts). */
 const ORIGIN_MS = 60_000;
 
-/** BRANCH fetched from MAIN's origin: true, false when there is no origin or it has none, or why that can't be told. */
-function fetchBranch(main: string, branch: string): boolean | { unread: string } {
+/** BRANCH fetched from MAIN's origin in MS: true, false when there is no origin or it has none, or why that can't be told. */
+export function fetchBranch(
+  main: string,
+  branch: string,
+  ms: number = ORIGIN_MS,
+): boolean | { unread: string } {
   const ask = (args: string[]) =>
     spawnSync("git", ["-C", main, ...args], { encoding: "utf8", timeout: ORIGIN_MS, killSignal: "SIGKILL" });
   const failed = (r: ReturnType<typeof ask>) => ({
@@ -325,8 +331,20 @@ function fetchBranch(main: string, branch: string): boolean | { unread: string }
   if (url.status === 2) return false;
   if (url.signal) return killed(url);
   if (url.status !== 0) return failed(url);
-  const got = ask(["fetch", "--quiet", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]);
+  const ref = `refs/remotes/origin/${branch}`;
+  const spec = `+refs/heads/${branch}:${ref}`;
+  const began = Date.now();
+  const [cmd, words] = endable(["-C", main, "fetch", "--quiet", "origin", spec]);
+  const got = spawnSync(cmd, words, { encoding: "utf8", timeout: ms });
   if (got.status === 0) return true;
+  if ((got.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT") {
+    clearLocks(got, { dir: join(main, ".git"), ref, began });
+    // Each try starts the fetch over, so one that is only slow never gets there by trying again (RISA-5586).
+    const byHand = `git -C ${sh(main)} fetch origin ${sh(spec)}`;
+    return {
+      unread: `its fetch took over ${ms / 1000} s; where origin answers, but slowly, let this end first: ${byHand}`,
+    };
+  }
   if (got.signal) return killed(got);
   // git ends a fetch alike for a branch that isn't there and an origin that isn't: ls-remote exits 2 for the first.
   const heads = ask(["ls-remote", "--exit-code", "origin", `refs/heads/${branch}`]);
