@@ -163,7 +163,7 @@ export async function sideBySide(
   /** The code review passed on the user's word alone, which `land` is then told. */
   let onTheirWord = false;
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
-    // What it reads first holds this process: the other checks are started before it (RISA-5849).
+    // What it reads first holds this process: the other checks are started before it (RISA-5958).
     await nextTurn();
     const go = codeGo(f.records, topic, tip, trunk, a.dir);
     const { round, goals } = go.record ?? {};

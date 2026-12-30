@@ -264,7 +264,7 @@ describe("codeGo: a wave of Markdown and the durations table, with no code revie
   });
 });
 
-// A standing topic keeps every review it had: the landed ones are told stale at once (RISA-5849).
+// A standing topic keeps every review it had: the landed ones are told stale at once (RISA-5958).
 describe("codeGo: a standing topic's landed reviews", () => {
   const DOCS = "\\.md$";
   /** A topic whose N waves were each reviewed and landed, then DO's commits on top. */
@@ -302,6 +302,10 @@ describe("codeGo: a standing topic's landed reviews", () => {
 
   it("still cover a tip with only docs since", () => {
     const s = standing(3);
+    // The newest review is of a tip this one doesn't build on: the older go is asked past it.
+    s.git("checkout", "-q", "-b", "elsewhere");
+    s.code(s.commit("else.ts", "x"), "blockers");
+    s.git("checkout", "-q", `prd/${TOPIC}`);
     const { go } = asked(s, s.commit("notes.md", "a note"));
     expect(go).toMatchObject({ ok: true, record: { tip: s.waves[2] } });
   });

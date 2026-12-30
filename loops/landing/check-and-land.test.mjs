@@ -13,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
 import { recordVerdict } from "../review/door.ts";
 import { FIXTURE_CONFIG, sampleFoldersConfig } from "../test-support/config-fixture.mjs";
@@ -21,7 +21,7 @@ import { scaledWait } from "../test-support/test-limits.mjs";
 import { alive, copyFixture, runGroup, runShort, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 import { callerSession } from "../sessions/door.ts";
 import { checkAndLand, goalsIn } from "./check-and-land.ts";
-import { expectedOf } from "./check-prepare.ts";
+import { expectedOf, tookLine } from "./check-prepare.ts";
 import { landingLive } from "./landing-tree.ts";
 import { tellClash } from "./trunk-watch.ts";
 
@@ -307,21 +307,35 @@ describe("side by side", () => {
     });
   });
 
-  it("the GitHub tests and Codex are started before the code review's records are read (RISA-5849)", async () => {
+  it("the GitHub tests and Codex are started before the earlier reviews are gone through", async () => {
     const go = { kind: "code", verdict: "go", why: "holds up", topic: "t", tip: tip(), round: 1 };
     recordVerdict(env.RISA_SKEPTIC_DIR, go);
-    // Read in the landing's own process, which it holds: only what was started before can have begun.
-    const seen = [];
-    const goals = () => {
-      const until = Date.now() + scaledWait(5_000);
-      while (!(calls().includes("tests") && calls().includes("review")) && Date.now() < until)
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-      seen.push(...calls());
-      return [];
-    };
-    const r = await land(["--stop-at-ready"], { goals });
-    expect(r.code, r.text).toBe(0);
-    expect(seen).toEqual(expect.arrayContaining(["tests", "review"]));
+    commit(wt, "src/two.txt", "two, again\n");
+    // Git, asked first of the reviewed commit, holds the landing until both have begun, or its time is up.
+    const real = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
+    const seen = join(kase, "seen");
+    const until = Math.ceil(scaledWait(5_000) / 100);
+    const holds = `#!/bin/bash
+if [[ " $* " == *" cat-file -e ${go.tip}^{commit} "* && ! -e ${seen} ]]; then
+  for ((i = 0; i < ${until}; i++)); do
+    grep -q "^tests start" "$CASE/calls" && grep -q "^review " "$CASE/calls" && break
+    sleep 0.1
+  done
+  cp "$CASE/calls" ${seen}
+fi
+exec ${real} "$@"
+`;
+    writeFileSync(join(at, "bin/git"), holds, { mode: 0o755 });
+    vi.stubEnv("PATH", env.PATH);
+    vi.stubEnv("CASE", kase);
+    try {
+      const r = await land(["--stop-at-ready"]);
+      expect(r.code, r.text).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(readFileSync(seen, "utf8")).toMatch(/^tests start$/m);
+    expect(readFileSync(seen, "utf8")).toMatch(/^review /m);
   });
 
   it("a code review that fails ends the others at once, their children too, and has the GitHub run cancelled; one that fails after the tests cancels nothing (RISA-5770)", async () => {
@@ -1290,6 +1304,13 @@ writeFileSync(process.argv[process.argv.indexOf("--answer") + 1], JSON.stringify
     const first = await land(["--stop-at-ready"], {}, "hotfix/notes");
     expect(first.code, first.text).toBe(0);
     expect([leases(), formatted()]).toEqual([0, ["prettier --check --ignore-unknown docs/garden.md"]]);
+  });
+
+  it("says how long a slow step took, and how much of it was the wait for a lease (RISA-5849)", () => {
+    expect(tookLine("static check", 323, 41)).toMatch(/static check\b.*\b323 s.*\b282 s/);
+    expect(tookLine("pr", 74)).toMatch(/74 s$/);
+    expect(tookLine("static check", 40, 41)).toMatch(/40 s$/);
+    expect(tookLine("sync", 2)).toBe(null);
   });
 
   it("tells its lease how long it takes, by its last runs without their wait (RISA-5869)", async () => {

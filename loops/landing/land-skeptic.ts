@@ -296,7 +296,7 @@ export function codeGo(
   const records = listRecords(dir, { topic })
     .filter((r: any) => r.kind === "code")
     .reverse();
-  // Past the newest, which mostly answers, a standing topic's old reviews are told stale all at once (RISA-5849).
+  // Past the newest, which mostly answers, a standing topic's old reviews are told stale all at once (RISA-5958).
   let stale: Set<string> | null = null;
   const past = (from: string): boolean => {
     if (from === records[0].tip) return false;

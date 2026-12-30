@@ -85,16 +85,33 @@ async function staticBy(a: Attempt, tip: string, file: string): Promise<StaticBy
   }
 }
 
+/** A prepare step shorter than this many seconds isn't timed in the output. */
+const TIMED_FROM = 5;
+
+/**
+ * What a prepare step that passed says of its SECONDS, so that a slow start is told from the landing's log
+ * alone (RISA-5849): of the static check, which HELD its lease that long, its wait for one apart. Null: too short.
+ */
+export function tookLine(check: string, seconds: number, held: number | null = null): string | null {
+  if (seconds < TIMED_FROM) return null;
+  const queued = held === null ? 0 : Math.max(0, seconds - held);
+  return `${check}: took ${seconds} s${queued ? `, ${queued} s of it waiting for its turn` : ""}`;
+}
+
 /** The steps of attempt A, its tip then the commit the checks are of: null, or the step that failed. */
 export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun | null> {
   const { branch, ref, topic, groups, runLog, trunk } = a;
   const dirty = () => a.git("status", "--porcelain");
+  /** The seconds the static check ran, once it had its lease; null when it didn't run here. */
+  let held: number | null = null;
   /** A prepare step: DO gives null when it passed, else what it failed on. Returned on a failure. */
   const step = async (check: string, run: () => Promise<CheckAnswer | null> | CheckAnswer | null) => {
     a.out(`check-and-land: ${check}`);
     const at = Date.now();
     const answer = await run();
     if (answer) throw new Returned(a.record({ check, ...answer, ...since(at) }));
+    const line = tookLine(check, since(at).seconds, check === "static check" ? held : null);
+    if (line) a.out(`check-and-land: ${line}`);
   };
   /** CMD as a prepare step: its log NAME, its last lines the finding when it fails. */
   const command = async (name: string, cmd: string, args: string[], env = a.env, alone = false) => {
@@ -213,8 +230,6 @@ export async function prepare(a: Attempt, staticFile: string): Promise<CheckRun 
     const tips = readRunLog(runLog)
       .filter((e) => e?.kind === "land-static" && e.branch === branch && e.base === base && e.cmd === cmd)
       .map((e) => String(e.tip));
-    /** The seconds the static check ran, once it had its lease; null when it didn't run here. */
-    let held: number | null = null;
     const passedStatic = tips.includes(checked.tip);
     if (passedStatic) a.out(`check-and-land: static check: ${checked.tip.slice(0, 7)} already passed it`);
     const staticCheck = async () => {

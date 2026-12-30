@@ -1,4 +1,4 @@
-// Which old reviews surely don't carry to a tip, told for all of them at once (RISA-5849). A standing
+// Which old reviews surely don't carry to a tip, told for all of them at once (RISA-5958). A standing
 // topic keeps every review it ever had, and carry.ts asks git some twenty things of each: 199 of them took
 // two minutes. Only a refusal is told here, one carryReport and testsRefusal would both give; any other
 // review is theirs to judge.
@@ -6,26 +6,26 @@ import { execFileSync } from "node:child_process";
 import { TEST_FILE } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS, ciListPaths, driftSkipped, migrationsFolder } from "./ci-paths.ts";
 
-/** `diff-tree --stdin -z`'s OUT by its first tree: the files that differ from the second. */
-function changedByTree(out: string): Map<string, string[]> {
-  const found = new Map<string, string[]>();
-  const pair = /([0-9a-f]{40,}) [0-9a-f]{40,}\n/y;
-  let files: string[] = [];
+/**
+ * `diff-tree --stdin -z`'s OUT for the tree PAIRS, a line each as it was given them: the files that differ in
+ * each. An answer starts with its own pair's line, looked for in turn: a file's name can't hold the id of the
+ * tree that holds the file, so none is taken for one.
+ */
+function changedIn(pairs: string[], out: string): string[][] {
   let at = 0;
-  while (at < out.length) {
-    pair.lastIndex = at;
-    const head = pair.exec(out);
-    if (head) {
-      found.set(head[1]!, (files = []));
-      at = pair.lastIndex;
-      continue;
+  return pairs.map((pair, i) => {
+    if (!out.startsWith(pair, at)) throw new Error("git diff-tree's answer isn't in the order asked");
+    at += pair.length;
+    const next = pairs[i + 1];
+    const files: string[] = [];
+    while (at < out.length && !(next && out.startsWith(next, at))) {
+      const end = out.indexOf("\0", at);
+      if (end < 0) throw new Error("git diff-tree's answer ends midway");
+      files.push(out.slice(at, end));
+      at = end + 1;
     }
-    const end = out.indexOf("\0", at);
-    if (end < 0) throw new Error("git diff-tree's answer ends midway");
-    files.push(out.slice(at, end));
-    at = end + 1;
-  }
-  return found;
+    return files;
+  });
 }
 
 /**
@@ -79,14 +79,16 @@ export function surelyStale(
       .split("\n")
       .filter(Boolean);
     const [now, ...were] = trees;
-    const pairs = were.map((tree) => `${tree} ${now}\n`).join("");
-    const changed = changedByTree(
-      run(["diff-tree", "--stdin", "-r", "--name-only", "--no-renames", "-z"], pairs),
+    if (were.length !== landed.length) throw new Error("git cat-file didn't name every tree");
+    const pairs = were.map((tree) => `${tree} ${now}\n`);
+    const changed = changedIn(
+      pairs,
+      run(["diff-tree", "--stdin", "-r", "--name-only", "--no-renames", "-z"], pairs.join("")),
     );
     const skipped = new Set(driftSkipped());
     const unseen = (file: string) => code(file) && !skipped.has(file) && !TEST_FILE.test(file);
     landed.forEach((tip, i) => {
-      if (changed.get(were[i]!)?.some(unseen)) stale.add(tip);
+      if (changed[i]!.some(unseen)) stale.add(tip);
     });
     return stale;
   } catch (e) {
