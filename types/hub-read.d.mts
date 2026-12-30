@@ -428,6 +428,62 @@ export interface RunLogRow {
   published_at: string;
 }
 
+/**
+ * One limit of one account on one machine (`fleet_read.provider_usage`), a row whether or not it was ever read. NAME:
+ * `five_hour` and `weekly` of either provider, `weekly:fable` (Fable's own weekly limit) of Claude. ACCOUNT is the
+ * name in the machine's config, `default`, or the account's folder. Reading this never asks a provider anything.
+ *
+ * LOGIN is the login's fingerprint: rows with one `login`, on whichever machine, are one allowance. Null: not known.
+ * Codex gives none, so its `login` is always null and a change of its login can't be seen.
+ *
+ * PERCENT, CHANGED_AT and READ_AT are null when no figure was ever read under this login, never 0 for that. PROBLEM
+ * says why a figure is missing, or why the one here is no longer read; null: it is current. RESETS_AT is null when the
+ * provider gave none; one that has passed means the figure is of a window that is over. CHANGED_AT is when the figure
+ * last changed, READ_AT when it was last read, SEEN_AT when the machine last told of the limit.
+ *
+ * WINDOW_STARTED_AT (null with no reset): the reset less WINDOW_MINUTES, or the last early reset. BURN_PER_HOUR is
+ * points of percent an hour since then, as of READ_AT; RUNS_OUT_AT when 100% is reached at that rate; LASTS whether
+ * that isn't before the reset. All three are null with no figure or no reset, once the reset has passed, and until 2%
+ * of the window had passed at READ_AT, when it is too early to tell; but at 100% LASTS is false however early.
+ * RUNS_OUT_AT null beside a rate of 0: nothing is used, so it never runs out.
+ */
+export interface ProviderUsageRow {
+  machine: string;
+  provider: string;
+  account: string;
+  login: string | null;
+  name: string;
+  window_minutes: number;
+  percent: number | null;
+  resets_at: string | null;
+  changed_at: string | null;
+  read_at: string | null;
+  problem: string | null;
+  seen_at: string;
+  window_started_at: string | null;
+  burn_per_hour: number | null;
+  runs_out_at: string | null;
+  lasts: boolean | null;
+}
+
+/**
+ * Every figure a limit had (`fleet_read.provider_usage_history`), one row each time it changed, in the order of SEQ,
+ * kept 90 days after it was last read (READ_AT). LOGIN: whose it was, so a series ends where it changes; null as in
+ * `ProviderUsageRow`. The reader's function reads every row; a page of one account queries with its own `where`.
+ */
+export interface ProviderUsageHistoryRow {
+  seq: number;
+  machine: string;
+  provider: string;
+  account: string;
+  login: string | null;
+  name: string;
+  percent: number;
+  resets_at: string | null;
+  changed_at: string;
+  read_at: string;
+}
+
 /** Runs one statement with no parameters: the rows, as an array or as `{ rows }`. */
 export type HubQuery = (text: string) => PromiseLike<readonly unknown[] | { rows: readonly unknown[] }>;
 
@@ -464,6 +520,8 @@ export interface HubReader {
   couriers(): Promise<CourierRow[]>;
   run_turns(filter?: ConsoleFilter): Promise<RunTurnRow[]>;
   run_logs(filter?: ConsoleFilter): Promise<RunLogRow[]>;
+  provider_usage(): Promise<ProviderUsageRow[]>;
+  provider_usage_history(): Promise<ProviderUsageHistoryRow[]>;
 }
 
 export function createReader(query: HubQuery): HubReader;
