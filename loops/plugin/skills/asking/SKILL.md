@@ -33,7 +33,7 @@ A dialog is for two cases: you don't have the user's attention, or they want to 
 
 1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
 2. **Ask in plain text, at the end of that message,** with no dialog in the same turn: it would hide the text. Start a background `sleep 30` before you send it, because nothing else wakes you.
-3. **No answer when it wakes you:** open the dialog, which pings them. Make it stand alone, because they may see only the dialog.
+3. **No answer when it wakes you:** open the dialog, which pings them; not while they write from the console, where a hook refuses it (_Passing on another session's question_ says what to do then). Make it stand alone, because they may see only the dialog.
 4. **A message from them in between cancels the dialog:** answer that instead, and ask again at the end of your answer if the question still stands.
 5. **"Step me through these"** (or the like) gets the dialogs at once, one question after another.
 6. **In away mode, none at all.**
@@ -103,7 +103,7 @@ For the main backlog session, through which the other sessions' questions reach 
 
 **The reports** (`risa asks --relay --reports`) are a digest for your next pause, never pushed. One marked stale a helper checks first, against `risa status` and the registry (`risa backlog prd list`): one the state has moved past, dismiss with `risa asks --done <id>`. One named `<project>/<id>` is that project's coordinator's to check: ask it, then dismiss it by that name.
 
-**While the user writes from the console** (a message printed `from the user (console)`, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. File your own questions with `risa ask`, never AskUserQuestion. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
+**While the user writes from the console** (a message printed `from the user (console)`, until they type in your tab again), relay each open question as one line of text naming its id, and mark it relayed; push nothing. Ask your own in plain text at the end of your reply, which the console shows, or with `risa ask`; never AskUserQuestion: the console doesn't show a dialog, and an open one stops your session until it is answered in your tab. A hook refuses it for 2 hours after their last console message to any session. `Picked <n> for <id>` is their answer, already recorded; a pick given in words you record.
 
 ## This project's steps
 

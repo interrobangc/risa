@@ -16,6 +16,8 @@
 // - console.taken({ tokens, machine }): the ids each token claimed, but for those rejected. Reads only.
 // - console.reject, seen({ id, token }); console.unanswered({ ids, machine }); console.refuse({ id, machine, reason }).
 // - console.queued({ projects }): what waits in them, and which are switched on.
+// - console.lastSent({ minutes }): when the user last sent a message from the console in the last MINUTES, by either
+//   path, to any project's session; null: not in that time. Reads only, and below the migration the shared mailbox alone.
 // - console.expire(), console.switch({ project }), courier.beat({ machine, … }),
 //   courier.last({ machine }).
 import { HubOld, isoOrNull, migrationFiles, schemaOf } from "../store/hub-db.ts";
@@ -432,6 +434,21 @@ async function queued(db: Db, a: any): Promise<Queued> {
   };
 }
 
+async function lastSent(db: Db, a: any): Promise<string | null> {
+  if (!(a?.minutes > 0)) throw new Error("console.lastSent: no minutes");
+  const phone =
+    "union all select queued_at from console_mail where queued_at > now() - make_interval(mins => $1)";
+  const [r] = await db.query(
+    `select max(at) as at from (
+       select sent_at as at from messages
+       where sent_at > now() - make_interval(mins => $1) and record->>'via' = 'console'
+       ${(await schemaOf(db)) < consoleSchema() ? "" : phone}
+     ) as sent`,
+    [a.minutes],
+  );
+  return isoOrNull(r.at);
+}
+
 async function switchOn(db: Db, a: any): Promise<boolean> {
   need("console.switch", a, "project");
   await needConsole(db);
@@ -489,6 +506,7 @@ export const consoleOps = {
   "console.refuse": refuse,
   "console.expire": expire,
   "console.queued": queued,
+  "console.lastSent": lastSent,
   "console.switch": switchOn,
   "courier.beat": beat,
   "courier.last": lastBeat,

@@ -217,6 +217,39 @@ it("the guard refuses a dialog when neither the hub nor the copy can say whether
   );
 });
 
+describe("while the user writes from the console", () => {
+  const pid = process.pid;
+  const at = (/** @type {number} */ minutes) => new Date(T0 + minutes * 60_000).toISOString();
+  /** Whether the backlog session's dialog is refused, its HEARTBEAT given, the user's last console message being at T0. */
+  const refused = (/** @type {any} */ heartbeat, lastSent = () => /** @type {any} */ (at(0))) => {
+    const loops = testTempDir("console-");
+    const sessions = join(loops, ".sessions");
+    mkdirSync(sessions);
+    writeRecord(sessions, "backlog", { kind: "backlog", pid });
+    const beats = join(loops, ".heartbeat", "backlog");
+    mkdirSync(beats, { recursive: true });
+    writeFileSync(join(beats, "session.json"), JSON.stringify({ pid, agent: null, ...heartbeat }));
+    const hub = (/** @type {string} */ op) => (op === "console.lastSent" ? lastSent() : []);
+    const env = { ...process.env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog" };
+    return denyDialog({ subagent: false, env }, { hub, dir: loops }) !== "";
+  };
+
+  it("refuses a dialog until they type in the session's own tab", () => {
+    expect(refused({ firstAt: at(-90), promptAt: at(-10) })).toBe(true);
+    expect(refused({ firstAt: at(-90), promptAt: at(5) })).toBe(false);
+  });
+
+  it("doesn't take the prompt a session was started with for the user at its tab", () => {
+    expect(refused({ firstAt: at(5), promptAt: at(5) })).toBe(true);
+  });
+
+  it("opens it with nothing sent from the console, and not when a slow hub can't say so", () => {
+    const beat = { firstAt: at(-90), promptAt: at(-10) };
+    expect(refused(beat, () => null)).toBe(false);
+    expect(refused(beat, down)).toBe(true);
+  });
+});
+
 it("the guard refuses where a config can't be read: the machine's, or the project's, which names the commands", () => {
   const home = testTempDir("away-config-");
   mkdirSync(join(home, ".risa"));

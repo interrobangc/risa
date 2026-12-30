@@ -11,6 +11,7 @@
 //   dialogRefusal(…)     why a question dialog may not open, or null
 //   denyDialog(…)        the same for a hook: its deny decision, or "". Away mode that can't be read refuses the dialog,
 //                        as one left open stops its session until the user is back
+//                        It also refuses one while the user writes from the console (console-active.ts)
 //   cardAnswer(…)        whose answer a card's is, while it is on
 //
 // Every hook loads this, so the store's modules load on a call. The guard is the one hook that asks the hub,
@@ -25,6 +26,7 @@ import { underLock } from "../shared/update-record.ts";
 import type { By } from "../shared/written-by.ts";
 import { isMainBacklog, userFacing } from "./captain.ts";
 import type { Talker } from "./captain.ts";
+import { typedInTab, writingFromConsole } from "./console-active.ts";
 import { say } from "./hook-say.ts";
 import { readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
@@ -130,15 +132,21 @@ function keepCopy(row: AwayMode, opts: AwayOpts): void {
   );
 }
 
-/** The hub's row, kept in the copy (the header). */
-export function refreshAway(opts: AwayOpts = {}): AwayMode | null {
+/** A call to the hub for a read of the guard's, or null with none configured. Throws on a machine config that can't be read. */
+function guardHub(opts: AwayOpts): NonNullable<AwayOpts["hub"]> | null {
   const { env = process.env } = opts;
   // Not by hubConfigured, to which a machine config that can't be read is no hub: here it throws, never reads as "off".
   const url = opts.hub ? null : hubUrlOf(env[HUB_VAR] === undefined ? loadMachineConfig({ env }) : null, env);
   if (!opts.hub && !url) return null;
   // Not through viaHub: a read this short that ran out must not call the hub down for everyone else, and another
   // call's failure a moment ago must not hide a switch set since (its quiet period): the hub is asked each time.
-  const hub = opts.hub ?? backend().defaultHub({ ...env, [HUB_VAR]: url ?? "" }, { timeoutMs: LIMIT_MS });
+  return opts.hub ?? backend().defaultHub({ ...env, [HUB_VAR]: url ?? "" }, { timeoutMs: LIMIT_MS });
+}
+
+/** The hub's row, kept in the copy (the header). */
+export function refreshAway(opts: AwayOpts = {}): AwayMode | null {
+  const hub = guardHub(opts);
+  if (!hub) return null;
   const rows: { key: string; record: unknown }[] = hub("records.list", { kind: KIND });
   const found = rows.find((r) => r.key === FLEET_KEY);
   if (!found) return null;
@@ -245,6 +253,29 @@ export function dialogRefusal({
 }
 
 /**
+ * Why the console keeps SESSION's dialog shut, or null: the user writes from there, or whether they do can't be read
+ * (UNREAD: the hub just gave no answer, and a second wait for it could outlast the hook). A slow hub is no sign that
+ * they are at the tab, and a refused dialog costs only a question asked in text.
+ */
+function consoleDenial(
+  { dir, name, record, unread }: { dir: string; name: string; record: SessionRecord; unread: string | null },
+  opts: AwayOpts,
+): string | null {
+  const instead = `Ask in plain text at the end of your reply, which the console shows, or file the question (the skill risa:asking, \`${toolCmd.prd} ask\`), and go on with other work.`;
+  try {
+    if (unread !== null) throw new Error(unread);
+    const hub = guardHub(opts);
+    const at = hub && writingFromConsole(hub, typedInTab(dir, name, Number(record.pid)));
+    return (
+      at &&
+      `The user is writing from the console (last at ${at}), which doesn't show a question dialog: one would stop this session until it is answered in this tab. ${instead} A dialog may open again once they type in this tab.`
+    );
+  } catch (e) {
+    return `Whether the user is writing from the console, which doesn't show a question dialog, couldn't be read (${e instanceof Error ? e.message : String(e)}), so none opens. ${instead}`;
+  }
+}
+
+/**
  * A hook's answer to a question dialog about to open in ENV's session: the deny decision, or "" to let it. SUBAGENT as
  * dialogRefusal's. Away mode that neither the hub nor the copy can say refuses, since a refused dialog costs a filed question and one left open costs the session its night.
  */
@@ -260,6 +291,7 @@ export function denyDialog(
     // No copy here either: this machine may have missed the switch.
     if (!row && unread !== null) throw new Error(unread);
     why = dialogRefusal({ session: record && name ? { ...record, name } : null, subagent, away: row });
+    if (!why && dir && name && record) why = consoleDenial({ dir, name, record, unread }, { ...opts, env });
   } catch (e) {
     say("whether away mode is on couldn't be checked, so the question dialog is refused", e);
     // Names no command: what they are called is in the project's config, which may be what can't be read.
