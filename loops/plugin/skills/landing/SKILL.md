@@ -38,7 +38,7 @@ The steps that take finished work into the trunk. `risa land` is the guard: it r
 
 ## The code review
 
-A topic wave's code is reviewed before its tests, once its slices are merged. No review for a diff that is only Markdown and a `ci/test-times.json` refresh, or either alone.
+A topic wave's code is reviewed before its tests, once its slices are merged. No review for a diff of only ordinary docs, a move of the Risa pin or a `ci/test-times.json` refresh (_The PR_ says what else has none of Codex's).
 
 1. **The diff:** write `git diff <trunk>...prd/<topic>` to a file outside the worktree. On round 1, when the topic's newest code record in `risa skeptic list --topic <topic>` whose tip this tip descends from is a `go` not yet on the trunk, write `git diff <that go's tip>...prd/<topic>` instead: the code up to it has its go, and the brief names it.
 2. **The evidence file** names that diff file, with at most 10 `hint: <file:line> <why>` lines where you would look first.
@@ -95,12 +95,12 @@ A skeptic is always a run of its own, never an agent of yours:
 
 ## The PR
 
-As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. A wave whose diff is Markdown only has no code review and no Codex review: open the PR and land. A Markdown-only hotfix has neither too. A `ci/test-times.json` refresh still goes past Codex.
+As soon as a wave is green (with a landing queue, once it is merged and reviewed), open it with `risa pr <topic>`, rerun after every push, and run `risa review <topic> --wait`. **What the change is decides its reviews,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none, so open the PR and land. Prompts, skills, role docs, and docs and tooling at tier none have the code review and no Codex. The rest has both. A `ci/test-times.json` refresh still goes past Codex.
 
 **What `risa review` ends with:**
 
 - **Findings:** _Codex's findings_, below. On a topic's wave, a fix for one moves the tip: it gets a round-2 code review of its diff too.
-- **Not asked** (the config turns it off: exit 0), **out of credits** (exit 4) or **no environment** (exit 5), on a topic's wave: land on the code review alone, with no `--no-review`.
+- **Not asked** (the config or what the change is turns it off: exit 0), **out of credits** (exit 4) or **no environment** (exit 5), on a topic's wave: land on the code review alone, with no `--no-review`. On a fix topic's wave or a hotfix that what it changes turned off (exit 0), too: `land` asks for the code skeptic's `go` itself.
 - **Exit 4 on a fix topic's wave:** no land skeptic and no `--by-user`, only the code skeptic's `go` for the tip. Run _The code review_ first, `--round 1`, its evidence naming a file of `git diff <trunk>...prd/<topic>` (blockers: fix them, then round 2), then land with `--no-review` as your landing mode allows, without asking the user, and say in the landing report that Codex didn't review it.
 - **A timeout** (exit 75): keep waiting: the same command again. Out twice: ask the coordinator whether to go on waiting or to land without Codex's review, on a land skeptic's `go` (`--no-review --skeptic <id>`); with none live, ask the user.
 
@@ -115,7 +115,7 @@ As soon as a wave is green (with a landing queue, once it is merged and reviewed
 
 `risa land <topic> --tier <t> -m "<subject>"`, through the PR, on the user's word as your landing mode gives it. It waits for that CI tier (the default is the diff's proposal).
 
-- **What it checks on a topic's wave:** Codex's clean verdict, and the code review's `go` (or the coordinator's `override`) for the tip it lands, carried over a sync with the trunk or docs commits only. It refuses otherwise, naming the round to run.
+- **What it checks on a topic's wave:** Codex's clean verdict, and the code review's `go` (or the coordinator's `override`) for the tip it lands, carried over a sync with the trunk or ordinary docs commits only. It refuses otherwise, naming the round to run.
 - **An unsynced landing:** when the trunk moved meanwhile only in files this branch doesn't touch and none of the risky ones, land typechecks the merge and lands the unsynced tip, and its report says so; the next wave syncs as usual.
 - **`--force`** needs a land skeptic's `go` for this tip and action (`risa prompt skeptic land`; `--skeptic <id>`, in the landing report for a veto after; a `no` means fix it or ask) or the user's word (`--by-user`, which passes the code gate too: say so in the landing report). On a brake or an unsynced tip it needs `--by-user`. A project with no CI workflow needs no `--force` past CI (land says so).
 - **`--no-review`** on a fix topic's wave needs the same land skeptic's `go` or the user's word, except when Codex is out of credits or off (_The PR_).

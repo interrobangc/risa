@@ -6,9 +6,9 @@ import type { Row } from "./pr-ready.ts";
 
 const short = (sha: string) => sha.slice(0, 7);
 
-/** A topic wave, which lands on its code review: a prd/ branch whose row isn't standing, or is a builder's (RISA-4689), its diff not Markdown only. */
-export const isTopicWave = (prd: boolean, row: Row, docsOnly: () => boolean): boolean =>
-  prd && row !== "standing" && !docsOnly();
+/** A topic wave, which lands on its code review: a prd/ branch whose row isn't standing, or is a builder's (RISA-4689), its diff owed a review (review-need.ts). */
+export const isTopicWave = (prd: boolean, row: Row, noneOwed: () => boolean): boolean =>
+  prd && row !== "standing" && !noneOwed();
 
 /** What a landing's reading of the code review stands on. */
 export type Review = {

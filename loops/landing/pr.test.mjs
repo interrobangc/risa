@@ -96,7 +96,7 @@ describe("pr.sh", () => {
       ...["throwaway-x", "-m", "fix(throwaway-x): a subject"],
     );
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/no Codex review: .*Markdown only/);
+    expect(r.stdout).toMatch(/no review: .*ordinary docs/);
     expect(read(".comment")).toBe("");
     expect(r.stdout).toContain("updated PR #7: https://example.test/pr/7");
     expect(read()).toBe("pr edit\n");

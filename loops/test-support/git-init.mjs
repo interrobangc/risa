@@ -76,18 +76,29 @@ export const remoteUrls = (/** @type {string} */ repo) =>
     (m) => m[1],
   );
 
-/**
- * The commit REF (a full name, or HEAD) of the git folder DIR points at, read from its files with no
- * git started; "" for none, as `rev-parse --verify --quiet` prints (RISA-3698).
- * @param {string} dir @param {string} ref @returns {string}
- */
-export function refIn(dir, ref) {
+/** REF's commit in the git folder DIR, or "" for none. Refs kept as a table are no files: it throws. */
+function lookUp(/** @type {string} */ dir, /** @type {string} */ ref) {
+  if (existsSync(join(dir, "reftable"))) throw new Error(`${dir} keeps its refs in a table, not in files`);
   const loose = join(dir, ref);
   if (existsSync(loose)) {
     const text = readFileSync(loose, "utf8").trim();
-    return text.startsWith("ref: ") ? refIn(dir, text.slice(5)) : text;
+    return text.startsWith("ref: ") ? lookUp(dir, text.slice(5)) : text;
   }
   const packed = join(dir, "packed-refs");
   const lines = existsSync(packed) ? readFileSync(packed, "utf8").split("\n") : [];
   return lines.find((l) => l.endsWith(` ${ref}`))?.split(" ")[0] ?? "";
 }
+
+/**
+ * The commit REF (a full name, or HEAD) of the git folder DIR points at, read from its files with no
+ * git started (RISA-3698); throws for none, so that two missing refs never read as the same commit (RISA-5967).
+ * @param {string} dir @param {string} ref @returns {string}
+ */
+export function refIn(dir, ref) {
+  const sha = lookUp(dir, ref);
+  if (!sha) throw new Error(`no ${ref} in ${dir}`);
+  return sha;
+}
+
+/** Whether the git folder DIR has REF, read as refIn reads it. */
+export const hasRef = (/** @type {string} */ dir, /** @type {string} */ ref) => lookUp(dir, ref) !== "";

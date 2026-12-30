@@ -68,6 +68,9 @@ export const hotfixRecord = onCall(target, "hotfixRecord");
 const go = (): typeof import("./land-skeptic.ts") => require("./land-skeptic.ts");
 export const codeGo = onCall(go, "codeGo");
 
+const need = (): typeof import("./review-need.ts") => require("./review-need.ts");
+export const ordinaryDocs = onCall(need, "ordinaryDocs");
+
 const standing = (): typeof import("./on-order.ts") => require("./on-order.ts");
 export const orderRefusedIn = onCall(standing, "orderRefusedIn");
 

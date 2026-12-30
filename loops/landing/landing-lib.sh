@@ -23,8 +23,8 @@ not_files() {
   if (($#)); then grep -vxF -f <(printf '%s\n' "$@") || true; else cat; fi
 }
 
-# docs_re → the files a Codex review needs no look at: Markdown (`*.md`
-# anywhere, plans included). Tooling scripts are code: they keep the review.
+# docs_re → the files a clean Codex verdict carries over: Markdown (`*.md`
+# anywhere, plans included). Which reviews a change is owed is review_need's to say.
 # landing/codex-review.ts takes it too (--docs), for commits after Codex's approval.
 docs_re='\.md$'
 # docs_only BASE TIP → succeeds when BASE...TIP changes something and every
@@ -32,6 +32,9 @@ docs_re='\.md$'
 # --no-renames lists both sides of a rename, so a code file renamed to .md
 # isn't docs only. The rule is landing/trunk-drift.ts's; anything but 0 is no.
 docs_only() { node "$loops_lib_dir/landing/trunk-drift.ts" docs-only "$main" "$1" "$2" "$docs_re"; }
+# review_need BASE TIP → the reviews BASE...TIP is owed by what it is (landing/review-need.ts): `none`,
+# `code <what turns Codex off>` or `both`, which is also the answer when it can't be asked.
+review_need() { node "$loops_lib_dir/landing/review-need.ts" "$main" "$1" "$2" || echo both; }
 
 # The tier and the CI verdict.
 

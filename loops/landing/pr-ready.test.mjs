@@ -65,7 +65,8 @@ function ready(reads, pr = {}, facts = {}) {
     },
     {
       tip: () => TIP,
-      docsOnly: () => false,
+      noneOwed: () => false,
+      offByChange: () => "",
       read: seen,
       pause: call("pause"),
       push: call("push", true),
@@ -96,8 +97,8 @@ describe("prReady", () => {
     expect(ready([null]).r).toMatchObject(refused("gh"));
   });
 
-  it("needs no verdict on a Markdown-only branch, a hotfix's too (RISA-5778)", () => {
-    const docs = { docsOnly: () => true };
+  it("needs no review of a change owed none, a hotfix's too (RISA-5778)", () => {
+    const docs = { noneOwed: () => true };
     const { r, calls } = ready(["waiting"], { row: "topic" }, docs);
     expect(r.outcome).toBe("go");
     expect(calls).toEqual([]);
@@ -147,6 +148,18 @@ describe("prReady", () => {
       const clean = ready(["clean"], off);
       expect(clean.calls).toEqual([]);
       expect(clean.r.values?.codex_off).toBe("");
+    });
+
+    it("takes the code review whatever Codex said, when what the change is turned Codex off", () => {
+      const skill = { offByChange: () => "what the change is" };
+      const said = [expect.stringContaining("credits Codex's review is turned off by what the change is")];
+      expect(ready(["clean"], {}, skill).calls).toEqual(said);
+      expect(ready(["clean"], {}, { ...skill, creditsGate: () => NO }).r).toEqual(NO);
+      const heard = [];
+      const codeGate = (seen) => (heard.push(seen.state), GO);
+      ready(["clean"], { row: "unread" }, { ...skill, codeGate });
+      expect(heard).toEqual(["not-asked"]);
+      expect(ready(["clean"], {}, { ...skill, noneOwed: () => true }).calls).toEqual([]);
     });
 
     it("never lands on an order of the user's in place of a review Codex can give (RISA-5767)", () => {

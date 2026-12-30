@@ -512,6 +512,25 @@ process.exit(Number(process.env.STUB_RC));
     expect(git("rev-parse", "dev")).toBe(dev);
   });
 
+  // A local landing's review is asked for by the old rule: none for Markdown of any kind, one for all else (RISA-5872).
+  it("asks a --local landing no review of a skill's Markdown, and one of a moved Risa pin", async (context) => {
+    const { expect, git, commit, landOn, refused } = gate(context);
+    const pin = (version) => ({ "package.json": JSON.stringify({ dependencies: { risa: version } }) });
+    commit(pin("1.0.0"), "a pin");
+    git("push", "-q", "origin", "dev");
+    const from = (files) => {
+      git("checkout", "-qB", BRANCH, "dev");
+      commit(files, "a change");
+      git("checkout", "-q", "dev");
+    };
+    from(pin("2.0.0"));
+    refused(await landOn(["--local"]));
+    from({ "tools/skills/x.md": "a step" });
+    const landed = await landOn(["--local"]);
+    expect(landed.status, out(landed)).toBe(0);
+    expect(git("show", "dev:tools/skills/x.md")).toBe("a step");
+  });
+
   it("names the round the gate needs next: 2 after round-1 blockers, none at two round-2 blockers' tip and 3 on a fix, none past round 3 (RISA-2975, RISA-3137)", async (context) => {
     const { expect, repo, git, commit, tipOf, store, record } = gate(context);
     const roundOf = () => codeGo(store(), TOPIC, tipOf(), "dev", repo).round;

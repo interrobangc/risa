@@ -15,6 +15,7 @@ import { type Where, lib } from "./shell-lib.ts";
 import { type Brought, type EntryFacts, type Tip, type TipState, broughtSays } from "./tip-judge.ts";
 import type { SyncFacts } from "./tip-sync.ts";
 import { conflictedFiles, syncClash, trialMerge } from "./trial-merge.ts";
+import { nothingToReview } from "./review-need.ts";
 import { docsOnly, must, takenListsMoved, trunkDrift } from "./trunk-drift.ts";
 
 const HERE = import.meta.dirname;
@@ -103,7 +104,8 @@ export function readings(o: Options, state: TipState) {
   /** `land-skeptic.ts code` on TIP: its exit and line; its warnings, a crash's word among them, on stderr. */
   const reviewOf = (at: string, trunk: string) => {
     const words = ["--dir", o["skeptic-dir"], "--topic", l.topic, "--tip", at, "--trunk", trunk];
-    const r = spawnSync("node", [SKEPTIC, "code", ...words, "--repo", o.main, "--docs", o.docs], {
+    if (l.path !== "pr") words.push("--docs", o.docs);
+    const r = spawnSync("node", [SKEPTIC, "code", ...words, "--repo", o.main], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -120,10 +122,13 @@ export function readings(o: Options, state: TipState) {
     return { code, out };
   };
 
+  const onlyDocs = () => docsOnly(git, o.base, o.ref, o.docs);
   const facts: EntryFacts & SyncFacts = {
     state,
     hasWorktree: () => existsSync(o.worktree),
-    docsOnly: () => docsOnly(git, o.base, o.ref, o.docs),
+    docsOnly: onlyDocs,
+    // A local landing asks for its code review as it always has: what a change is decides a PR's (RISA-5872).
+    noneOwed: () => (l.path === "pr" ? nothingToReview(o.main, o.base, o.ref) : onlyDocs()),
     tail() {
       try {
         return tailOf(o.main, o.ref, o.trunk, l.topic).kind;

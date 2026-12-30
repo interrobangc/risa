@@ -31,6 +31,9 @@ import { surelyStale } from "./carry-past.ts";
 import { testsRefusal } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS, TEST_TIMES, withTestTimes } from "./ci-paths.ts";
 import type { Rename } from "./renumbered.ts";
+import { gitIn } from "./phase-run.ts";
+import { type Roles, nothingToReview, ordinaryDocs } from "./review-need.ts";
+import { docsOnly } from "./trunk-drift.ts";
 import { loadConfigOrExit, toolCmd } from "../config/config.ts";
 import {
   FIX_FIRST,
@@ -117,7 +120,7 @@ export function declinesSince(dir: string, topic: string): any[] {
   );
 }
 
-/** What counts as docs for a carried go: Markdown (landing-lib.sh's docs_re). */
+/** What counts as docs for a land skeptic's carried go: Markdown (landing-lib.sh's docs_re). A code review's is ordinaryDocs. */
 export const MARKDOWN = "\\.md$";
 
 /** The CI durations table: a refresh of it alone carries a code go like docs (RISA-2392). */
@@ -138,23 +141,16 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
 }
 
 /**
- * Whether TRUNK...TIP changes something and only docs (a RegExp source) and the durations
- * table, so there is no code to review (RISA-4203): landing-lib.sh's docs_only, the table let in.
- * --no-renames lists both sides, so a code file renamed to .md isn't docs.
+ * Whether TRUNK...TIP is owed no code review: only docs and the durations table (RISA-4203), and moves of the Risa
+ * pin by review-need.ts's rule, never by a local landing's DOCS (codeGo).
  */
-function nothingToReview(repo: string, trunk: string, tip: string, docs: string): boolean {
+function noneOwed(repo: string, trunk: string, tip: string, docs: string | Roles | undefined): boolean {
   try {
-    const files = execFileSync(
-      "git",
-      ["-C", repo, "diff", "--name-only", "--no-renames", "-z", `${trunk}...${tip}`],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    )
-      .split("\0")
-      .filter(Boolean);
-    const skips = new RegExp(withTestTimes(docs, false));
-    return files.length > 0 && files.every((f: string) => skips.test(f));
+    return typeof docs === "string"
+      ? docsOnly(gitIn(repo), trunk, tip, withTestTimes(docs, false))
+      : nothingToReview(repo, trunk, tip, withTestTimes(ordinaryDocs(docs), false));
   } catch (e) {
-    console.error(`land-skeptic: git diff for a docs-only wave failed: ${(e as Error).message}`);
+    console.error(`land-skeptic: whether the change is owed a review can't be read: ${(e as Error).message}`);
     return false;
   }
 }
@@ -167,7 +163,7 @@ export type CodeFacts = {
   tests: (from: string) => { why: string | null; tests: string[] };
   /** whether the branch refreshed the durations table since FROM */
   refreshed: (from: string) => boolean;
-  /** whether the branch's diff is only docs and that table */
+  /** whether the branch's diff is owed no review (noneOwed) */
   nothingToReview: () => boolean;
   /** the round the gate needs next (review's codeNextRound) */
   nextRound: () => number;
@@ -179,7 +175,7 @@ export type CodeAnswer = { ok: boolean; line: string; record?: any; round?: numb
 /**
  * A topic wave's code review on TIP: the topic's code records, newest first, give the
  * first whose tip is TIP, or whose older tip carries to TIP (carryRefusal: only plain
- * TRUNK merges and commits changing only docs, ci/test-times.json or docs/context-map.json
+ * TRUNK merges and commits changing only ordinary docs (review-need.ts), ci/test-times.json or docs/context-map.json
  * since (a map or CI list the carry took is named in the line: RISA-2711, RISA-2708), the code diff
  * the reviewed one, even where TRUNK changed the topic's own files: RISA-2606, or where TRUNK
  * made the branch's own change in the reviewed content: RISA-2353; context-pairs.json counts
@@ -249,7 +245,7 @@ export function codeDecision(
   if (!found && facts.nothingToReview())
     return {
       ok: true,
-      line: `code review: none needed on ${short(tip)}, the diff is only docs and a ${TEST_TIMES} refresh`,
+      line: `code review: none needed on ${short(tip)}, the diff is only ordinary docs, a move of the Risa pin or a ${TEST_TIMES} refresh`,
     };
   // The round the gate needs next: 3 on a fix once round 2 is spent, none at its blockers'
   // tip (a fix first: RISA-3137) or past round-3 blockers (RISA-2975).
@@ -279,7 +275,8 @@ const STALE = {
 
 /**
  * codeDecision on the records in DIR and the checkout REPO, which holds the tip and the trunk; `docs` the
- * docs files' RegExp source (Markdown); `lists` CI's lists (ci-paths.ts's ciListPaths by default).
+ * config whose roles tell the ordinary docs (review-need.ts; the project's own by default), or a local landing's docs
+ * files as a RegExp source; `lists` CI's lists (ci-paths.ts's ciListPaths by default).
  */
 export function codeGo(
   dir: string,
@@ -287,12 +284,12 @@ export function codeGo(
   tip: string,
   trunk: string,
   repo: string,
-  docs: string = MARKDOWN,
+  docs?: string | Roles,
   lists?: string[],
 ): CodeAnswer {
   // A commit changing only the durations table (its refresh before the last landing)
   // carries the review like a docs commit; one changing any other file with it doesn't.
-  const carries = withTestTimes(docs);
+  const carries = withTestTimes(typeof docs === "string" ? docs : ordinaryDocs(docs));
   const records = listRecords(dir, { topic })
     .filter((r: any) => r.kind === "code")
     .reverse();
@@ -311,7 +308,7 @@ export function codeGo(
         past(from) ? STALE : carryReport(repo, trunk, from, tip, carries, { overlap: true, lists }),
       tests: (from) => (past(from) ? STALE : testsRefusal(repo, trunk, from, tip, carries)),
       refreshed: (from) => refreshedTimes(repo, trunk, from, tip),
-      nothingToReview: () => nothingToReview(repo, trunk, tip, docs),
+      nothingToReview: () => noneOwed(repo, trunk, tip, docs),
       nextRound: () => codeNextRound(dir, topic, tip, repo),
     },
   );
@@ -367,7 +364,7 @@ export function creditsGo(
   trunk: string,
   repo: string,
   ids: string[] = [],
-  docs: string = MARKDOWN,
+  docs?: string | Roles,
 ): CodeAnswer {
   const own = codeGo(dir, topic, tip, trunk, repo, docs);
   const given = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");

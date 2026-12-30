@@ -126,41 +126,58 @@ pr_head() {
     const pr = j?.data?.repository?.pullRequest ?? j?.repository?.pullRequest ?? j;
     process.stdout.write(String(pr?.headRefOid ?? ""))' <<< "$raw"
 }
-# A branch whose whole diff is Markdown (landing-lib.sh, docs_only) needs no review:
-# land lands it without a verdict, and pr asks none (RISA-4124, RISA-5778). --json prints
-# state "not-needed". docs_only reads local refs, so only when the PR's head is
-# the local tip (another machine may have pushed code), asked again at each look of a
-# wait: GitHub can name the head before a push for a moment; never on --again, an
-# explicit ask for a review.
-docs_seen=""
-# docs_done HEAD → says so and ends the run where HEAD, the PR's, is the local tip and that is
-# docs only: asked at each look of a wait, as a push during it can take the code back out. A head
-# is judged once, and by its own commit, never by what the branch has moved on to since.
-docs_done() {
-  ((!again)) && [[ $1 != "$docs_seen" ]] || return 0
-  [[ $1 == "$(git -C "$main" rev-parse "$ref")" ]] || return 0
-  docs_seen=$1
-  docs_only "$trunk" "$1" || return 0
-  say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
-  ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
-  exit 0
-}
-if ((!again)) && docs_only "$trunk" "$ref"; then docs_done "$(pr_head)"; fi
-# A PR type the config's `codexReview` turns off has no review to wait for (RISA-4567;
-# codex-type.sh), so only --again, an explicit ask, reads on. A topic wave's own code
-# review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on the code
-# skeptic's go instead, as when Codex is out of credits: that state's exit 4, "off".
+# not_asked WHY [change] → says that WHY turned Codex's review off, and ends the run: there is none to wait
+# for. A topic wave's own code review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on
+# the code skeptic's go instead: where its type is off, as when Codex is out of credits, that state's exit 4,
+# "off"; where what the change is turned it off, exit 0 too, as land asks for that go itself with no --no-review
+# (and the lander reads exit 4 as credits run out, and reviews every slice again).
 codex_die=fail topic=$(branch_name "$branch")
-if ((!again && ${#reply[@]} + ${#resolve[@]} == 0)) && ! codex_asked; then
-  off=off rc=4 next="have a skeptic's run review the tip (its brief: prompt skeptic code; its run: skeptic run --kind code) and record its go (skeptic record --kind code): land takes it in Codex's place"
+not_asked() {
+  local off=off rc=4 next="have a skeptic's run review the tip (its brief: prompt skeptic code; its run: skeptic run --kind code) and record its go (skeptic record --kind code): land takes it in Codex's place"
   if [[ $branch == "$prd_prefix"* ]]; then
     code_row_read
     [[ $code_row == standing ]] || off=not-needed rc=0 next="land gates it on its code review"
   fi
-  say "codex: not asked on PR #$number, turned off by $codex_why; $next"
+  [[ ${2:-} != change ]] || off=not-needed rc=0
+  say "codex: not asked on PR #$number, turned off by $1; $next"
   ((!json)) || printf '{"state":"%s","number":%s}\n' "$off" "$number"
   exit "$rc"
+}
+# What the change is decides which reviews it is owed (landing-lib.sh, review_need, the rule pr and land
+# take: RISA-4124, RISA-5778, RISA-5872). It reads local refs, so only when the PR's head is the local tip
+# (another machine may have pushed code), asked again at each look of a wait: GitHub can name the head
+# before a push for a moment; never on --again, an explicit ask for a review.
+owed="" owed_at="" judged=""
+# owed_by SHA → owed, SHA's answer of review_need, read once a commit.
+owed_by() {
+  [[ $1 != "$owed_at" ]] || return 0
+  owed=$(review_need "$trunk" "$1")
+  owed_at=$1
+}
+# done_unasked HEAD → ends the run where HEAD, the PR's, is the local tip and Codex isn't owed a look at it:
+# asked at each look of a wait, as a push during it can take the code back out. A head
+# is judged once, and by its own commit, never by what the branch has moved on to since. A call that
+# replied or resolved still prints the verdict, but on a change owed no review at all.
+done_unasked() {
+  ((!again)) && [[ $1 != "$judged" ]] || return 0
+  [[ $1 == "$(git -C "$main" rev-parse "$ref")" ]] || return 0
+  judged=$1
+  owed_by "$1"
+  if [[ $owed == none ]]; then
+    say "PR #$number needs no Codex review: $branch's diff against $trunk is only ordinary docs or a move of the Risa pin, which land lands without a review"
+    ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
+    exit 0
+  fi
+  [[ $owed == code\ * ]] && ((${#reply[@]} + ${#resolve[@]} == 0)) || return 0
+  not_asked "${owed#code }" change
+}
+if ((!again)); then
+  owed_by "$(git -C "$main" rev-parse "$ref")"
+  [[ $owed == both ]] || done_unasked "$(pr_head)"
 fi
+# Nor for a PR type the config's `codexReview` turns off (RISA-4567; codex-type.sh): only --again, an
+# explicit ask, reads on.
+if ((!again && ${#reply[@]} + ${#resolve[@]} == 0)) && ! codex_asked; then not_asked "$codex_why"; fi
 # read_fields → the verdict's ($v) fields this script reads, one node start for all
 # of them (a start per field made a run a dozen node starts, RISA-4498): state,
 # headSha, summaryAt, carriedFrom, url, askedAt, erroredAt and the findings' count (nfind).
@@ -240,7 +257,7 @@ if [[ -n $wait ]]; then
   # whether that ask is another's, which Codex may have missed.
   asked="" others=0 errors=0
   ((!again)) || asked=$(field headSha)
-  docs_done "$(field headSha)"
+  done_unasked "$(field headSha)"
   while [[ $state == waiting || $state == stale ]]; do
     # Codex reviews a PR's first push by itself, but a later one only when
     # asked (RISA-1766): a stale verdict that doesn't carry (no review under
@@ -280,7 +297,7 @@ if [[ -n $wait ]]; then
     fi
     sleep "$poll"
     verdict
-    docs_done "$(field headSha)"
+    done_unasked "$(field headSha)"
   done
 fi
 

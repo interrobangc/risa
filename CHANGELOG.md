@@ -11,6 +11,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A message to a topic named like a researcher's old name reaches the topic's orchestrator,** and the refusal of such an old name no longer takes it for the researcher's (RISA-5761, RISA-5762)
 - **A project whose store name isn't only small letters, digits and single hyphens has a backlog note of its own:** two such names could share one. The main backlog session's prompt names it. A project does nothing (RISA-5843)
 - **A change of a shared backlog chat is told once where the lead moves to another machine midway** (RISA-5844)
+- **What a change is decides which reviews its landing waits for,** a topic's and a hotfix's alike: ordinary docs and a move of the Risa pin alone have none; prompts, skills, role docs (the files the config's `roles` names too), and docs and tooling that propose no CI tier have the code review and no Codex; the rest has both. A pin bump no longer waits for a review, and a Markdown-only change of a prompt, a skill or a role doc now needs a code review, where it had none. A `--local` landing asks for what it did. A project does nothing (RISA-5872)
 
 ## v0.61.0
 
