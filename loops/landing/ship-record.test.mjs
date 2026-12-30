@@ -177,6 +177,18 @@ describe("recordPhase", () => {
     expect(printed).toEqual(["release=sample@0.3.0 (1 item)"]);
   });
 
+  it("records and tells of no item still to do that an ordinary commit names (RISA-5673)", async () => {
+    const at = async (/** @type {string} */ status) => {
+      const { opts, puts, sent } = harness(fixtureRepo());
+      const late = { id: `${P}4`, title: "A later fix", notify: "risa-sample", status };
+      const r = await recordPhase("0.3.0", { ...opts, items: () => [...opts.items(), late] });
+      expect(r.ok).toBe(true);
+      return { items: puts[0].record.items, told: sent.length };
+    };
+    expect(await at("triaged")).toEqual({ items: [], told: 0 });
+    expect(await at("landed")).toEqual({ items: [`${P}4`], told: 1 });
+  });
+
   it("reads the whole history for the first tag", async () => {
     const { opts, puts, sent } = harness(fixtureRepo());
     await recordPhase("0.1.0", opts);

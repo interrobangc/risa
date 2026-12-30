@@ -32,6 +32,7 @@ import { createRequire } from "node:module";
 import { backlogIds } from "../config/config.ts";
 import { listHubRecords, putHubRecord } from "../store/hub-kinds.ts";
 import { compareVersions } from "../shared/versions.ts";
+import { landedAs } from "./tag-rules.ts";
 
 /** The hub record kind. */
 export const RELEASES_KIND = "releases";
@@ -199,7 +200,8 @@ export type Work = {
 /**
  * What the commits after PREVTAG up to TAG (no PREVTAG: every commit up to TAG) carry: the backlog ids their subjects
  * name, oldest first, former-prefix ids read as current ones, none a revert took out since, by the id or by a commit
- * that names it; and the commits whose work is in TAG, none a merge kept for later (RISA-5646, RISA-5673).
+ * that names it; and the commits whose work is in TAG, none a merge kept for later (RISA-5646, RISA-5673). COMMITOF:
+ * the commits the backlog keeps for an id, asked only where a revert may leave one of several items a landing names.
  */
 export function workBetween(
   prevTag: string | null | undefined,
@@ -207,7 +209,12 @@ export function workBetween(
   {
     git = runGit,
     ids = backlogIds(),
-  }: { git?: (args: string[]) => string; ids?: ReturnType<typeof backlogIds> } = {},
+    commitOf = () => undefined,
+  }: {
+    git?: (args: string[]) => string;
+    ids?: ReturnType<typeof backlogIds>;
+    commitOf?: (id: string) => string | undefined;
+  } = {},
 ): Work {
   const { commits: read, trees } = readRange(git, prevTag ? `${prevTag}..${tag}` : tag);
   const byId = new Map(read.map((c) => [c.id, c]));
@@ -231,30 +238,35 @@ export function workBetween(
     took.add(id);
   };
   const commits = carried.filter((c) => !reverted.has(c.id) && !c.bookkeeping);
-  /** The ids of what MERGE brought that stands, each by a commit of its own. */
-  const standing = (merge: string) =>
-    new Set(
-      commits.filter((c) => c.parents.length < 2 && brought.get(c.id)?.by.includes(merge)).flatMap(idsIn),
+  /** Whether what MERGE brought still has work of item ID: a commit that names it, or that the backlog says is its. */
+  const stands = (merge: string, id: string) => {
+    const own = commits.filter((c) => c.parents.length < 2 && brought.get(c.id)?.by.includes(merge));
+    if (own.some((c) => idsIn(c).includes(id))) return true;
+    return landedAs(
+      { commit: commitOf(id) },
+      own.map((c) => c.id),
     );
+  };
   for (const c of commits) {
     const undone = [...(takes.get(c.id) ?? [])].flatMap((id) => byId.get(id) ?? []);
     // A revert of the backlog tool's word of an item leaves its work.
     if (undone.length && undone.every((u) => u.bookkeeping)) continue;
     // An item is out with any commit of its own, whatever else named it before: a landing names what it brought. Of a
-    // commit that names none, so is an item its merge names and nothing else it brought does.
+    // commit that names none, so is an item its merge names and nothing else it brought is of.
+    const out = new Set<string>();
     for (const u of undone) {
       // Of a revert taken back, the item is in again.
       if (u.bookkeeping || takesBack(u.subject) || u.reverts.length) continue;
       const own = idsIn(u);
-      own.forEach(takeOut);
+      for (const id of own) out.add(id);
       if (own.length) continue;
-      for (const merge of brought.get(u.id)?.by ?? []) {
-        const left = standing(merge);
-        for (const id of idsIn(byId.get(merge) as Commit)) if (!left.has(id)) takeOut(id);
-      }
+      for (const merge of brought.get(u.id)?.by ?? [])
+        for (const id of idsIn(byId.get(merge) as Commit)) if (!stands(merge, id)) out.add(id);
     }
+    out.forEach(takeOut);
     for (const id of idsIn(c)) {
-      if (takesBack(c.subject)) takeOut(id);
+      // A revert's own subject may name the item it takes back, whatever its type.
+      if (takesBack(c.subject) || out.has(id)) takeOut(id);
       else {
         const { at, landing } = brought.get(c.id) as Brought;
         const before = named.get(id);

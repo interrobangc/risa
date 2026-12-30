@@ -10,6 +10,7 @@
 //                         the newest landed at least an hour ago and no proposal is OPEN;
 //                         else null (no tag yet: null)
 import { versionParts } from "../shared/versions.ts";
+import { isLanded } from "./ship-starter.ts";
 
 /** The proposal's asks topic. */
 export const TAG_TOPIC = "risa-tag";
@@ -45,6 +46,15 @@ export const breakingSince = (messages: string[]) =>
 /** Whether ITEM landed as one of COMMITS (full ids): it may name several, each maybe short. */
 export const landedAs = (item: { commit?: string }, commits: string[]): boolean =>
   (item.commit ?? "").split(/[\s,]+/).some((id) => id !== "" && commits.some((c) => c.startsWith(id)));
+
+/**
+ * Whether ITEM, which a commit after the tag names, is one the work since carries: it has landed, or is ready with its
+ * own commit among COMMITS (else it is still to land), or a LANDING names it. Pure.
+ */
+export const carriedItem = (
+  item: { status?: string; commit?: string; archived?: boolean },
+  { commits, landing = false }: { commits: string[]; landing?: boolean },
+): boolean => landing || isLanded(item) || (item.status === "ready" && landedAs(item, commits));
 
 /**
  * The topics of DONE finished since the tag: an item of theirs landed as one of COMMITS, since a landing's

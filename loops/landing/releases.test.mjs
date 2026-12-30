@@ -139,6 +139,32 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     expect(now()).toEqual(["BAKE-2"]);
   });
 
+  it("leaves out an item a revert by its commit names in its own subject, whatever its type, until that is reverted", () => {
+    const { git, commit } = newRepo();
+    const now = () => itemsBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    const fix = commit("fix(oven): crust (BAKE-2)");
+    const undo = commit(`fix(oven): undo crust (BAKE-2)\n\nThis reverts commit ${fix}.`);
+    expect(now()).toEqual([]);
+    commit(`fix(oven): the crust back\n\nThis reverts commit ${undo}.`);
+    expect(now()).toEqual(["BAKE-2"]);
+  });
+
+  it("keeps an item a landing alone names whose own commit, by the backlog, still stands", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    const crust = commit("fix(oven): crust, naming no item");
+    const rise = commit("fix(oven): rise, naming none either");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land both (BAKE-2, BAKE-3)", "side"]);
+    commit(`fix: the crust as it was\n\nThis reverts commit ${crust}.`);
+    const own = new Map([
+      ["BAKE-2", crust],
+      ["BAKE-3", rise.slice(0, 9)],
+    ]);
+    const commitOf = (/** @type {string} */ id) => own.get(id);
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, commitOf })).toEqual(["BAKE-3"]);
+  });
+
   it("gives the messages of the work there alone: a breaking change kept for later is none", () => {
     const { git, commit } = newRepo();
     git(["checkout", "-q", "-b", "side"]);

@@ -11,13 +11,15 @@
 //                                send) fails the phase with its line.
 import { execFileSync } from "node:child_process";
 import { readBacklog } from "../../backlog/door.ts";
+import { backlogIds } from "../config/config.ts";
 import { startHook } from "../config/hooks.ts";
 import { MAX_TEXT } from "../messaging/door.ts";
 import type { HubKindOpts } from "../store/hub-kinds.ts";
-import { itemsBetween, notices, putRelease } from "./releases.ts";
+import { notices, putRelease, workBetween } from "./releases.ts";
 import { ciPending, waitForCi } from "./ship-ci-wait.ts";
 import { type PhaseResult, TAIL_LINES, mainCheckout, nowIso, say, setLockHook, warn } from "./ship-record.ts";
 import { noticeText, previousTag } from "./ship-report.ts";
+import { carriedItem } from "./tag-rules.ts";
 
 /** Sends one message to another project's session. */
 export type Send = (args: {
@@ -43,6 +45,7 @@ export async function backlogItems(
     status?: string;
     notes?: string;
     notify?: string;
+    commit?: string;
     archived?: boolean;
   }[]
 > {
@@ -52,6 +55,9 @@ export async function backlogItems(
 
 /** A hook's facts: its key=value lines, in order (a key may repeat). */
 const factLines = (out: string) => out.split("\n").filter((l) => /^[A-Za-z][\w.-]*=/.test(l));
+
+/** A backlog item as the record phase reads it. */
+type RecordItem = Parameters<typeof carriedItem>[0] & { id: string; title?: string; notify?: string };
 
 /**
  * The built-in record phase: the release's hub record, then each waiting project told.
@@ -73,9 +79,7 @@ export async function recordPhase(
     project: string;
     main: string;
     git?: (args: string[]) => string;
-    items: () =>
-      | Promise<{ id: string; title?: string; notify?: string }[]>
-      | { id: string; title?: string; notify?: string }[];
+    items: () => Promise<RecordItem[]> | RecordItem[];
     send: Send;
     ids?: any;
     hub?: HubKindOpts;
@@ -99,11 +103,21 @@ export async function recordPhase(
       return result();
     }
     const commit = git(["rev-parse", `${tag}^{commit}`]).trim();
-    const carried = itemsBetween(previousTag(tags, version), tag, { git, ...(ids ? { ids } : {}) });
+    const all = await items();
+    const ofProject = ids ?? backlogIds();
+    const itemOf = (id: string) => all.find((i) => ofProject.normalize(i.id) === id);
+    const { named, commits } = workBetween(previousTag(tags, version), tag, {
+      ...{ git, ids: ofProject },
+      commitOf: (id) => itemOf(id)?.commit,
+    });
+    // As the tag proposal names them; one the backlog doesn't know is left in, as nothing says it is still to do.
+    const carried = [...named].flatMap(([id, { landing }]) => {
+      const item = itemOf(id);
+      return !item || carriedItem(item, { commits, landing }) ? [id] : [];
+    });
     const release = { project, version, commit, items: carried };
     putRelease({ ...release, ...hub });
     fact(`release=${project}@${version} (${carried.length} ${carried.length === 1 ? "item" : "items"})`);
-    const all = await items();
     const tell = notices(release, all);
     if (!tell.length) return result();
     for (const n of tell) {

@@ -29,7 +29,6 @@ import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
 import { workBetween } from "./releases.ts";
 import { shipsDirOf } from "./ship-place.ts";
-import { isLanded } from "./ship-starter.ts";
 import {
   type BacklogItem,
   type Git,
@@ -44,6 +43,7 @@ import {
   NOT_YET,
   TAG_TOPIC,
   breakingSince,
+  carriedItem,
   closedSince,
   landedAs,
   proposalDue,
@@ -115,16 +115,22 @@ export function tagStep(
     }
     const config = opts.config ?? loadConfig({ env }).config;
     const ids = backlogIds(config);
-    const { named, took, commits, messages } = workBetween(lastTag, ref, { git, ids });
+    // Read once a range has something to ask of it.
+    let known: Map<string, BacklogItem> | null = null;
+    const byId = () =>
+      (known ??= new Map(
+        (opts.items ? opts.items() : backlogItems(config, p.main)).map((i) => [
+          ids.normalize(String(i.id)),
+          i,
+        ]),
+      ));
+    const commitOf = (id: string) => byId().get(id)?.commit;
+    const { named, took, commits, messages } = workBetween(lastTag, ref, { git, ids, commitOf });
     if (!named.size) return;
-    const items = opts.items ? opts.items() : backlogItems(config, p.main);
-    const byId = new Map(items.map((i) => [String(i.id).toUpperCase(), i]));
-    // The status is the stored one: an item ready as it landed may read so still. One whose commit isn't here is to land.
-    const finished = (i: BacklogItem) =>
-      isLanded(i) || (i.status === "ready" && (!i.commit?.trim() || landedAs(i, commits)));
+    const items = [...byId().values()];
     const landed = [...named].flatMap(([id, { at, landing }]) => {
-      const item = byId.get(id.toUpperCase());
-      return item && (finished(item) || landing) ? [{ id, at, item }] : [];
+      const item = byId().get(id);
+      return item && carriedItem(item, { commits, landing }) ? [{ id, at, item }] : [];
     });
     const isFix = (i: BacklogItem) => i.type === "bug" || String(i.notify ?? "").trim() !== "";
     const fixes = landed
@@ -141,9 +147,12 @@ export function tagStep(
     const due = judge();
     if (!due) return;
     // A landing's subject may leave a feature out: its item's own commit tells too.
-    const own = items.filter((i) => finished(i) && landedAs(i, commits) && !took.has(ids.normalize(i.id)));
+    const own = items.filter(
+      (i) => carriedItem(i, { commits }) && landedAs(i, commits) && !took.has(ids.normalize(i.id)),
+    );
+    const asFix = new Set(fixes.map((f) => f.id));
     const features = [...new Set([...landed.map((l) => l.item), ...own])]
-      .filter((i) => i.type === "feature" && !isFix(i))
+      .filter((i) => i.type === "feature" && !asFix.has(ids.normalize(i.id)))
       .map(({ id, title }) => ({ id, title }));
     const sessions =
       opts.sessions ?? (g.records ?? []).map((r) => ({ name: r.name, kind: r.record?.kind, live: r.live }));

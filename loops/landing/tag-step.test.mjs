@@ -99,6 +99,7 @@ describe("tagStep", () => {
       "fix(phone): a push's sound (ACME-7)",
       "fix(phone): half of a late push (ACME-14)",
       "fix(phone): a push's volume (ACME-15)",
+      "fix(phone): half of a slow push (ACME-17)",
       "feat(phone): a push's page",
     ]);
     const page = git(T0, ["rev-parse", "HEAD^2"]).trim();
@@ -120,13 +121,24 @@ describe("tagStep", () => {
       { id: "ACME-13", type: "feature", title: "The push's badge", status: "landed", commit: page },
       { id: "ACME-14", type: "bug", title: "Late push", status: "ready", commit: "f".repeat(40) },
       { id: "ACME-15", type: "bug", title: "Loud push", status: "ready", commit: page },
+      // Waited on by a project, and named by no subject: a landed feature all the same.
+      {
+        id: "ACME-16",
+        type: "feature",
+        title: "The push's log",
+        notify: "acme-web",
+        status: "landed",
+        commit: page,
+      },
+      { id: "ACME-17", type: "bug", title: "Slow push", status: "ready" },
     ];
     tagStep(p, g(), { env: {}, out: () => {}, config, items: all, sessions: [] });
     const { ask, ids } = g().state.tagProposal;
     expect(ids).toEqual(["ACME-1", "ACME-7", "ACME-15"]);
     const { text } = getAsk(p.asks, ask);
     expect(text).toContain("ACME-8 (The push's page)");
-    expect(text).not.toMatch(/ACME-([569]|1[0134])\b/);
+    expect(text).toContain("ACME-16 (The push's log)");
+    expect(text).not.toMatch(/ACME-([569]|1[01347])\b/);
   });
 
   it("offers a minor when a whole topic closed since the tag (RISA-5423)", () => {

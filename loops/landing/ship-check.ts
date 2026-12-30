@@ -68,6 +68,8 @@ export async function starterCheck(
   const tagged = last !== null && tags.includes(`v${last}`);
   const ids = backlogIds(config);
   const id = forId ? ids.normalize(forId) : null;
+  const items = id ? await backlogItems(config, mainCheckout()) : [];
+  const itemOf = (wanted: string) => items.find((i) => ids.normalize(i.id) === wanted);
   let breaking = false;
   let inRange = true;
   if (tagged) {
@@ -76,12 +78,14 @@ export async function starterCheck(
     } catch {
       return `${at ? "--at" : "the record's check tip"} ${pin}: git can't resolve it to a commit here`;
     }
-    const { named, messages } = workBetween(`v${last}`, pin, { git, ids });
+    const { named, messages } = workBetween(`v${last}`, pin, {
+      ...{ git, ids },
+      commitOf: (of) => itemOf(of)?.commit,
+    });
     breaking = breakingSince(messages);
     inRange = id !== null && named.has(id);
   }
-  const items = id ? await backlogItems(config, mainCheckout()) : [];
-  const item = id ? (items.find((i) => ids.normalize(i.id) === id) ?? null) : null;
+  const item = id ? (itemOf(id) ?? null) : null;
   return starterProblem({ by, version, last, for: id, item, inRange, breaking, record, urgentTopic });
 }
 
