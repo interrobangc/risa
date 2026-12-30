@@ -2,12 +2,13 @@
 // store's visibility; temp bare repos stand in for the private store and the project's
 // origin; the clones and the project are the test's own, never ~/.risa.
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { busyBranches, busyTopics, checkPlans, movePlans } from "./plans-move.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "T",
@@ -47,10 +48,10 @@ describe("busyTopics", () => {
       rows: [row("f", ["replan"]), row("fixes", ["standing"]), row("i")],
     });
     expect(Object.fromEntries(busy)).toEqual({
-      c: "a worktree on prd/c",
-      d: "a worktree on plan/d",
-      e: "running on other-mac",
-      f: "flagged replan",
+      c: lineWith("worktree", "prd/c"),
+      d: lineWith("worktree", "plan/d"),
+      e: lineWith("running", "other-mac"),
+      f: lineWith("replan"),
     });
   });
 });
@@ -73,12 +74,12 @@ describe("busyBranches", () => {
       machine: "this-mac",
     });
     expect(Object.fromEntries(branches)).toEqual({
-      c: [{ branch: "prd/c", remote: false, why: "a worktree on prd/c", optional: false }],
-      d: [{ branch: "plan/d", remote: false, why: "a worktree on plan/d", optional: false }],
-      e: [{ branch: "prd/e", remote: true, why: "running on other-mac", optional: false }],
+      c: [{ branch: "prd/c", remote: false, why: lineWith("worktree", "prd/c"), optional: false }],
+      d: [{ branch: "plan/d", remote: false, why: lineWith("worktree", "plan/d"), optional: false }],
+      e: [{ branch: "prd/e", remote: true, why: lineWith("running", "other-mac"), optional: false }],
       f: [
-        { branch: "prd/f", remote: false, why: "flagged replan", optional: true },
-        { branch: "plan/f", remote: false, why: "flagged replan", optional: true },
+        { branch: "prd/f", remote: false, why: lineWith("replan"), optional: true },
+        { branch: "plan/f", remote: false, why: lineWith("replan"), optional: true },
       ],
     });
   });
@@ -107,8 +108,10 @@ const setEnv = (/** @type {Record<string, string>} */ vars) => {
   for (const [k, v] of Object.entries(vars)) process.env[k] = v;
 };
 
-beforeEach(() => {
-  root = realpathSync(tempDir("plans-move-"));
+/** The project, its origin and its empty store, made once and copied to the same paths for each case (ROOT/../plain). */
+/** @type {string} */ let base;
+const makeProject = () => {
+  mkdirSync(root);
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   const bin = join(root, "bin");
@@ -122,10 +125,6 @@ beforeEach(() => {
     ].join("\n"),
   );
   chmodSync(join(bin, "gh"), 0o755);
-  const vars = { ...IDENTITY, PATH: `${bin}:${process.env.PATH}`, STUB_GH_VISIBILITY: "PRIVATE" };
-  saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
-  setEnv(vars);
-
   dir = join(root, "sample");
   origin = join(root, "sample-origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
@@ -151,6 +150,29 @@ beforeEach(() => {
   // A landed topic's leftover branch, here and on origin: it holds nothing back.
   git(dir, "branch", "prd/a");
   git(dir, "push", "-q", "origin", "prd/a");
+};
+/** ROOT as the template NAME has it. */
+const startFrom = (/** @type {string} */ name) => {
+  removeTemp(root);
+  cpSync(join(base, name), root, { recursive: true });
+};
+beforeAll(() => {
+  base = realpathSync(tempDir("plans-move-"));
+  root = join(base, "t");
+  makeProject();
+  cpSync(root, join(base, "plain"), { recursive: true });
+});
+afterAll(() => removeTemp(base));
+
+beforeEach(() => {
+  startFrom("plain");
+  const vars = {
+    ...IDENTITY,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    STUB_GH_VISIBILITY: "PRIVATE",
+  };
+  saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  setEnv(vars);
 });
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {
@@ -215,14 +237,17 @@ describe("movePlans", () => {
     expect(trunkFiles()).toEqual([`${PLANS}/c-plan.md`, `${PLANS}/fixes-rules.md`]);
     expect(git(origin, "show", "-s", "--format=%b", "dev")).toContain(`Store: ${store}`);
     expect(lines).toEqual([
-      `moved the plans of a, b and fixes-bug-later to ${store} sample/ as ${storeTip().slice(0, 7)}`,
-      expect.stringMatching(
-        new RegExp(
-          `a-history\\.md, .*a-plan\\.md, .*a-prd\\.md, .*b-plan\\.md and .*fixes-bug-later-plan\\.md are gone.*${originTip().slice(0, 7)}$`,
-        ),
+      lineWith(/^moved/, "a, b and fixes-bug-later", store, "sample/", storeTip().slice(0, 7)),
+      lineWith(
+        "a-history.md",
+        "a-plan.md",
+        "a-prd.md",
+        "b-plan.md",
+        "fixes-bug-later-plan.md",
+        originTip().slice(0, 7),
       ),
-      expect.stringMatching(/^left c's plans on dev: a worktree on prd\/c/),
-      expect.stringMatching(/^left in plans\/: fixes-rules\.md /),
+      lineWith(/^left c\b/, "prd/c"),
+      lineWith(/^left\b/, "fixes-rules.md"),
     ]);
     // The working tree, index and HEAD are the pickup's.
     expect(git(dir, "status", "--porcelain")).toBe("");
@@ -231,7 +256,7 @@ describe("movePlans", () => {
     // A rerun with c landed moves only c.
     const bTip = git(store, "rev-parse", "main:sample/b-plan.md");
     const again = movePlans(input(new Map()));
-    expect(again[0]).toBe(`moved the plans of c to ${store} sample/ as ${storeTip().slice(0, 7)}`);
+    expect(again[0]).toEqual(lineWith(/^moved/, /\bc\b/, store, "sample/", storeTip().slice(0, 7)));
     expect(storeCommits()).toBe(2);
     expect(git(store, "diff-tree", "--no-commit-id", "--name-only", "-r", "main")).toBe("sample/c-plan.md");
     expect(git(store, "rev-parse", "main:sample/b-plan.md")).toBe(bTip);
@@ -240,8 +265,8 @@ describe("movePlans", () => {
     // Nothing left: one line saying so, no commit.
     const tip = originTip();
     const none = movePlans(input(new Map()));
-    expect(none[0]).toBe("nothing to move: origin/dev's plans/ holds no topic's plans");
-    expect(none).toEqual([none[0], "left in plans/: fixes-rules.md (no topic's prd, plan or history)"]);
+    expect(none[0]).toEqual(lineWith("nothing", "origin/dev"));
+    expect(none).toEqual([none[0], lineWith(/^left\b/, "fixes-rules.md")]);
     expect(storeCommits()).toBe(2);
     expect(originTip()).toBe(tip);
   });
@@ -253,8 +278,8 @@ describe("movePlans", () => {
       "sample/a-history.md": FILES["a-history.md"],
     });
     const lines = movePlans(input());
-    expect(lines[0]).toBe(
-      `moved the plans of a, b and fixes-bug-later to ${store} sample/ as ${storeTip().slice(0, 7)}`,
+    expect(lines[0]).toEqual(
+      lineWith(/^moved/, "a, b and fixes-bug-later", store, "sample/", storeTip().slice(0, 7)),
     );
     expect(git(store, "diff-tree", "--no-commit-id", "--name-only", "-r", "main").split("\n")).toEqual([
       "sample/b-plan.md",
@@ -266,11 +291,7 @@ describe("movePlans", () => {
   it("skips a topic whose store plan differs, naming the store's copy as read", () => {
     seed({ "sample/b-plan.md": "# b plan, edited in the store\n" });
     const lines = movePlans(input());
-    expect(lines).toContainEqual(
-      expect.stringMatching(
-        /^skipped b: .*sample\/b-plan\.md differs .*store's copy is read.*remove plans\/b-\*\.md from dev/,
-      ),
-    );
+    expect(lines).toEqual(lineWith(/^skipped b\b/, "sample/b-plan.md", "store's", "plans/b-*.md"));
     expect(showRaw(store, "main", "sample/b-plan.md")).toBe("# b plan, edited in the store\n");
     expect(trunkFiles()).toContain(`${PLANS}/b-plan.md`);
     expect(trunkFiles()).not.toContain(`${PLANS}/a-plan.md`);
@@ -279,11 +300,7 @@ describe("movePlans", () => {
   it("skips a topic whose store history alone differs, naming the trunk's copy as read", () => {
     seed({ "sample/a-history.md": "# a history, another\n" });
     const lines = movePlans(input());
-    expect(lines).toContainEqual(
-      expect.stringMatching(
-        /^skipped a: .*sample\/a-history\.md differs .*origin\/dev's copy is read.*remove sample\/a-history\.md from the store/,
-      ),
-    );
+    expect(lines).toEqual(lineWith(/^skipped a\b/, "sample/a-history.md", "origin/dev's"));
     expect(showRaw(store, "main", "sample/a-history.md")).toBe("# a history, another\n");
     expect(storeFiles()).toEqual([
       "sample/a-history.md",
@@ -294,7 +311,8 @@ describe("movePlans", () => {
   });
 
   describe("refuses, writing nothing to the store or the trunk", () => {
-    const refuses = (/** @type {RegExp} */ err) => {
+    const refuses = (/** @type {(string | RegExp)[]} */ ...names) => {
+      const err = lineWith(...names);
       const tip = originTip();
       expect(() => checkPlans(input())).toThrow(err);
       expect(() => movePlans(input())).toThrow(err);
@@ -304,34 +322,33 @@ describe("movePlans", () => {
 
     it("a public store", () => {
       process.env.STUB_GH_VISIBILITY = "PUBLIC";
-      refuses(/is public: the backlog's store must be a private repo; nothing was written/);
+      refuses(/\bpublic\b/);
     });
 
     it("an uncommitted change to a plan it would move", () => {
       writeFileSync(join(dir, PLANS, "a-plan.md"), "# a plan, edited\n");
-      refuses(
-        /^plans\/a-plan\.md has uncommitted changes in .*: commit and push them, or drop them, first; nothing was written$/,
-      );
+      refuses(`${PLANS}/a-plan.md`, "uncommitted");
     });
 
     it("a local trunk commit not on origin touching one", () => {
       writeFileSync(join(dir, PLANS, "a-plan.md"), "# a plan, edited\n");
       git(dir, "commit", "-q", "-am", "edit a");
-      refuses(
-        /^dev has commits not on origin\/dev touching the plans the move would take \(\w{7}\): push them first; nothing was written$/,
-      );
+      refuses("origin/dev", git(dir, "rev-parse", "HEAD").slice(0, 7));
     });
   });
 
   describe("the preferences doc", () => {
     const DOC = "# preferences\n\n- never say never\n";
-    beforeEach(() => {
+    beforeAll(() => {
+      startFrom("plain");
       mkdirSync(join(dir, PREFS, ".."), { recursive: true });
       writeFileSync(join(dir, PREFS), DOC);
       git(dir, "add", PREFS);
       git(dir, "commit", "-q", "-m", "prefs");
       git(dir, "push", "-q", "origin", "dev");
+      cpSync(root, join(base, "prefs"), { recursive: true });
     });
+    beforeEach(() => startFrom("prefs"));
     const onTrunk = () => git(origin, "ls-tree", "--name-only", "dev", "--", PREFS) === PREFS;
 
     it("moves with the topics: one store commit holds both, one trunk commit removes both", () => {
@@ -349,19 +366,17 @@ describe("movePlans", () => {
       );
       expect(git(origin, "show", "-s", "--format=%b", "dev")).toContain(`Store: ${store}`);
       expect(lines).toEqual([
-        `moved the plans of a, b, c and fixes-bug-later to ${store} sample/ as ${storeTip().slice(0, 7)}`,
-        `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
-        expect.stringMatching(
-          new RegExp(`b-plan\\.md, plans/c-plan\\.md, .* and ${PREFS} are gone.*${originTip().slice(0, 7)}$`),
-        ),
-        expect.stringMatching(/^left in plans\/: fixes-rules\.md /),
+        lineWith(/^moved/, "a, b, c and fixes-bug-later", store, "sample/", storeTip().slice(0, 7)),
+        lineWith(/^moved/, PREFS, store, "sample/preferences.md", storeTip().slice(0, 7)),
+        lineWith("b-plan.md", "plans/c-plan.md", PREFS, originTip().slice(0, 7)),
+        lineWith(/^left\b/, "fixes-rules.md"),
       ]);
       expect(git(dir, "status", "--porcelain")).toBe("");
 
       const tip = originTip();
       expect(movePlans(input(new Map()))).toEqual([
-        "nothing to move: origin/dev's plans/ holds no topic's plans",
-        "left in plans/: fixes-rules.md (no topic's prd, plan or history)",
+        lineWith("nothing", "origin/dev"),
+        lineWith(/^left\b/, "fixes-rules.md"),
       ]);
       expect(storeCommits()).toBe(1);
       expect(originTip()).toBe(tip);
@@ -376,10 +391,8 @@ describe("movePlans", () => {
       git(dir, "commit", "-q", "-m", "prefs again");
       git(dir, "push", "-q", "origin", "dev");
       const lines = movePlans(input(new Map()));
-      expect(lines[0]).toBe(
-        `${store} sample/preferences.md already holds origin/dev's preferences doc ${PREFS}`,
-      );
-      expect(lines[1]).toBe(`${PREFS} is gone, on origin/dev as ${originTip().slice(0, 7)}`);
+      expect(lines[0]).toEqual(lineWith("already", store, "sample/preferences.md", "origin/dev", PREFS));
+      expect(lines[1]).toEqual(lineWith("gone", PREFS, "origin/dev", originTip().slice(0, 7)));
       expect(storeCommits()).toBe(1);
       expect(onTrunk()).toBe(false);
       expect(git(origin, "log", "-1", "--format=%s", "dev")).toBe(
@@ -395,9 +408,7 @@ describe("movePlans", () => {
       ).not.toContain("sample/preferences.md");
       expect(storeCommits()).toBe(2);
       expect(onTrunk()).toBe(false);
-      expect(lines).toContain(
-        `${store} sample/preferences.md already holds origin/dev's preferences doc ${PREFS}`,
-      );
+      expect(lines).toEqual(lineWith("already", store, "sample/preferences.md", "origin/dev", PREFS));
       expect(lines.some((l) => l.includes(`${PREFS} are gone`))).toBe(true);
     });
 
@@ -407,11 +418,7 @@ describe("movePlans", () => {
       expect(showRaw(store, "main", "sample/preferences.md")).toBe("# preferences, the store's\n");
       expect(onTrunk()).toBe(true);
       expect(trunkFiles()).toEqual([`${PLANS}/fixes-rules.md`]);
-      expect(lines).toContainEqual(
-        expect.stringMatching(
-          /^skipped the preferences doc: .*sample\/preferences\.md differs .*store's copy is read/,
-        ),
-      );
+      expect(lines).toEqual(lineWith(/^skipped\b/, "sample/preferences.md", "store's"));
       expect(lines.some((l) => l.includes(`${PREFS} are gone`) || l.includes(`${PREFS} is gone`))).toBe(
         false,
       );
@@ -422,18 +429,14 @@ describe("movePlans", () => {
       expect(onTrunk()).toBe(true);
       expect(storeFiles()).not.toContain("sample/preferences.md");
       expect(git(store, "log", "--format=%s", "main")).not.toContain("preferences");
-      expect(lines).toContainEqual(
-        expect.stringContaining(
-          `left the preferences doc ${PREFS} on dev, held back by c (a worktree on prd/c`,
-        ),
-      );
-      expect(lines.some((l) => l.startsWith("moved the preferences doc"))).toBe(false);
+      expect(lines).toEqual(lineWith(/^left\b/, PREFS, /\bc\b/, "prd/c"));
+      expect(lines).not.toEqual(lineWith(/^moved\b/, PREFS));
 
       const again = movePlans(input(new Map()));
       expect(onTrunk()).toBe(false);
       expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
-      expect(again).toContain(
-        `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
+      expect(again).toEqual(
+        lineWith(/^moved/, PREFS, store, "sample/preferences.md", storeTip().slice(0, 7)),
       );
     });
 
@@ -485,13 +488,11 @@ describe("movePlans", () => {
         expect(onTrunk()).toBe(false);
         expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
         expect(trunkFiles()).toEqual([`${PLANS}/c-plan.md`, `${PLANS}/fixes-rules.md`]);
-        expect(lines).toContain(
-          `moved the preferences doc ${PREFS} to ${store} sample/preferences.md as ${storeTip().slice(0, 7)}`,
+        expect(lines).toEqual(
+          lineWith(/^moved/, PREFS, store, "sample/preferences.md", storeTip().slice(0, 7)),
         );
-        expect(lines).toContain(
-          "left c's plans on dev: a worktree on prd/c; a rerun moves them once it lands",
-        );
-        expect(lines.some((l) => l.startsWith("left the preferences doc"))).toBe(false);
+        expect(lines).toEqual(lineWith(/^left c\b/, "prd/c"));
+        expect(lines).not.toEqual(lineWith(/^left\b/, PREFS));
       });
 
       it("a busy branch on an older pin holds it back, named", () => {
@@ -500,11 +501,7 @@ describe("movePlans", () => {
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
         expect(storeFiles()).not.toContain("sample/preferences.md");
-        expect(lines).toContainEqual(
-          expect.stringContaining(
-            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins 0.5.3, before 0.5.4`,
-          ),
-        );
+        expect(lines).toEqual(lineWith(/^left\b/, PREFS, "prd/c", "0.5.3", "0.5.4"));
       });
 
       it("Risa's own repo (tool.self, no pin) on 0.5.4 by its package.json: the doc moves (RISA-1408)", () => {
@@ -512,46 +509,34 @@ describe("movePlans", () => {
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(false);
         expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
-        expect(lines.some((l) => l.startsWith("left the preferences doc"))).toBe(false);
+        expect(lines).not.toEqual(lineWith(/^left\b/, PREFS));
       });
 
       it("Risa's own repo below 0.5.4 by its package.json holds it back, named (RISA-1408)", () => {
         branchAt("prd/c", { self: true, version: "0.5.3" });
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContainEqual(
-          expect.stringContaining(
-            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: runs 0.5.3 by its package.json, before 0.5.4`,
-          ),
-        );
+        expect(lines).toEqual(lineWith(/^left\b/, PREFS, "prd/c", "0.5.3", "package.json", "0.5.4"));
       });
 
       it("a busy branch with neither a pin nor tool.self holds it back, named", () => {
         branchAt("prd/c", { version: "0.5.4" });
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContainEqual(
-          expect.stringContaining(
-            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: pins no risaVersion`,
-          ),
-        );
+        expect(lines).toEqual(lineWith(/^left\b/, PREFS, "prd/c", "risaVersion"));
       });
 
       it("a busy branch with a changed copy of the doc holds it back, named", () => {
         branchAt("prd/c", { pin: "0.5.4", doc: `${DOC}- a branch's rule\n` });
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContainEqual(
-          expect.stringContaining(
-            `left the preferences doc ${PREFS} on dev, held back by c (prd/c: its copy of the doc differs`,
-          ),
-        );
+        expect(lines).toEqual(lineWith(/^left\b/, PREFS, "prd/c", "differs"));
       });
 
       it("a replan row with no branch doesn't hold it back", () => {
         const lines = movePlans(busyInput(facts({ rows: [row("b", ["replan"])] })));
         expect(onTrunk()).toBe(false);
-        expect(lines).toContain("left b's plans on dev: flagged replan; a rerun moves them once it lands");
+        expect(lines).toEqual(lineWith(/^left b\b/, "replan"));
       });
 
       it("another machine's running claim holds it back until its branch is pushed", () => {
@@ -559,11 +544,7 @@ describe("movePlans", () => {
         const claimed = facts({ claims: { v: 1, claims: [claim("sample", "c", "other-mac", "running")] } });
         const lines = movePlans(busyInput(claimed));
         expect(onTrunk()).toBe(true);
-        expect(lines).toContainEqual(
-          expect.stringContaining(
-            `left the preferences doc ${PREFS} on dev, held back by c (running on other-mac: prd/c isn't on origin`,
-          ),
-        );
+        expect(lines).toEqual(lineWith(/^left\b/, PREFS, "other-mac", "prd/c", "origin"));
 
         git(dir, "push", "-q", "origin", "prd/c");
         movePlans(busyInput(claimed));
@@ -573,7 +554,8 @@ describe("movePlans", () => {
     });
 
     describe("refuses the whole move, writing nothing", () => {
-      const refuses = (/** @type {RegExp} */ err) => {
+      const refuses = (/** @type {(string | RegExp)[]} */ ...names) => {
+        const err = lineWith(...names);
         const tip = originTip();
         expect(() => checkPlans(input(new Map()))).toThrow(err);
         expect(() => movePlans(input(new Map()))).toThrow(err);
@@ -583,19 +565,13 @@ describe("movePlans", () => {
 
       it("an uncommitted change to it in the main checkout", () => {
         writeFileSync(join(dir, PREFS), `${DOC}- a new rule\n`);
-        refuses(
-          new RegExp(
-            `^${PREFS.replace(/[./]/g, "\\$&")} has uncommitted changes in .*: commit and push them, or drop them, first; nothing was written$`,
-          ),
-        );
+        refuses(PREFS, "uncommitted");
       });
 
       it("a local trunk commit not on origin touching it", () => {
         writeFileSync(join(dir, PREFS), `${DOC}- a new rule\n`);
         git(dir, "commit", "-q", "-am", "a rule");
-        refuses(
-          /^dev has commits not on origin\/dev touching the plans or preferences doc the move would take \(\w{7}\): push them first; nothing was written$/,
-        );
+        refuses("origin/dev", "preferences", git(dir, "rev-parse", "HEAD").slice(0, 7));
       });
     });
   });

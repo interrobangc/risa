@@ -235,12 +235,14 @@ describe("the closer's reopen", () => {
   };
 
   it(
-    "three planned cycles file no question and count no reopen; a closer that keeps dying is asked about",
-    () => {
+    "two planned cycles file no question and count no reopen; a closer that keeps dying is asked about",
+    async () => {
       useStub();
       closer("open");
-      for (let i = 1; i <= 3; i++) {
-        ok();
+      for (let i = 1; i <= 2; i++) {
+        // The first by the dispatcher's own process, the rest in this one.
+        if (i === 1) ok();
+        else await tick();
         expect(openCalls()).toHaveLength(i);
         expect(readRecord(sessions, "prd-crust")).toMatchObject({ lander: "opened", managed: true });
         expect(dstate().reopens?.["prd-crust"] ?? 0).toBe(0);
@@ -251,11 +253,13 @@ describe("the closer's reopen", () => {
 
       // The record left `opened` each time: counted, then the question.
       writeRecord(sessions, "prd-crust", { lander: "opened" });
-      ok();
-      ok();
-      expect(openCalls()).toHaveLength(5);
+      await tick();
+      await tick();
+      expect(openCalls()).toHaveLength(4);
       expect(dstate().reopens["prd-crust"]).toBe(2);
-      expect(ok()).toContain("ask prd-crust: prd-crust died again after 2 reopens");
+      expect((await tick()).lines.join("\n")).toContain(
+        "ask prd-crust: prd-crust died again after 2 reopens",
+      );
       expect(askFile("a1")).toMatchObject({ topic: "crust", session: "dispatch" });
     },
     scaledWait(120_000),

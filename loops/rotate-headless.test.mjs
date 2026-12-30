@@ -3,8 +3,8 @@
 // against test-support/rotate-fixture.mjs's throwaway repo and its stub claude, whose `--bg`,
 // `agents --json` and `stop` are Claude Code's background sessions as the spike saw them
 // (`risa research show self-recovery-4-spike`). No tab backend is present: a stand-in
-// osascript and tmux on the PATH mark any call, and none may come. Each successor's prompt is
-// `prompt.sh`'s.
+// osascript and tmux on the PATH mark any call, and none may come. A backlog session's, a
+// planner's and the inbox's whole rotation are rotate-self*.test.mjs's.
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -104,46 +104,9 @@ const into = (
     env: { ...env, ...noTabs, RISA_ROTATE_WAIT: "3", ...extra },
   });
 
-/** The prompt of a launch: the arg after --remote-control's name, to the launch's own flags. */
-const promptOf = (/** @type {string[]} */ launch) => launch.find((a) => a.length > 200) ?? "";
-
 describe("a backlog session's rotation", () => {
-  it("stops the old session, then starts the successor headless with its brief, the brief then gone", () => {
-    const { pid, bgId } = backgroundSession("backlog", {
-      kind: "backlog",
-      model: "sonnet",
-      remote: "backlog",
-      dir: main,
-    });
-    const brief = join(root, "backlog-brief.md");
-    writeFileSync(brief, "Brief: the wave of RISA-9001 waits on its CI run.\n");
-    const r = into("backlog", pid, ["--brief", brief]);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain("backlog rotated into a fresh headless session.");
-    const log = calls();
-    const stop = log.findIndex((a) => a[0] === "stop");
-    const bg = log.findIndex((a) => a[0] === "--bg");
-    expect(log[stop]).toEqual(["stop", bgId]);
-    expect(bg).toBeGreaterThan(stop);
-    const launch = log[bg] ?? [];
-    expect(launch).not.toContain("--resume");
-    expect(launch).toContain("--settings");
-    expect(launch.slice(launch.indexOf("--model"), launch.indexOf("--model") + 2)).toEqual([
-      "--model",
-      "sonnet",
-    ]);
-    expect(promptOf(launch)).toContain("Brief: the wave of RISA-9001 waits on its CI run.");
-    expect(existsSync(brief)).toBe(false);
-    const rec = record("backlog");
-    expect(rec).toMatchObject({ kind: "backlog", headless: "true", model: "sonnet" });
-    expect(rec.pid).not.toBe(pid);
-    expect(rec.sessionId).toBe(launch[launch.indexOf("--session-id") + 1]);
-    expect(rec).not.toHaveProperty("rotating");
-    expect(existsSync(tabCalls())).toBe(false);
-  });
-
-  it("keeps the brief, naming it, and clears rotating when the headless start fails", () => {
-    const { pid } = backgroundSession("backlog-lab", {
+  it("stops the old session by its program's own stop, then starts the successor; a start that fails keeps the brief, naming it, and clears rotating", () => {
+    const { pid, bgId } = backgroundSession("backlog-lab", {
       kind: "backlog",
       model: "sonnet",
       remote: "backlog-lab",
@@ -155,6 +118,12 @@ describe("a backlog session's rotation", () => {
     writeFileSync(brief, "Brief: the lab's notes are in its store.\n");
     const r = into("backlog-lab", pid, ["--brief", brief], { STUB_BG: "fail" });
     expect(r.status).toBe(1);
+    expect(
+      calls()
+        .filter((a) => a[0] !== "agents")
+        .map((a) => a.slice(0, a[0] === "stop" ? 2 : 1)),
+    ).toEqual([["stop", bgId], ["--bg"]]);
+    expect(launches()[0]).not.toContain("--resume");
     expect(r.stderr).toMatch(/the headless start of backlog-lab failed \(.*Workspace not trusted/);
     expect(r.stderr).toContain(`its brief is kept at ${brief}`);
     expect(readFileSync(brief, "utf8")).toContain("the lab's notes");
@@ -163,51 +132,12 @@ describe("a backlog session's rotation", () => {
   });
 });
 
-describe("the inbox session's rotation", () => {
-  it("starts the successor headless in its own folder with the inbox prompt", () => {
-    const dir = join(root, "inbox-home");
-    mkdirSync(dir, { recursive: true });
-    const { pid } = backgroundSession("inbox", { kind: "inbox", remote: "inbox", dir });
-    const r = into("inbox", pid);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    const launch = launches()[0] ?? [];
-    expect(launch).toContain("--remote-control");
-    expect(record("inbox")).toMatchObject({ kind: "inbox", headless: "true", dir });
-    expect(record("inbox").pid).not.toBe(pid);
-    expect(existsSync(tabCalls())).toBe(false);
-  });
-});
-
 describe("an orchestrator's rotation", () => {
-  it("stops a background orchestrator, then starts a fresh one headless with the resume prompt", () => {
-    const { pid, bgId } = backgroundSession("prd-w", {
-      kind: "prd",
-      topic: "w",
-      auto: true,
-      managed: true,
-      model: "opus",
-      remote: "prd-w",
-      dir: wt,
-    });
-    const r = into("prd-w", pid, [], {}, wt);
-    expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain(`Rotating prd-w: ending pid ${pid}`);
-    expect(r.stdout).toContain("prd-w rotated into a fresh headless session.");
-    expect(calls().find((a) => a[0] === "stop")).toEqual(["stop", bgId]);
-    const launch = launches()[0] ?? [];
-    expect(launch[launch.indexOf("--name") + 1]).toBe(shown("prd-w", "prd", "prd-w"));
-    expect(launch).not.toContain("--continue");
-    const prompt = promptOf(launch);
-    expect(prompt).toContain("**You're taking over after an interruption:**");
-    expect(prompt).toContain("**Landing mode: run everything through.**");
-    expect(record("prd-w")).toMatchObject({ headless: "true", managed: true, auto: true, model: "opus" });
-    expect(record("prd-w")).not.toHaveProperty("rotating");
-  });
-
-  it("clears rotating and says how to start it again when the headless start fails", () => {
-    const { pid } = backgroundSession("prd-w", { kind: "prd", topic: "w", model: "opus", dir: wt });
+  it("stops a background one by its program's own stop; when the headless start fails, clears rotating and says how to start it again", () => {
+    const { pid, bgId } = backgroundSession("prd-w", { kind: "prd", topic: "w", model: "opus", dir: wt });
     const r = into("prd-w", pid, [], { STUB_BG: "fail" }, wt);
     expect(r.status).toBe(1);
+    expect(calls().find((a) => a[0] === "stop")).toEqual(["stop", bgId]);
     expect(r.stderr).toMatch(
       /the headless start of prd-w failed \(.*\); pid \d+ was ended: .* open w starts it fresh/,
     );
@@ -230,7 +160,13 @@ describe("an orchestrator's rotation", () => {
     }, 20_000);
     expect((await s.done).code).toBe(143);
     expect(record("prd-w").pid).not.toBe(pid);
+    expect(record("prd-w")).toMatchObject({ auto: true });
     expect(launches()).toHaveLength(1);
+    const launch = launches()[0] ?? [];
+    expect(launch[launch.indexOf("--name") + 1]).toBe(shown("prd-w", "prd", "prd-w"));
+    const prompt = launch.find((a) => a.length > 200) ?? "";
+    expect(prompt).toContain("**You're taking over after an interruption:**");
+    expect(prompt).toContain("**Landing mode: run everything through.**");
     const outcomes = readFileSync(runLog, "utf8")
       .split("\n")
       .filter(Boolean)

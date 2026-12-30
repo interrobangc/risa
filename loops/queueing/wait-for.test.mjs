@@ -262,7 +262,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     const first = await hold("queue", "first", { ...extra, lease_worktree: "wt-other" });
     const queued = start(["hold", "queue", "--label", "queued"], { ...extra, ...wt });
     await until(() => queued.err.includes("All 1 queue leases are taken; waiting"));
-    const w = cli(["wait", "queue", "--worktree", "wt-a", "--timeout", "1"], {
+    const w = cli(["wait", "queue", "--worktree", "wt-a", "--timeout", "0.3"], {
       ...extra,
       ...GIVE_UP("queue"),
     });
@@ -309,7 +309,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     await until(() => holdLine(j));
     h.child.kill("SIGKILL");
     await h.exit;
-    expect(cli(["wait", "joinwait", "--worktree", "wt-kill", "--timeout", "1"]).status).toBe(75);
+    expect(cli(["wait", "joinwait", "--worktree", "wt-kill", "--timeout", "0.3"]).status).toBe(75);
     j.child.stdin.end();
     await j.exit;
   });

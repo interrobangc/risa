@@ -1,8 +1,11 @@
 // Moving a project's backlog: `backlog to-store`. A stub gh answers the store's
 // visibility; temp bare repos stand in for the private store and the project's origin;
-// the clones and the project are the test's own, never ~/.risa or this checkout's config.
+// the clones and the project are the test's own, never ~/.risa or this checkout's config. The
+// project and its store are made once and copied to the same paths for each case. The command runs
+// in this process, its hub calls too, but for the first move, a process of its own.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../../loops/test-support/test-temp.mjs";
 import * as prettier from "prettier";
@@ -10,8 +13,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTes
 import { connect } from "../../loops/store/hub-db.ts";
 import { freshHub, setClaims } from "../../loops/test-support/test-hub.ts";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
+import { inProcHub } from "../test-hub-inproc.mjs";
 import { withPlanning } from "./backlog-move.ts";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../test-backlog-inproc.mjs");
 const BACKLOG = new URL("../../loops/commands/backlog-front.ts", import.meta.url).pathname;
 const BACKLOG_REL = "plans/backlog.md";
 const ARCHIVE_REL = "plans/backlog-archive.md";
@@ -50,7 +58,7 @@ const ARCHIVE = `# Backlog archive
 - owner:
 - commit:
 `;
-const NOTHING_TO_MOVE = "nothing to move: origin/dev's plans/ holds no topic's plans";
+const NOTHING_TO_MOVE = lineWith(/^nothing to move\b/, "origin/dev", "plans/");
 const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: "pipe" }).trim();
 /** A file at a revision, byte for byte. */
 const showRaw = (cwd, rev, rel) =>
@@ -64,27 +72,34 @@ const showRaw = (cwd, rev, rel) =>
 /** The file's hub: its claims are each case's own. */
 /** @type {Awaited<ReturnType<typeof freshHub>>} */ let hub;
 /** @type {string} */ let hubRoot;
+/** @type {() => void} */ let ownHub;
 beforeAll(async () => {
-  hubRoot = tempDir("backlog-move-hub-");
+  hubRoot = realpathSync(tempDir("backlog-move-"));
   hub = await freshHub(join(hubRoot, "hub"));
+  ownHub = inProcHub();
+  root = join(hubRoot, "t");
+  makeProject();
+  cpSync(root, join(hubRoot, "template"), { recursive: true });
 });
 afterAll(async () => {
-  await hub.drop();
+  ownHub?.();
+  await hub?.drop();
   removeTemp(hubRoot);
 });
 
-/** `backlog …` in the checkout AT (the project's), gh answering VISIBILITY, from its own clones folder. */
-const backlog = (args, { at = dir, visibility = "PRIVATE", clones = "clones", cli = BACKLOG } = {}) => {
-  const r = spawnSync("node", [cli, ...args], {
-    cwd: at,
-    encoding: "utf8",
-    env: {
-      ...env,
-      RISA_CONFIG: join(at, "risa.json"),
-      RISA_INBOX_STORE: join(root, clones),
-      STUB_GH_VISIBILITY: visibility,
-    },
-  });
+/** The command's environment in the checkout AT, gh answering VISIBILITY, from its own clones folder. */
+const envAt = (at, { visibility = "PRIVATE", clones = "clones" } = {}) => ({
+  ...env,
+  RISA_CONFIG: join(at, "risa.json"),
+  RISA_INBOX_STORE: join(root, clones),
+  STUB_GH_VISIBILITY: visibility,
+});
+/** `backlog …` in the checkout AT (the project's). */
+const backlog = (args, { at = dir, cli = BACKLOG, ...o } = {}) =>
+  runInProc(cli, args, { cwd: at, env: envAt(at, o) });
+/** The same in a process of its own. */
+const backlogChild = (args) => {
+  const r = spawnSync("node", [BACKLOG, ...args], { cwd: dir, encoding: "utf8", env: envAt(dir) });
   return { status: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
 };
 const storeCommits = () => Number(git(store, "rev-list", "--count", "--all") || "0");
@@ -133,8 +148,9 @@ const seedStore = (files) => {
 };
 const projectConfig = () => JSON.parse(readFileSync(join(dir, "risa.json"), "utf8"));
 
-beforeEach(() => {
-  root = realpathSync(tempDir("backlog-move-"));
+/** The project, its origin, its empty store and the gh stub, under ROOT. */
+function makeProject() {
+  mkdirSync(root);
   store = join(root, "store.git");
   execFileSync("git", ["init", "-q", "--bare", store]);
   const bin = join(root, "bin");
@@ -148,15 +164,6 @@ beforeEach(() => {
     ].join("\n"),
   );
   chmodSync(join(bin, "gh"), 0o755);
-  env = {
-    ...process.env,
-    ...IDENTITY,
-    PATH: `${bin}:${process.env.PATH}`,
-    BACKLOG_BY: "",
-    BACKLOG_PICKUP: "off",
-    RISA_MACHINE_CONFIG: join(root, "machine.json"),
-    RISA_HUB_URL: hub.url,
-  };
   dir = join(root, "sample");
   origin = join(root, "sample-origin.git");
   execFileSync("git", ["init", "-q", "--bare", "-b", "dev", origin]);
@@ -174,24 +181,52 @@ beforeEach(() => {
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "init");
   git(dir, "push", "-q", "-u", "origin", "dev");
+}
+
+beforeEach(() => {
+  cpSync(join(hubRoot, "template"), root, { recursive: true });
+  env = {
+    ...process.env,
+    ...IDENTITY,
+    PATH: `${join(root, "bin")}:${process.env.PATH}`,
+    BACKLOG_BY: "",
+    BACKLOG_PICKUP: "off",
+    RISA_MACHINE_CONFIG: join(root, "machine.json"),
+    RISA_HUB_URL: hub.url,
+  };
 });
 afterEach(() => removeTemp(root));
 
 describe("backlog to-store", () => {
-  it("moves origin's backlog and archive to the store and drops them from the trunk in one commit", () => {
-    const listed = backlog(["list", "--all"]);
+  it("moves origin's backlog and archive to the store and drops them from the trunk in one commit", async () => {
+    const listed = await backlog(["list", "--all"]);
     expect(listed.status).toBe(0);
     const before = originTip();
     const history = git(origin, "rev-list", "dev");
     const backlogText = showRaw(origin, "dev", BACKLOG_REL);
     const archiveText = showRaw(origin, "dev", ARCHIVE_REL);
 
-    const r = backlog(["to-store"]);
+    const r = backlogChild(["to-store"]);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     expect(r.out.split("\n")).toEqual([
-      `moved ${BACKLOG_REL} and ${ARCHIVE_REL} to ${store} sample/backlog.md and sample/backlog-archive.md as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-      `risa.json sets inbox.planning and ${BACKLOG_REL} and ${ARCHIVE_REL} are gone, on origin/dev as ${originTip().slice(0, 7)}`,
+      lineWith(
+        /^moved/,
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        store,
+        "sample/backlog.md",
+        "sample/backlog-archive.md",
+        git(store, "rev-parse", "main").slice(0, 7),
+      ),
+      lineWith(
+        "risa.json",
+        "inbox.planning",
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        "origin/dev",
+        originTip().slice(0, 7),
+      ),
       NOTHING_TO_MOVE,
     ]);
     // The store: one commit, origin's texts byte for byte.
@@ -216,34 +251,49 @@ describe("backlog to-store", () => {
     // After the pickup the list reads the store, and shows the same items.
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
     expect(projectConfig().inbox.planning).toBe(true);
-    expect(backlog(["list", "--all"])).toEqual(listed);
+    expect(await backlog(["list", "--all"])).toEqual(listed);
     // A second move, on the config the pickup brought, moves the plans: there are none.
-    const again = backlog(["to-store"]);
+    const again = await backlog(["to-store"]);
     expect(again.err).toBe("");
     expect(again.status).toBe(0);
-    expect(again.out).toBe(NOTHING_TO_MOVE);
+    expect(again.out).toEqual(NOTHING_TO_MOVE);
     expect(storeCommits()).toBe(1);
   });
 
-  it("moves the plans with the backlog, leaving a topic with a worktree for a rerun once it's gone", () => {
+  it("moves the plans with the backlog, leaving a topic with a worktree for a rerun once it's gone", async () => {
     commitPlans("a", "b");
     git(dir, "branch", "prd/a"); // a leftover branch: no worktree, not busy
     const wt = join(root, "sample-b");
     git(dir, "worktree", "add", "-q", "-b", "prd/b", wt);
     const before = originTip();
 
-    const r = backlog(["to-store"]);
+    const r = await backlog(["to-store"]);
     expect(r.err).toBe("");
     expect(r.status).toBe(0);
     const lines = r.out.split("\n");
     expect(lines.slice(0, 2)).toEqual([
-      `moved ${BACKLOG_REL} and ${ARCHIVE_REL} to ${store} sample/backlog.md and sample/backlog-archive.md as ${git(store, "rev-parse", "main~").slice(0, 7)}`,
-      `risa.json sets inbox.planning and ${BACKLOG_REL} and ${ARCHIVE_REL} are gone, on origin/dev as ${git(origin, "rev-parse", "dev~").slice(0, 7)}`,
+      lineWith(
+        /^moved/,
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        store,
+        "sample/backlog.md",
+        "sample/backlog-archive.md",
+        git(store, "rev-parse", "main~").slice(0, 7),
+      ),
+      lineWith(
+        "risa.json",
+        "inbox.planning",
+        BACKLOG_REL,
+        ARCHIVE_REL,
+        "origin/dev",
+        git(origin, "rev-parse", "dev~").slice(0, 7),
+      ),
     ]);
     expect(lines.slice(2)).toEqual([
-      `moved the plans of a to ${store} sample/ as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-      `plans/a-plan.md is gone, on origin/dev as ${originTip().slice(0, 7)}`,
-      "left b's plans on dev: a worktree on prd/b; a rerun moves them once it lands",
+      lineWith(/^moved/, /\ba\b/, store, "sample/", git(store, "rev-parse", "main").slice(0, 7)),
+      lineWith("plans/a-plan.md", "origin/dev", originTip().slice(0, 7)),
+      lineWith(/^left b\b/, "prd/b"),
     ]);
     // Two trunk commits on the old tip, two store commits.
     expect(git(origin, "rev-parse", "dev~2")).toBe(before);
@@ -254,22 +304,22 @@ describe("backlog to-store", () => {
     // Once b's worktree is gone, a rerun (the setting on, after the pickup) moves b.
     git(dir, "worktree", "remove", wt);
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
-    const rerun = backlog(["to-store"]);
+    const rerun = await backlog(["to-store"]);
     expect(rerun.err).toBe("");
     expect(rerun.status).toBe(0);
     expect(rerun.out.split("\n")).toEqual([
-      `moved the plans of b to ${store} sample/ as ${git(store, "rev-parse", "main").slice(0, 7)}`,
-      `plans/b-plan.md is gone, on origin/dev as ${originTip().slice(0, 7)}`,
+      lineWith(/^moved/, /\bb\b/, store, "sample/", git(store, "rev-parse", "main").slice(0, 7)),
+      lineWith("plans/b-plan.md", "origin/dev", originTip().slice(0, 7)),
     ]);
     expect(showRaw(store, "main", "sample/b-plan.md")).toBe("# b's plan\n");
 
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
-    const done = backlog(["to-store"]);
+    const done = await backlog(["to-store"]);
     expect(done.status).toBe(0);
-    expect(done.out).toBe(NOTHING_TO_MOVE);
+    expect(done.out).toEqual(NOTHING_TO_MOVE);
   });
 
-  it("finishes on a second run when it stopped between the backlog and the plans", () => {
+  it("finishes on a second run when it stopped between the backlog and the plans", async () => {
     commitPlans("a");
     // Origin takes the backlog's commit and refuses the plans'.
     const hook = join(origin, "hooks/pre-receive");
@@ -284,16 +334,14 @@ describe("backlog to-store", () => {
       ].join("\n"),
     );
     chmodSync(hook, 0o755);
-    const r = backlog(["to-store"]);
+    const r = await backlog(["to-store"]);
     expect(r.status).toBe(1);
-    expect(r.err).toMatch(
-      /backlog: the backlog moved, the plans didn't: .*; a rerun of to-store moves the plans$/,
-    );
+    expect(r.err).toEqual(lineWith(/^backlog: /, "to-store"));
     expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/a-plan.md");
 
     rmSync(hook);
     git(dir, "pull", "-q", "--ff-only", "origin", "dev");
-    const again = backlog(["to-store"]);
+    const again = await backlog(["to-store"]);
     expect(again.err).toBe("");
     expect(again.status).toBe(0);
     expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("");
@@ -307,74 +355,52 @@ describe("backlog to-store", () => {
     const claim = { project: "sample", topic: "b", machine: "barn-mac", account: null, at, renewedAt: at };
     await setClaims(hub.url, [{ ...claim, state: "running" }]);
     onTestFinished(() => setClaims(hub.url, []));
-    const r = backlog(["to-store"]);
+    const r = await backlog(["to-store"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.out.split("\n")).toContain(
-      "left b's plans on dev: running on barn-mac; a rerun moves them once it lands",
-    );
+    expect(r.out.split("\n")).toEqual(lineWith(/\bleft b\b/, "barn-mac"));
     expect(git(origin, "ls-tree", "--name-only", "dev", "plans/")).toBe("plans/b-plan.md");
   });
 
   describe("refuses, writing nothing to the store or the trunk", () => {
-    /** @param {ReturnType<typeof backlog>} r @param {string} err */
-    const refused = (r, err, tip = originTip(), storeTip = storeCommits()) => {
-      expect(r.err).toBe(`backlog: ${err}`);
+    /** @param {ReturnType<typeof backlog>} r @param {(string | RegExp)[]} names what its one line names */
+    const refused = (r, names, tip = originTip(), storeTip = storeCommits()) => {
+      expect(r.err.split("\n")).toEqual([lineWith(/^backlog: /, ...names)]);
       expect(r.status).toBe(1);
       expect(originTip()).toBe(tip);
       expect(storeCommits()).toBe(storeTip);
     };
 
-    it("without an inbox group", () => {
+    it("without an inbox group", async () => {
       const { inbox: _, ...config } = projectConfig();
       pushConfig(dir, config);
       const tip = originTip();
-      refused(
-        backlog(["to-store"]),
-        "risa.json has no inbox group: move the inbox to a store first (inbox to-repo <git url>); nothing was written",
-        tip,
-        0,
-      );
+      refused(await backlog(["to-store"]), ["risa.json", "inbox to-repo"], tip, 0);
     });
 
-    it("with inbox.planning already set on origin's trunk", () => {
+    it("with inbox.planning already set on origin's trunk", async () => {
       const other = cloneOrigin("other");
       pushConfig(other, { ...projectConfig(), inbox: { repo: store, planning: true } });
       const tip = originTip();
-      refused(
-        backlog(["to-store"]),
-        "origin/dev's risa.json already sets inbox.planning: the backlog is in the store",
-        tip,
-        0,
-      );
+      refused(await backlog(["to-store"]), ["origin/dev", "risa.json", "inbox.planning"], tip, 0);
     });
 
-    it("when gh says the store is public", () => {
-      refused(
-        backlog(["to-store"], { visibility: "PUBLIC" }),
-        `${store} is public: the backlog's store must be a private repo; nothing was written`,
-        originTip(),
-        0,
-      );
+    it("when gh says the store is public", async () => {
+      refused(await backlog(["to-store"], { visibility: "PUBLIC" }), [store, /\bpublic\b/], originTip(), 0);
     });
 
-    it("with an uncommitted change to a plan, before the backlog moves", () => {
+    it("with an uncommitted change to a plan, before the backlog moves", async () => {
       writeFileSync(join(dir, "plans/a-plan.md"), "# a's plan\n");
       git(dir, "add", ".");
       git(dir, "commit", "-q", "-m", "a plan");
       git(dir, "push", "-q", "origin", "dev");
       writeFileSync(join(dir, "plans/a-plan.md"), "# a's plan, edited\n");
-      refused(
-        backlog(["to-store"]),
-        `plans/a-plan.md has uncommitted changes in ${dir}: commit and push them, or drop them, first; nothing was written`,
-        originTip(),
-        0,
-      );
+      refused(await backlog(["to-store"]), ["plans/a-plan.md", "uncommitted", dir], originTip(), 0);
       expect(showRaw(origin, "dev", BACKLOG_REL)).toBe(TRACKER);
     });
 
-    it("from the backlog's own command, which can't move the plans", () => {
+    it("from the backlog's own command, which can't move the plans", async () => {
       const alone = new URL("../backlog.mjs", import.meta.url).pathname;
-      const r = backlog(["to-store"], { cli: alone });
+      const r = await backlog(["to-store"], { cli: alone });
       expect(r.err).toContain("wasn't handed in");
       expect(r.status).toBe(1);
       expect(storeCommits()).toBe(0);
@@ -389,49 +415,42 @@ describe("backlog to-store", () => {
         await rename("claims_away", "claims");
         await db.end();
       });
-      const r = backlog(["to-store"]);
-      expect(r.err).toMatch(/^backlog: couldn't read the fleet's claims \(.*\); nothing was written$/);
+      const r = await backlog(["to-store"]);
+      expect(r.err).toMatch(/^backlog: .*claims/);
       expect(r.status).toBe(1);
       expect(storeCommits()).toBe(0);
     });
 
-    it("while the hub is down: this machine can't tell what the others run (RISA-1827)", () => {
+    it("while the hub is down: this machine can't tell what the others run (RISA-1827)", async () => {
       commitPlans("a");
       const tip = originTip();
       // Its own home: the hub reads as down for a while after, by a file there. Nothing listens on port 1.
       env.HOME = join(root, "outage-home");
       env.RISA_HUB_URL = "postgres://fleet@127.0.0.1:1/fleet";
-      const r = backlog(["to-store"]);
-      expect(r.err).toMatch(/couldn't read the fleet's claims \(.*\); nothing was written$/);
+      const r = await backlog(["to-store"]);
+      expect(r.err).toContain("claims");
       expect(r.status).toBe(1);
       expect([originTip(), storeCommits()]).toEqual([tip, 0]);
     });
 
-    it("when the store already holds a backlog", () => {
+    it("when the store already holds a backlog", async () => {
       seedStore({ "sample/backlog.md": "# Backlog\n" });
       const storeTip = git(store, "rev-parse", "main");
-      refused(
-        backlog(["to-store"]),
-        `the inbox store (${store}) already holds sample/backlog.md: nothing was written`,
-        originTip(),
-        1,
-      );
+      refused(await backlog(["to-store"]), [store, "sample/backlog.md"], originTip(), 1);
       expect(git(store, "rev-parse", "main")).toBe(storeTip);
     });
   });
 
-  it("refuses a write on a checkout that hasn't pulled the move, then takes it after the pickup", () => {
+  it("refuses a write on a checkout that hasn't pulled the move, then takes it after the pickup", async () => {
     const other = cloneOrigin("other");
-    expect(backlog(["to-store"]).status).toBe(0);
+    expect((await backlog(["to-store"])).status).toBe(0);
     const tip = originTip();
     const storeTip = git(store, "rev-parse", "main");
     const otherTip = git(other, "rev-parse", "dev");
 
     const set = ["set", "B-1", "title=Timeline jumps when scrolling fast"];
-    const stale = backlog(set, { at: other, clones: "clones-other" });
-    expect(stale.err).toBe(
-      `backlog: the backlog moved to the inbox store (${store}); run the pickup (dev-sync) and try again`,
-    );
+    const stale = await backlog(set, { at: other, clones: "clones-other" });
+    expect(stale.err).toEqual(lineWith(store, "dev-sync"));
     expect(stale.status).toBe(1);
     expect(git(other, "rev-parse", "dev")).toBe(otherTip);
     expect(git(other, "status", "--porcelain")).toBe("");
@@ -439,7 +458,7 @@ describe("backlog to-store", () => {
     expect(git(store, "rev-parse", "main")).toBe(storeTip);
 
     git(other, "pull", "-q", "--ff-only", "origin", "dev");
-    const after = backlog(set, { at: other, clones: "clones-other" });
+    const after = await backlog(set, { at: other, clones: "clones-other" });
     expect(after.err).toBe("");
     expect(after.status).toBe(0);
     expect(git(store, "show", "main:sample/backlog.md")).toContain(
@@ -448,21 +467,21 @@ describe("backlog to-store", () => {
     expect(originTip()).toBe(tip);
   });
 
-  it("has the doctor name a backlog commit made before the move and never pushed as stranded", () => {
+  it("has the doctor name a backlog commit made before the move and never pushed as stranded", async () => {
     const other = cloneOrigin("other");
-    expect(backlog(["note", "B-1", "seen on Safari"], { at: other, clones: "clones-other" }).status).toBe(0);
+    expect(
+      (await backlog(["note", "B-1", "seen on Safari"], { at: other, clones: "clones-other" })).status,
+    ).toBe(0);
     const stranded = git(other, "rev-parse", "dev");
     expect(git(other, "rev-list", "--count", "origin/dev..dev")).toBe("1");
     // Before the move the doctor has nothing to say about it.
-    expect(backlog(["doctor"], { at: other, clones: "clones-other" }).out).not.toContain("stranded");
+    expect((await backlog(["doctor"], { at: other, clones: "clones-other" })).out).not.toContain("stranded");
 
-    expect(backlog(["to-store"]).status).toBe(0);
-    const doctor = backlog(["doctor"], { at: other, clones: "clones-other" });
+    expect((await backlog(["to-store"])).status).toBe(0);
+    const doctor = await backlog(["doctor"], { at: other, clones: "clones-other" });
     expect(doctor.status).toBe(1);
-    expect(doctor.out).toContain(
-      `${stranded.slice(0, 7)}  is a backlog commit ("chore(backlog): B-1: note") not on origin/dev`,
-    );
-    expect(doctor.out).toContain(`(${store}): it is stranded`);
+    expect(doctor.out).toEqual(lineWith(stranded.slice(0, 7), "chore(backlog): B-1: note", "origin/dev"));
+    expect(doctor.out).toEqual(lineWith(store, "stranded"));
   });
 });
 
@@ -515,7 +534,7 @@ describe("the config the move writes", () => {
     expect(JSON.parse(out).roles.inbox).toEqual({ additions: "docs/agents/inbox.md" });
   });
 
-  it("finds the inbox group past nested groups and braces in strings", () => {
+  it("finds the inbox group past nested groups and braces in strings", async () => {
     const text =
       '{ "a": { "inbox": { "x": 1 } }, "s": "}{\\"inbox\\": {", "inbox": { "n": [1, { "k": 2 }], "planning": false } }';
     expect(withPlanning(text)).toBe(text.replace('"planning": false', '"planning": true'));

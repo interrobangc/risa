@@ -1,15 +1,18 @@
 // Asks through the hub (answers.ts, RISA-1159): the answers' codec and its
-// refusals as unit cases; `risa fleet answer` run as its CLI on one fictional machine
+// refusals as unit cases; `risa fleet answer` through the fleet's front on one fictional machine
 // (mac-b) and the home's step on another (mac-a), against a hub (freshHub), a temp bare repo standing in
 // for the inbox store and a temp asks folder; and the tick's call with a stand-in lead and
 // a stand-in fleet module, in this process (as fleet-digest.test.mjs runs one). Temp
-// machine configs and clone folders per machine; never ~/.risa. All projects, machines and
+// machine configs and clone folders per machine; never ~/.risa. The front and its hub calls run in this
+// process, the first answer and the ask --wait on it as processes of their own. All projects, machines and
 // asks are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { setAway } from "../sessions/away.ts";
 import { hubCall } from "../store/hub.ts";
 import { HubDown } from "../store/hub-db.ts";
@@ -28,6 +31,12 @@ import { tempDir, testTempDir, removeTemp } from "../test-support/test-temp.mjs"
 import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { AS_CARDED, isLateCard } from "../planning/door.ts";
 import { awayEnv } from "../test-support/away-env.ts";
+
+// Node's own require: the runner must load the CLI, and the dispatcher, outside Vitest's module runner.
+const load = createRequire(import.meta.url);
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = load("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -390,11 +399,20 @@ const envB = {
   RISA_INBOX_STORE: join(root, "mac-b-clones"),
   RISA_SESSION: "backlog",
 };
-const fleet = (/** @type {string[]} */ args, env = {}) =>
+/** The front as a process of its own. */
+const fleetChild = (/** @type {string[]} */ args) =>
   spawnSync("node", [FLEET, "--main", orchard, ...args], {
     encoding: "utf8",
-    env: { ...envB, RISA_HUB_URL: hubUrl, ...env },
+    env: { ...envB, RISA_HUB_URL: hubUrl },
   });
+let runs = 0;
+const fleet = async (/** @type {string[]} */ args, more = {}) => {
+  // The digests a run read are remembered in this process by the store's folder: one of its own each.
+  const RISA_INBOX_STORE = join(root, `mac-b-clones-${++runs}`);
+  const env = { ...envB, RISA_HUB_URL: hubUrl, RISA_INBOX_STORE, ...more };
+  const { status, out, err } = await runInProc(FLEET, ["--main", orchard, ...args], { cwd: root, env });
+  return { status, stdout: out, stderr: err };
+};
 const answer = (/** @type {string[]} */ args) => fleet(["answer", "bakery", ...args]);
 
 const ask = (/** @type {Record<string, any>} */ over = {}) =>
@@ -412,10 +430,10 @@ const ask = (/** @type {Record<string, any>} */ over = {}) =>
   });
 
 describe("an answer over the hub, from mac-b to mac-a", () => {
-  it("answers the local ask by option number, ask --wait prints it, and the entry is marked ok", () => {
+  it("answers the local ask by option number, ask --wait prints it, and the entry is marked ok", async () => {
     const a = ask();
     publish();
-    const r = answer([a.id, "2"]);
+    const r = fleetChild(["answer", "bakery", a.id, "2"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toMatch(new RegExp(`^filed the answer "spelt" for bakery ${a.id} \\(entry \\d+\\)`));
@@ -436,25 +454,27 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     expect(step().lines).toEqual([]);
   });
 
-  it("refuses a second entry while one waits, and one for an ask answered since (no longer listed)", () => {
+  it("refuses a second entry while one waits, and one for an ask answered since (no longer listed)", async () => {
     const a = ask();
     publish();
-    expect(answer([a.id, "rye"]).status).toBe(0);
-    const again = answer([a.id, "spelt"]);
+    expect((await answer([a.id, "rye"])).status).toBe(0);
+    const again = await answer([a.id, "spelt"]);
     expect(again.status).toBe(1);
     expect(again.stderr).toMatch(
       /fleet: not filed: .*\("rye"\) for bakery a\d+ already waits.*mac-b \(orchard, backlog\)/,
     );
     step();
     publish();
-    const late = answer([a.id, "spelt"]);
+    const late = await answer([a.id, "spelt"]);
     expect(late.status).toBe(1);
     expect(late.stderr).toContain(`not filed: bakery's digest lists no ask ${a.id}`);
-    expect(answer(["a99", "rye"]).stderr).toContain("bakery's digest lists no ask a99");
-    expect(fleet(["answer", "pantry", "a1", "rye"]).stderr).toContain("not filed: no digest for pantry");
+    expect((await answer(["a99", "rye"])).stderr).toContain("bakery's digest lists no ask a99");
+    expect((await fleet(["answer", "pantry", "a1", "rye"])).stderr).toContain(
+      "not filed: no digest for pantry",
+    );
   });
 
-  it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", () => {
+  it("in away mode files a card's answer from the session named for cards alone, whose name reaches the ask", async () => {
     awayEnv(envB.HOME, null, null);
     const copy = join(envB.HOME, ".risa", "away.json");
     const cards = { project: "orchard", session: "taster" };
@@ -464,11 +484,11 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     try {
       const a = ask({ card: true, defaults: false, options: [AS_CARDED, "Steer"], recommended: AS_CARDED });
       publish();
-      const as = (/** @type {string} */ RISA_SESSION_NAME) =>
-        fleet(["answer", "bakery", a.id, "1"], { RISA_SESSION_NAME });
-      expect(as("plan-row").status).toBe(1);
+      const as = async (/** @type {string} */ RISA_SESSION_NAME) =>
+        await fleet(["answer", "bakery", a.id, "1"], { RISA_SESSION_NAME });
+      expect((await as("plan-row")).status).toBe(1);
       expect(entryFor(a.id)).toBeUndefined();
-      expect(as("taster").stderr).toBe("");
+      expect((await as("taster")).stderr).toBe("");
       step();
       expect(getAsk(asksDir, a.id)).toMatchObject({ answer: AS_CARDED, acceptedBy: cards });
     } finally {
@@ -476,11 +496,13 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     }
   });
 
-  it("--done dismisses a report", () => {
+  it("--done dismisses a report", async () => {
     const r = createAsk(asksDir, { kind: "report", topic: "pantry", text: "The oven is fixed." });
     publish();
-    expect(answer([r.id, "thanks"]).stderr).toContain(`bakery ${r.id} is a report: it takes --done only`);
-    const done = answer([r.id, "--done"]);
+    expect((await answer([r.id, "thanks"])).stderr).toContain(
+      `bakery ${r.id} is a report: it takes --done only`,
+    );
+    const done = await answer([r.id, "--done"]);
     expect(done.stderr).toBe("");
     expect(done.stdout).toMatch(new RegExp(`^filed a dismiss for bakery ${r.id}`));
     expect(step().lines).toEqual([
@@ -490,10 +512,10 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     expect(entryFor(r.id)?.applied?.ok).toBe(true);
   });
 
-  it("an entry whose askedAt isn't the local ask's applies nothing", () => {
+  it("an entry whose askedAt isn't the local ask's applies nothing", async () => {
     const a = ask();
     publish();
-    expect(answer([a.id, "rye"]).status).toBe(0);
+    expect((await answer([a.id, "rye"])).status).toBe(0);
     // The asks folder was emptied and the id reused by a later ask.
     const file = join(asksDir, `${a.id}.json`);
     writeFileSync(file, JSON.stringify({ ...a, askedAt: "2026-11-30T09:00:00.000Z" }));
@@ -506,10 +528,10 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     });
   });
 
-  it("an answer to an ask that has since defaulted is refused with the queue's line, and risa fleet prints it", () => {
+  it("an answer to an ask that has since defaulted is refused with the queue's line, and risa fleet prints it", async () => {
     const a = ask();
     publish();
-    expect(answer([a.id, "spelt"]).status).toBe(0);
+    expect((await answer([a.id, "spelt"])).status).toBe(0);
     expect(settleAsk(asksDir, a.id, { now: Date.now() + 31 * 60_000 }).settled).toBe(true);
     const s = step();
     expect(s.applied).toBe(0);
@@ -519,16 +541,16 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
       ok: false,
       line: expect.stringMatching(new RegExp(`^${a.id} was decided for you`)),
     });
-    const view = fleet(["bakery"]);
+    const view = await fleet(["bakery"]);
     expect(view.status).toBe(0);
     expect(view.stdout).toContain(`  refused: answer to ${a.id} ("spelt") from mac-b (orchard, backlog) `);
     expect(view.stdout).toContain(`: ${a.id} was decided for you`);
   });
 
-  it("a step whose marks fail applies nothing twice on the next run", () => {
+  it("a step whose marks fail applies nothing twice on the next run", async () => {
     const a = ask();
     publish();
-    expect(answer([a.id, "rye"]).status).toBe(0);
+    expect((await answer([a.id, "rye"])).status).toBe(0);
     const failing = (/** @type {string} */ op, /** @type {any} */ args) => {
       if (op === "answers.applied") throw new HubDown("no answer");
       return hub(op, args);
@@ -546,11 +568,11 @@ describe("an answer over the hub, from mac-b to mac-a", () => {
     expect(entryFor(a.id)?.applied?.ok).toBe(true);
   });
 
-  it("shows an answer not yet applied, and a dry run changes nothing", () => {
+  it("shows an answer not yet applied, and a dry run changes nothing", async () => {
     const a = ask();
     publish();
-    expect(answer([a.id, "spelt"]).status).toBe(0);
-    expect(fleet(["bakery"]).stdout).toMatch(
+    expect((await answer([a.id, "spelt"])).status).toBe(0);
+    expect((await fleet(["bakery"])).stdout).toMatch(
       new RegExp(
         `  not yet applied: answer to ${a.id} \\("spelt"\\) from mac-b \\(orchard, backlog\\) \\d+s ago`,
       ),
@@ -613,7 +635,7 @@ describe("the tick's answers step", () => {
   });
 
   const tickWith = async (/** @type {Record<string, any>} */ opts) => {
-    const { pathsOf, tick } = await import(scripts("dispatch.mjs"));
+    const { pathsOf, tick } = load(scripts("dispatch.mjs"));
     const p = pathsOf(fixtureMain, fixtureEnv);
     return { p, lines: tick(p, { env: fixtureEnv, say: () => {}, ...opts }).lines };
   };
@@ -631,7 +653,7 @@ describe("the tick's answers step", () => {
     /** @type {any[]} */
     let told = [];
     f.digestStep = (/** @type {any} */ o) => ((told = o.build().facts.asks), { lines: [], state: {} });
-    const { pathsOf } = await import(scripts("dispatch.mjs"));
+    const { pathsOf } = load(scripts("dispatch.mjs"));
     const { asks } = pathsOf(fixtureMain, fixtureEnv);
     const file = (/** @type {Record<string, any>} */ over) =>
       createAsk(asks, {

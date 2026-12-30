@@ -108,12 +108,9 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
     expect(existsSync(tree("bare/node_modules/.vite"))).toBe(true);
   };
 
+  // Each script asks its front through one function: a row a word and script, and between them each kind of end.
   it.for([
-    ["first", "stack.sh", ["down", "own"]],
-    ["first", "stack.sh", ["down", "own", "--if-up"]],
     ["first", "stack.sh", ["down", "bare", "--if-up"]],
-    ["first", "stack.sh", ["up", "bare"]],
-    ["first", "stack.sh", ["status", "own"]],
     ["up", "stack.sh", ["up", "bare"]],
     ["gc", "gc.sh", ["--yes"]],
     ["reclaim", "reclaim.sh", ["--yes"]],
@@ -127,20 +124,16 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
   });
 
   // A front's own crash is never an answer, whatever its exit: Node's 13, or a signal's.
-  it.for(
-    [
-      ["stack-front.ts", "first", "stack.sh", ["down", "own", "--if-up"]],
-      ["stack-front.ts", "first", "stack.sh", ["down", "bare", "--if-up"]],
-      ["stack-front.ts", "first", "stack.sh", ["reset"]],
-      ["stack-front.ts", "up", "stack.sh", ["up", "bare"]],
-      ["stack-front.ts", "gc", "gc.sh", ["--yes"]],
-      ["stack-front.ts", "reclaim", "reclaim.sh", ["--yes"]],
-      ["slot-front.ts", "free", "new.sh", ["--stack", "prd", "kit"]],
-    ].flatMap((row) => [
-      [...row, "process.exit(13);", 13],
-      [...row, 'process.kill(process.pid, "SIGKILL");', 137],
-    ]),
-  )("%s %s ending by itself ends %s %j with nothing done (%s)", ([file, word, script, args, code, exit]) => {
+  const EXIT = ["process.exit(13);", 13];
+  const KILLED = ['process.kill(process.pid, "SIGKILL");', 137];
+  it.for([
+    ["stack-front.ts", "first", "stack.sh", ["down", "own", "--if-up"], ...KILLED],
+    ["stack-front.ts", "first", "stack.sh", ["down", "bare", "--if-up"], ...EXIT],
+    ["stack-front.ts", "up", "stack.sh", ["up", "bare"], ...KILLED],
+    ["stack-front.ts", "gc", "gc.sh", ["--yes"], ...EXIT],
+    ["stack-front.ts", "reclaim", "reclaim.sh", ["--yes"], ...KILLED],
+    ["slot-front.ts", "free", "new.sh", ["--stack", "prd", "kit"], ...EXIT],
+  ])("%s %s ending by itself ends %s %j with nothing done (%s)", ([file, word, script, args, code, exit]) => {
     const change = dying(/** @type {string} */ (word), /** @type {string} */ (code));
     const r = broken(/** @type {string} */ (file), change, () =>
       sh(/** @type {string} */ (script), /** @type {string[]} */ (args), { RISA_MAX_PRDS: "40" }),

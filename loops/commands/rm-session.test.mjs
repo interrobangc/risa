@@ -4,6 +4,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { inProcess } from "../test-support/in-process.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { removalOf } from "../sessions/removal-hold.ts";
@@ -45,17 +46,11 @@ echo "rm $?" >> "$STUB_STATE/log"
 | PRD | Flags | After | Hot files | Doc and notes |
 | --- | ----- | ----- | --------- | ------------- |
 | \`ins\` | — | — | — | landed |
-| \`inl\` | — | — | — | landed, an item left |
 | \`int\` | — | — | — | landed, a triaged follow-up left |
 | \`inw\` | — | — | — | a slice left, a triaged follow-up |
 | \`inf\` | — | — | — | landed, its stack down fails |
 
 ## Items
-
-### B-3 · bug · A follow-up
-
-- status: inbox
-- prd: inl
 
 ### B-4 · bug · A triaged find
 
@@ -102,7 +97,6 @@ echo "rm $?" >> "$STUB_STATE/log"
     for (const [f, text] of Object.entries({
       "plans/backlog.md": REG,
       "plans/ins-plan.md": plan(MERGED),
-      "plans/inl-plan.md": plan(MERGED),
       "plans/int-plan.md": plan(MERGED),
       "plans/inw-plan.md": plan(`${MERGED}\n| 3 | 2 | not started | |`),
       "plans/inf-plan.md": plan(MERGED),
@@ -115,7 +109,7 @@ echo "rm $?" >> "$STUB_STATE/log"
       "info/exclude",
     );
     mkdirSync(join(exclude, ".."), { recursive: true });
-    writeFileSync(exclude, ["ins", "inl", "int", "inw", "inf"].map((t) => `plans/${t}-*.md\n`).join(""));
+    writeFileSync(exclude, ["ins", "int", "inw", "inf"].map((t) => `plans/${t}-*.md\n`).join(""));
   }, scaledWait(60_000));
 
   /** The stub stack hook's calls (config-fixture.mjs), each " (record)" while MARK was there. */
@@ -156,37 +150,16 @@ echo "rm $?" >> "$STUB_STATE/log"
     expect(r.log).toBe("stop c50cd7df\nrm 0\n");
   });
 
-  it("with a slice left, still refuses from inside, removing nothing", () => {
+  // One whole run for what rm refuses its own session: which work left refuses, and that the line without
+  // --force names none (RISA-2655), are build/rm-registry.test.mjs's.
+  it("with a slice left beside a triaged item, --force refuses non-zero naming the row, removing nothing and leaving the session up", () => {
     const dir = landed("inw");
-    const r = rmFromInside("inw");
+    const r = rmFromInside("inw", "--force");
     expect(r.log).toMatch(/^rm [1-9]/m);
     expect(r.log).not.toContain("ended");
+    expect(r.stderr).toMatch(/inw's row not done.*nothing was removed/);
     expect(existsSync(dir)).toBe(true);
     expect(flagsOf("inw")).not.toContain("done");
-  });
-
-  it("with an item not landed, --force refuses non-zero naming the row, removing nothing and leaving the session up", () => {
-    const dir = landed("inl");
-    const r = rmFromInside("inl", "--force");
-    expect(r.log).toMatch(/^rm [1-9]/m);
-    expect(r.log).not.toContain("ended");
-    expect(r.stderr).toMatch(/inl's row not done.*nothing was removed/);
-    expect(existsSync(dir)).toBe(true);
-    expect(flagsOf("inl")).not.toContain("done");
-  });
-
-  // RISA-2655: from inside, the refusal without --force named a --force that is refused too
-  // (from the main checkout it is named: rm-done.test.mjs).
-  it("with an item not landed, the refusal from inside names no --force", () => {
-    const dir = join(loops, "inl");
-    if (!existsSync(dir)) landed("inl");
-    const r = rmFromInside("inl");
-    expect(r.log).toMatch(/^rm [1-9]/m);
-    expect(r.log).not.toContain("ended");
-    expect(r.stderr).toMatch(/nothing was removed/);
-    expect(r.stderr).not.toContain("--force");
-    expect(existsSync(dir)).toBe(true);
-    expect(flagsOf("inl")).not.toContain("done");
   });
 });
 
@@ -302,7 +275,7 @@ describe("rm holds the worktree it removes", () => {
       `[ "$1" != agents ] || echo '${row}'\n[ "$1" != stop ] || exec sleep 600`,
     );
     const judged = `--judged=${t.name}:job.${s.pid}:${s.pid}:0`;
-    const r = rm([t.name, judged, "--end-within=5"], { RISA_CLAUDE_BIN: stub.path });
+    const r = rm([t.name, judged, "--end-within=1"], { RISA_CLAUDE_BIN: stub.path });
     expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([1, true, false]);
     expect(r.stderr).toContain(`couldn't end ${t.name}; nothing was removed`);
   });
@@ -349,12 +322,15 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
     const started = new Date(Date.now() - 30_000).toISOString();
     return { pid: child.pid, started, bgId: "ab12cd34", configDir: "" };
   };
-  const rm = (n, extra = {}) => {
+  /** The claude stand-in, and the file of its calls. */
+  const claude = () => {
     const dir = testTempDir("rm-slice-stub-");
     const bin = join(dir, "claude-stub");
-    writeFileSync(bin, STOP_STUB);
-    chmodSync(bin, 0o755);
-    const calls = join(dir, "calls");
+    writeFileSync(bin, STOP_STUB, { mode: 0o755 });
+    return { bin, calls: join(dir, "calls") };
+  };
+  const rm = (n, extra = {}) => {
+    const { bin, calls } = claude();
     const r = runGroup("bash", [join(main, "loops/commands/rm.sh"), `w-${n}`], {
       cwd: main,
       encoding: "utf8",
@@ -368,37 +344,23 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
     return { ...r, stops };
   };
 
-  it("stops a live record once through claude stop, records its end, and removes the worktree", () => {
-    slice(5, liveRec());
-    const r = rm(5);
-    expect(r.status).toBe(0);
-    expect(r.stops).toEqual(["stop ab12cd34"]);
-    expect(r.stdout).toContain("rm: ended slice-w-5's session");
-    expect(JSON.parse(readFileSync(join(sessions, "slice-w-5.json"), "utf8")).ended).toBeTruthy();
-    expect(existsSync(join(loops, "w-5"))).toBe(false);
-  });
-
-  it("removes the worktree with no record or one the daemon read fails on, stopping nothing", () => {
-    slice(6);
+  it("removes the worktree of a dead one the daemon read fails on, its end not recorded; it is once the daemon has no row for it (RISA-3500)", async () => {
     slice(7, { pid: 999_999, started: "2026-01-01T00:00:00Z", bgId: "dead0000" });
-    for (const n of [6, 7]) {
-      const r = rm(n);
-      expect(r.status).toBe(0);
-      expect(r.stops).toEqual([]);
-      expect(existsSync(join(loops, `w-${n}`))).toBe(false);
-    }
-    expect(JSON.parse(readFileSync(join(sessions, "slice-w-7.json"), "utf8")).ended).toBeUndefined();
+    const r = rm(7);
+    expect([r.status, r.stops, existsSync(join(loops, "w-7"))], r.stderr).toEqual([0, [], false]);
+    const ended = () => JSON.parse(readFileSync(join(sessions, "slice-w-7.json"), "utf8")).ended;
+    expect(ended()).toBeUndefined();
+    // The step of rm that records it, asked again.
+    const { runSteps } = await import("./rm-steps.ts");
+    const steps = { main, dir: join(loops, "w-7"), name: "w-7", "slice-record": "slice-w-7", sessions };
+    const { bin, calls } = claude();
+    const none = { ...env, RISA_CLAUDE_BIN: bin, STOP_CALLS: calls, AGENTS_ROWS: "[]" };
+    expect((await inProcess(() => runSteps(steps), { env: none, cwd: main })).status).toBe(0);
+    expect(ended()).toBeTruthy();
+    expect(readFileSync(calls, "utf8")).not.toMatch(/^stop/m);
   });
 
-  it("records the end of a dead one the daemon has no row for (RISA-3500)", () => {
-    slice(9, { pid: 999_999, started: "2026-01-01T00:00:00Z", bgId: "dead0000" });
-    const r = rm(9, { AGENTS_ROWS: "[]" });
-    expect(r.status).toBe(0);
-    expect(r.stops).toEqual([]);
-    expect(JSON.parse(readFileSync(join(sessions, "slice-w-9.json"), "utf8")).ended).toBeTruthy();
-  });
-
-  it("holds the worktree and ends the session in the pinned records folder, where there is one (RISA-5882)", () => {
+  it("holds the worktree in the pinned records folder, where there is one (RISA-5882), and ends its live session there, once, through claude stop", () => {
     slice(10);
     const pinned = testTempDir("rm-pinned-");
     const [claim, record] = [join(pinned, "slice-w-10.pending"), join(pinned, "slice-w-10.json")];
@@ -415,6 +377,7 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
       ["stop ab12cd34"],
       false,
     ]);
+    expect(r.stdout).toContain("rm: ended slice-w-10's session");
     expect(JSON.parse(readFileSync(record, "utf8")).ended).toBeTruthy();
   });
 

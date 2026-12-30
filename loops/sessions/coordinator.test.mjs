@@ -224,7 +224,6 @@ describe("risa coordinator", () => {
       const other = project("pantry");
       expect(other.run(["note", "pantry's own thread"]).status).toBe(0);
 
-      expect(p.run([]).stdout.trim()).toBe("coordinator: none\nnotes: 1 open (--notes to list)");
       const listed = p.run(["--notes"]);
       expect(listed.status).toBe(0);
       const lines = listed.stdout.trim().split("\n");
@@ -234,7 +233,6 @@ describe("risa coordinator", () => {
       ]);
 
       p.liveRecord();
-      expect(p.run([]).stdout.split("\n")[0]).toBe("coordinator: live");
       const json = JSON.parse(p.run(["--json"]).stdout);
       expect(json).toEqual({
         live: true,

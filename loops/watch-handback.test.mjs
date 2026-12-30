@@ -1,16 +1,19 @@
 // A subagent slice that ended through SubagentHandback (RISA-1352): the orchestrator's
 // context hook, on its SubagentStop, writes the slice's hand-off from the agent's own
 // transcript, and `watch --handoff` and `watch --wait` read it as any other. On a
-// throwaway .loops (temp sessions, watch and hand-off folders; no real session). All
-// prompt and report text is fictional.
+// throwaway .loops (temp sessions, watch and hand-off folders; no real session). One case runs
+// the watch's command; the others call what it calls, in this process. All prompt and report
+// text is fictional.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { watchSources as sources } from "./commands/watch-sources.ts";
 import { runHook } from "./sessions/context.ts";
 import { gitInit } from "./test-support/git-init.mjs";
 import { adapterFor } from "./providers/door.ts";
+import { markSlice, nextReading, readHandoffOut, reading } from "./build/door.ts";
 import { readHandoff } from "./build/handoff.ts";
 import * as handoff from "./build/handoff-write.ts";
 import { testTempDir } from "./test-support/test-temp.mjs";
@@ -315,8 +318,25 @@ function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape 
     RISA_WATCH_POLL: "1",
     RISA_WATCH_WAKE: "off",
   };
+  /** The command itself. */
   const watch = (/** @type {string[]} */ ...args) =>
     spawnSync("node", [join(HERE, "commands", "watch-front.ts"), "T", ...args], { encoding: "utf8", env });
+  const ask = { topic: "T", env, sources };
+  /** Each worker's name and action once there is one to act on, or null at the end of the wait, SECS from now. */
+  const wait = async (secs = 30) =>
+    (await nextReading({ ...ask, timeout: secs }))?.workers.map((w) => [w.name, w.action]) ?? null;
+  /** Each worker's action now. */
+  const actions = async () => (await reading(ask)).workers.map((w) => w.action);
+  /** What an act of the watch prints, SAID and what it does after printing it (read-by marks), as the command. */
+  const done = async (/** @type {Awaited<ReturnType<typeof readHandoffOut>>} */ said) => {
+    let out = said.out;
+    while (said.after) out += (said = said.after()).out;
+    expect(said.exit).toBe(0);
+    return out;
+  };
+  /** What `--handoff 2` prints. */
+  const shown = async () => done(await readHandoffOut("T", "2", env));
+  const mark = async (/** @type {string} */ word) => done(await markSlice("T", ["2", word], {}, env));
   /**
    * A final hand-off with no line of its own, as an older release inferred one from commits
    * (RISA-2645/2666): written straight to the file, its first final's time kept.
@@ -335,10 +355,12 @@ function fixture(base = false, /** @type {"" | "remerged" | "stacked"} */ shape 
     commit("feat(T): more");
     writeFileSync(join(git("rev-parse", "--absolute-git-dir"), "fixture-checked"), git("rev-parse", "HEAD"));
   };
-  return { main, tree, head, stop, watch, lineless, commitAndCheck };
+  return { main, tree, head, stop, watch, wait, actions, shown, mark, lineless, commitAndCheck };
 }
 
 describe("watch on a slice that ended through SubagentHandback", () => {
+  const HANDED = [["T-2", "handoff"]];
+
   it("the SubagentStop writes the final hand-off; --wait returns handoff, --handoff prints it", () => {
     const { main, head, stop, watch } = fixture();
     stop(handbackTranscript());
@@ -356,8 +378,8 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(shown.stdout).toContain(REPORT);
   });
 
-  it("an agent whose prompt points at a brief file (m281) hands off the same", () => {
-    const { main, head, stop, watch } = fixture();
+  it("an agent whose prompt points at a brief file (m281) hands off the same", async () => {
+    const { main, head, stop, wait, shown } = fixture();
     stop(briefTranscript());
     expect(readHandoff(main, "T", 2)).toMatchObject({
       final: true,
@@ -365,16 +387,10 @@ describe("watch on a slice that ended through SubagentHandback", () => {
       head,
       via: "handback",
     });
-    const woke = watch("--wait", "--json", "--timeout", "30");
-    expect(woke.status).toBe(0);
-    expect(JSON.parse(woke.stdout).workers).toEqual([
-      expect.objectContaining({ name: "T-2", action: "handoff" }),
-    ]);
-    const shown = watch("--handoff", "2");
-    expect(shown.status).toBe(0);
-    expect(shown.stdout).not.toContain("has no hand-off");
-    expect(shown.stdout).not.toContain("not final");
-    expect(shown.stdout).toContain("Hand-off: slice 2 (T-9).");
+    expect(await wait()).toEqual(HANDED);
+    const said = await shown();
+    expect(said).not.toContain("not final");
+    expect(said).toContain("Hand-off: slice 2 (T-9).");
   });
 
   it("a hand-written prompt's agent (m223) hands off the same", () => {
@@ -387,15 +403,14 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: REPORT, via: "handback" });
   });
 
-  it("an interim stop with background work out isn't a hand-off; the SubagentHandback after it is", () => {
-    const { main, stop, watch } = fixture();
+  it("an interim stop with background work out isn't a hand-off; the SubagentHandback after it is", async () => {
+    const { main, stop, wait, actions, shown } = fixture();
     stop(interimTranscript(), INTERIM);
     expect(readHandoff(main, "T", 2)).toMatchObject({ final: false, text: INTERIM, via: "text" });
-    expect(JSON.parse(watch("--json").stdout).workers).not.toEqual([
-      expect.objectContaining({ action: "handoff" }),
-    ]);
-    const shown = watch("--handoff", "2");
-    expect(shown.stdout).toContain("not final");
+    const now = await actions();
+    expect(now).toHaveLength(1);
+    expect(now).not.toContain("handoff");
+    expect(await shown()).toContain("not final");
     // Its notifications come in and it hands off.
     const done = [
       interimTranscript(),
@@ -405,11 +420,7 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     ].join("\n");
     stop(done);
     expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: REPORT, via: "handback" });
-    const woke = watch("--wait", "--json", "--timeout", "30");
-    expect(woke.status).toBe(0);
-    expect(JSON.parse(woke.stdout).workers).toEqual([
-      expect.objectContaining({ name: "T-2", action: "handoff" }),
-    ]);
+    expect(await wait()).toEqual(HANDED);
   });
 
   it("a text stop is final only with its Hand-off line, never by a commit or a check result (RISA-1484)", () => {
@@ -432,11 +443,11 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true });
   });
 
-  it("a stall skeptic's SubagentHandback verdict, briefed with the slice's worktree, is no hand-off (RISA-1748)", () => {
+  it("a stall skeptic's SubagentHandback verdict, briefed with the slice's worktree, is no hand-off (RISA-1748)", async () => {
     const f = fixture();
     f.stop(handbackTranscript("Stall check. The slice's worktree is /m/.loops/T-2.", "leave"));
     expect(readHandoff(f.main, "T", 2)).toBeNull();
-    expect(f.watch("--wait", "--json", "--timeout", "1").status).toBe(75);
+    expect(await f.wait(0.05)).toBeNull();
   });
 
   it("a slice agent's helper naming its worktree writes nothing, past a commit and a check (RISA-1953)", () => {
@@ -451,17 +462,13 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(readHandoff(f.main, "T", 2)).toBeNull();
   });
 
-  it("the slice's own proposal through SubagentHandback isn't final; its Hand-off line is (RISA-1484)", () => {
+  it("the slice's own proposal through SubagentHandback isn't final; its Hand-off line is (RISA-1484)", async () => {
     const f = fixture();
     f.stop(handbackTranscript(undefined, "PROPOSAL, not the hand-off: split the widget?"));
     expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: false, via: "handback" });
-    expect(f.watch("--wait", "--json", "--timeout", "1").status).toBe(75);
+    expect(await f.wait(0.05)).toBeNull();
     f.stop(handbackTranscript());
-    const woke = f.watch("--wait", "--json", "--timeout", "30");
-    expect(woke.status).toBe(0);
-    expect(JSON.parse(woke.stdout).workers).toEqual([
-      expect.objectContaining({ name: "T-2", action: "handoff" }),
-    ]);
+    expect(await f.wait()).toEqual(HANDED);
   });
 
   it("a hand-written prompt the regexes miss takes its slice from its Hand-off line, for its own topic only (RISA-3186)", () => {
@@ -474,24 +481,23 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     expect(readHandoff(g.main, "T", 302)).toBeNull();
   });
 
-  it("a second final hand-off of the same head keeps the first; --handoff prints both, newer first (RISA-3010)", () => {
+  it("a second final hand-off of the same head keeps the first; --handoff prints both, newer first (RISA-3010)", async () => {
     const f = fixture();
     f.stop(handbackTranscript());
     const again = "Hand-off: slice 2\n\nNothing has changed since my hand-off above.";
     f.stop(handbackTranscript(undefined, again));
-    const shown = f.watch("--handoff", "2");
-    expect(shown.status).toBe(0);
-    const newer = shown.stdout.indexOf("Nothing has changed");
-    const older = shown.stdout.indexOf("Check passed; commit abc1234.");
+    const shown = await f.shown();
+    const newer = shown.indexOf("Nothing has changed");
+    const older = shown.indexOf("Check passed; commit abc1234.");
     expect(newer).toBeGreaterThan(-1);
     expect(older).toBeGreaterThan(newer);
   });
 
-  it("a fix round's interim stops after a read hand-off don't wake; its own hand-off line does (RISA-2645)", () => {
-    const { main, stop, watch, lineless } = fixture();
+  it("a fix round's interim stops after a read hand-off don't wake; its own hand-off line does (RISA-2645)", async () => {
+    const { main, stop, wait, shown, lineless } = fixture();
     stop(handbackTranscript());
-    expect(watch("--wait", "--json", "--timeout", "30").status).toBe(0);
-    expect(watch("--handoff", "2").status).toBe(0);
+    expect(await wait()).toEqual(HANDED);
+    await shown();
     // Resumed for a fix: it works, and stops with nothing out and no hand-off line, which
     // an older release wrote final.
     const resumed = [
@@ -502,52 +508,46 @@ describe("watch on a slice that ended through SubagentHandback", () => {
     ].join("\n");
     lineless("Merged; now the fix.");
     expect(readHandoff(main, "T", 2)).toMatchObject({ final: true, text: "Merged; now the fix." });
-    expect(watch("--wait", "--json", "--timeout", "1").status).toBe(75);
+    expect(await wait(0.05)).toBeNull();
     // Its new hand-off line wakes the orchestrator.
     stop(resumed, "Hand-off: slice 2\n\nFixed: names sort case-blind.");
-    const woke = watch("--wait", "--json", "--timeout", "30");
-    expect(woke.status).toBe(0);
-    expect(JSON.parse(woke.stdout).workers).toEqual([
-      expect.objectContaining({ name: "T-2", action: "handoff" }),
-    ]);
+    expect(await wait()).toEqual(HANDED);
   });
 
   /** A plain-text stop: its hand-off line makes it final. */
   const plain = (/** @type {string} */ text) =>
     [user('You are the agent for slice 2 of the "T" PRD.'), assistant([{ type: "text", text }])].join("\n");
-  const actions = (/** @type {ReturnType<typeof fixture>} */ f) =>
-    JSON.parse(f.watch("--json").stdout).workers.map((/** @type {any} */ w) => w.action);
 
-  it("a slice merged once and then given a fix commit is merged earlier; its new hand-off line wakes (RISA-2666)", () => {
+  it("a slice merged once and then given a fix commit is merged earlier; its new hand-off line wakes (RISA-2666)", async () => {
     const f = fixture(false, "remerged");
     f.lineless("Merged; now the fix.");
     expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true });
-    expect(actions(f)).not.toContain("handoff");
+    expect(await f.actions()).not.toContain("handoff");
     f.stop(plain("Hand-off: slice 2\n\nFixed: names sort case-blind."));
-    expect(actions(f)).toEqual(["handoff"]);
+    expect(await f.actions()).toEqual(["handoff"]);
   });
 
-  it("a slice cut from a merged slice's branch, never merged itself, reports its first plain hand-off (RISA-2666)", () => {
+  it("a slice cut from a merged slice's branch, never merged itself, reports its first plain hand-off (RISA-2666)", async () => {
     const f = fixture(false, "stacked");
     f.lineless("Done: the widget sorts by name.");
     expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true });
-    expect(actions(f)).toEqual(["handoff"]);
+    expect(await f.actions()).toEqual(["handoff"]);
   });
 
-  it("a mark after a hand-off counts as acted on; one before it doesn't (RISA-2666)", () => {
+  it("a mark after a hand-off counts as acted on; one before it doesn't (RISA-2666)", async () => {
     const f = fixture();
     // Nudged while it worked: its first plain hand-off still reports.
-    expect(f.watch("--mark", "2", "nudged").status).toBe(0);
+    await f.mark("nudged");
     f.lineless("Done: the widget sorts by name.");
-    expect(actions(f)).toEqual(["handoff"]);
+    expect(await f.actions()).toEqual(["handoff"]);
     // The orchestrator replies to it, and the agent works and stops again in plain text.
-    expect(f.watch("--mark", "2", "replied").status).toBe(0);
+    await f.mark("replied");
     f.lineless("Looking at the reply.");
     expect(readHandoff(f.main, "T", 2)).toMatchObject({ final: true, text: "Looking at the reply." });
-    expect(actions(f)).not.toContain("handoff");
+    expect(await f.actions()).not.toContain("handoff");
     // A fresh hand-off line reports as now.
     f.stop(plain("Hand-off: slice 2\n\nReplied: the widget sorts by name."));
-    expect(actions(f)).toEqual(["handoff"]);
+    expect(await f.actions()).toEqual(["handoff"]);
   });
 
   it("a subagent that isn't a slice's agent, or another session's SubagentStop, writes nothing", () => {

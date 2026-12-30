@@ -65,8 +65,7 @@ Which PRDs exist.
 ## Items
 `;
   const STORE_Q_PLAN = "# Plan: Q\n";
-  const STORE_T_PLAN = "# Plan: T\n";
-  const STORE_FIXES_PLAN = "# Plan: fixes-s\n\n## Status\n";
+  const STORE_FIXES_PLAN = "# Plan: fixes-shade\n\n## Status\n";
   const STORE_MOVED_PLAN = "# Plan: fixes-m (the store's)\n";
   let root, main, loops, env, storeRemote;
   const newSh = (args, extraEnv = {}) => runNewSh(main, { ...env, ...extraEnv }, args);
@@ -113,8 +112,7 @@ Which PRDs exist.
         "sample/s-plan.md": STORE_PLAN,
         "sample/s-prd.md": STORE_PRD,
         "sample/q-plan.md": STORE_Q_PLAN,
-        "sample/t-plan.md": STORE_T_PLAN,
-        "sample/fixes-s-plan.md": STORE_FIXES_PLAN,
+        "sample/fixes-shade-plan.md": STORE_FIXES_PLAN,
         "sample/fixes-m-plan.md": STORE_MOVED_PLAN,
         "sample/backlog.md": STORE_BACKLOG,
       };
@@ -151,7 +149,14 @@ Which PRDs exist.
   });
   afterEach(() => removeTemp(root));
 
-  it("cuts slice 1 from the store's plan and pulls the plan and PRD into its worktree, clean", () => {
+  it("cuts slice 1 from the store's plan and pulls the plan and PRD into its worktree, clean; refuses a slice that plan has no section for, naming the store", () => {
+    const none = newSlice("s", 2);
+    expect(none.status, none.out).toBe(1);
+    expect(none.out).toContain(
+      'refused: slice s-2: no "Slice 2" section in the saved plan (inbox store: s-plan.md)',
+    );
+    expect(git(main, "branch", "--list", "slice/s/2")).toBe("");
+    expect(existsSync(join(loops, "s-2"))).toBe(false);
     const r = newSlice("s", 1);
     expect(r.status, r.out).toBe(0);
     expect(r.out).toContain("plan: slice 1 says Stack: no");
@@ -161,16 +166,6 @@ Which PRDs exist.
     expect(readFileSync(join(wt, "plans/s-plan.md"), "utf8")).toBe(STORE_PLAN);
     expect(readFileSync(join(wt, "plans/s-prd.md"), "utf8")).toBe(STORE_PRD);
     expect(git(wt, "status", "--porcelain")).toBe("");
-  });
-
-  it("refuses a slice the store's plan has no section for, naming the store", () => {
-    const r = newSlice("s", 2);
-    expect(r.status, r.out).toBe(1);
-    expect(r.out).toContain(
-      'refused: slice s-2: no "Slice 2" section in the saved plan (inbox store: s-plan.md)',
-    );
-    expect(git(main, "branch", "--list", "slice/s/2")).toBe("");
-    expect(existsSync(join(loops, "s-2"))).toBe(false);
   });
 
   /** A branch off dev whose commits write (then, with MOVED, remove) plans/<topic>-plan.md. */
@@ -191,28 +186,31 @@ Which PRDs exist.
   const inWt = (wt, script, ...args) =>
     runGroup("node", [join(main, script), ...args], { cwd: wt, env, encoding: "utf8" });
 
-  it("starts a new fixes topic's plan in the store: the skeleton, excluded from git, saved (RISA-1233)", () => {
-    const r = newSh(["--no-stack", "prd", "fixes-n"]);
+  it("starts a new fixes topic's plan in the store: the skeleton, excluded from git, saved (RISA-1233), and marks its row builder as the worktree opens (RISA-4691)", () => {
+    const r = newSh(["--no-stack", "prd", "fixes-lamp"]);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("new store topic: fixes-n");
+    expect(r.out).toContain("new store topic: fixes-lamp");
     expect(r.out).not.toMatch(/Warning: plans (pull|save)|nothing to pull/);
-    const wt = join(loops, "fixes-n");
-    const plan = readFileSync(join(wt, "plans/fixes-n-plan.md"), "utf8");
-    expect(plan).toMatch(/^# Plan: fixes-n\n/);
+    expect(r.out).not.toContain("couldn't be read");
+    expect(flagsOf("fixes-lamp")).toEqual(["standing", "builder"]);
+    expect(r.out).toContain("-- --model opus --remote-control prd-fixes-lamp ");
+    const wt = join(loops, "fixes-lamp");
+    const plan = readFileSync(join(wt, "plans/fixes-lamp-plan.md"), "utf8");
+    expect(plan).toMatch(/^# Plan: fixes-lamp\n/);
     for (const part of ["## Status", "**From the user:**", "**Landing mode:**", "## How to run this plan"])
       expect(plan).toContain(part);
-    expect(plan).toContain("| Slice | Wave | Item | Model | State | Merge into `prd/fixes-n` |");
+    expect(plan).toContain("| Slice | Wave | Item | Model | State | Merge into `prd/fixes-lamp` |");
     expect(plan).toMatch(/^\| -+ \| -+ \| -+ \| -+ \| -+ \| -+ \|$/m);
     expect(git(wt, "status", "--porcelain")).toBe("");
-    const status = inWt(wt, "loops/commands/backlog-front.ts", "plans", "status", "fixes-n");
+    const status = inWt(wt, "loops/commands/backlog-front.ts", "plans", "status", "fixes-lamp");
     expect(status.stdout.trim(), status.stderr).toBe("saved");
-    expect(stored("fixes-n-plan.md")).toBe(plan);
-    const next = inWt(wt, "loops/planning/status-trim.ts", "fixes-n", "--next");
+    expect(stored("fixes-lamp-plan.md")).toBe(plan);
+    const next = inWt(wt, "loops/planning/status-trim.ts", "fixes-lamp", "--next");
     expect(next.status, `${next.stdout}${next.stderr}`).toBe(0);
     expect(next.stdout.trim()).toBe("1");
   });
 
-  it("pulls nothing for a fixes topic the repo holds, and the store's copy for one the store holds", () => {
+  it("pulls nothing for a fixes topic the repo holds", () => {
     planBranch("with-fixes-r", "fixes-r");
     const repo = newSh(["--no-stack", "--base", "with-fixes-r", "prd", "fixes-r"]);
     expect(repo.status, repo.out).toBe(0);
@@ -221,11 +219,16 @@ Which PRDs exist.
     expect(readFileSync(join(loops, "fixes-r/plans/fixes-r-plan.md"), "utf8")).toBe(
       "# Plan: fixes-r (the repo's)\n",
     );
-    const store = newSh(["--no-stack", "prd", "fixes-s"]);
+  });
+
+  it("pulls the store's copy of a fixes topic's plan, and leaves its row where its branch holds unlanded code (RISA-4691)", () => {
+    planBranch("prd/fixes-shade", "other"); // a commit of its own, never landed
+    const store = newSh(["--no-stack", "prd", "fixes-shade"]);
     expect(store.status, store.out).toBe(0);
+    expect(flagsOf("fixes-shade")).toEqual(["standing"]);
     expect(store.out).not.toContain("new store topic");
-    expect(readFileSync(join(loops, "fixes-s/plans/fixes-s-plan.md"), "utf8")).toBe(STORE_FIXES_PLAN);
-    expect(git(join(loops, "fixes-s"), "status", "--porcelain")).toBe("");
+    expect(readFileSync(join(loops, "fixes-shade/plans/fixes-shade-plan.md"), "utf8")).toBe(STORE_FIXES_PLAN);
+    expect(git(join(loops, "fixes-shade"), "status", "--porcelain")).toBe("");
   });
 
   it("warns when the pull fails (the store's clone can't be made) and still makes the worktree", () => {
@@ -279,7 +282,7 @@ Which PRDs exist.
       expect(stamp("s")).toEqual(expect.any(String));
     });
 
-    it("refuses to remove a detached checkout with an unsaved plan edit, removes it once saved, and a reopen keeps the stamp and the one draft flag", () => {
+    it("refuses to remove a detached checkout with an unsaved plan edit, removes it once saved, and a reopen, detached though the trunk holds its plan too, keeps the stamp and the one draft flag", () => {
       // A planner's checkout as its start leaves it, made by hand: a start is the case above's (RISA-3884).
       const wt = join(loops, "plan-q");
       git(main, "worktree", "add", "-q", "--detach", wt, "dev");
@@ -300,18 +303,14 @@ Which PRDs exist.
       expect(existsSync(wt)).toBe(false);
       expect(gone.out).not.toMatch(/error|fatal/i);
 
-      const again = newSh(["plan", "q"], own());
+      // The trunk holds a plan of it by now, and the store's still goes first (planHome: store).
+      planBranch("with-q", "q");
+      const again = newSh(["--base", "with-q", "plan", "q"], own());
       expect(again.status, again.out).toBe(0);
+      expect(git(wt, "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
+      expect(git(main, "branch", "--list", "plan/q")).toBe("");
       expect(stamp("q")).toBe(first);
       expect(flagsOf("q").filter((f) => f === "draft")).toHaveLength(1);
-    });
-
-    it("checks out detached a topic whose plan the trunk holds but the store holds too (planHome: store)", () => {
-      planBranch("with-t", "t");
-      const r = newSh(["--base", "with-t", "plan", "t"], own());
-      expect(r.status, r.out).toBe(0);
-      expect(git(join(loops, "plan-t"), "rev-parse", "--abbrev-ref", "HEAD")).toBe("HEAD");
-      expect(git(main, "branch", "--list", "plan/t")).toBe("");
     });
 
     it("keeps a repo topic's planner on plan/<topic>, its row a draft", () => {
@@ -378,21 +377,6 @@ Which PRDs exist.
       expect(asked({ RISA_MACHINE_CONFIG: off })).toMatch(/^leave builder\.default is off/);
       expect(asked({})).toMatch(/^mark /);
     });
-  });
-
-  it("marks a standing topic's row builder as its worktree opens (RISA-4691)", () => {
-    const fresh = newSh(["--no-stack", "prd", "fixes-lamp"]);
-    expect(fresh.status, fresh.out).toBe(0);
-    expect(fresh.out).not.toContain("couldn't be read");
-    expect(flagsOf("fixes-lamp")).toEqual(["standing", "builder"]);
-    expect(fresh.out).toContain("-- --model opus --remote-control prd-fixes-lamp ");
-  });
-
-  it("leaves a standing topic whose branch holds unlanded code (RISA-4691)", () => {
-    planBranch("prd/fixes-shade", "other"); // a commit of its own, never landed
-    const held = newSh(["--no-stack", "prd", "fixes-shade"]);
-    expect(held.status, held.out).toBe(0);
-    expect(flagsOf("fixes-shade")).toEqual(["standing"]);
   });
 
   it("marks nothing and says so when the plan can't be pulled, and still opens, a builder-fable topic's opening line on Fable (RISA-4691, RISA-5141)", () => {

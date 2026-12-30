@@ -387,11 +387,7 @@ describe("the courier's own row", () => {
 
 it("a run file that can't be read costs its own session alone, and the project is told of it once", async () => {
   const m = await machine();
-  const scout = await m.session("scout");
   const cook = await m.session("cook");
-  const path = join(m.home, "bakery", ".loops", ".chat", "scout", `${scout.run.launch}.json`);
-  /** @type {{ path: string, why: string }[]} */
-  const told = [];
   const lost = '{"v":1,"takes":{"t":null},"claimed":[],"left":[]}';
   const bare = '{"v":1,"takes":{},"claimed":[],"left":[]}';
   const odd = [
@@ -401,30 +397,36 @@ it("a run file that can't be read costs its own session alone, and the project i
     { conversation: "a\0b" },
     { conversation: "\ud800" },
     { takes: { "a\0b": { at: 1 } } },
-  ].map((over) => JSON.stringify({ ...scout.file(), ...over }));
-  for (const text of ['{"v":1,"ma', "{}", lost, bare, ...odd]) {
-    told.length = 0;
-    writeFileSync(path, text);
-    const waits = await m.send("for the scout");
-    const id = await m.send("for the cook", { to: "cook" });
-    const { stop, called } = await m.start({
-      tellBad: async (_folder, file) => {
-        told.push(file);
-        if (told.length === 1) throw new Error("no store");
-      },
-    });
-    await soon(() => cook.flag()).toBe(true);
-    expect(await cook.take()).toEqual(["for the cook"]);
-    const passes = () => called.filter((op) => op === "console.queued").length;
-    const before = passes();
-    await soon(passes).toBeGreaterThan(before + 3);
-    // One that couldn't be told is tried again only minutes later.
-    expect(told).toMatchObject([{ path, name: "scout" }]);
-    expect((await stateOf(waits)).state).toBe("queued");
-    expect((await stateOf(id)).state).not.toBe("queued");
-    chat.endTurn(cook.run);
-    await stop();
+  ].map((over) => (/** @type {object} */ file) => JSON.stringify({ ...file, ...over }));
+  /** Each way a file can't be read, a session's each: its file's path and a message that waits for it. */
+  const broken = [];
+  for (const [i, text] of ['{"v":1,"ma', "{}", lost, bare, ...odd].entries()) {
+    const name = `scout-${i}`;
+    const scout = await m.session(name);
+    const path = join(m.home, "bakery", ".loops", ".chat", name, `${scout.run.launch}.json`);
+    writeFileSync(path, typeof text === "string" ? text : text(scout.file()));
+    broken.push({ name, path, waits: await m.send("for the scout", { to: name }) });
   }
+  const id = await m.send("for the cook", { to: "cook" });
+  /** @type {{ path: string, name: string }[]} */
+  const told = [];
+  const { called } = await m.start({
+    tellBad: async (_folder, file) => {
+      told.push(file);
+      if (told.length === 1) throw new Error("no store");
+    },
+  });
+  await soon(() => cook.flag()).toBe(true);
+  expect(await cook.take()).toEqual(["for the cook"]);
+  const passes = () => called.filter((op) => op === "console.queued").length;
+  const before = passes();
+  await soon(passes).toBeGreaterThan(before + 3);
+  // One that couldn't be told is tried again only minutes later.
+  const byName = (/** @type {{ name: string }} */ a, /** @type {{ name: string }} */ b) =>
+    a.name.localeCompare(b.name);
+  expect(told.sort(byName)).toMatchObject(broken.map(({ name, path }) => ({ name, path })).sort(byName));
+  for (const { waits } of broken) expect((await stateOf(waits)).state).toBe("queued");
+  expect((await stateOf(id)).state).not.toBe("queued");
 });
 
 it("a run file that can't be read is one report in its project, over a restart of the courier too", async () => {

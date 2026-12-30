@@ -3,6 +3,7 @@
 // where the shell drops the exit code and an empty prompt opens a session with no orders
 // (RISA-3557); and a text that can't be written whole is never an exit 0 (RISA-3563).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeRepo, sampleData } from "../sample-project/repo.mjs";
@@ -12,6 +13,10 @@ import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+const PROMPT = new URL("./prompt-front.ts", import.meta.url).pathname;
 const compileCache = useCompileCache();
 
 /** @type {string} */ let root;
@@ -79,7 +84,8 @@ describe("a fault", () => {
     });
   });
 
-  it("refuses what a kind doesn't take, with no prompt and no sections", () => {
+  it("refuses what a kind doesn't take, with no prompt and no sections", async () => {
+    // In this process: that a fault ends the command with nothing printed is the cases' above.
     const sections = join(root, "refused");
     for (const args of [
       "tender extra",
@@ -94,9 +100,11 @@ describe("a fault", () => {
       "bogus T",
       "",
     ]) {
-      const r = run(args, { extra: { RISA_PROMPT_SECTIONS: sections } });
-      expect(r, args).toMatchObject({ code: 1, out: "" });
-      expect(r.err, args).not.toBe("");
+      const over = { RISA_MAIN: main, RISA_CONFIG: join(main, "risa.json"), RISA_PROMPT_SECTIONS: sections };
+      const r = await runInProc(PROMPT, args.split(" ").filter(Boolean), { cwd: main, env: env(over) });
+      expect(r, args).toMatchObject({ status: 1, out: "" });
+      // One line of the command's own, never a trace.
+      expect(r.err, args).toMatch(/^prompt: [^\n]+$/);
     }
     expect(() => readFileSync(sections)).toThrow("ENOENT");
   });

@@ -2,7 +2,7 @@
 // records.list in memory, the hub handle on it, and git with a fictional baker's identity.
 // All fictional: a bakery project.
 import { join } from "node:path";
-import { runGroup } from "../test-support/test-temp.mjs";
+import { runGroup, runShort } from "../test-support/test-temp.mjs";
 
 export type MemoryHub = ((op: string, a: any) => unknown) & { calls: number };
 
@@ -21,6 +21,11 @@ export const git = (cwd: string, args: string[]) => {
   return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
 };
 export const gitOut = (cwd: string, args: string[]) => git(cwd, args).stdout.trim();
+/** git, run without runGroup's shells: a quarter of its time. */
+export const shortGit = (cwd: string, args: string[]) => {
+  const r = runShort("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV }, limit: 120 });
+  return { status: r.status, stdout: String(r.stdout ?? ""), stderr: String(r.stderr ?? "") };
+};
 
 /**
  * The hub's records.put and records.list in memory, each record copied as JSON and listed by

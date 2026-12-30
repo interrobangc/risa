@@ -149,66 +149,6 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     expect(dstate().planRestarts?.p).toBe(1);
   });
 
-  describe("the kept kinds on a machine with no tab backend", () => {
-    /** The real opener and a live hub (the coordinator is kept with one; a live tick reads it). */
-    const setup = async () => {
-      const { url, drop } = await freshHub(join(root, "live-hub"));
-      onTestFinished(drop);
-      copyHub();
-      cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
-      if (!existsSync(join(main, "node_modules")))
-        symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
-      const stub = readFileSync(scripts("sessions/open-session.sh"));
-      copyFileSync(join(HERE, "..", "sessions", "open-session.sh"), scripts("sessions/open-session.sh"));
-      onTestFinished(() => writeFileSync(scripts("sessions/open-session.sh"), stub));
-      return {
-        RISA_KEEP_SESSIONS: "on",
-        RISA_HUB_URL: url,
-        RISA_MACHINE_NAME: "galley",
-        RISA_CLAUDE_BIN: join(root, "claude-log"),
-        // No iTerm2 and no tmux: nothing a tab could open in.
-        RISA_ITERM_APP: join(root, "no-iTerm.app"),
-        RISA_TMUX: join(root, "no-tmux"),
-        TMUX: "",
-      };
-    };
-    /** session.sh's launches of KIND this test. */
-    const launchesOf = (/** @type {string} */ kind) =>
-      calls("session").filter((l) => l.startsWith(`${kind} `));
-
-    it("a tick opens the coordinator and the tender in the background", async () => {
-      const out = ok(["--once"], await setup());
-      for (const kind of ["coordinator", "tender"]) {
-        expect(out).toContain(`keep-alive ${kind}: open (no live ${kind} session)`);
-        expect(launchesOf(kind)).toHaveLength(1);
-        expect(launchesOf(kind)[0]).toMatch(/ --alone start --headless -- /);
-      }
-      expect(openCalls()).toEqual([]);
-    });
-
-    it("a dead background coordinator record comes back in the background", async () => {
-      const live = await setup();
-      mkdirSync(sessions, { recursive: true });
-      const dead = {
-        kind: "coordinator",
-        managed: true,
-        pid: 999_999,
-        started: "2026-01-01T00:00:00Z",
-        ended: "2026-01-01T01:00:00Z",
-        headless: "true",
-        sessionId: "c0ffee00-0000-4000-8000-000000000000",
-        bgId: "c0ffee00",
-        configDir: join(root, "home", ".claude"),
-      };
-      writeFileSync(join(sessions, "coordinator.json"), JSON.stringify(dead));
-      const out = ok(["--once"], live);
-      expect(out).toContain("keep-alive coordinator: open (no live coordinator session)");
-      expect(launchesOf("coordinator")).toHaveLength(1);
-      expect(launchesOf("coordinator")[0]).toMatch(/ --headless -- /);
-      expect(openCalls()).toEqual([]);
-    });
-  });
-
   it("a prd row on that machine, which lists only plan, runs headless too and opens no tab", () => {
     setRows([{ topic: "a", state: "planned" }]);
     const out = ok(["--once"], planOnly());
@@ -350,6 +290,59 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
       });
       expect(await waitGone(y)).toBe(true);
       expect(gone(x)).toBe(false);
+    });
+  });
+
+  // Last: with the hub's modules copied in, each tick after it is a process of its own (the fixture's ok()).
+  describe("the kept kinds on a machine with no tab backend", () => {
+    /** The real opener and a live hub (the coordinator is kept with one; a live tick reads it). */
+    const setup = async () => {
+      const { url, drop } = await freshHub(join(root, "live-hub"));
+      onTestFinished(drop);
+      copyHub();
+      cpSync(join(ROOT, "db", "migrations"), join(main, "db", "migrations"), { recursive: true });
+      if (!existsSync(join(main, "node_modules")))
+        symlinkSync(join(ROOT, "node_modules"), join(main, "node_modules"));
+      const stub = readFileSync(scripts("sessions/open-session.sh"));
+      copyFileSync(join(HERE, "..", "sessions", "open-session.sh"), scripts("sessions/open-session.sh"));
+      onTestFinished(() => writeFileSync(scripts("sessions/open-session.sh"), stub));
+      return {
+        RISA_KEEP_SESSIONS: "on",
+        RISA_HUB_URL: url,
+        RISA_MACHINE_NAME: "galley",
+        RISA_CLAUDE_BIN: join(root, "claude-log"),
+        // No iTerm2 and no tmux: nothing a tab could open in.
+        RISA_ITERM_APP: join(root, "no-iTerm.app"),
+        RISA_TMUX: join(root, "no-tmux"),
+        TMUX: "",
+      };
+    };
+    /** session.sh's launches of KIND this test. */
+    const launchesOf = (/** @type {string} */ kind) =>
+      calls("session").filter((l) => l.startsWith(`${kind} `));
+
+    it("a tick opens the tender, which has no record, and a dead background coordinator again, both in the background", async () => {
+      const live = await setup();
+      mkdirSync(sessions, { recursive: true });
+      const dead = {
+        kind: "coordinator",
+        managed: true,
+        pid: 999_999,
+        started: "2026-01-01T00:00:00Z",
+        ended: "2026-01-01T01:00:00Z",
+        headless: "true",
+        sessionId: "c0ffee00-0000-4000-8000-000000000000",
+        bgId: "c0ffee00",
+        configDir: join(root, "home", ".claude"),
+      };
+      writeFileSync(join(sessions, "coordinator.json"), JSON.stringify(dead));
+      const out = ok(["--once"], live);
+      for (const kind of ["coordinator", "tender"]) {
+        expect(out).toContain(`keep-alive ${kind}: open (no live ${kind} session)`);
+        expect(launchesOf(kind)).toHaveLength(1);
+        expect(launchesOf(kind)[0]).toMatch(/ --alone start --headless -- /);
+      }
+      expect(openCalls()).toEqual([]);
     });
   });
 });

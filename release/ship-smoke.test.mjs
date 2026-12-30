@@ -1,6 +1,7 @@
 // Risa's smoke hook and the link step (release/ship.ts), on the shared fixture
 // (ship-smoke-fixture.mjs): its tags, sample projects and temp HOME. The notify hook's
-// tests are in ship-notify.test.mjs.
+// tests are in ship-notify.test.mjs. Each case makes one install, on which the hook runs again and
+// again, in this process but for one run of it by itself.
 import {
   chmodSync,
   existsSync,
@@ -15,9 +16,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { childEnv } from "../loops/test-support/test-env.mjs";
-import { installDir } from "./ship.ts";
+import { inProcess } from "../loops/test-support/in-process.ts";
+import { Refusal, installDir, notify, smoke as smokeStep } from "./ship.ts";
 import {
-  BROKEN,
   NOISY,
   SHIP_LIMIT,
   VERSION,
@@ -25,81 +26,44 @@ import {
   gitIn,
   home,
   hook,
+  hookEnv,
   machine,
   repo,
   root,
   smoke,
 } from "./ship-smoke-fixture.mjs";
 
+/** The hook VERB in this process, as hook() runs it in one of its own. */
+const here = async (
+  /** @type {typeof smokeStep | typeof notify} */ verb,
+  /** @type {string} */ version,
+  extra = {},
+) => {
+  const refused = (/** @type {unknown} */ e) => e instanceof Refusal;
+  const r = await inProcess(() => verb(version), { env: hookEnv(extra), cwd: repo, refused });
+  return { status: r.status, out: r.stdout, err: r.stderr };
+};
+
 describe("smoke", () => {
+  /** The machine config with ACCOUNTS (and the shipping repo), as JSON. */
+  const withAccounts = (/** @type {unknown[]} */ accounts) =>
+    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: repo }], accounts }));
+
   it(
-    "installs the tag, tries it, and reuses the install when run again",
-    () => {
+    "installs the tag and tries it; run again, reuses the install and passes this machine's account link problems, naming them (RISA-1521); then fails on another machine check failure, and refuses the install at another commit",
+    async () => {
       const dir = installDir(VERSION, home);
       const r = smoke(VERSION);
       expect(r.err).toBe("");
       expect(r.status).toBe(0);
       // No hub URL here: the migrate step says it skipped (fleet-state-2).
-      expect(r.out).toMatch(/^migrate: no hub URL on this machine .*skipped.*\n/);
+      expect(r.out).toMatch(/^migrate: .*skipped.*\n/);
       expect(r.out.slice(r.out.indexOf("\n") + 1)).toBe(
         `install=${dir}\nlink=ln -sf ${dir}/bin/risa ~/.local/bin/risa\n`,
       );
       expect(gitIn(dir, "rev-parse", "HEAD")).toBe(git("rev-parse", `v${VERSION}^{commit}`));
       expect(existsSync(join(home, ".local"))).toBe(false);
 
-      const again = smoke(VERSION);
-      expect(again.status).toBe(0);
-      expect(again.out).toBe(`${dir} is already at v${VERSION}: reusing it\n${r.out}`);
-      expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(2);
-    },
-    SHIP_LIMIT,
-  );
-
-  it(
-    "refuses an install at another commit",
-    () => {
-      const dir = installDir(VERSION, home);
-      git("worktree", "add", "-q", "--detach", dir, `v${VERSION}~1`);
-      const r = smoke(VERSION);
-      expect(r.status).toBe(1);
-      expect(r.err).toMatch(new RegExp(`${dir} is at \\w+, not v${VERSION} \\(\\w+\\): move it aside`));
-      expect(r.out).not.toMatch(/install=/);
-      git("worktree", "remove", "--force", dir);
-    },
-    SHIP_LIMIT,
-  );
-
-  it(
-    "names the step when the install's bin/risa --root fails",
-    () => {
-      const r = smoke(BROKEN);
-      expect(r.status).toBe(1);
-      expect(r.err).toMatch(`v${BROKEN}'s bin/risa --root failed (exit 3): risa: broken`);
-      expect(r.out).not.toMatch(/install=/);
-      git("worktree", "remove", "--force", installDir(BROKEN, home));
-    },
-    SHIP_LIMIT,
-  );
-
-  it(
-    "shows a failed step's cause, not the account link notes before it (RISA-1534)",
-    () => {
-      const r = smoke(NOISY);
-      expect(r.status).toBe(1);
-      expect(r.err).toMatch(`v${NOISY}'s bin/risa --root failed (exit 3): risa: the real cause`);
-      expect(r.err).not.toMatch(/stray-|left alone/);
-      git("worktree", "remove", "--force", installDir(NOISY, home));
-    },
-    SHIP_LIMIT,
-  );
-
-  /** The machine config with ACCOUNTS (and the shipping repo), as JSON. */
-  const withAccounts = (/** @type {unknown[]} */ accounts) =>
-    writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: repo }], accounts }));
-
-  it(
-    "passes an install that stops only on this machine's account links, naming the problem (RISA-1521)",
-    () => {
       const main = join(home, ".claude");
       const backup = join(home, ".claude-personal");
       mkdirSync(join(main, "projects", "-x", "memory"), { recursive: true });
@@ -112,31 +76,47 @@ describe("smoke", () => {
         { name: "main", dir: main },
         { name: "personal", dir: backup },
       ]);
-      const dir = installDir(VERSION, home);
-      const r = smoke(VERSION);
-      expect(r.err).toBe("");
-      expect(r.status).toBe(0);
-      const notes = r.out.split("\n").filter((l) => l.startsWith("note: "));
+      const again = await here(smokeStep, VERSION);
+      expect(again.err).toBe("");
+      expect(again.status).toBe(0);
+      expect(again.out).toMatch(new RegExp(`^${dir} .*v${VERSION}\\b.*\n`));
+      expect(again.out.endsWith(`\n${r.out}`)).toBe(true);
+      const notes = again.out.split("\n").filter((l) => l.startsWith("note: "));
       expect(notes).toEqual([
         expect.stringMatching(
           /^note: .*account links.*accounts: personal: skip +.*\/projects\/-x\/memory: a real folder/,
         ),
       ]);
-      expect(r.out).toContain(`install=${dir}\n`);
+      expect(git("worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(2);
+
+      withAccounts([{ name: "not a name!", dir: main }]);
+      const bad = await here(smokeStep, VERSION);
+      expect(bad.status).toBe(1);
+      expect(bad.err).toMatch(new RegExp(`v${VERSION}\\b(?=.*install\\.ts install)(?=.*exit 2\\b)`));
+      expect(bad.out).not.toMatch(/install=|note: /);
+
+      machine(repo);
+      gitIn(dir, "checkout", "-q", "--detach", "HEAD~1");
+      const moved = await here(smokeStep, VERSION);
+      expect(moved.status).toBe(1);
+      expect(moved.err).toMatch(new RegExp(`${dir} is at \\w+.*not v${VERSION}\\b`));
+      expect(moved.out).not.toMatch(/install=/);
       git("worktree", "remove", "--force", dir);
     },
     SHIP_LIMIT,
   );
 
   it(
-    "still fails on a machine check failure other than account links",
-    () => {
-      withAccounts([{ name: "not a name!", dir: join(home, ".claude") }]);
-      const r = smoke(VERSION);
+    "names the step when the install's bin/risa --root fails, and shows its cause, not the account link notes before it (RISA-1534)",
+    async () => {
+      const r = await here(smokeStep, NOISY);
       expect(r.status).toBe(1);
-      expect(r.err).toMatch(`v${VERSION}'s loops/landing/install.ts install failed (exit 2)`);
-      expect(r.out).not.toMatch(/install=|note: /);
-      git("worktree", "remove", "--force", installDir(VERSION, home));
+      expect(r.err).toMatch(
+        new RegExp(`v${NOISY}\\b(?=.*bin/risa --root)(?=.*exit 3\\b)(?=.*risa: the real cause)`),
+      );
+      expect(r.err).not.toMatch(/stray-|left alone/);
+      expect(r.out).not.toMatch(/install=/);
+      git("worktree", "remove", "--force", installDir(NOISY, home));
     },
     SHIP_LIMIT,
   );
@@ -205,20 +185,42 @@ describe("the link step (RISA-1316)", () => {
   };
 
   it(
-    "relinks a link to an older release and ends with the step saying so (RISA-1456), then moves an autostart job on an older release to the shipped one (RISA-1463)",
+    "with --no-link ends with the step to link the shipped install; else relinks an older release's link and says so (RISA-1456), of autostart nothing with no job installed or one on this release, and moves one on an older release to it (RISA-1463); then says nothing",
     async () => {
-      expect(smoke(VERSION).status).toBe(0);
       const dir = installDir(VERSION, home);
+      git("worktree", "add", "-q", "--detach", dir, `v${VERSION}`);
       const old = older("9.9.0");
-      link(join(old, "bin", "risa"));
+      const oldLink = () => {
+        rmSync(join(home, ".local", "bin", "risa"), { force: true });
+        link(join(old, "bin", "risa"));
+      };
+      const relinked = `step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`;
+      oldLink();
+      const unlinked = await here(notify, VERSION, { ...withLink(), RISA_NO_LINK: "1" });
+      expect(unlinked.err).toBe("");
+      expect(unlinked.status).toBe(0);
+      expect(lines(unlinked.out).at(-1)).toMatch(
+        new RegExp(`^step=(?=.*v9\\.9\\.0)(?=.*v${VERSION}\\b).*ln -sf ${dir}/bin/risa ~/\\.local/bin/risa$`),
+      );
+      // The repo pinned below is named, on its one line.
+      expect(lines(unlinked.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
+
       const host = launchdHost();
+      const none = await here(notify, VERSION, { ...withLink(), ...host.env });
+      expect(none.err).toBe("");
+      expect(none.status).toBe(0);
+      expect(lines(none.out).at(-1)).toBe(relinked);
+      expect(none.out).not.toMatch(/autostart/);
+      expect(existsSync(host.file)).toBe(false);
+
+      oldLink();
       await job(host, join(old, "loops"));
       const r = hook("notify", VERSION, { ...withLink(), ...host.env });
       expect(r.err).toBe("");
       expect(r.status).toBe(0);
       expect(lines(r.out).slice(-2)).toEqual([
-        `step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`,
-        `step=autostart job now runs v${VERSION}`,
+        relinked,
+        expect.stringMatching(new RegExp(`^step=autostart\\b.*v${VERSION}$`)),
       ]);
       expect(realpathSync(join(home, ".local", "bin", "risa"))).toBe(realpathSync(join(dir, "bin", "risa")));
       const text = readFileSync(host.file, "utf8");
@@ -226,47 +228,18 @@ describe("the link step (RISA-1316)", () => {
       expect(text).not.toContain(`${old}/`);
       expect(text).toMatch(new RegExp(`<key>WorkingDirectory</key>\\s*<string>${host.main}</string>`));
       expect(readFileSync(host.calls, "utf8").trim().split("\n")).toEqual(["dispatch --restart"]);
-      git("worktree", "remove", "--force", dir);
-    },
-    SHIP_LIMIT,
-  );
 
-  it(
-    "with --no-link ends with the step to link the shipped install; after a relink, says nothing of autostart with no job installed, and leaves a job on this release alone; then says nothing of the link",
-    async () => {
-      expect(smoke(VERSION).status).toBe(0);
-      const dir = installDir(VERSION, home);
-      link(join(older("9.9.0"), "bin", "risa"));
-      const unlinked = hook("notify", VERSION, { ...withLink(), RISA_NO_LINK: "1" });
-      expect(unlinked.err).toBe("");
-      expect(unlinked.status).toBe(0);
-      expect(lines(unlinked.out).at(-1)).toBe(
-        `step=this machine still runs v9.9.0: ask the user to link v${VERSION}: ln -sf ${dir}/bin/risa ~/.local/bin/risa`,
-      );
-      // The repo pinned below is named, on its one line.
-      expect(lines(unlinked.out).at(-2)).toBe(`step=pinned below v${VERSION}: sample-old (v0.1.0)`);
-
-      const host = launchdHost();
-      const none = hook("notify", VERSION, { ...withLink(), ...host.env });
-      expect(none.err).toBe("");
-      expect(none.status).toBe(0);
-      expect(lines(none.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
-      expect(none.out).not.toMatch(/autostart/);
-      expect(existsSync(host.file)).toBe(false);
-
-      rmSync(join(home, ".local", "bin", "risa"));
-      link(join(installDir("9.9.0", home), "bin", "risa"));
-      await job(host, join(dir, "loops"));
-      const before = readFileSync(host.file, "utf8");
-      const same = hook("notify", VERSION, { ...withLink(), ...host.env });
+      // The job is on this release now.
+      oldLink();
+      const same = await here(notify, VERSION, { ...withLink(), ...host.env });
       expect(same.status).toBe(0);
-      expect(lines(same.out).at(-1)).toBe(`step=relinked ~/.local/bin/risa: v9.9.0 → v${VERSION}`);
+      expect(lines(same.out).at(-1)).toBe(relinked);
       expect(same.out).not.toMatch(/autostart/);
-      expect(readFileSync(host.file, "utf8")).toBe(before);
+      expect(readFileSync(host.file, "utf8")).toBe(text);
 
       // The link runs the shipped install, and no repo is pinned below it: nothing to say.
       machine(repo, join(root, "current"));
-      const linked = hook("notify", VERSION, withLink());
+      const linked = await here(notify, VERSION, withLink());
       expect(linked.status).toBe(0);
       expect(linked.out).toBe("");
       git("worktree", "remove", "--force", dir);

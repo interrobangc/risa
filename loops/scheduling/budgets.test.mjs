@@ -4,9 +4,11 @@
 // projects' digests on one account. Temp machine configs and clone folders per machine;
 // never ~/.risa. All projects, machines, accounts and words are fictional.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import {
   accountsOf,
   dropBudget,
@@ -178,6 +180,10 @@ describe("the budgets codec", () => {
 
 // ---- two machines, one account ------------------------------------------------
 
+// Node's own require: the runner must load the front outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
 const FLEET = fileURLToPath(new URL("../commands/fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-budget-"));
 afterAll(() => removeTemp(root));
@@ -215,7 +221,8 @@ const publish = (
 await publish("bakery", "mac-a", 1);
 await publish("orchard", "mac-b", 2);
 
-/** A fictional machine NAME with a checkout of PROJECT in the fleet; its CLI. */
+let runs = 0;
+/** A fictional machine NAME with a checkout of PROJECT in the fleet; its CLI, run in this process, or as one of its own (`child`). */
 const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
   const dir = join(root, name, project);
   mkdirSync(dir, { recursive: true });
@@ -241,13 +248,23 @@ const machine = (/** @type {string} */ name, /** @type {string} */ project) => {
     RISA_HUB_URL: hubUrl,
     RISA_SESSION: "backlog",
   });
-  return (/** @type {string[]} */ args) =>
+  const run = async (/** @type {string[]} */ args) => {
+    // What a run read is remembered in this process by the store's folder: one of its own each.
+    const RISA_INBOX_STORE = join(root, name, `clones-${++runs}`);
+    const { status, out, err } = await runInProc(FLEET, ["--main", dir, ...args], {
+      cwd: root,
+      env: { ...env, RISA_INBOX_STORE },
+    });
+    return { status, stdout: out && `${out}\n`, stderr: err };
+  };
+  const child = (/** @type {string[]} */ args) =>
     runGroup("node", [FLEET, "--main", dir, ...args], { encoding: "utf8", env });
+  return Object.assign(run, { child });
 };
 const macA = machine("mac-a", "bakery");
 const macB = machine("mac-b", "orchard");
-const ok = (/** @type {(a: string[]) => any} */ m, /** @type {string[]} */ args) => {
-  const r = m(args);
+const ok = async (/** @type {(a: string[]) => any} */ m, /** @type {string[]} */ args) => {
+  const r = await m(args);
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
   return /** @type {string} */ (r.stdout);
@@ -312,13 +329,13 @@ describe("overBudget: a claim just written against its account's budget across t
 });
 
 describe("risa fleet budget through the store, from mac-a and mac-b", () => {
-  it("lists none, then sets from one machine and lists from the other with shares and running", () => {
-    expect(ok(macA, ["budget"])).toBe("no budgets\n");
-    expect(ok(macA, ["budget", "personal", "4", "--why", "one seat for both", "--source", "user"])).toBe(
-      "set b1 personal: 4 lanes (user, mac-a (bakery, backlog)): one seat for both\n",
-    );
-    ok(macB, ["rank", "bakery", "--lanes", "1", "--why", "bakery's share", "--source", "user"]);
-    const list = ok(macB, ["budget"]).trimEnd().split("\n");
+  it("lists none, then sets from one machine and lists from the other with shares and running", async () => {
+    expect(await ok(macA, ["budget"])).toBe("no budgets\n");
+    expect(
+      await ok(macA.child, ["budget", "personal", "4", "--why", "one seat for both", "--source", "user"]),
+    ).toBe("set b1 personal: 4 lanes (user, mac-a (bakery, backlog)): one seat for both\n");
+    await ok(macB, ["rank", "bakery", "--lanes", "1", "--why", "bakery's share", "--source", "user"]);
+    const list = (await ok(macB, ["budget"])).trimEnd().split("\n");
     expect(list[0]).toMatch(
       /^b1 personal: 4 lanes \(user\): one seat for both {2}\(mac-a \(bakery, backlog\), /,
     );
@@ -326,42 +343,42 @@ describe("risa fleet budget through the store, from mac-a and mac-b", () => {
       "  bakery: share 1, running 1 (mac-a)",
       "  orchard: no share, running 2 (mac-b)",
     ]);
-    expect(JSON.parse(ok(macB, ["budget", "--json"]))).toMatchObject([
+    expect(JSON.parse(await ok(macB, ["budget", "--json"]))).toMatchObject([
       { id: "b1", account: "personal", lanes: 4, source: "user", by: { machine: "mac-a" } },
     ]);
   });
 
-  it("refuses a model over the user's budget, an unknown account and bad lanes, one line each", () => {
-    const over = macB(["budget", "personal", "6", "--why", "more", "--source", "opus"]);
+  it("refuses a model over the user's budget, an unknown account and bad lanes, one line each", async () => {
+    const over = await macB(["budget", "personal", "6", "--why", "more", "--source", "opus"]);
     expect(over.status).toBe(1);
     expect(over.stderr.trim().split("\n")).toHaveLength(1);
     expect(over.stderr).toContain(
       "not recorded: b1 (personal) was set by the user: a opus write can't replace it",
     );
-    const drop = macB(["budget", "personal", "--drop", "--source", "fable"]);
+    const drop = await macB(["budget", "personal", "--drop", "--source", "fable"]);
     expect(drop.status).toBe(1);
     expect(drop.stderr).toContain("b1 (personal) was set by the user: a fable drop can't remove it");
-    const unknown = macA(["budget", "travel", "2", "--why", "typo", "--source", "user"]);
+    const unknown = await macA(["budget", "travel", "2", "--why", "typo", "--source", "user"]);
     expect(unknown.status).toBe(1);
     expect(unknown.stderr).toContain(
       "not recorded: no digest names account travel (the digests name personal)",
     );
-    expect(macA(["budget", "personal", "20", "--why", "x", "--source", "user"]).stderr).toContain(
+    expect((await macA(["budget", "personal", "20", "--why", "x", "--source", "user"])).stderr).toContain(
       "from 1 to 19, not 20",
     );
-    expect(macA(["budget", "personal", "two", "--why", "x", "--source", "user"]).status).toBe(2);
-    expect(macA(["budget", "personal", "2", "--why", "x"]).status).toBe(2);
-    expect(macA(["budget", "--drop", "--source", "user"]).status).toBe(2);
+    expect((await macA(["budget", "personal", "two", "--why", "x", "--source", "user"])).status).toBe(2);
+    expect((await macA(["budget", "personal", "2", "--why", "x"])).status).toBe(2);
+    expect((await macA(["budget", "--drop", "--source", "user"])).status).toBe(2);
   });
 
-  it("risa fleet shows the budget line under each project, a model-set one under Decided for you; the user drops it", () => {
-    expect(ok(macA, ["budget", "personal", "--drop", "--source", "user"])).toBe(
+  it("risa fleet shows the budget line under each project, a model-set one under Decided for you; the user drops it", async () => {
+    expect(await ok(macA, ["budget", "personal", "--drop", "--source", "user"])).toBe(
       "dropped b1 (personal: 4 lanes, set by user)\n",
     );
-    expect(ok(macB, ["budget", "personal", "3", "--why", "a quiet week", "--source", "opus"])).toBe(
+    expect(await ok(macB, ["budget", "personal", "3", "--why", "a quiet week", "--source", "opus"])).toBe(
       "set b2 personal: 3 lanes (opus, mac-b (orchard, backlog)): a quiet week\n",
     );
-    const view = ok(macA, []);
+    const view = await ok(macA, []);
     const line =
       / +budget: b2 personal: 3 lanes \(opus\).*bakery share 1, running 1; orchard no share, running 2$/m;
     const bakery = view.slice(view.indexOf("bakery  ("), view.indexOf("orchard  ("));
@@ -371,13 +388,13 @@ describe("risa fleet budget through the store, from mac-a and mac-b", () => {
     expect(decided).toMatch(
       /^Decided for you \(.*rank drop .*budget .*--drop.*\):\n +b2 budget personal: 3 lanes \(opus, .*\d+s ago\): a quiet week\n/,
     );
-    expect(ok(macA, ["bakery"])).toMatch(line);
-    expect(ok(macA, ["help"])).toContain("fleet budget <account> --drop --source user|opus|fable");
+    expect(await ok(macA, ["bakery"])).toMatch(line);
+    expect(await ok(macA, ["help"])).toContain("fleet budget <account> --drop --source user|opus|fable");
     // The user's own replace takes it out of Decided for you.
-    expect(ok(macA, ["budget", "personal", "3", "--why", "as the model said", "--source", "user"])).toMatch(
-      /^replaced b2 personal: 3 lanes \(user/,
-    );
-    const after = ok(macA, []);
+    expect(
+      await ok(macA, ["budget", "personal", "3", "--why", "as the model said", "--source", "user"]),
+    ).toMatch(/^replaced b2 personal: 3 lanes \(user/);
+    const after = await ok(macA, []);
     expect(after.slice(after.indexOf("Decided for you"))).toMatch(/^Decided for you: none\n/);
   });
 });

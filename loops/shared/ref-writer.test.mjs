@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runGroup, spawnGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
 import { processProbe } from "./processes.ts";
 import { endable, runEndable } from "./ref-writer.ts";
 
@@ -35,44 +36,50 @@ describe("a git that writes refs, ended at its limit (RISA-5692)", () => {
     });
   });
 
-  it("has the time to take its lock down on the TERM", () => {
+  it("has the time to take its lock down on the TERM its limit sends", () => {
     // git takes it down on a SIGPIPE too; a bash that told of its killed sleep, its reader gone, would not.
     const g = made(
-      'exec 2> /dev/null; trap "rm $LOCK; exit 1" TERM; touch "$LOCK"; while :; do sleep 0.05; done',
+      'exec 2> /dev/null; trap "rm $LOCK; exit 1" TERM; touch "$LOCK" "$LOCK.made"; while :; do sleep 0.05; done',
     );
-    const { r } = g.run(1_500);
+    const { r } = g.run(scaledWait(1_500));
     expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
+    expect(existsSync(`${g.lock}.made`)).toBe(true);
     expect(existsSync(g.lock)).toBe(false);
   });
 
-  it("is killed where it ignores the TERM", () => {
-    // A transport of its own, which nothing else would end.
-    const g = made('sleep 600 & echo $! > "$LOCK"; trap "" TERM; while :; do sleep 0.05; done');
-    const { r } = g.run(1_500);
-    expect(r.error).toMatchObject({ code: "ETIMEDOUT" });
-    expect(r.status).toBe(137);
-    expect(runs(g.pid())).toBe(false);
-    expect(runs(Number(readFileSync(g.lock, "utf8")))).toBe(false);
-  });
-
-  it("kills what ignores the TERM below a git that has gone on it (RISA-6026)", () => {
-    const g = made(
-      `bash -c 'trap "" TERM; echo $$ > "$LOCK"; while :; do sleep 0.05; done' & trap "exit 1" TERM; while :; do sleep 0.05; done`,
-    );
-    expect(g.run(1_500).r.error).toMatchObject({ code: "ETIMEDOUT" });
-    const below = Number(readFileSync(g.lock, "utf8"));
-    expect(runs(below)).toBe(false);
-  });
-
-  it("ends its group by itself where the shell that would is killed too", async () => {
-    const g = made('trap "" TERM; touch "$LOCK"; while :; do sleep 0.05; done');
-    const [cmd, args] = endable(["fetch"]);
-    const outer = spawnGroup(cmd, args, { env: g.env, stdio: "ignore" });
-    await vi.waitFor(() => expect(existsSync(g.lock)).toBe(true), { timeout: 10_000 });
-    process.kill(Number(outer.pid), "SIGTERM");
-    await new Promise((done) => setTimeout(done, 500));
-    process.kill(Number(outer.pid), "SIGKILL");
-    expect(processProbe(g.pid()).state).toBe("running");
-    await vi.waitFor(() => expect(runs(g.pid())).toBe(false), { timeout: 15_000, interval: 100 });
+  // The groups end side by side, each on a TERM sent once what ignores it runs.
+  it("kills what ignores the TERM: git and a transport it started, what is below a git that has gone on it (RISA-6026), and by itself the group whose shell is killed too", async () => {
+    /** BODY's run, its shell sent a TERM once the lock's file is written; `code` is the shell's exit. */
+    const ended = async (/** @type {string} */ body) => {
+      const g = made(body);
+      const [cmd, args] = endable(["fetch"]);
+      const outer = spawnGroup(cmd, args, { env: g.env, stdio: "ignore" });
+      const code = new Promise((done) => outer.once("exit", done));
+      const written = () => existsSync(g.lock) && readFileSync(g.lock, "utf8").endsWith("\n");
+      await vi.waitFor(() => expect(written()).toBe(true), { timeout: scaledWait(10_000) });
+      process.kill(Number(outer.pid), "SIGTERM");
+      return { outer, code, git: g.pid(), other: Number(readFileSync(g.lock, "utf8")) };
+    };
+    const [ignores, below, alone] = await Promise.all([
+      // A transport of its own, which nothing else would end.
+      ended('trap "" TERM; sleep 600 & echo $! > "$LOCK"; while :; do sleep 0.05; done'),
+      ended(
+        `bash -c 'trap "" TERM; echo $$ > "$LOCK"; while :; do sleep 0.05; done' & trap "exit 1" TERM; while :; do sleep 0.05; done`,
+      ),
+      ended('trap "" TERM; echo $$ > "$LOCK"; while :; do sleep 0.05; done').then(async (g) => {
+        await new Promise((done) => setTimeout(done, 500));
+        process.kill(Number(g.outer.pid), "SIGKILL");
+        expect(processProbe(g.git).state).toBe("running");
+        return g;
+      }),
+    ]);
+    expect(await ignores.code).toBe(137);
+    expect([runs(ignores.git), runs(ignores.other)]).toEqual([false, false]);
+    await below.code;
+    expect(runs(below.other)).toBe(false);
+    await vi.waitFor(() => expect(runs(alone.git)).toBe(false), {
+      timeout: scaledWait(15_000),
+      interval: 100,
+    });
   });
 });

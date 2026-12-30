@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sharedNames } from "../config/config.ts";
 import { DEFAULT_NAMES, usage } from "./usage.ts";
+import { inventory } from "../build/inventory.ts";
+import { collectFacts } from "./inventory-facts.ts";
 import {
   root,
   recover,
@@ -31,6 +33,8 @@ useRecoverRepo();
 /** The cold boot's inventory, read once for the cases that only read it. */
 let coldInv;
 const cold = () => (coldInv ??= json());
+/** The facts and the plan as the dry run reads them (inventory-facts.ts), in this process. */
+const read = (extra = {}) => inventory(collectFacts({ main, env: { ...env, ...extra } }));
 
 describe("recover --dry-run", () => {
   it("classifies every worktree", () => {
@@ -71,14 +75,14 @@ describe("recover --dry-run", () => {
     writeFileSync(lock, `${process.pid}\n`);
     mkdirSync(backlogLock);
     try {
-      let inv = json();
+      let inv = read();
       expect(inv.locks.live.map((l) => l.kind)).toEqual(expect.arrayContaining(["dispatch", "backlog"]));
       expect(steps(inv)).not.toContain(`clear-lock ${lock}`);
       expect(steps(inv)).not.toContain("dispatch");
       expect(inv.dispatcher).toEqual({ running: true, pid: process.pid, reopen: false, intent: null });
       const old = (Date.now() - 120_000) / 1000;
       utimesSync(backlogLock, old, old);
-      inv = json();
+      inv = read();
       expect(steps(inv)).toContain(`clear-lock ${backlogLock}`);
     } finally {
       rmSync(lock);
@@ -92,7 +96,7 @@ describe("recover --dry-run", () => {
     writeFileSync(join(sessions, "prd-t.json"), JSON.stringify({ pid: 1, managed: true }));
     writeFileSync(join(sessions, "plan-u.json"), JSON.stringify({ pid: 2 }));
     try {
-      const opens = json().actions.filter((a) => a.step === "open-session");
+      const opens = read().actions.filter((a) => a.step === "open-session");
       expect(opens.map((a) => [a.session, a.managed ?? false])).toEqual([
         ["prd-t", true],
         ["plan-u", false],
@@ -114,7 +118,7 @@ describe("recover --dry-run", () => {
         at: "2026-11-20T10:00:00Z",
       }),
     );
-    const inv = json();
+    const inv = read();
     expect(inv.landings).toEqual([
       { branch: "prd/t", path: "pr", step: "dev-sync", at: "2026-11-20T10:00:00Z" },
     ]);
@@ -123,18 +127,18 @@ describe("recover --dry-run", () => {
   });
 
   it("flags low disk", () => {
-    const inv = json({ RISA_FREE_GB: "3", RISA_MIN_FREE_GB: "5" });
+    const inv = read({ RISA_FREE_GB: "3", RISA_MIN_FREE_GB: "5" });
     expect(inv.disk).toEqual({ freeGb: 3, minGb: 5, low: true });
-    expect(okRecover(["--dry-run"], { RISA_FREE_GB: "3" })).toMatch(/disk: 3 GB free \(line: 10 GB\) · LOW/);
   });
 
   it("changes nothing on disk, and starts, stops, brings up or down nothing", () => {
     const before = snapshot(root);
-    const text = okRecover(["--dry-run"]);
+    const text = okRecover(["--dry-run"], { RISA_FREE_GB: "3" });
+    expect(text).toMatch(/disk: 3 GB free \(line: 10 GB\) · LOW/);
     expect(text).toMatch(/^NAME\s+CLASS/);
     expect(text).toMatch(/ 2\. test-db up/);
     expect(text).toMatch(/Dry run: nothing was changed\.$/m);
-    okRecover(["--dry-run", "--json"]);
+    expect(steps(json())).toEqual(steps(cold()));
     expect(snapshot(root)).toEqual(before);
     expect(calls()).toMatch(/^stack engine status/m);
     expect(calls()).not.toMatch(/^(stack (up|down|start|stop|engine start)|test-db (up|down)|serve)( |$)/m);
@@ -196,14 +200,11 @@ describe("recover's serve step on a stack whose migrations trail (RISA-1183)", (
     }
   });
 
-  it("starts it as before with the hook reporting current, and with no hook", () => {
-    for (const extra of [{ RISA_CONFIG: hookConfig() }, {}]) {
-      allDown();
-      rmSync(join(root, "calls.log"), { force: true });
-      const out = okRecover(["--no-agent"], extra);
-      expect(out).toMatch(/^• dev server t\n {2}t is running at http:\/\/localhost:6173$/m);
-      expect(served()).toEqual(["serve t"]);
-      expect(calls().includes("migrations-behind")).toBe("RISA_CONFIG" in extra);
-    }
+  // Everything else is up by now: the server alone is left. (With no hook: recover-down.test.mjs.)
+  it("starts it once the hook reports its migrations current", () => {
+    const out = okRecover(["--no-agent"], { RISA_CONFIG: hookConfig() });
+    expect(out).toMatch(/^• dev server t\n {2}t is running at http:\/\/localhost:6173$/m);
+    expect(calls()).toMatch(/^migrations-behind t$/m);
+    expect(served()).toEqual(["serve t"]);
   });
 });

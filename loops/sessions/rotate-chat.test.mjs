@@ -198,8 +198,8 @@ async function phone(name) {
   };
 }
 
-/** Several of the wait's polls (rotate-facts.ts chat-close: 200 ms): it has asked again and again, and gone on waiting. */
-const aFewPolls = () => new Promise((r) => setTimeout(r, 800));
+/** Two or three of the wait's polls (rotate-facts.ts chat-close: 200 ms): it has asked again, and gone on waiting. */
+const aFewPolls = () => new Promise((r) => setTimeout(r, 500));
 /** The end put off for NAME, its output in LOG, has found the turn holding a message, and goes on waiting for it. */
 const goesOnWaiting = async (/** @type {string} */ name, /** @type {"end" | "rotate"} */ log) => {
   const file = join(sessions, `${name}.${log}.log`);
@@ -391,7 +391,7 @@ exec /bin/ps "$@"
 
   it("ends a turn that never stops at the limit, its message told as maybe not answered", async () => {
     const s = await inTurn("backlog-harbor");
-    const { code, stdout, stderr } = await rotateInto(s, { RISA_TEST_CHAT_CLOSE_MS: "1000" }).done;
+    const { code, stdout, stderr } = await rotateInto(s, { RISA_TEST_CHAT_CLOSE_MS: "300" }).done;
     expect(code, stdout + stderr).toBe(0);
     expect(stdout).toContain("may not have been answered");
     expect([s.up(), s.left()]).toEqual([false, ["m1"]]);
@@ -443,7 +443,7 @@ describe("a session that hands over by ending itself", () => {
   });
 
   it("by `end --after-turn` ends at the limit in a turn that never stops, with no successor", async () => {
-    const s = await inTurn("backlog-harbor", { cmd: "end --after-turn", limit: 1_000 });
+    const s = await inTurn("backlog-harbor", { cmd: "end --after-turn", limit: 300 });
     expect(await s.go()).toContain("This turn holds a phone message");
     await s.ended;
     expect([s.left(), s.opened()]).toEqual([["m1"], ""]);

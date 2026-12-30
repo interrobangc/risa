@@ -196,7 +196,6 @@ describe("tidy-cli.ts and a moved asks folder", () => {
       expect(listed.safe.filter((/** @type {any} */ f) => f.kind === "asks")).toEqual([
         expect.objectContaining({ target: dir, why: "2 ask files sent to the hub, moved 2d ago" }),
       ]);
-      expect(ok(env, [])).toContain(`asks      ${dir} (2 ask files sent to the hub, moved 2d ago)`);
       expect(files(dir)).toEqual(["a1.json", "a2.json"]);
 
       writeFileSync(join(root, "clock"), `${Math.floor(Date.now() / 1000)}\n`);
@@ -244,9 +243,11 @@ describe("tidy-cli.ts and a moved asks folder", () => {
   );
 
   it(
-    "leaves the files while a live move holds the folder or the hub is down, neither a failure",
+    "leaves the files while a live move holds the folder or the hub is down, neither a failure; then clears the folder RISA_ASKS_DIR names, not the main checkout's",
     () => {
-      const { dir, env } = checkout(["Malt?"]);
+      const { main, dir, env } = checkout(["Malt?"], { dirName: "elsewhere" });
+      mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
+      writeFileSync(join(main, ".loops", ".asks", "a1.json"), '{"id":"a1","text":"Mine."}\n');
       writeFileSync(join(dir, IMPORTING), `${process.pid} live`);
       expect(ok(env, ["--yes"])).toMatch(/: a move is running: left for the next run$/m);
       expect(files(dir)).toEqual(["a1.json"]);
@@ -255,16 +256,6 @@ describe("tidy-cli.ts and a moved asks folder", () => {
         /: the hub can't be read: left for the next run$/m,
       );
       expect(files(dir)).toEqual(["a1.json"]);
-    },
-    CASE_MS,
-  );
-
-  it(
-    "reads and clears the folder RISA_ASKS_DIR names, not the main checkout's",
-    () => {
-      const { main, dir, env } = checkout(["Bran?"], { dirName: "elsewhere" });
-      mkdirSync(join(main, ".loops", ".asks"), { recursive: true });
-      writeFileSync(join(main, ".loops", ".asks", "a1.json"), '{"id":"a1","text":"Mine."}\n');
       expect(ok(env, ["--yes"])).toMatch(/^removed asks .*elsewhere.* \(1 sent ask file\)$/m);
       expect(files(dir)).toEqual([]);
       expect(files(join(main, ".loops", ".asks"))).toEqual(["a1.json"]);

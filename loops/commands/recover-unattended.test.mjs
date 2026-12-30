@@ -117,7 +117,7 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
   // The first run is also the watchdog's with RISA_RECOVER_REPORT=dispatcher: the machine's own
   // incident names a dispatcher that is all that failed, so recover files nothing.
   it(
-    "a failed reopen keeps the intent, opens no agent and files no report of its own; the next run retries it",
+    "a failed reopen keeps the intent, opens no agent and files no report of its own; the next run retries it, and leaves the stacks no hook starts to the project",
     () => {
       crashed();
       allUp();
@@ -139,8 +139,20 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
       // The lock is gone and there's no down record: the intent alone brings it back.
       rmSync(join(state, "dispatch-fails"));
       rmSync(log);
-      r = recover([]);
-      expect(r.status).toBe(0);
+      // Stacks t and t-2 are down by now, in a project with no stackStart hook: no failure, and the
+      // agent is told, in its opening and in the message it passes on (RISA-5725).
+      put("running", "");
+      was = readFileSync(env.RISA_CONFIG, "utf8");
+      const raw = JSON.parse(was);
+      delete raw.hooks.stackStart;
+      writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
+      r = recover(["--unattended"]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/stack t: .*stackStart.*stack up t\)/);
+      expect(effects().filter((l) => l.startsWith("stack start"))).toEqual([]);
+      expect(reports()).toEqual([]);
+      const told = readFileSync(join(state, "agent-args"), "utf8");
+      expect(told.split("stack t, stack t-2")).toHaveLength(3);
       expect(r.stdout).toMatch(/• the dispatcher \(it was running\)/);
       expect(dispatches()).toEqual(["risa --no-pin dispatch --restart"]);
       expect(effects().at(-1)).toBe(`claude --remote-control ${RECOVER} (agent) [dispatcher locked]`);
@@ -212,22 +224,6 @@ describe("recover unattended: the lock, the gated dispatcher, its intent, the mi
     // The stacks it started had a migrate marker each, gone once they passed.
     expect(effects()).toEqual(expect.arrayContaining(["stack start t", "stack start t-2"]));
     expect(readdirSync(migrating())).toEqual([]);
-  });
-
-  it("leaves a stack with no stackStart hook to the project: no failure, and the agent is told (RISA-5725)", () => {
-    coldBoot();
-    was = readFileSync(env.RISA_CONFIG, "utf8");
-    const raw = JSON.parse(was);
-    delete raw.hooks.stackStart;
-    writeFileSync(env.RISA_CONFIG, JSON.stringify(raw));
-    const r = recover(["--unattended"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/stack t: .*stackStart.*stack up t\)/);
-    expect(effects().filter((l) => l.startsWith("stack start"))).toEqual([]);
-    expect(reports()).toEqual([]);
-    // Told in the opening and in the message it passes on.
-    const said = readFileSync(join(state, "agent-args"), "utf8");
-    expect(said.split("stack t, stack t-2")).toHaveLength(3);
   });
 
   it("--unattended reports a step that gives up, like the stack engine not starting", () => {

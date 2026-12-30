@@ -14,6 +14,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { answerAsk, createAsk, getAsk, listAsks } from "../attention/door.ts";
@@ -599,7 +600,7 @@ const answer = (/** @type {string} */ id, /** @type {string} */ text) =>
 
 describe("the tick", () => {
   const compileCache = useCompileCache();
-  beforeAll(async () => {
+  beforeAll(() => {
     root = realpathSync(tempDir("dispatch-context-"));
     main = join(root, "repo");
     loops = join(main, ".loops");
@@ -652,7 +653,8 @@ describe("the tick", () => {
       RISA_CLOCK_FILE: clock,
       STUB_STATE: stubs,
     };
-    dispatcher = await import(scripts("dispatch.mjs"));
+    // Node's own loader, as the command has: Vitest's would transform the copy's six hundred modules first.
+    dispatcher = createRequire(import.meta.url)(scripts("dispatch.mjs"));
   });
   afterAll(() => removeTemp(root));
   beforeEach(() => {
@@ -715,14 +717,6 @@ describe("the tick", () => {
     expect(bgLaunches(stubs, "dispatch-push")).toHaveLength(1);
     tick();
     expect(listAsks(asksDir, { owed: isLateCard })).toHaveLength(1);
-  });
-
-  it("rotates the topic mid-wave on the answer", () => {
-    readyToAsk(liveSession());
-    tick();
-    answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);
-    tick();
-    expect(callsOf("rotate")).toEqual(["x --mid-wave --reason context"]);
   });
 
   it("waits a tick while a pnpm prd command runs under the session", () => {
@@ -908,7 +902,7 @@ describe("the tick", () => {
     expect(callsOf("rotate")).toEqual([]);
   });
 
-  it("rotates a topic's session on a machine that isn't the lead (fleet-reconciler)", () => {
+  it("rotates a topic's session mid-wave on the answer, on a machine that isn't the lead too (fleet-reconciler)", () => {
     readyToAsk(liveSession());
     tick();
     answer(listAsks(asksDir, { owed: isLateCard })[0].id, CONTEXT_OPTIONS[0]);

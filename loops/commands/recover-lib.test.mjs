@@ -17,6 +17,9 @@ import {
 } from "../test-support/recover-fixture.mjs";
 import { mergeRecord, nextTime, upNow } from "../build/recover-rules.ts";
 
+// One repo for the file's runs of recover.
+useRecoverRepo();
+
 describe("upNow", () => {
   it("lists stacks with a running container, servers that answer, the test Postgres and the dispatcher", () => {
     const inv = {
@@ -100,29 +103,25 @@ describe("the test Postgres step (RISA-1353)", () => {
     expect(hasStep(facts({ running: true }, { testDb: true }))).toBe(false); // already up
   });
 
-  describe("recover on a fixture with no Postgres", () => {
-    useRecoverRepo();
-    it("exits clean, never trying to start it", () => {
-      put("testdb-none", "");
-      try {
-        for (const record of [null, { stacks: [], servers: [], testDb: true }]) {
-          if (record) writeFileSync(join(loops, ".down.json"), JSON.stringify(record));
-          const r = recover(["--no-agent"]);
-          expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
-          expect(`${r.stdout}${r.stderr}`).not.toMatch(/test Postgres|didn't start/);
-          expect(calls()).not.toMatch(/^test-db up/m);
-        }
-      } finally {
-        drop("testdb-none");
-      }
-    });
+  // Its record says it ran, so only the hook's installed=no keeps it from being started.
+  it("exits clean on a machine with no Postgres, never trying to start it", () => {
+    put("testdb-none", "");
+    try {
+      const was = { stacks: [], servers: [], testDb: true };
+      writeFileSync(join(loops, ".down.json"), JSON.stringify(was));
+      const r = recover(["--no-agent"]);
+      expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+      expect(`${r.stdout}${r.stderr}`).not.toMatch(/test Postgres|didn't start/);
+      expect(calls()).not.toMatch(/^test-db up/m);
+    } finally {
+      drop("testdb-none");
+    }
   });
 });
 
 // A rule's crash is no answer: read as one, a stale lock would go, a cut-off migrate's marker be dropped, or a
 // dispatcher reopen over a lock that never cleared.
 describe("a recover whose rule fails", () => {
-  useRecoverRepo();
   it.each(["live", "clear", "marker", "holds", "after"])("ends there, naming it: %s", (word) => {
     const bin = join(state, `no-${word}`);
     mkdirSync(bin);

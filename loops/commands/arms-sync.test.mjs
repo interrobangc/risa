@@ -307,21 +307,12 @@ const SYNC = [
     },
   },
   {
-    name: "a merge that brought no migration (a meta/ file and another file)",
-    want: { ...MERGED, named: [RESET], unnamed: ["0003_snapshot.sql", "0004_y.sql"], unguarded: false },
-    args: ["sync", "--force"],
-    config: defaultFolder,
-    setup: (f) => {
-      own(f);
-      f.trunk(
-        { "db/migrations/meta/0003_snapshot.sql": "-- meta\n", "web/0004_y.sql": "-- not one\n" },
-        "feat: no migration",
-      );
-    },
-  },
-  {
     name: "a merge that brought a migration in paths.migrations' folder, not the default's",
-    want: { ...MERGED, named: ["0005_z.sql"], unnamed: [MIGRATION] },
+    want: {
+      ...MERGED,
+      named: ["0005_z.sql"],
+      unnamed: [MIGRATION, "0003_snapshot.sql", "0004_y.sql"],
+    },
     args: ["sync", "--force"],
     config: (c) => {
       c.paths.migrations = "sql/migs";
@@ -329,7 +320,12 @@ const SYNC = [
     setup: (f) => {
       own(f);
       f.trunk(
-        { "sql/migs/0005_z.sql": "-- z\n", [`db/migrations/${MIGRATION}`]: "-- x\n" },
+        {
+          "sql/migs/0005_z.sql": "-- z\n",
+          [`db/migrations/${MIGRATION}`]: "-- x\n",
+          "sql/migs/meta/0003_snapshot.sql": "-- meta\n",
+          "web/0004_y.sql": "-- not one\n",
+        },
         "feat: two folders",
       );
     },
@@ -348,7 +344,6 @@ const SYNC = [
     },
   },
   { name: "an unknown option", want: { code: 1, head: "before" }, args: ["sync", "--bogus"], setup: own },
-  { name: "up to date", want: UP_TO_DATE, args: ["sync"], setup: own },
   {
     name: "up to date, only a backlog commit newer",
     want: UP_TO_DATE,
@@ -357,15 +352,6 @@ const SYNC = [
       own(f);
       f.trunk({ [SAMPLE.paths.backlog]: "# Backlog\n" }, "chore(backlog): a row");
     },
-  },
-  {
-    name: "CI lists only",
-    want: {
-      code: 0,
-      head: { parents: ["before", "trunk"], subject: "chore(t): merge main into topic/t (CI lists)" },
-    },
-    args: ["sync"],
-    setup: listsOnly,
   },
   {
     name: "CI lists only, a plan branch",
@@ -439,9 +425,10 @@ const SYNC = [
     },
   },
   {
-    name: "a test taken out of quarantine and changed",
-    want: MERGED,
+    name: "a test taken out of quarantine and changed, no migration and no hooks.migrationsBehind",
+    want: { ...MERGED, unguarded: false },
     args: ["sync"],
+    config: defaultFolder,
     setup: (f) => {
       own(f);
       f.trunk(

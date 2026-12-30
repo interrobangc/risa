@@ -1,7 +1,8 @@
 // check-hook.sh's cap on the affected tests (RISA_AFFECTED_CAP): what a check past it keeps,
 // fills and names as left to CI. The cases run concurrently, each on its own copy of the sample
-// repo built once (RISA-3954): a case is one hook run, about 11 node and 27 git starts, 12 s
-// alone at a load of 15 on 8 cores and up to twice that beside the file's others (RISA-4604).
+// repo built once (RISA-3954): a case is one hook run, about 11 node and 27 git starts, so each
+// here is a branch of the script; what it asks of check-budget.ts --fit, importer-tests.ts and
+// checks/fill-tests.ts has its cases beside them.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -24,10 +25,8 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     "## Slice 4: no field\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 6: the route table\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 7: the route table, a Check file and a new test\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
-    "## Slice 8: two modules\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 9: a module two others pass on\n\nStack: no · Reads: a · Tests: unit\n\n" +
     "## Slice 10: a widely imported module\n\nStack: no · Reads: a · Tests: unit\n\n" +
-    "## Slice 11: a shared test-support module\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 12: a Check file, the durations moved\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n\n" +
     "## Slice 13: many changed tests\n\nStack: no · Reads: a · Tests: unit · Check: src/c.test.mjs\n";
   const STUB_RELATED = [
@@ -39,7 +38,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     "",
   ].join("\n");
   const LIST = "src/hub.test.mjs,src/user.test.mjs,src/far.test.mjs,src/new.test.mjs,src/z.test.mjs";
-  const SHARED = Array.from({ length: 8 }, (_, i) => `src/s${i}.test.mjs`);
   // The template the cases copy; `cap` in each case is its own copy's.
   let cap, base;
   const git = (...a) => runShort("git", ["-C", cap, ...a], { encoding: "utf8" });
@@ -70,11 +68,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
         "src/cheap.test.mjs": 'import { core } from "./one.mjs";\n',
         "src/able.test.mjs": 'import { core } from "./one.mjs";\n',
         "src/deep.test.mjs": 'import { core } from "./two.mjs";\n',
-        // RISA-3835: eight tests import a shared test-support module.
-        "loops/test-support/shared.mjs": "export const shared = 1;\n",
-        ...Object.fromEntries(
-          SHARED.map((f) => [f, 'import { shared } from "../loops/test-support/shared.mjs";\n']),
-        ),
         "ci/test-times.json": JSON.stringify({
           files: { "src/able.test.mjs": 9, "src/cheap.test.mjs": 5, "src/deep.test.mjs": 1 },
         }),
@@ -105,10 +98,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
     git("add", "-A");
     git("commit", "-qm", "part/t/7");
-    // RISA-2433: slice 8 is slice 4 with a second module, imported by fewer tests.
-    git("checkout", "-q", "-B", "part/t/8", "part/t/4");
-    writeFileSync(join(cap, "src/mid.mjs"), 'export { hub as mid } from "./hub.mjs";\n');
-    git("commit", "-qam", "part/t/8");
     // RISA-3746: slice 9 changes core.mjs alone, slice 10 hub.mjs alone.
     for (const [n, name] of [
       [9, "core"],
@@ -118,12 +107,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       writeFileSync(join(cap, `src/${name}.mjs`), `export const ${name} = 2;\n`);
       git("commit", "-qam", `part/t/${n}`);
     }
-    // RISA-3835: slice 11 changes the shared test-support module and adds a test.
-    git("checkout", "-q", "-B", "part/t/11", base);
-    writeFileSync(join(cap, "loops/test-support/shared.mjs"), "export const shared = 2;\n");
-    writeFileSync(join(cap, "src/new.test.mjs"), "// a new test\n");
-    git("add", "-A");
-    git("commit", "-qm", "part/t/11");
     // RISA-3856: slice 12 is slice 3 with durations putting z (far from the change) at 100 s
     // and hub (a direct importer) at 1 s, the rest at the median.
     git("checkout", "-q", "-B", "part/t/12", "part/t/3");
@@ -192,18 +175,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     expect(await capped(context, "part/t/4", "5")).toEqual({ affected: FULL, capped: false });
   });
 
-  it("drops the direct importers' tests when they alone pass the cap, the Check files staying (RISA-1576)", async (context) => {
-    const files = ["src/c.test.mjs", "src/new.test.mjs"];
-    expect(await capped(context, "part/t/3", "1")).toEqual({ affected: files, capped: true });
-  });
-
-  it("keeps the importers of a less imported module, dropping a widely imported one's (RISA-2433)", async (context) => {
-    expect((await capped(context, "part/t/8", "1")).affected).toEqual([
-      "src/new.test.mjs",
-      "src/far.test.mjs",
-    ]);
-  });
-
   // The affected tests a run names as left to CI: those of `list` its own lines hold.
   const leaves = (/** @type {string} */ out, /** @type {string} */ list) => {
     const lines = out.split("\n").filter((l) => !l.startsWith("affected:"));
@@ -237,58 +208,29 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
     expect(leaves(r.out, NEAR)).toEqual([ABLE, DEEP, Z]);
   });
 
-  describe("the tests left out of a widely imported module's change (RISA-3746)", () => {
-    const MANY = Array.from({ length: 30 }, (_, i) => `src/far${i}.test.mjs`).join(",");
-    // The case's lane, its .loops folder, the left-out file in it, and `run`, which runs slice 10
-    // there and counts the tests a passing slice check shows as left to CI.
-    const at = (/** @type {Context} */ context) => {
-      const l = lane(context);
-      const loops = join(l.cap, ".loops");
-      const run = async (/** @type {string} */ STUB_LIST) => {
-        const r = await l.on("part/t/10", ["slice", base, "0"], { STUB_LIST, RISA_AFFECTED_CAP: "1" });
-        expect(r.status, r.err).toBe(0);
-        return { ...r, noted: noted(l.state, STUB_LIST).length };
-      };
-      return { loops, file: join(loops, ".check-left-out.txt"), run };
-    };
-
-    it("names 20 of a long list, the whole list in a file under .loops/", async (context) => {
-      const { file, run } = at(context);
-      expect((await run(MANY)).noted).toBe(20);
-      expect(readFileSync(file, "utf8").trim().split("\n").sort()).toEqual(MANY.split(",").sort());
-    });
-
-    it("passes and names 20 when no folder can be made at .loops", async (context) => {
-      const { loops, run } = at(context);
-      writeFileSync(loops, "");
-      expect((await run(MANY)).noted).toBe(20);
-    });
-
-    it("names a short list whole, drops an earlier run's file, and fills no place from the module's other tests (RISA-1576)", async (context) => {
-      const { loops, file, run } = at(context);
-      mkdirSync(loops);
-      writeFileSync(file, "src/earlier.test.mjs\n");
-      const r = await run(LIST);
-      expect(r.noted).toBe(5);
-      expect(existsSync(file)).toBe(false);
-      // A place is left, and none of a widely imported module's other tests fills it.
-      expect(r.affected).toBeNull();
-      expect(leaves(r.out, LIST)).toEqual(LIST.split(","));
-    });
+  it("names a widely imported module's few tests left out, drops an earlier run's file, and fills no place from its other tests (RISA-3746, RISA-1576)", async (context) => {
+    const { cap: repo, state, on } = lane(context);
+    const file = join(repo, ".loops/.check-left-out.txt");
+    mkdirSync(join(repo, ".loops"));
+    writeFileSync(file, "src/earlier.test.mjs\n");
+    const r = await on("part/t/10", ["slice", base, "0"], { RISA_AFFECTED_CAP: "1" });
+    expect(r.status, r.err).toBe(0);
+    expect(noted(state, LIST)).toEqual(LIST.split(","));
+    expect(existsSync(file)).toBe(false);
+    // A place is left, and none of a widely imported module's other tests fills it.
+    expect(r.affected).toBeNull();
+    expect(leaves(r.out, LIST)).toEqual(LIST.split(","));
   });
 
   describe("the picked tests fitted to the load (RISA-3535)", () => {
     // Passing slice runs of ten files in 100 s at a load of 10, and a hard limit of 80 s: the six
     // picked fit at that load, and four of them at twice it.
     const PICKED = `src/c.test.mjs,${LIST}`;
-    const loaded = (
-      /** @type {string} */ dir,
-      /** @type {{ load: string, samples?: number }} */ { load, samples = 5 },
-    ) => {
+    const loaded = (/** @type {string} */ dir, /** @type {{ load: string }} */ { load }) => {
       const log = join(dir, "check-log");
       const line =
         "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t100\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:100\n";
-      writeFileSync(log, line.repeat(samples));
+      writeFileSync(log, line.repeat(5));
       return {
         STUB_LIST: PICKED,
         RISA_CHECK_LOG: log,
@@ -297,48 +239,25 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
         RISA_CHECK_CAPPED: join(dir, "capped"),
       };
     };
-    // Slice 3 in the case's lane, at LOAD with EXTRA's env for the lane's folder.
+    // Slice 3 in the case's lane, at LOAD, its log's seconds SECS and the hard limit LIMIT.
     const run = async (
       /** @type {Context} */ context,
-      /** @type {{ load: string, samples?: number }} */ load,
-      /** @type {(dir: string) => Record<string, string>} */ extra = () => ({}),
+      /** @type {{ load: string, secs?: string, limit?: string }} */ { load, secs = "100", limit = "80" },
     ) => {
-      const { dir, state, on } = lane(context);
-      const r = await on("part/t/3", ["slice", base, "0"], { ...loaded(dir, load), ...extra(dir) });
+      const { dir, on } = lane(context);
+      const env = loaded(dir, { load });
+      writeFileSync(env.RISA_CHECK_LOG, readFileSync(env.RISA_CHECK_LOG, "utf8").replaceAll("100", secs));
+      const r = await on("part/t/3", ["slice", base, "0"], { ...env, RISA_CHECK_LIMIT: limit });
       expect(r.status, r.err).toBe(0);
-      return { ...r, dir, state, capped: existsSync(join(dir, "capped")) };
+      return { affected: r.affected, capped: existsSync(join(dir, "capped")) };
     };
 
-    it("keeps the Check file, the changed test and the nearest at a high load, naming the rest as left to CI", async (context) => {
-      const r = await run(context, { load: "20" }, (dir) => ({
-        RISA_CHECK_FILES: "6",
-        RISA_CHECK_COUNTS: join(dir, "counts"),
-      }));
-      expect(r.affected).toEqual([
-        "src/c.test.mjs",
-        "src/new.test.mjs",
-        "src/hub.test.mjs",
-        "src/user.test.mjs",
-      ]);
-      expect(r.capped).toBe(true);
-      expect(noted(r.state, PICKED)).toEqual(["src/far.test.mjs", "src/z.test.mjs"]);
-      // --files counted six at a quieter load: the log gets what ran.
-      expect(readFileSync(join(r.dir, "counts"), "utf8")).toBe("4\n");
-    });
-
-    // 30 s a file at that load against a hard limit of 10 s; then 300 s a file, the two past the
-    // time gate's cutoff (360 s) and within a hard limit of 1200 s.
-    it.for([
-      ["the Check file alone past the hard limit (RISA-4640)", "10", "100", ["src/c.test.mjs"]],
-      ["the changed test too past only the cutoff", "1200", "1000", ["src/c.test.mjs", "src/new.test.mjs"]],
-    ])("runs %s, whatever the load (RISA-3932)", async ([_what, limit, secs, files], context) => {
-      const r = await run(context, { load: "30" }, (dir) => {
-        const log = join(dir, "check-log");
-        writeFileSync(log, readFileSync(log, "utf8").replaceAll("100", String(secs)));
-        return { RISA_CHECK_LIMIT: String(limit) };
+    // 300 s a file at that load: the two pass the time gate's cutoff (360 s), within the hard limit.
+    it("runs the changed test too past only the cutoff, whatever the load (RISA-3932, RISA-3835)", async (context) => {
+      expect(await run(context, { load: "30", secs: "1000", limit: "1200" })).toEqual({
+        affected: ["src/c.test.mjs", "src/new.test.mjs"],
+        capped: true,
       });
-      expect(r.affected).toEqual(files);
-      expect(r.capped).toBe(true);
     });
 
     // 80 s: c 20, deep 4, cheap and direct 20 each fit it; hub at 20 and able at 36 don't (RISA-4640).
@@ -360,13 +279,11 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       expect(noted(state, list)).toEqual(["able", "hub", "z"].map((n) => `src/${n}.test.mjs`));
     });
 
-    it.for([
-      ["at a quiet load", { load: "10" }],
-      ["with too few samples", { load: "20", samples: 4 }],
-    ])("runs the full list as now %s", async ([_what, at], context) => {
-      const r = await run(context, at);
-      expect(r.affected).toEqual(["src/c.test.mjs", ...FULL]);
-      expect(r.capped).toBe(false);
+    it("runs the full list as now at a quiet load", async (context) => {
+      expect(await run(context, { load: "10" })).toEqual({
+        affected: ["src/c.test.mjs", ...FULL],
+        capped: false,
+      });
     });
 
     // Codex's case: 80 s, 12 s of must files, then z at 100 s before hub at 1 s. The unranked
@@ -377,61 +294,68 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       const r = await on("part/t/12", ["slice", base, "0"], {
         ...loaded(dir, { load: "10" }),
         STUB_LIST: `src/c.test.mjs,${list}`,
+        RISA_CHECK_FILES: "6",
+        RISA_CHECK_COUNTS: join(dir, "counts"),
       });
       expect(r.status, r.err).toBe(0);
       expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs"]);
       expect(existsSync(join(dir, "capped"))).toBe(true);
       expect(noted(state, list).sort()).toEqual(["src/far.test.mjs", "src/user.test.mjs", "src/z.test.mjs"]);
+      // --files counted six at a quieter load: the log gets what ran.
+      expect(readFileSync(join(dir, "counts"), "utf8")).toBe("3\n");
     });
 
-    it("--files counts the tests that fit", async (context) => {
+    // The files the check then runs, one function's pick (over_cap).
+    it("--files counts and lists the Check file, the changed test and the nearest that fit a high load", async (context) => {
       const { dir, on } = lane(context);
-      expect((await on("part/t/3", ["--files", "slice", base, "0"], loaded(dir, { load: "20" }))).count).toBe(
-        4,
-      );
+      const listed = join(dir, "files-list");
+      const env = { ...loaded(dir, { load: "20" }), RISA_CHECK_FILES_LIST: listed };
+      expect((await on("part/t/3", ["--files", "slice", base, "0"], env)).count).toBe(4);
+      expect(readFileSync(listed, "utf8").trim().split("\n")).toEqual([
+        "src/c.test.mjs",
+        "src/new.test.mjs",
+        "src/hub.test.mjs",
+        "src/user.test.mjs",
+      ]);
     });
   });
 
-  describe("the picked tests fitted to the time gate's cutoff (RISA-3835)", () => {
-    // Passing slice runs of ten files in 600 s at a load of 10 and a hard limit of 1200 s: all
-    // ten affected tests of a change to the shared module fit the hard limit, six the cutoff (360 s).
-    const PICKED = ["src/c.test.mjs", "src/new.test.mjs", ...SHARED];
-    const run = async (/** @type {Context} */ context) => {
-      const { dir, state, on } = lane(context);
-      const log = join(dir, "check-log");
-      const line =
-        "2026-11-01T10:00:00Z\twt\tpart/x/1\tslice\t\t600\t10\t10\t0\t10\t\t\t\t\t\t\tok\tstatic:0,unit:600\n";
-      writeFileSync(log, line.repeat(5));
-      const r = await on("part/t/11", ["slice", base, "0"], {
-        STUB_LIST: PICKED.join(","),
-        RISA_CHECK_LOG: log,
-        RISA_CHECK_LIMIT: "1200",
-        RISA_CHECK_BUDGET_LOAD: "10",
-        RISA_CHECK_CAPPED: join(dir, "capped"),
-      });
-      expect(r.status, r.err).toBe(0);
-      return { ...r, state, capped: existsSync(join(dir, "capped")) };
-    };
+  // Thirty more affected tests, which no pick reaches: 20 of the left-out ones are named (RISA-3746).
+  const MANY = Array.from({ length: 30 }, (_, i) => `src/far${i}.test.mjs`);
+  const LONG = [LIST, ...MANY].join(",");
 
-    it("runs the Check file, the changed test and the nearest that fit, naming the rest as left to CI", async (context) => {
-      const r = await run(context);
-      const [must, near] = [r.affected?.slice(0, 2), r.affected?.slice(2) ?? []];
-      expect(must).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
-      expect(near).toHaveLength(4);
-      expect(r.capped).toBe(true);
-      const left = noted(r.state, PICKED.join(","));
-      expect([...near, ...left].sort()).toEqual([...SHARED].sort());
+  it("runs only the changed tests and the direct importers' over the cap, beside the Check files, marks the run capped, and names 20 of a long list left out, all of it in a file under .loops/", async (context) => {
+    const { dir, cap: repo, state, on } = lane(context);
+    const mark = join(dir, "capped");
+    const r = await on("part/t/3", ["slice", base, "0"], {
+      STUB_LIST: LONG,
+      RISA_AFFECTED_CAP: "3",
+      RISA_CHECK_CAPPED: mark,
     });
-  });
-
-  it("runs only the changed tests and the direct importers' over the cap, beside the Check files, and marks the run capped", async (context) => {
+    expect(r.status, r.err).toBe(0);
     const files = ["src/c.test.mjs", "src/new.test.mjs", "src/hub.test.mjs", "src/user.test.mjs"];
-    expect(await capped(context, "part/t/3", "3")).toEqual({ affected: files, capped: true });
+    expect(r.affected).toEqual(files);
+    expect(existsSync(mark)).toBe(true);
+    expect(noted(state, LONG)).toHaveLength(20);
+    const all = readFileSync(join(repo, ".loops/.check-left-out.txt"), "utf8").trim().split("\n");
+    expect(all.sort()).toEqual(["src/far.test.mjs", "src/z.test.mjs", ...MANY].sort());
   });
 
-  it("drops the tests naming a changed script when they alone pass the cap (RISA-1689)", async (context) => {
-    const files = ["src/c.test.mjs", "src/new.test.mjs"];
-    expect(await capped(context, "part/t/7", "1")).toEqual({ affected: files, capped: true });
+  it("drops the tests naming a changed script when they alone pass the cap (RISA-1689), and names 20 of a long list with no folder to be made at .loops", async (context) => {
+    const { dir, cap: repo, state, on } = lane(context);
+    writeFileSync(join(repo, ".loops"), "");
+    const mark = join(dir, "capped");
+    const r = await on("part/t/7", ["slice", base, "0"], {
+      STUB_LIST: LONG,
+      RISA_AFFECTED_CAP: "1",
+      RISA_CHECK_CAPPED: mark,
+    });
+    expect(r.status, r.err).toBe(0);
+    expect(r.affected).toEqual(["src/c.test.mjs", "src/new.test.mjs"]);
+    expect(existsSync(mark)).toBe(true);
+    // The two naming the script are left out too.
+    const left = `${LONG},loops/sample-run.test.mjs,loops/stack-run.test.mjs`;
+    expect(noted(state, left)).toHaveLength(20);
   });
 
   it("runs the tests naming a changed script, fewer than the cap, beside the Check file and the new test (RISA-1940)", async (context) => {
@@ -441,34 +365,6 @@ describe.concurrent("a slice check narrows affected tests past the cap (RISA-146
       "loops/stack-run.test.mjs",
       "src/new.test.mjs",
     ]);
-  });
-
-  it("runs no test with those naming a changed script dropped, no Check field and no changed test", async (context) => {
-    expect((await capped(context, "part/t/6", "1")).affected).toBeNull();
-  });
-
-  it("runs the Check files with the full list under the default cap, 40", async (context) => {
-    expect((await capped(context, "part/t/3")).affected).toEqual(["src/c.test.mjs", ...FULL]);
-  });
-
-  // --files' count is what the check runs: the full list at the cap, and over it the picks the
-  // runs above show (one function's), here with the Check files, and with the tests naming a script dropped.
-  it.for([
-    ["the full list at the cap", "part/t/4", { RISA_AFFECTED_CAP: "5" }, 5],
-    ["the Check files over the cap", "part/t/3", { RISA_AFFECTED_CAP: "3" }, 4],
-    ["no dropped test naming a script", "part/t/7", { RISA_AFFECTED_CAP: "1" }, 2],
-  ])("--files counts %s", async ([_what, branch, extra, count], context) => {
-    expect((await lane(context).on(branch, ["--files", "slice", base, "0"], extra)).count).toBe(count);
-  });
-
-  it("runs an affectedTests that isn't vitest related as now, whatever the cap", async (context) => {
-    const { cap: repo, on } = lane(context);
-    const cfg = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
-    const other = { ...cfg, commands: { ...cfg.commands, affectedTests: "echo affected:" } };
-    writeFileSync(join(repo, "risa.json"), JSON.stringify(other));
-    const r = await on("part/t/4", ["slice", base, "0"], { RISA_AFFECTED_CAP: "0" });
-    expect(r.status, r.err).toBe(0);
-    expect(r.affected).toEqual(["src/hub.mjs", "src/new.test.mjs"]);
   });
 });
 

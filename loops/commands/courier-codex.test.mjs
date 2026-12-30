@@ -109,7 +109,8 @@ describe("a phone message to a Codex session", CASE, () => {
   it("while it is being replaced holds its end, and the next one is its successor's", async () => {
     const m = await machine();
     const s = codex(m);
-    await m.start();
+    let ahead = 0;
+    await m.start({ now: () => Date.now() + ahead });
     const first = await m.send("is the oven hot?", { to: NAME });
     await soon(async () => (await stateOf(first)).seenAt).toBeTruthy();
     writeRecord(s.sessions, NAME, { rotating: true });
@@ -126,7 +127,8 @@ describe("a phone message to a Codex session", CASE, () => {
     expect([s.given("and the bread?"), next.given("and the bread?")]).toEqual([0, 1]);
     expect(await stateOf(first)).toMatchObject({ run: s.run.launch, unansweredAt: null });
     expect(await stateOf(late)).toMatchObject({ run: next.run.launch });
-    // Published, and its session over: neither of its files is needed.
+    // Published, and its session over: neither of its files is needed, once its last answer has had its time.
+    ahead = 60_000;
     await soon(() => [s.file(), existsSync(s.talk)]).toEqual([null, false]);
   });
 });

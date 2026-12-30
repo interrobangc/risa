@@ -51,6 +51,13 @@ if (isMainThread) {
     });
 }
 `;
+// Preloaded where a stop gives a process its whole time to go: each of its waits between two looks counts as a second.
+const LEAP = `const { now } = Date;
+const { wait } = Atomics;
+let ahead = 0;
+Atomics.wait = (...args) => ((ahead += 1000), wait(...args));
+Date.now = () => now() + ahead;
+`;
 const ROWS = [
   { topic: "other", state: "planned", waitingIds: ["RISA-9"] },
   { topic: "own", state: "planned", waitingIds: ["RISA-1", "RISA-2"] },
@@ -161,6 +168,7 @@ beforeAll(async () => {
   writeFileSync(stub, STUB);
   chmodSync(stub, 0o755);
   writeFileSync(join(root, "counter.mjs"), COUNTER);
+  writeFileSync(join(root, "leap.mjs"), LEAP);
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "bin/ps"), PS);
   chmodSync(join(root, "bin/ps"), 0o755);
@@ -572,7 +580,12 @@ wait $!
     record("prd-own", s.pid, { headless: true, bgId: "c50cd7df" });
     const stop = `"$0" "$1" stop prd-own > "$STUB_STATE/stop.out" 2>&1`;
     const args = ["-c", stop, process.execPath, join(main, "loops/sessions/headless.ts")];
-    expect(await start("bash", args, { STOP_EXIT: "1", PS_GHOST: String(s.pid) }).done).toBe(1);
+    const env = {
+      STOP_EXIT: "1",
+      PS_GHOST: String(s.pid),
+      NODE_OPTIONS: `--import ${join(root, "leap.mjs")}`,
+    };
+    expect(await start("bash", args, env).done).toBe(1);
     expect(readFileSync(join(state, "stop.out"), "utf8")).toContain(`its process ${s.pid} outlived a kill`);
     expect(readRecord(sessions, "prd-own")?.ended).toBeUndefined();
   });

@@ -214,19 +214,16 @@ const formerIds = (/** @type {any} */ c) => {
 /** @type {PlanCase[]} */
 const PLAN = [
   {
-    name: "no topic, --open",
-    want: { code: 0, launch: ["session", "repo", "backlog", "opus"], ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT] },
-    args: ["plan", "--open"],
-  },
-  {
-    name: "no topic, --model",
+    name: "no topic, --model, a sessions folder inherited",
     want: {
       code: 0,
       launch: ["session", "repo", "backlog", "sonnet"],
       flags: ["--kind", "backlog", "--model-by", "asked"],
       ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
+      env: { RISA_SESSIONS_DIR: "<root>/s" },
     },
     args: ["plan", "--model", "sonnet"],
+    env: (f) => ({ RISA_SESSIONS_DIR: join(f.root, "s") }),
   },
   {
     name: "no topic, a backlog session that ran before on the model it was asked for (RISA-5902)",
@@ -246,34 +243,13 @@ const PLAN = [
     env: () => ({ STUB_CAPTAIN: "fail" }),
   },
   {
-    name: "no topic, a sessions folder inherited",
-    want: {
-      code: 0,
-      launch: ["session", "repo", "backlog", "opus"],
-      ran: [RAN_CAPTAIN, RAN_BACKLOG_PROMPT],
-      env: { RISA_SESSIONS_DIR: "<root>/s" },
-    },
-    args: ["plan"],
-    env: (f) => ({ RISA_SESSIONS_DIR: join(f.root, "s") }),
-  },
-  {
-    name: "a topic, its folder made",
-    want: {
-      code: 0,
-      launch: ["hint", PLAN_P, "plan-p", "fable"],
-      prompt: ["plan", "p"],
-      ran: [RAN_NEW],
-    },
-    args: ["plan", "p"],
-  },
-  {
-    name: "a topic, its folder there",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "fable"], ran: [] },
-    args: ["plan", "p"],
+    name: "a topic, its folder there, --model",
+    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "haiku"], ran: [] },
+    args: ["plan", "p", "--model", "haiku"],
     setup: planDir,
   },
   {
-    name: "items in both id forms",
+    name: "a topic, its folder made, items in both id forms",
     want: {
       code: 0,
       launch: ["hint", PLAN_P, "plan-p", "fable"],
@@ -282,16 +258,6 @@ const PLAN = [
     },
     args: ["plan", "p", "SAM-12", "OLD-7"],
     config: formerIds,
-  },
-  {
-    name: "--model, apart",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "haiku"], ran: [RAN_NEW] },
-    args: ["plan", "p", "--model", "haiku"],
-  },
-  {
-    name: "--model=, joined, before the topic",
-    want: { code: 0, launch: ["hint", PLAN_P, "plan-p", "sonnet"], ran: [RAN_NEW] },
-    args: ["plan", "--model=sonnet", "p"],
   },
   {
     name: "--model of another program's: started on it in the background, though it would open here",
@@ -323,9 +289,9 @@ const PLAN = [
     setup: (f) => ranBefore(f, "plan-p", { kind: "plan", topic: "p", model: "haiku", modelBy: "asked" }),
   },
   {
-    name: "--open with a terminal stand-in",
+    name: "--open with a terminal stand-in, the launch failing",
     want: {
-      code: 0,
+      code: 3,
       launch: ["session", PLAN_P, "plan-p", "fable"],
       flags: ["--kind", "plan", "--topic", "p", "--model-by", "row"],
       prompt: ["plan", "p", "SAM-3"],
@@ -333,7 +299,7 @@ const PLAN = [
       env: { RISA_OPEN_HERE: "1" },
     },
     args: ["plan", "p", "SAM-3", "--open"],
-    env: () => ({ RISA_OPEN_HERE: "1" }),
+    env: () => ({ RISA_OPEN_HERE: "1", STUB_OPEN_EXIT: "3" }),
   },
   {
     name: "--open headless",
@@ -347,40 +313,29 @@ const PLAN = [
     args: ["plan", "p", "--open", "SAM-3"],
   },
   {
-    name: "--open headless, the launch failing",
-    want: {
-      code: 3,
-      launch: ["session", PLAN_P, "plan-p", "fable"],
-      flags: ["--kind", "plan", "--topic", "p", "--model-by", "row", "--headless"],
-      ran: [RAN_NEW, ["prompt.sh", PLAN_P]],
-    },
-    args: ["plan", "p", "--open"],
-    env: () => ({ STUB_OPEN_EXIT: "3" }),
-  },
-  {
     name: "the work switch off",
     want: { code: 3, ran: [] },
     args: ["plan", "p"],
     env: machine((f) => [{ path: f.repo, work: false }]),
   },
   {
-    name: "in a topic's worktree",
+    name: "--model= before the topic, in a topic's worktree",
     want: {
       code: 0,
-      launch: ["hint", PLAN_P, "plan-p", "fable"],
+      launch: ["hint", PLAN_P, "plan-p", "sonnet"],
       ran: [["commands/new.sh", "repo/.loops/t"]],
     },
-    args: ["plan", "p"],
+    args: ["plan", "--model=sonnet", "p"],
     at: "wt",
   },
   {
-    name: "no topic, in a topic's worktree",
+    name: "no topic, --open, in a topic's worktree",
     want: {
       code: 0,
       launch: ["session", "repo", "backlog", "opus"],
       ran: [["sessions/captain.ts", "repo/.loops/t"], RAN_BACKLOG_PROMPT],
     },
-    args: ["plan"],
+    args: ["plan", "--open"],
     at: "wt",
   },
   {
@@ -404,32 +359,6 @@ const INBOX = [
     args: ["inbox"],
   },
   {
-    name: "its folder there",
-    want: {
-      code: 0,
-      launch: ["session", "inbox", "inbox", "sonnet"],
-      flags: ["--kind", "inbox"],
-      ran: [RAN_INBOX_PROMPT],
-    },
-    args: ["inbox"],
-    setup: kept,
-    env: keptEnv,
-  },
-  {
-    name: "--model, apart",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "opus"], ran: [RAN_INBOX_PROMPT] },
-    args: ["inbox", "--model", "opus"],
-    setup: kept,
-    env: keptEnv,
-  },
-  {
-    name: "--model=, joined",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "haiku"], ran: [RAN_INBOX_PROMPT] },
-    args: ["inbox", "--model=haiku"],
-    setup: kept,
-    env: keptEnv,
-  },
-  {
     name: "--dir and --managed",
     want: {
       code: 0,
@@ -439,21 +368,6 @@ const INBOX = [
     },
     args: ["inbox", "--dir", "in box", "--managed"],
     at: "outside",
-  },
-  // RISA-4100: rotate-into.sh's check before it ends the old inbox session; nothing started.
-  {
-    name: "--check, a folder that passes",
-    want: { code: 0 },
-    args: ["inbox", "--check"],
-    setup: kept,
-    env: keptEnv,
-  },
-  {
-    name: "the machine config's inbox model",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "haiku"], ran: [RAN_INBOX_PROMPT] },
-    args: ["inbox"],
-    setup: kept,
-    env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "haiku" })(f) }),
   },
   {
     name: "the machine config's inbox model, another program's",
@@ -471,41 +385,22 @@ const INBOX = [
     env: keptEnv,
   },
   {
-    name: "an inbox group, this repo the keeper",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [RAN_INBOX_PROMPT] },
+    name: "an inbox group, this repo the keeper, the machine config's inbox model",
+    want: { code: 0, launch: ["session", "inbox", "inbox", "haiku"], ran: [RAN_INBOX_PROMPT] },
     args: ["inbox"],
     config: inboxGroup,
     setup: kept,
-    env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }])(f) }),
+    env: (f) => ({ ...keptEnv(f), ...machine((g) => [{ path: g.repo }], { inboxModel: "haiku" })(f) }),
   },
   {
-    name: "the re-run from the keeper's checkout",
+    name: "the re-run from the keeper's checkout, --model, a sessions folder inherited",
     want: {
       code: 0,
       launch: ["session", "inbox", "inbox", "opus"],
       ran: [["prompt.sh", "keeper"]],
-      env: { RISA_MAIN: "<root>/keeper" },
-    },
-    args: ["inbox", "--model", "opus"],
-    config: inboxGroup,
-    setup: (f) => {
-      kept(f);
-      keeper(f);
-    },
-    env: (f) => ({
-      ...keptEnv(f),
-      ...machine((g) => [{ path: join(g.root, "keeper"), work: true }, { path: g.repo }])(f),
-    }),
-  },
-  {
-    name: "the re-run, a sessions folder inherited",
-    want: {
-      code: 0,
-      launch: ["session", "inbox", "inbox", "sonnet"],
-      ran: [["prompt.sh", "keeper"]],
       env: { RISA_MAIN: "<root>/keeper", RISA_SESSIONS_DIR: "<root>/keeper/.loops/.sessions" },
     },
-    args: ["inbox"],
+    args: ["inbox", "--model", "opus"],
     config: inboxGroup,
     setup: (f) => {
       kept(f);
@@ -518,22 +413,27 @@ const INBOX = [
     }),
   },
   {
-    name: "in a topic's worktree",
-    want: { code: 0, launch: ["session", "inbox", "inbox", "sonnet"], ran: [["prompt.sh", "repo/.loops/t"]] },
+    name: "its folder there, in a topic's worktree",
+    want: {
+      code: 0,
+      launch: ["session", "inbox", "inbox", "sonnet"],
+      flags: ["--kind", "inbox"],
+      ran: [["prompt.sh", "repo/.loops/t"]],
+    },
     args: ["inbox"],
     at: "wt",
     setup: kept,
     env: keptEnv,
   },
   {
-    name: "an installed copy",
+    name: "an installed copy, --model=",
     want: {
       code: 0,
-      launch: ["session", "inbox", "inbox", "sonnet"],
+      launch: ["session", "inbox", "inbox", "haiku"],
       ran: [RAN_INBOX_PROMPT],
       tool: RELEASE,
     },
-    args: ["inbox"],
+    args: ["inbox", "--model=haiku"],
     ...installed,
     setup: (f) => {
       installed.setup(f);

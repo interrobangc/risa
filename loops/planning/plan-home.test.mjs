@@ -194,7 +194,7 @@ it("a git that hangs on a plan is a plan unread at its limit, never one that isn
       `#!/bin/sh\ncase " $* " in *" ls-tree "*) exec sleep 60 ;; esac\nexec '${real.trim()}' "$@"\n`,
     );
     const probe = () =>
-      planText(config, main, "lamp", "plan", { env, strict: true, ref: "gone", gitMs: 3000 });
+      planText(config, main, "lamp", "plan", { env, strict: true, ref: "gone", gitMs: scaledWait(1_000) });
     expect(probe).toThrow(/lamp-plan\.md/);
   } finally {
     process.env.PATH = saved.PATH;
@@ -273,10 +273,11 @@ describe("a read bounded by fetchMs", () => {
     store().write("sample/t-plan.md", () => "store plan\n", "plan", { log: quiet });
     expect(planHome(planned(), "t", { env })).toBe("store");
     const log = hangingGit();
+    const fetchMs = scaledWait(700);
     const start = Date.now();
-    expect(planText(planned(), main, "t", "plan", { env, fetchMs: 2000 })).toBe("store plan\n");
+    expect(planText(planned(), main, "t", "plan", { env, fetchMs })).toBe("store plan\n");
     const never = { ...env, RISA_INBOX_STORE: join(root, "never") };
-    expect(() => planText(planned(), main, "t", "plan", { env: never, fetchMs: 2000 })).toThrow(
+    expect(() => planText(planned(), main, "t", "plan", { env: never, fetchMs })).toThrow(
       /couldn't read the store/,
     );
     // One bound over every network command, the ls-remote after a failed fetch too.

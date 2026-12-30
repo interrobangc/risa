@@ -133,16 +133,6 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   });
 
   it.concurrent(
-    "adds the tests naming a changed script, and narrows the tooling step to them (RISA-1284)",
-    async (context) => {
-      const r = await lane(context, at).on("part/t/5", ["slice", base, "1"]);
-      expect(r.status, r.err).toBe(0);
-      expect(r.affected).toEqual(["loops/landing/land.sh", "loops/land.test.mjs"]);
-      expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/land.test.mjs`]);
-    },
-  );
-
-  it.concurrent(
     "keeps a deleted script and module: their naming and importing tests run, not the deleted files (RISA-1574)",
     async (context) => {
       const r = await lane(context, at).on("part/t/7", ["slice", base, "1"]);
@@ -159,42 +149,46 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.ran).toEqual([TOOLS]);
   });
 
-  // Slice 3 has a Check field; slice 10 is in the plan with none.
-  it.concurrent.for([
-    ["a Check field", "part/t/3"],
-    ["none", "part/t/10"],
-  ])(
-    "gives vitest related no Vitest config when its tests can't be listed, with %s (RISA-4520)",
-    async ([_what, branch], context) => {
-      const { repo, git: run, on } = lane(context, at);
-      run("checkout", "-q", "-B", branch, base);
-      // Its list of the changes' tests fails, as under load; a plain list holds a test of each
-      // file, and a run echoes the files it is given.
-      const stub = [
-        '[ "$4" != --changed ] || exit 1',
-        'if [ "$2" = list ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
-        "shift 3",
-        'echo "affected: $*"',
-        "",
-      ];
-      writeFileSync(join(repo, "related.sh"), stub.join("\n"));
-      setAffected(repo, "sh related.sh vitest related --run");
-      writeFileSync(join(repo, "vitest.config.mjs"), "export default {};\n");
-      writeFileSync(join(repo, "src/x.mjs"), "export const x = 3;\n");
-      // Not -A: it would commit the stub vitest.
-      run("add", "risa.json", "related.sh", "vitest.config.mjs", "src/x.mjs");
-      run("commit", "-qm", "the slice");
-      const r = await on(branch, ["slice", base, "0"]);
+  // A lane on BRANCH, one more commit past FROM changing the Vitest config and src/x.mjs, its
+  // affectedTests `vitest related` by a stub whose list of the changes' tests fails, as under
+  // load; a plain list holds a test of each file, and a run echoes the files it is given.
+  const unlisted = (
+    /** @type {Parameters<typeof lane>[0]} */ context,
+    /** @type {string} */ branch,
+    /** @type {string} */ from,
+  ) => {
+    const l = lane(context, at);
+    l.git("checkout", "-q", "-B", branch, from);
+    const stub = [
+      '[ "$4" != --changed ] || exit 1',
+      'if [ "$2" = list ]; then shift 2; for f; do echo "[tools:unit] $f > a test"; done; exit 0; fi',
+      "shift 3",
+      'echo "affected: $*"',
+      "",
+    ];
+    writeFileSync(join(l.repo, "related.sh"), stub.join("\n"));
+    setAffected(l.repo, "sh related.sh vitest related --run");
+    writeFileSync(join(l.repo, "vitest.config.mjs"), "export default {};\n");
+    writeFileSync(join(l.repo, "src/x.mjs"), "export const x = 3;\n");
+    // Not -A: it would commit the stub vitest.
+    l.git("add", "risa.json", "related.sh", "vitest.config.mjs", "src/x.mjs");
+    l.git("commit", "-qm", "the slice");
+    return l;
+  };
+
+  it.concurrent(
+    "gives vitest related no Vitest config when its tests can't be listed (RISA-4520)",
+    async (context) => {
+      const r = await unlisted(context, "part/t/10", base).on("part/t/10", ["slice", base, "0"]);
       expect(r.status, r.err).toBe(0);
       expect(r.affected).toContain("src/x.mjs");
       expect(r.affected).not.toContain("vitest.config.mjs");
     },
   );
 
-  it.concurrent("--steps prints static,unit for it", async (context) => {
+  // A quick check there is the slice check, never the hook's whole suite (RISA-4520).
+  it.concurrent("--steps prints static,unit for it, by a quick check too", async (context) => {
     const { on } = lane(context, at);
-    expect((await on("part/t/4", ["--steps", "slice", base, "0"])).steps).toEqual(["static", "unit"]);
-    // a quick check there is the slice check, never the hook's whole suite (RISA-4520)
     expect((await on("part/t/4", ["--steps", "quick", base, "0"])).steps).toEqual(["static", "unit"]);
   });
 
@@ -229,24 +223,34 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
 
   // Slice 3 here is slice 4's commit, with a Check field.
   it.concurrent.for([
-    ["the test naming the changed script, once", "part/t/5", "part/t/5"],
-    ["the Check file", "part/t/3", "part/t/4"],
-  ])("--files adds %s, to vitest related's tests (RISA-1462)", async ([_what, branch, from], context) => {
-    const { repo, git: run, on } = lane(context, at);
-    setAffected(repo, RELATED);
-    run("checkout", "-q", "-B", branch, from);
-    expect((await on(branch, ["--files", "slice", base, "0"], REACHED)).count).toBe(3);
-  });
+    ["the test naming the changed script, once", "part/t/5", "part/t/5", "loops/land.test.mjs"],
+    ["the Check file", "part/t/3", "part/t/4", "loops/a.test.mjs"],
+  ])(
+    "--files adds %s, to vitest related's tests (RISA-1462, RISA-1284)",
+    async ([_what, branch, from, added], context) => {
+      const { dir, repo, git: run, on } = lane(context, at);
+      setAffected(repo, RELATED);
+      run("checkout", "-q", "-B", branch, from);
+      const listed = join(dir, "files-list");
+      const extra = { ...REACHED, RISA_CHECK_FILES_LIST: listed };
+      expect((await on(branch, ["--files", "slice", base, "0"], extra)).count).toBe(3);
+      expect(paths(listed)).toEqual([added, "src/y.test.mjs", "src/z.test.mjs"]);
+    },
+  );
 
   it.concurrent(
-    "runs a Check field's files with the changed files' affected tests, each once (RISA-1404)",
+    "runs a Check field's files with the changed files' affected tests, each once, less the Vitest config when the tests can't be listed (RISA-1404, RISA-4520)",
     async (context) => {
-      const { git: run, on } = lane(context, at);
-      run("checkout", "-q", "-B", "part/t/3", "part/t/4");
-      const r = await on("part/t/3", ["slice", base, "1"]);
+      const r = await unlisted(context, "part/t/3", "part/t/4").on("part/t/3", ["slice", base, "1"]);
       expect(r.status, r.err).toBe(0);
       expect(r.testFile).toBeNull();
-      expect(r.affected).toEqual(["loops/a.test.mjs", "src/x.mjs", "src/y.test.mjs"]);
+      expect(r.affected).toEqual([
+        "loops/a.test.mjs",
+        "related.sh",
+        "risa.json",
+        "src/x.mjs",
+        "src/y.test.mjs",
+      ]);
       expect(r.ran).toEqual([`${TOOLS} --passWithNoTests loops/a.test.mjs src/y.test.mjs`]);
     },
   );
@@ -265,9 +269,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   it.concurrent(
     "runs a prd branch's quick check on what changed since its last merge (RISA-1577)",
     async (context) => {
-      const { on } = merged(context);
-      expect((await on("topic/t", ["--steps", "quick", base, "0"])).steps).toEqual(["static", "unit"]);
-      const r = await on("topic/t", ["quick", base, "1"]);
+      const r = await merged(context).on("topic/t", ["quick", base, "1"]);
       expect(r.status, r.err).toBe(0);
       expect(r.sample).toBeNull();
       expect(r.affected).toEqual(["src/old.mjs"]);
@@ -288,9 +290,7 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
   );
 
   it.concurrent("runs a prd branch's full check as the hook (RISA-1577)", async (context) => {
-    const { on } = merged(context);
-    expect((await on("topic/t", ["--steps", "full", base, "0"])).steps).toEqual(["check"]);
-    const full = await on("topic/t", ["full", base, "0"]);
+    const full = await merged(context).on("topic/t", ["full", base, "0"]);
     expect(full.status, full.err).toBe(0);
     expect(full.sample?.[0]).toBe("full");
     expect(full.affected).toBeNull();
@@ -335,13 +335,14 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       },
     );
 
-    // A quick check on the slice branch counts the same (RISA-3693: it counted every test).
-    it.concurrent.for(["slice", "quick"])(
-      "counts the project's unit tier, never the diff's tests, for a slice branch's %s check",
-      async (mode, context) => {
+    // On the slice branch a quick check counts as the slice check does (RISA-3693: it counted
+    // every test); the slice check's own count is the RISA-3489 case below.
+    it.concurrent(
+      "counts the project's unit tier, never the diff's tests, for a slice branch's quick check",
+      async (context) => {
         const { repo, listed, on } = own(context);
         tabled(repo);
-        const r = await on("part/t/8", ["--files", mode, base, "0"], { RISA_CHECK_FILES_LIST: listed });
+        const r = await on("part/t/8", ["--files", "quick", base, "0"], { RISA_CHECK_FILES_LIST: listed });
         expect(r).toMatchObject({ status: 0, count: 3, ran: [] });
         expect(paths(listed)).toEqual([...UNIT].sort());
         expect(existsSync(`${listed}.hook`)).toBe(true);
@@ -364,14 +365,17 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
       const { dir, repo, git: run, on } = lane(context, at);
       run("checkout", "-q", "-B", "part/t/9", base);
       unsetAffected(repo);
-      writeFileSync(join(repo, "ci/test-times.json"), JSON.stringify({ files: { "src/old.test.mjs": 5 } }));
+      writeFileSync(
+        join(repo, "ci/test-times.json"),
+        JSON.stringify({ files: { "src/old.test.mjs": 5, "loops/land.test.mjs": 5 } }),
+      );
       // a file in both the tier and a tooling project counts once
       const STUB_LIST = "src/old.test.mjs,tools/a.test.mjs,tools/b.test.mjs";
       const listed = join(dir, "files-list");
       const extra = { STUB_LIST, RISA_CHECK_FILES_LIST: listed };
       const r = await on("part/t/9", ["--files", "slice", base, "1"], extra);
-      expect(r).toMatchObject({ status: 0, count: 3 });
-      expect(paths(listed)).toEqual(STUB_LIST.split(",").sort());
+      expect(r).toMatchObject({ status: 0, count: 4 });
+      expect(paths(listed)).toEqual(["loops/land.test.mjs", ...STUB_LIST.split(",")].sort());
       // a list Vitest can't give: no count
       const none = await on("part/t/9", ["--files", "slice", base, "1"]);
       expect(none).toMatchObject({ status: 1, count: null });
@@ -388,48 +392,25 @@ describe("the slice check's affected tests, for a slice with no Check field (RIS
     expect(r.ran).toEqual([TOOLS]);
     expect((await on("part/t/4", ["--steps", "slice", base, "0"])).steps).toEqual(["check"]);
   });
-});
 
-describe("a failing typecheck fails the quick check with its code (RISA-1601)", () => {
-  // A sample repo whose commands.typecheck prints "typecheck failed" and exits 3
-  // (TC_EXIT moves it), and whose check hook runs that typecheck first; on a prd
-  // branch with a fix since its trunk, so a quick check with affectedTests set
-  // runs the static step (no staticCheck: the typecheck). Without affectedTests the
-  // hook runs it: check-run.test.mjs's RISA-1601 cases, through the front door.
-  const at = join(root, "typecheck");
-  const tc = join(at, "repo");
-  let base;
-  const git = (...a) => runShort("git", ["-C", tc, ...a], { encoding: "utf8" });
-  beforeAll(() => {
-    makeTemplate(tc, {
-      files: {
-        ...sampleData(),
-        "src/x.mjs": "export const x = 1;\n",
-        "tools/typecheck.sh": 'echo "typecheck failed"; exit "${TC_EXIT:-3}"\n',
-        "tools/tc-hook.sh": 'sh tools/typecheck.sh || exit\necho "hook tests ran"\n',
-      },
-    });
-    base = git("rev-parse", "HEAD").stdout.trim();
-    git("checkout", "-q", "-B", "topic/tc");
-    writeFileSync(join(tc, "src/x.mjs"), "export const x = 2;\n");
-    git("commit", "-qam", "a fix");
-    packRepo(tc);
-    stubVitest(tc);
-    const cfg = JSON.parse(readFileSync(join(tc, "risa.json"), "utf8"));
-    const { staticCheck: _s, ...commands } = cfg.commands;
-    cfg.commands = { ...commands, typecheck: "sh tools/typecheck.sh", affectedTests: "echo affected:" };
-    cfg.hooks.check = "sh tools/tc-hook.sh";
-    writeFileSync(join(tc, "risa.json"), JSON.stringify(cfg));
-  });
-
-  it("exits with the typecheck's code in the static step, with affectedTests set, and runs no test", async (context) => {
-    const { on } = lane(context, at);
-    const r = await on("topic/tc", ["quick", base, "1"]);
-    expect(r.status).toBe(3);
-    expect(r.affected).toBeNull();
-    expect(r.step).toBe("static");
-    expect(r.ran).toEqual([]);
-    const passing = await on("topic/tc", ["quick", base, "1"], { TC_EXIT: "0" });
-    expect(passing.affected).toEqual(["src/x.mjs"]);
-  });
+  // No staticCheck: the static step is the typecheck, which prints and exits 3. Without
+  // affectedTests the hook runs it: check-run.test.mjs's RISA-1601 cases, through the front door.
+  it.concurrent(
+    "exits a prd branch's quick check with the typecheck's code in the static step, and runs no test (RISA-1601)",
+    async (context) => {
+      const { repo, git: run, on } = lane(context, at);
+      const cfg = JSON.parse(readFileSync(join(repo, "risa.json"), "utf8"));
+      const { staticCheck: _s, ...commands } = cfg.commands;
+      cfg.commands = { ...commands, typecheck: "echo typecheck ran; exit 3" };
+      writeFileSync(join(repo, "risa.json"), JSON.stringify(cfg));
+      run("branch", "topic/tc", "part/t/4");
+      const r = await on("topic/tc", ["quick", base, "1"]);
+      expect(r.status).toBe(3);
+      expect(words(r.out, "typecheck")).toEqual([["ran"]]);
+      expect(r.sample).toBeNull();
+      expect(r.affected).toBeNull();
+      expect(r.step).toBe("static");
+      expect(r.ran).toEqual([]);
+    },
+  );
 });

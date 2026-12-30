@@ -79,6 +79,13 @@ describe("the backlog prompt's auto memory line", () => {
     expect(repo.line).toContain("2 entries");
     expect(repo.line).toContain("private store");
     expect(repo.line).toContain("they come first");
+    // The guide it points to is a section of the desk skill, naming the commands of the move.
+    const [, name] = /_([^_]+)_ in what risa doc desk prints/.exec(repo.line) ?? [];
+    expect(name).toBeDefined();
+    const desk = readFileSync(new URL("../plugin/skills/desk/SKILL.md", import.meta.url), "utf8");
+    const guide = sectionOf(desk, name ?? "") ?? "";
+    for (const command of ["memory status", "memory retire"]) expect(guide).toContain(command);
+
     prefsInStore();
     const stored = render();
     expect(stored.line).toContain("2 entries");
@@ -98,27 +105,14 @@ describe("the backlog prompt's auto memory line", () => {
     expect(late.line).not.toContain("tone.md");
   });
 
-  it("adds nothing, and never fails the prompt, with no store or a broken one", () => {
+  // With no clone of it: memory-retire.test.mjs's "or no clone".
+  it("adds nothing, and never fails the prompt, with a broken store", () => {
     memory(ENTRIES);
     writeFileSync(join(root, "not-a-folder"), "");
     const broken = render({ RISA_INBOX_STORE: join(root, "not-a-folder") });
-    const empty = render({ RISA_INBOX_STORE: join(root, "no-clones") });
-    for (const r of [broken, empty]) {
-      expect(r.text).toContain("(exit 0)");
-      expect(r.sections).not.toContain("memory-notice");
-      expect(r.line).toBe("");
-    }
-  });
-});
-
-describe("the memory guide", () => {
-  it("is a section of the desk skill, naming the commands of the move, which the line points to", () => {
-    memory(ENTRIES);
-    const [, name] = /_([^_]+)_ in what risa doc desk prints/.exec(render().line) ?? [];
-    expect(name).toBeDefined();
-    const desk = readFileSync(new URL("../plugin/skills/desk/SKILL.md", import.meta.url), "utf8");
-    const guide = sectionOf(desk, name ?? "") ?? "";
-    for (const command of ["memory status", "memory retire"]) expect(guide).toContain(command);
+    expect(broken.text).toContain("(exit 0)");
+    expect(broken.sections).not.toContain("memory-notice");
+    expect(broken.line).toBe("");
   });
 });
 

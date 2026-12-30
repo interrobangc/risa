@@ -4,7 +4,8 @@
 // One rm.sh is about a second and a half of node starts alone, so the cases run concurrently,
 // each on its own copy of the fixture built once, setting up only the topics it removes
 // (RISA-3998): run one after another they took 114 s in CI. What rm decides is build/rm-rules.test.mjs's and
-// rm-registry.test.mjs's, on values; a case here is one whole rm, asked all it can answer.
+// rm-registry.test.mjs's, on values. What its checks answer on a real repo is asked of rm-checks.ts, many
+// topics in one Node (`checked`, RISA-6004); a case that removes is one whole rm, asked all it can answer.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -41,7 +42,7 @@ useRotateRepo();
  * `env`), removed when the case ends, and the commands run in it, each spawned so cases run
  * side by side: `run` (a loops/ script), `node` (a command in the repo), `backlog` (the
  * repo's backlog tool's output), `flagsOf` and `hotOf` (a registry row's flags and hot files, read from
- * its table), `rowOf` (the row as the backlog tool gives it, its state too), and the setups `commitOnDev` and `prdWorktree`.
+ * its table), `rowsBy` (the rows by topic as the backlog tool gives them, their states too), and the setups `commitOnDev` and `prdWorktree`.
  */
 const box = (/** @type {Context} */ { onTestFinished }) => {
   const root = copyFixture(fixtureRoot, "rm-done-", ["repo"]);
@@ -81,8 +82,8 @@ const box = (/** @type {Context} */ { onTestFinished }) => {
     expect(r.status, r.stderr).toBe(0);
     return r.stdout.trim();
   };
-  const rowOf = async (/** @type {string} */ topic) =>
-    JSON.parse(await backlog("prd", "list", "--json")).find((r) => r.topic === topic);
+  const rowsBy = async () =>
+    Object.fromEntries(JSON.parse(await backlog("prd", "list", "--json")).map((r) => [r.topic, r]));
   /** Cell N of TOPIC's row in the registry's table, its comma-separated names (a note in brackets left out). */
   const cell = (/** @type {string} */ topic, /** @type {number} */ n) => {
     const row = readFileSync(join(main, "plans/backlog.md"), "utf8")
@@ -109,7 +110,51 @@ const box = (/** @type {Context} */ { onTestFinished }) => {
       git(dir, "commit", "-q", "-m", "feat: extra");
     }
   };
-  return { root, main, loops, sessions, env, node, run, rowOf, flagsOf, hotOf, commitOnDev, prdWorktree };
+  /**
+   * What rm-checks.ts answers rm.sh for each of ASKED (a worktree's name and rm's flags), in one Node: its
+   * facts, or its refusal, on which rm.sh removes nothing, and what it said. WRITE: a file, written just before.
+   */
+  const checked = async (
+    /** @type {{ name: string, force?: boolean, registry?: boolean, write?: [string, string] }[]} */ asked,
+  ) => {
+    const steps = asked.map(({ name, force = false, registry = true, write }) => ({
+      ...{ name, write },
+      args: Object.entries({
+        ...{ main, loops, dir: join(loops, name), name, project: "sample", trunk: "dev", sessions },
+        prefixes: "prd/ slice/ plan/ hotfix/",
+        ...(force ? { force: "1" } : {}),
+        ...(registry ? { registry: "1" } : {}),
+      }).flatMap(([k, v]) => [`--${k}`, v]),
+    }));
+    const r = await node("node", [
+      "--input-type=module",
+      "-e",
+      `import { writeFileSync } from "node:fs";
+const { parseAsked, runChecks } = await import(${JSON.stringify(join(main, "loops/commands/rm-checks.ts"))});
+const print = console.log;
+const told = {};
+for (const { name, args, write } of JSON.parse(process.argv[1])) {
+  if (write) writeFileSync(...write);
+  const said = [];
+  console.log = console.error = (...words) => void said.push(words.join(" "));
+  const answer = await runChecks(parseAsked(args), ${JSON.stringify(main)}).then(
+    (facts) => ({ facts, refused: "" }),
+    (e) => ({ facts: [], refused: e.message }),
+  );
+  told[name] = { ...answer, said: said.join("\\n") };
+}
+print(JSON.stringify(told));`,
+      JSON.stringify(steps),
+    ]);
+    expect(r.status, r.stderr).toBe(0);
+    return /** @type {Record<string, { facts: string[], refused: string, said: string }>} */ (
+      JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")
+    );
+  };
+  return {
+    ...{ root, main, loops, sessions, env, node, run, checked },
+    ...{ rowsBy, flagsOf, hotOf, commitOnDev, prdWorktree },
+  };
 };
 
 /** SOURCE with LINE put first in the body of its exported function FN. */
@@ -192,18 +237,6 @@ Intro.
 `;
   const TODO = plan(`${MERGED}\n| 3 | 2 | not started | |`);
 
-  // RISA-1976: a registry it can't read (here the old prose table) refuses; what --force does then is the
-  // unreadable registry's case below.
-  it("skips it with the old prose table", async (context) => {
-    const { loops, run, commitOnDev, prdWorktree } = box(context);
-    commitOnDev({ "plans/backlog.md": OLD, "plans/pre-plan.md": plan(MERGED) });
-    prdWorktree("pre");
-    const r = await run("commands/rm.sh", ["pre"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stdout).toMatch(/Not marking pre done: .*old prose form/);
-    expect(existsSync(join(loops, "pre"))).toBe(true);
-  });
-
   describe("sets done only for a merged branch with no slice left, keeping the rest as it was", () => {
     /** A case's copy with the registry, TOPIC's plan (PLAN) and its worktree. */
     const withTopic = (
@@ -265,14 +298,6 @@ Intro.
       // its flags as they were
       expect(flagsOf("open")).not.toContain("done");
     });
-
-    it("says nothing of done for an unmerged branch, and keeps it", async (context) => {
-      const { run, flagsOf } = withTopic(context, "unm", plan(MERGED), false);
-      const r = await run("commands/rm.sh", ["unm"]);
-      expect(r.stdout).not.toMatch(/done/);
-      expect(r.stdout).toMatch(/kept prd\/unm: it isn't merged/);
-      expect(flagsOf("unm")).not.toContain("done");
-    });
   });
 
   // B-431: the orchestrator's 'landed' commit after the final land left the branch
@@ -288,9 +313,8 @@ Intro.
       /** @type {Context} */ context,
       /** @type {string} */ topic,
       /** @type {Record<string, string>} */ tail,
-      { text = plan(MERGED), keep = true } = {},
+      { text = plan(MERGED), keep = true, b = box(context) } = {},
     ) => {
-      const b = box(context);
       const { main, loops } = b;
       b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: text });
       const dir = join(loops, topic);
@@ -348,22 +372,6 @@ Intro.
       expect(flagsOf("tailc")).toEqual([]);
     });
 
-    // RISA-1205: a plan with no slice table reads as landedTopics reads it: finished once a landing brought code.
-    it("marks a no-table plan done when only Markdown is past its landing", async (context) => {
-      const { main, run, flagsOf } = landed(
-        context,
-        "ntd",
-        { "docs/ntd-notes.md": "# Notes\n" },
-        { text: NO_TABLE },
-      );
-      const r = await run("commands/rm.sh", ["ntd"]);
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).not.toContain("no _Status_ slice table");
-      expect(r.stdout).toContain("Marked ntd done in the PRD registry (flags done)");
-      expect(readFileSync(join(main, "docs/ntd-notes.md"), "utf8")).toBe("# Notes\n");
-      expect(flagsOf("ntd")).toEqual(["done"]);
-    });
-
     it("with its worktree gone, lands the Markdown tail from the branch and marks it done", async (context) => {
       const { main, run, flagsOf } = landed(
         context,
@@ -389,17 +397,75 @@ Intro.
       expect(flagsOf("gone")).toEqual(["done"]);
     });
 
-    it("with its worktree gone and code past its landing, refuses, changes nothing and names what to run", async (context) => {
-      const { main, run, flagsOf } = landed(context, "gonec", { "gonec-more.mjs": "x\n" }, { keep: false });
+    // What the checks answer on one repo, the shell's part of each answer in the whole runs around this case.
+    it("answers each topic: work left, an unmerged branch, code past the landing or a registry it can't read is never marked done, and what a plain rm must keep is refused", async (context) => {
+      const { checked, ...b } = box(context);
+      const { main, loops, commitOnDev, prdWorktree } = b;
+      commitOnDev({
+        "plans/backlog.md": REGISTRY,
+        "plans/unm-plan.md": plan(MERGED),
+        "plans/itm-plan.md": plan(MERGED),
+        "plans/hfree-plan.md": TODO,
+        "plans/busy-plan.md": TODO,
+        "plans/pre-plan.md": plan(MERGED),
+      });
+      prdWorktree("unm", { merged: false });
+      for (const topic of ["itm", "hfree", "busy", "fixes-x", "pre"]) prdWorktree(topic);
+      // RISA-1205: a plan with no slice table reads as landedTopics reads it: finished once a landing brought code.
+      landed(context, "ntd", { "docs/ntd-notes.md": "# Notes\n" }, { text: NO_TABLE, b });
+      landed(context, "gonec", { "gonec-more.mjs": "x\n" }, { keep: false, b });
+      // Landed once, then one plan commit past dev: a commit of its own.
+      landed(context, "hahead", { "plans/hahead-plan.md": `${TODO}\nLanded slice 2.\n` }, { text: TODO, b });
       const head = git(main, "rev-parse", "HEAD");
-      const r = await run("commands/rm.sh", ["gonec"]);
-      expect(r.status).not.toBe(0);
-      expect(r.stdout).toContain("Not marking gonec done: prd/gonec has 1 commit(s) past its last landing");
-      expect(r.stderr).toMatch(/gonec has no worktree at .* and isn't done .*nothing was changed/);
-      expect(r.stderr).toMatch(/run `cd .+ && .+ start gonec` to put it back, .* then `.+ rm gonec`/);
+      const told = await checked([
+        { name: "unm" },
+        { name: "itm" },
+        { name: "hfree" },
+        { name: "hahead" },
+        { name: "ntd" },
+        { name: "gonec" },
+        { name: "busy", force: true },
+        { name: "fixes-x", registry: false },
+        { name: "pre", write: [join(main, "plans/backlog.md"), OLD] },
+      ]);
+      const of = (/** @type {string} */ topic) => {
+        const { facts, refused, said } = told[topic] ?? { facts: [], refused: "not asked", said: "" };
+        return { refused, said, facts, done: facts.filter((f) => f.startsWith("done=")) };
+      };
+      // An unmerged branch: nothing said of done; rm keeps the branch as it does the code tail's above.
+      expect(of("unm")).toMatchObject({ refused: "", done: [] });
+      expect(of("unm").said).not.toMatch(/done/);
+      // RISA-1248: a merged topic with an item not landed.
+      expect(of("itm").said).toContain("Not marking itm done: B-2 aren't landed yet");
+      expect(of("itm").refused).toMatch(
+        /rm: itm isn't done \(B-2 aren't landed yet\), so nothing was removed: .* rm itm --force/,
+      );
+      // RISA-2227: a held topic's worktree alone makes it read running (its hot files park standing topics); with
+      // nothing of its own on it, plain rm frees it, its hold kept; with a commit past the trunk it refuses.
+      expect(of("hfree")).toMatchObject({ refused: "", done: [] });
+      expect(of("hfree").facts).toContain("held_free=hfree");
+      expect(of("hahead").refused).toMatch(/^rm: hahead isn't done \(/);
+      expect(of("ntd")).toMatchObject({ refused: "", done: ["done=ntd"] });
+      expect(of("ntd").facts).toEqual(expect.arrayContaining(["flags=done", "tail_act=land"]));
+      expect(of("ntd").said).not.toContain("no _Status_ slice table");
+      expect(of("gonec").said).toContain(
+        "Not marking gonec done: prd/gonec has 1 commit(s) past its last landing",
+      );
+      expect(of("gonec").refused).toMatch(/gonec has no worktree at .* and isn't done .*nothing was changed/);
+      expect(of("gonec").refused).toMatch(
+        /run `cd .+ && .+ start gonec` to put it back, .* then `.+ rm gonec`/,
+      );
+      // Only a standing topic's hot files go with its worktree, and with --no-registry none do.
+      for (const topic of ["busy", "fixes-x"]) {
+        expect(of(topic)).toMatchObject({ refused: "", done: [] });
+        expect(of(topic).facts.join("\n")).not.toContain("clear_hot=");
+      }
+      // RISA-1976: a registry it can't read, here the old prose table.
+      expect(of("pre").said).toMatch(/Not marking pre done: .*old prose form/);
+      expect(of("pre").refused).toMatch(/^rm: pre isn't done \(/);
+      // The checks alone changed nothing.
       expect(git(main, "rev-parse", "HEAD")).toBe(head);
-      expect(git(main, "branch", "--list", "prd/gonec")).not.toBe("");
-      expect(flagsOf("gonec")).toEqual([]);
+      expect(existsSync(join(loops, "hfree"))).toBe(true);
     });
 
     // RISA-4141: rm parked a landed topic with only triaged follow-ups and deleted its branch, so the
@@ -426,92 +492,32 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       expect(guard.status, guard.stderr).toBe(0);
       expect(JSON.parse(guard.stdout.trim().split("\n").at(-1) ?? "")).toEqual(["ptri"]);
     });
-
-    // RISA-1248: a merged topic with an item not landed isn't removed without --force.
-    it("refuses a merged topic while one of its items isn't landed, keeping its worktree and branch; --force removes it, never marking it done", async (context) => {
-      const { main, loops, run, flagsOf, commitOnDev, prdWorktree } = box(context);
-      commitOnDev({ "plans/backlog.md": REGISTRY, "plans/itm-plan.md": plan(MERGED) });
-      prdWorktree("itm");
-      const head = git(main, "rev-parse", "HEAD");
-      let r = await run("commands/rm.sh", ["itm"]);
-      expect(r.status).not.toBe(0);
-      expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
-      expect(r.stderr).toMatch(
-        /rm: itm isn't done \(B-2 aren't landed yet\), so nothing was removed: .* rm itm --force/,
-      );
-      expect(existsSync(join(loops, "itm"))).toBe(true);
-      expect(git(main, "branch", "--list", "prd/itm")).not.toBe("");
-      expect(git(main, "rev-parse", "HEAD")).toBe(head);
-      expect(flagsOf("itm")).toEqual([]);
-
-      r = await run("commands/rm.sh", ["itm", "--force"]);
-      expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
-      expect(r.stdout).toContain("Removed itm and its branch prd/itm (merged into dev)");
-      expect(existsSync(join(loops, "itm"))).toBe(false);
-      expect(git(main, "branch", "--list", "prd/itm")).toBe("");
-      expect(flagsOf("itm")).toEqual([]);
-    });
   });
 
   // RISA-1874: a planner's worktree (plan-<topic>) goes with its row as it was: rm owns none of
   // its flags, so a hold (the user's) survives, and so does the state it gives the row.
-  describe("removing a plan-<topic> worktree keeps its row's flags", () => {
-    it.for([
-      ["pheld", ["design", "hold"], "hold"],
-      ["pfree", ["design"], "planned"],
-    ])("removing plan-%s leaves its flags %j and state %s", async ([topic, flags, state], context) => {
-      const { main, loops, sessions, env, run, rowOf, commitOnDev } = box(context);
-      commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: TODO });
-      if (topic === "pfree") {
-        // A plan branch's planner checkout.
-        const prefix = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8")).branches?.prefixes?.plan ?? "plan/";
-        git(main, "worktree", "add", "-q", "-b", `${prefix}${topic}`, join(loops, `plan-${topic}`), "dev");
-      } else {
-        // A store topic's planner checkout, detached at the trunk (commands/new.sh plan).
-        git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${topic}`), "dev");
-      }
-      const head = git(main, "rev-parse", "HEAD");
+  it("removing a plan-<topic> worktree, on its plan branch or detached, keeps its row's flags, a hold too", async (context) => {
+    const { main, loops, sessions, env, run, rowsBy, commitOnDev } = box(context);
+    commitOnDev({
+      "plans/backlog.md": REGISTRY,
+      "plans/pfree-plan.md": TODO,
+      "plans/pheld-plan.md": TODO,
+    });
+    // A plan branch's planner checkout, and a store topic's, detached at the trunk (commands/new.sh plan).
+    const prefix = JSON.parse(readFileSync(env.RISA_CONFIG, "utf8")).branches?.prefixes?.plan ?? "plan/";
+    git(main, "worktree", "add", "-q", "-b", `${prefix}pfree`, join(loops, "plan-pfree"), "dev");
+    git(main, "worktree", "add", "-q", "--detach", join(loops, "plan-pheld"), "dev");
+    const head = git(main, "rev-parse", "HEAD");
+    for (const topic of ["pfree", "pheld"]) {
       const r = await run("commands/rm.sh", [`plan-${topic}`], { RISA_SESSIONS_DIR: sessions });
       expect(r.status, r.stderr).toBe(0);
       expect(existsSync(join(loops, `plan-${topic}`))).toBe(false);
-      // Nothing is written, and the row reads as its flags say with the worktree gone.
-      expect(await rowOf(topic)).toMatchObject({ flags, state });
-      expect(git(main, "rev-parse", "HEAD")).toBe(head);
-    });
-  });
-
-  // RISA-2227: a held topic's worktree alone makes it read running (its hot files park
-  // standing topics); with nothing of its own on it, plain rm frees it, its hold kept.
-  describe("a held topic with nothing of its own", () => {
-    it("is removed by plain rm with slices left, its hold kept and never marked done", async (context) => {
-      const { loops, run, flagsOf, commitOnDev, prdWorktree } = box(context);
-      commitOnDev({ "plans/backlog.md": REGISTRY, "plans/hfree-plan.md": TODO });
-      prdWorktree("hfree");
-      const r = await run("commands/rm.sh", ["hfree"]);
-      expect(r.status, r.stderr).toBe(0);
-      expect(existsSync(join(loops, "hfree"))).toBe(false);
-      expect(flagsOf("hfree")).toEqual(["hold"]);
-    });
-
-    it("with a commit past the trunk still refuses, removing nothing", async (context) => {
-      const { main, loops, run, flagsOf, commitOnDev } = box(context);
-      commitOnDev({ "plans/backlog.md": REGISTRY, "plans/hahead-plan.md": TODO });
-      // Landed once, then one plan commit past dev: a commit of its own.
-      const dir = join(loops, "hahead");
-      git(main, "worktree", "add", "-q", "-b", "prd/hahead", dir, "dev");
-      writeFileSync(join(dir, "hahead.txt"), "work\n");
-      git(dir, "add", "-A");
-      git(dir, "commit", "-q", "-m", "feat(hahead): work");
-      git(main, "merge", "-q", "--no-ff", "-m", "feat(hahead): land", "prd/hahead");
-      writeFileSync(join(dir, "plans/hahead-plan.md"), `${TODO}\nLanded slice 2.\n`);
-      git(dir, "add", "-A");
-      git(dir, "commit", "-q", "-m", "docs(hahead): landed");
-      const r = await run("commands/rm.sh", ["hahead"]);
-      expect(r.status).not.toBe(0);
-      expect(existsSync(join(loops, "hahead"))).toBe(true);
-      expect(flagsOf("hahead")).toEqual(["hold"]);
-    });
+    }
+    // Nothing is written, and each row reads as its flags say with the worktree gone.
+    const rows = await rowsBy();
+    expect(rows.pheld).toMatchObject({ flags: ["design", "hold"], state: "hold" });
+    expect(rows.pfree).toMatchObject({ flags: ["design"], state: "planned" });
+    expect(git(main, "rev-parse", "HEAD")).toBe(head);
   });
 
   // RISA-1769: a topic closed with only blocked items isn't done, so rm drops this machine's
@@ -528,17 +534,20 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       state: "running",
     });
     /**
-     * A case's copy with TOPIC's merged worktree, a store and a hub of its own holding CLAIMED's claims (by topic):
+     * A case's copy with TOPICS' merged worktrees, a store and a hub of its own holding CLAIMED's claims (by topic):
      * `fleet`, rm's env for it, `project` and `claimed` (the hub's claims as rm leaves them).
      */
     const claims = async (
       /** @type {Context} */ context,
-      /** @type {string} */ topic,
+      /** @type {string[]} */ topics,
       /** @type {string[]} */ claimedTopics,
     ) => {
       const b = box(context);
-      b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: plan(MERGED) });
-      b.prdWorktree(topic);
+      b.commitOnDev({
+        "plans/backlog.md": REGISTRY,
+        ...Object.fromEntries(topics.map((t) => [`plans/${t}-plan.md`, plan(MERGED)])),
+      });
+      for (const topic of topics) b.prdWorktree(topic);
       // The hub's client and migrations, for the copy's own hub calls.
       for (const dir of ["node_modules", "db"]) symlinkSync(join(ROOT, dir), join(b.main, dir));
       const remote = join(b.root, "claims-store.git");
@@ -566,7 +575,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
         claimed: async () => {
           const db = await connect(url);
           try {
-            return (await OPS["claims.list"](db, {})).claims.map((c) => c.topic);
+            return (await OPS["claims.list"](db, {})).claims.map((c) => c.topic).sort();
           } finally {
             await db.end();
           }
@@ -574,44 +583,39 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       };
     };
 
-    it("drops this machine's running claim on a topic closed with only blocked items, never marking it done", async (context) => {
-      const { loops, run, flagsOf, fleet, claimed } = await claims(context, "prk", ["prk", "fcl"]);
-      const r = await run("commands/rm.sh", ["prk"], fleet);
+    // One fleet for the four: each rm leaves the claims the next one finds.
+    it("goes with a topic closed with only blocked items and with a planner's plan worktree, stays for a topic whose worktree is here and one marked done; claims that can't be read never stop the removal", async (context) => {
+      const { main, loops, sessions, run, flagsOf, fleet, project, claimed } = await claims(
+        context,
+        ["prk", "prkx", "fcl"],
+        ["prk", "prkx", "fcl", "pfree"],
+      );
+      let r = await run("commands/rm.sh", ["prk"], fleet);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stdout).toContain("Not marking prk done: B-3 blocked");
       expect(existsSync(join(loops, "prk"))).toBe(false);
       expect(flagsOf("prk")).toEqual([]);
-      expect(await claimed()).toEqual(["fcl"]);
-    });
+      expect(await claimed()).toEqual(["fcl", "pfree", "prkx"]);
 
-    it("keeps the claim of a topic it marks done, for the lane step to land", async (context) => {
-      const { run, flagsOf, fleet, claimed } = await claims(context, "fcl", ["fcl"]);
-      const r = await run("commands/rm.sh", ["fcl"], fleet);
-      expect(r.status, r.stderr).toBe(0);
-      expect(flagsOf("fcl")).toEqual(["done"]);
-      expect(await claimed()).toEqual(["fcl"]);
-    });
-
-    it("drops a planner's claim with its plan worktree, and keeps it while the topic's own worktree is here", async (context) => {
-      const { main, loops, sessions, run, fleet, claimed } = await claims(context, "fcl", ["pfree", "fcl"]);
-      const planner = (/** @type {string} */ topic) =>
-        git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${topic}`), "dev");
       for (const topic of ["pfree", "fcl"]) {
-        planner(topic);
-        const r = await run("commands/rm.sh", [`plan-${topic}`], { ...fleet, RISA_SESSIONS_DIR: sessions });
+        git(main, "worktree", "add", "-q", "--detach", join(loops, `plan-${topic}`), "dev");
+        r = await run("commands/rm.sh", [`plan-${topic}`], { ...fleet, RISA_SESSIONS_DIR: sessions });
         expect(r.status, r.stderr).toBe(0);
         expect(existsSync(join(loops, `plan-${topic}`))).toBe(false);
       }
       // fcl's lane is still here (its prd worktree): its claim stays the lane's.
-      expect(await claimed()).toEqual(["fcl"]);
-    });
+      expect(await claimed()).toEqual(["fcl", "prkx"]);
 
-    it("removes the topic all the same when the claims can't be read, naming the unreleased claim", async (context) => {
-      const { loops, run, fleet, project } = await claims(context, "prkx", ["prkx"]);
+      // Marked done, it keeps its claim: the lane step lands it.
+      r = await run("commands/rm.sh", ["fcl"], fleet);
+      expect(r.status, r.stderr).toBe(0);
+      expect(flagsOf("fcl")).toEqual(["done"]);
+      expect(await claimed()).toEqual(["fcl", "prkx"]);
+
       const db = await connect(fleet.RISA_HUB_URL);
       await db.query("alter table claims rename to claims_away");
       await db.end();
-      const r = await run("commands/rm.sh", ["prkx"], fleet);
+      r = await run("commands/rm.sh", ["prkx"], fleet);
       expect(r.status, r.stderr).toBe(0);
       expect(existsSync(join(loops, "prkx"))).toBe(false);
       expect(r.stderr).toContain(`rm: couldn't release ${project}/prkx's claim`);
@@ -620,99 +624,69 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
 
   // RISA-1976: a close-out that can't read the registry or the topic's items is work left, so
   // the merged branch isn't deleted with the row still planned; --force removes it as before.
-  describe("an unreadable registry or item list", () => {
-    /**
-     * A case's copy with TOPIC's merged worktree, its backlog failing each call of FN, a function
-     * of the backlog/ file MODULE, and `rmFailing`, rm with it, which `flagsOf` reads past.
-     */
-    const failing = (
-      /** @type {Context} */ context,
-      /** @type {string} */ topic,
-      /** @type {string} */ module,
-      /** @type {string} */ fn,
-    ) => {
-      const b = box(context);
-      b.commitOnDev({ "plans/backlog.md": REGISTRY, [`plans/${topic}-plan.md`]: plan(MERGED) });
-      b.prdWorktree(topic);
-      const tool = join(b.main, "backlog", module);
-      const original = readFileSync(tool, "utf8");
-      const broken = inBody(original, fn, 'throw new Error("injected: read fails");');
-      const rmFailing = async (/** @type {string[]} */ args) => {
-        writeFileSync(tool, broken);
-        try {
-          return await b.run("commands/rm.sh", args);
-        } finally {
-          writeFileSync(tool, original);
-        }
-      };
-      return { ...b, rmFailing };
-    };
-
-    it("refuses when the registry can't be read, keeping worktree and branch; --force removes it, the row untouched", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "topic-facts.ts", "listRows");
-      let r = await rmFailing(["urg"]);
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(
-        /urg isn't done \(the PRD registry couldn't be read \(backlog: injected: read fails\)\)/,
-      );
-      expect(existsSync(join(loops, "urg"))).toBe(true);
-      expect(git(main, "branch", "--list", "prd/urg")).not.toBe("");
-      r = await rmFailing(["urg", "--force"]);
-      expect(r.status, r.stderr).toBe(0);
-      expect(existsSync(join(loops, "urg"))).toBe(false);
-      expect(flagsOf("urg")).toEqual([]);
-    });
-
-    it("refuses when its items can't be read, removing nothing", async (context) => {
-      const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "command-items.ts", "listedItems");
-      const r = await rmFailing(["uit"]);
-      expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/uit isn't done \(its items couldn't be read\)/);
-      expect(existsSync(join(loops, "uit"))).toBe(true);
-      expect(git(main, "branch", "--list", "prd/uit")).not.toBe("");
-      expect(flagsOf("uit")).toEqual([]);
-    });
-  });
-
-  it("clears a standing topic's hot files when its worktree goes, keeping its flags; others keep theirs", async (context) => {
-    const { main, run, flagsOf, hotOf, commitOnDev, prdWorktree } = box(context);
+  it("an unreadable registry or item list refuses, naming which; --force removes the topic, its row untouched", async (context) => {
+    const { main, loops, run, checked, flagsOf, commitOnDev, prdWorktree } = box(context);
     commitOnDev({
       "plans/backlog.md": REGISTRY,
-      "plans/fixes-x-plan.md": TODO,
-      "plans/busy-plan.md": TODO,
+      "plans/urg-plan.md": plan(MERGED),
+      "plans/uit-plan.md": plan(MERGED),
     });
-    prdWorktree("fixes-x", { merged: false });
-    prdWorktree("busy");
+    prdWorktree("urg");
+    prdWorktree("uit");
+    /** ACT with the backlog failing each call of FN, a function of the backlog/ file MODULE. */
+    const failing = async (
+      /** @type {string} */ module,
+      /** @type {string} */ fn,
+      /** @type {() => Promise<any>} */ act,
+    ) => {
+      const tool = join(main, "backlog", module);
+      const original = readFileSync(tool, "utf8");
+      writeFileSync(tool, inBody(original, fn, 'throw new Error("injected: read fails");'));
+      try {
+        return await act();
+      } finally {
+        writeFileSync(tool, original);
+      }
+    };
+    const { uit } = await failing("command-items.ts", "listedItems", () => checked([{ name: "uit" }]));
+    expect(uit.refused).toMatch(/uit isn't done \(its items couldn't be read\)/);
+    await failing("topic-facts.ts", "listRows", async () => {
+      const { urg } = await checked([{ name: "urg" }]);
+      expect(urg.refused).toMatch(
+        /urg isn't done \(the PRD registry couldn't be read \(backlog: injected: read fails\)\)/,
+      );
+      const r = await run("commands/rm.sh", ["urg", "--force"]);
+      expect(r.status, r.stderr).toBe(0);
+    });
+    expect(existsSync(join(loops, "urg"))).toBe(false);
+    expect(flagsOf("urg")).toEqual([]);
+  });
 
-    let r = await run("commands/rm.sh", ["fixes-x", "--force"]);
+  // Another topic's hot files, left as they are: the checks' answers above.
+  it("clears a standing topic's hot files when its worktree goes, keeping its flags", async (context) => {
+    const { main, run, flagsOf, hotOf, commitOnDev, prdWorktree } = box(context);
+    commitOnDev({ "plans/backlog.md": REGISTRY, "plans/fixes-x-plan.md": TODO });
+    prdWorktree("fixes-x", { merged: false });
+    const r = await run("commands/rm.sh", ["fixes-x", "--force"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("Cleared fixes-x's hot files in the PRD registry");
     expect(flagsOf("fixes-x")).toEqual(["standing", "alone"]);
     expect(hotOf("fixes-x")).toEqual([]);
-    expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fixes-x: hot=—/);
-
-    // Its slice 3 is still to run, so only --force removes it (RISA-1248).
-    r = await run("commands/rm.sh", ["busy", "--force"]);
-    expect(r.status).toBe(0);
-    expect(r.stdout).not.toContain("hot files");
     expect(hotOf("busy")).toEqual(["web/"]);
+    expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fixes-x: hot=—/);
   });
 
-  it("--no-registry marks nothing done and clears no hot files (the dispatcher's undo, B-452)", async (context) => {
-    const { main, run, flagsOf, hotOf, commitOnDev, prdWorktree } = box(context);
+  it("--no-registry marks nothing done (the dispatcher's undo, B-452)", async (context) => {
+    const { main, run, flagsOf, commitOnDev, prdWorktree } = box(context);
     commitOnDev({ "plans/backlog.md": REGISTRY, "plans/fin-plan.md": plan(MERGED) });
     prdWorktree("fin");
-    prdWorktree("fixes-x");
     const head = git(main, "rev-parse", "HEAD");
-    for (const t of ["fin", "fixes-x"]) {
-      const r = await run("commands/rm.sh", [t, "--no-registry", "--force"]);
-      expect(r.status).toBe(0);
-      expect(r.stdout).not.toMatch(/done|hot files/);
-      expect(r.stdout).toContain(`Removed ${t} and its branch prd/${t}`);
-    }
+    const r = await run("commands/rm.sh", ["fin", "--no-registry", "--force"]);
+    expect(r.status).toBe(0);
+    expect(r.stdout).not.toMatch(/done|hot files/);
+    expect(r.stdout).toContain("Removed fin and its branch prd/fin");
     expect(git(main, "rev-parse", "HEAD")).toBe(head);
     expect(flagsOf("fin")).toEqual(["hold"]);
-    expect(hotOf("fixes-x")).toEqual(["loops/", "docs/"]);
   });
 
   // RISA-1571: rm marks its session record before any teardown, so a session that ends while the
@@ -731,182 +705,129 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     const after = JSON.parse(readFileSync(record, "utf8"));
     expect(after).toMatchObject({ pid: 999_999, managed: true });
     expect(after.removing).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-    // A record that won't parse is marked as well, and rm says it couldn't be read; with none, none is made.
+    // A record that won't parse is marked as well, and rm says it couldn't be read.
     writeFileSync(record, "{");
     const torn = await run("commands/rm.sh", ["lck", "--force"]);
     expect(torn.stderr).toContain("reading prd-lck's record failed");
     expect(Object.keys(JSON.parse(readFileSync(record, "utf8")))).toEqual(["removing"]);
-    rmSync(record);
-    git(main, "worktree", "unlock", join(loops, "lck"));
-    expect((await run("commands/rm.sh", ["lck", "--force"])).status).toBe(0);
-    expect(existsSync(record)).toBe(false);
   });
 });
 
 // RISA-4610: an rm killed inside git's removal left its record marked removing and tracked files gone.
 describe.concurrent("an earlier removal cut off part way", () => {
-  /** A plan worktree CUT that lost tracked files, its record marked removing. */
-  const cut = (/** @type {Context} */ context) => {
-    const b = box(context);
-    const dir = join(b.loops, "plan-cut");
-    git(b.main, "worktree", "add", "-q", "-b", "plan/cut", dir, "dev");
+  // One worktree through all three: a refusal leaves it as it was, for the next.
+  it("refuses with an edit or a new file git's config hides, removing nothing; is finished without --force, its own .git link gone too; past the folder, still gives its slot back", async (context) => {
+    const { run, main, loops, sessions } = box(context);
+    const dir = join(loops, "plan-cut");
+    git(main, "worktree", "add", "-q", "-b", "plan/cut", dir, "dev");
     const tracked = git(dir, "ls-files").split("\n");
     for (const f of tracked.slice(0, 3)) rmSync(join(dir, f));
-    mkdirSync(b.sessions, { recursive: true });
-    const record = join(b.sessions, "plan-cut.json");
-    writeFileSync(
-      record,
-      JSON.stringify({ kind: "plan", topic: "cut", managed: true, removing: "2026-01-01T00:00:00Z" }),
-    );
-    return { ...b, dir, record, kept: /** @type {string} */ (tracked.at(-1)) };
-  };
+    mkdirSync(sessions, { recursive: true });
+    const record = join(sessions, "plan-cut.json");
+    const marked = { kind: "plan", topic: "cut", managed: true, removing: "2026-01-01T00:00:00Z" };
+    writeFileSync(record, JSON.stringify(marked));
+    const rm = () => run("commands/rm.sh", ["plan-cut", "--no-registry"]);
+    const refused = async () => {
+      const before = git(dir, "status", "--porcelain");
+      expect((await rm()).status).not.toBe(0);
+      expect(git(dir, "status", "--porcelain")).toBe(before);
+    };
+    const kept = join(dir, /** @type {string} */ (tracked.at(-1)));
+    const was = readFileSync(kept, "utf8");
+    writeFileSync(kept, "mine\n");
+    await refused();
+    writeFileSync(kept, was);
+    git(main, "config", "status.showUntrackedFiles", "no");
+    writeFileSync(join(dir, "mine.txt"), "mine\n");
+    await refused();
+    expect(readFileSync(join(dir, "mine.txt"), "utf8")).toBe("mine\n");
+    rmSync(join(dir, "mine.txt"));
 
-  it("is finished without --force, its own .git link gone too", async (context) => {
-    const { run, dir, record } = cut(context);
     rmSync(join(dir, ".git"));
-    const r = await run("commands/rm.sh", ["plan-cut", "--no-registry"]);
+    const r = await rm();
     expect(r.status, r.stderr).toBe(0);
     expect(existsSync(dir)).toBe(false);
     expect(existsSync(record)).toBe(false);
-  });
 
-  it("past the folder, still gives its slot back", async (context) => {
-    const { run, main, loops, dir } = cut(context);
-    git(main, "worktree", "remove", "--force", dir);
+    // Cut off after the folder went: its slot and record are left.
+    writeFileSync(record, JSON.stringify(marked));
     const slot = join(loops, ".slots", "7");
     mkdirSync(slot, { recursive: true });
     writeFileSync(join(slot, "name"), "plan-cut\n");
-    const r = await run("commands/rm.sh", ["plan-cut", "--no-registry"]);
-    expect(r.stderr).toContain("no worktree");
+    expect((await rm()).stderr).toContain("no worktree");
     expect(existsSync(slot)).toBe(false);
-  });
-
-  it.for(
-    /** @type {[string, (b: any) => void][]} */ ([
-      ["an edit", (/** @type {any} */ b) => writeFileSync(join(b.dir, b.kept), "mine\n")],
-      [
-        "a new file git's config hides",
-        (/** @type {any} */ b) => {
-          git(b.main, "config", "status.showUntrackedFiles", "no");
-          writeFileSync(join(b.dir, "mine.txt"), "mine\n");
-        },
-      ],
-    ]),
-  )("refuses with %s, removing nothing", async ([, work], context) => {
-    const b = cut(context);
-    work(b);
-    const before = git(b.dir, "status", "--porcelain");
-    const r = await b.run("commands/rm.sh", ["plan-cut", "--no-registry"]);
-    expect(r.status).not.toBe(0);
-    expect(git(b.dir, "status", "--porcelain")).toBe(before);
   });
 });
 
 // RISA-1958: git deletes the worktree folder, then fails on its admin folder (a stray write
 // into `.git/worktrees/<name>`): rm prunes the dangling entry and finishes the removal.
-describe.concurrent("a worktree removal git fails on a leftover admin folder", () => {
+// RISA-4430, RISA-4360: a rm of a slice worktree took 10-20 s, most of it Node starts (one per step after the
+// removal) and two machine-wide lsof scans: counted through stubs on PATH, a node that logs each start and runs
+// the real one, an lsof that logs each call and finds nothing.
+describe.concurrent("slice worktrees whose removal git fails on a leftover admin folder", () => {
   const REAL_GIT = runGroup("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim();
   // A git that runs every call for real but `worktree remove`: that one removes the folder
   // (LEAVE unset) or not (LEAVE=1), then leaves a non-empty admin folder and fails as git does.
   const STUB_GIT = `#!/usr/bin/env bash
 if [[ " $* " == *" worktree remove "* ]]; then
   [[ -n \${LEAVE:-} ]] || "${REAL_GIT}" "$@" || exit
+  last=\${!#}
+  ADMIN=$ADMINS/\${last##*/}
   mkdir -p "$ADMIN" && echo x > "$ADMIN/stray"
   echo "error: failed to delete '$ADMIN': Directory not empty" >&2
   exit 1
 fi
 exec "${REAL_GIT}" "$@"
 `;
-  const rmWith = async (/** @type {Context} */ context, /** @type {number} */ n, extra = {}) => {
-    const b = box(context);
-    const { root, main, loops, sessions, env, run } = b;
-    const name = `w-${n}`;
-    git(main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(loops, name), "prd/w");
-    mkdirSync(join(loops, ".slots", `${n}`), { recursive: true });
-    writeFileSync(join(loops, ".slots", `${n}`, "name"), `${name}\n`);
+  // Four Nodes since rewrite-workshop-20's part 4: every refusal is asked of rm-checks.ts, a slice's too, where the
+  // shell decided a slice's own; the other three are lib.sh's two reads and rm-steps.ts. The slot's release is
+  // a step of rm-steps.ts, no start of its own.
+  it("with the folder still there (a real refusal), fails with git's message, keeping branch and record; else prunes the leftover and finishes, two in one command, with at most four Nodes and one lsof each", async (context) => {
+    const { root, main, loops, sessions, env, run } = box(context);
+    const admins = join(main, ".git/worktrees");
     mkdirSync(sessions, { recursive: true });
-    writeFileSync(join(sessions, `slice-${name}.json`), JSON.stringify({ kind: "slice", pid: 999_999 }));
-    const bin = join(root, `git-stub-${n}`);
-    mkdirSync(bin);
-    writeFileSync(join(bin, "git"), STUB_GIT);
-    chmodSync(join(bin, "git"), 0o755);
-    const admin = join(main, ".git/worktrees", name);
-    const r = await run("commands/rm.sh", [name], { PATH: `${bin}:${env.PATH}`, ADMIN: admin, ...extra });
-    return { ...b, r, name, admin };
-  };
-
-  it("prunes the leftover and finishes: worktree unlisted, branch deleted, slot released", async (context) => {
-    const { main, loops, r, name, admin } = await rmWith(context, 71);
-    expect(r.status, r.stderr).toBe(0);
-    expect(git(main, "worktree", "list", "--porcelain")).not.toContain(join(loops, name));
-    expect(existsSync(admin)).toBe(false);
-    expect(git(main, "branch", "--list", "slice/w/71")).toBe("");
-    expect(existsSync(join(loops, ".slots", "71"))).toBe(false);
-  });
-
-  it("with the folder still there (a real refusal), fails with git's message, keeping branch and record", async (context) => {
-    const { main, loops, sessions, r, name } = await rmWith(context, 72, { LEAVE: "1" });
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("Directory not empty");
-    expect(existsSync(join(loops, name))).toBe(true);
-    expect(git(main, "branch", "--list", "slice/w/72")).not.toBe("");
-    expect(existsSync(join(sessions, `slice-${name}.json`))).toBe(true);
-  });
-});
-
-// RISA-4430, RISA-4360: a rm of a slice worktree took 10-20 s, most of it Node starts (one per
-// step after the removal) and two machine-wide lsof scans. Counted through stubs on PATH: a
-// node that logs each start and runs the real one, an lsof that logs each call and finds nothing.
-describe.concurrent("rm's Node starts and lsof scans", () => {
-  /** A case's copy with slice worktrees w-N (from prd/w), and `rmCounted`: rm with ARGS and the counts. */
-  const counted = (/** @type {Context} */ context, /** @type {number[]} */ ns) => {
-    const b = box(context);
-    for (const n of ns)
-      git(b.main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(b.loops, `w-${n}`), "prd/w");
-    const bin = join(b.root, "count-bin");
-    mkdirSync(bin);
-    const log = join(b.root, "starts");
-    writeFileSync(log, "");
-    writeFileSync(
-      join(bin, "node"),
-      `#!/usr/bin/env bash\necho node >> "${log}"\nexec "${process.execPath}" "$@"\n`,
-    );
-    writeFileSync(join(bin, "lsof"), `#!/usr/bin/env bash\necho lsof >> "${log}"\n`);
-    for (const f of ["node", "lsof"]) chmodSync(join(bin, f), 0o755);
-    const rmCounted = async (/** @type {string[]} */ args) => {
-      const r = await b.run("commands/rm.sh", args, { PATH: `${bin}:${b.env.PATH}` });
-      const lines = readFileSync(log, "utf8").split("\n");
-      return {
-        r,
-        node: lines.filter((l) => l === "node").length,
-        lsof: lines.filter((l) => l === "lsof").length,
-      };
-    };
-    return { ...b, rmCounted };
-  };
-
-  // Four since rewrite-workshop-20's part 4: every refusal is asked of rm-checks.ts, a slice's too, where the
-  // shell decided a slice's own; the other three are lib.sh's two reads and rm-steps.ts.
-  // Its slot's release is a step of rm-steps.ts, no start of its own.
-  it("rm of one slice worktree that holds a slot starts at most four Node children, and releases the slot", async (context) => {
-    const { loops, rmCounted } = counted(context, [84]);
-    mkdirSync(join(loops, ".slots/3"), { recursive: true });
-    writeFileSync(join(loops, ".slots/3/name"), "w-84\n");
-    const { r, node } = await rmCounted(["w-84"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(existsSync(join(loops, "w-84"))).toBe(false);
-    expect(existsSync(join(loops, ".slots/3"))).toBe(false);
-    expect(node).toBeLessThanOrEqual(4);
-  });
-
-  it("rm of two worktrees in one command removes both, with at most one lsof each", async (context) => {
-    const { main, loops, rmCounted } = counted(context, [82, 83]);
-    const { r, lsof } = await rmCounted(["w-82", "w-83"]);
-    expect(r.status, r.stderr).toBe(0);
-    for (const n of [82, 83]) {
-      expect(existsSync(join(loops, `w-${n}`))).toBe(false);
-      expect(git(main, "branch", "--list", `slice/w/${n}`)).toBe("");
+    for (const n of [71, 72]) {
+      git(main, "worktree", "add", "-q", "-b", `slice/w/${n}`, join(loops, `w-${n}`), "prd/w");
+      mkdirSync(join(loops, ".slots", `${n}`), { recursive: true });
+      writeFileSync(join(loops, ".slots", `${n}`, "name"), `w-${n}\n`);
+      const record = JSON.stringify({ kind: "slice", pid: 999_999 });
+      writeFileSync(join(sessions, `slice-w-${n}.json`), record);
     }
+    const bin = join(root, "stub-bin");
+    mkdirSync(bin);
+    const log = join(root, "starts");
+    for (const [name, text] of [
+      ["git", STUB_GIT],
+      ["node", `#!/usr/bin/env bash\necho node >> "${log}"\nexec "${process.execPath}" "$@"\n`],
+      ["lsof", `#!/usr/bin/env bash\necho lsof >> "${log}"\n`],
+    ]) {
+      writeFileSync(join(bin, name), text);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const rm = (/** @type {string[]} */ names, extra = {}) =>
+      run("commands/rm.sh", names, { PATH: `${bin}:${env.PATH}`, ADMINS: admins, ...extra });
+
+    const refused = await rm(["w-72"], { LEAVE: "1" });
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("Directory not empty");
+    expect(existsSync(join(loops, "w-72"))).toBe(true);
+    expect(git(main, "branch", "--list", "slice/w/72")).not.toBe("");
+    expect(existsSync(join(sessions, "slice-w-72.json"))).toBe(true);
+    rmSync(join(admins, "w-72", "stray"));
+
+    writeFileSync(log, "");
+    const r = await rm(["w-71", "w-72"]);
+    expect(r.status, r.stderr).toBe(0);
+    for (const n of [71, 72]) {
+      expect(existsSync(join(loops, `w-${n}`))).toBe(false);
+      expect(git(main, "worktree", "list", "--porcelain")).not.toContain(join(loops, `w-${n}`));
+      expect(existsSync(join(admins, `w-${n}`))).toBe(false);
+      expect(git(main, "branch", "--list", `slice/w/${n}`)).toBe("");
+      expect(existsSync(join(loops, ".slots", `${n}`))).toBe(false);
+    }
+    const starts = readFileSync(log, "utf8").split("\n");
+    expect(starts.filter((l) => l === "node").length).toBeLessThanOrEqual(8);
+    const lsof = starts.filter((l) => l === "lsof").length;
     expect(lsof).toBeGreaterThan(0);
     expect(lsof).toBeLessThanOrEqual(2);
   });

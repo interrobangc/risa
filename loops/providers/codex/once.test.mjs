@@ -63,24 +63,41 @@ describe("a text taken once", CASE, () => {
     expect(d.of("t1")).toContain("entered");
   });
 
-  it.each([
-    ["garbled", { raw: [over, GARBLED] }, {}],
-    ["an error that says nothing", { raw: [over, '{"id":%id,"error":true}'] }, {}],
-    ["an answer and a refusal at once", { raw: [over, BOTH] }, {}],
-    ["neither an answer nor a refusal", { raw: [over, '{"id":%id}'] }, {}],
-    ["past its deadline", { raw: [over] }, LATE],
-  ])(
-    "whose answer is %s starts no turn though the turn is over, and is told as unsure",
-    async (_, cue, spec) => {
-      const d = await busy([{ on: "turn/steer", ...cue }], spec);
-      d.take("t1");
-      await wait(() => d.of("t1").length > 0, "its outcome");
-      expect(d.of("t1")).toEqual(["unsure"]);
-      expect(d.told("turn-end")).toMatchObject([{ turnId: "turn-1", texts: [{ id: "t1", entered: false }] }]);
+  // One driver, a turn for each answer: "over" ends the turn the text was given into before its answer comes.
+  it("whose answer says neither yes nor no starts no turn though the turn is over, and is told as unsure", async () => {
+    const d = await busy();
+    const answers = [
+      ["garbled", GARBLED],
+      ["an error that says nothing", '{"id":%id,"error":true}'],
+      ["an answer and a refusal at once", BOTH],
+      ["neither an answer nor a refusal", '{"id":%id}'],
+    ];
+    for (const [i, [what, answer]] of answers.entries()) {
+      const [id, turnId] = [`t${i + 1}`, `turn-${i + 1}`];
+      if (i)
+        expect(await d.ask({ op: "input", text: "again" }), what).toMatchObject({ via: "start", turnId });
+      d.cue([{ on: "turn/steer", raw: [JSON.stringify(completed(turnId)), answer] }]);
+      d.take(id);
+      await wait(() => d.of(id).length > 0 && d.told("turn-end").length > i, `the outcome of ${what}`);
+      expect(d.of(id), what).toEqual(["unsure"]);
+      expect(d.told("turn-end").at(-1), what).toMatchObject({ turnId, texts: [{ id, entered: false }] });
       await sleep(200);
-      expect(d.given()).toHaveLength(1);
-    },
-  );
+      expect(
+        d.given().filter(([, , of]) => of === id),
+        what,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("whose answer is past its deadline starts no turn though the turn is over, and is told as unsure", async () => {
+    const d = await busy([{ on: "turn/steer", raw: [over] }], LATE);
+    d.take("t1");
+    await wait(() => d.of("t1").length > 0, "its outcome");
+    expect(d.of("t1")).toEqual(["unsure"]);
+    expect(d.told("turn-end")).toMatchObject([{ turnId: "turn-1", texts: [{ id: "t1", entered: false }] }]);
+    await sleep(200);
+    expect(d.given()).toHaveLength(1);
+  });
 
   it("whose line the conversation file never got is none that entered, and its turn's end says so", async () => {
     const chatFile = join(testTempDir("on-"), "gone", "scout.codex.chat-l1.jsonl");

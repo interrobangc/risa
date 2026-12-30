@@ -1,6 +1,7 @@
 // The rotation lock (loops/store/rotate-lock.ts, RISA-1625) under a fictional temp home.
 import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { HOLDER_FILE, LOCK_DIR, STALE_MS, TAKEOVER_STALE_MS, takeRotateLock } from "./rotate-lock.ts";
@@ -35,33 +36,37 @@ function guards(lock) {
   return readdirSync(dirname(lock)).filter((n) => n.startsWith(`${basename(lock)}.takeover`));
 }
 
-/** What three processes racing to take LOCK under HOME each said, "held" or "refused". */
-function race(home) {
-  const script = `import { takeRotateLock } from ${JSON.stringify(MODULE)};
-const lock = takeRotateLock({ env: { HOME: process.argv[1] } });
-console.log(lock ? "held" : "refused");
-setTimeout(() => {}, 1500);
+/**
+ * Three processes that race to take each home's lock, given the homes one by one as all three are up: what each
+ * said, "held" or "refused". They live to the end, so no holder is a dead one while the others look.
+ */
+async function races(homes) {
+  const script = `import { createInterface } from "node:readline";
+import { takeRotateLock } from ${JSON.stringify(MODULE)};
+console.log("up");
+for await (const home of createInterface({ input: process.stdin }))
+  console.log(takeRotateLock({ env: { HOME: home } }) ? "held" : "refused");
 `;
-  return Promise.all(
-    [0, 1, 2].map(
-      () =>
-        new Promise((resolve) => {
-          const child = spawnGroup(process.execPath, ["--input-type=module", "-e", script, home], {
-            limit: 30,
-          });
-          let text = "";
-          child.stdout?.on("data", (d) => (text += d));
-          child.on("exit", () => resolve(text.trim()));
-        }),
-    ),
-  );
+  const takers = [0, 1, 2].map(() => {
+    const child = spawnGroup(process.execPath, ["--input-type=module", "-e", script], {
+      limit: 60,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    return { child, lines: createInterface({ input: child.stdout })[Symbol.asyncIterator]() };
+  });
+  const heard = () => Promise.all(takers.map(async (t) => (await t.lines.next()).value));
+  expect(await heard()).toEqual(["up", "up", "up"]);
+  const said = [];
+  for (const h of homes) {
+    for (const t of takers) t.child.stdin.write(`${h}\n`);
+    said.push(await heard());
+  }
+  for (const t of takers) t.child.stdin.end();
+  return said;
 }
 
 /** A pid that has exited. */
-function deadPid() {
-  const r = runGroup(process.execPath, ["-e", "console.log(process.pid)"], { encoding: "utf8" });
-  return Number(r.stdout.trim());
-}
+const deadPid = () => runGroup("true").pid;
 
 describe("takeRotateLock", () => {
   it("one holder at a time; release frees it, and twice is harmless", () => {
@@ -121,34 +126,21 @@ describe("takeRotateLock", () => {
   });
 
   it(
-    "two processes racing to take over one stale lock: exactly one holds it",
+    "processes racing to take over one stale lock, or to reclaim its stale takeover directory: exactly one holds it",
     async () => {
-      for (let round = 0; round < 4; round++) {
+      const dead = deadPid();
+      // Many: two that remove one stale takeover in place both hold only now and then (RISA-3829).
+      const homes = Array.from({ length: 400 }, (_, i) => {
         const h = home();
-        heldBy(h.lock, deadPid());
-        const said = await race(h.env.HOME);
+        heldBy(h.lock, dead);
+        if (i % 2) staleGuard(h.lock);
+        return h.env.HOME;
+      });
+      for (const said of await races(homes))
         expect(
           said.filter((s) => s === "held"),
           said.join(" "),
         ).toHaveLength(1);
-      }
-    },
-    scaledWait(60_000),
-  );
-
-  it(
-    "processes racing to reclaim one stale takeover directory: exactly one holds the lock",
-    async () => {
-      for (let round = 0; round < 4; round++) {
-        const h = home();
-        heldBy(h.lock, deadPid());
-        staleGuard(h.lock);
-        const said = await race(h.env.HOME);
-        expect(
-          said.filter((s) => s === "held"),
-          said.join(" "),
-        ).toHaveLength(1);
-      }
     },
     scaledWait(60_000),
   );

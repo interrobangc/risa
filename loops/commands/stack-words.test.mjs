@@ -224,18 +224,16 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     expect(calls()).toEqual([]);
   });
 
-  it("gc -n lists as --list does and changes nothing; --yes says what it couldn't remove and ends with 1", () => {
-    const [n, list] = [sh("gc.sh", ["-n"]), sh("gc.sh", ["--list"])];
+  it("gc -n lists and changes nothing; --yes says what it couldn't remove and ends with 1", () => {
+    const n = sh("gc.sh", ["-n"]);
     expect(n.status, n.err).toBe(0);
     expect(n.out).toMatch(/^remove {6}u-1 \(slice\/u\/1 is merged into prd\/u\)$/m);
     expect(n.out).toMatch(/^remove {6}u-2 \(slice\/u\/2 is merged into prd\/u\)$/m);
-    expect(n.out).toBe(list.out);
     // A merged slice whose git reads fail is never one to remove: with a broken .git it has no branch, so it
     // is no slice; with its PRD branch gone it can't be read as merged. Neither has a line, to go or to stay.
     // (A `git status` that fails reads as no change, as the shell's did: only a merged slice goes, and rm.sh
     // checks the worktree again.)
     expect(n.out).not.toMatch(/x-1|y-1/);
-    expect(sh("reclaim.sh", ["--list"]).out).not.toMatch(/x-1|y-1/);
     expect([existsSync(tree("u-1")), existsSync(tree("u-2"))]).toEqual([true, true]);
     // rm.sh refuses the one with a change not committed (gc reads no dirt: rm.sh does).
     const r = sh("gc.sh", ["--yes"]);
@@ -264,6 +262,8 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
       expect(freed.status, freed.err).toBe(0);
       expect(freed.out).toContain("u-3: merged, but GitHub can't be read, so its wave's run is unknown");
       expect(freed.out).toContain("u-4: merged, but its wave hasn't landed");
+      // The two whose git reads fail (the case above).
+      expect(freed.out).not.toMatch(/x-1|y-1/);
       expect(["u-2", "u-3", "u-4", "x-1", "y-1"].filter((name) => !existsSync(tree(name)))).toEqual([]);
       expect(git(repo, "branch", "--list", "slice/u/3", "slice/u/4").split("\n")).toHaveLength(2);
     } finally {

@@ -14,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -87,6 +88,17 @@ const must = (cmd, args, opts = {}) => {
   return r.stdout;
 };
 
+/** The command on ARGS from the checkout MAIN in this process, under ENV. */
+const runHere = async (
+  /** @type {string} */ main,
+  /** @type {string[]} */ args,
+  /** @type {Record<string, string | undefined>} */ env,
+) => {
+  const how = { cwd: process.cwd(), env: { ...env, RISA_CONFIG: join(main, "risa.json") } };
+  const { status, out, err } = await runInProc(CLI, [args[0], "--main", main, ...args.slice(1)], how);
+  return { status, stdout: out, stderr: err };
+};
+
 /**
  * CALL in this process under the environment ENV alone: its result as `bounded` gives a command's, what it
  * returns as stdout (or its `line`, a `warning` on stderr), and a refusal as the CLI ends one.
@@ -137,6 +149,9 @@ const claimedOn = (
 };
 
 const HERE = new URL(".", import.meta.url).pathname;
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
 const CLI = join(HERE, "message-front.ts");
 // Nothing listens on port 1.
 const DEAD_HUB = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -250,7 +265,7 @@ describe("the CLI", () => {
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  it("refuses flags that don't go together, an unknown one and a missing value, each in one line", () => {
+  it("refuses flags that don't go together, an unknown one and a missing value, each in one line", async () => {
     /** Each command line, and what its one line on stderr says. */
     const refused = /** @type {[string[], RegExp][]} */ ([
       [["messages", "--stop", "--wait"], /usage: .*--stop \[--orphans\]/],
@@ -276,22 +291,18 @@ describe("the CLI", () => {
       [["message", "--console", "extra"], /usage: .*--console/],
       [["message", "plain"], /usage: .*message <project>/],
     ]);
-    // Side by side, eight at a time, from one shell: a node start each.
-    const lines = refused.map(
-      ([[cmd, ...args]], i) =>
-        `(out=$(node "$CLI" ${cmd} --main "$MAIN" ${args.join(" ")} 2>&1 >/dev/null); echo "$? $out") &${i % 8 === 7 ? "\nwait" : ""}`,
-    );
-    const said = must("bash", ["-c", `${lines.join("\n")}\nwait`], {
-      encoding: "utf8",
-      env: { ...env, RISA_CONFIG: join(sender, "risa.json"), CLI, MAIN: sender },
-    }).trim();
-    const left = said.split("\n");
-    expect(left).toHaveLength(refused.length);
     for (const [args, says] of refused) {
-      const at = left.findIndex((line) => says.test(line));
-      expect([args.join(" "), said, at]).not.toContain(-1);
-      expect(left.splice(at, 1)[0]).toMatch(/^1 /);
+      const words = args.flatMap((a) => a.split(" "));
+      const r = await runHere(sender, words, env);
+      expect([r.status, r.stdout], args.join(" ")).toEqual([1, ""]);
+      expect(r.stderr.split("\n"), args.join(" ")).toEqual([expect.stringMatching(says)]);
     }
+    // And as a process of its own.
+    const own = run(sender, ["messages", "--loud"]);
+    expect([own.status, own.stderr]).toEqual([
+      1,
+      expect.stringMatching(/^[^\n]*unknown option --loud[^\n]*\n$/),
+    ]);
   });
 
   it("--stop stops the caller's own wait, and with --orphans the one whose session is gone", async ({
@@ -354,19 +365,19 @@ describe("the CLI", () => {
 
   it("gives --sent --json with the fields of the last release", async () => {
     expect((await send(sender, "plain", "the dough has risen")).status).toBe(0);
-    const rows = JSON.parse(run(sender, ["message", "--sent", "--json"]).stdout);
+    const rows = JSON.parse((await runHere(sender, ["message", "--sent", "--json"], env)).stdout);
     const row = rows.find((/** @type {any} */ r) => r.text === "the dough has risen");
     expect(typesOf(row)).toEqual(SENT_FIELDS);
   });
 
-  it("gives --json with the fields of the last release", () => {
+  it("gives --json with the fields of the last release", async () => {
     const box = join(root, "listed-box");
     const from = { project: "plain", machine: "mac-b", session: "backlog" };
     const signed = { id: "c1", to: "backlog", sentAt: "2026-11-30T09:00:00Z", sig: "00" };
     const rest = { via: "console", console: signed, session: "prd-t1", inReplyTo: "p1" };
     const message = { from, to: "sender", text: "All fields", storeId: "s1", hubId: "h1", ...rest };
     createMessage(box, { ...message, verified: true });
-    const r = run(sender, ["messages", "--json"], { RISA_MESSAGES_DIR: box });
+    const r = await runHere(sender, ["messages", "--json"], { ...env, RISA_MESSAGES_DIR: box });
     expect(r.status, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout).map(typesOf)).toEqual([LISTED_FIELDS]);
   });
@@ -512,11 +523,14 @@ describe("the CLI", () => {
       const m2 = (await listHere(mailboxDir(peer))).find((m) => m.id === "m2");
       expect(m2?.deliveredAt).toBeTruthy();
 
-      const done = run(peer, ["messages", "--done", "m2"], asPeer);
+      const at = { ...env, ...asPeer };
+      const done = await runHere(peer, ["messages", "--done", "m2"], at);
       expect(done.stdout.trim()).toBe("m2 done");
-      const list = run(peer, ["messages", "--json"], asPeer);
+      const list = await runHere(peer, ["messages", "--json"], at);
       expect(JSON.parse(list.stdout).map((m) => m.id)).toEqual(["m1"]);
-      expect(run(peer, ["messages", "--done", "m2"], asPeer).stderr).toContain("no undone message m2");
+      expect((await runHere(peer, ["messages", "--done", "m2"], at)).stderr).toContain(
+        "no undone message m2",
+      );
     },
     scaledWait(60_000),
   );
@@ -613,7 +627,7 @@ describe("a multi-part message to another project (RISA-1670)", () => {
       { from: { project: "sender", machine: "mac-a", session: "backlog" }, to: "plain", text },
       { ...env, ...moved.env },
     );
-    const listed = run(peer, ["messages"], asPeer(moved.env));
+    const listed = await runHere(peer, ["messages"], { ...env, ...asPeer(moved.env) });
     expect(listed.status).toBe(0);
     expect(listed.stdout).toContain("part 1 of 2: the fixture api moved to v2.");
     expect(listed.stdout).toContain("part 2 of 2: the sample client follows next week.");

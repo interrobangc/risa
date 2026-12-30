@@ -35,8 +35,9 @@ import {
 } from "./request-store.ts";
 import { pendingPart, requestLine, requestNotice } from "./request-text.ts";
 import { sessionCommand, waitLoop } from "./session-command.ts";
-import { RequestError } from "./request-error.ts";
+import { RequestError, isRequestError } from "./request-error.ts";
 import { HubDown } from "../store/hub-db.ts";
+import { inProcess } from "../test-support/in-process.ts";
 import { SESSION_SH, copyLoops } from "../test-support/test-loops-files.mjs";
 import { runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -71,6 +72,38 @@ const req = (id, name, extra = {}) => ({
 });
 const decide = (facts) =>
   requestDecision({ processes: [], now: NOW, startGraceMs: START_GRACE_MS, ...facts });
+
+/** `session ARGS` in this process; PLACE: the folders it is given. Its exit is the front's (session-front.ts). */
+const command = (/** @type {string[]} */ args, /** @type {Record<string, string>} */ place = {}) =>
+  inProcess(
+    async () => {
+      const none = () => [];
+      const never = () => {
+        throw new Error("not expected here");
+      };
+      const given = { plans: never, send: never, report: never, topics: none, chat: never };
+      const was = process.exitCode;
+      process.exitCode = 0;
+      try {
+        await sessionCommand(args, given);
+        return process.exitCode;
+      } catch (e) {
+        if (!isRequestError(e)) throw e;
+        console.error(e.message);
+        return 2;
+      } finally {
+        process.exitCode = was;
+      }
+    },
+    {
+      env: {
+        ...process.env,
+        RISA_REQUESTS_DIR: dir,
+        RISA_SESSIONS_DIR: join(root, "no-sessions"),
+        ...place,
+      },
+    },
+  );
 
 describe("names", () => {
   it("takes lowercase words and dashes only", () => {
@@ -499,7 +532,8 @@ describe("the open line", () => {
 });
 
 describe("the command", () => {
-  const cli = (...args) =>
+  // Started as itself where its arguments, its exit and what the front hands it are looked at.
+  const started = (...args) =>
     spawnSync("node", [join(HERE, "../commands/session-front.ts"), ...args], {
       encoding: "utf8",
       env: {
@@ -509,28 +543,28 @@ describe("the command", () => {
       },
     });
 
-  it("files a good name, prints its id, and lists it as JSON", () => {
-    const r = cli("request", "backlog", "reminders", "--for", "triage", "--model", "sonnet");
+  it("files a good name, prints its id, and lists it as JSON", async () => {
+    const r = started("request", "backlog", "reminders", "--for", "triage", "--model", "sonnet");
     expect(r.status).toBe(0);
     expect(r.stdout.trim()).toBe("r1");
-    const [listed] = JSON.parse(cli("requests", "--json").stdout);
+    const [listed] = JSON.parse((await command(["requests", "--json"])).stdout);
     expect(listed).toMatchObject({
       id: "r1",
       session: "backlog-reminders",
       model: "sonnet",
       state: "pending",
     });
-    expect(cli("requests").stdout).toContain("r1  pending  backlog - reminders");
+    expect((await command(["requests"])).stdout).toContain("r1  pending  backlog - reminders");
   });
 
-  it("files a brief", () => {
+  it("files a brief", async () => {
     const brief = join(root, "cli-brief.md");
     writeFileSync(brief, "Fictional brief.\n");
-    expect(cli("request", "backlog", "one", "--for", "card", "--brief", brief).status).toBe(0);
+    expect((await command(["request", "backlog", "one", "--for", "card", "--brief", brief])).status).toBe(0);
     expect(readFileSync(readRequests(dir)[0].brief, "utf8")).toBe("Fictional brief.\n");
   });
 
-  it("refuses a bad name, an unreadable or empty brief, another kind and bad options, filing nothing", () => {
+  it("refuses a bad name, an unreadable or empty brief, another kind and bad options, filing nothing", async () => {
     const empty = join(root, "empty.md");
     writeFileSync(empty, "  \n");
     mkdirSync(dir, { recursive: true });
@@ -544,22 +578,22 @@ describe("the command", () => {
       ["request", "backlog"],
       ["nonsense"],
     ]) {
-      const r = cli(...args);
+      const r = await command(args);
       expect(r.status, args.join(" ")).toBe(2);
-      expect(r.stderr).toContain("pnpm prd:");
+      expect(r.stderr, args.join(" ")).not.toBe("");
     }
     expect(readRequests(dir)).toEqual([]);
   });
 
-  it("files the mark and what a backlog session is for; one with no reason is refused, naming the researcher (RISA-5728)", () => {
-    expect(cli("request", "researcher", "tides", "--interactive").status).toBe(0);
-    expect(cli("request", "backlog", "lists", "--for", "items").status).toBe(0);
+  it("files the mark and what a backlog session is for; one with no reason is refused, naming the researcher (RISA-5728)", async () => {
+    expect((await command(["request", "researcher", "tides", "--interactive"])).status).toBe(0);
+    expect((await command(["request", "backlog", "lists", "--for", "items"])).status).toBe(0);
     const [marked, plain] = readRequests(dir);
     expect(marked).toMatchObject({ name: "tides", interactive: true });
     expect(plain).toMatchObject({ name: "lists", for: "items" });
     expect(plain).not.toHaveProperty("interactive");
-    expect(cli("requests").stdout).toContain("researcher - tides (interactive)");
-    const bare = cli("request", "backlog", "why");
+    expect((await command(["requests"])).stdout).toContain("researcher - tides (interactive)");
+    const bare = await command(["request", "backlog", "why"]);
     expect(bare.status).toBe(2);
     for (const word of ["triage", "items", "card", "prd", "session request researcher why"])
       expect(bare.stderr).toContain(word.replace("prd", "prd"));
@@ -570,56 +604,57 @@ describe("the command", () => {
       ["researcher", "x", "--for", "card"],
       ["task", "x", "--brief", brief, "--interactive"],
     ])
-      expect(cli("request", ...args).status, args.join(" ")).toBe(2);
+      expect((await command(["request", ...args])).status, args.join(" ")).toBe(2);
     expect(readRequests(dir)).toHaveLength(2);
   });
 
-  it("files a researcher and a task by role", () => {
+  it("files a researcher and a task by role", async () => {
     const brief = join(root, "cli-steps.md");
     writeFileSync(brief, "Fictional steps.\n");
-    expect(cli("request", "researcher", "tides").status).toBe(0);
-    expect(cli("request", "task", "ship-v1", "--brief", brief).status).toBe(0);
+    expect((await command(["request", "researcher", "tides"])).status).toBe(0);
+    expect(started("request", "task", "ship-v1", "--brief", brief).status).toBe(0);
     expect(readRequests(dir).map((r) => [r.session, r.role, r.model])).toEqual([
       ["researcher-tides", "researcher", "opus"],
       ["task-ship-v1", "task", "sonnet"],
     ]);
   });
 
-  it("files no lead it refuses: with no hub to keep it, no brief, or the mark", () => {
+  it("files no lead it refuses: with no hub to keep it, no brief, or the mark", async () => {
     const brief = join(root, "lead-brief.md");
     writeFileSync(brief, "Fictional area.\n");
     for (const args of [["--brief", brief], [], ["--brief", brief, "--interactive"]]) {
-      const r = cli("request", "lead", "tides", ...args);
-      expect([r.status, r.stderr], args.join(" ")).toEqual([2, expect.stringContaining("pnpm prd:")]);
+      const r = await command(["request", "lead", "tides", ...args]);
+      expect([r.status, r.stderr], args.join(" ")).toEqual([2, expect.stringMatching(/\S/)]);
     }
     expect(readRequests(dir)).toEqual([]);
   });
 
-  it("refuses an unknown role with the usage", () => {
-    const r = cli("request", "scribe", "ok");
+  it("refuses an unknown role with the usage", async () => {
+    const r = started("request", "scribe", "ok");
     expect(r.status).toBe(2);
+    expect(r.stderr).toContain("pnpm prd:");
     expect(r.stderr).toContain("request backlog|researcher|lead|task <name>");
   });
 
-  it("lists a settled request's failed notice", () => {
+  it("lists a settled request's failed notice", async () => {
     const r = createRequest(dir, { name: "quiet", now: Date.now() });
     settleRequest(dir, r.id, { state: "opened", noticeFailed: "a fictional board error" });
-    expect(cli("requests").stdout).toContain(
+    expect((await command(["requests"])).stdout).toContain(
       `${r.id}  opened  backlog - quiet  from -, ${r.requestedAt} (its notice failed: a fictional board error)`,
     );
   });
 
-  it("says nothing is pending", () => {
-    expect(cli("requests").stdout.trim()).toBe("No session requests.");
+  it("says nothing is pending", async () => {
+    expect((await command(["requests"])).stdout.trim()).toBe("No session requests.");
   });
 
-  it("lists an older file (no openingAt, retried or confirmedAt) as before, and a failed one with its why", () => {
+  it("lists an older file (no openingAt, retried or confirmedAt) as before, and a failed one with its why", async () => {
     mkdirSync(dir, { recursive: true });
     const old = req("r1", "older", { state: "opened", doneAt: new Date().toISOString() });
     writeFileSync(join(dir, "r1.json"), JSON.stringify(old));
     const f = createRequest(dir, { name: "dud", now: Date.now() });
     settleRequest(dir, f.id, { state: "failed", why: "no record found" });
-    const out = cli("requests").stdout;
+    const out = (await command(["requests"])).stdout;
     expect(out).toContain(`r1  opened  backlog - older  from -, ${old.requestedAt}\n`);
     expect(out).toContain(`${f.id}  failed  backlog - dud  from -, ${f.requestedAt}: no record found`);
   });
@@ -627,7 +662,8 @@ describe("the command", () => {
 
 describe("session wait", () => {
   const sessions = () => join(root, "wait-sessions");
-  const wait = (...args) =>
+  const wait = (...args) => command(["wait", ...args], { RISA_SESSIONS_DIR: sessions() });
+  const started = (...args) =>
     runGroup("node", [join(HERE, "../commands/session-front.ts"), "wait", ...args], {
       encoding: "utf8",
       env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: sessions() },
@@ -647,29 +683,29 @@ describe("session wait", () => {
   beforeEach(() => rmSync(sessions(), { recursive: true, force: true }));
 
   // An older file (no openingAt) isn't watched: its session's record confirms it.
-  it("confirms an older file by a live record started at or after its doneAt", () => {
+  it("confirms an older file by a live record started at or after its doneAt", async () => {
     const r = createRequest(dir, { name: "up" });
     settleRequest(dir, r.id, { state: "opened" });
     liveRecord("backlog-up");
-    const w = wait(r.id, "--timeout", "5");
+    const w = await wait(r.id, "--timeout", "5");
     expect([w.status, w.stdout.trim()]).toEqual([0, "confirmed"]);
   });
 
-  it("confirms an older file by a record that ended with exit 0, not by one from before its doneAt", () => {
+  it("confirms an older file by a record that ended with exit 0, not by one from before its doneAt", async () => {
     const r = createRequest(dir, { name: "done" });
     settleRequest(dir, r.id, { state: "opened", now: Date.now() + 60_000 });
     mkdirSync(sessions(), { recursive: true });
     const ended = (started) => ({ pid: 1, started, ended: started, exit: 0 });
     writeFileSync(join(sessions(), "backlog-done.json"), JSON.stringify(ended(new Date().toISOString())));
-    expect(wait(r.id, "--timeout", "0").status).toBe(2);
+    expect((await wait(r.id, "--timeout", "0")).status).toBe(2);
     writeFileSync(
       join(sessions(), "backlog-done.json"),
       JSON.stringify(ended(new Date(Date.now() + 120_000).toISOString())),
     );
-    expect(wait(r.id, "--timeout", "0").status).toBe(0);
+    expect((await wait(r.id, "--timeout", "0")).status).toBe(0);
   });
 
-  it("fails an older file whose session's record ended with a failure", () => {
+  it("fails an older file whose session's record ended with a failure", async () => {
     const r = createRequest(dir, { name: "crash" });
     settleRequest(dir, r.id, { state: "opened" });
     mkdirSync(sessions(), { recursive: true });
@@ -678,22 +714,22 @@ describe("session wait", () => {
       join(sessions(), "backlog-crash.json"),
       JSON.stringify({ pid: 1, started: at, ended: at, exit: 3 }),
     );
-    const w = wait(r.id);
+    const w = await wait(r.id);
     expect([w.status, w.stdout.trim()]).toEqual([1, "failed: backlog-crash ended with exit 3"]);
   });
 
-  it("exits 1 with the why for a refused or a failed request", () => {
+  it("exits 1 with the why for a refused or a failed request", async () => {
     for (const state of /** @type {const} */ (["refused", "failed"])) {
       const r = createRequest(dir, { name: `no-${state}` });
       settleRequest(dir, r.id, { state, why: `a fictional ${state} reason` });
-      const w = wait(r.id);
+      const w = await wait(r.id);
       expect([w.status, w.stdout.trim()]).toEqual([1, `${state}: a fictional ${state} reason`]);
     }
   });
 
   it("waits while pending and exits 2 at its timeout", () => {
     const r = createRequest(dir, { name: "later" });
-    const w = wait(r.id, "--timeout", "1");
+    const w = started(r.id, "--timeout", "1");
     expect([w.status, w.stdout.trim()]).toEqual([2, "waiting"]);
   });
 });
@@ -803,13 +839,6 @@ describe("a request asked of the coordinator (RISA-5728)", () => {
 });
 
 describe("withdrawing a request (RISA-3766)", () => {
-  const cli = (...args) =>
-    runGroup("node", [join(HERE, "../commands/session-front.ts"), "cancel", ...args], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_REQUESTS_DIR: dir, RISA_SESSIONS_DIR: join(root, "no-sessions") },
-      limit: 30,
-    });
-
   it("settles a pending request cancelled, so the dispatcher passes it and opens the next", () => {
     const a = fileRequest(dir, { name: "pin-old", now: NOW }).request;
     const b = fileRequest(dir, { name: "pin-new", now: NOW }).request;
@@ -840,28 +869,24 @@ describe("withdrawing a request (RISA-3766)", () => {
     expect(readFileSync(join(dir, `${s.id}.json`), "utf8")).toBe(before);
   });
 
-  it("prunes a cancelled request a day after, and lists a recent one", () => {
+  it("prunes a cancelled request a day after, and lists a recent one", async () => {
     const old = createRequest(dir, { name: "old", now: NOW });
     cancelRequest(dir, old.id, undefined, NOW);
     createRequest(dir, { name: "later", now: NOW + KEEP_SETTLED_MS + 1000 });
     expect(readRequests(dir).map((r) => r.id)).not.toContain(old.id);
     const recent = createRequest(dir, { name: "recent", now: Date.now() });
     cancelRequest(dir, recent.id);
-    const listed = runGroup("node", [join(HERE, "../commands/session-front.ts"), "requests"], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_REQUESTS_DIR: dir },
-      limit: 30,
-    });
+    const listed = await command(["requests"]);
     expect(listed.stdout).toContain(`${recent.id}  cancelled  backlog - recent`);
   });
 
-  it("withdraws by command, and refuses a missing or bad id with the usage", () => {
+  it("withdraws by command, and refuses a missing or bad id with the usage", async () => {
     const r = createRequest(dir, { name: "by-hand", now: Date.now() });
-    const ok = cli(r.id, "--why", "superseded");
+    const ok = await command(["cancel", r.id, "--why", "superseded"]);
     expect([ok.status, ok.stdout.trim()]).toEqual([0, `${r.id} cancelled`]);
     expect(readRequests(dir)[0]).toMatchObject({ state: "cancelled", why: "superseded" });
     for (const args of [[], ["7"], ["r1", "--nope"]]) {
-      const bad = cli(...args);
+      const bad = await command(["cancel", ...args]);
       expect(bad.status, args.join(" ")).toBe(2);
       expect(bad.stderr).toContain("session cancel <rN>");
     }
@@ -1152,20 +1177,14 @@ describe("session.sh's role (through the wrapper)", () => {
     });
   const rec = () => JSON.parse(readFileSync(join(tool, ".loops/.sessions/backlog-tides.json"), "utf8"));
 
-  it("records the role, and a later start without --role blanks it", () => {
-    const first = run(["--role", "researcher"]);
-    expect(first.status, first.stderr).toBe(0);
-    expect(rec()).toMatchObject({ kind: "backlog", role: "researcher" });
-    expect(run([]).status).toBe(0);
-    expect(rec().role).toBeUndefined();
-  });
-
-  it("states the mark at each start, never an earlier one's, and refuses it on a task or another kind (RISA-5728)", () => {
+  it("records the role and the mark each start gives, never an earlier one's, and refuses the mark on a task or another kind (RISA-5728)", () => {
     const first = run(["--role", "researcher", "--interactive"]);
     expect(first.status, first.stderr).toBe(0);
-    expect(rec().interactive).toBe(true);
+    expect(rec()).toMatchObject({ kind: "backlog", role: "researcher", interactive: true });
     expect(run(["--role", "researcher"]).status).toBe(0);
-    expect(rec().interactive).toBe(false);
+    expect(rec()).toMatchObject({ role: "researcher", interactive: false });
+    expect(run([]).status).toBe(0);
+    expect(rec().role).toBeUndefined();
     expect(run(["--role", "task", "--interactive"]).status).not.toBe(0);
     expect(run(["--kind", "inbox", "--interactive"]).status).not.toBe(0);
   });
@@ -1274,7 +1293,7 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
   });
 
   // RISA-4453: a request for the session already running it was refused, and its wait exited 1.
-  it("serves a request whose session is already live: opens nothing, tells no refusal, and its wait exits 0", () => {
+  it("serves a request whose session is already live: opens nothing, tells no refusal, and its wait exits 0", async () => {
     const { p, env, box } = project("served");
     const r = createRequest(p.requests, { name: "tides", from: "coordinator", now: NOW });
     const record = {
@@ -1292,11 +1311,8 @@ describe("the coordinator's mailbox (RISA-2230)", () => {
     );
     expect(acted).toBe(true);
     expect(box()).toHaveLength(0);
-    const w = runGroup("node", [join(HERE, "../commands/session-front.ts"), "wait", r.id, "--timeout", "0"], {
-      encoding: "utf8",
-      env: { ...process.env, RISA_REQUESTS_DIR: p.requests, RISA_SESSIONS_DIR: p.sessions },
-      limit: 30,
-    });
+    const place = { RISA_REQUESTS_DIR: p.requests, RISA_SESSIONS_DIR: p.sessions };
+    const w = await command(["wait", r.id, "--timeout", "0"], place);
     expect(w.status).toBe(0);
   });
 

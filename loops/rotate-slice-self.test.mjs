@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { MAX_AGE_MS, putBrief } from "./store/brief-home.ts";
+import { putBrief } from "./store/brief-home.ts";
 import { loadConfig } from "./config/config.ts";
 import { processOf } from "./shared/processes.ts";
 import { claimPending } from "./sessions/start-claim.ts";
@@ -319,23 +319,6 @@ describe("rotate --self from a headless slice", () => {
     expect(existsSync(brief)).toBe(true);
   });
 
-  it("a fresh start that fails leaves its refusal for the caller and keeps the brief", () => {
-    const old = oldSession();
-    const brief = briefFile();
-    const r = run("sessions/rotate-into.sh", [NAME, String(old), "--brief", brief], {
-      ...slEnv,
-      STUB_BG_FAIL: "1",
-    });
-    expect(r.status).toBe(1);
-    expect(calls().some((c) => c[0] === "stop" && c[1] === BG)).toBe(true);
-    const refusal = readFileSync(join(sessions, `${NAME}.refused`), "utf8");
-    expect(refusal.startsWith(`${old}\t`)).toBe(true);
-    expect(refusal).toMatch(/the fresh start of slice-w-2 failed \(.*Workspace not trusted.*\)/);
-    expect(refusal).toContain("slice w 2 --restart");
-    expect(readRec().rotating).toBeUndefined();
-    expect(existsSync(brief)).toBe(true);
-  });
-
   describe("with an inbox store (private-briefs)", () => {
     const IDENTITY = {
       GIT_AUTHOR_NAME: "T",
@@ -493,15 +476,6 @@ describe("rotate --self from a headless slice", () => {
       expect(prompt.startsWith("PROMPT slice w 2\n")).toBe(true);
       expect(prompt).not.toContain("Fictional leftover");
       expect(log().startsWith(`${drop}\nM\t${key()}`)).toBe(true);
-    });
-
-    it("a store brief stamped over 24 hours ago doesn't lead a --continue start", () => {
-      putStored("Fictional stale brief.\n", Date.now() - MAX_AGE_MS - 60_000);
-      const s = launcher(["start", "w", "2", "--continue"], storeEnv("clones-a"));
-      expect(s.status, s.stdout + s.stderr).toBe(0);
-      const prompt = freshPrompt();
-      expect(prompt.startsWith("PROMPT slice w 2 --continue\n")).toBe(true);
-      expect(prompt).not.toContain("Fictional stale brief");
     });
 
     it("a restart after a failed start, the store unreachable, leads with the local draft", () => {

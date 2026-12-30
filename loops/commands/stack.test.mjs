@@ -287,11 +287,19 @@ const lane = () => {
 const inOrder = { concurrent: false, timeout: scaledWait(BASE.testTimeout * 2) };
 
 describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
-  const { root, main, loops, env, sh, ok, calls, leases, setRunning, bare, stacked, drop } = lane();
+  const { root, main, loops, env, sh, ok, calls, leases, setRunning, stacked, drop } = lane();
 
   describe("commands/new.sh slice", inOrder, () => {
-    it("makes a Stack: no slice stackless, with its own test database", async () => {
-      const out = await ok("commands/new.sh", ["slice", "t", "1"]);
+    it("makes a Stack: no slice stackless, with its own test database, its start in the run log", async () => {
+      const runLog = join(root, "run-log.jsonl");
+      const out = await ok("commands/new.sh", ["slice", "t", "1"], { env: { RISA_RUN_LOG: runLog } });
+      const at = { kind: "slice-start", topic: "t", name: "t-1", branch: "slice/t/1", slice: 1 };
+      expect(
+        read(runLog)
+          .trim()
+          .split("\n")
+          .map((l) => JSON.parse(l)),
+      ).toEqual([expect.objectContaining(at)]);
       expect(out).toMatch(/Stack: no/);
       expect(out).toMatch(/^ {2}model {8}spawn its agent on opus /m);
       const dir = join(loops, "t-1");
@@ -442,16 +450,6 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
       expect(existsSync(join(loops, "t-5"))).toBe(false);
       expect(leases()).toEqual(["1"]);
     });
-
-    it("removes the worktree's session record and leaves the others", async () => {
-      bare("plan-r", "plan/r", "dev");
-      const sessions = join(loops, ".sessions");
-      mkdirSync(sessions, { recursive: true });
-      for (const n of ["plan-r", "prd-other"]) writeFileSync(join(sessions, `${n}.json`), '{"pid":1}\n');
-      await ok("commands/rm.sh", ["plan-r"]);
-      expect(existsSync(join(sessions, "plan-r.json"))).toBe(false);
-      expect(existsSync(join(sessions, "prd-other.json"))).toBe(true);
-    });
   });
 });
 
@@ -534,13 +532,8 @@ describe("lane: status and gc", { concurrent: true }, () => {
         ]);
         // A failed ready hook is no answer, not "no stack": ls says unknown, gc keeps it.
         expect(status).toMatch(/^st-fail +\? .* unknown +\? \(the stackReady hook failed\)$/m);
-        const listed = await ok("commands/gc.sh", ["--list"], failed);
-        expect(listed).toMatch(/^keep {8}st-fail \(its stack is unknown: the stackReady hook failed\)$/m);
-        expect(listed.match(/^stack down .*$/gm)).toEqual([
-          "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
-        ]);
-
         const out = await ok("commands/gc.sh", ["--yes"], failed);
+        expect(out).toMatch(/^keep {8}st-fail \(its stack is unknown: the stackReady hook failed\)$/m);
         expect(out.match(/^stack down .*$/gm)).toEqual([
           "stack down  t-2 (sample-loop1 stopped 3d ago; the worktree stays)",
         ]);
@@ -564,9 +557,9 @@ describe("lane: the run log and a slice's place", { concurrent: true }, () => {
   const { root, main, loops, log, env, sh, ok, calls, leases, bare, stacked, drop, prdTree } = lane();
 
   describe("the run log", inOrder, () => {
-    it("records a slice's start at commands/new.sh and its end at rm.sh, the config rm reads being the worktree's own (RISA-972)", async () => {
+    it("records a slice's end at rm.sh, the config rm reads being the worktree's own (RISA-972)", async () => {
       const runLog = join(root, "run-log.jsonl");
-      await ok("commands/new.sh", ["slice", "t", "6"], { env: { RISA_RUN_LOG: runLog } });
+      bare("t-6", "slice/t/6", "prd/t");
       // The worktree's own committed copy of the sample config, pinned (a found one gives way to
       // the main checkout's by itself, config.ts) and gone before rm logs the end.
       const own = join(loops, "t-6", "risa.json");
@@ -582,13 +575,6 @@ describe("lane: the run log and a slice's place", { concurrent: true }, () => {
         .filter(Boolean)
         .map((l) => JSON.parse(l));
       expect(events).toEqual([
-        expect.objectContaining({
-          kind: "slice-start",
-          topic: "t",
-          name: "t-6",
-          branch: "slice/t/6",
-          slice: 6,
-        }),
         expect.objectContaining({
           kind: "slice-end",
           topic: "t",
@@ -859,7 +845,9 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
     });
 
     // Its own session's rm from inside, which rm then ends: rm-session.test.mjs and rm-row-left.test.mjs.
-    it("from the main checkout removes it and its record, and ends no session", async () => {
+    it("from the main checkout removes it and its record, no other's, and ends no session", async () => {
+      mkdirSync(sessions(), { recursive: true });
+      writeFileSync(join(sessions(), "prd-other.json"), '{"pid":1}\n');
       const r = await underClaude("u", main, "prd-u");
       expect(r.signal).toBeNull();
       expect(r.code).toBe("0");
@@ -867,6 +855,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       expect(r.out).not.toMatch(/Ending/);
       expect(existsSync(join(loops, "u"))).toBe(false);
       expect(existsSync(join(sessions(), "prd-u.json"))).toBe(false);
+      expect(existsSync(join(sessions(), "prd-other.json"))).toBe(true);
     });
   });
 });

@@ -1,6 +1,6 @@
-// Every route answers `--help` (RISA-1955): `risa <word> --help` through bin/risa, for every
-// word and spelling in the route table, `risa <word> -h` for each word with its own help and one of
-// each kind without (that both ask for help is route-help.test.mjs's), and `install --help`
+// Every route answers `--help` (RISA-1955): `risa <word> --help` and `-h` through bin/risa for every word
+// with its own help and one of each kind without; of the others, whose help the front door prints by one
+// rule before it starts anything (cli.ts), the rule is asked for every word and spelling. And `install --help`
 // and `db migrate --help` by name, each exiting 0 with its usage on stdout. A temp project
 // (the sample config, this checkout's bin/, the loops/ files the front door and the
 // own-help commands reach, copyLoops and copyBacklog), a temp HOME, RISA_MACHINE_CONFIG in
@@ -24,6 +24,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { findRoute, helpAsked } from "./route.ts";
 import { routes } from "./routes.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -201,11 +202,13 @@ describe("every route answers --help and -h", () => {
   it(
     `help from the help text, starting nothing: ${lineWords.join(", ")}`,
     () => {
+      for (const word of lineWords)
+        for (const flag of FLAGS) {
+          const route = findRoute(word);
+          expect(route && helpAsked(route, [flag]), `${word} ${flag}`).toBe(true);
+        }
       const f = fixture({ stub: true });
-      const runs = [
-        ...lineWords.map((word) => [word, "--help"]),
-        ...[...ofEachKind].map((word) => [word, "-h"]),
-      ];
+      const runs = [...ofEachKind].flatMap((word) => FLAGS.map((flag) => [word, flag]));
       for (const res of runAll(f, runs)) {
         const word = res.args[0];
         const what = `${word} ${res.args[1]}`;

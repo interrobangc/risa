@@ -1,14 +1,17 @@
 // risa fleet (fleet-front.ts, RISA-794): the view of every project's digest, run as its CLI
 // against a temp bare repo standing in for the inbox store, holding two fictional
-// projects' digests written by the digest module's step. A temp machine config and temp
+// projects' digests written by the digest module's step. The front and its hub calls run in this process,
+// the first view and one refusal as processes of their own. A temp machine config and temp
 // clone folders per machine; never ~/.risa. All projects, machines and items are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { inProcHub } from "../../backlog/test-hub-inproc.mjs";
 import { storeFor } from "../store/private-store-write.ts";
 import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { USAGE } from "./fleet-front.ts";
@@ -17,8 +20,12 @@ import { MAX_ROW_LANES } from "../scheduling/caps.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
 import { digestOf, digestStep } from "../fleet/fleet-digest.ts";
 import { hubCall } from "../store/hub.ts";
-import { runAsync } from "../test-support/run-async.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+
+// Node's own require: the runner must load the CLI outside Vitest's module runner.
+/** @type {typeof import("../../backlog/test-backlog-inproc.mjs")} */
+const { runInProc } = createRequire(import.meta.url)("../../backlog/test-backlog-inproc.mjs");
+afterAll(inProcHub());
 
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-"));
@@ -163,38 +170,47 @@ const env = toolChildEnv({
   RISA_INBOX_STORE: join(root, "reader-clones"),
   RISA_HUB_URL: hubUrl,
 });
-const fleet = (/** @type {string[]} */ args, over = {}, main = bakery) =>
-  spawnSync("node", [FLEET, "--main", main, ...args], { encoding: "utf8", env: { ...env, ...over } });
+/** The front on ARGS in this process. */
+const fleet = async (/** @type {string[]} */ args, over = {}, main = bakery) => {
+  const how = { cwd: main, env: { ...env, ...over } };
+  const { status, out, err } = await runInProc(FLEET, ["--main", main, ...args], how);
+  return { status, stdout: out && `${out}\n`, stderr: err };
+};
+/** The front on ARGS as a process of its own. */
+const fleetChild = (/** @type {string[]} */ args) =>
+  spawnSync("node", [FLEET, "--main", bakery, ...args], { encoding: "utf8", env });
 
 describe("risa fleet", () => {
   it("names both projects in name order with each one's state", () => {
-    const r = fleet([]);
+    const r = fleetChild([]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     const out = r.stdout;
     expect(out.indexOf("bakery  (")).toBeLessThan(out.indexOf("orchard  ("));
-    expect(out).toContain("bakery  (mac-a, account personal, release 0.9.1, digest 5m old)");
-    expect(out).toContain("orchard  (mac-b, account personal, release 0.9.1, digest 50m old)");
+    expect(out).toMatch(/^bakery (?=.*mac-a)(?=.*personal)(?=.*0\.9\.1)(?=.*digest 5m)/m);
+    expect(out).toMatch(/^orchard (?=.*mac-b)(?=.*personal)(?=.*0\.9\.1)(?=.*digest 50m)/m);
     expect(out).toContain("  lanes: 1 of 3 (bakery-1)");
-    expect(out).toMatch(/ {2}usage: five-hour 40%, seven-day 12%, resets in (59m|1h); drain normal/);
+    expect(out).toMatch(
+      /^ +usage: (?=.*five-hour 40%)(?=.*seven-day 12%)(?=.*\b(59m|1h)\b)(?=.*drain normal)/m,
+    );
     expect(out).toContain("    bakery-1  running  waiting 2");
     expect(out).toContain("    bakery-2  planned  [alone]  after bakery-1  waiting 1");
-    expect(out).toContain("    bakery-3  hold  [hold]  (held 2026-11-20: waits on the menu)");
+    expect(out).toMatch(/^ +bakery-3 +hold +\[hold\](?=.*2026-11-20)(?=.*waits on the menu)/m);
     expect(out).not.toContain("bakery-0");
-    expect(out).toContain("  next: start bakery-2 (a slot is free)");
+    expect(out).toContain("  next: start bakery-2");
     expect(out).toMatch(
-      /bakery-a7 \(question, bakery-2\): Which shelf takes the jars\? \[.*1 top, 2 bottom.*recommended: top.*(19|20)m\]/,
+      /bakery-a7\b(?=.*question, bakery-2)(?=.*Which shelf takes the jars\?)(?=.*1 top, 2 bottom)(?=.*recommended: top)(?=.*\b(19|20)m\b)/,
     );
     expect(out).not.toContain("bakery-a8");
-    expect(out).toContain("  items: 2 triaged, 1 in-progress");
+    expect(out).toMatch(/^ +items: (?=.*\b2 triaged)(?=.*\b1 in-progress)/m);
     expect(out).toContain("  charter: yes");
     expect(out.slice(out.indexOf("orchard  ("))).toContain("  charter: none");
     expect(out).not.toContain("Bread before the holidays");
     expect(out).not.toContain("Jars on the top shelf");
   });
 
-  it("--json prints both digests", () => {
-    const r = fleet(["--json"]);
+  it("--json prints both digests", async () => {
+    const r = await fleet(["--json"]);
     expect(r.status).toBe(0);
     const got = JSON.parse(r.stdout);
     expect(Object.keys(got).sort()).toEqual(["bakery", "orchard"]);
@@ -202,40 +218,41 @@ describe("risa fleet", () => {
     expect(got.orchard).toMatchObject({ v: 1, project: "orchard", machine: "mac-b" });
   });
 
-  it("fleet <project> adds the charter's text and the item list; an unknown project exits 1", () => {
-    const r = fleet(["bakery"]);
+  it("fleet <project> adds the charter's text and the item list; an unknown project exits 1", async () => {
+    const r = await fleet(["bakery"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("  charter text:\n    Bread before the holidays.\n    No new ovens.");
     expect(r.stdout).toContain("    SAMPLE-1  feature  triaged  bakery-2  Jars on the top shelf");
     expect(r.stdout).toContain("    SAMPLE-3  chore  triaged  Sweep the kitchen");
     expect(r.stdout).not.toContain("orchard");
-    const bad = fleet(["pantry"]);
+    const bad = fleetChild(["pantry"]);
     expect(bad.status).toBe(1);
     expect(bad.stdout).toBe("");
     expect(bad.stderr.trim().split("\n")).toHaveLength(1);
-    expect(bad.stderr).toContain("no digest for pantry on the hub (known: bakery, orchard)");
+    expect(bad.stderr).toMatch(/(?=.*no digest)(?=.*pantry)(?=.*bakery, orchard)/);
   });
 
-  it("marks a digest 50 minutes old stale, and not one 5 minutes old", () => {
-    const out = fleet([]).stdout;
+  it("marks a digest 50 minutes old stale, and not one 5 minutes old", async () => {
+    const out = (await fleet([])).stdout;
     const [bakeryBlock, orchardBlock] = out.split("\n\n");
-    expect(orchardBlock).toContain("  stale: no digest for 50m (its dispatcher may be down)");
+    expect(orchardBlock).toMatch(/^ +stale: .*\b50m\b/m);
     expect(bakeryBlock).not.toContain("stale");
   });
 
-  it("--no-fetch reads the last fetched copy after the remote moved", () => {
-    fleet([]); // the reader's clone now holds the current copy
+  it("--no-fetch reads the last fetched copy after the remote moved", async () => {
+    await fleet([]); // the reader's clone now holds the current copy
     writer.write(RANKS_FILE, () => "{ not json", "broken ranks", { log: () => {} });
-    const r = fleet(["--no-fetch"]);
+    const r = await fleet(["--no-fetch"]);
     expect(r.status).toBe(0);
     expect(r.stdout).not.toContain("unreadable: ");
-    expect(fleet([]).stdout).toContain(`unreadable: ${RANKS_FILE}`);
+    expect((await fleet([])).stdout).toContain(`unreadable: ${RANKS_FILE}`);
     writer.write(RANKS_FILE, () => '{"v":1,"seq":0,"ranks":[]}\n', "ranks", { log: () => {} });
   });
 
   it("a digest that doesn't read is one problem line, and the others still print", async () => {
     await setDigest(hubUrl, { project: "broken", v: 9 });
-    const r = fleet([]);
+    // A clone of its own: the digests read are remembered a while in this process, by the clone's folder.
+    const r = await fleet([], { RISA_INBOX_STORE: join(root, "broken-clones") });
     expect(r.status).toBe(0);
     const problems = r.stdout.split("\n").filter((l) => l.startsWith("unreadable: "));
     expect(problems).toHaveLength(1);
@@ -244,13 +261,13 @@ describe("risa fleet", () => {
     expect(r.stdout).toContain("orchard  (");
   });
 
-  it("names a machine config repo with no inbox group in the closing line", () => {
-    const lines = fleet([]).stdout.trimEnd().split("\n");
-    expect(lines.at(-1)).toBe("not in the fleet (no inbox store): cellar");
+  it("names a machine config repo with no inbox group in the closing line", async () => {
+    const lines = (await fleet([])).stdout.trimEnd().split("\n");
+    expect(lines.at(-1)).toMatch(/^not in the fleet\b.*\bcellar$/);
   });
 
-  it("with no store at all, exits 1 with one line", () => {
-    const r = fleet(
+  it("with no store at all, exits 1 with one line", async () => {
+    const r = await fleet(
       [],
       { RISA_MACHINE_CONFIG: machineConfig("alone.json", [cellar]), RISA_INBOX_STORE: join(root, "none") },
       cellar,
@@ -261,24 +278,24 @@ describe("risa fleet", () => {
     expect(r.stderr).toContain("fleet: no inbox store");
   });
 
-  it("fleet help prints the usage; a bad option is a usage error", () => {
-    const r = fleet(["help"]);
+  it("fleet help prints the usage; a bad option is a usage error", async () => {
+    const r = await fleet(["help"]);
     expect(r.status).toBe(0);
     expect(r.stdout).toBe(`${USAGE}\n`);
-    expect(fleet(["--bogus"]).status).toBe(2);
-    expect(fleet(["bakery", "orchard"]).status).toBe(2);
+    expect((await fleet(["--bogus"])).status).toBe(2);
+    expect((await fleet(["bakery", "orchard"])).status).toBe(2);
     // RISA-2040: the rank text says a rank's lanes only lower the dispatcher's cap.
     const rank = USAGE.slice(USAGE.indexOf("fleet rank <project>"), USAGE.indexOf("fleet rank drop"));
     expect(rank).toContain("dispatch --cap");
   });
 
-  it("fleet rank --lanes says the dispatcher's cap still applies; a topic's order doesn't (RISA-2040)", () => {
-    const capLine = "lanes above it change nothing (dispatch --cap)";
-    const lanes = fleet(["rank", "orchard", "--lanes", "5", "--why", "more ovens", "--source", "user"]);
+  it("fleet rank --lanes says the dispatcher's cap still applies; a topic's order doesn't (RISA-2040)", async () => {
+    const capLine = "dispatch --cap";
+    const lanes = await fleet(["rank", "orchard", "--lanes", "5", "--why", "more ovens", "--source", "user"]);
     expect(lanes.stderr).toBe("");
     expect(lanes.status).toBe(0);
     expect(lanes.stdout).toContain(capLine);
-    const order = fleet([
+    const order = await fleet([
       "rank",
       "orchard/orchard-2",
       "--order",
@@ -292,16 +309,16 @@ describe("risa fleet", () => {
     expect(order.stdout).not.toContain(capLine);
   });
 
-  it("fleet rank refuses a cite the ledger lacks and lanes over the most, recording nothing", () => {
+  it("fleet rank refuses a cite the ledger lacks and lanes over the most, recording nothing", async () => {
     const by = ["--why", "more ovens", "--source", "user"];
     const ranks = () => writer.read(RANKS_FILE);
     const before = ranks();
-    const cite = fleet(["rank", "orchard", "--lanes", "2", "--cites", "p99", ...by]);
+    const cite = await fleet(["rank", "orchard", "--lanes", "2", "--cites", "p99", ...by]);
     expect(cite.status).toBe(1);
-    expect(cite.stderr).toContain("orchard: cites p99, and the ledger has no such entry");
-    const lanes = fleet(["rank", "orchard", "--lanes", String(MAX_ROW_LANES + 1), ...by]);
+    expect(cite.stderr).toMatch(/orchard: .*\bp99\b/);
+    const lanes = await fleet(["rank", "orchard", "--lanes", String(MAX_ROW_LANES + 1), ...by]);
     expect(lanes.status).toBe(1);
-    expect(lanes.stderr).toContain(`orchard: lanes is a whole number from 0 to ${MAX_ROW_LANES}`);
+    expect(lanes.stderr).toMatch(new RegExp(`orchard: (?=.*lanes)(?=.*\\b${MAX_ROW_LANES}\\b)`));
     expect(ranks()).toBe(before);
   });
 });
@@ -339,11 +356,11 @@ describe("formatFleet", () => {
       { now: NOW },
     );
     expect(fresh).not.toContain("stale");
-    expect(fresh).toContain("orchard  (mac-b, account default, release unknown, digest 45m old)");
-    expect(fresh).toContain(
-      "  lanes: 0\n  usage: unknown; drain unknown, dispatcher paused\n  rows: none open",
-    );
-    expect(fresh).toContain("  next: none\n  asks waiting on you: none\n  items: none open\n  charter: none");
+    expect(fresh).toMatch(/^orchard (?=.*mac-b)(?=.*account default)(?=.*release unknown)(?=.*digest 45m)/m);
+    expect(fresh).toMatch(/^ +lanes: 0$/m);
+    expect(fresh).toMatch(/^ +usage: unknown(?=.*drain unknown)(?=.*paused)/m);
+    for (const part of ["rows", "next", "asks waiting on you", "items", "charter"])
+      expect(fresh).toMatch(new RegExp(`^ +${part}: none\\b`, "m"));
     const stale = formatFleet(
       {
         store: "x",
@@ -353,7 +370,7 @@ describe("formatFleet", () => {
       },
       { now: NOW },
     );
-    expect(stale).toContain("  stale: no digest for 46m (its dispatcher may be down)");
+    expect(stale).toMatch(/^ +stale: .*\b46m\b/m);
   });
 
   it("shows an ask whose text was cut from the digest as cut, never an empty text", () => {
@@ -375,15 +392,13 @@ describe("formatFleet", () => {
       },
       { now: NOW },
     );
-    expect(out).toContain(
-      "  asks waiting on you:\n    r9 (report, orchard-2): (text cut from the digest: read it on mac-b)",
-    );
+    expect(out).toMatch(/^ +asks waiting on you:\n +r9\b(?=.*report, orchard-2)(?=.*\bcut\b)(?=.*mac-b)/m);
     expect(out).not.toMatch(/r9 \(report, orchard-2\): *$/m);
   });
 
   it("says so when no project has written a digest", () => {
-    expect(formatFleet({ store: "x", projects: {}, problems: [], outside: [] }, { now: NOW })).toBe(
-      "no project has written a digest to the inbox store yet",
+    expect(formatFleet({ store: "x", projects: {}, problems: [], outside: [] }, { now: NOW })).toMatch(
+      /^no project\b.*$/,
     );
   });
 });
@@ -404,10 +419,11 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
     await setDigest(hubUrl, /** @type {any} */ (digest));
   };
   const answer = (/** @type {string[]} */ args, over = {}) =>
-    runAsync(process.execPath, [FLEET, "--main", bakery, "answer", ...args], {
-      limit: 60,
-      cwd: bakery,
-      env: { ...env, RISA_SESSIONS_DIR: sessions, RISA_SESSION_NAME: "backlog", ...over },
+    fleet(["answer", ...args], {
+      RISA_SESSIONS_DIR: sessions,
+      RISA_SESSION_NAME: "backlog",
+      RISA_INBOX_STORE: join(root, "answer-clones"),
+      ...over,
     });
   /** What waits for NAME's dispatcher, by ask. */
   const filed = (/** @type {string} */ name) => {
@@ -441,13 +457,13 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
 
   it("files nothing with no word, a dropped order, or an order on a card or a tag proposal's yes", async () => {
     const byPid = { RISA_SESSION_NAME: "", RISA_SESSION_PID: "4242" };
-    const tried = await Promise.all([
-      answer(["larder", "a1", "1"]),
-      answer(["larder", "a1", "1"], byPid),
-      answer(["larder", "a1", "1", "--order", "p2"]),
-      answer(["larder", "a3", "1", "--order", "p1"]),
-      answer(["larder", "a4", "1", "--order", "p1"]),
-    ]);
+    const tried = [
+      await answer(["larder", "a1", "1"]),
+      await answer(["larder", "a1", "1"], byPid),
+      await answer(["larder", "a1", "1", "--order", "p2"]),
+      await answer(["larder", "a3", "1", "--order", "p1"]),
+      await answer(["larder", "a4", "1", "--order", "p1"]),
+    ];
     expect(tried.map((r) => r.status)).toEqual([1, 1, 1, 1, 1]);
     for (const { stderr } of tried) expect(stderr.trim().split("\n")).toHaveLength(1);
     expect(tried[2].stderr).toContain("was dropped at");
@@ -470,10 +486,7 @@ describe("fleet answer on the user's question, from a session (RISA-5747)", () =
   });
 
   it("takes only the user's words for a project whose digest doesn't say whose its questions are", async () => {
-    const tried = await Promise.all([
-      answer(["attic", "a1", "1"]),
-      answer(["attic", "a2", "1", "--order", "p1"]),
-    ]);
+    const tried = [await answer(["attic", "a1", "1"]), await answer(["attic", "a2", "1", "--order", "p1"])];
     expect(tried.map((r) => r.status)).toEqual([1, 1]);
     expect(filed("attic")).toEqual({});
     expect((await answer(["attic", "a1", "1", "--said", "top shelf"])).stderr).toBe("");

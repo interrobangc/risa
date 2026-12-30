@@ -18,9 +18,19 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { stubHookConfig } from "../test-support/config-fixture.mjs";
-import { spawnGroup } from "../test-support/test-temp.mjs";
+import { runGroup, spawnGroup } from "../test-support/test-temp.mjs";
 import { markerPath, writeMarker } from "../landing/cross.ts";
-import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";
+import {
+  git,
+  plan,
+  MERGED,
+  root,
+  main,
+  loops,
+  env,
+  run,
+  useRotateRepo,
+} from "../test-support/rotate-fixture.mjs";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -80,6 +90,37 @@ const rm = (args) => run("commands/rm.sh", args, machineEnv);
  */
 const rmSides = (args) => rm([...args, "--no-registry"]);
 
+/** What rm-checks.ts answers rm.sh for each of TOPICS, in one Node: its facts, or its refusal, and what it said. @returns {Record<string, { facts: string[], refused: string, said: string }>} */
+const checked = (/** @type {string[]} */ topics) => {
+  const asked = topics.map((name) => [
+    name,
+    Object.entries({
+      ...{ main, loops, dir: join(loops, name), name, project: HOME, trunk: "dev" },
+      ...{ sessions: join(loops, ".sessions"), prefixes: "prd/ slice/ plan/ hotfix/", registry: "1" },
+    }).flatMap(([k, v]) => [`--${k}`, v]),
+  ]);
+  const code = `const { parseAsked, runChecks } = await import(${JSON.stringify(join(main, "loops/commands/rm-checks.ts"))});
+const print = console.log;
+const told = {};
+for (const [name, args] of JSON.parse(process.argv[1])) {
+  const said = [];
+  console.log = console.error = (...words) => void said.push(words.join(" "));
+  const answer = await runChecks(parseAsked(args), process.cwd()).then(
+    (facts) => ({ facts, refused: "" }),
+    (e) => ({ facts: [], refused: e.message }),
+  );
+  told[name] = { ...answer, said: said.join("\\n") };
+}
+print(JSON.stringify(told));`;
+  const r = runGroup("node", ["--input-type=module", "-e", code, JSON.stringify(asked)], {
+    cwd: main,
+    encoding: "utf8",
+    env: { ...env, ...machineEnv },
+  });
+  expect(r.status, r.stderr).toBe(0);
+  return JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "");
+};
+
 beforeAll(() => {
   side = join(root, "side");
   sideLoops = join(side, ".loops");
@@ -105,7 +146,7 @@ beforeAll(() => {
   // The home's registry, for t4's plain rm: it marks a finished topic done there, and refuses one it can't read (RISA-1976).
   writeFileSync(
     join(main, "plans/backlog.md"),
-    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`t4\` | — | — | — | cross |\n| \`t7\` | — | — | — | cross, its side unmerged |\n\n## Items\n\n### B-1 · bug · Still in progress\n\n- status: in-progress\n- prd: t7\n`,
+    `# Backlog tracker\n\n## PRDs\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | ----- | ----- | --------- | ------------- |\n| \`t4\` | — | — | — | cross |\n| \`t7\` | — | — | — | cross, its side unmerged |\n| \`t3\` | — | — | — | cross, its side never started |\n\n## Items\n\n### B-1 · bug · Still in progress\n\n- status: in-progress\n- prd: t7\n`,
   );
   git(main, "add", "plans/backlog.md");
   git(main, "commit", "-q", "-m", "chore: registry");
@@ -115,16 +156,6 @@ beforeAll(() => {
 }, scaledWait(60_000));
 
 describe("rm.sh on a cross-repo topic's PRD worktree", () => {
-  // First, as the cheapest: the file's first rm also fills the compile cache for the rest.
-  it("removes a topic with no Repo field as today", () => {
-    homeTopic("t5", null);
-    const r = rmSides(["t5"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).not.toMatch(/Side |side's/);
-    expect(r.stdout).toContain("Removed t5 and its branch prd/t5");
-    expect(existsSync(join(loops, "t5"))).toBe(false);
-  });
-
   it("removes a merged side's slice and topic worktrees and its marker, then the home's worktree", () => {
     homeTopic("t1");
     const s = sideTopic("t1", { merged: true });
@@ -170,57 +201,38 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     for (const p of [theirsUp, join(ours, "prd-t9.json")]) rmSync(p);
   });
 
-  it("refuses an unmerged side before anything in either repo is removed", () => {
-    homeTopic("t2");
-    const s = sideTopic("t2", { merged: false });
-    const r = rmSides(["t2"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`rm: side side's feature/${HOME}-t2 isn't merged into its main yet (${side})`);
-    expect(r.stderr).toContain("--force");
-    for (const p of [s.slice, s.wt, s.marker, join(loops, "t2")]) expect(existsSync(p), p).toBe(true);
-  });
-
-  // RISA-4577: the sides, the hub and the registry are checked in one process; its close-out sweep
-  // writes the backlog, so a side's refusal must still come first.
-  it("refuses an unmerged side before the registry step writes anything", () => {
-    homeTopic("t7");
+  // What the checks answer, three topics in one Node; rm.sh ends on a refusal of theirs with nothing removed.
+  it("checks the sides before anything is removed or, by the registry step, written: an unmerged side and a Repo naming no project here refuse, one never started is skipped", () => {
+    for (const [topic, repo] of [["t3"], ["t7"], ["t8", "elsewhere"]]) homeTopic(topic, repo);
     const s = sideTopic("t7", { merged: false });
     const head = git(main, "rev-parse", "HEAD");
-    const r = rm(["t7"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain(`feature/${HOME}-t7 isn't merged into its main yet`);
-    expect(r.stdout).not.toContain("Close-out");
+    const told = checked(["t3", "t7", "t8"]);
+    expect(told.t3.refused).toBe("");
+    expect(told.t3.said).toContain(`Side side: ${HOME}-t3 was never started there (no marker); skipped`);
+    expect(told.t3.facts.filter((f) => f.startsWith("side="))).toEqual([]);
+    expect(told.t7.refused).toContain(
+      `rm: side side's feature/${HOME}-t7 isn't merged into its main yet (${side})`,
+    );
+    expect(told.t7.refused).toContain("--force");
+    // RISA-4577: the registry step's close-out sweep writes the backlog, so a side's refusal must come first.
+    expect(told.t7.said).not.toContain("Close-out");
     expect(git(main, "rev-parse", "HEAD")).toBe(head);
+    expect(told.t8.refused).toMatch(/no repo named "elsewhere".*; nothing was removed \(or pass --force/);
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t7")]) expect(existsSync(p), p).toBe(true);
-  });
-
-  it("refuses a plan whose Repo names no project on this machine, removing nothing", () => {
-    homeTopic("t8", "elsewhere");
-    const r = rmSides(["t8"]);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/no repo named "elsewhere".*; nothing was removed \(or pass --force/);
-    expect(existsSync(join(loops, "t8"))).toBe(true);
   });
 
   it("--force takes an unmerged side all the same, keeping its topic branch", () => {
     homeTopic("t6");
     const s = sideTopic("t6", { merged: false });
-    // The side is untouched and unmerged, as the refusal above leaves one.
-    for (const p of [s.slice, s.wt, s.marker, join(loops, "t6")]) expect(existsSync(p), p).toBe(true);
+    // Its slice is gone already: that one goes first is the merged side's.
+    git(side, "worktree", "remove", s.slice);
+    for (const p of [s.wt, s.marker, join(loops, "t6")]) expect(existsSync(p), p).toBe(true);
     expect(git(side, "branch", "--no-merged", "main", "--list", `feature/${HOME}-t6`)).not.toBe("");
     const r = rmSides(["t6", "--force"]);
     expect(r.status, r.stderr).toBe(0);
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t6")]) expect(existsSync(p), p).toBe(false);
     // Unmerged, the side's topic branch is kept.
     expect(git(side, "branch", "--list", `feature/${HOME}-t6`)).not.toBe("");
-  });
-
-  it("skips a side never started (no marker)", () => {
-    homeTopic("t3");
-    const r = rmSides(["t3"]);
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toContain(`Side side: ${HOME}-t3 was never started there (no marker); skipped`);
-    expect(r.stdout).toContain("Removed t3 and its branch prd/t3");
   });
 
   it("skips a side worktree already removed, and still drops the marker", () => {

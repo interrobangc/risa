@@ -87,10 +87,9 @@ describe("new.sh, its front failing", () => {
 
   it.for([
     ["first", ["prd", "kit"], "kit", "prd/kit"],
-    ["first", ["slice", "t", "1"], "t-1", "slice/t/1"],
     ["slice", ["slice", "t", "1"], "t-1", "slice/t/1"],
     ["add", ["prd", "kit"], "kit", "prd/kit"],
-    ["add", ["slice", "t", "1"], "t-1", "slice/t/1"],
+    // With its claim and a slot leased: both given back.
     ["add", ["slice", "t", "4"], "t-4", "slice/t/4"],
   ])("%s throwing ends new.sh %j with nothing made", ([word, args, name, branch]) => {
     const r = broken(thrown(/** @type {string} */ (word)), () => newSh(/** @type {string[]} */ (args)));

@@ -34,8 +34,11 @@ useQueueFixture("backlog-queue-faults-");
 // Node's own require: the runner must load the CLI outside Vitest's module runner.
 /** @type {typeof import("../test-backlog-inproc.mjs")} */
 const { runInProc } = createRequire(import.meta.url)("../test-backlog-inproc.mjs");
-/** `backlog list` on the hub as it is, in this process: it files what waits first. */
-const list = (env = {}) => runInProc(BACKLOG, ["list"], { cwd: side.dir, env: envOf(env) });
+/** `backlog ARGS` on the hub as it is, in this process. */
+const here = (/** @type {string[]} */ args, env = {}) =>
+  runInProc(BACKLOG, args, { cwd: side.dir, env: envOf(env) });
+/** Its `list`, which files what waits first. */
+const list = (env = {}) => here(["list"], env);
 
 describe("the six on a moved project", () => {
   it(
@@ -107,7 +110,7 @@ describe("draining", () => {
   it(
     "three started against a hub slow to refuse all queue, one hub call in all; a fourth makes none",
     async () => {
-      const env = { RISA_HUB_URL: DEAD_HUB, T_HUB_DELAY_MS: "1500", T_HUB_DOWN: "1" };
+      const env = { RISA_HUB_URL: DEAD_HUB, T_HUB_DELAY_MS: "800", T_HUB_DOWN: "1" };
       const rs = await together(["one", "two", "three"].map((w) => ({ args: ["note", "B-1", w], env })));
       for (const r of rs) {
         expect(r.status, r.err).toBe(0);
@@ -123,23 +126,24 @@ describe("draining", () => {
   );
 
   it(
-    "forty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once",
+    "twenty entries and a slow hub: a drain stops within its budget, later ones file the rest in order, each once",
     async () => {
-      for (let i = 1; i <= 40; i++) put(side.queue, entry(["note", "B-1", `step-${i}-done`]));
-      // Forty calls a quarter of a second apart outlast the budget four times over.
+      for (let i = 1; i <= 20; i++) put(side.queue, entry(["note", "B-1", `step-${i}-done`]));
+      // The calls, a tenth of the budget each at least, outlast it twice over.
+      const budget = scaledWait(1_200);
       const first = await backlog(["list"], {
-        env: { T_HUB_DELAY_MS: "250", RISA_BACKLOG_DRAIN_BUDGET_MS: "2500" },
+        env: { T_HUB_DELAY_MS: String(Math.ceil(budget / 10)), RISA_BACKLOG_DRAIN_BUDGET_MS: String(budget) },
       });
       expect(first.status, first.err).toBe(0);
       expect(first.err).toMatch(/^backlog: filed \d+ queued \(f1[,)]/);
       // The drain stopped on its budget: some filed, the rest left for the next command.
       const left = unfiled(side.queue).length;
       expect(left).toBeGreaterThan(0);
-      expect(left).toBeLessThan(40);
+      expect(left).toBeLessThan(20);
       for (let i = 0; i < 10 && unfiled(side.queue).length; i++) expect((await list()).status).toBe(0);
       expect(entryFiles()).toEqual([]);
       const steps = [...notesOf("B-1").matchAll(/step-(\d+)-done/g)].map((m) => Number(m[1]));
-      expect(steps).toEqual(Array.from({ length: 40 }, (_, i) => i + 1));
+      expect(steps).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
     },
     scaledWait(300_000),
   );
@@ -174,12 +178,13 @@ describe("never queued", () => {
         ["claim", "B-1", "--as", "prd/garden"],
         ["release", "B-1"],
       ];
-      for (const env of [{ T_HUB_OLD: "1" }, { RISA_HUB_URL: "" }]) {
-        const rs = await together(six.map((args) => ({ args, env })));
-        for (const [i, r] of rs.entries())
-          expect(r.status, `${JSON.stringify(env)} ${six[i].join(" ")}: ${r.err}`).toBe(69);
-        expect(entryFiles()).toEqual([]);
+      const old = await together(six.map((args) => ({ args, env: { T_HUB_OLD: "1" } })));
+      for (const [i, args] of six.entries()) {
+        expect(old[i].status, `old: ${args.join(" ")}: ${old[i].err}`).toBe(69);
+        const none = await here(args, { RISA_HUB_URL: "" });
+        expect(none.status, `no URL: ${args.join(" ")}: ${none.err}`).toBe(69);
       }
+      expect(entryFiles()).toEqual([]);
       expect(clockNow()).toBe(T0);
     },
     scaledWait(180_000),

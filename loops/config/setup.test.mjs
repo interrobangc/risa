@@ -1,5 +1,5 @@
-// risa config migrate, risa init and risa config check (loops/config/setup.ts), through
-// bin/risa or its cli, on temp repos (makeRepo's, or a bare git repo): the move to the
+// risa config migrate, risa init and risa config check (loops/config/setup.ts), each
+// through bin/risa once or twice and else its cli in this process, on temp repos (makeRepo's, or a bare git repo): the move to the
 // .risa folder form, a new project's files, each refusal exiting 2 with one line and
 // changing nothing, and the check naming the file it checked. Every machine config here
 // is a temp file, none the machine's; a release folder is under a temp HOME.
@@ -42,8 +42,15 @@ const env = { ...base, RISA_MACHINE_CONFIG: machine };
 
 const git = (/** @type {string} */ cwd, /** @type {string[]} */ ...a) =>
   execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-const run = (/** @type {string} */ cwd, /** @type {string[]} */ args, extra = {}) =>
+/** The command itself. */
+const start = (/** @type {string} */ cwd, /** @type {string[]} */ args, extra = {}) =>
   spawnSync(RISA, args, { cwd, encoding: "utf8", env: { ...env, ...extra } });
+/** The command's work in this process: its status and what it would print, as `start` gives them. */
+const run = (/** @type {string} */ cwd, /** @type {string[]} */ args) => {
+  const { out, err, code } = cli(args, cwd);
+  const lines = (/** @type {string[]} */ l) => l.map((x) => `${x}\n`).join("");
+  return { status: code, stdout: lines(out), stderr: lines(err) };
+};
 /** The repo's state: status, staged names, HEAD, and every file's text under the root. */
 const state = (/** @type {string} */ root) =>
   [
@@ -102,7 +109,7 @@ describe("risa config migrate", () => {
 
   it("moves the config and the named files into the folder, staged, not committed", () => {
     const root = oldRepo();
-    const r = run(root, ["config", "migrate"]);
+    const r = start(root, ["config", "migrate"]);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     expect(r.stdout).toContain(`moved ${CONFIG_NAME} → ${CONFIG_DIR}/${CONFIG_FILE}`);
@@ -200,7 +207,7 @@ describe("risa init", () => {
 
   it("writes a config that loads, and a backlog the backlog tool reads", () => {
     const root = fresh();
-    const r = run(root, args);
+    const r = start(root, args);
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
     for (const rel of Object.keys(initFiles({ name: "acme" })))
@@ -210,6 +217,7 @@ describe("risa init", () => {
     expect(git(root, "rev-list", "--all", "--count")).toBe("0");
     const check = configCheck(root);
     expect(check.stderr).toBe("");
+    expect(check.stdout).toBe(`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}\n`);
     expect(check.status).toBe(0);
     const { config } = loadConfig({ path: join(root, CONFIG_DIR, CONFIG_FILE) });
     expect(config.backlog.idPrefix).toBe("ACME");
@@ -236,7 +244,6 @@ describe("risa init", () => {
     const check = `node -e 'console.log("args:", JSON.stringify(process.argv.slice(1)))'`;
     expect(run(root, ["init", "--name", "acme", "--check", check]).status).toBe(0);
     const at = { ...env, RISA_CONFIG: join(root, CONFIG_DIR) };
-    expect(configCheck(root).status).toBe(0);
     const project = loadConfig({ path: join(root, CONFIG_DIR, CONFIG_FILE) });
     expect(project.config.paths.tierData).toBe(`${CONFIG_DIR}/tiers.json`);
     expect(project.config.paths.checkPlanRules).toBe(`${CONFIG_DIR}/check-plan.json`);
@@ -424,10 +431,6 @@ describe("risa init", () => {
       plan: "plan/",
       hotfix: "hotfix/",
     });
-    const check = configCheck(root);
-    expect(check.stderr).toBe("");
-    expect(check.stdout).toBe(`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}\n`);
-    expect(check.status).toBe(0);
   });
 
   it.each(
@@ -455,7 +458,7 @@ describe("risa init", () => {
 
   it("refuses a bad --name with the loader's line, writing nothing", () => {
     const root = fresh();
-    const r = run(root, ["init", "--name", "acme_corp"]);
+    const r = start(root, ["init", "--name", "acme_corp"]);
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/^risa init: \.risa\/config\.json: name: must be a lowercase name/);
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
@@ -491,7 +494,7 @@ describe("risa config check", () => {
       `config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}`,
     ]);
     // Through bin/risa, RISA_CONFIG naming it.
-    const r = run(root, ["config", "check"], { RISA_CONFIG: join(root, CONFIG_DIR) });
+    const r = start(root, ["config", "check"], { RISA_CONFIG: join(root, CONFIG_DIR) });
     expect(r.stderr).toBe("");
     expect(r.stdout).toBe(`config ok: ${join(root, CONFIG_DIR, CONFIG_FILE)}\n`);
     expect(r.status).toBe(0);
