@@ -44,6 +44,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkoutRoot, ConfigError, loadConfig } from "../config/config.ts";
+import { gitMissingPath } from "../shared/is-main.mjs";
 import { exclude, pull, save, status, withCopies } from "./plan-copy.ts";
 import { PLAN_KINDS, planFile, planHome } from "./plan-home.ts";
 
@@ -56,13 +57,18 @@ type AsideOpts = Opts & { configFile?: string };
 const git = (dir: string, args: string[]): string =>
   execFileSync("git", ["-C", dir, ...args], {
     encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
     stdio: ["ignore", "pipe", "pipe"],
     maxBuffer: 64 * 1024 * 1024,
   });
 const show = (dir: string, ref: string, rel: string) => {
   try {
     return git(dir, ["show", `${ref}:${rel}`]);
-  } catch {
+  } catch (e) {
+    const why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    // A trunk never fetched, or a repo with no commit yet, holds no file either.
+    if (!gitMissingPath(why) && !/^fatal: invalid object name '/m.test(why))
+      console.error(`plan-sync: reading ${rel} at ${ref} failed: ${why.split("\n").at(-1)}`);
     return null;
   }
 };

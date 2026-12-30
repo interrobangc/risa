@@ -231,7 +231,10 @@ export function repoOptionChanges(root: string, base: string, changed: string[])
   let text: string;
   try {
     text = readFileSync(join(root, ROUTES_TS), "utf8");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`prd-commands: reading ${ROUTES_TS} failed: ${message}`);
     return [];
   }
   const commands = new Set(commandFiles(text));

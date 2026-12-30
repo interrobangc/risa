@@ -52,6 +52,7 @@ const isDir = (path: string): boolean => {
   try {
     return statSync(path).isDirectory();
   } catch {
+    // fallback: a missing path is no folder
     return false;
   }
 };
@@ -60,6 +61,7 @@ const isFile = (path: string): boolean => {
   try {
     return statSync(path).isFile();
   } catch {
+    // fallback: a missing path is no file
     return false;
   }
 };
@@ -68,6 +70,7 @@ const realOr = (path: string): string | null => {
   try {
     return realpathSync(path);
   } catch {
+    // fallback: a missing path has no real one
     return null;
   }
 };
@@ -92,6 +95,7 @@ const git = (dir: string, args: string[]): string | null => {
       stdio: ["ignore", "pipe", "ignore"],
     }).replace(/\n+$/, "");
   } catch {
+    // fallback: null is the answer outside a repo, which the callers handle
     return null;
   }
 };
@@ -364,7 +368,9 @@ export function hereSession(
 const catText = (path: string): string | null => {
   try {
     return readFileSync(path, "utf8").replace(/\n+$/, "");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR") console.error(`here: reading ${path} failed: ${message}`);
     return null;
   }
 };
@@ -397,6 +403,7 @@ export function nodeVersion(env: Env, want: string): string | null {
     nodeAnswers.set(key, have);
     return have;
   } catch {
+    // fallback: no node on the PATH: null says so
     return null;
   }
 }

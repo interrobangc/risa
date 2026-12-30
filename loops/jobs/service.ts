@@ -248,7 +248,10 @@ export function clearStarts(svc: Service) {
   let state: Record<string, unknown>;
   try {
     state = JSON.parse(readFileSync(file, "utf8"));
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`service: reading ${file} failed, its start history stays: ${message}`);
     return;
   }
   if (!state || typeof state !== "object" || Array.isArray(state)) return;

@@ -77,7 +77,9 @@ function kindOf(p: string): Entry["kind"] | null {
   try {
     const s = lstatSync(p);
     return s.isSymbolicLink() ? "link" : s.isDirectory() ? "dir" : "file";
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR") console.error(`links: ${p} can't be looked at: ${message}`);
     return null;
   }
 }

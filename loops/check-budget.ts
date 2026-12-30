@@ -500,7 +500,8 @@ if (isMain(import.meta.url)) {
   let runs: Run[] = [];
   try {
     if (opt.log && existsSync(opt.log)) runs = parseLog(readFileSync(opt.log, "utf8")).runs;
-  } catch {
+  } catch (e) {
+    console.error(`check-budget: reading ${opt.log} failed: ${(e as Error).message}`);
     runs = [];
   }
   if (opt.expect) {

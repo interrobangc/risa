@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { gitMissingPath } from "./shared/is-main.mjs";
 
 /** A package file's text at the base and the head (null: absent or unreadable). */
 type Versions = { base: string | null; head: string | null };
@@ -116,6 +117,7 @@ function objectOf(text: unknown): Record<string, unknown> | null {
       ? (parsed as Record<string, unknown>)
       : null;
   } catch {
+    // fallback: text that isn't JSON is no object: the diff counts as a real change
     return null;
   }
 }
@@ -139,13 +141,28 @@ function risaDep(text: unknown) {
   return undefined;
 }
 
+/** git ARGS in REPO, its errors in git's own words, never translated: gitMissingPath reads them. */
+const git = (repo: string, args: string[]) =>
+  execFileSync("git", ["-C", repo, ...args], {
+    encoding: "utf8",
+    env: { ...process.env, LC_ALL: "C" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
 const atRef = (repo: string, ref: string, file: string) => {
   try {
-    return execFileSync("git", ["-C", repo, "show", `${ref}:${file}`], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
+    return git(repo, ["show", `${ref}:${file}`]);
+  } catch (e) {
+    let why = String((e as { stderr?: unknown }).stderr ?? "").trim() || (e as Error).message;
+    // Git calls a file of a full but unknown commit id a missing path too.
+    try {
+      if (gitMissingPath(why)) git(repo, ["cat-file", "-e", `${ref}^{commit}`]);
+    } catch {
+      // fallback: said below
+      why = `no commit ${ref}`;
+    }
+    if (!gitMissingPath(why))
+      console.error(`package-diff: reading ${file} at ${ref} failed: ${why.split("\n").at(-1)}`);
     return null;
   }
 };
@@ -153,7 +170,10 @@ const atRef = (repo: string, ref: string, file: string) => {
 const onDisk = (repo: string, file: string) => {
   try {
     return readFileSync(join(repo, file), "utf8");
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`package-diff: reading ${file} failed: ${message}`);
     return null;
   }
 };

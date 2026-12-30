@@ -189,6 +189,7 @@ export const isFile = (path: string): boolean => {
   try {
     return statSync(path).isFile();
   } catch {
+    // fallback: a missing path is no file
     return false;
   }
 };

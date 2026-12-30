@@ -504,7 +504,7 @@ export function readReadings(dir: string) {
       const r = JSON.parse(text);
       if (r && typeof r === "object") out.push({ ...fromFile(r), session: r.session ?? f.slice(0, -5) });
     } catch {
-      /* half-gone or not ours: skip it */
+      // fallback: half-gone or not ours: skip it
     }
   }
   return out;

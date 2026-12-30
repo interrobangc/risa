@@ -62,6 +62,7 @@ export function outstandingRuns(io) {
     try {
       runs = JSON.parse(r.out || "[]");
     } catch {
+      // fallback: null is "can't be read", which the callers handle
       return null;
     }
     const ours = runs.filter((x) => x.headSha === sha && x.workflowName === "CI");

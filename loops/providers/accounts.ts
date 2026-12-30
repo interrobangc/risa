@@ -64,6 +64,9 @@ export function accountStatePath(env: Env = process.env): string | null {
   return join(env.HOME || homedir(), MACHINE_DIR, ACCOUNT_STATE_NAME);
 }
 
+/** The files and configs whose failed read was said: once per process. */
+const said = new Set<string>();
+
 /**
  * The state file's contents, or null when there is none or it isn't a state.
  */
@@ -72,7 +75,12 @@ export function readAccountState(file: string | null): AccountState | null {
   try {
     const s = JSON.parse(readFileSync(file, "utf8"));
     return s && typeof s === "object" && typeof s.account === "string" ? s : null;
-  } catch {
+  } catch (e) {
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && code !== "ENOTDIR" && !said.has(file)) {
+      said.add(file);
+      console.error(`accounts: reading ${file} failed: ${message}`);
+    }
     return null;
   }
 }
@@ -260,8 +268,13 @@ export function accountChoice({
   let project;
   try {
     project = loadConfig({ env }).config.claude?.configDir;
-  } catch {
-    /* no project config here: it names none */
+  } catch (e) {
+    // No project config here: it names none.
+    const { code, message } = e as NodeJS.ErrnoException;
+    if (code !== "ENOENT" && !said.has(message)) {
+      said.add(message);
+      console.error(`accounts: the project config names no folder: ${message.split("\n")[0]}`);
+    }
   }
   const accounts = accountsOf(machine);
   const named = lock === false ? null : lock === undefined ? lockNow(env) : lock;

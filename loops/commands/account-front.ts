@@ -265,7 +265,8 @@ async function unpinLanes(account: string, at: string, machine: Machine | null):
     const sessions = await import("../sessions/door.ts");
     folders = unpinFolders({ dir: sessions.defaultDir(), machine, dirOf: sessions.sessionsDirOf });
     refusals = folders.flatMap((f) => sessions.liveDirRefusal(f.dir) || []);
-  } catch {
+  } catch (e) {
+    console.error(`account-front: the lanes stay pinned to ${account}: ${(e as Error).message}`);
     return;
   }
   if (refusals.length) {

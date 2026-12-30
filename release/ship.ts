@@ -679,6 +679,7 @@ const versionAt = (sha: string, cwd = process.cwd()) => {
   try {
     return r.ok ? String(JSON.parse(r.out).version) : null;
   } catch {
+    // fallback: a package.json that won't parse names no version, so it matches none
     return null;
   }
 };
@@ -1456,7 +1457,7 @@ async function autostartLine(version: string, dir: string): Promise<string | nul
   try {
     main = a.jobMainOf(a.where().kind, readFileSync(other.file, "utf8"));
   } catch {
-    /* unread: said below */
+    // fallback: unread: the step returned below says it
   }
   if (!main)
     return `step=the autostart job runs another release's watchdog (${was}) and its project dir can't be read: run risa autostart install in it`;

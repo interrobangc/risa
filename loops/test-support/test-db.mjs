@@ -171,6 +171,7 @@ async function running(/** @type {Deps} */ deps, /** @type {number} */ port) {
     await withClient(deps, port, (c) => c.query("select 1"));
     return true;
   } catch {
+    // fallback: false is the answer: the server isn't up
     return false;
   }
 }
@@ -403,7 +404,12 @@ export async function localTestPgUrl({ env = process.env, root, client = pgClien
   try {
     await ensureDatabase(deps, port, name);
     return serverUrl(port, name);
-  } catch {
+  } catch (e) {
+    // A refused connection: no test Postgres runs here, and the real-Postgres tests skip.
+    if (/** @type {any} */ (e)?.code !== "ECONNREFUSED")
+      console.error(
+        `test-db: no test database, the real-Postgres tests skip: ${/** @type {Error} */ (e).message}`,
+      );
     return null;
   }
 }
@@ -440,6 +446,7 @@ const isMain = () => {
   try {
     return realpathSync(process.argv[1] ?? "") === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };

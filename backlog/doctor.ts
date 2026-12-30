@@ -62,7 +62,8 @@ function strandedFindings(run: BacklogRun): Finding[] {
   if (text === null) return [];
   try {
     if (JSON.parse(text).inbox?.planning !== true) return [];
-  } catch {
+  } catch (e) {
+    run.warn(`doctor: ${configRel} on ${REMOTE}/${TRUNK} is not JSON: ${(e as Error).message}`);
     return [];
   }
   const ahead = (run.tryGit(mainCheckout, "rev-list", `${tracking}..refs/heads/${TRUNK}`) ?? "")

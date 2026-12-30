@@ -71,12 +71,24 @@ export function withPassword(url: string, password: string) {
   return u.toString();
 }
 
+/** The files whose failed read was said: the tender reads them on every scan. */
+const said = new Set<string>();
+
+/** Says once that FILE didn't read, by the error's kind alone: its text can quote the password. */
+function sayUnread(file: string, e: unknown) {
+  const { code, name } = e as NodeJS.ErrnoException;
+  if (code === "ENOENT" || code === "ENOTDIR" || said.has(file)) return;
+  said.add(file);
+  console.error(`hub-rotate: reading ${file} failed (${code ?? name})`);
+}
+
 /** The staged file's { url, base }, or null. */
 function readStaged(env: Env) {
   let raw;
   try {
     raw = JSON.parse(readFileSync(nextPath(env), "utf8"));
-  } catch {
+  } catch (e) {
+    sayUnread(nextPath(env), e);
     return null;
   }
   if (!raw || typeof raw.url !== "string" || !raw.url) return null;
@@ -97,6 +109,7 @@ export function stagedFingerprint({ env = process.env }: { env?: Env } = {}) {
     const { password } = urlParts(url);
     return password ? fingerprintOf(password) : null;
   } catch {
+    // fallback: not a URL: it has no password to print
     return null;
   }
 }
@@ -111,6 +124,7 @@ export function sameServer(a: string, b: string) {
       x.host === y.host && port(x.port) === port(y.port) && x.database === y.database && x.user === y.user
     );
   } catch {
+    // fallback: not a URL: no server to match
     return false;
   }
 }
@@ -122,7 +136,8 @@ function readMachine(env: Env) {
   try {
     const raw = JSON.parse(readFileSync(path, "utf8"));
     return raw && typeof raw === "object" && !Array.isArray(raw) ? { path, raw } : null;
-  } catch {
+  } catch (e) {
+    sayUnread(path, e);
     return null;
   }
 }
@@ -183,6 +198,7 @@ function passwordFingerprint(url: string | null) {
     const { password } = urlParts(url);
     return password ? fingerprintOf(password) : null;
   } catch {
+    // fallback: not a URL: it has no password to print
     return null;
   }
 }

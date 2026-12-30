@@ -29,7 +29,10 @@ export function nvmNode(want, env = process.env) {
   let names;
   try {
     names = readdirSync(versions);
-  } catch {
+  } catch (e) {
+    const { code, message } = /** @type {NodeJS.ErrnoException} */ (e);
+    if (code !== "ENOENT" && code !== "ENOTDIR")
+      console.error(`host: reading ${versions} failed: ${message}`);
     return null;
   }
   const found = names

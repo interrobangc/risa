@@ -398,6 +398,7 @@ const isMain = () => {
   try {
     return realpathSync(script) === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // fallback: no script path, or one that is gone: not run as the script
     return false;
   }
 };

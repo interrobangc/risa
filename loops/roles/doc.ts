@@ -14,6 +14,7 @@ const docCommand = () => {
   try {
     return `${toolCommands().prd} doc`;
   } catch {
+    // fallback: no config names the tool: the subcommand alone
     return "doc";
   }
 };

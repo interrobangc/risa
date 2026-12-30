@@ -286,7 +286,7 @@ async function connectPostgres(
         try {
           promote({ env, refused: url });
         } catch {
-          // The switch holds for this call; the tender promotes on its next scan.
+          // fallback: the switch holds for this call; the tender promotes on its next scan
         }
         return db;
       }
