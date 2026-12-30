@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { getAsk } from "../attention/door.ts";
+import { answerAsk, getAsk } from "../attention/door.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import { HOUR, T0, config, deadPid, handed, items, landed, repo } from "../test-support/tag-fixture.ts";
 import { tagStep as step } from "./tag-step.ts";
@@ -151,6 +151,52 @@ describe("tagStep", () => {
     const { ask, version } = g().state.tagProposal;
     expect(version).toBe("0.2.0");
     expect(getAsk(p.asks, ask).options).toEqual(["Tag v0.2.0", "Not yet"]);
+  });
+
+  describe("with a proposal open (RISA-5896)", () => {
+    const opts = (lines = /** @type {string[]} */ ([])) => ({
+      ...{ env: {}, out: (/** @type {string} */ l) => void lines.push(l), config, items, sessions: [] },
+    });
+
+    it("withdraws it once a breaking change lands, and asks anew with its version once that has settled", () => {
+      const { p, g, commit } = landed();
+      tagStep(p, g(), opts());
+      const first = g().state.tagProposal;
+      expect(first.version).toBe("0.1.1");
+      commit(T0 - HOUR / 4, "fix(doses)!: the list's file moves (ACME-1)");
+      const lines = /** @type {string[]} */ ([]);
+      tagStep(p, g(), opts(lines));
+      expect(getAsk(p.asks, first.ask)).toMatchObject({ answeredAt: null, doneAt: expect.any(String) });
+      expect(g().state.tagProposal).toBeUndefined();
+      expect(lines.join("\n")).toContain("v0.2.0, not v0.1.1");
+      tagStep(p, { ...g(), facts: { now: T0 + HOUR } }, opts());
+      const next = g().state.tagProposal;
+      expect(next.version).toBe("0.2.0");
+      expect(getAsk(p.asks, next.ask)).toMatchObject({ options: ["Tag v0.2.0", "Not yet"], doneAt: null });
+    });
+
+    it("keeps what an earlier Not yet saw when it withdraws one", () => {
+      const { p, g, commit } = landed();
+      writeFileSync(p.state, JSON.stringify({ tagProposal: { notYet: ["ACME-1"] } }));
+      tagStep(p, g(), opts());
+      commit(T0 - HOUR / 4, "fix(doses)!: the list's file moves (ACME-1)");
+      tagStep(p, g(), opts());
+      expect(g().state.tagProposal).toEqual({ notYet: ["ACME-1"] });
+    });
+
+    it("leaves one the user answered meanwhile, and one whose version still fits", () => {
+      const { p, g, commit } = landed();
+      tagStep(p, g(), opts());
+      const { ask } = g().state.tagProposal;
+      commit(T0 - 2 * HOUR, "fix(calendar): the export's name (ACME-2)");
+      tagStep(p, g(), opts());
+      expect(getAsk(p.asks, ask).doneAt).toBeNull();
+      answerAsk(p.asks, ask, "1");
+      commit(T0 - 2 * HOUR, "fix(doses)!: the list's file moves (ACME-1)");
+      tagStep(p, g(), opts());
+      expect(g().state.tagProposal).toMatchObject({ ask, version: "0.1.1" });
+      expect(getAsk(p.asks, ask)).toMatchObject({ answer: "Tag v0.1.1", doneAt: null });
+    });
   });
 
   it("files it for the go-between while one is live", () => {

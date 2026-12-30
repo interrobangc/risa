@@ -16,14 +16,16 @@
 //                         ids, at }` (a "Not yet"'s `notYet` kept beside it). It waits, one
 //                         line, while a ship holds the ship lock (shipHeld: one the dispatcher
 //                         didn't route) or origin holds a `v*` tag above `main`'s newest (a ship's
-//                         release branch not merged back yet; an unread origin doesn't wait). It
+//                         release branch not merged back yet; an unread origin doesn't wait). An open
+//                         question whose version no longer fits what landed since (a breaking change, a
+//                         topic closed) is withdrawn, and asked anew once due (RISA-5896). It
 //                         catches its own errors (a down hub among them): one line, no state
 //                         changed, the next tick tries again.
 //   tagHere(env)          whether this checkout's config is Risa's own (`tool.self`)
 //
 // The dispatcher hands in its session's name (ASKER) and its state's writer (UPDATE). Git, the items, the
 // sessions and the asks are injected in tests.
-import { createAsk as createAskDefault } from "../attention/door.ts";
+import { createAsk as createAskDefault, dismissUnanswered } from "../attention/door.ts";
 import { whoIsLive } from "../sessions/door.ts";
 import { backlogIds, loadConfig } from "../config/config.ts";
 import { compareVersions } from "../shared/versions.ts";
@@ -39,7 +41,15 @@ import {
   newestTag,
   shipHeld,
 } from "./tag-facts.ts";
-import { NOT_YET, TAG_TOPIC, breakingSince, closedSince, proposalDue, proposalText } from "./tag-rules.ts";
+import {
+  NOT_YET,
+  TAG_TOPIC,
+  breakingSince,
+  closedSince,
+  nextVersion,
+  proposalDue,
+  proposalText,
+} from "./tag-rules.ts";
 
 /** A change to the dispatcher's state. */
 export type StateFn = (s: Record<string, any>) => void;
@@ -85,7 +95,9 @@ export function tagStep(
   const { env = process.env, asker, update, out, ref = "main", createAsk = createAskDefault } = opts;
   const now = opts.now ?? g.facts.now;
   const prior = g.state.tagProposal ?? null;
-  if (prior?.ask || prior?.ship) return; // one open proposal or ship at a time: its answer or tag clears it
+  // One open proposal or ship at a time: its answer or tag clears it, and a proposal whose version no longer fits
+  // what landed is withdrawn below (RISA-5896).
+  if (prior?.ship) return;
   try {
     // A ship the dispatcher didn't route holds the lock.
     const ships = shipsDirOf(env.RISA_MAIN || p.main, env);
@@ -121,12 +133,27 @@ export function tagStep(
       .map(({ id, at, item }) => ({ id, title: item.title, at }));
     if (!fixes.length) return;
     const breaking = breakingSince(messages);
+    const closedNow = () => closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits);
+    if (prior?.ask) {
+      const fits = nextVersion(lastTag, breaking, !breaking && closedNow().length > 0);
+      if (fits === prior.version) return;
+      // Answered meanwhile: the next tick's answer step takes it, and its ship derives the version anew.
+      if (!dismissUnanswered(p.asks, prior.ask, { now }).written) return;
+      update((s) => {
+        const notYet = s.tagProposal?.notYet;
+        if (notYet) s.tagProposal = { notYet };
+        else delete s.tagProposal;
+      });
+      out(
+        `tag proposal ${prior.ask}: withdrawn, as what landed since makes it v${fits}, not v${prior.version}`,
+      );
+    }
     // The topics are read only once a proposal is due, and may still make it a minor.
     const closed: string[] = [];
     const judge = () =>
       proposalDue({ fixes, lastTag, breaking, closed, open: false, notYet: prior?.notYet ?? null, now });
     if (!judge()) return;
-    closed.push(...closedSince(opts.done ? opts.done() : doneTopics(config, p.main), items, commits));
+    closed.push(...closedNow());
     const due = judge();
     if (!due) return;
     const features = landed
