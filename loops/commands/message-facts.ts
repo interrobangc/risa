@@ -141,17 +141,18 @@ const routesOf = (here: Here, main: string, env: Env): RouteFacts => ({
  * The machine whose running claim on the hub (claimsNow) holds TOPIC of PROJECT, or null:
  * the one reader of "which machine runs this topic" for an address (sendFacts), the console's route
  * (consoleFacts) and a send's line. A stale claim still names its holder: a running claim is never taken
- * over, so its mail is that machine's. No store: null.
+ * over, so its mail is that machine's. No store: null. LIVE: it throws while the hub can't be reached, where
+ * else it answers by this machine's own claims as they were.
  */
 export function holderOf(
   topic: string,
   project: string,
   { store: find, machine }: Pick<Here, "store" | "machine">,
-  { env, hub, log }: Omit<ClaimOpts, "now">,
+  { env, hub, log, live }: Omit<ClaimOpts, "now"> & { live?: boolean },
 ): string | null {
   const store = find();
   if (!store) return null;
-  const { claims } = scheduling().claimsNow({ store, env, machine, hub, log });
+  const { claims } = scheduling().claimsNow({ store, env, machine, hub, log, live });
   const claim = claims.find((c: any) => c.project === project && c.topic === topic && c.state === "running");
   return claim?.machine ?? null;
 }
@@ -185,12 +186,15 @@ const unreadBy = (e: unknown): Leader => ({
   unread: (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim(),
 });
 
+/** Whether leases are in use: the project has a store, and this machine a hub. Throws when the store can't be told. */
+const leased = ({ store }: Pick<Here, "store">, { env, hub }: Pick<ClaimOpts, "env" | "hub">): boolean =>
+  !!store() && Boolean(hub || hubConfigured(env as NodeJS.ProcessEnv));
+
 /** Who leads PROJECT (fleet's lease): nobody with no store or no hub, where no lease is in use. Never throws. */
-function leadFor(project: string, { store: find }: Here, { env, hub, log }: Omit<ClaimOpts, "now">): Leader {
+function leadFor(project: string, here: Here, { env, hub, log }: Omit<ClaimOpts, "now">): Leader {
   try {
-    const store = find();
-    if (!store || !(hub || hubConfigured(env as NodeJS.ProcessEnv))) return { lead: null };
-    return { lead: leadsNow({ store, env, hub, log })[project]?.machine ?? null };
+    if (!leased(here, { env, hub })) return { lead: null };
+    return { lead: leadsNow({ store: here.store(), env, hub, log })[project]?.machine ?? null };
   } catch (e) {
     // fallback: the send goes on, its line saying the lead isn't known
     return unreadBy(e);
@@ -282,9 +286,10 @@ async function readerHere(
   topic: string | null,
   here: () => Here,
   call: (op: string, args?: any) => any,
+  given: Pick<ClaimOpts, "env" | "hub">,
 ): Promise<Reader> {
   try {
-    if (!here().store()) return { lead: null };
+    if (!leased(here(), given)) return { lead: null };
     if (topic) {
       const { claims = [] } = (await call("claims.list", null)) ?? {};
       const holder = claims.find(
@@ -292,8 +297,9 @@ async function readerHere(
       )?.machine;
       if (holder) return { holder };
     }
-    const { leads = [] } = (await call("leads.list", { project })) ?? {};
-    return { lead: leads[0]?.machine ?? null };
+    const listed = await call("leads.list", { project });
+    if (listed?.ready !== true) throw new Error("the hub has no leads table yet (it runs an older schema)");
+    return { lead: listed.leads[0]?.machine ?? null };
   } catch (e) {
     // fallback: the send goes on, its line saying the reader isn't known
     return unreadBy(e);
@@ -347,9 +353,10 @@ export function sendFacts(
     },
     reader: (project, session, inProcess) => {
       const topic = session ? (topicOfName(session, "prd") ?? topicOfName(session, "plan")) : null;
-      if (inProcess) return readerHere(project, topic, here, inProcess);
+      if (inProcess) return readerHere(project, topic, here, inProcess, { env, hub });
       try {
-        const holder = topic ? holderOf(topic, project, here(), { env, hub, log }) : null;
+        const asked = topic && leased(here(), { env, hub });
+        const holder = asked ? holderOf(topic, project, here(), { env, hub, log, live: true }) : null;
         if (holder) return { holder };
       } catch (e) {
         // fallback: no holder is known, so who reads it isn't, whoever leads

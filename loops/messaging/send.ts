@@ -200,15 +200,24 @@ function sendWork(
   const recorded = route.kind === "local" && (toMachine === null || toMachine === routes.machine);
   const goesBy = to != null && recorded ? facts.renamed(route.main, project, to) : null;
   // A topic of that name is what a bare address means (resolveTo); topics that can't be read leave the refusal.
-  const isTopicsName = () =>
-    resolve && to != null && route.kind === "local" && isTopic(to, facts.address(route.main, project));
-  if (goesBy && !isTopicsName())
-    throw new MessageError(
-      `not sent: no session ${to} is up here. If it was the researcher now called ${goesBy}, which is up, write to that: \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\`. An extra backlog session of that name has ended, and nothing reads its mail`,
-    );
+  // Read once, for the refusal below and for resolveTo.
+  let there: AddressFacts | null = null;
+  const addressIn = (main: string): AddressFacts => {
+    if (there) return there;
+    const read = facts.address(main, project);
+    let known: ReadonlySet<string> | null = null;
+    return (there = { ...read, topics: () => (known ??= read.topics()) });
+  };
+  if (goesBy && route.kind === "local") {
+    const named = resolve ? topicNamed(to!, addressIn(route.main)) : { is: false };
+    if (!named.is)
+      throw new MessageError(
+        `not sent: no session ${to} is up here${named.unread ? `, and whether a topic is called that can't be read (${named.unread})` : ""}. If it was the researcher now called ${goesBy}, which is up, write to that: \`${toolCmd.prd} message ${project} --to ${goesBy} "<text>"\`. If it was an extra backlog session, it has ended and nothing reads its mail`,
+      );
+  }
   let warning: string | null = null;
   if (resolve && to != null && route.kind === "local") {
-    const address = facts.address(route.main, project);
+    const address = addressIn(route.main);
     try {
       to = resolveTo(to, address, facts);
     } catch (e) {
@@ -260,13 +269,16 @@ function sendWork(
   return isThen(reader) ? reader.then(go) : go(reader);
 }
 
-/** Whether NAME is a topic of the project ADDRESS is of; false too where its topics can't be read. */
-function isTopic(name: string, { topics }: Pick<AddressFacts, "topics">): boolean {
+/** Whether NAME is a topic of the project ADDRESS is of; UNREAD: why its topics can't be read. */
+function topicNamed(
+  name: string,
+  { topics }: Pick<AddressFacts, "topics">,
+): { is: boolean; unread?: string } {
   try {
-    return topics().has(name);
-  } catch {
-    // fallback: the send is refused, and names the session it may be for
-    return false;
+    return { is: topics().has(name) };
+  } catch (e) {
+    // fallback: the send is refused, saying so, and names the session it may be for
+    return { is: false, unread: e instanceof Error ? e.message : String(e) };
   }
 }
 

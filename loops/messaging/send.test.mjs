@@ -66,7 +66,10 @@ describe("a send", () => {
     expect(s.sent().map((m) => m.session)).toEqual(["prd-backlog-rye"]);
     // A reply names a session, never a topic; and topics that can't be read say nothing of the name.
     expect(() => send({ ...args, inReplyTo: "p1" }, registered)).toThrow(/--to researcher-rye/);
-    expect(() => send({ ...args, resolve: true }, facts(never("the topics")))).toThrow(/--to researcher-rye/);
+    const unread = facts(never("the topics"));
+    expect(() => send({ ...args, resolve: true }, unread)).toThrow(
+      /the topics was asked for.*--to researcher-rye/,
+    );
   });
 
   it("under an id of the caller's is one row from one machine, and from any where it says so (RISA-5844)", () => {

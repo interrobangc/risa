@@ -315,14 +315,25 @@ describe("a console's facts", () => {
     };
     const lost = { lead: null, unread: expect.stringMatching(/\S/) };
     const log = () => {};
+    // Kept by this machine as its own from here on, which is no answer once the hub is away.
+    await claimOn("alpha");
+    expect(sendFacts(main, { env, log }).reader("bakery", "prd-oats")).toEqual({ holder: "alpha" });
     expect(consoleFacts(main, { env, hub: down, log }).lead()).toEqual(lost);
     const facts = sendFacts(main, { env, hub: down, log });
     for (const to of [null, "prd-oats"]) {
       expect(facts.reader("bakery", to), String(to)).toEqual(lost);
       expect(await facts.reader("bakery", to, async () => down()), String(to)).toEqual(lost);
     }
+    // A hub from before there were leases.
+    const old = async (/** @type {string} */ op) => (op === "leads.list" ? { ready: false } : { claims: [] });
+    expect(await facts.reader("bakery", null, old)).toEqual(lost);
     const hubless = { ...env, RISA_HUB_URL: "" };
     expect(consoleFacts(main, { env: hubless, log }).lead()).toEqual({ lead: null });
+    for (const to of [null, "prd-oats"]) {
+      const none = sendFacts(main, { env: hubless, log });
+      expect(none.reader("bakery", to)).toEqual({ lead: null });
+      expect(await none.reader("bakery", to, async () => down())).toEqual({ lead: null });
+    }
   });
 });
 
