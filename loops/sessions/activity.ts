@@ -112,8 +112,7 @@ export function activityOf(
     commands,
     subagents,
   });
-  if (asked.length || record.waitingAt)
-    return out("waiting-on-user", earliest([...asked, record.waitingAt]));
+  if (asked.length || record.waitingAt) return out("waiting-on-user", earliest([...asked, record.waitingAt]));
   const busy = ms(record.busyAt);
   const stopped = ms(record.stoppedAt);
   if (running.length || (!Number.isNaN(busy) && (record.stoppedAt == null || busy > stopped)))
