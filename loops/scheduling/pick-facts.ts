@@ -115,6 +115,7 @@ export type PickAsk = {
  *   line, counted in those two (RISA-4035);
  * machine: this machine's name: only its asks are the dispatcher's own (asks.ts fromHere, RISA-1798);
  * parked: the standing topics that closed with nothing runnable (standingMemory);
+ * parkedLanes: the topics parked at the last tick (pick-view.ts lanesNow): one that comes back waits its turn;
  * selfEnds: each self-ended prd session's topic as it was at its end (selfEndMemory);
  * waveGo: each fixes topic's go to start or cut a wave below the wave minimum (wave-min.ts);
  * urgentItems: the urgent topic's triaged and in-progress items with their notes (urgent-hotfix.ts);
@@ -170,6 +171,7 @@ export type PickFacts = {
   landedUnread?: LandedUnread;
   work?: { on: boolean; why: string };
   parked?: Record<string, StandingRun>;
+  parkedLanes?: string[];
   selfEnds?: Record<string, SelfEnd>;
   waveGo?: Record<string, WaveGo>;
   urgentItems?: UrgentItem[];

@@ -1,16 +1,17 @@
 // The dead lanes (RISA-4392): a topic's worktree whose orchestrator is gone and that nothing brings
 // back by itself (the pick's `down` reasons: signed off, landed, ended in its rm, nothing to do)
-// still holds its lane, and the lane step still renews its fleet claim, so the next topic never
-// starts. finish.ts closes most of them within a few ticks; one that outlives DEAD_LANE_MIN is told
-// to the coordinator's mailbox once, and again only after its lane was freed or ran in between.
+// holds no lane (RISA-6014), but its hot files, and the lane step still renews its fleet claim, so a
+// topic that shares a file with it never starts. finish.ts closes most of them within a few ticks; one
+// that outlives DEAD_LANE_MIN is told to the coordinator's mailbox once, and again only after its
+// worktree went or somebody was in it in between.
 //
 // And the topics at rest on nothing (RISA-5225): one whose session ended itself and named nothing it waits for
 // holds no lane, and stays down until something comes for it. The session may have stopped too early, so the
 // coordinator is told once an end, with what is left of the topic, read for that one message.
 import { branchKinds, configPath, loadConfig, toolCmd } from "../config/config.ts";
 import { gitWithin, itemsLeft, planLeft, planOn } from "../landing/door.ts";
-import { downTopics } from "../scheduling/door.ts";
-import type { Reason } from "../scheduling/door.ts";
+import { downTopics, lanesNow } from "../scheduling/door.ts";
+import type { PickFacts, Reason } from "../scheduling/door.ts";
 import { namesNothing } from "../sessions/door.ts";
 import { readState } from "./state.ts";
 import type { DispatchState } from "./state.ts";
@@ -67,7 +68,7 @@ export function actOnDeadLanes(
   for (const d of due) {
     const text = [
       `${d.topic}'s lane is dead: no orchestrator for ${d.minutes} min, and none is coming: ${d.why}.`,
-      `It still holds its lane and its fleet claim, so topics behind it wait. Clears: \`${toolCmd.prd} finish ${d.topic} --dry-run\` says what is left; \`${toolCmd.prd} rm ${d.topic}\` frees it.`,
+      `Its lane is free, but its worktree keeps its hot files and its fleet claim, so topics that share a file with it wait. Clears: \`${toolCmd.prd} finish ${d.topic} --dry-run\` says what is left; \`${toolCmd.prd} rm ${d.topic}\` frees it.`,
     ].join("\n");
     door.tellOnce(`dead:${d.topic}`, text, now, say);
   }
@@ -140,18 +141,29 @@ export function actOnRests(
 /** The told key of one end: a later end of the same topic is another. */
 const restKey = ({ topic, at }: { topic: string; at: string }) => `rest:${topic}@${at}`;
 
+/** Keeps the PARKED topics in the state for the next tick's pick and a start by hand, WAS what it held. */
+function keepParked(
+  parked: string[],
+  was: Pick<DispatchState, "parkedLanes">,
+  door: Pick<StepDoor, "update">,
+) {
+  if (JSON.stringify(parked) !== JSON.stringify(was.parkedLanes ?? []))
+    door.update((s) => void (s.parkedLanes = parked));
+}
+
 /** Not while paused: the pick then gives no reasons, and the marks stay as they are. It never counts as acting. */
-export const deadLaneStep: Step<{ reasons: Reason[] }> = {
+export const deadLaneStep: Step<{ reasons: Reason[]; read: PickFacts }> = {
   name: "dead lane",
   runs: (mode) => !mode.paused && !mode.hubDown,
   fails: "said",
-  step(facts, { reasons }, say) {
+  step(facts, { reasons, read }, say) {
     const { now, landedUnread } = facts.g.facts;
     const was = readState(facts.p.state);
     const lanes = deadLanes(was.deadLanes, reasons, now);
     const rests = restsOnNothing(facts.g.facts, reasons);
     if (!facts.mode.dryRun) {
       const door = stepDoor(facts);
+      keepParked([...lanesNow(read).parked], was, door);
       actOnDeadLanes(lanes, { was, now }, door, say);
       if (landedUnread) tellUnread(facts, landedUnread, say);
       // Every mark still on a record keeps its key, one passed over this tick too.

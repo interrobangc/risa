@@ -449,6 +449,7 @@ export function gather(
       reopens: state.reopens ?? {},
       planRestarts: state.planRestarts ?? {},
       codexFailed: state.codexFailed ?? {},
+      parkedLanes: state.parkedLanes ?? [],
       busy: gate.busy,
       paused: Boolean(state.paused),
       caps: {

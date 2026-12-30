@@ -10,7 +10,8 @@ import { usageWord } from "../usage/door.ts";
 import { DEFAULT_CAPS, URGENT_TOPIC } from "./caps.ts";
 import { accountDrain, drainHolds, ownProgram } from "./drain-state.ts";
 import { entryOf } from "./pick-facts.ts";
-import { downTopics, openQuestions, worktreeOf } from "./pick-holds.ts";
+import { openQuestions, worktreeOf } from "./pick-holds.ts";
+import { reopenRule } from "./pick-reopen.ts";
 import { outsideWaits } from "./pick-standing.ts";
 import { strandedClaims, urgentWaiting } from "./urgent-hotfix.ts";
 import type { Ask } from "../attention/door.ts";
@@ -18,8 +19,8 @@ import type { PickAsk, PickFacts, PickRow, PickSession } from "./pick-facts.ts";
 
 export type DrainKind = "prd" | "plan";
 
-/** The view of FACTS each rule reads. */
-export function pickView(facts: PickFacts) {
+/** The view of FACTS before it is known which lanes are parked: every running topic counts as holding one. */
+function viewOf(facts: PickFacts) {
   // An idle urgent row with a stranded claim waiting (urgent-hotfix.ts) is planned: it has work.
   const urgentStranded = facts.urgentItems ? urgentWaiting(facts).length : 0;
   // A planned urgent row's waiting count has only its triaged items: its stranded claims are
@@ -108,9 +109,6 @@ export function pickView(facts: PickFacts) {
     ...prdWorktrees.map((w) => w.topic),
     ...rows.filter((r) => r.state === "running").map((r) => r.topic),
   ]);
-  // The running topics that hold a lane: one whose session was ended idle holds none (RISA-5240).
-  const idleDown = downTopics(facts);
-  const lanes = new Set([...running].filter((t) => !idleDown.has(t)));
   const runningRows = [...running].map((t) => byTopic.get(t) ?? { topic: t, state: "running" });
 
   /** Whether TOPIC has work in flight that its items don't show: a slice worktree, or a builder's unlanded code. */
@@ -163,7 +161,7 @@ export function pickView(facts: PickFacts) {
     worktrees,
     planWorktrees,
     running,
-    lanes,
+    lanes: running,
     runningRows,
     inFlight,
     standing,
@@ -175,4 +173,24 @@ export function pickView(facts: PickFacts) {
     short,
   };
 }
-export type PickView = ReturnType<typeof pickView>;
+export type RunningView = ReturnType<typeof viewOf>;
+export type PickView = RunningView & { parked: Set<string> };
+
+/** The view of FACTS each rule reads. */
+export function pickView(facts: PickFacts): PickView {
+  const view = viewOf(facts);
+  // The running topics that hold a lane: a parked one, nobody in its worktree and nothing about to be, holds none
+  // (RISA-5240, RISA-6014). The rule that says which is the reopen's, asked here before the lanes are known.
+  const { parked } = reopenRule(facts, view);
+  return { ...view, parked, lanes: new Set([...view.running].filter((t) => !parked.has(t))) };
+}
+
+/**
+ * The running topics of FACTS by lane: HELD, those that hold one, and PARKED, those of a prd/ worktree that hold none,
+ * their session gone and nothing about to bring one back. A parked one keeps its hot files and its claim: the worktree
+ * still has the edits.
+ */
+export function lanesNow(facts: PickFacts): { held: Set<string>; parked: Set<string> } {
+  const { lanes: held, parked } = pickView(facts);
+  return { held, parked };
+}

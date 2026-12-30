@@ -346,7 +346,13 @@ const digestTakes = (t: Taken) => {
   if (!fleet) return null;
   const { account } = need(t, "limits").acct;
   const built = { fleet, machine: need(t, "lead").me, choice: choiceOf(t), account };
-  return { ...built, toolRoot: t.given.toolRoot, caps: readOf(t).caps, term: need(t, "lead").since };
+  return {
+    ...built,
+    toolRoot: t.given.toolRoot,
+    read: readOf(t),
+    caps: readOf(t).caps,
+    term: need(t, "lead").since,
+  };
 };
 
 /** Beside the pick, never in its way: the store's records, the lanes, and the sessions that are up. */
@@ -392,7 +398,7 @@ const BESIDE: Line<Taken, Results>[] = [
       if (!read) return null;
       const { rows, worktrees } = t.g.facts;
       const { me: machine, holds } = need(t, "lead");
-      const here = { machine, lead: holds !== false, rows, worktrees };
+      const here = { machine, lead: holds !== false, rows, worktrees, read: readOf(t) };
       return { fleet: t.given.fleet, ...read, ...here, claimed: claimedNow(t), account: accountFor(t) };
     },
   },
@@ -424,7 +430,11 @@ const BESIDE: Line<Taken, Results>[] = [
     acts: true,
   },
   // After the finish had its ticks (RISA-4392).
-  { name: "dead lanes", step: deadLaneStep, takes: (t) => ({ reasons: need(t, "next").pickReasons }) },
+  {
+    name: "dead lanes",
+    step: deadLaneStep,
+    takes: (t) => ({ reasons: need(t, "next").pickReasons, read: readOf(t) }),
+  },
   { name: "land-idle", step: landIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },
   // After land-idle: a standing topic with nothing runnable is its to close (RISA-5240).
   { name: "lane-idle", step: laneIdleStep, takes: (t) => ({ ...drainOf(t), ...gatesOf(t) }), acts: true },

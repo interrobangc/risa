@@ -6,6 +6,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Other changes
 
+- **A worktree nobody is in no longer takes a lane:** a topic on hold, signed off, landed, waiting on something named, or opened by hand and left, counted against the lane cap, the fixes' share and an account's budget, so a free machine started nothing (`no free slot (7 of 5 running)`). It keeps its worktree, its branch and its hot files. When it may come back it waits its turn, first in the queue, and never goes over the cap; a session that crashed, is being rotated or waits for a limit's reset still holds its lane. A lane parked on another machine is still counted. A project that raised its cap to make up for parked worktrees lowers it again (RISA-6014, RISA-6066)
 - **A session's turns that can't be sent no longer hold back what is said later:** one turns file the hub refused at every try kept the rest of its conversation out of the console for good, with only a log line. After ten minutes the later files go on without it, its project gets a report a day that names the file, and its turns are still stored once they can be. On a machine put back to an older release, the files set aside by this one stay unsent until a newer one runs there again. A project does nothing (RISA-6070)
 
 ## v0.63.1

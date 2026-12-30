@@ -195,3 +195,17 @@ describe("a topic at rest on nothing named (RISA-5225)", () => {
     expect(state.coordinatorTold).toEqual({});
   });
 });
+
+describe("the parked topics kept for the next tick (RISA-6014)", () => {
+  it("are written as this tick's pick has them, and the pick reads them as facts", () => {
+    const state = join(testTempDir("parked-"), "state.json");
+    writeFileSync(state, "{}");
+    const p = /** @type {any} */ ({ state });
+    const step = (f) =>
+      deadLaneStep(p, pick(f).reasons, { now: NOW, facts: f, dryRun: false, out: () => {} });
+    step(facts({ bye: NOW }));
+    expect(readState(state).parkedLanes).toEqual(["a"]);
+    step(facts({ live: true }));
+    expect(readState(state).parkedLanes).toEqual([]);
+  });
+});

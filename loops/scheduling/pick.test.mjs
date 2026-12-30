@@ -503,7 +503,7 @@ describe("rule 2: dead sessions", () => {
     );
   });
 
-  it("an unmanaged worktree is only reported, and still takes a slot and its hot files", () => {
+  it("an unmanaged worktree is only reported, and keeps its hot files; its slot only while somebody is in it", () => {
     const rows = [
       row("a", "running", { hot: ["loops/"] }),
       row("b", "planned", { hot: ["loops/prompt.sh"] }),
@@ -528,7 +528,7 @@ describe("rule 2: dead sessions", () => {
     const full = go({
       rows: [row("a", "running"), row("x", "running"), row("y", "running"), row("c", "planned")],
       worktrees: [prdWt("a"), prdWt("x"), prdWt("y")],
-      sessions: [session("prd-x"), session("prd-y")],
+      sessions: [session("prd-a", { managed: false }), session("prd-x"), session("prd-y")],
       caps: { prds: 3 },
     });
     expect(full.action).toBe("none");

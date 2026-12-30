@@ -50,6 +50,13 @@ useDispatchRepo();
 /** One tick's result as fields (`dispatch --json`): the pick, caps, load, work switch, drain, swap. */
 const result = (args = ["--once"], extra) => JSON.parse(ok([...args, "--json"], extra));
 const dry = (extra) => result(["--dry-run"], extra);
+/** TOPIC's worktree with a session live in it: this process stands in, for ticks that act on nothing. */
+const laneAtWork = (topic) => {
+  worktree(topic, `prd/${topic}`);
+  const record = { kind: "prd", topic, pid: process.pid, managed: true, started: new Date().toISOString() };
+  mkdirSync(sessions, { recursive: true });
+  writeFileSync(join(sessions, `prd-${topic}.json`), JSON.stringify(record));
+};
 /** The topics the pick passed over. */
 const passed = (res) => res.pick.reasons.map((x) => x.topic).filter(Boolean);
 
@@ -156,7 +163,7 @@ describe("one tick per action", () => {
     expect(prdCapOf(capFile, {}).cap).toBe(4);
     expect(prdCapOf(capFile, { RISA_MAX_PRDS: "5" }).cap).toBe(5);
     const names = ["w", "x", "y"];
-    for (const n of names) worktree(n, `prd/${n}`);
+    for (const n of names) laneAtWork(n);
     setRows([...names.map((topic) => ({ topic, state: "running" })), { topic: "a", state: "planned" }]);
     expect(dry({ RISA_MAX_PRDS: "3" })).toMatchObject({ pick: { action: "none" }, caps: { prds: 3 } });
   });
@@ -174,7 +181,7 @@ describe("one tick per action", () => {
 
   it("a stored cap is read every tick over RISA_MAX_PRDS, and lowering it ends nothing", () => {
     const names = ["w", "x", "y"];
-    for (const n of names) worktree(n, `prd/${n}`);
+    for (const n of names) laneAtWork(n);
     setRows([...names.map((topic) => ({ topic, state: "running" })), { topic: "a", state: "planned" }]);
     writeFileSync(join(loops, ".prd-cap"), "2\n");
     // The running three stay, and no start.
