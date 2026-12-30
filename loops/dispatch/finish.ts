@@ -45,6 +45,8 @@ import { planFile } from "../planning/door.ts";
 
 /** A recorded session is idle once its last heartbeat event is this many minutes old. */
 export const IDLE_MIN = 10;
+/** A session restarted or opened anew this long ago and not heard from since is told of, no longer waited for (RISA-5991). */
+const UNHEARD_MS = 3 * 3_600_000;
 
 export type Heartbeat = {
   running?: Record<string, { tool?: string; at?: string }>;
@@ -90,8 +92,8 @@ export type FinishFacts = {
   itemsBlocked?: string[];
   /** those of them triaged (RISA-4392): follow-ups awaiting rehome, read as the blocked ones are; left out: none */
   itemsTriaged?: string[];
-  /** the recorded live ones; runs: the process each is and when it was opened, `<process>:<pid>:<ms>`; unheard: it was restarted or opened anew, and nothing is heard from it since */
-  sessions?: { name: string; pid: number; runs: string; unheard?: boolean; heartbeats: Heartbeat[] }[];
+  /** the recorded live ones; runs: the process each is and when it was opened, `<process>:<pid>:<ms>`; unheard: when it was restarted or opened anew (ms), with nothing heard from it since */
+  sessions?: { name: string; pid: number; runs: string; unheard?: number; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];
   /** live claude pids no record of the topic names, whose folder couldn't be read: they may work in the worktree */
@@ -232,7 +234,7 @@ function waitsOf(facts: FinishFacts): string[] {
     );
   for (const s of facts.sessions ?? []) {
     const hb = s.heartbeats ?? [];
-    if (!hb.length && s.unheard)
+    if (!hb.length && s.unheard !== undefined && now - s.unheard < UNHEARD_MS)
       waits.push(`${s.name} was restarted (pid ${s.pid}) and hasn't been heard from since`);
     if (!hb.length) continue; // else a report reason (keptBy)
     const { call, idle, minutes } = idleOf(hb, now, idleMs);
@@ -274,7 +276,10 @@ function keptBy(facts: FinishFacts, wt: NonNullable<FinishFacts["worktree"]>): R
   for (const s of (facts.sessions ?? []).filter((s) => !(s.heartbeats ?? []).length))
     reasons.push({
       reason: "no-heartbeat",
-      why: `${s.name} (pid ${s.pid}) is live with no heartbeat record, so whether it is idle is unknown`,
+      why:
+        s.unheard === undefined
+          ? `${s.name} (pid ${s.pid}) is live with no heartbeat record, so whether it is idle is unknown`
+          : `${s.name} (pid ${s.pid}) was restarted or opened anew over ${UNHEARD_MS / 3_600_000} hours ago and hasn't been heard from since, so whether it is idle is unknown`,
       line: `ask it, then ${toolCmd.prd} end ${s.name}`,
     });
   return reasons;

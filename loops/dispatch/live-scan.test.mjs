@@ -127,6 +127,11 @@ describe("a claude whose folder can't be read", () => {
     // A pid comes round again: this one's heartbeat is from before its process.
     beat(process.pid);
     expect(now()).toMatchObject({ kind: "wait", why: expect.stringContaining("was restarted") });
+    // Nothing heard for hours: it is told of, where the wait had no end (RISA-5991).
+    startedMs = Date.now() - 4 * 3_600_000;
+    writeFileSync(join(beats, `${process.pid}.json`), JSON.stringify({ pid: process.pid }));
+    expect(now()).toMatchObject({ kind: "report", why: expect.stringContaining("hours ago") });
+    beat(process.pid);
     startedMs = Date.parse(long) - 1_000;
     expect(now()).toMatchObject({ kind: "act", judged: [`prd-sample:job.${A}:${process.pid}:0`] });
   });
