@@ -33,7 +33,7 @@ said.shapes = [parrot.refusal({ conversation: true }), parrot.refusal({ terminal
 said.terminal = parrot.terminal({ prompt: "hi", env: {} }).args;
 said.nested = [parrot.conversationOf("", { PARROT_NEST: "n1" }), withoutSession({ PARROT_NEST: "n1", CLAUDECODE: "1", KEPT: "1" })];
 said.live = parrot.state(record).state;
-parrot.send(record, "two");
+parrot.send(record, "two", () => (said.sending = [...(said.sending ?? []), readFileSync(join(files, "polly"), "utf8").includes("two")]));
 said.stopped = parrot.stop(record);
 const until = Date.now() + 10_000;
 while (parrot.state(record).state === "live" && Date.now() < until);
@@ -82,6 +82,8 @@ describe("a third agent program", () => {
     expect(said.after).toBe("gone");
     expect(said.resumed).toEqual(["live", "parrot-polly"]);
     expect(said.heard).toEqual(["one", "two", "three"]);
+    // Its caller is told once, before the session has the text (RISA-5993).
+    expect(said.sending).toEqual([false]);
   });
 
   it("refuses a model it doesn't take, saying so, and starts nothing", () => {

@@ -6,7 +6,7 @@
 // Modelled on the plan's home (plan-home.ts): a store read fetches first, else reads
 // the last fetched copy; a store it can't fetch and has no fetched copy of is an error
 // (a StoreError naming the store), never an empty store.
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { planningStore } from "../config/config.ts";
 import { storeFor } from "../store/private-store-write.ts";
@@ -56,15 +56,20 @@ export function prefsHome(config: Config, opts: ReadOpts = {}): "store" | "repo"
 /**
  * The doc's text: the store's copy when it holds one, else the file at
  * `<root>/<paths.preferences>` (ROOT: the checkout or worktree), else null. Throws as
- * prefsHome does.
+ * prefsHome does, and for a file that is there and can't be read.
  */
 export function prefsText(config: Config, root: string, opts: ReadOpts = {}): string | null {
   const stored = storeText(config, opts);
   if (stored !== null) return stored;
   const rel = config.paths?.preferences;
   if (!rel) return null;
-  const path = join(root, rel);
-  return existsSync(path) ? readFileSync(path, "utf8") : null;
+  try {
+    return readFileSync(join(root, rel), "utf8");
+  } catch (e) {
+    // Only a file that isn't there is no doc: one behind a folder that can't be searched, or is a file, is unread (RISA-5890).
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw e;
+  }
 }
 
 /**

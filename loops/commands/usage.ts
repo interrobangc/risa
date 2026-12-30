@@ -552,6 +552,11 @@ export function usage(n: Names): string {
   Fleet (every project's state, from the inbox store's digests)
     fleet [--json] [--no-fetch] [<project>]   each project's machine, release, lanes, usage, rows, next pick,
                               asks and items; the family's usage: fleet help
+    fleet answer <project> <ask id> <option number or text…> [--said "<the user's words>" | --order <p-id>]
+                              answer another project's question: from a session, one that is the user's needs
+                              what they said or a standing order of theirs that covers it (fleet prefs), never
+                              an order on a card
+    fleet answer <project> <ask id> --done   dismiss it, with no answer
     fleet ready [<project>] [--json] [--no-fetch]   can each repo the machine config lists (or the one named)
                               run a start here: checkout, config, work switch, pinned release, a clean trunk
                               equal to origin's after a fetch; every reason when not; exit 1 when any can't

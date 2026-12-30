@@ -144,11 +144,19 @@ describe("finishDecision", () => {
     expect(recent.why).toMatch(/last event was 5 min ago/);
   });
 
-  it("waits on a session its service restarted, not heard from since, and reports none (RISA-5882)", () => {
+  it("waits on a session its service restarted, not heard from since, for three hours (RISA-5882)", () => {
     const s = { name: "prd-t", pid: 12, runs: "job.11:12", heartbeats: [] };
-    expect(finishDecision(facts({ sessions: [{ ...s, unheard: true }] }))).toMatchObject({
+    const restarted = (/** @type {number} */ min) =>
+      finishDecision(facts({ sessions: [{ ...s, unheard: Date.parse(ago(min)) }] }));
+    expect(restarted(179)).toMatchObject({
       kind: "wait",
       why: expect.stringContaining("prd-t was restarted (pid 12)"),
+    });
+    // Not for good: it is told of once, and nothing of it is ended (RISA-5991).
+    expect(restarted(181)).toMatchObject({
+      kind: "report",
+      key: reportKey("t", ["no-heartbeat"], "tip1"),
+      why: expect.stringMatching(/prd-t \(pid 12\) was restarted .*over 3 hours ago/),
     });
     expect(finishDecision(facts({ sessions: [s] }))?.kind).toBe("report");
   });

@@ -227,9 +227,9 @@ function processNow(name: string, record: SessionRecord, live: LiveOf, heartbeat
   // heard before that says nothing of what runs now.
   const opened = openedMs(record);
   const began = now.state === "live" ? now.startedMs : 0;
-  const since = Math.max(began, opened) - START_ROUNDING_MS;
-  const heartbeats = read.filter((hb) => lastEvent([hb]) >= since);
-  const unheard = !heartbeats.length && (pid !== record.pid || read.length > 0);
+  const since = Math.max(began, opened);
+  const heartbeats = read.filter((hb) => lastEvent([hb]) >= since - START_ROUNDING_MS);
+  const unheard = !heartbeats.length && (pid !== record.pid || read.length > 0) ? since : undefined;
   return { name, pid, runs: `${processIdOf(record)}:${pid}:${opened}`, unheard, heartbeats };
 }
 type LiveOf = Parameters<typeof liveState>[1];

@@ -55,6 +55,7 @@ import {
   configProblems,
   loadConfig,
 } from "./config.ts";
+import { SILENCE, neverListIn } from "./never-list.ts";
 
 /** The folder form's config, from the repo's root. */
 const FOLDER_CONFIG = `${CONFIG_DIR}/${CONFIG_FILE}`;
@@ -82,10 +83,6 @@ export function nvmrcProblem(text: string | null): string | null {
   if (major === undefined || Number(major) >= NEEDED_NODE) return null;
   return `.nvmrc names Node ${version}; Risa needs Node ${NEEDED_NODE} or newer`;
 }
-// The never list's line as the skeptic brief reads it (review/door.ts readRules).
-const NEVER_LINE =
-  /\*\*Default on silence:\*\*.*Never \(`--waits`\):\s*.+?\s*\([^()]*\d{4}-\d{2}-\d{2}\)\s*$/m;
-
 /** The lines a project's .gitignore needs: the loops' worktrees, land's reports (landing/land.sh). */
 export const IGNORED = [".loops/", "to-test/"];
 
@@ -252,8 +249,8 @@ export function initFiles({
     "",
     "What the user has decided about how work runs here. A skeptic briefs from the never list below: keep its line's shape (the list, then a dated note in parentheses).",
     "",
-    `- **Default on silence:** a recommended question takes its recommendation after 30 minutes unless answered (\`--defaults\`). Never (\`--waits\`): money, data loss or a change to existing data, a live deploy, a destructive step, a new dependency; and when unsure. (risa init, ${date})`,
-    // What carries the order, on a line of its own: the one above has to end in its date (NEVER_LINE).
+    `- ${SILENCE} a recommended question takes its recommendation after 30 minutes unless answered (\`--defaults\`). Never (\`--waits\`): money, data loss or a change to existing data, a live deploy, a destructive step, a new dependency; and when unsure. (risa init, ${date})`,
+    // What carries the order, on a line of its own: the one above has to end in its date (never-list.ts).
     "  - [code: risa:loops/review/review-rules.ts]",
     "",
   ];
@@ -420,9 +417,9 @@ export function migrate({
 function keptDocSteps(root: string, there: string[]): string[] {
   const read = (rel: string) => readFileSync(join(root, rel), "utf8");
   const steps: string[] = [];
-  if (there.includes(PREFERENCES) && !NEVER_LINE.test(read(PREFERENCES)))
+  if (there.includes(PREFERENCES) && neverListIn(read(PREFERENCES)) === null)
     steps.push(
-      `${PREFERENCES} (paths.preferences) has no never list for the skeptic brief: add a line "- **Default on silence:** … Never (\`--waits\`): <the list> (<note>, YYYY-MM-DD)"`,
+      `${PREFERENCES} (paths.preferences) has no never list for the skeptic brief: add a line "- ${SILENCE} … Never (\`--waits\`): <the list> (<note>, YYYY-MM-DD)"`,
     );
   if (there.includes(PLANNER) && !/^## What to ask\s*$/m.test(read(PLANNER)))
     steps.push(

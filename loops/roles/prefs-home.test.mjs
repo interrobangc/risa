@@ -2,7 +2,7 @@
 // folder is the test's own (RISA_INBOX_STORE), the configs are temp files and the
 // checkout a temp folder, so nothing reads ~/.risa.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -123,6 +123,27 @@ describe("with inbox.planning", () => {
     // No fetch: no network, and nothing fetched to read.
     expect(prefsHome(config, { env, fetch: false })).toBe("repo");
     expect(prefsText(config, checkout, { env, fetch: false })).toBe("# Taste\n");
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "throws for a repo copy behind a folder that can't be searched, never taking it for none (RISA-5890)",
+    () => {
+      const config = configWith(undefined);
+      repoCopy(config, "# Taste\n");
+      const folder = join(checkout, config.paths.preferences, "..");
+      chmodSync(folder, 0o000);
+      try {
+        expect(() => prefsText(config, checkout, { env })).toThrow(/EACCES/);
+      } finally {
+        chmodSync(folder, 0o755);
+      }
+    },
+  );
+
+  it("throws for a configured path that leads through a file (RISA-5890)", () => {
+    const config = configWith(undefined);
+    writeFileSync(join(checkout, config.paths.preferences.split("/")[0]), "a file\n");
+    expect(() => prefsText(config, checkout, { env })).toThrow(/ENOTDIR/);
   });
 
   it("gives null with no doc anywhere", () => {

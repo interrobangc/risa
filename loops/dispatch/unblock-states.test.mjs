@@ -12,7 +12,7 @@ import { DIGEST_V } from "../fleet/fleet-digest.ts";
 import * as text from "../test-support/backlog-text.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { freshHub, setDigest } from "../test-support/test-hub.ts";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { pick } from "../scheduling/pick.ts";
 import { itemStates, waitStates } from "./unblock-states.ts";
 
@@ -125,7 +125,7 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
     const none = ask(() => {
       throw new Error("the hub is down");
     });
-    expect(none.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-7/)]);
+    expect(none.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-7 stays unknown/)]);
   });
 
   it("are each named where no digest names their prefix (RISA-5932)", () => {
@@ -137,7 +137,21 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
       fleetOf,
     });
     expect(r.states).toEqual({});
-    expect(r.warnings).toEqual([expect.stringMatching(/names RC .*RC-7, RC-9 stays unknown/)]);
+    expect(r.warnings).toEqual([expect.stringMatching(/names RC .*RC-7, RC-9 stay unknown/)]);
+  });
+
+  it("an ask that can't be read, one or two, is named, and stays unknown (RISA-5956)", () => {
+    const asks = join(realpathSync(testTempDir("unread-asks-")), "asks");
+    mkdirSync(asks);
+    for (const id of ["a7", "a8"]) writeFileSync(join(asks, `${id}.json`), "{");
+    const ask = (/** @type {string[]} */ ...waits) =>
+      waitStates(
+        "/nowhere",
+        { waits, prefix: "B-", fleetOf: () => ({ store: null, projects: {} }) },
+        { ...process.env, RISA_ASKS_DIR: asks, RISA_HUB_URL: "" },
+      ).warnings;
+    expect(ask("a7")).toEqual([expect.stringMatching(/^can't read ask a7 .*: a7 stays unknown$/)]);
+    expect(ask("a7", "a8")).toEqual([expect.stringMatching(/ask a8 .*: a7, a8 stay unknown$/)]);
   });
 
   it("are asked only when the digest can't tell", () => {
@@ -308,7 +322,7 @@ describe("backlog unblock, on real asks and messages", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr.trim().split("\n")).toEqual([
       expect.stringMatching(
-        /^backlog: unblock: the fleet's digests can't be read \(.*\): RC-11, RC-7, RC-12 stays unknown$/,
+        /^backlog: unblock: the fleet's digests can't be read \(.*\): RC-11, RC-7, RC-12 stay unknown$/,
       ),
     ]);
     const lines = r.stdout.trim().split("\n");

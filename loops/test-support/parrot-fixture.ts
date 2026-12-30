@@ -94,7 +94,10 @@ export const adapter: Adapter = {
     appendFileSync(join(record.files as string, record.name as string), prompt + "\\n");
     return { ...start("/"), sessionId: record.sessionId };
   },
-  send: (record, text) => appendFileSync(join(record.files as string, record.name as string), text + "\\n"),
+  send: (record, text, sending) => {
+    sending();
+    appendFileSync(join(record.files as string, record.name as string), text + "\\n");
+  },
   stop: (record) => ({ ok: terminateTree(record.pid as number) === null, said: "" }),
   remove: () => ({ ok: true, said: "" }),
   state: (record) =>

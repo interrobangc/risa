@@ -2,6 +2,7 @@
 // `--order <p-id>`, read and checked alike for `risa answer` and `risa fleet answer`. Whose a question is, and
 // that one of the user's needs a word, is attention's rule.
 import type { Word } from "../attention/door.ts";
+import { isLedgerId } from "../shared/ledger-id.ts";
 
 /** A word refused, in words for the caller: nothing was answered. */
 export class WordRefusal extends Error {}
@@ -21,7 +22,7 @@ export function wordIn(argv: string[]): { word: Word | null; rest: string[] } {
       if (!value) throw new WordRefusal("--said needs the user's words: it was given none");
       given.push({ said: value });
     } else {
-      if (!/^p\d+$/.test(value))
+      if (!isLedgerId(value))
         throw new WordRefusal(`--order takes an entry of the ledger (p<n>), not "${value}"`);
       given.push({ order: value });
     }

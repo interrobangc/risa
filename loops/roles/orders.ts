@@ -7,6 +7,7 @@
 //                                Risa works
 //
 // Pure: whether an item or a file is there is asked of a function handed in.
+import { SILENCE } from "../config/never-list.ts";
 
 /** What carries an order. */
 export type Mark =
@@ -30,8 +31,6 @@ const RISA = "risa:";
 /** The three forms, as a refusal names them. */
 const FORMS =
   "end it with [risa: <item id>] (Risa should do it), [code: <file>] (the code already does; [code: risa:<file>] for Risa's) or [agents only: <why>]";
-/** The order a reviewer's never list is read from: its first line has to end in its date. */
-const SILENCE = "**Default on silence:**";
 
 /** The mark LINE ends in and where it opens, or null: none, or one that names nothing. */
 function markAt(line: string): { mark: Mark; at: number } | null {

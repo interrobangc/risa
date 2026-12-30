@@ -448,7 +448,7 @@ export const adapter: Adapter = {
     }
   },
   /** TEXT as `input` on the driver's socket: it steers a running turn or starts one on an idle thread. */
-  send(record, text) {
+  send(record, text, sending) {
     const name = record.name ?? String(record.sessionId);
     let spec: DriverSpec;
     try {
@@ -458,6 +458,7 @@ export const adapter: Adapter = {
     }
     // Two requests at most (a refused steer, then a turn), each under the driver's deadline.
     const ms = 2 * (spec.requestMs ?? 60_000) + 5_000;
+    sending();
     const r = askDriver(spec.socket, { op: "input", text }, ms);
     if (r.error !== null)
       throw new Refusal(`${name}'s codex driver (pid ${record.pid}) took no input: ${r.error}`);

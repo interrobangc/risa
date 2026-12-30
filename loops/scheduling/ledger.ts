@@ -9,6 +9,7 @@
 // A pref's `scope` is a project's name or `all`; a dropped pref keeps its entry, with droppedAt set. `pastRounds`,
 // true or absent: the entry is an order that work past its review rounds may land on (RISA-5766).
 
+import { ledgerId } from "../shared/ledger-id.ts";
 import { parseListFile } from "../shared/list-file.ts";
 import type { By } from "../shared/written-by.ts";
 
@@ -86,7 +87,7 @@ export function addPref(
 ): { ledger: Ledger; pref: Pref } {
   if (!String(text ?? "").trim()) throw new FleetError("a preference needs the user's words");
   const seq = ledger.seq + 1;
-  const pref: Pref = { id: `p${seq}`, text, scope: scope || "all", at: iso(now), by, droppedAt: null };
+  const pref: Pref = { id: ledgerId(seq), text, scope: scope || "all", at: iso(now), by, droppedAt: null };
   return { ledger: { v: RECORDS_V, seq, prefs: [...ledger.prefs, pref] }, pref };
 }
 

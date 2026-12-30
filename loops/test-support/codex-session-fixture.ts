@@ -179,7 +179,7 @@ export function startSession({
         session: NAME,
       }),
     message: (id: string) => listMessages(box).find((m) => m.id === id),
-    send: (text: string) => adapterFor("codex").send(launched, text),
+    send: (text: string) => adapterFor("codex").send(launched, text, () => {}),
     stop: () => adapterFor("codex").stop(launched),
     gone: () => adapterFor("codex").state({ pid }).state === "gone",
     hasRisaCalls: () => existsSync(risaCalls),

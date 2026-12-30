@@ -19,7 +19,7 @@ import { codeOf, libChild } from "./arms-checkout.ts";
 import { MachineConfigError, loadMachineConfig } from "../config/machine.ts";
 import { describe } from "../roles/door.ts";
 import { inboxModel } from "../sessions/door.ts";
-import { startOf } from "./start-facts.ts";
+import { backlogStart, startOf } from "./start-facts.ts";
 
 /** TEXT as one word, as bash's `printf %q` writes it. */
 export function shellWord(text: string): string {
@@ -97,14 +97,18 @@ const plan: Command = (_word, args, h, start) => {
   const rest = opt.rest;
   const first = rest[0] ?? "";
   const topicless = first === "" || first === "--open";
-  // The model named here, else what the planner's own record, if it has one, and its topic's row say; its program
+  // The model named here, else what the session's own record, if it has one, and its topic's row say; its program
   // follows. A model no program runs is refused before anything is made.
   const program = programStart("plan", {
     kind: topicless ? "backlog" : "plan",
     role: topicless ? null : "topic-planner",
     asked: opt.model,
     env,
-    ...(topicless || opt.model ? {} : { choose: () => startOf("plan", first, h.main, { env }) }),
+    ...(opt.model
+      ? {}
+      : {
+          choose: () => (topicless ? backlogStart(h.main, { env }) : startOf("plan", first, h.main, { env })),
+        }),
   });
   if ("refused" in program) return refuse(program.refused);
   // With no topic it is the backlog session's own, unless one is named.

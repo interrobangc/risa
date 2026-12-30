@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_ROW_LANES } from "./caps.ts";
 import { RANKS_FILE as BRIEF_RANKS_FILE, LEDGER_FILE as BRIEF_LEDGER_FILE } from "../commands/fleet-brief.ts";
 import { digestOf } from "../fleet/fleet-digest.ts";
+import { isLedgerId } from "../shared/ledger-id.ts";
 import {
   FleetError,
   LEDGER_FILE,
@@ -55,6 +56,11 @@ describe("the ledger and what a rank is checked against", () => {
   it("reads an absent ledger as an empty one, and gives a written one back", () => {
     expect(noLedger).toEqual({ v: 1, seq: 0, prefs: [] });
     expect(parseLedger(renderLedger(oneLedger))).toEqual(oneLedger);
+    // What the commands take for an entry's id is what the ledger writes (RISA-5940).
+    expect([oneLedger.prefs[0]?.id ?? "", "p", "a1", "p1 ", "xp1"].map(isLedgerId)).toEqual([
+      true,
+      ...[false, false, false, false],
+    ]);
     expect(oneLedger.prefs[0]).toEqual({
       id: "p1",
       text: "Bread first this week.",

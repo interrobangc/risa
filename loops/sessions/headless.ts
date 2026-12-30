@@ -164,10 +164,12 @@ function resume(name: string, words: string[]) {
   const now = liveState(record);
   if (now.state === "live") {
     if (!program.can.liveInput) throw new Refusal(`${name} is live (pid ${now.pid}): attach`);
-    // Said before it has the prompt: whoever found it idle judged it before this, though this start dies here (RISA-5882).
-    if (!writeRecord(defaultDir(), name, { opened: true }, { ifPid: record.pid }))
-      throw new Refusal(`${name}'s record is another session's by now`);
-    program.send(launched, prompt);
+    // Said just before it has the prompt: whoever found it idle judged it before this, though this start dies here
+    // (RISA-5882). A send that fails sooner gave it nothing, and it stays the session judged (RISA-5993).
+    program.send(launched, prompt, () => {
+      if (!writeRecord(defaultDir(), name, { opened: true }, { ifPid: record.pid }))
+        throw new Refusal(`${name}'s record is another session's by now`);
+    });
     // Input only: no reopen, and the command it runs is the record's (session.sh writes these first).
     // Its marks too: session.sh clears rotating, lander, removing and bye before these, and the
     // flows that set them still run on this session (RISA-4157).

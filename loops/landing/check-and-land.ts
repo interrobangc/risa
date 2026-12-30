@@ -50,6 +50,7 @@ import { builderTopic, rowFlags } from "../planning/door.ts";
 import "../config/config-or-exit.ts";
 import { callerSession } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
+import { isLedgerId } from "../shared/ledger-id.ts";
 import { type Attempt, Groups, tail } from "./check-groups.ts";
 import { prepare } from "./check-prepare.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
@@ -147,7 +148,7 @@ function optionsOf(argv: string[]): Options {
     else if (a === "--by-user") o.byUser = true;
     else if (a === "--order") {
       o.order = argv[++i] ?? "";
-      if (!/^p\d+$/.test(o.order)) throw new Refused(USAGE);
+      if (!isLedgerId(o.order)) throw new Refused(USAGE);
     } else if (a === "--fixed") {
       const ids = (argv[++i] ?? "").split(",").filter(Boolean);
       if (!ids.length) throw new Refused(USAGE);
