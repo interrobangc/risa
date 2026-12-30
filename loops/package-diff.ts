@@ -17,12 +17,14 @@ import { gitMissingPath } from "./shared/is-main.mjs";
 /** A package file's text at the base and the head (null: absent or unreadable). */
 type Versions = { base: string | null; head: string | null };
 
+/** A prompt's words, by path: a RegExp source (isPromptText). */
+export const PROMPT_TEXT =
+  "(?:loops/roles/words/[^/]+|loops/[^/]+/words|loops/roles/persona|release/words)\\.md";
 /**
  * Whether a changed file is a prompt's words (RISA-2659): Markdown that sessions start
  * from and tests read, where a mistyped mark stops every session of its kind from opening.
  */
-export const isPromptText = (file: string) =>
-  /^(loops\/roles\/words\/[^/]+|loops\/[^/]+\/words|loops\/roles\/persona|release\/words)\.md$/.test(file);
+export const isPromptText = (file: string) => new RegExp(`^${PROMPT_TEXT}$`).test(file);
 /**
  * Whether a changed file is Markdown that is no code: any but a prompt's words.
  */
@@ -230,5 +232,32 @@ export const pinMoveFiles = (packages: Map<string, Versions>) =>
             ? risaPinChange(base, head) && risaDep(base) !== risaDep(head)
             : risaVersionChange(base, head),
       )
+      .map(([file]) => file),
+  );
+
+/** TEXT, a JSON object's, with what names Risa's version blanked, its `scripts` and all else kept; null for no object. */
+function withoutPin(text: string | null): string | null {
+  const parsed = objectOf(text);
+  if (parsed === null) return null;
+  if (typeof parsed.risaVersion === "string") parsed.risaVersion = "";
+  for (const field of DEPENDENCY_FIELDS) {
+    const deps = parsed[field] as Record<string, unknown> | undefined;
+    if (deps && typeof deps[RISA] === "string") deps[RISA] = "";
+  }
+  return JSON.stringify(parsed);
+}
+
+/**
+ * The files among `packages` that move the Risa pin and change nothing else (RISA-5872): narrower than
+ * pinMoveFiles, which lets a package.json's scripts and a config's other keys change beside it.
+ */
+export const pinOnlyFiles = (packages: Map<string, Versions>) =>
+  new Set(
+    [...packages]
+      .filter(([file, { base, head }]) => {
+        if (PNPM_LOCK.test(file)) return risaLockChange(base, head);
+        const before = withoutPin(base);
+        return before !== null && before === withoutPin(head);
+      })
       .map(([file]) => file),
   );

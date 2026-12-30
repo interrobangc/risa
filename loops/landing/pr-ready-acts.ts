@@ -37,8 +37,8 @@ import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { LAND_ORDER, onOrder, orderRefusedIn } from "./on-order.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
 import { type Row, type Seen, mergePr, openPr, prReady } from "./pr-ready.ts";
+import { nothingToReview } from "./review-need.ts";
 import { askReview, wordFor } from "./skeptic-word.ts";
-import { docsOnly } from "./trunk-drift.ts";
 
 const HERE = import.meta.dirname;
 
@@ -97,7 +97,7 @@ function readings(o: Options, topic: string) {
   };
   const review = (command: "code" | "credits", own: string, noted: string, at = tip()): Review => {
     const where = ["--dir", o.skepticDir, "--topic", own, "--tip", at];
-    const words = [...where, "--trunk", o.base, "--repo", o.main, "--docs", o.docs];
+    const words = [...where, "--trunk", o.base, "--repo", o.main];
     if (command === "credits") words.push(...o.skeptics.flatMap((id) => ["--id", id]));
     return { tip: at, byUser: o.byUser, noted, ask: () => askReview(command, words), say };
   };
@@ -112,7 +112,7 @@ function readings(o: Options, topic: string) {
   return {
     git,
     tip,
-    docsOnly: () => docsOnly(git, o.base, o.ref, o.docs),
+    noneOwed: () => nothingToReview(o.main, o.base, o.ref),
     codeGate(noted: string, cleanOn: string) {
       const asked = review("code", topic, noted);
       const unread = o.row === "unread" ? `the PRD row couldn't be read (${o.rowWhy})` : "";
@@ -206,7 +206,7 @@ function runReady(o: Options): PhaseResult {
     },
     {
       tip: facts.tip,
-      docsOnly: facts.docsOnly,
+      noneOwed: facts.noneOwed,
       read,
       pause: () => sleepSync(seconds("RISA_LAND_HEAD_SLEEP", 2)),
       push() {
@@ -303,8 +303,8 @@ function main() {
     const topic = hotfixOf(o.branch, config)?.topic ?? o.branch.slice(o.branch.indexOf("/") + 1);
     const facts = readings(o, topic);
     const prd = o.branch.startsWith(config.branches.prefixes.prd);
-    // A landing on an order asks for it whatever its diff: Markdown alone has no code review, but still its no.
-    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.docsOnly)
+    // A landing on an order asks for it whatever its diff: ordinary docs have no code review, but still its no.
+    return process.env[LAND_ORDER] || isTopicWave(prd, o.row, facts.noneOwed)
       ? facts.codeGate(o.verdicts, o.codexClean)
       : ({ outcome: "go", values: { verdicts: "" } } as const);
   };

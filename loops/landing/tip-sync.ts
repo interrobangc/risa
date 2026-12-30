@@ -63,7 +63,7 @@ export async function syncTip(l: Tip, a: SyncAsk, f: SyncFacts): Promise<PhaseRe
     return {
       outcome: "refuse",
       cause: "drift",
-      why: `${l.base} has moved since ${l.branch} last synced (${reason}), and land's sync stopped: ${put}${clash && `; the clash: ${clash}`}, ${landAgain(l, f.docsOnly)}${kept && `; ${kept}`}`,
+      why: `${l.base} has moved since ${l.branch} last synced (${reason}), and land's sync stopped: ${put}${clash && `; the clash: ${clash}`}, ${landAgain(l, f.noneOwed)}${kept && `; ${kept}`}`,
       exit: 1,
     };
   }

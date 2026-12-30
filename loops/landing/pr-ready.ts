@@ -61,7 +61,7 @@ export type Pr = Landing & {
   /** a prd/ branch */
   prd: boolean;
   row: Row;
-  /** what turned Codex's review off for the PR's type (codex-types.ts); "" when it is asked */
+  /** what turned Codex's review off, the PR's type (codex-types.ts) or what the change is (review-need.ts); "" when it is asked */
   codexOff: string;
   noReview: boolean;
   byUser: boolean;
@@ -78,8 +78,8 @@ export type Pr = Landing & {
 export type PrFacts = {
   /** the branch's local tip */
   tip(): string;
-  /** the branch's diff against the trunk is something, and Markdown only */
-  docsOnly(): boolean;
+  /** the branch's diff against the trunk is owed no review (review-need.ts) */
+  noneOwed(): boolean;
   /** the PR now: null when gh can't read it, "no verdict" when Codex's couldn't be said */
   read(): Seen | null | "no verdict";
   /** a moment for GitHub to show a push */
@@ -121,14 +121,14 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
       if (seen.head === tip || !pushed || --left === 0) return null;
     }
   };
-  const gated = () => isTopicWave(p.prd, p.row, f.docsOnly);
+  const gated = () => isTopicWave(p.prd, p.row, f.noneOwed);
 
   const first = read(p.synced, `gh couldn't read PR #${p.number}`);
   if (first) return first;
   const wave = gated();
   const topicWave = wave && p.row !== "unread";
   const rowUnread = wave && !topicWave;
-  // No verdict of Codex's is needed: the PR's type is off, or the row is unread and its code review can land it.
+  // No verdict of Codex's is needed: Codex is off for it, or the row is unread and its code review can land it.
   const noCodex = rowUnread || p.codexOff ? "its code review names the local tip" : "";
   let codexOff = p.codexOff && `no Codex review: turned off by ${p.codexOff}`;
 
@@ -205,16 +205,16 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
     );
   };
   const due = seen.state === "waiting" || (seen.state === "stale" && (staleHead || p.before === "clean"));
-  if (due && !p.noReview && !noCodex && !f.docsOnly()) {
+  if (due && !p.noReview && !noCodex && !f.noneOwed()) {
     const answer = review();
     if (answer) return answer;
   }
 
   const { state, line } = seen;
   const clean = state === "clean";
-  if (!clean && f.docsOnly())
+  if (!clean && f.noneOwed())
     p.say(
-      `${line}: no Codex verdict needed, the diff against ${p.base} is Markdown only (PR #${p.number} is open with the local tip as its head)`,
+      `${line}: no review needed, the diff against ${p.base} is only ordinary docs or a move of the Risa pin (PR #${p.number} is open with the local tip as its head)`,
     );
   else if (topicWave && codexOff)
     p.say(`codex: not asked (turned off by ${p.codexOff}; its code review gates it)`);

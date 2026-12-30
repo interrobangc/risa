@@ -858,6 +858,7 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "pr-ready",
       "pr-ready-acts",
       "quarantine-drop",
+      "review-need",
       "shell-lib",
       "skeptic-word",
       "tip-acts",

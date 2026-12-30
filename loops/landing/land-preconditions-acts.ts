@@ -41,6 +41,7 @@ import {
 import { hotfixRecord } from "./land-target.ts";
 import { type PhaseResult, writePhase } from "./phase-result.ts";
 import { exitOf, gitIn, trimmed } from "./phase-run.ts";
+import { codexOffBy } from "./review-need.ts";
 import { type Where, lib as shell, libQuiet as shellQuiet } from "./shell-lib.ts";
 import { wordFor } from "./skeptic-word.ts";
 
@@ -161,7 +162,16 @@ cd "$main" && exec node "$loops_lib_dir/commands/plan-finish-front.ts" "$@" 2>&1
     const { row, why } = l.kind === "prd" ? codeRow(topic, shown()) : { row: "" as const, why: "" };
     const kind = l.kind === "prd" ? "prd" : "hotfix";
     const asked = o.pr ? codexFor(kind, row, config, loadMachineConfig()) : null;
-    return { row, row_why: why, codex_off: asked && !asked.on ? asked.why : "" };
+    // What the change is turns it off too, whatever its type asks (RISA-5872).
+    const byChange = () => {
+      try {
+        return codexOffBy(o.main, o.base, o.ref);
+      } catch {
+        // fallback: git has said why on stderr; a change it can't read is Codex's to review
+        return "";
+      }
+    };
+    return { row, row_why: why, codex_off: asked ? (asked.on ? byChange() : asked.why) : "" };
   };
   const answer = firstPreconditions(l, {
     journal() {

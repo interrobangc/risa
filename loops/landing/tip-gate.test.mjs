@@ -71,7 +71,13 @@ function facts(over = {}) {
   return {
     log,
     state: { ...structuredClone(FRESH), unsynced: "typecheck" },
-    ...{ hasWorktree: () => true, docsOnly: () => false, tail: () => "code", keepPlace: () => "" },
+    ...{
+      hasWorktree: () => true,
+      docsOnly: () => false,
+      noneOwed: () => false,
+      tail: () => "code",
+      keepPlace: () => "",
+    },
     brought: () => ({ goes: true, dev: "d1", base: "b0", lint: false, markdown: [] }),
     brake: () => (log.push("brake"), NO_BRAKE),
     typecheck: async () => (log.push("typecheck"), 0),
