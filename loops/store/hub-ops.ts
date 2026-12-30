@@ -19,7 +19,7 @@
 //   message rows (loops/messaging/hub-mailbox.ts), each answering HubOld on a hub
 //   below the mailbox migration.
 // - console.*, courier.beat: phone chat's own mailbox and each machine's courier (loops/messaging/hub-console.ts).
-// - turns.append, turns.last, turns.draft: the turn log of every session's turns and a reply's
+// - turns.append, turns.stored, turns.draft: the turn log of every session's turns and a reply's
 //   text so far (loops/messaging/hub-turns.ts turnsOps), each answering HubOld on a hub below its
 //   migration (session-turns; turns.draft session-drafts).
 // - run_turns.append, run_turns.positions: the agents' conversations as each machine's courier publishes them

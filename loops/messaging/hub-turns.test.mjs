@@ -49,7 +49,7 @@ function session(project = `orchard-${p++}`) {
       OPS["turns.draft"](db, { machine: "galley", ...where, n, text, now }),
     drafts: () =>
       db.query("select run, n, text from fleet_read.session_drafts where project = $1", [project]),
-    last: (run = "run-a") => OPS["turns.last"](db, { machine: "galley", ...where, run }),
+    stored: (run = "run-a") => OPS["turns.stored"](db, { machine: "galley", ...where, run }),
     rows: () =>
       db.query("select n, role, text, at from fleet_read.session_turns where project = $1 order by seq", [
         project,
@@ -57,8 +57,8 @@ function session(project = `orchard-${p++}`) {
   };
 }
 
-describe("turns.append and turns.last", () => {
-  it("adds each turn once, listed in order, and gives the run's highest n", async () => {
+describe("turns.append and turns.stored", () => {
+  it("adds each turn once, listed in order, and names those of a run", async () => {
     const s = session();
     const turns = [s.turn(0), s.turn(1), s.turn(2)];
     expect(await s.append(turns)).toBe(3);
@@ -69,8 +69,8 @@ describe("turns.append and turns.last", () => {
     ]);
     expect(await s.append(turns)).toBe(0);
     expect(await s.append([s.turn(2), s.turn(3)])).toBe(1);
-    expect(await s.last()).toBe(3);
-    expect(await s.last("run-unknown")).toBe(-1);
+    expect(await s.stored()).toEqual([0, 1, 2, 3]);
+    expect(await s.stored("run-unknown")).toEqual([]);
   });
 
   it("stores a text over 64 KB cut to at most 64 KB", async () => {
@@ -79,6 +79,12 @@ describe("turns.append and turns.last", () => {
     const [{ text }] = await s.rows();
     expect(Buffer.byteLength(text)).toBeLessThanOrEqual(TEXT_MAX);
     expect(text.startsWith("é".repeat(30 * 1024))).toBe(true);
+  });
+
+  it("stores a turn with half a character in it", async () => {
+    const s = session();
+    expect(await s.append([s.turn(0, { text: "a\ud83db" })])).toBe(1);
+    expect((await s.rows())[0].text).toBe("a\ufffdb");
   });
 
   it("trims rows added over 30 days before on the next append, keeping each run's highest n", async () => {
@@ -90,7 +96,7 @@ describe("turns.append and turns.last", () => {
     ]);
     expect(await session().append([session().turn(0)])).toBe(1);
     expect((await s.rows()).map((/** @type {any} */ r) => r.n)).toEqual([1, 3]);
-    expect(await s.last("run-b")).toBe(3);
+    expect(await s.stored("run-b")).toEqual([3]);
   });
 });
 
@@ -202,6 +208,6 @@ describe("a hub below the session-turns migration", () => {
     await db.query("delete from schema_migrations where n >= $1", [turnsSchema()]);
     const s = session();
     await expect(s.append([s.turn(0)])).rejects.toThrow(HubOld);
-    await expect(s.last()).rejects.toThrow(HubOld);
+    await expect(s.stored()).rejects.toThrow(HubOld);
   });
 });
