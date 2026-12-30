@@ -125,7 +125,7 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
     const none = ask(() => {
       throw new Error("the hub is down");
     });
-    expect(none.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-7/)]);
+    expect(none.warnings).toEqual([expect.stringMatching(/the hub is down.*RC-7 stays unknown/)]);
   });
 
   it("are each named where no digest names their prefix (RISA-5932)", () => {
@@ -137,7 +137,7 @@ describe("another project's items its digest can't tell of (RISA-5754)", () => {
       fleetOf,
     });
     expect(r.states).toEqual({});
-    expect(r.warnings).toEqual([expect.stringMatching(/names RC .*RC-7, RC-9 stays unknown/)]);
+    expect(r.warnings).toEqual([expect.stringMatching(/names RC .*RC-7, RC-9 stay unknown/)]);
   });
 
   it("are asked only when the digest can't tell", () => {
@@ -308,7 +308,7 @@ describe("backlog unblock, on real asks and messages", () => {
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr.trim().split("\n")).toEqual([
       expect.stringMatching(
-        /^backlog: unblock: the fleet's digests can't be read \(.*\): RC-11, RC-7, RC-12 stays unknown$/,
+        /^backlog: unblock: the fleet's digests can't be read \(.*\): RC-11, RC-7, RC-12 stay unknown$/,
       ),
     ]);
     const lines = r.stdout.trim().split("\n");

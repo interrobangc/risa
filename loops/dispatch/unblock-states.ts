@@ -21,6 +21,10 @@ export type Fleet = { store: string | null; projects: Record<string, any> };
 /** The statuses on the hub of a project's items by their numbers; null: its backlog isn't there for this machine. */
 export type StatusesOf = (project: string, ns: number[]) => Map<number, string> | null;
 
+/** WAITS, OF a project where one is named, and that each stays unknown. */
+const unknown = (waits: string[], of = "") =>
+  `${waits.join(", ")}${of && ` of ${of}`} ${waits.length === 1 ? "stays" : "stay"} unknown`;
+
 const firstLine = (e: unknown) => String(e instanceof Error ? e.message : e).split("\n")[0];
 
 /** An id's prefix as the digests or a config give it, "RISA-" or "RISA", as "RISA"; anything else null. */
@@ -91,9 +95,8 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
     const [project, ...more] = projectsOf(digests, prefix);
     if (!project) continue;
     if (more.length) {
-      const ids = asked.map((a) => a.w).join(", ");
       warnings.push(
-        `${ids} stays unknown: ${[project, ...more].join(" and ")} both number their items ${prefix}`,
+        `${unknown(asked.map((a) => a.w))}: ${[project, ...more].join(" and ")} both number their items ${prefix}`,
       );
       continue;
     }
@@ -110,7 +113,13 @@ function fromHub(unseen: string[], digests: Record<string, any>, statusesOf: Sta
       if (status) states[w] = waitOnItem(status);
       return !status;
     });
-    if (left.length) warnings.push(`${left.map((a) => a.w).join(", ")} of ${project} stays unknown: ${why}`);
+    if (left.length)
+      warnings.push(
+        `${unknown(
+          left.map((a) => a.w),
+          project,
+        )}: ${why}`,
+      );
   }
   return { states, warnings };
 }
@@ -125,7 +134,7 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
   if (!others.length) return { states: {}, warnings: [] };
   const none = (why: string): States => ({
     states: {},
-    warnings: [`${why}: ${others.join(", ")} stays unknown`],
+    warnings: [`${why}: ${unknown(others)}`],
   });
   let fleet: Fleet;
   try {
@@ -148,7 +157,7 @@ function fromFleet(waits: string[], prefix: string, fleetOf: () => Fleet, status
     warnings: missing.length
       ? [
           ...asked.warnings,
-          `no fleet digest names ${missing.join(", ")} (that project writes none, or its digest can't be read): ${others.filter((w) => missing.includes(itemPrefix(w))).join(", ")} stays unknown`,
+          `no fleet digest names ${missing.join(", ")} (that project writes none, or its digest can't be read): ${unknown(others.filter((w) => missing.includes(itemPrefix(w))))}`,
         ]
       : asked.warnings,
   };
