@@ -472,14 +472,8 @@ _mkdir_excl() {
   node -e 'require("fs").mkdirSync(process.argv[1])' "$1" 2>/dev/null
 }
 
-# pid_tree PID → PID and every process under it, one per line (a pgrep -P walk).
-# List a tree before killing it: a child whose parent dies goes to init, out of
-# reach (lease-run.sh's stop, session.sh's bounded; RISA-1573, RISA-2007).
-pid_tree() {
-  local c
-  echo "$1"
-  for c in $(pgrep -P "$1" 2>/dev/null || true); do pid_tree "$c"; done
-}
+# pid_tree PID → PID and every process under it.
+source "$loops_lib_dir/shared/pid-tree.sh"
 
 # lease_kill_tree PID → TERM PID and everything under it: its children listed
 # first, PID signalled next, then each listed child's tree. Children first let a
