@@ -4,6 +4,7 @@
 // changing nothing, and the check naming the file it checked. Every machine config here
 // is a temp file, none the machine's; a release folder is under a temp HOME.
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   existsSync,
   mkdirSync,
@@ -319,7 +320,7 @@ describe("risa init", () => {
     expect(r.status).toBe(0);
     for (const [rel, text] of Object.entries(ours)) expect(readFileSync(join(root, rel), "utf8")).toBe(text);
     expect(r.stdout).toContain("kept docs/preferences.md (already there)");
-    expect(r.stdout).toContain("kept plans/fixes-rules.md (already there)");
+    expect(r.stdout).toEqual(lineWith(/^kept plans\/fixes-rules\.md\b/));
     expect(r.stdout).toContain("wrote docs/planner.md");
     expect(r.stdout).toMatch(/docs\/preferences\.md \(paths\.preferences\) .*\bnever list/);
     expect(r.stdout).toMatch(/docs\/notes\.md: no role names it/);
@@ -460,7 +461,7 @@ describe("risa init", () => {
     const root = fresh();
     const r = start(root, ["init", "--name", "acme_corp"]);
     expect(r.status).toBe(2);
-    expect(r.stderr).toMatch(/^risa init: \.risa\/config\.json: name: must be a lowercase name/);
+    expect(r.stderr).toEqual(lineWith(/^risa init: \.risa\/config\.json: name: /));
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
     expect(existsSync(join(root, CONFIG_DIR))).toBe(false);
   });

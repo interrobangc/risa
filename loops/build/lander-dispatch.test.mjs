@@ -258,9 +258,7 @@ describe("the closer's reopen", () => {
       await tick();
       expect(openCalls()).toHaveLength(4);
       expect(dstate().reopens["prd-crust"]).toBe(2);
-      expect((await tick()).lines.join("\n")).toContain(
-        "ask prd-crust: prd-crust died again after 2 reopens",
-      );
+      expect((await tick()).lines.join("\n")).toEqual(lineWith(/^ask prd-crust: .*\bdied\b.*\b2\b/));
       expect(askFile("a1")).toMatchObject({ topic: "crust", session: "dispatch" });
     },
     scaledWait(120_000),

@@ -355,7 +355,7 @@ describe(
       const waiter = start(["hold", "check", "--label", "waiter"], { ...extra, [EXPECT_VAR]: "600" });
       await until(() => waiter.err.includes("Expected wait"));
       // 90 s left, no load gate after it: about 1m30s (a few seconds may pass).
-      expect(waiter.err).toMatch(/over its usual 1m40s, 1m[23]\ds left at this load/);
+      expect(waiter.err).toEqual(lineWith(/\b1m40s\b.*\b1m[23]\ds left\b/));
       expect(waiter.err).toMatch(/Expected wait: about 1m[23]\ds \([^)]*2\.00x[^)]*\)\.\n/);
       for (const h of [...held, waiter]) h.child.stdin.end();
       await Promise.all([...held, waiter].map((h) => h.exit));

@@ -4,6 +4,7 @@
 // so the two run side by side (RISA-5599).
 // Tests ./new.sh
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -75,7 +76,7 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     const r = newSh("--no-stack", "prd", "ash");
     git(main, "remote", "set-url", "origin", origin);
     expect(r.status, r.out).not.toBe(0);
-    expect(r.out).toMatch(/origin's dev couldn't be fetched/);
+    expect(r.out).toEqual(lineWith(/\bdev\b.*\bfetched\b/));
     expect(existsSync(join(loops, "ash"))).toBe(false);
     expect(git(main, "branch", "--list", "prd/ash")).toBe("");
   });
@@ -150,7 +151,7 @@ describe("commands/new.sh cuts new work from origin's trunk (fleet-reconciler)",
     git(main, "config", "remote.origin.uploadpack", "sleep 5;:");
     try {
       expect(fetchBranch(main, "dev", 1_500)).toEqual({
-        unread: expect.stringMatching(/^its fetch took over 1\.5 s; .*: git -C \S+ fetch origin /),
+        unread: lineWith(/\b1\.5 s\b.*: git -C \S+ fetch origin /),
       });
     } finally {
       git(main, "config", "--unset", "remote.origin.uploadpack");

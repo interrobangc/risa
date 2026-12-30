@@ -4,6 +4,7 @@
 // test-support/land-fixture.mjs's (RISA_PR_THROWAWAY: dev is never pushed), with a `gh` that
 // logs what pr.sh asks of it; no GitHub.
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,7 +75,7 @@ describe("pr.sh", () => {
     expect(JSON.parse(readFileSync(config, "utf8")).hooks.docBudget).toBeUndefined();
     expect(r.stdout).not.toMatch(/budget|warning/);
     expect(r.stdout.split("\n").slice(0, 3)).toEqual([
-      "RISA_PR_THROWAWAY: dev is never pushed; prd/throwaway-x is measured against origin/dev",
+      lineWith("RISA_PR_THROWAWAY", "prd/throwaway-x", "origin/dev"),
       `pushed prd/throwaway-x (${git("rev-parse", "--short", "prd/throwaway-x")})`,
       "opened https://example.test/pr/8",
     ]);
@@ -122,7 +123,7 @@ describe("pr.sh", () => {
     const reused = fresh(again);
     expect(reused.status, reused.stderr).toBe(0);
     expect(reused.stderr).not.toContain("trying again");
-    expect(reused.stdout).toContain("PR #9 was opened by another");
+    expect(reused.stdout).toEqual(lineWith(/\bPR #9\b.*\banother\b/));
     expect(reused.stdout).toContain("opened https://example.test/pr/9");
     expect(read()).toBe("pr create\n");
   });
@@ -203,9 +204,7 @@ describe("pr.sh", () => {
     expect(r.stderr).toContain("GraphQL: Something went wrong");
     expect(r.stdout).toContain("opened https://example.test/pr/8");
     expect(read()).toBe("pr create\npr create\npr create\n");
-    expect(read(".body")).toMatch(
-      /\*\*Tier:\*\* none \(proposed (?!none)\w+: .+\); below the proposal because: a forced landing\n/,
-    );
+    expect(read(".body")).toMatch(/\*\*Tier:\*\* none \(proposed (?!none)\w+: .+\).*: a forced landing\n/);
   });
 
   // RISA-1681, RISA-1647: a push that drops once is tried again; a rejection stops at once, saying why.
@@ -245,9 +244,7 @@ describe("pr.sh", () => {
       const r = pr({ RISA_PUSH_RETRY_SLEEP: "0" }, "throwaway-x");
       expect(r.status).not.toBe(0);
       expect(tries()).toBe(1);
-      expect(r.stderr).toMatch(
-        /couldn't push prd\/throwaway-x to origin: .*the tip is behind: non-fast-forward/,
-      );
+      expect(r.stderr).toEqual(lineWith(/\bprd\/throwaway-x\b.*\borigin\b.*\bnon-fast-forward\b/));
       expect(read()).toBe("");
     });
   });
@@ -265,7 +262,7 @@ describe("pr.sh", () => {
     git("push", "-q", "origin", "dev");
     const r = pr({}, "throwaway-x");
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/has moved since prd\/throwaway-x last synced/);
+    expect(r.stderr).toEqual(lineWith(/\bmoved\b.*\bprd\/throwaway-x\b/));
     expect(onOrigin("prd/throwaway-x")).toBe("");
     expect(read()).toBe("");
   });

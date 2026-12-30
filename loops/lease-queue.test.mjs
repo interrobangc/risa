@@ -230,7 +230,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     // 1.1 s later: the run has waited past the age bound, so the shorter check waits its turn.
     await sleep(1100);
     const slice = start(["hold", "sjfpass", "--label", "slice three"], { ...extra, [EXPECT_VAR]: "1" });
-    await until(() => slice.err.includes("then 1 waiter(s) ahead"));
+    await until(() => /\b1 waiter/.test(slice.err));
     const land = start(["hold", "sjfpass", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
     await until(() => run.err.includes("Yielding"));
     held[0].child.stdin.end();

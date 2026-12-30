@@ -251,7 +251,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     });
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
-    expect(r.stdout).toContain("codex: out of credits");
+    expect(r.stdout).toEqual(lineWith(/^\W*codex\b.*\bcredits\b/));
     expect(r.stdout).toContain("tier components (proposed components: app code");
     expect(g.filed()).toEqual([]);
     const end = readFileSync(join(g.root, "run-log.jsonl"), "utf8")

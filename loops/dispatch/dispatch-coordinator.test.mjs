@@ -4,6 +4,7 @@
 // open through the stub opener, the work switch, a live record, another machine's lead and the
 // session cap.
 import { cpSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -132,7 +133,7 @@ describe("the coordinator's keep-alive tick", () => {
     createRequest(join(loops, ".requests"), { name: "notes", now: T0 * 1000 });
     const out = ok(["--dry-run"], { ...hub(), RISA_MAX_BACKLOG_SESSIONS: "2" });
     expect(out).toContain(WOULD);
-    expect(out).toMatch(/session request \S+: would open backlog-notes \(1 of 2 backlog sessions live\)/);
+    expect(out).toEqual(lineWith(/session request \S+: .*\bbacklog-notes\b.*\b1 of 2\b/));
   });
 
   it("waits with the backlog session while another machine leads the project, and opens once its lease has lapsed", () => {

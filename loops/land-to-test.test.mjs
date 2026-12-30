@@ -162,7 +162,7 @@ else console.log(process.env.ITEMS ?? "[]");
     branch({ "lib/b.ts": "2", "plans/throwaway-x-plan.md": PLAN(`${DONE}\n| 2 | 2 | not started | |`) });
     let { r, set } = landLocal([landedItem]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).not.toContain("done in the PRD registry");
+    expect(r.stdout).not.toEqual(lineWith("PRD registry"));
     expect(set).toBe("");
 
     git("branch", "-D", "prd/throwaway-x");

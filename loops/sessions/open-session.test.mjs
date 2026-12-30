@@ -464,16 +464,17 @@ describe("backlog, recovery and hotfix sessions", () => {
     };
     try {
       writeRecord("prd-auto", record);
+      const alreadyLive = lineWith(/^open: prd-auto\b.*\blive\b/, `${live.pid}`);
       const resume = runGroup(process.execPath, [join(main, "loops/commands/cli.ts"), "open", "auto"], {
         cwd: main,
         encoding: "utf8",
         env,
       });
       expect(resume.status).toBe(1);
-      expect(resume.stderr).toMatch(new RegExp(`open: prd-auto is already live \\(pid ${live.pid}\\)`));
+      expect(resume.stderr).toEqual(alreadyLive);
       // No saved conversation: the opener would start fresh, and is refused the same.
       rmSync(join(projects, projectFolder(join(loops, "auto"))), { recursive: true });
-      expect(() => choose("auto")).toThrow(`open: prd-auto is already live (pid ${live.pid})`);
+      expect(() => choose("auto")).toThrow(alreadyLive);
     } finally {
       live.stopGroup();
     }

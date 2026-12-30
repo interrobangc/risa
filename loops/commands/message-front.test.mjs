@@ -14,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -357,7 +358,7 @@ describe("the CLI", () => {
     expect(real.stdout).not.toContain("would move");
     for (const r of [dry, real]) {
       expect(r.status, r.stderr).toBe(1);
-      expect(r.stdout).toContain("not moved: the hub is down");
+      expect(r.stdout).toEqual(lineWith(/\bnot moved\b.*\bhub\b/));
     }
     expect(readdirSync(box).filter((f) => f.endsWith(".json"))).toEqual(["m1.json"]);
     expect(existsSync(join(box, ".on-hub"))).toBe(false);
@@ -788,7 +789,7 @@ describe("message --console to a session (console-direct)", () => {
     const r = s.cli(signed("prd-alpha"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toMatch(/^sent console message c-prd-alpha to the hub for prd-alpha$/);
+    expect(r.stdout.trim()).toEqual(lineWith(/^sent\b/, "c-prd-alpha", /\bfor prd-alpha$/));
     await s.pickup();
     const box = sessionMailbox(s.main, "prd-alpha", s.env);
     expect(await listHere(box)).toMatchObject([
@@ -873,7 +874,7 @@ describe("message --console to a session (console-direct)", () => {
     const r = await s.run(signed("backlog"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toMatch(/^sent console message c-backlog to the hub for backlog$/);
+    expect(r.stdout.trim()).toEqual(lineWith(/^sent\b/, "c-backlog", /\bfor backlog$/));
     await s.pickup();
     expect(await listHere(backlogMailbox(s.main))).toMatchObject([
       { via: "console", console: { to: "backlog" } },
@@ -890,7 +891,7 @@ describe("message --console to a session (console-direct)", () => {
     const r = await s.run(signed("coordinator"));
     expect(r.stderr).toBe("");
     expect(r.status).toBe(0);
-    expect(r.stdout.trim()).toMatch(/^sent console message c-coordinator to the hub for coordinator$/);
+    expect(r.stdout.trim()).toEqual(lineWith(/^sent\b/, "c-coordinator", /\bfor coordinator$/));
     await s.pickup();
     expect(await listHere(mailboxDir(s.main))).toMatchObject([
       { via: "console", console: { to: "coordinator" } },
@@ -1152,7 +1153,7 @@ describe("message --to (direct-messaging)", () => {
     for (const to of ["orchestrator:t1", "t1"]) {
       const r = await send("sample", `asked via ${to}`, to);
       // Sent, and said to wait: no prd-t1 is live (RISA-3289).
-      expect(unnoticed(r.stderr)).toContain("no session prd-t1 is live here");
+      expect(unnoticed(r.stderr)).toEqual(lineWith(/\bprd-t1\b.*\blive\b/));
       expect(r.status).toBe(0);
     }
     for (const to of ["orchestrator:t1", "t1"])

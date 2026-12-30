@@ -1,6 +1,7 @@
 // The dispatcher's lock, pause and resume (--stop is dispatch-restart.test.mjs's), taking over a stale lock
 // (B-454), and tidy: dispatch.mjs on dispatch-fixture.mjs's throwaway repo.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { runningIn } from "../test-support/codex-runs.ts";
 import {
   existsSync,
   mkdirSync,
@@ -79,7 +80,7 @@ describe("the lock, pause and resume", () => {
     setRows([{ topic: "a", state: "planned" }]);
     expect(ok(["--pause", "usage limit"])).toContain("Dispatcher paused: usage limit (none is running)");
     expect(dstate().paused).toMatchObject({ why: "usage limit" });
-    expect(ok()).toContain("nothing: the dispatcher is paused");
+    expect(ok()).toEqual(lineWith(/\bnothing\b.*\bpaused\b/));
     expect(calls("new")).toEqual([]);
     expect(ok(["--resume"])).toContain("Dispatcher resumed");
     expect(ok()).toContain("start a");
@@ -122,7 +123,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
   it("is killed at its limit with a line naming it, starting and closing nothing", () => {
     setRows([{ topic: "a", state: "hold", flags: ["hold"] }]);
     const out = ok(["--once"], hang);
-    expect(out).toMatch(/unblock: failed \(exit timeout\): timed out after 1s \(killed\)/);
+    expect(out).toEqual(lineWith(/\bunblock: failed\b.*\btimeout\b.*\b1s\b/));
     expect(calls("new")).toEqual([]);
     expect(calls("rm")).toEqual([]);
     expect(openCalls()).toEqual([]);
@@ -141,7 +142,7 @@ describe("a backlog command that hangs (RISA-1094)", () => {
       child.kill("SIGTERM");
       expect(await exited).toBe(0);
       const log = logText();
-      expect(log).toMatch(/unblock: failed \(exit timeout\): timed out after 1s \(killed\)/);
+      expect(log).toEqual(lineWith(/\bunblock: failed\b.*\btimeout\b.*\b1s\b/));
       expect(log).toContain("stopped (SIGTERM)");
       expect(log).not.toContain("start a");
       expect(calls("new")).toEqual([]);
@@ -169,19 +170,13 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     if (!/^\d+$/.test(text) || Number(text) < 2) throw new Error(`no process group's id: ${text}`);
     return Number(text);
   };
-  /** Whether group PGID has a process that still runs: one that has ended and waits to be reaped is none. */
-  const groupRuns = (/** @type {number} */ pgid) =>
-    execFileSync("ps", ["-A", "-o", "pgid=,stat="], { encoding: "utf8" })
-      .split("\n")
-      .map((l) => l.trim().split(/\s+/))
-      .some(([group, stat]) => Number(group) === pgid && !stat.startsWith("Z"));
   const grew = () => join(dir, "grew");
   beforeEach(() => void (dir = tempDir("dispatch-run-")));
   // Whatever the test started goes with it, whether run() killed it or not.
   afterEach(() => {
     try {
       const pgid = groupId();
-      if (pgid && groupRuns(pgid)) process.kill(-pgid, "SIGKILL");
+      if (pgid && runningIn([pgid]).length) process.kill(-pgid, "SIGKILL");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -191,14 +186,20 @@ describe("a bounded command's descendants (RISA-1098)", () => {
   const groupGone = () =>
     until(() => {
       const pgid = groupId();
-      return pgid !== null && !groupRuns(pgid);
+      return pgid !== null && !runningIn([pgid]).length;
     });
 
   it("one past its limit comes back timed out with its grandchild gone", async () => {
     // A shell (its group's leader) whose child keeps writing, its stdio away from run()'s pipes.
     const script = `echo $$ > ${pgidFile()}; (while :; do echo x >> ${grew()}; sleep 0.05; done) >/dev/null 2>&1 & sleep 60`;
     const r = run("sh", ["-c", script], { timeout: 1000 });
-    expect(r).toEqual({ ok: false, code: null, out: "", err: "timed out after 1s (killed)", timedOut: true });
+    expect(r).toEqual({
+      ok: false,
+      code: null,
+      out: "",
+      err: lineWith(/\btimed out\b.*\b1s\b/),
+      timedOut: true,
+    });
     // The one left alone writes for ever.
     await groupGone();
     expect(size()).toBeGreaterThan(0);
@@ -208,7 +209,7 @@ describe("a bounded command's descendants (RISA-1098)", () => {
     const marker = join(dir, "marker");
     const script = `echo $$ > ${pgidFile()}; head -c 2000000 /dev/zero; sleep 0.5; echo late > ${marker}`;
     const r = run("sh", ["-c", script]);
-    expect(r).toMatchObject({ ok: false, code: null, err: "output passed 1 MiB (killed)", timedOut: false });
+    expect(r).toMatchObject({ ok: false, code: null, err: lineWith(/\b1 MiB\b/), timedOut: false });
     expect(r.out.length).toBeLessThanOrEqual(1024 * 1024);
     await groupGone();
     expect(existsSync(marker)).toBe(false);

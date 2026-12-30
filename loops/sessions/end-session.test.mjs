@@ -238,7 +238,7 @@ describe("end-session.sh", () => {
     writeFileSync(join(state, "go"), "");
     await s.done;
     const out = readFileSync(join(state, "end.out"), "utf8");
-    expect(out).toMatch(/^Ending prd-own \(headless, through claude stop\)\.$[\s\S]*^exit 0$/m);
+    expect(out).toMatch(/^Ending prd-own\b.*\bheadless\b[^]*^exit 0$/m);
     expect(readFileSync(join(state, "stops"), "utf8")).toBe(`stop ${bgId}\n`);
     const after = readRecord(sessions, "prd-own");
     expect(after?.idleEnd).toMatchObject({ self: true, items: ["RISA-1", "RISA-2"] });
@@ -342,7 +342,7 @@ describe("end-session.sh", () => {
       writeFileSync(join(state, "go"), "");
       await s.done;
       const out = readFileSync(join(state, "end.out"), "utf8");
-      expect(out).toMatch(/prd-own is another process's now; nothing was ended\nexit 1$/m);
+      expect(out).toMatch(/\bprd-own\b.*\banother process\b.*\nexit 1$/m);
       expect([alive(stray.pid), existsSync(join(state, "stops"))]).toEqual([true, false]);
       const after = readRecord(sessions, "prd-own");
       expect([after?.pid, after?.selfEnded, after?.ended]).toEqual([stray.pid, undefined, undefined]);

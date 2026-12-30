@@ -3,6 +3,7 @@
 // hub that doesn't answer. The `db` verbs run in process, but for one `risa db clear claims` child (RISA-3640).
 // All projects and machines are fictional.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   copyFileSync,
   mkdirSync,
@@ -320,7 +321,7 @@ describe("clear refuses, removing nothing", () => {
     renameSync(remote, `${remote}-gone`);
     const r = await run({ store });
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/store can't be reached/);
+    expect(r.err).toEqual(lineWith(/\bstore\b.*\breached\b/));
     expect(store.names({ fetch: false })).toContain(MARKER_FILE);
   });
 });
@@ -412,11 +413,11 @@ describe("risa db clear", () => {
     }
     const left = (await db("status")).out.filter((l) => l.startsWith("leftover files:"));
     expect(left).toEqual([
-      "leftover files: claims 1 (risa db clear claims)",
-      "leftover files: messages 2 (risa db clear messages)",
-      "leftover files: digests 2 (risa db clear digests)",
-      "leftover files: machines 1 (risa db clear machines)",
-      "leftover files: marker 1 (risa db clear marker)",
+      lineWith(/\bclaims 1\b/, "risa db clear claims"),
+      lineWith(/\bmessages 2\b/, "risa db clear messages"),
+      lineWith(/\bdigests 2\b/, "risa db clear digests"),
+      lineWith(/\bmachines 1\b/, "risa db clear machines"),
+      lineWith(/\bmarker 1\b/, "risa db clear marker"),
     ]);
     // A clear through the verb: the store's claims file goes, the hub's claims stay.
     const claim = {

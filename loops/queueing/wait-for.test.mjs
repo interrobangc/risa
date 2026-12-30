@@ -81,7 +81,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
     // The holder's line comes after the waiting line, maybe in a later chunk (RISA-2682).
     await until(() => /wt-a: pnpm check \(quick\) \(pid \d+/.test(w.out));
-    expect(w.out).toContain("Waiting (up to 0m30s) for wt-a's check:");
+    expect(w.out).toEqual(lineWith(/^Waiting\b.*\b0m30s\b.*\bwt-a\b.*\bcheck\b/));
     await sleep(POLLS);
     expect(w.child.exitCode).toBeNull();
     appendFileSync(env.RISA_CHECK_LOG, checkLine("wt-b", 1) + checkLine("wt-a", 0));
@@ -90,7 +90,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     expect(await w.exit).toBe(0);
     expect(w.out).toMatch(/wt-a's check is done \(waited/);
     expect(w.out).toContain(`Its result, in ${env.RISA_CHECK_LOG}:`);
-    expect(w.out).toContain('passed: the slice check "slice hand-off", 42 s, started 2026-11-28T10:00:00Z');
+    expect(w.out).toEqual(lineWith(/\bpassed: .*"slice hand-off", 42 s\b.*2026-11-28T10:00:00Z/));
     expect(w.out).toContain("2026-11-28T10:00:00Z | wt-a | slice/x/1 | slice");
     expect(w.out).not.toMatch(/failed \(exit|old\.test/);
   });
@@ -120,14 +120,14 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
       readdirSync(unleased).some((p) => /^started=/m.test(readFileSync(join(unleased, p, "name"), "utf8"))),
     ).toBe(true);
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
-    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
+    await until(() => /^Waiting\b.*\b0m30s\b.*\bwt-a\b.*\bcheck\b/m.test(w.out));
     await sleep(POLLS);
     expect(w.child.exitCode).toBeNull();
     appendFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 0));
     writeFileSync(go, "");
     expect(await run.exit).toBe(0);
     expect(await w.exit).toBe(0);
-    expect(w.out).toContain('passed: the slice check "slice hand-off"');
+    expect(w.out).toEqual(lineWith(/\bpassed: .*"slice hand-off"/));
     expect(w.out).not.toMatch(/failed \(exit|old\.test/);
   });
 
@@ -150,7 +150,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     await until(() => ran.includes("marked"));
     expect(readdirSync(join(env[ROOT_VAR], "browser", ".unleased"))).toEqual([String(run.pid)]);
     const w = start(["wait", "browser", "--worktree", "wt-a", "--timeout", "30"]);
-    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's browser:"));
+    await until(() => /^Waiting\b.*\b0m30s\b.*\bwt-a\b.*\bbrowser\b/m.test(w.out));
     await sleep(POLLS);
     expect(w.child.exitCode).toBeNull();
     appendFileSync(env.RISA_RUN_LOG, event("login", "fail"));
@@ -165,7 +165,7 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     writeFileSync(env.RISA_CHECK_LOG, checkLine("wt-a", 0));
     const h = await hold("check", "pnpm check (quick)", wt);
     const w = start(["wait", "check", "--worktree", "wt-a", "--timeout", "30"]);
-    await until(() => w.out.includes("Waiting (up to 0m30s) for wt-a's check:"));
+    await until(() => /^Waiting\b.*\b0m30s\b.*\bwt-a\b.*\bcheck\b/m.test(w.out));
     h.child.kill("SIGKILL");
     await h.exit;
     expect(await w.exit).toBe(1);
@@ -262,13 +262,13 @@ describe("waiting for a worktree's lease to go (lease.sh wait, pnpm prd wait)", 
     const extra = { RISA_QUEUE_SLOTS: "1" };
     const first = await hold("queue", "first", { ...extra, lease_worktree: "wt-other" });
     const queued = start(["hold", "queue", "--label", "queued"], { ...extra, ...wt });
-    await until(() => queued.err.includes("All 1 queue leases are taken; waiting"));
+    await until(() => /\b1 queue\b.*\bwaiting\b/.test(queued.err));
     const w = cli(["wait", "queue", "--worktree", "wt-a", "--timeout", "1"], {
       ...extra,
       ...GIVE_UP("queue"),
     });
     expect(w.status).toBe(75);
-    expect(w.err).toMatch(/wt-a: queued \(waiting for a lease\)/);
+    expect(w.err).toEqual(lineWith(/\bwt-a: queued\b/));
 
     first.child.stdin.end();
     await until(() => holdLine(queued), 8000);
@@ -372,7 +372,7 @@ console.log(process.argv[2] === "mark" ? 5 : "its result " + process.argv.at(-1)
   it("fails, never passing off an older result, when the owner's mark can't be read", () => {
     const r = ovenWait("mark-broken", 'process.exit(process.argv[2] === "mark" ? 9 : 0);');
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("own.mjs mark gave no mark (exit 9)");
+    expect(r.stderr).toEqual(lineWith("own.mjs", /\bexit 9\b/));
     expect(r.stdout).toBe("");
   });
 

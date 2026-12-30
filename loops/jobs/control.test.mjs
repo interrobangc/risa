@@ -1,6 +1,7 @@
 // Starting and stopping a job from this process: a command made from the job's id, and
 // the caller's clean-up of a job whose runner can't.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { dir, env, goPath, held, live, seconds, until, useJobs } from "./job-fixture.ts";
@@ -165,7 +166,9 @@ describe("a command that says itself when it has begun (begins)", () => {
     expect(live(Number(readFileSync(join(dir, "pid"), "utf8")))).toBe(false);
     const { id, late } = startJob({ cmd, begins: true, within: 300 }, { env, cwd: dir });
     expect(late).toBe(true);
-    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow("not begun after 0.5 s");
+    expect(() => startJob({ cmd, begins: true }, { env: own, cwd: dir })).toThrow(
+      lineWith(/\bnot begun\b.*\b0\.5 s\b/),
+    );
     expect(readRecord(dir, id).state).toBe("running");
   });
 

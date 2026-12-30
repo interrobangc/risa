@@ -12,6 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig, sharedNames } from "../config/config.ts";
@@ -349,7 +350,7 @@ exec ${real} "$@"
     writeFileSync(join(kase, "cancel-hangs"), "");
     const r = await land([], { env: { ...env, RISA_LAND_CANCEL_MS: String(scaledWait(1000)) } });
     expect([r.code, r.text.includes("adds twice")], r.text).toEqual([1, true]);
-    expect(r.text).toContain("the code review failed");
+    expect(r.text).toEqual(lineWith(/\bcode review\b.*\bfailed\b/));
     expect(alive(Number(readFileSync(join(kase, "kid"), "utf8")))).toBe(false);
     const cancels = () => calls().filter((c) => c === "cancel").length;
     expect(cancels()).toBe(1);
@@ -377,7 +378,7 @@ exec ${real} "$@"
     on("backlog", `[[ $2 != add ]] || echo "added RISA-77"`);
     const ready = await land(["--stop-at-ready"]);
     expect(ready.code, ready.text).toBe(0);
-    expect(ready.text).toContain("filed as RISA-77, its thread resolved: P2 an edge case");
+    expect(ready.text).toEqual(lineWith(/\bfiled as RISA-77\b.*\bresolved\b.*\bP2 an edge case/));
     const asked = readFileSync(join(kase, "calls"), "utf8");
     expect(asked).toContain("review t --reply T_9 Filed as RISA-77");
     expect(asked).toContain("--resolve T_9");
@@ -425,8 +426,8 @@ exec ${real} "$@"
     for (const check of ["tests", "review"]) answers(check, {});
     const hung = await land(wait);
     expect(hung.code, hung.text).toBe(1);
-    expect(hung.text).toContain("filed as RISA-77, its thread resolved: P2 case 1");
-    expect(hung.text).toContain("P3 case 2 (below P1, but NOT FILED");
+    expect(hung.text).toEqual(lineWith(/\bfiled as RISA-77\b.*\bresolved\b.*\bP2 case 1/));
+    expect(hung.text).toEqual(lineWith(/\bP3 case 2\b.*\bNOT FILED\b/));
     expect(events().filter((e) => e.kind === "land-late")).toMatchObject([
       { item: "RISA-77", what: "P2 case 1" },
     ]);
@@ -744,7 +745,7 @@ n=$(git -C "$repo" show "$head:guide.md" | wc -c)
     commit(main, "guide.md", "1\n\n\n\n\n2two\n");
     const r = await land();
     expect(r.code).toBe(1);
-    expect(r.text).toContain("guide.md: 14 B, over its 12 B");
+    expect(r.text).toEqual(lineWith(/\bguide\.md\b.*\b14 B\b.*\b12 B\b/));
     expect(calls()).not.toContain("lease");
   });
 
@@ -1030,7 +1031,7 @@ describe("past round-3 blockers (RISA-4727)", () => {
       on("ask", "echo 'the hub is down' >&2; exit 1");
       const r = await land(["--order", "p9"]);
       expect(r.code, r.text).toBe(0);
-      expect(r.text).toContain("NOT TOLD the user (the hub is down)");
+      expect(r.text).toEqual(lineWith(/^\s*NOT TOLD\b.*\bhub\b/));
       on("ask", "echo 'a9 Queued on this machine'");
       expect((await land(["--order", "p9"])).text).toContain("Queued on this machine");
       on("land", "exit 1");
@@ -1256,7 +1257,7 @@ perl -e 'utime ${start + 44}, ${start + 44}, shift' "$4"; touch "$CASE/checked";
     const r = await land(["--stop-at-ready"]);
     expect(r.code, r.text).toBe(0);
     expect(calls()).not.toContain("pr");
-    expect(r.text).toMatch(/^check-and-land: pr: took 40 s$/m);
+    expect(r.text).toEqual(lineWith(/^check-and-land: pr: .*\b40 s$/));
   });
 
   // RISA-4719

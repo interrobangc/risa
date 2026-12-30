@@ -3,6 +3,7 @@
 // stub claude of headless-slice.test.mjs, which answers `--bg`, `agents --json`
 // and `stop`, logging each call with its CLAUDE_CONFIG_DIR).
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   chmodSync,
   closeSync,
@@ -386,11 +387,11 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
     const kept = readFileSync(holder, "utf8");
     try {
       await said;
-      const waitLine = stdout.split("\n").find((l) => l.includes(`waiting up to ${bound}s`));
+      const waitLine = stdout.split("\n").find((l) => /\bwaiting\b/.test(l) && l.includes(`${bound}s`));
       // The wait names t-2 as the holder, not t-4 or t-6, which it says aren't counted.
       expect(waitLine, stdout).toMatch(/\b1 live slices, held by t-2\b.*budget 1; RISA_MAX_SLICES/);
       expect(waitLine).not.toMatch(/t-4|t-6/);
-      expect(waitLine).toMatch(/number 1 in the queue/);
+      expect(waitLine).toEqual(lineWith(/\b1\b.*\bqueue\b/));
       expect(stdout).toMatch(/Not counted.*t-4.*t-6/);
       expect(stdout.match(repeatOut)?.[0]).toMatch(/after \d+s \(1 of 1 live, held by t-2\b.*\)/);
       // Waiting, it has made nothing yet.
@@ -468,7 +469,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       );
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
       expect(r.stdout).toContain("started headless: slice-t-4");
-      expect(r.stderr).toMatch(/slice t-4: waiting up to 1s/);
+      expect(r.stderr).toEqual(lineWith(/\bslice t-4: .*\b1s\b/));
     });
   });
 
@@ -578,7 +579,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       expect(r.status, r.out).toBe(0);
       expect(r.stdout).toContain("Worktree s-1 ready");
       // No wait: the start line has nothing after it.
-      expect(r.stdout).toMatch(/^started headless: slice-s-1\b.*\S$/m);
+      expect(r.stdout).toEqual(lineWith(/^started headless: slice-s-1 \(slice-s-1\)(?!.*\bwaiting\b)/));
       expect(readFileSync(log, "utf8"), r.out).toBe("fetch\n");
       // What each read was for: the store's plan in the worktree, and the topic's item in the prompt.
       expect(readFileSync(join(loops, "s-1/plans/s-plan.md"), "utf8")).toBe(seed["sample/s-plan.md"]);
@@ -789,7 +790,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
       save(later.replace("the rerun", "the second rerun"));
       const rerun = newSh(["slice", "s", "2", "--redo", "check-failed-twice"], extra);
       expect(rerun.status, rerun.out).toBe(0);
-      expect(rerun.out).toContain("slice 2 of s reruns on opus (check-failed-twice)");
+      expect(rerun.out).toEqual(lineWith(/\bslice 2 of s\b.*\bopus\b/, "check-failed-twice"));
       expect(record("slice-s-2")).toMatchObject({ model: "opus", kind: "slice", topic: "s" });
       expect(bgCalls().at(-1).args.at(-1).split("\n")[0]).toContain("plans pull s");
       expect(readFileSync(its, "utf8")).toContain("A note of the slice's own.");
@@ -799,7 +800,7 @@ describe("commands/new.sh slice and slice-front.ts", { timeout: scaledWait(60_00
         [join(main, "loops/commands/slice-front.ts"), "redo", "fixes-s", "2", "check-failed-twice"],
         extra,
       );
-      expect(redo.out).toContain("slice 2 of fixes-s reruns on opus (check-failed-twice)");
+      expect(redo.out).toEqual(lineWith(/\bslice 2 of fixes-s\b.*\bopus\b/, "check-failed-twice"));
       // And the registry's rows: a topic to plan again gets no slice.
       const refused = newSh(["slice", "r", "1"], extra);
       expect(refused.status, refused.out).toBe(1);

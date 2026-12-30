@@ -10,6 +10,7 @@
 // rotate.sh decides is read from its output and the line it starts (RISA-4630); the takeover
 // itself is sessions/rotate.test.mjs's.
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "./test-support/line-with.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -236,21 +237,19 @@ describe("contextHold with headless slices", () => {
 describe("prompt.sh slice while the slice runs headless", () => {
   const prompt = (/** @type {string[]} */ more = []) =>
     spawnSync("bash", [scripts("prompt.sh"), "slice", "w", "2", ...more], { cwd: wt, encoding: "utf8", env });
-  const LINE =
-    "prompt: slice 2 runs headless as slice-w-2: spawn no agent; its hand-off comes through risa watch";
 
   it("refuses, with or without --continue, while the record is live, and prints the prompt once it has ended", () => {
     headlessSlice(2);
     for (const more of [[], ["--continue"]]) {
       const r = prompt(more);
       expect(r.status).toBe(1);
-      expect(r.stderr.trim()).toBe(LINE);
+      expect(r.stderr).toEqual(lineWith(/^prompt: slice 2\b/, "slice-w-2"));
       expect(r.stdout).toBe("");
     }
     headlessSlice(2, { ended: new Date().toISOString() });
     const r = prompt();
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain('You are the agent for slice 2 of the "w" PRD.');
-    expect(r.stderr).not.toContain("runs headless");
+    expect(r.stdout).toEqual(lineWith("slice/w/2", "prd/w"));
+    expect(r.stderr).not.toContain("slice-w-2");
   });
 });

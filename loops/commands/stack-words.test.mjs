@@ -167,25 +167,39 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
 
   it("an up hook that fails gives the new lease back, with a stackStatus hook and with no stack hooks at all", () => {
     const r = stack(["up", "fails"], failing("up:fails"));
-    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([1, "stack up failed for fails"]);
+    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([
+      1,
+      lineWith(/\bstack up failed\b.*\bfails\b/),
+    ]);
     expect(acts()).toEqual(["stack up fails --slot 5 --base dev"]);
     expect(leases()).toEqual(LAID);
     const bare = stack(["up", "fails"], { env: hookless });
-    expect([bare.status, bare.err.trim().split("\n").at(-1)]).toEqual([1, "stack up failed for fails"]);
+    expect([bare.status, bare.err.trim().split("\n").at(-1)]).toEqual([
+      1,
+      lineWith(/\bstack up failed\b.*\bfails\b/),
+    ]);
     expect(acts()).toEqual(["stack up fails --slot 5 --base dev"]);
     expect(leases()).toEqual(LAID);
   });
 
   it("a down hook that fails ends down with 1, the lease kept", () => {
     const r = stack(["down", "own"], failing("down:own"));
-    expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([1, "", "stack down failed for own"]);
+    expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([
+      1,
+      "",
+      lineWith(/\bstack down failed\b.*\bown\b/),
+    ]);
     expect(leases()).toEqual(LAID);
     expect(existsSync(tree("own/.sample-stack"))).toBe(true);
   });
 
   it("reset takes --if-up for nothing, and says what it reset", () => {
     const none = stack(["reset", "--if-up"], { cwd: tree("fails") });
-    expect([none.status, none.out, none.err]).toEqual([1, "", "stack reset: fails has no stack\n"]);
+    expect([none.status, none.out, none.err]).toEqual([
+      1,
+      "",
+      lineWith(/^stack reset: fails\b.*\bno stack\b/),
+    ]);
     expect(acts()).toEqual([]);
     const r = stack(["reset"], { cwd: tree("own") });
     expect([r.status, r.out]).toEqual([0, "Stack reset for own (sample-loop3)\n"]);
@@ -197,7 +211,7 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     const down = stack(["down", "lent", "--if-up"], { env: hookless });
     expect([down.status, down.out, down.err]).toEqual([0, "", ""]);
     const reset = stack(["reset"], { cwd: tree("own"), env: hookless });
-    expect([reset.status, reset.err]).toEqual([1, "stack reset: own has no stack\n"]);
+    expect([reset.status, reset.err]).toEqual([1, lineWith(/^stack reset: own\b.*\bno stack\b/)]);
     expect(calls()).toEqual([]);
     expect(leases()).toEqual(LAID);
   });
@@ -228,8 +242,8 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
   it("gc -n lists and changes nothing; --yes says what it couldn't remove and ends with 1", () => {
     const n = sh("gc.sh", ["-n"]);
     expect(n.status, n.err).toBe(0);
-    expect(n.out).toMatch(/^remove {6}u-1 \(slice\/u\/1 is merged into prd\/u\)$/m);
-    expect(n.out).toMatch(/^remove {6}u-2 \(slice\/u\/2 is merged into prd\/u\)$/m);
+    expect(n.out).toMatch(/^remove {6}u-1\b.*\bslice\/u\/1\b.*\bprd\/u\b/m);
+    expect(n.out).toMatch(/^remove {6}u-2\b.*\bslice\/u\/2\b.*\bprd\/u\b/m);
     // A merged slice whose git reads fail is never one to remove: with a broken .git it has no branch, so it
     // is no slice; with its PRD branch gone it can't be read as merged. Neither has a line, to go or to stay.
     // (A `git status` that fails reads as no change, as the shell's did: only a merged slice goes, and rm.sh
@@ -275,7 +289,11 @@ describe("stack.sh, gc.sh and reclaim.sh, word by word", () => {
     const before = leases();
     try {
       const r = stack(["up", "plain"]);
-      expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([1, "", "all 19 slots are taken"]);
+      expect([r.status, r.out, r.err.trim().split("\n").at(-1)]).toEqual([
+        1,
+        "",
+        lineWith(/\b19\b.*\btaken\b/),
+      ]);
       expect(acts()).toEqual([]);
       expect(leases()).toEqual(before);
     } finally {

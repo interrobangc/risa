@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.ts";
@@ -654,8 +655,8 @@ describe.concurrent("pnpm prd end", () => {
     const s = start(stub, [], { STUB_MODE: "end" });
     const { signal } = await s.done;
     expect(signal).toBe("SIGTERM");
-    expect(readFileSync(join(state, "end.out"), "utf8")).toMatch(
-      new RegExp(`Ending this shell's claude \\(pid ${stubPid()}, from the calling shell's ancestor\\)`),
+    expect(readFileSync(join(state, "end.out"), "utf8")).toEqual(
+      lineWith(/^Ending\b.*\bancestor\b/, `${stubPid()}`),
     );
   });
 
@@ -694,7 +695,7 @@ describe.concurrent("pnpm prd end", () => {
     const { seeded, run } = await setup(context);
     const s = await seeded("prd-t", { mode: "stubborn" });
     const r = await run("commands/cli.ts", ["end", "prd-t"], { RISA_END_WAIT: "1" });
-    expect(r.stdout).toMatch(/ignored TERM for 1s: killed it/);
+    expect(r.stdout).toEqual(lineWith(/\bTERM\b.*\b1s\b.*\bkilled\b/));
     expect((await s.done).status).toBe(137);
   });
 

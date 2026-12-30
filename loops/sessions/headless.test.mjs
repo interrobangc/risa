@@ -4,6 +4,7 @@
 // logging every call with the config folder it ran under. The row's pid is a
 // real sleeping process of the test's, so `ps -o lstart=` has a start to read.
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   chmodSync,
   copyFileSync,
@@ -475,7 +476,7 @@ describe("headless.ts stop and attach-line", () => {
 it("refuses to launch a kind that doesn't run headless, starting nothing", () => {
   const r = headless(["launch", "odd", "bogus", "--display", "odd", "--", "the work"]);
   expect(r.status).toBe(1);
-  expect(r.stderr).toMatch(/sessions run headless, not bogus/);
+  expect(r.stderr).toEqual(lineWith(/\bheadless\b.*\bbogus\b/));
   expect(calls()).toEqual([]);
 });
 

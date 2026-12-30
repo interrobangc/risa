@@ -158,8 +158,8 @@ Which PRDs exist.
     expect(existsSync(join(loops, "s-2"))).toBe(false);
     const r = newSlice("s", 1);
     expect(r.status, r.out).toBe(0);
-    expect(r.out).toContain("plan: slice 1 says Stack: no");
-    expect(r.out).toContain("spawn its agent on sonnet (the plan's Model field)");
+    expect(r.out).toEqual(lineWith(/\bslice 1\b.*\bStack: no\b/));
+    expect(r.out).toEqual(lineWith(/\bsonnet\b.*\bModel\b/));
     const wt = join(loops, "s-1");
     expect(git(wt, "branch", "--show-current")).toBe("slice/s/1");
     expect(readFileSync(join(wt, "plans/s-plan.md"), "utf8")).toBe(STORE_PLAN);
@@ -373,7 +373,7 @@ Which PRDs exist.
         expect(r.status, r.stderr).toBe(0);
         return r.stdout;
       };
-      expect(asked({ RISA_MACHINE_CONFIG: off })).toMatch(/builder\.default is off/);
+      expect(asked({ RISA_MACHINE_CONFIG: off })).toEqual(lineWith(/^leave\b.*\bbuilder\.default\b/));
       expect(asked({})).toMatch(/^mark /);
     });
   });

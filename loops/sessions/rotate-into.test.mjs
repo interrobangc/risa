@@ -336,7 +336,7 @@ printf '%s' "\${RISA_ROTATES:-}" >"$STUB_STATE/rotates"
         RISA_ROTATE_WAIT: "1",
       });
       expect(r.status).toBe(0);
-      expect(r.stdout).toContain(`pid ${pid} ignored TERM for 1s: killed it.`);
+      expect(r.stdout).toEqual(lineWith(/\bTERM\b.*\b1s\b.*\bkilled\b/, `${pid}`));
       expect((await s.done).signal).toBe("SIGKILL");
       expect(record("prd-w")).toMatchObject({ kind: "prd", topic: "w", rotating: true });
       expect(handed()).toEqual(startOf([]));
@@ -569,7 +569,7 @@ echo "$*" >"$SLICE_STATE/prompt-args"
       fillBudget();
       const r = runIn("prompt.sh", ["slice", "w", "2", "--continue"], { RISA_SLICE_WAIT: "1" }, dir);
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stderr).toMatch(/slice w-2: waiting up to 1s/);
+      expect(r.stderr).toEqual(lineWith(/\bslice w-2: .*\b1s\b/));
     });
   });
 

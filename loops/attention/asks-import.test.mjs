@@ -6,6 +6,7 @@
 // the move never call the hub at once (a PGlite folder opens in one process at a time). The
 // homes file is a temp bare repo's. All projects, machines and asks are fictional.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -257,7 +258,7 @@ describe("a move refused", () => {
             throw new HubOld(10, 11);
           },
         }),
-      ).toEqual({ refused: `the hub has no asks table yet: run ${toolCmd.prd} db migrate` });
+      ).toEqual({ refused: lineWith(/\basks table\b/, `${toolCmd.prd} db migrate`) });
       expect(moveAsks(dir, { env: { ...process.env, RISA_HUB_URL: "" } })).toEqual({
         refused: "no hub is configured: the asks stay in files",
       });

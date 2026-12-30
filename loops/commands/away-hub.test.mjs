@@ -3,6 +3,7 @@
 // The fronts and their hub calls run in this process, one accepted card as a process of its own.
 // Every project, session and card is fictional.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -147,7 +148,7 @@ it("sends a card of a project with no digest, and takes its acceptor's answer be
   });
   expect(code).toBe(0);
   // Bakery's own asks are still files: that is said.
-  expect(err.join("\n")).toMatch(/on the hub yet: bakery/);
+  expect(err.join("\n")).toEqual(lineWith(/\bhub\b.*: bakery/));
   expect(sent.join("\n")).toContain(`fleet answer orchard ${id} "${AS_CARDED}"`);
 
   const steer = await fleet(["answer", "orchard", id, "Steer"]);

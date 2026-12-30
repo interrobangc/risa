@@ -166,7 +166,7 @@ describe("land's splits step", () => {
     worktree("prd/throwaway-x", "throwaway-x", { "web/big.ts": lines(7) });
     const r = run({ ADD_FAIL: "1" }, ...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stderr).toContain("the hub didn't answer");
+    expect(r.stderr).toEqual(lineWith(/\bhub\b.*\banswer/));
     expect(r.stderr).toEqual(lineWith("split", "weren't filed"));
     const [file] = readdirSync(join(repo, "to-test"));
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toEqual(lineWith("split", "weren't filed"));

@@ -8,6 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../../test-support/line-with.ts";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { scaledWait } from "../../test-support/test-limits.mjs";
@@ -257,7 +258,7 @@ describe("codex-driver", CASE, () => {
   it("raises a garbled state file's error naming the file", () => {
     const file = join(testTempDir("cg-"), "state.json");
     writeFileSync(file, "{not json");
-    expect(() => readDriverState(file)).toThrow(`codex driver: bad state file ${file}: `);
+    expect(() => readDriverState(file)).toThrow(lineWith("codex driver: ", file));
   });
 
   const item = (item) => ({
@@ -344,7 +345,7 @@ describe("codex-driver", CASE, () => {
     /** @type {string[]} */ const said = [];
     const read = wrote.turns(file, { from: 0, log: (l) => said.push(l) }).turns;
     expect(read.slice(600).map((t) => t.n)).toEqual([first.n, second.n]);
-    expect(said).toEqual([expect.stringContaining("a line that isn't JSON, skipped")]);
+    expect(said).toEqual([lineWith(/\bJSON\b.*\bskipped\b/)]);
     await stopIt(d);
     // More than a tick of its clock later than any it gave.
     await sleep(1_000);

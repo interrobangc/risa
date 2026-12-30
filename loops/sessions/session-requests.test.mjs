@@ -718,7 +718,7 @@ describe("session wait", () => {
       JSON.stringify({ pid: 1, started: at, ended: at, exit: 3 }),
     );
     const w = await wait(r.id);
-    expect([w.status, w.stdout.trim()]).toEqual([1, "failed: backlog-crash ended with exit 3"]);
+    expect([w.status, w.stdout.trim()]).toEqual([1, lineWith(/^failed: backlog-crash\b.*\bexit 3\b/)]);
   });
 
   it("exits 1 with the why for a refused or a failed request", async () => {

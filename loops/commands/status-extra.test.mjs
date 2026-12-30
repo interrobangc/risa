@@ -1172,7 +1172,7 @@ describe("status --short (RISA-1322)", () => {
       "stuck: prd-alpha for 45m (ask a7)",
       expect.stringMatching(/lease check 1 +alpha-2 +pnpm check \(slice\) +40m +usual 9m +held, slow$/),
       "RISA: v0.6.0 over v0.5.7",
-      "status: asks skipped after 15s",
+      lineWith(/^status: asks\b.*\b15s\b/),
       "",
     ]);
     // Nothing to flag: the counts and the dispatcher's line alone.

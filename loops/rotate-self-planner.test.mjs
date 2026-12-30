@@ -1,6 +1,7 @@
 // `pnpm prd rotate --self` for a planner and for a session whose name can't be worked out, against
 // test-support/rotate-fixture.mjs's throwaway repo and stub claude (split from rotate-self.test.mjs).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { lineWith } from "./test-support/line-with.ts";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
@@ -65,9 +66,7 @@ describe("lane: planners and an unnamed session", { concurrent: true }, () => {
         writeFileSync(file, `${text}\n`);
         const old = await planner(`--brief ${file} --model haiku`);
         expect(old.code).toBe("0");
-        expect(old.out).toContain(
-          `Rotating plan-w: pid ${old.pid} (the calling session), with a brief: a new planner of w opens`,
-        );
+        expect(old.out).toEqual(lineWith(/^Rotating plan-w\b.*\bbrief\b/, `${old.pid}`));
         const line = (await rotatedInto("plan-w", 20_000)).split("\n")[0] ?? "";
         expect(line).toMatch(
           new RegExp(

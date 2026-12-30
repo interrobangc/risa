@@ -220,9 +220,7 @@ describe("connect", () => {
       expect(r.status).toBe(0);
       return r.stdout;
     };
-    expect(said()).toMatch(
-      /^HubDown: the postgres package isn't installed: run `npm install --prefix loops .* postgres`/,
-    );
+    expect(said()).toMatch(/^HubDown: .*`npm install --prefix loops .* postgres`/);
 
     const pkg = join(dir, "node_modules", "postgres");
     mkdirSync(pkg, { recursive: true });

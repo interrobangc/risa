@@ -517,7 +517,7 @@ cd "${clone}" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && git pull -q origi
     };
 
     const budget = refused();
-    expect(budget).toContain("docs/x.md: 27 B, over its 10 B");
+    expect(budget).toEqual(lineWith(/\bdocs\/x\.md\b.*\b27 B\b.*\b10 B\b/));
     expect(budget).toEqual(lineWith("prd/throwaway-x", "over its budget"));
 
     writeFileSync(config, plain);

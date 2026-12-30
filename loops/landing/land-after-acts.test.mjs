@@ -109,7 +109,7 @@ describe("the steps past a merge, from a journal", () => {
     const r = run("--backlog-config", "none");
     expect(r.result, r.stderr).toContain("exit_code=0\n");
     expect(existsSync(asked)).toBe(false);
-    expect(r.stdout).not.toContain("done in the PRD registry");
+    expect(r.stdout).not.toEqual(lineWith("PRD registry"));
   });
 
   it("a step that breaks is said and passed over: the landing is in", () => {

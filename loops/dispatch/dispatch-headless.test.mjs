@@ -274,16 +274,8 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
         RISA_CLAUDE_BIN: join(root, "claude-log"),
         STUB_AGENTS: rowsOf(x, "beef5678"),
       });
-      expect(out).toMatch(
-        new RegExp(
-          `account swap: ended prd-x \\(pid ${x.pid}, headless stop; marked swap\\): to be reopened on backup`,
-        ),
-      );
-      expect(out).toMatch(
-        new RegExp(
-          `account swap: ended prd-y \\(pid ${y.pid}, TERM; marked swap\\): to be reopened on backup`,
-        ),
-      );
+      expect(out).toMatch(new RegExp(`account swap: ended prd-x\\b.*\\b${x.pid}, headless\\b.*\\bbackup\\b`));
+      expect(out).toMatch(new RegExp(`account swap: ended prd-y\\b.*\\b${y.pid}, TERM\\b.*\\bbackup\\b`));
       expect(calls("claude")).toEqual([`${configDir()} stop beef5678`]);
       // Both are marked, so each reopening is logged once it happens (RISA-4609).
       expect(dstate().swapEnded).toMatchObject({

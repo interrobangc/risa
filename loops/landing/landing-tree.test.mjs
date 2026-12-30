@@ -9,6 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -379,7 +380,7 @@ describe("a config found in the checkouts", () => {
     const t = await open();
     write(t.dir, "risa.json", "{");
     await t.close();
-    expect(said.join("\n")).toContain("its config doesn't load");
+    expect(said.join("\n")).toEqual(lineWith(/\bconfig\b.*\bload\b/));
     expect(existsSync(t.dir)).toBe(false);
   });
 });

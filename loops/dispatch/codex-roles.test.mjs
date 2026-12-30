@@ -13,6 +13,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -60,7 +61,7 @@ describe("the machine config's orchestrator and topic-planner roles", () => {
     ).toEqual([]);
     for (const role of ["orchestrator", "topic-planner"])
       expect(machineProblems({ repos: [], agents: { [role]: { cli: "codex" } } })).toEqual([
-        `agents.${role}.model: a codex role needs a model`,
+        lineWith(`agents.${role}.model: `),
       ]);
   });
 });

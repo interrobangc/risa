@@ -2,6 +2,7 @@
 // throwaway repo with a topic worktree and two slice branches, a hub (freshHub: the test Postgres), fake `risa`
 // commands and fake jobs. All fictional: a bakery project, topic `crust`.
 import { existsSync, mkdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -773,7 +774,7 @@ describe("the review's fixes", () => {
       const before = JSON.stringify(f.read());
       await tickAll({ ...f.deps, dryRun: true });
       expect(JSON.stringify(f.read())).toBe(before);
-      expect(f.lines).toEqual([expect.stringMatching(/hand-back asked by oven-b/)]);
+      expect(f.lines).toEqual([lineWith(/\bhand-back\b.*\boven-b\b/)]);
       await tickAll(f.deps);
       expect(f.read().backAsked).toMatchObject({ why: "the user asked" });
     },

@@ -5,6 +5,7 @@
 // and input. A temp machine config, usage folder and clone folders per machine; never
 // ~/.risa, never a real Claude. All projects, machines and items are fictional.
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -420,7 +421,7 @@ describe("risa fleet brief", () => {
     const r = await brief([], { RISA_MACHINE_NAME: "mac-b", RISA_INBOX_STORE: join(root, "mac-b-clones") });
     expect(r.status).toBe(0);
     expect(callCount()).toBe(5);
-    expect(r.stdout.split("\n")[0]).toMatch(/^brief written \d+s ago(?=.*mac-a)(?=.*nothing has changed)/);
+    expect(r.stdout.split("\n")[0]).toEqual(lineWith(/\b\d+s ago\b/, "mac-a", /\bnothing\b.*\bchanged\b/));
     expect(r.stdout).toContain("Write 2.");
   });
 

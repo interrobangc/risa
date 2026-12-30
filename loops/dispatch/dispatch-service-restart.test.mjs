@@ -3,6 +3,7 @@
 // is a fake launchctl whose `bootstrap` starts `dispatch --every <the unit's> --service`
 // as the unit would; nothing touches the real launchd. Nothing starts claude.
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { secs } from "../test-support/scaled-secs.ts";
@@ -285,7 +286,7 @@ describe("dispatch through the dispatcher service (RISA-4129)", () => {
       expect(first).toBeTruthy();
       expect(dstate().stopped).toBeNull();
 
-      expect(dispatch(["--stop"]).stdout).toContain(`Stopped the dispatcher (pid ${first})`);
+      expect(dispatch(["--stop"]).stdout).toEqual(lineWith(/^Stopped\b/, `${first}`));
       expect(dstate().stopped).toMatchObject({ pid: first, why: "SIGTERM", by: "--stop" });
 
       // As launchd would at the next login.

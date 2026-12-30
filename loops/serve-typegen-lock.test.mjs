@@ -5,6 +5,7 @@
 // that fails when another runs beside it.
 // Tests ./shared/lib.sh
 import { execFileSync, spawnSync } from "node:child_process";
+import { lineWith } from "./test-support/line-with.ts";
 import {
   chmodSync,
   existsSync,
@@ -264,7 +265,7 @@ describe("with_typegen_lock", () => {
     const facts = factsOf(gen, log);
     expect(r.status, facts).toBe(0);
     expect(errOf(gen), facts).not.toContain("No such file or directory");
-    expect(errOf(gen), facts).toContain("holder not recorded yet");
+    expect(errOf(gen), facts).toEqual(lineWith(/\bholder\b.*\bnot recorded\b/));
     expect(errOf(gen), facts).not.toContain("pid ;");
     expect(readFileSync(log, "utf8"), facts).toBe("ran\n");
   });

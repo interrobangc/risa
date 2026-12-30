@@ -236,7 +236,7 @@ describe("the tick keeps the watcher alive", () => {
 
   it("a dry run prints the start and spawns nothing", async () => {
     const out = await tickWith({ home: leadIs(), watcher, dryRun: true });
-    expect(out).toContain("messages: would start the watcher");
+    expect(out).toEqual(lineWith(/^messages: would start\b/));
     expect(watcher.spawned).toEqual([]);
   });
 
@@ -290,12 +290,12 @@ describe("the tick keeps the watcher alive", () => {
     it("a dry run prints the restart and the stop (the watch off), and acts on neither", async () => {
       const pid = await startedOnStore();
       process.env.RISA_CONFIG = configWith({ ...STORE, file: "renamed.md" });
-      expect(await tickWith({ home: leadIs(), watcher, dryRun: true })).toContain(
-        `messages: would restart the watcher (pid ${pid})`,
+      expect(await tickWith({ home: leadIs(), watcher, dryRun: true })).toEqual(
+        lineWith(/^messages: would restart\b/, `${pid}`),
       );
       process.env.RISA_CONFIG = configWith(null);
-      expect(await tickWith({ home: null, watcher, dryRun: true }, { RISA_MESSAGES_WATCH: "off" })).toContain(
-        `messages: would stop the watcher (pid ${pid})`,
+      expect(await tickWith({ home: null, watcher, dryRun: true }, { RISA_MESSAGES_WATCH: "off" })).toEqual(
+        lineWith(/^messages: would stop\b/, `${pid}`),
       );
       expect(watcher.killed).toEqual([]);
       expect(watcher.spawned).toEqual([]);

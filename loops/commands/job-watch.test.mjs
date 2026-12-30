@@ -2,6 +2,7 @@
 // itself in a temp git repo (the fictional project `sample`), its `cmd` condition a flag file. The
 // wait's own life is jobs/waits.test.mjs's, the telling messaging/wait-tell.test.mjs's.
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listMessages, sessionMailbox } from "../messaging/messages.ts";
@@ -176,7 +177,7 @@ const declareJob = (cwd = main, file = flag) => {
   const r = cli(WATCH(file), cwd);
   expect(r.status, r.err).toBe(0);
   const [id, line] = r.out.trim().split("\n");
-  expect(line).toBe(`run \`risa job wait ${id}\` in the background`);
+  expect(line).toEqual(lineWith(`risa job wait ${id}`));
   return id;
 };
 const kill = (/** @type {number} */ pid, sig = "SIGKILL") => {
@@ -307,7 +308,7 @@ describe("job wait on a wait", () => {
     waiter.stderr?.on("data", (d) => (err += d));
     /** @type {number | null} */ let code = null;
     const exited = new Promise((resolve) => waiter.on("exit", (c) => resolve((code = c))));
-    await until(() => err.includes("its runner is gone; the dispatcher restarts it"));
+    await until(() => /\brunner\b.*\bdispatcher\b/.test(err));
     await pause(300);
     expect(code).toBeNull();
     expect(tickNow(env, main)).toMatch(new RegExp(`re-armed ${id}`));

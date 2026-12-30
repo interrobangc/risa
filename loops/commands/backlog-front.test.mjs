@@ -4,6 +4,7 @@
 // refusals and exit codes, and that a topic planned only in the store is planned for every reader.
 // The front runs in this process (hub-home.test.mjs does the same), but where a case names a process.
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -220,7 +221,7 @@ describe("what the backlog finds that must be told", () => {
     // A send that fails says so, and leaves it too.
     const failed = await backlog(["list"], { env: { RISA_MACHINE_KEY: join(side.dir, "risa.json/no.key") } });
     expect(failed.status).toBe(0);
-    expect(failed.err).toContain("refused filings not told");
+    expect(failed.err).toEqual(lineWith(/\brefused\b.*\bnot told\b/));
     expect(toldOnHub()).toEqual([]);
     for (let i = 0; i < 2; i++) expect((await backlog(["list"])).status).toBe(0);
     expect(toldOnHub().map((/** @type {any} */ m) => m.text)).toEqual([

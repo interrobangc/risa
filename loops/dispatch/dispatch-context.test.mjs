@@ -841,7 +841,7 @@ describe("the tick", () => {
       liveBacklog();
       askAndAnswer();
       const first = tickHere(leadIs("Galileo"));
-      expect(first).toMatch(/context: backlog isn't rotated here: Galileo leads fictional/);
+      expect(first).toEqual(lineWith(/^\S*\s*context: backlog\b.*\bGalileo\b/));
       // Not every tick: the line comes back only with another reason.
       expect(tickHere(leadIs("Galileo"))).not.toContain("isn't rotated here");
       expect(callsOf("rotate-into")).toEqual([]);

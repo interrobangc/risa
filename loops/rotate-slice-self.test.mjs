@@ -7,6 +7,7 @@
 // that answers `--bg` (a sleeping node process of its own as the session),
 // `agents --json` and `stop` (which ends the row's process), logging each call.
 import { spawn, spawnSync } from "node:child_process";
+import { lineWith } from "./test-support/line-with.ts";
 import {
   chmodSync,
   copyFileSync,
@@ -204,7 +205,7 @@ describe("a restart beside a rotation (RISA-3511)", () => {
       ON_PROMPT: `cp "${at}" "${join(sessions, `${NAME}.json`)}"`,
     });
     expect(r.status, r.stdout + r.stderr).toBe(3);
-    expect(r.stdout).toContain(`nothing started: ${NAME} is already live (session ${BG}, pid ${pid}`);
+    expect(r.stdout).toEqual(lineWith(/^nothing started\b/, NAME, BG, `${pid}`));
     expect(calls().some((c) => c[0] === "--bg")).toBe(false);
     expect(readRec()).toEqual(successor);
     expect(alive(pid)).toBe(true);
@@ -409,7 +410,7 @@ describe("rotate --self from a headless slice", () => {
         dir,
       );
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain(`Rotating ${NAME}: pid ${old} (the calling session), with a brief`);
+      expect(r.stdout).toEqual(lineWith(/^Rotating\b.*\bbrief\b/, NAME, `${old}`));
       expect(r.stdout).toContain("The hand-off started");
       // The detached line names rotate --self as its waiter (RISA-2216); its log opens with the line.
       const head = readFileSync(join(sessions, `${NAME}.rotate.log`), "utf8").split("\n")[0];

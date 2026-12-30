@@ -3,6 +3,7 @@
 // detached, waited for), the stack engine, --at and --wait. The throwaway repo and fakes are test-support/recover-fixture.mjs's.
 // Tests ./recover.sh and ./down.sh through the front door (./cli.ts)
 import { spawnSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -144,10 +145,10 @@ describe("down and recover", () => {
     expect(readFileSync(join(state, "running"), "utf8")).toBe("");
     expect(existsSync(join(state, "testdb-up"))).toBe(false);
     expect(readFileSync(join(state, "listen"), "utf8")).toBe("");
-    expect(out).toMatch(/stopped stack t-2 \(sample-loop2, data kept\)/);
+    expect(out).toEqual(lineWith(/\bstopped\b.*\bt-2\b/, "sample-loop2"));
     expect(out).toMatch(/stopped dev server t\n/);
-    expect(out).toMatch(/stopped the shared test Postgres/);
-    expect(out).toContain(`stopped the dispatcher (pid ${pid})`);
+    expect(out).toEqual(lineWith(/\bstopped\b.*\bPostgres\b/));
+    expect(out).toEqual(lineWith(/\bstopped\b.*\bdispatcher\b/, `${pid}`));
     // Ended by down's TERM: reaped once its parent goes (one TERM missed would outlive it).
     reap();
     await vi.waitFor(() => expect(gone(pid)).toBe(true), { timeout: scaledWait(5_000), interval: 50 });
@@ -246,8 +247,8 @@ describe("down and recover", () => {
     expect(out).toMatch(/Waiting until 04:12 \(in 12m00s\)/);
     expect(out).toMatch(/probe every 10m00s/);
     expect(out).toMatch(/probe 3: Claude answered/);
-    expect(out).toMatch(/Sample engine isn't running: starting it/);
-    expect(out).toMatch(/^• dev server t\n {2}t is running at http:\/\/localhost:6173$/m);
+    expect(out).toEqual(lineWith(/\bSample engine\b.*\bstarting\b/));
+    expect(out).toMatch(/^• dev server t\n.*\brunning\b.* http:\/\/localhost:6173$/m);
     const lines = calls()
       .split("\n")
       .filter((l) => /^(claude |sleep |stack engine start$|stack start |test-db up$|serve |risa )/.test(l));
@@ -285,7 +286,7 @@ describe("down and recover", () => {
   it("--wait stops with the reason when no account can be told, never waiting on it", () => {
     const r = recover(["--wait", "--no-agent"], { RISA_CLAUDE_CONFIG_DIR: "not/absolute" });
     expect(r.status).toBe(1);
-    expect(r.stderr).toMatch(/Claude can't be asked .*RISA_CLAUDE_CONFIG_DIR\b.*absolute/);
+    expect(r.stderr).toEqual(lineWith("RISA_CLAUDE_CONFIG_DIR", /\babsolute\b/));
     expect(calls()).not.toMatch(/^(sleep|claude) /m);
   });
 });

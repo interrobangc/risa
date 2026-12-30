@@ -6,6 +6,7 @@
 // hub (freshHub: a test Postgres database, else a `pglite:` folder), reached through hubCall's child. Projects,
 // machines and asks are fictional.
 import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -245,7 +246,7 @@ describe("the outage tick", () => {
       record("hotfix-h", hand.pid, { managed: false, kind: "hotfix" });
       const r = await tick({}, watchOn);
       expect(r.lines.join("\n")).toMatch(new RegExp(`usage limited: ended prd-x \\(pid ${x.pid}`));
-      expect(r.lines.join("\n")).not.toContain("filing the report failed");
+      expect(r.lines.join("\n")).not.toEqual(lineWith(/\breport\b.*\bfailed\b/));
       const queued = entries(asks);
       expect(queued).toHaveLength(1);
       expect(queued[0].doc).toMatchObject({ kind: "report", session: "dispatch-usage" });

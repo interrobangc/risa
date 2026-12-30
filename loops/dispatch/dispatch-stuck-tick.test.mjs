@@ -2,6 +2,7 @@
 // throwaway repo, with a stub rotate.sh. Its decision is
 // dispatch-stuck-decision.test.mjs's.
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -127,7 +128,7 @@ describe("the stuck tick", () => {
     writeFileSync(join(state, "refuse"), "");
     answer(stuckAsks()[0].id, STUCK_OPTIONS[0]);
     setClock(T0 + 60);
-    expect(ok()).toContain("stuck: rotating prd-x was refused");
+    expect(ok()).toEqual(lineWith(/^stuck: .*\bprd-x\b.*\brefused\b/));
     expect(calls("rotate")).toEqual(["x --mid-wave --reason stuck"]);
     const reports = stuckAsks().filter((a) => a.kind === "report");
     expect(reports).toHaveLength(1);
@@ -367,7 +368,7 @@ describe("the stuck tick", () => {
         running: {},
       }),
     );
-    expect(ok()).toContain("stuck: reported prd-x, prd-y quiet together");
+    expect(ok()).toEqual(lineWith(/^stuck: reported prd-x, prd-y\b/));
     setClock(T0 + 60);
     ok();
     const all = stuckAsks();

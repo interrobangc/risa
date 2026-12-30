@@ -2,6 +2,7 @@
 // watchdog and a tender of two releases meet on every machine, and older releases import loops/dispatch.mjs.
 // What each says is compared, never a stored copy (last-release.ts).
 import { readFileSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -372,7 +373,7 @@ describe(`beside ${OLD}`, () => {
       expect(now).toEqual(before);
       expect(now.keys).toEqual(before.keys);
       expect(now.facts).toMatchObject({ intent: true, state: { failures: 1 } });
-      expect(now.decision.reason).toMatch(/^backing off after 1 failed recover/);
+      expect(now.decision.reason).toEqual(lineWith(/^backing off\b.*\b1\b/));
       return left;
     });
     expect(wrote[1]).toEqual(wrote[0]);

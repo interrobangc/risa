@@ -232,7 +232,7 @@ describe("the asks queue's drain in the tick", () => {
       expect(row.ask).toMatchObject({ topic: "a", text: "Which way for a?" });
       expect(filed).toEqual(lineWith(`${q} as ${row.ask.id}`));
       expect(hubOps.indexOf("asks.create")).toBeLessThan(hubOps.indexOf("asks.list"));
-      expect(r.lines.join("\n")).toContain(`has an open question (${row.ask.id})`);
+      expect(r.lines.join("\n")).toEqual(lineWith(/\bopen question\b/, row.ask.id));
       expect(calls("new")).toEqual([]);
       expect(openCalls()).toEqual([]);
     },

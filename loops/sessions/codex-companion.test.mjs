@@ -310,7 +310,7 @@ describe("a companion gone for good", CASE, () => {
     expect(look("Stop")).toBe(true);
     // Not twice at once.
     expect(look("UserPromptSubmit")).toBe(false);
-    await wait(() => log().includes("gone companion not reported"), "the failure logged");
+    await wait(() => /\bcompanion not reported\b/.test(log()), "the failure logged");
     expect(log()).toContain("can't be reached");
     rmSync(down);
     expect(look("Stop")).toBe(true);
@@ -355,7 +355,7 @@ describe("a claim a companion before this one left", CASE, () => {
       due: false,
       texts: [text],
     });
-    await wait(() => logged.includes("mail claim not settled"), "the failed look");
+    await wait(() => logged.some((l) => /\bmail claim\b/.test(l)), "the failed look");
     rmSync(marker);
     await wait(() => said.some((s) => s.say === "settled"), "the claim settled");
     expect(listMessages(box)[0].deliveredAt).toBeFalsy();

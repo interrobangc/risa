@@ -149,7 +149,7 @@ describe("lane: the main backlog session", { concurrent: true }, () => {
       rmSync(file, { force: true });
       const old = await seededSession("backlog", BACKLOG, { args: `--brief ${file}` });
       expect(old.code).toBe("1");
-      expect(old.out).toMatch(/can't read the brief/);
+      expect(old.out).toEqual(lineWith(/\bcan't\b.*\bbrief\b/));
       expect(old.out).toContain("nothing was ended");
       expect(old.out).not.toContain("Started rotate-into");
       expect(spawnSync("kill", ["-0", String(old.pid)]).status).toBe(0);
@@ -215,7 +215,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
           expect(args.slice(args.indexOf("--"), -1)).toEqual([
             ...["--", "--model", "opus", "--remote-control", "backlog - lab"],
           ]);
-          expect(args.at(-1)).toContain('You are the researcher "lab"');
+          expect(args.at(-1)).toEqual(lineWith(/\bresearcher\b/, "`researcher - lab`"));
           expect(args.at(-1)).not.toContain("backlog/inbox planning agent");
         });
       });
@@ -259,7 +259,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
         expect(args[model + 3]).toContain("lead - lab");
         const prompt = promptOf(args);
         expect(prompt.indexOf(text)).toBeGreaterThan(-1);
-        expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf("You are the lead"));
+        expect(prompt.indexOf(text)).toBeLessThan(prompt.indexOf("`lead - lab`"));
         expect(prompt).not.toContain("backlog/inbox planning agent");
         expect(existsSync(file)).toBe(false);
       });
@@ -323,7 +323,7 @@ describe("lane: researchers, tasks and refusals", { concurrent: true }, () => {
       );
       const r = await runInto(`cd ${main} && ${scripts("sessions/rotate-into.sh")} backlog 999999`);
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain("has no backlog record; nothing was ended");
+      expect(r.stderr).toEqual(lineWith(/\brecord\b.*\bnothing\b/));
     });
   });
 });

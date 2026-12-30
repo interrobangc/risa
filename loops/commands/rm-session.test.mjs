@@ -2,6 +2,7 @@
 // test-support/rotate-fixture.mjs's throwaway repo.
 // Tests ./rm.sh
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { inProcess } from "../test-support/in-process.ts";
@@ -236,7 +237,7 @@ describe("rm holds the worktree it removes", () => {
     const now = "$(date -u +%Y-%m-%dT%H:%M:%SZ)";
     const r = rm([t.name], atStatus(`echo '${text}' | sed "s/NOW/${now}/" > "${t.record}"`));
     expect([r.status, existsSync(t.dir)], r.stderr).toEqual([3, true]);
-    expect(r.stderr).toContain(`${t.name} has just started (pid ${s.pid})`);
+    expect(r.stderr).toEqual(lineWith(t.name, /\bjust started\b/, `${s.pid}`));
   });
 
   it("keeps it for a session that is back after the checks took it for gone", () => {
@@ -277,7 +278,7 @@ describe("rm holds the worktree it removes", () => {
     const judged = `--judged=${t.name}:job.${s.pid}:${s.pid}:0`;
     const r = rm([t.name, judged, "--end-within=1"], { RISA_CLAUDE_BIN: stub.path });
     expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([1, true, false]);
-    expect(r.stderr).toContain(`couldn't end ${t.name}; nothing was removed`);
+    expect(r.stderr).toEqual(lineWith(t.name, /\bcouldn't end\b.*\bnothing\b/));
   });
 
   it("ends the very process its caller judged idle, and keeps the worktree of any other, changed or not", () => {
@@ -290,7 +291,7 @@ describe("rm holds the worktree it removes", () => {
     for (const arg of [judged(was), `--judged=${t.name}`]) {
       const r = rm([t.name, arg]);
       expect([r.status, existsSync(t.dir), existsSync(t.hold)], r.stderr).toEqual([3, true, false]);
-      expect(r.stderr).toContain(`${t.name} has another session since (pid ${other.pid})`);
+      expect(r.stderr).toEqual(lineWith(t.name, /\banother session\b/, `${other.pid}`));
     }
     // Its own refusals come before the session's end.
     const dirty = rm([t.name, judged(other)]);
@@ -377,7 +378,7 @@ printf '%s\\n' "$*" >> "$STOP_CALLS"
       ["stop ab12cd34"],
       false,
     ]);
-    expect(r.stdout).toContain("rm: ended slice-w-10's session");
+    expect(r.stdout).toEqual(lineWith(/^rm: ended\b.*\bslice-w-10\b/));
     expect(JSON.parse(readFileSync(record, "utf8")).ended).toBeTruthy();
   });
 

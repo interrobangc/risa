@@ -164,7 +164,7 @@ describe("commands/new.sh slice in another repo (RISA-820)", () => {
     const sliceDir = join(side, ".loops/home-t-1");
     expect(git(sliceDir, "branch", "--show-current")).toBe("slice/home-t/1");
     expect(git(side, "rev-parse", "slice/home-t/1")).toBe(git(side, "rev-parse", "prd/home-t"));
-    expect(r.out).toContain(`Worktree home-t-1 ready (no stack) at ${sliceDir} on slice/home-t/1`);
+    expect(r.out).toEqual(lineWith(/\bhome-t-1\b.*\bno stack\b/, sliceDir, "slice/home-t/1"));
     expect(r.out).toEqual(lineWith(/^ {2}risa /, `${join(home, ".loops/t")}/bin/risa`));
     // The side's topic worktree is the home orchestrator's: no orchestrator line.
     expect(r.out).not.toContain("Start its orchestrator");

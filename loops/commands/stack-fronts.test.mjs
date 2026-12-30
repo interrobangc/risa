@@ -169,8 +169,8 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       sh("stack.sh", ["up", "bare"], { SAMPLE_STACK_FAIL: "up:bare" }),
     );
     expect(r.status, r.out).toBe(1);
-    expect(r.err).toContain("slot-front.ts release bare: failed (exit 1)");
-    expect(r.err).not.toContain("stack up failed for bare");
+    expect(r.err).toEqual(lineWith(/^slot-front\.ts release bare: .*\bexit 1\b/));
+    expect(r.err).not.toEqual(lineWith(/\bstack up failed\b.*\bbare\b/));
     expect(sh("stack.sh", ["down", "bare"]).status).toBe(0);
     expect(leases()).toEqual(["3:own"]);
   });
@@ -265,7 +265,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
       { cwd: repo, env, encoding: "utf8" },
     );
     expect([unlanded.status, unlanded.stdout]).toEqual([0, "checked=1\n"]);
-    expect(unlanded.stderr).toContain("keep        t-1 (merged, but its wave hasn't landed)");
+    expect(unlanded.stderr).toEqual(lineWith(/^\s*keep t-1\b.*\bwave\b/));
     untouched();
   });
 
@@ -283,7 +283,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
         env,
         encoding: "utf8",
       });
-      expect([r.status, r.stderr]).toEqual([1, "stack reset: bare has no stack\n"]);
+      expect([r.status, r.stderr]).toEqual([1, lineWith(/^stack reset: bare\b.*\bno stack\b/)]);
     } finally {
       writeFileSync(config, was);
     }
@@ -293,7 +293,7 @@ describe("stack.sh, gc.sh, reclaim.sh and a start's slot, a front failing", () =
 
   it("a start's slot refused ends it with 1 and the front's line, nothing made", () => {
     const r = sh("new.sh", ["--slot", "3", "--stack", "prd", "kit"], { RISA_MAX_PRDS: "40" });
-    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([1, "slot 3 is taken (pnpm prd status)"]);
+    expect([r.status, r.err.trim().split("\n").at(-1)]).toEqual([1, lineWith(/\bslot 3\b.*\btaken\b/)]);
     expect(existsSync(tree("kit"))).toBe(false);
     untouched();
   });

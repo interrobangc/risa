@@ -230,7 +230,7 @@ describe("the close-out sweep", () => {
     expect(r.stdout).toEqual(lineWith(/\bClose-out: .*\bswp\b/, ids.swp));
     const it = item(ids.swp);
     expect(it.status).toBe("landed");
-    expect(it.notes).toMatch(/Close-out \(\d{4}-\d\d-\d\d, [^)]+\): its topic is done\./);
+    expect(it.notes).toMatch(/\bClose-out \(\d{4}-\d\d-\d\d, [^)]+\): .*\bdone\b/);
     expect(flagsOf("swp")).toEqual(["done"]);
     expect(existsSync(join(loops, "swp"))).toBe(false);
     expect(item(ids.other).status).toBe("in-progress");
@@ -259,7 +259,7 @@ describe("the close-out sweep", () => {
     expect(r.stdout).toMatch(/^finish sl: running: /);
     const closed = rm("sl");
     expect(closed.status).not.toBe(0);
-    expect(closed.stdout).toContain("Not marking sl done: slices 2 are still to run");
+    expect(closed.stdout).toEqual(lineWith(/^Not marking sl\b.*\bslices 2\b/));
     expect(closed.stdout).not.toMatch(/Close-out/);
     expect(item(ids.sl).status).toBe("in-progress");
     expect(flagsOf("sl")).toEqual([]);

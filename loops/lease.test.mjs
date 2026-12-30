@@ -1,6 +1,7 @@
 // `lease.sh` and checks/lease.ts: taking, waiting and releasing.
 // The set-up they share, and its throwaway lease root: test-support/lease-fixture.ts.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "./test-support/line-with.ts";
 import { join } from "node:path";
 import { runGroup, spawnGroup } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
@@ -36,7 +37,7 @@ describe("taking and waiting", SLOW, () => {
     expect(held.map((h) => h.n).sort()).toEqual([1, 2, 3]);
 
     const fourth = start(["hold", "trio", "--label", "four"], extra);
-    await until(() => fourth.err.includes("All 3 trio leases are taken; waiting"));
+    await until(() => /\b3 trio\b.*\bwaiting\b/.test(fourth.err));
     await sleep(POLLS);
     expect(holdLine(fourth)).toBeNull();
     const { out } = cli(["holders", "trio"], extra);
@@ -48,7 +49,7 @@ describe("taking and waiting", SLOW, () => {
     two.child.kill("SIGTERM");
     await until(() => holdLine(fourth), 8000);
     expect(holdLine(fourth)[1]).toBe("2");
-    expect(fourth.err).toMatch(/Took trio lease 2 of 3 after waiting/);
+    expect(fourth.err).toEqual(lineWith(/^Took trio lease 2 of 3\b.*\bwaiting\b/));
     for (const h of [...held, fourth]) h.child.stdin.end();
     await Promise.all([...held, fourth].map((h) => h.exit));
     expect(cli(["holders", "trio"], extra).out).toMatch(/^trio leases: 0 of 3 held$/m);
@@ -107,9 +108,9 @@ describe("taking and waiting", SLOW, () => {
     const h = await hold("nextpoll", "holder", extra);
     // a queues first and polls slowly; b queues behind it and polls fast.
     const a = start(["hold", "nextpoll", "--label", "a"], { ...extra, RISA_NEXTPOLL_POLL: "1.5" });
-    await until(() => a.err.includes("All 1 nextpoll leases are taken; waiting"));
+    await until(() => /\b1 nextpoll\b.*\bwaiting\b/.test(a.err));
     const b = start(["hold", "nextpoll", "--label", "b"], { ...extra, RISA_NEXTPOLL_POLL: "0.05" });
-    await until(() => b.err.includes("All 1 nextpoll leases are taken; waiting"));
+    await until(() => /\b1 nextpoll\b.*\bwaiting\b/.test(b.err));
     await sleep(POLLS); // a live holder is never taken over
     expect(a.err + b.err).not.toContain("Taking over");
 
@@ -117,7 +118,7 @@ describe("taking and waiting", SLOW, () => {
     // b, polling every 50 ms, takes it over within a few polls, long before a's
     // next poll would, let alone a wait's limit.
     await until(() => /Taking over stale nextpoll lease 1/.test(b.err), 1500);
-    expect(b.err).toMatch(/Taking over stale nextpoll lease 1: \S+: holder \(pid \d+.*isn't running/);
+    expect(b.err).toEqual(lineWith(/\bstale nextpoll lease 1\b.*\bpid \d+/));
     await until(() => holdLine(a), 4000); // a, first in the queue, takes the freed slot
     expect(holdLine(b)).toBeNull();
     a.child.stdin.end();

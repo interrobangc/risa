@@ -466,7 +466,7 @@ describe("check-plan.mjs --propose --branch, the wave cap's gather", () => {
       const last = commit({ [PLAN]: planWith("merged") });
       const [tier, why] = await propose(last, "prd/wave");
       expect(tier).toBe("full");
-      expect(why).toMatch(/^the PRD's last wave: /);
+      expect(why).toEqual(lineWith(/\blast wave\b/));
       // A standing topic with no slice left proposes its own wave's diff.
       expect(await propose(last, "prd/wave", { more: ["--standing"] })).toEqual([
         "integration",

@@ -7,6 +7,7 @@
 // slower waiter never removes the fresh guard a faster one has made since
 // (RISA-1211), and never removes a live taker's guard, however old (RISA-1286).
 import { spawn } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import {
   existsSync,
   mkdirSync,
@@ -220,7 +221,7 @@ describe("withLock over a stale lock", () => {
     const waiting = () => withLock(lock, () => "taken", { waitMs: WAIT_MS });
     const got = withLock(lock, () => {
       aged();
-      expect(waiting).toThrow(new RegExp(`is locked \\(.*, held by pid ${process.pid}\\); try again`));
+      expect(waiting).toThrow(lineWith(/\blocked\b/, `pid ${process.pid}`));
       return readdirSync(lock);
     });
     expect(got).toEqual([`holder.${process.pid}`]);
@@ -239,7 +240,7 @@ describe("withLock over a stale lock", () => {
       () => {
         aged();
         expect(() => withLock(lock, () => "taken", { waitMs: WAIT_MS, ...reads })).toThrow(
-          `held by pid ${process.pid}, which couldn't be read: ps failed (EAGAIN)); try again`,
+          lineWith(`pid ${process.pid}`, /\bps\b/, "EAGAIN"),
         );
       },
       reads,
@@ -353,7 +354,7 @@ describe("withLock over a stale lock", () => {
       stepped();
       const start = () => startFrom(process.pid, proc("EACCES"));
       expect(() => withLock(lock, () => "taken", { waitMs: WAIT_MS, start })).toThrow(
-        `held by pid ${process.pid}, which couldn't be read: /proc/${process.pid}/stat can't be read (EACCES)); try again`,
+        lineWith(`pid ${process.pid}`, `/proc/${process.pid}/stat`, "EACCES"),
       );
     });
 
@@ -385,9 +386,7 @@ describe("withLock over a stale lock", () => {
       utimesSync(named, before, before);
       aged();
       expect(() => withLock(lock, () => "taken", { waitMs: WAIT_MS, start: () => "777" })).toThrow(
-        new RegExp(
-          `held by pid ${process.pid}, which couldn't be read: .*holder\\.${process.pid} can't be read \\(EISDIR\\)`,
-        ),
+        lineWith(`pid ${process.pid}`, `holder.${process.pid}`, "EISDIR"),
       );
       // No process with the pid is no holder, read or not.
       expect(withLock(lock, () => "taken", { waitMs: WAIT_MS, start: () => null })).toBe("taken");

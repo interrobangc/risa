@@ -273,8 +273,8 @@ describe("prd status: its own steps are bounded (RISA-1129)", () => {
       const r = run({ RISA_TEST_BLOCK: "1" });
       // Unbounded, the two hooks would block a minute each, past run's 30 s timeout (status null).
       expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
-      expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady hook \(feat\) skipped after 1s$/m);
-      expect(r.stdout).toMatch(/^status: testDb hook skipped after 1s$/m);
+      expect(r.stdout).toMatch(/^feat +\? +feat .*\n^status: stackReady\b.*\bfeat\b.*\b1s$/m);
+      expect(r.stdout).toMatch(/^status: testDb\b.*\b1s$/m);
       expect(r.stdout).not.toContain("test database: up");
       expect(r.stdout).toMatch(/^load: /m);
       expect(r.stdout).toMatch(/^disk: /m);

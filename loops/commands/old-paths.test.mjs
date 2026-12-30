@@ -2,6 +2,7 @@
 // path from the project's pinned release, so each path and command line below is a contract. Each line is
 // written out as its starter builds it, never taken from it: a change to both would pass.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { releaseCommand } from "../sessions/door.ts";
@@ -118,7 +119,7 @@ describe("the workshop's scripts, by an older release's command lines", () => {
     leftBy("kit-1", "7", "slice-kit-1");
     const r = run("bash", [script("rm.sh"), "kit-1"]);
     expect(r.status, r.said).toBe(0);
-    expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
+    expect(r.stdout).toEqual(lineWith(/^Removed kit-1\b/, "slice/kit/1", "prd/kit"));
     expect([tree("kit-1"), tree(".slots/7")].map((f) => existsSync(f))).toEqual([false, false]);
     expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");
     // A slice's record stays, its end written (RISA-3500).

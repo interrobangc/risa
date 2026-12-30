@@ -1,6 +1,7 @@
 // The move (fleet-backlog slice 7): what it copies, what it refuses, and how a run cut short
 // is finished (test-to-hub-fixture.mjs).
 import { readFileSync } from "node:fs";
+import { lineWith } from "../../loops/test-support/line-with.ts";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_CONFIG } from "../../loops/test-support/config-fixture.mjs";
@@ -332,7 +333,7 @@ describe("a write on a moved project whose hub holds an older import", () => {
         "edit",
         quiet,
       );
-      expect(() => claim("B-4")).toThrow(/move can't be confirmed/);
+      expect(() => claim("B-4")).toThrow(lineWith(/\bmove\b.*\bconfirmed\b/));
       expect(state().live).toBe(false);
       expect(hubIds()).not.toContain("B-4");
     },

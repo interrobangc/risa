@@ -4,6 +4,7 @@
 // the fixture config, no machine config and no hub, so a brief's running topics (card-facts.ts
 // runningTopics) are the throwaway repo's own plans/backlog.md, one fictional topic (RISA-2869).
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
@@ -341,7 +342,7 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.out).toContain("`:line` or range only"); // a list or column is refused at record (RISA-2920)
     expect(r.out).toContain("loops/f10.mjs:10");
     expect(r.out).not.toContain("loops/f11.mjs");
-    expect(r.out).toMatch(/1 more path hint dropped/);
+    expect(r.out).toEqual(lineWith(/\b1\b.*\bhint\b.*\bdropped\b/));
     expect(r.out).toContain("a live deploy");
   });
 

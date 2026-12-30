@@ -201,7 +201,7 @@ ${side}
     const r = broken("commands/rm-steps.ts", thrown, () => rm("kit-1"));
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toEqual(lineWith(/^rm: .*\bkit-1\b/, "commands/rm-steps.ts, exit 1"));
-    expect(r.stdout).toContain("Removed kit-1 and its branch slice/kit/1 (merged into prd/kit)");
+    expect(r.stdout).toEqual(lineWith(/^Removed kit-1\b/, "slice/kit/1", "prd/kit"));
     expect(there("kit-1")).toEqual([false]);
     expect(git(repo, "branch", "--list", "slice/kit/1")).toBe("");
   });
@@ -213,7 +213,7 @@ ${side}
     const r = broken("commands/rm-steps.ts", fails, () => rm("kit-2"));
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toBe("broken on purpose\n");
-    expect(r.stdout).toContain("Removed kit-2 and its branch slice/kit/2 (merged into prd/kit)");
+    expect(r.stdout).toEqual(lineWith(/^Removed kit-2\b/, "slice/kit/2", "prd/kit"));
     expect(there("kit-2", ".slots/7")).toEqual([false, false]);
     expect(git(repo, "branch", "--list", "slice/kit/2")).toBe("");
   });

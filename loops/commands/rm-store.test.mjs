@@ -5,6 +5,7 @@
 // (RISA_CONFIG) with the clones in a temp folder (RISA_INBOX_STORE): no ~/.risa read.
 // Tests ./rm.sh (the rm command).
 import { execFileSync } from "node:child_process";
+import { lineWith } from "../test-support/line-with.ts";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -147,7 +148,7 @@ describe("rm on a store topic", () => {
     // With --force, which gets past the most; without: rm-plan-format.test.mjs.
     const r = run("commands/rm.sh", ["su", "--force"], storeEnv);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("rm: su has unsaved plan edits: pnpm backlog plans save su first");
+    expect(r.stderr).toEqual(lineWith(/^rm: su\b.*\bunsaved\b/, "backlog plans save su"));
     expect(existsSync(dir)).toBe(true);
     expect(git(main, "branch", "--list", "prd/su")).not.toBe("");
     expect(await flagsOf("su")).toEqual([]);
@@ -192,9 +193,7 @@ describe("rm on a repo topic with paths.plans elsewhere", () => {
       git(main, "merge", "-q", "--no-ff", "-m", `feat(${topic}): land`, `prd/${topic}`);
       if (gone) git(main, "worktree", "remove", dir);
       const r = run("commands/rm.sh", [topic], elsewhere());
-      expect(`${r.stdout}${r.stderr}`).toContain(
-        `Not marking ${topic} done: slices 3 are still to run (work/plans/${topic}-plan.md)`,
-      );
+      expect(`${r.stdout}${r.stderr}`).toEqual(lineWith(/^Not marking\b.*\bslices 3\b/, `${topic}-plan.md`));
     }
     rmSync(registry);
   });

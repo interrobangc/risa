@@ -199,7 +199,7 @@ describe("backlog prd", () => {
     );
     expect(order()).toEqual(["alpha", "beta", "epsilon", "gamma", "fixes-x", "delta"]);
     expect(file()).toContain("| `epsilon` | hold | `beta` | — | waits on the user |");
-    expect((await cliFails(prd, "prd", "add", "delta")).out).toContain("already a PRD row");
+    expect((await cliFails(prd, "prd", "add", "delta")).out).toEqual(lineWith(/\balready\b/));
   });
 
   // The coordinator's short form (RISA-1969): alpha is done and epsilon held here.

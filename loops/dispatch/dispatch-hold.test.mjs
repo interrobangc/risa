@@ -91,7 +91,7 @@ describe("--until", () => {
   });
 
   it("is refused without --pause, or with a bad id", () => {
-    expect(() => parse(["--until", "RISA-5"], IDS)).toThrow("--until goes with --pause");
+    expect(() => parse(["--until", "RISA-5"], IDS)).toThrow(lineWith(/--until\b.*--pause\b/));
     expect(() => parse(["--pause", "--until", "1403"], IDS)).toThrow(/--until .*\bitem id\b/);
     expect(() => parse(["--pause", "--until"], IDS)).toThrow(/--until .*\bitem id\b/);
   });
@@ -428,7 +428,7 @@ describe("in the dispatcher's repo", () => {
           rel("0.7.0", ["RISA-2"]),
         ]);
         expect(calls).toBe(1);
-        expect(lines).toContain("pause lifted: RISA-1403 is in v0.7.1");
+        expect(lines).toEqual(lineWith(/^pause lifted: .*\bRISA-1403\b.*\bv0\.7\.1\b/));
         expect(dstate().paused).toBeNull();
         const filed = reports();
         expect(filed).toHaveLength(1);
@@ -523,7 +523,9 @@ describe("in the dispatcher's repo", () => {
         expect([hub.rows.has(projectOf(process.env) ?? ""), reports().length]).toEqual([false, 0]);
         hub.after = () => {};
         rmSync(join(root, "home", ".risa"), { recursive: true, force: true }); // no quiet period after the down hub
-        expect((await tickWith(list, hub.call)).lines).toContain("pause lifted: RISA-1403 is in v0.7.1");
+        expect((await tickWith(list, hub.call)).lines).toEqual(
+          lineWith(/^pause lifted: .*\bRISA-1403\b.*\bv0\.7\.1\b/),
+        );
         expect(dstate().paused).toBeNull();
         expect(dstate()).not.toHaveProperty("pauseLifting");
         await tickWith(list, hub.call);

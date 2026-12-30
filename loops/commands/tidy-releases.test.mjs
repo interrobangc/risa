@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { RELEASE_KEEP } from "../build/tidy-facts.ts";
@@ -73,7 +74,7 @@ describe("the release rule", () => {
     const r = sort([folder("v0.2.0")], { unknown: "the live session backlog records no release" });
     expect(names(r.safe)).toEqual([]);
     expect(r.kept.filter((f) => f.kind === "release").map((f) => f.why)).toEqual([
-      "not checked: the live session backlog records no release",
+      lineWith(/^not checked: .*\bbacklog\b/),
     ]);
   });
 

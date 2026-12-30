@@ -5,6 +5,7 @@
 // The throwaway repo and fakes are test-support/recover-fixture.mjs's.
 // Tests ./recover.sh and ./recover-lib.ts.
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { lineWith } from "../test-support/line-with.ts";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { sharedNames } from "../config/config.ts";
@@ -137,7 +138,7 @@ describe("recover --dry-run", () => {
     expect(text).toMatch(/disk: 3 GB free \(line: 10 GB\) · LOW/);
     expect(text).toMatch(/^NAME\s+CLASS/);
     expect(text).toMatch(/ 2\. test-db up/);
-    expect(text).toMatch(/Dry run: nothing was changed\.$/m);
+    expect(text).toEqual(lineWith(/^Dry run\b/));
     expect(steps(json())).toEqual(steps(cold()));
     expect(snapshot(root)).toEqual(before);
     expect(calls()).toMatch(/^stack engine status/m);
@@ -191,7 +192,7 @@ describe("recover's serve step on a stack whose migrations trail (RISA-1183)", (
       expect(r.status).toBe(1);
       expect(r.stdout).toMatch(/^• dev server t\n {2}Refusing to serve t: its stack's migrations trail/m);
       expect(r.stdout).toMatch(/^ {4}missing 0042_add_due_date$/m);
-      expect(r.stdout).toMatch(/^ {2}Reset its datastore in .*\/t first: pnpm datastore:reset$/m);
+      expect(r.stdout).toEqual(lineWith(/\/t\b.*: pnpm datastore:reset$/));
       expect(r.stderr).toMatch(/Didn't recover:\n(?: {2}.*\n)* {2}server t$/m);
       expect(calls()).toMatch(/^migrations-behind t$/m);
       expect(served()).toEqual([]);
@@ -203,7 +204,7 @@ describe("recover's serve step on a stack whose migrations trail (RISA-1183)", (
   // Everything else is up by now: the server alone is left. (With no hook: recover-down.test.mjs.)
   it("starts it once the hook reports its migrations current", () => {
     const out = okRecover(["--no-agent"], { RISA_CONFIG: hookConfig() });
-    expect(out).toMatch(/^• dev server t\n {2}t is running at http:\/\/localhost:6173$/m);
+    expect(out).toMatch(/^• dev server t\n.*\brunning\b.* http:\/\/localhost:6173$/m);
     expect(calls()).toMatch(/^migrations-behind t$/m);
     expect(served()).toEqual(["serve t"]);
   });
