@@ -34,7 +34,7 @@ Your prompt says what you may ask and whether anyone watches your tab. Decide th
 The question is text. One the user doesn't answer goes to the list of asks, which the console shows, and to their phone.
 
 1. **Explain it first, in full:** the background, what was built or found, whether it is solved, each item in turn, what happens if it stops here, the risk, the trade-off, the options in words and your pick. A relayed card goes in word for word.
-2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you.
+2. **Ask in plain text, at the end of that message.** Start a background `sleep 30` before you send it, because nothing else wakes you. **On Codex,** with no background runs, send the question as a message while your turn is still open, then run `sleep 30` in the foreground, and only then end the turn or go on to step 3.
 3. **No answer when it wakes you:** file it with `risa ask`, as below. Make it stand alone, because they may see only that. One that is filed already (another session's, that you relay) needs no second filing.
 4. **A message from them in between cancels the filing:** answer that instead, and ask again at the end of your answer if the question still stands.
 5. **"Step me through these"** (or the like) gets one question at a time, in text, the next as soon as they answer.
