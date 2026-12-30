@@ -123,6 +123,8 @@ export async function briefRenders(): Promise<Record<string, string>> {
       head: TIP,
       item: { id: "BAKE-1", title: "Fictional shelf", notes: [] },
       criteria: "Fictional criteria.",
+      // None: they are the skeptics' briefs' own part, rendered there.
+      orders: "",
       diff: "fictional diff",
     }),
     pinBumpBrief: pinBumpBrief("v0.0.2", "0.0.1"),

@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { openingIn } from "../sessions/hotfix-opening.ts";
 import { stubTool } from "../test-support/arms-hotfix-stubs.ts";
 import { SAMPLE, installed, launches, runs } from "../test-support/arms-record.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -44,8 +45,8 @@ import { runGroup } from "../test-support/test-temp.mjs";
  * the main checkout); the reservations ([name, target]; none
  * unless named) and the sessions records (none unless named); the variables every start was
  * given (RISA_MAIN the repo's); the tool folder (the repo's unless named); the words a refusal's
- * stderr must name (NAMES).
- * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, env?: Record<string, string>, tool?: string }} Want
+ * stderr must name (NAMES); the words it was opened with (OPENING), as the start is given them or, with none, as its worktree keeps them, checked where named.
+ * @typedef {{ code: number, names?: string[], launch?: [string, string, string[]][], prompt?: string[], perm?: string, made?: boolean, at?: string, backlog?: string[][], items?: string[][], sessions?: object, opening?: string, env?: Record<string, string>, tool?: string }} Want
  */
 /**
  * One case here: its name, the arguments after `risa`, where it runs (main, wt), the
@@ -322,6 +323,57 @@ const CASES = [
     args: ["hotfix", "x", "--by", "user", "--open"],
     setup: worktree("hotfix-x"),
   },
+  // The words it was opened with, for its review (RISA-4768): as given, with no item's id or notes put to
+  // them, to the start, which keeps them once it holds the claim (session-headless-resume.test.mjs).
+  {
+    name: "--open with an item and words: the words alone go with the start",
+    want: {
+      code: 0,
+      launch: [HEADLESS],
+      prompt: P(`${ID}: Fix it`),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: "Fix it",
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
+  },
+  {
+    name: "--open with an item and no words: none go with it",
+    want: {
+      code: 0,
+      launch: [HEADLESS],
+      prompt: P(BRIEF),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: "",
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open"],
+  },
+  {
+    name: "a session that is open though its item can't be claimed",
+    want: {
+      code: 1,
+      names: [ID],
+      launch: [HEADLESS],
+      prompt: P(`${ID}: Fix it`),
+      made: true,
+      backlog: [SET("user")],
+      items: [],
+      sessions: TAKEN("user"),
+      opening: "Fix it",
+    },
+    args: ["hotfix", "x", "--by", "user", "--item", ID, "--open", "Fix it"],
+    env: { STUB_SET: "1" },
+  },
+  {
+    name: "with no --open, no start to give them to: kept at once",
+    want: { code: 0, launch: [HINT], prompt: P("Fix it"), made: true, sessions: BY_USER, opening: "Fix it" },
+    args: ["hotfix", "x", "--by", "user", "Fix it"],
+  },
   // The program follows the model: another program's runs in the background, named on its line; a
   // model no program runs is refused where it is named, before anything is made.
   {
@@ -525,6 +577,7 @@ function after(/** @type {Project} */ f) {
   return JSON.stringify({
     items: held,
     sessions: existsSync(sessions) ? JSON.parse(readFileSync(sessions, "utf8")) : null,
+    opening: openingIn(join(loopsOf(f), "hotfix-x")),
   });
 }
 
@@ -601,6 +654,11 @@ function check(/** @type {HotfixCase} */ c, /** @type {Seen} */ seen) {
   const state = JSON.parse(seen.after);
   expect(state.items, `${at}the reservations`).toEqual(w.items ?? null);
   expect(state.sessions, `${at}the sessions records`).toEqual(w.sessions ?? null);
+  if (w.opening !== undefined) {
+    const start = [...seen.started, ...seen.logged].find((l) => l.file.endsWith("/sessions/session.sh"));
+    const opening = start ? (start.env.RISA_HOTFIX_OPENING ?? "") : state.opening;
+    expect(opening, `${at}the words it was opened with`).toBe(w.opening);
+  }
 }
 
 describe("what risa hotfix starts and writes", () => {

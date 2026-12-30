@@ -12,7 +12,7 @@ import { lacksFixTopic } from "./topic-facts.ts";
 import { fileWaiting, runSix } from "./storage/drain.ts";
 import { current } from "./storage/homes.ts";
 import type { Notice } from "./notices.ts";
-import type { BacklogRun, LoadedConfig } from "./run.ts";
+import type { BacklogRun, LoadedConfig, RunOpts } from "./run.ts";
 
 export interface Report {
   /** What is wrong: a new item's title, and what the others are compared with. */
@@ -154,9 +154,9 @@ export function fileReport(
   config: LoadedConfig,
   here: string,
   report: Report,
-  { env }: { env: Record<string, string | undefined> },
+  { env, orderItems }: Pick<RunOpts, "env" | "orderItems">,
 ): { filed: Filed; notices: Notice[] } {
-  const open = opening(config, { env, here, warn: () => {} });
+  const open = opening(config, { env, here, orderItems, warn: () => {} });
   try {
     const run = open.run();
     return { filed: file(run, report), notices: run.notices };

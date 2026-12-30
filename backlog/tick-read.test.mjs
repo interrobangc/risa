@@ -21,6 +21,7 @@ import { markRefused, markTold } from "./storage/queue.ts";
 import { changeOf } from "./storage/write.ts";
 import { closeOut, heldTopics, sliceRead, tickRead, topicItems } from "./tick-read.ts";
 import {
+  backlog,
   call,
   entry,
   envOf,
@@ -32,6 +33,9 @@ import {
 } from "./test-backlog-queue-fixture.mjs";
 
 useQueueFixture("tick-read-");
+
+/** No item carries an order. */
+const orderItems = () => ({ items: new Map(), unread: [] });
 
 /** The programs this process starts from now on, by name; what the synchronous ones print goes to OUT, each one's time to LIMITS. */
 function programs(/** @type {string[]} */ out = [], /** @type {number[]} */ limits = []) {
@@ -59,7 +63,7 @@ function programs(/** @type {string[]} */ out = [], /** @type {number[]} */ limi
 it("starts no process but git, for every read and a sweep", () => {
   const env = envOf();
   const config = loadConfig({ path: side.config, env });
-  const given = { env, planned: () => ["garden"], areas: () => null };
+  const given = { env, orderItems, planned: () => ["garden"], areas: () => null };
   put(side.queue, entry(["set", "B-2", "status=in-progress"]));
   put(side.queue, entry(["set", "B-1", "prd=gone"]));
   const seen = programs();
@@ -100,12 +104,12 @@ it("gives each git call of a topic's items, and of where the journal is, no more
     return Math.max(...limits);
   };
   expect(most(() => servedFromHub({ config: config.config, env, strict: true }))).toBeLessThanOrEqual(25_000);
-  expect(most(() => topicItems(config, side.dir, "garden", { env }))).toBeLessThanOrEqual(25_000);
+  expect(most(() => topicItems(config, side.dir, "garden", { env, orderItems }))).toBeLessThanOrEqual(25_000);
 });
 
 /** The rows of RUN, as `list --json` prints them, less the archived. */
 const listed = (/** @type {any} */ config, /** @type {any} */ env, /** @type {string} */ prd) =>
-  listedItems(newRun(config, { env, here: side.dir, warn: () => {} }), { all: true, prd })
+  listedItems(newRun(config, { env, orderItems, here: side.dir, warn: () => {} }), { all: true, prd })
     .filter((/** @type {any} */ i) => !i.archived)
     .map(({ notes: _notes, ...i }) => i);
 
@@ -124,7 +128,7 @@ function projectOn(/** @type {"hub" | "store" | "trunk"} */ home) {
   expect(call("backlog.write", { project: "sample", rev, put }).ok).toBe(true);
   if (home === "hub") return { env, config: loadConfig({ path: side.config, env }) };
 
-  const now = backlogTexts(loadConfig({ path: side.config, env }).config, side.dir, { env });
+  const now = backlogTexts(loadConfig({ path: side.config, env }).config, side.dir, { env, orderItems });
   const texts = [now.backlog, now.archive];
   const raw = JSON.parse(readFileSync(side.config, "utf8"));
   if (home === "trunk") {
@@ -154,7 +158,7 @@ it.each(/** @type {const} */ (["hub", "store", "trunk"]))(
     const { env, config } = projectOn(home);
     const want = listed(config, env, "garden");
     const seen = programs();
-    const { items } = topicItems(config, side.dir, "garden", { env });
+    const { items } = topicItems(config, side.dir, "garden", { env, orderItems });
     expect([...seen].filter((p) => p !== "git")).toEqual([]);
     expect(items).toEqual(want);
     expect(items.map((i) => [i.id, i.owner])).toEqual([
@@ -167,7 +171,7 @@ it.each(/** @type {const} */ (["hub", "store", "trunk"]))(
 
 it("a tick that wants no archived item gives the same rows and items", () => {
   const { env, config } = projectOn("hub");
-  const given = { env, planned: () => ["garden"], areas: () => null };
+  const given = { env, orderItems, planned: () => ["garden"], areas: () => null };
   const read = (/** @type {any} */ how) => tickRead(config, side.dir, { ...given, ...how });
   expect(read({ open: true })).toEqual(read({}));
   // The digest needs the archive's ids, whoever asks.
@@ -191,7 +195,13 @@ it("an After on an archived topic is met without the archived items read", () =>
     archivePreamble: archivePreamble ?? "# Archive\n",
   });
   const config = loadConfig({ path: side.config, env });
-  const { rows } = tickRead(config, side.dir, { env, planned: () => [], areas: () => null, open: true });
+  const { rows } = tickRead(config, side.dir, {
+    env,
+    orderItems,
+    planned: () => [],
+    areas: () => null,
+    open: true,
+  });
   expect(rows.find((r) => r.topic === "garden")?.after).toEqual([]);
 });
 
@@ -213,7 +223,7 @@ it("the topics on hold come without the done ones", () => {
   });
   const asked = vi.spyOn(Worker.prototype, "postMessage");
   onTestFinished(() => asked.mockRestore());
-  const got = heldTopics(loadConfig({ path: side.config, env }), side.dir, { env });
+  const got = heldTopics(loadConfig({ path: side.config, env }), side.dir, { env, orderItems });
   expect(got.held.map((r) => [r.topic, heldText(r)])).toEqual([["garden", "2026-12-01: the frost"]]);
   expect(got.notices).toEqual([]);
   const reads = asked.mock.calls.map(([m]) => m.ask).filter((a) => a?.op === "backlog.read");
@@ -237,9 +247,9 @@ it("a narrowed read leaves the frozen files unread, and the tick still says one 
   put(side.queue, entry(["set", "B-1", "prd=gone"]));
   markRefused(side.queue, 1, "no such topic", Date.now());
   markTold(side.queue, [1]);
-  expect(topicItems(config, side.dir, "garden", { env }).items).toHaveLength(2);
+  expect(topicItems(config, side.dir, "garden", { env, orderItems }).items).toHaveLength(2);
   expect(out.join("")).not.toContain("Frozen and changed");
-  const given = { env, planned: () => [], areas: () => null };
+  const given = { env, orderItems, planned: () => [], areas: () => null };
   const { notices } = tickRead(config, side.dir, { ...given, fetch: true, open: true });
   expect(notices.map((n) => n.ids)).toEqual([[expect.stringMatching(/^backlog:/)]]);
 });
@@ -257,18 +267,32 @@ it("the held topics come from the table alone where the backlog is a file, whate
     `# Backlog\n\n${own.backlog?.prdsHeading ?? "## PRDs"}\n\n| PRD | Flags | After | Hot files | Doc and notes |\n| --- | --- | --- | --- | --- |\n| \`jam\` | hold | — | — | small |\n\n## Items\n\n${item}${item}`,
   );
   const env = { ...process.env, RISA_CONFIG: config };
-  expect(heldTopics(loadConfig({ path: config, env }), main, { env }).held.map((r) => r.topic)).toEqual([
-    "jam",
-  ]);
+  expect(
+    heldTopics(loadConfig({ path: config, env }), main, { env, orderItems }).held.map((r) => r.topic),
+  ).toEqual(["jam"]);
 });
 
 it("a write refuses a copy that holds only some items", () => {
   const { env, config } = projectOn("hub");
-  const run = newRun(config, { env, here: side.dir, warn: () => {} });
+  const run = newRun(config, { env, orderItems, here: side.dir, warn: () => {} });
   const change = { tool: "note", describe: { ids: [], text: "x" }, change: () => "changed" };
   const on = (/** @type {any} */ wanted) =>
     changeOf(run, change, current(run, { fetch: false, wanted }), { trunk: null }).result;
   for (const wanted of ["open", "none", { prd: "garden" }])
     expect(() => on(wanted)).toThrow(/never written from/);
   expect([on("all"), on(undefined)]).toEqual(["changed", "changed"]);
+});
+
+it("a queued move of an item that carries an order into a held topic is refused by the read that files it", async () => {
+  expect((await backlog(["prd", "set", "garden", "flags+=hold"])).status).toBe(0);
+  const env = envOf();
+  const config = loadConfig({ path: side.config, env });
+  put(side.queue, entry(["set", "B-1", "prd=garden"]));
+  put(side.queue, entry(["set", "B-2", "status=in-progress"]));
+  const carried = () => ({ items: new Map([["B-1", [{ project: "pond", lead: "One pass" }]]]), unread: [] });
+  const { notices } = topicItems(config, side.dir, "garden", { env, orderItems: carried });
+  expect(notices.map((n) => n.ids)).toEqual([["f1"]]);
+  expect(notices[0]?.text).toContain("One pass");
+  const now = Object.fromEntries(hubItems().map((/** @type {any} */ i) => [i.id, i]));
+  expect([now["B-1"].prd, now["B-2"].status]).toEqual(["fixes-x", "in-progress"]);
 });

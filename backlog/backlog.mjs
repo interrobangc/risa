@@ -212,6 +212,11 @@ const ran = await runBacklog({
   argv: process.argv.slice(2),
   env: process.env,
   here: process.cwd(),
+  // Only an item of Risa's own can carry an order (tool.self); which do, this file can't tell.
+  orderItems: ({ config }) => ({
+    items: new Map(),
+    unread: config.tool?.self ? ["the orders (run `risa backlog`, not this file)"] : [],
+  }),
 });
 // It tells nobody (notices.ts): a later run through the front does.
 ran.end();

@@ -25,6 +25,7 @@ export {
   writeRecord,
 } from "./record.ts";
 export type { SessionRecord } from "./record.ts";
+export { keepOpening, openingIn } from "./hotfix-opening.ts";
 export { ROTATING_GRACE_MS, liveState, passProbe, recordLive, rotatingNow, wrappedAs } from "./liveness.ts";
 export type { LiveState } from "./liveness.ts";
 export { pendingPid, readPending, startHolder, startingNames } from "./start-claim.ts";

@@ -123,6 +123,7 @@ export function fixture(o: { codexOut?: boolean; machine?: string } = {}) {
       list: () => Object.values(jobs),
       stop: (id: string) => stops.push(id),
     },
+    orders: () => "ORDERS-HANDED-IN",
     agent: (a: any) => {
       agents.push(a);
       return `a${agents.length}`;

@@ -157,7 +157,7 @@ it("gives all parts of the finish's read one limit together (RISA-5694)", () => 
     p: { main, loops: main, sessions: main },
     g: { facts: { rows: [row("a"), row("b")], worktrees: [], now: 0 }, processes: () => new Map() },
     env: {},
-    handed: { sendNotices: () => {} },
+    handed: { sendNotices: () => {}, orderItems: () => ({ items: new Map(), unread: [] }) },
     mode: {},
   });
   finishReadStep.step(facts, /** @type {any} */ ({ drain: { state: "normal" } }), () => {});

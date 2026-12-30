@@ -6,10 +6,11 @@ import * as fmt from "./items.ts";
 import * as inboxFmt from "./inbox/inbox-format.ts";
 import { LookAlikeStop } from "./inbox/inbox-edit.ts";
 import { looksLikeNote, similarPool } from "./inbox/filing.ts";
+import { WAITING } from "./questions.ts";
 import { UsageError, by } from "./run.ts";
 import { ids } from "./arguments.ts";
 import { containment } from "./statuses.ts";
-import { refuseFiling } from "./topic-facts.ts";
+import { refuseFiling, refuseHeldOrder } from "./topic-facts.ts";
 import { followRedirect } from "./topic-rows.ts";
 import type { BacklogRun } from "./run.ts";
 import type { Opts } from "./arguments.ts";
@@ -156,8 +157,11 @@ export function planOf(
         describe: about(list, what),
         change: (b, c) => {
           const changed: Item[] = [];
+          // Those this set makes waiting, whichever pair did it: one already waiting where it is may still be noted.
+          const nowWaiting: Item[] = [];
           for (const id of list) {
             const it = target(run, b, c, id, opts.archived);
+            const waited = WAITING.includes(it.status);
             for (const p of pairs) {
               const eq = p.indexOf("=");
               if (eq < 1) throw new fmt.BacklogError(`"${p}" isn't key=value`);
@@ -179,8 +183,10 @@ export function planOf(
               );
             if (note !== undefined) fmt.addNote(it, { text: note, ...ctx() });
             changed.push(it);
+            if (!waited) nowWaiting.push(it);
           }
           if (filing) refuseFiling(run, b.preamble, changed, c.copy);
+          refuseHeldOrder(run, b.preamble, filing ? changed : nowWaiting);
         },
         lines: () => [`updated ${list.join(", ")}`],
       });

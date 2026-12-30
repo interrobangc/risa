@@ -73,6 +73,8 @@ function parseArgs(argv: string[]) {
 export type FilePorts = ReportPorts & {
   /** The backlog's notices, sent. */
   notices(list: Notice[]): void;
+  /** Which items carry an order of the user's, for the backlog. */
+  orderItems: Parameters<typeof fileReport>[3]["orderItems"];
   /** Whether COMMIT is in the release VERSION of Risa's repository REPO; null when that can't be told. */
   released(commit: string, version: string, repo: string): boolean | null;
 };
@@ -149,7 +151,7 @@ export async function runReportFile(
         reached,
         unreached: " Its fix isn't known to be in that release, so this is a note, not a reopen.",
       },
-      { env: runEnv },
+      { env: runEnv, orderItems: ports.orderItems },
     );
   } catch (e) {
     if (!(e instanceof BacklogError)) throw e;
