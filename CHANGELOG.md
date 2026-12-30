@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing
+
 ## v0.63.0
 
 ### Changes a project may need to act on

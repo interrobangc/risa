@@ -11,11 +11,13 @@ const AT = "2026-11-02T09:00:00.000Z";
 /** The standing orders a ledger here holds, by what is wrong with each; `live` and `elsewhere` differ by PROJECT. */
 export const ORDERS = { live: "p1", dropped: "p2", elsewhere: "p3", unknown: "p9" };
 
-/** A store under ROOT whose ledger holds ORDERS, PROJECT's own `live` one with no `pastRounds` mark: the env that reads it. */
+/** A store under ROOT whose ledger holds ORDERS, PROJECT's own `live` one with no `pastRounds` mark: the env that reads it,
+ * and where its remote and the clones made of it are. */
 export function ledgerStore(root: string, project: string) {
   const remote = join(root, "ledger.git");
   const made = runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { encoding: "utf8" });
   if (made.status !== 0) throw new Error(`the ledger's store wasn't made: ${made.stderr}`);
+  const clones = join(root, "ledger-clones");
   const keeper = join(root, "keeper");
   mkdirSync(keeper, { recursive: true });
   const config = {
@@ -28,7 +30,7 @@ export function ledgerStore(root: string, project: string) {
   writeFileSync(machine, JSON.stringify({ repos: [{ path: keeper }] }));
   const env = {
     RISA_MACHINE_CONFIG: machine,
-    RISA_INBOX_STORE: join(root, "ledger-clones"),
+    RISA_INBOX_STORE: clones,
     GIT_AUTHOR_NAME: "Ledger Test",
     GIT_AUTHOR_EMAIL: "ledger@example.invalid",
     GIT_COMMITTER_NAME: "Ledger Test",
@@ -54,5 +56,5 @@ export function ledgerStore(root: string, project: string) {
     "ledger",
     { log: () => {} },
   );
-  return env;
+  return { env, remote, clones };
 }

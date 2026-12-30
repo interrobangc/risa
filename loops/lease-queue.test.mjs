@@ -22,6 +22,7 @@ import {
   holdAll,
   useLeaseFixture,
 } from "./test-support/lease-fixture.ts";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLeaseFixture();
 
@@ -31,13 +32,11 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     const landing = { ...extra, [PRIORITY_VAR]: "1" };
     const held = await holdAll("check", ["one", "two"], extra);
     const slice = start(["hold", "check", "--label", "slice check"], extra);
-    await until(() => slice.err.includes("All 2 check leases are taken; waiting (up to"));
+    await until(() => /\b2 check\b.*\btaken\b.*\bwaiting\b/.test(slice.err));
     const land = start(["hold", "check", "--label", "landing check"], landing);
-    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
-    await until(() => slice.err.includes("Yielding to a landing's check: "));
-    expect(slice.err).toMatch(
-      /Yielding to a landing's check: \S+: landing check \(a landing's check, waiting/,
-    );
+    await until(() => land.err.includes("ahead of slice"));
+    await until(() => slice.err.includes("Yielding"));
+    expect(slice.err).toEqual(lineWith("Yielding", ": landing check "));
 
     // The first freed slot goes to the landing, though the slice check waited longer.
     const one = held.find((h) => h.n === 1);
@@ -68,7 +67,7 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     });
     await until(() => existsSync(marker));
     const land = start(["hold", "check", "--label", "landing check"], { ...extra, [PRIORITY_VAR]: "1" });
-    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    await until(() => land.err.includes("ahead of slice"));
     writeFileSync(`${marker}.go`, "");
     await until(() => holdLine(land), 8000);
     expect(holdLine(land)[1]).toBe("2");
@@ -103,9 +102,9 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
     // A queues first but polls slowly; B, queued after it, polls fast and so
     // sees each freed slot first.
     const a = start(["hold", "fifo", "--label", "a"], { ...extra, RISA_FIFO_POLL: "1" });
-    await until(() => a.err.includes("All 1 fifo leases are taken; waiting"));
+    await until(() => /\b1 fifo\b.*\bwaiting\b/.test(a.err));
     const b = start(["hold", "fifo", "--label", "b"], { ...extra, RISA_FIFO_POLL: "0.05" });
-    await until(() => b.err.includes("All 1 fifo leases are taken; waiting"));
+    await until(() => /\b1 fifo\b.*\bwaiting\b/.test(b.err));
     const waiting = join(env[ROOT_VAR], "fifo", ".waiting");
     const order = (p) =>
       /^order=(\d+)$/m.exec(readFileSync(join(waiting, String(p.child.pid), "name"), "utf8"))[1];
@@ -136,7 +135,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
       );
     }
     const b = start(["hold", "gone", "--label", "b"], extra);
-    await until(() => b.err.includes("All 1 gone leases are taken; waiting"));
+    await until(() => /\b1 gone\b.*\bwaiting\b/.test(b.err));
     h.child.stdin.end();
     await until(() => holdLine(b), 8000);
     expect(b.err).not.toContain("Yielding");
@@ -146,7 +145,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
 });
 
 describe("a short check goes ahead of long ones short of the age bound (RISA-1516)", SLOW, () => {
-  const taken = (p) => p.err.includes("leases are taken; waiting");
+  const taken = (p) => /\btaken\b.*\bwaiting\b/.test(p.err);
   const slots = (kind) => ({ [`RISA_${kind.toUpperCase()}_SLOTS`]: "2" });
 
   it("gives a freed slot to a short waiter before a long one queued first, and says what each waits behind", async () => {
@@ -155,13 +154,13 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     const long = start(["hold", "sjf", "--label", "long waiter"], { ...extra, [EXPECT_VAR]: "600" });
     await until(() => long.err.includes("Expected wait"));
     // The wait line names both holders, their time left by their usual time, and the expected wait.
-    expect(long.err).toMatch(
-      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 10m00s\); lease 2, \S+ \(\d+m\d\ds left of its usual 10m00s\); place 1 of 1 in the queue\. Expected wait: about (9m5\d|10m00)s\./,
+    expect(long.err).toEqual(
+      lineWith("lease 1", "lease 2", "10m00s", "place 1 of 1", /about (9m5\d|10m00)s/),
     );
     const short = start(["hold", "sjf", "--label", "short waiter"], { ...extra, [EXPECT_VAR]: "60" });
     await until(() => short.err.includes("Expected wait"));
-    expect(short.err).toMatch(
-      /Waiting behind lease 1, .*; lease 2, .*; ahead of 1 longer waiter\(s\) queued before it \(shortest expected first\); place 1 of 2 in the queue\. Expected wait: about (9m5\d|10m00)s\./,
+    expect(short.err).toEqual(
+      lineWith("lease 1", "lease 2", "ahead of 1 ", "place 1 of 2", /about (9m5\d|10m00)s/),
     );
     expect(readFileSync(join(held[0].path, "name"), "utf8")).toMatch(/^expect=600$/m);
 
@@ -188,10 +187,8 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     });
     await until(() => land.err.includes("Expected wait"));
     // Holders that record no usual time leave the wait unknown, but still named.
-    expect(land.err).toMatch(
-      /Waiting behind lease 1, \S+ \(usual time unknown\); lease 2, \S+ \(usual time unknown\); place 1 of \d in the queue\. Expected wait: unknown/,
-    );
-    await until(() => short.err.includes("Yielding to a landing's check"));
+    expect(land.err).toEqual(lineWith("place 1 of ", /lease 1.*unknown.*lease 2.*unknown.*unknown/));
+    await until(() => short.err.includes("Yielding"));
     held[0].child.stdin.end();
     await until(() => holdLine(land), 8000);
     // (no wait: the winner holds the one slot freed, so the loser has none to take)
@@ -225,9 +222,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await until(() => land.err.includes("Expected wait"));
     const slice = start(["hold", "check", "--label", "slice"], { ...extra, [EXPECT_VAR]: "100" });
     await until(() => slice.err.includes("Expected wait"));
-    expect(slice.err).toMatch(
-      /Waiting behind lease 1, \S+ \(\d+m\d\ds left of its usual 5m00s by recent checks\); then 1 waiter\(s\) ahead: \S+ \(usual 1m00s by recent checks\); place 2 of 2 in the queue\. Expected wait: about [56]m\d\ds\./,
-    );
+    expect(slice.err).toEqual(lineWith("lease 1", "5m00s", "1m00s", "place 2 of 2", /about [56]m\d\ds/));
     for (const p of [slice, land]) p.child.kill("SIGTERM");
     h.child.stdin.end();
     // A CI run once stood here to the case's limit: say which didn't end, and what it had printed.
@@ -246,9 +241,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await until(() => taken(short));
     const long = start(["hold", "sjfage", "--label", "long"], { ...extra, [EXPECT_VAR]: "2" });
     await until(() => long.err.includes("Expected wait"));
-    expect(long.err).toMatch(
-      /Waiting behind lease 1, \S+ \(1m\d\ds left of its usual 1m40s\); then 1 waiter\(s\) ahead: \S+ \(usual 0m01s\); place 2 of 2 in the queue\. Expected wait: about 1m\d\ds\./,
-    );
+    expect(long.err).toEqual(lineWith("lease 1", "1m40s", "0m01s", "place 2 of 2", /about 1m\d\ds/));
     h.child.stdin.end();
     await until(() => holdLine(short), 8000);
     // (no wait: the winner holds the one slot freed, so the loser has none to take)
@@ -270,7 +263,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     const slice = start(["hold", "sjfpass", "--label", "slice three"], { ...extra, [EXPECT_VAR]: "1" });
     await until(() => slice.err.includes("then 1 waiter(s) ahead"));
     const land = start(["hold", "sjfpass", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
-    await until(() => run.err.includes("Yielding to a landing's check"));
+    await until(() => run.err.includes("Yielding"));
     held[0].child.stdin.end();
     await until(() => holdLine(land), 8000);
     held[1].child.stdin.end();

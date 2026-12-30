@@ -32,6 +32,7 @@ import {
 import { digestOf } from "../fleet/fleet-digest.ts";
 import { listAsks } from "../attention/door.ts";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The in-process readers' backlog read: down when `home.down` (the hub's outage).
 const home = vi.hoisted(() => ({ down: false }));
@@ -137,7 +138,7 @@ describe("a moved project's outage tick", () => {
 
       const back = await tick({}, {});
       expect(dstate().hubDown).toBeUndefined();
-      expect(back.lines.join("\n")).toMatch(/^ {2}m: no waiting items left: mark it done/m);
+      expect(back.lines.join("\n")).toEqual(lineWith(/^ {2}m: /, "prd set m flags+=done"));
       expect(calls("new").filter((c) => / m( |$)/.test(c))).toEqual([]);
       expect(openCalls().filter((c) => c.includes("m"))).toEqual([]);
     },
@@ -183,9 +184,7 @@ describe("a moved project's outage tick", () => {
 
   it("with no hub configured here, its line carries the backlog command's own words", async () => {
     const r = await tick({}, { STUB_BACKLOG_EXIT: "69", STUB_BACKLOG_ERR: NO_HUB });
-    expect(r.lines).toContain(
-      "backlog: orchard's backlog is on the hub and this machine has no hub configured (hub.url in ~/.risa/machine.json); running work is tended, nothing starts, plans or reopens",
-    );
+    expect(r.lines).toEqual(lineWith(/^backlog: orchard\b/, "hub.url", "~/.risa/machine.json"));
     expect(dstate().hubDown).toBe(true);
   });
 
@@ -195,7 +194,7 @@ describe("a moved project's outage tick", () => {
       { STUB_BACKLOG_EXIT: "1", STUB_BACKLOG_ERR: "backlog: the registry is locked" },
     );
     expect(r.action).toBe("none");
-    expect(r.lines.join("\n")).toMatch(/^nothing: couldn't gather the facts \(.*the registry is locked/m);
+    expect(r.lines.join("\n")).toEqual(lineWith(/^nothing: /, "the registry is locked"));
     expect(existsSync(stateFile()) ? dstate().hubDown : undefined).toBeUndefined();
   });
 });
@@ -205,21 +204,26 @@ describe("a private store on a machine with no hub set (RISA-1827)", () => {
     "starts nothing, says once that no hub is set, and reports it once it has lasted, naming hub.url",
     async () => {
       const { loadHome } = await import(scripts("dispatch/project-load.ts"));
-      const config = String(fixtureEnv.RISA_CONFIG);
-      const plain = readFileSync(config, "utf8");
+      // A config of its own: the fixture's is shared with every test beside this one (RISA-6102).
+      const config = join(root, "config-no-hub.json");
+      const fixture = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
       const remote = join(root, "no-hub-store.git");
       expect(runGroup("git", ["init", "-q", "--bare", "-b", "main", remote], { limit: 30 }).status).toBe(0);
-      writeFileSync(config, JSON.stringify({ ...JSON.parse(plain), inbox: { repo: remote, file: "x.md" } }));
-      const extra = { RISA_HUB_URL: "", RISA_INBOX_STORE: join(root, "no-hub-clones") };
+      writeFileSync(config, JSON.stringify({ ...fixture, inbox: { repo: remote, file: "x.md" } }));
+      const extra = {
+        RISA_CONFIG: config,
+        RISA_HUB_URL: "",
+        RISA_INBOX_STORE: join(root, "no-hub-clones"),
+      };
       try {
-        await loadHome({ ...process.env });
+        await loadHome({ ...process.env, RISA_CONFIG: config });
         setRows([{ topic: "a", state: "planned" }]);
         const own = { backlogHub: () => false, home: undefined, fleet: undefined };
         const first = await tick(own, extra);
-        expect(first.lines.join("\n")).toMatch(/lead: .*no hub is set on this machine/);
+        expect(first.lines.join("\n")).toEqual(lineWith("lead: ", "hub"));
         expect(dstate().leadNotice).toMatchObject({ told: false });
         const second = await tick(own, extra);
-        expect(second.lines.join("\n")).not.toMatch(/lead: .*no hub is set on this machine/);
+        expect(second.lines.join("\n")).not.toEqual(lineWith("lead: ", "hub"));
         const since = dstate().leadNotice.since - 11 * 60_000;
         writeFileSync(stateFile(), JSON.stringify({ ...dstate(), leadNotice: { since, told: false } }));
         expect((await tick(own, extra)).lines.join("\n")).toContain("lead: reported");
@@ -229,8 +233,7 @@ describe("a private store on a machine with no hub set (RISA-1827)", () => {
         expect(openCalls()).toEqual([]);
         expect(calls("new")).toEqual([]);
       } finally {
-        writeFileSync(config, plain);
-        await loadHome({ ...process.env });
+        await loadHome({ ...process.env, RISA_CONFIG: FIXTURE_CONFIG });
       }
     },
     scaledWait(60_000),

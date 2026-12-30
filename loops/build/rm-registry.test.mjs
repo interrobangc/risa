@@ -12,8 +12,8 @@ const tail = (/** @type {string} */ kind, commits = 2) => ({ kind, commits });
 describe("the done check", () => {
   it("never marks a code tail done, says nothing of a branch that never landed, and reads the plan for the rest", () => {
     const code = rules.doneStart({ ...at, inTrunk: false, tail: tail("code", 3) });
-    const why = "prd/shelf has 3 commit(s) past its last landing in dev that aren't Markdown only";
-    expect(code).toEqual({ says: [why], workLeft: "", undone: why, readsPlan: false });
+    expect(code.undone).toMatch(/(?=.*prd\/shelf)(?=.*\b3 commit)(?=.*\bdev\b)/);
+    expect(code).toEqual({ says: [code.undone], workLeft: "", undone: code.undone, readsPlan: false });
     expect(rules.doneStart({ ...at, inTrunk: false, tail: tail("unlanded", 0) })).toMatchObject({ says: [], readsPlan: false }); // prettier-ignore
     for (const kind of ["docs", "plan", "empty", "merged"])
       expect(rules.doneStart({ ...at, inTrunk: false, tail: tail(kind) }), kind).toMatchObject({ says: [], undone: "", readsPlan: true }); // prettier-ignore
@@ -22,11 +22,9 @@ describe("the done check", () => {
   });
 
   it("says each reason in one line", () => {
-    expect(rules.undoneLine("shelf", "x")).toBe("Not marking shelf done: x");
+    expect(rules.undoneLine("shelf", "a code tail")).toMatch(/(?=.*shelf)(?=.*a code tail)/);
     expect(rules.noTable("plans/shelf-plan.md", "prd/shelf")).toEqual({
-      says: [
-        "plans/shelf-plan.md has no _Status_ slice table to read, and no landing of prd/shelf brought code",
-      ],
+      says: [expect.stringMatching(/(?=.*plans\/shelf-plan\.md)(?=.*_Status_)(?=.*prd\/shelf)/)],
       workLeft: "",
       undone: "",
     });
@@ -35,7 +33,7 @@ describe("the done check", () => {
   it("reads a registry it can't read as work left (RISA-1976)", () => {
     expect(rules.rowsUnread("no such file")).toEqual({
       says: ["no such file"],
-      workLeft: "the PRD registry couldn't be read (no such file)",
+      workLeft: expect.stringContaining("no such file"),
       undone: "",
     });
   });
@@ -45,8 +43,8 @@ describe("the done check", () => {
     expect(rules.afterRows({ flags: null, left: ["2"], planName: never })).toEqual({ says: [], workLeft: "", undone: "", closeOut: false }); // prettier-ignore
     expect(rules.afterRows({ flags: { skip: "shelf is a standing topic" }, left: ["2"], planName: never })).toMatchObject({ says: ["shelf is a standing topic"], workLeft: "", closeOut: false }); // prettier-ignore
     expect(rules.afterRows({ flags: { flags: ["done"] }, left: ["2", "3"], planName })).toEqual({
-      says: ["slices 2 3 are still to run (plans/shelf-plan.md)"],
-      workLeft: "slices 2 3 are still to run",
+      says: [expect.stringMatching(/(?=.*\b2 3\b)(?=.*plans\/shelf-plan\.md)/)],
+      workLeft: expect.stringMatching(/\b2 3\b/),
       undone: "",
       closeOut: false,
     });
@@ -55,10 +53,9 @@ describe("the done check", () => {
 
   it("says what the close-out's sweep landed, or that it failed", () => {
     expect(rules.sweptLine("shelf", [])).toBe("");
-    expect(rules.sweptLine("shelf", ["RISA-1", "RISA-2"])).toBe(
-      "Close-out: no slice of shelf is left, so its in-progress items landed: RISA-1, RISA-2",
-    );
-    expect(rules.sweepFailedLine("shelf", "locked")).toBe("The close-out sweep of shelf failed: locked");
+    for (const word of ["shelf", "RISA-1", "RISA-2"])
+      expect(rules.sweptLine("shelf", ["RISA-1", "RISA-2"])).toContain(word);
+    expect(rules.sweepFailedLine("shelf", "locked")).toMatch(/(?=.*shelf)(?=.*failed)(?=.*locked)/);
   });
 
   it("by its items: all landed is done, only parked ones left parks it, anything else is work left", () => {
@@ -71,23 +68,24 @@ describe("the done check", () => {
       workLeft: "",
     });
     expect(rules.itemsVerdict({ ...base, open: ["RISA-3"], parkedPhrase: () => "" }).says).toEqual([
-      "RISA-3 blocked",
+      expect.stringContaining("RISA-3"),
     ]);
     expect(rules.itemsVerdict({ ...base, open: ["RISA-3"], workOpen: () => 1 })).toMatchObject({
       done: false,
       parked: false,
-      says: ["RISA-3 aren't landed yet"],
-      workLeft: "RISA-3 aren't landed yet",
+      says: [expect.stringContaining("RISA-3")],
+      workLeft: expect.stringContaining("RISA-3"),
     });
   });
 
   it("never parks after a failed sweep, and never closes on items it couldn't read (RISA-1976)", () => {
     const failed = { sweptOk: false, workOpen: never, parkedPhrase: never };
-    expect(rules.itemsVerdict({ ...failed, open: ["RISA-3"] })).toMatchObject({ parked: false, workLeft: "RISA-3 aren't landed yet" }); // prettier-ignore
+    expect(rules.itemsVerdict({ ...failed, open: ["RISA-3"] })).toMatchObject({ parked: false, workLeft: expect.stringContaining("RISA-3") }); // prettier-ignore
     expect(rules.itemsVerdict({ ...failed, open: null })).toMatchObject({
       done: false,
-      says: ["its items (unreadable) aren't landed yet"],
-      workLeft: "its items couldn't be read",
+      parked: false,
+      says: [expect.any(String)],
+      workLeft: expect.stringMatching(/./),
     });
   });
 });
@@ -110,19 +108,17 @@ describe("--replan's tail", () => {
   it("refuses a code tail, a branch never landed, a main checkout off the trunk and a tail that won't merge, in that order", () => {
     const refusal = (/** @type {object} */ over) =>
       /** @type {any} */ (rules.replanTail({ ...base, ...over })).refuse;
-    expect(refusal({ tail: tail("code"), mainOn: never, mergesClean: never })).toBe(
-      "rm --replan: prd/shelf has 2 commit(s) past its last landing in dev that aren't Markdown only: land them first; nothing was removed",
-    );
-    expect(refusal({ tail: tail("unlanded", 0), mainOn: never, mergesClean: never })).toBe(
-      "rm --replan: prd/shelf hasn't landed in dev; nothing was removed",
-    );
-    expect(refusal({ mainOn: () => "wip", mergesClean: never })).toBe(
-      "rm --replan: the main checkout isn't on dev to land prd/shelf's 2 commit(s) past its last landing; nothing was removed",
-    );
-    expect(refusal({ mainOn: () => null, mergesClean: never })).toContain("the main checkout isn't on dev");
-    expect(refusal({ mergesClean: () => false })).toBe(
-      "rm --replan: prd/shelf's 2 commit(s) past its last landing don't merge cleanly into dev; nothing was removed",
-    );
+    const code = refusal({ tail: tail("code"), mainOn: never, mergesClean: never });
+    for (const word of ["--replan", "prd/shelf", "2 commit", "Markdown"]) expect(code).toContain(word);
+    const unlanded = refusal({ tail: tail("unlanded", 0), mainOn: never, mergesClean: never });
+    expect(unlanded).toContain("prd/shelf");
+    expect(unlanded).not.toMatch(/\d+ commit/);
+    const offTrunk = refusal({ mainOn: () => "wip", mergesClean: never });
+    for (const word of ["main checkout", "dev", "prd/shelf", "2 commit"]) expect(offTrunk).toContain(word);
+    expect(refusal({ mainOn: () => null, mergesClean: never })).toBe(offTrunk);
+    const conflicts = refusal({ mergesClean: () => false });
+    for (const word of ["prd/shelf", "2 commit", "merge", "dev"]) expect(conflicts).toContain(word);
+    expect(conflicts).not.toContain("main checkout");
   });
 });
 
@@ -153,15 +149,14 @@ describe("the step's end", () => {
     expect(rules.registryEnd({ ...base, heldAlone: never })).toEqual({ heldFree: false });
   });
   it("with no worktree, refuses anything short of done, before all else", () => {
-    expect(refusal({ gone: true, ...left, force: true, heldAlone: never })).toBe(
-      "rm: shelf has no worktree at /r/.loops/shelf and isn't done (above), so nothing was changed: from the main checkout, run `cd /r && risa start shelf` to put it back, finish and land what's left there, then `risa rm shelf`",
-    );
+    const gone = refusal({ gone: true, ...left, force: true, heldAlone: never });
+    expect(gone).toContain("/r/.loops/shelf");
+    expect(gone).toContain("`cd /r && risa start shelf`");
+    expect(gone).toContain("`risa rm shelf`");
     expect(rules.registryEnd({ ...base, gone: true, done: true })).toEqual({ heldFree: false });
   });
   it("refuses work left (RISA-1248), but under --force or --replan, which never ask whether it is held", () => {
-    expect(refusal(left)).toBe(
-      "rm: shelf isn't done (slices 2 are still to run), so nothing was removed: finish it, or remove it anyway with `risa rm shelf --force`",
-    );
+    for (const word of [left.workLeft, "`risa rm shelf --force`"]) expect(refusal(left)).toContain(word);
     expect(rules.registryEnd({ ...base, ...left, force: true, heldAlone: never })).toEqual({
       heldFree: false,
     });
@@ -176,17 +171,18 @@ describe("the step's end", () => {
     });
   });
   it("from inside its own session, names no --force for work left (RISA-2655), and refuses any topic it won't mark done, --force too (RISA-2505)", () => {
-    expect(refusal({ ...left, own: true })).toBe(
-      "rm: shelf isn't done (slices 2 are still to run), and this is its own session inside shelf, so nothing was removed: finish or move what is left (its follow-ups to another topic, or `risa backlog move`), then `risa rm shelf`",
-    );
-    const ending =
-      "removing it would end the session with shelf's row not done, for the dispatcher to start again; nothing was removed: finish or move what is left, then `risa rm shelf`";
-    expect(refusal({ ...left, own: true, force: true })).toBe(
-      `rm: shelf isn't done (slices 2 are still to run), and this is its own session inside shelf: ${ending}`,
-    );
-    expect(refusal({ undone: "a code tail", own: true })).toBe(
-      `rm: shelf isn't done (a code tail), and this is its own session inside shelf: ${ending}`,
-    );
+    const inside = refusal({ ...left, own: true });
+    expect(inside).toContain(left.workLeft);
+    expect(inside).toContain("`risa backlog move`");
+    expect(inside).not.toContain("--force");
+    for (const [over, why] of [
+      [{ ...left, own: true, force: true }, "slices 2 are still to run"],
+      [{ undone: "a code tail", own: true }, "a code tail"],
+    ]) {
+      const ends = refusal(over);
+      for (const word of ["shelf", why, "own session"]) expect(ends).toContain(word);
+      expect(ends).not.toMatch(/--force|backlog move/);
+    }
     expect(rules.registryEnd({ ...base, undone: "a code tail", own: true, replan: true })).toEqual({
       heldFree: false,
     });

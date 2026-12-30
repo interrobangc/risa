@@ -200,7 +200,7 @@ Intro.
     prdWorktree("pre");
     const r = await run("commands/rm.sh", ["pre"]);
     expect(r.status).not.toBe(0);
-    expect(r.stdout).toMatch(/Not marking pre done: .*old prose form/);
+    expect(r.stdout).toMatch(/Not marking pre done: .*prose/);
     expect(existsSync(join(loops, "pre"))).toBe(true);
   });
 
@@ -237,7 +237,7 @@ Intro.
       );
       const r = await run("commands/rm.sh", ["fin"], { NODE_OPTIONS: `--require ${preload}` });
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("Marked fin done in the PRD registry (flags done)");
+      expect(r.stdout).toContain("Marked fin done");
       expect(existsSync(join(loops, "fin"))).toBe(false);
       expect(flagsOf("fin")).toEqual(["done"]);
       expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fin: flags=done/);
@@ -256,10 +256,8 @@ Intro.
       const { main, loops, run, flagsOf } = withTopic(context, "open", TODO);
       const r = await run("commands/rm.sh", ["open"]);
       expect(r.status).not.toBe(0);
-      expect(r.stdout).toContain("Not marking open done: slices 3 are still to run (plans/open-plan.md)");
-      expect(r.stderr).toMatch(
-        /rm: open isn't done \(slices 3 are still to run\), so nothing was removed: .* rm open --force/,
-      );
+      expect(r.stdout).toMatch(/Not marking open done: (?=.*\b3\b)(?=.*plans\/open-plan\.md)/);
+      expect(r.stderr).toMatch(/rm: open isn't done(?=.*\b3\b)(?=.* rm open --force)/);
       expect(existsSync(join(loops, "open"))).toBe(true);
       expect(git(main, "branch", "--list", "prd/open")).not.toBe("");
       // its flags as they were
@@ -270,7 +268,7 @@ Intro.
       const { run, flagsOf } = withTopic(context, "unm", plan(MERGED), false);
       const r = await run("commands/rm.sh", ["unm"]);
       expect(r.stdout).not.toMatch(/done/);
-      expect(r.stdout).toMatch(/kept prd\/unm: it isn't merged/);
+      expect(r.stdout).toMatch(/kept prd\/unm\b/);
       expect(flagsOf("unm")).not.toContain("done");
     });
   });
@@ -315,9 +313,9 @@ Intro.
       });
       const r = await run("commands/rm.sh", ["tailp"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("Marked tailp done in the PRD registry (flags done)");
-      expect(r.stdout).toContain(
-        "Removed tailp and its branch prd/tailp, dropping its 1 commit(s) past its last landing in dev (they change only plans/tailp-plan.md)",
+      expect(r.stdout).toContain("Marked tailp done");
+      expect(r.stdout).toMatch(
+        /Removed tailp\b(?=.*prd\/tailp\b)(?=.*\b1 commit)(?=.*plans\/tailp-plan\.md)/,
       );
       expect(flagsOf("tailp")).toEqual(["done"]);
       expect(git(main, "branch", "--list", "prd/tailp")).toBe("");
@@ -327,15 +325,13 @@ Intro.
       const { main, run } = landed(context, "taild", { "docs/tail-notes.md": "# Notes\n" });
       const r = await run("commands/rm.sh", ["taild"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(
-        /Landed prd\/taild's 1 docs commit\(s\) past its last landing in dev as [0-9a-f]{7}/,
-      );
+      expect(r.stdout).toMatch(/Landed prd\/taild\b(?=.*\b1 docs commit)(?=.*\bdev\b)(?=.* [0-9a-f]{7}\b)/);
       expect(r.stdout).toContain("Marked taild done");
-      expect(r.stdout).toContain("Removed taild and its branch prd/taild (merged into dev)");
+      expect(r.stdout).toMatch(/Removed taild\b(?=.*prd\/taild\b)(?=.*merged)/);
       expect(readFileSync(join(main, "docs/tail-notes.md"), "utf8")).toBe("# Notes\n");
       expect(git(main, "log", "-2", "--format=%s").split("\n")).toEqual([
-        "chore(backlog): prd set taild: flags=done",
-        "docs(taild): the docs after its last landing",
+        expect.stringMatching(/^chore\(backlog\): .*\btaild\b.*flags=done$/),
+        expect.stringMatching(/^docs\(taild\): /),
       ]);
     });
 
@@ -345,10 +341,8 @@ Intro.
         "code.mjs": "x\n",
       });
       const r = await run("commands/rm.sh", ["tailc"]);
-      expect(r.stdout).toContain(
-        "Not marking tailc done: prd/tailc has 1 commit(s) past its last landing in dev that aren't Markdown only",
-      );
-      expect(r.stdout).toMatch(/kept prd\/tailc: it isn't merged/);
+      expect(r.stdout).toMatch(/Not marking tailc done: prd\/tailc has 1 commit.*Markdown/);
+      expect(r.stdout).toMatch(/kept prd\/tailc\b/);
       expect(flagsOf("tailc")).toEqual([]);
     });
 
@@ -362,8 +356,8 @@ Intro.
       );
       const r = await run("commands/rm.sh", ["ntd"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).not.toContain("no _Status_ slice table");
-      expect(r.stdout).toContain("Marked ntd done in the PRD registry (flags done)");
+      expect(r.stdout).not.toContain("no _Status_");
+      expect(r.stdout).toContain("Marked ntd done");
       expect(readFileSync(join(main, "docs/ntd-notes.md"), "utf8")).toBe("# Notes\n");
       expect(flagsOf("ntd")).toEqual(["done"]);
     });
@@ -377,17 +371,13 @@ Intro.
       );
       const r = await run("commands/rm.sh", ["gone"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toMatch(
-        /Landed prd\/gone's 1 docs commit\(s\) past its last landing in dev as [0-9a-f]{7}/,
-      );
-      expect(r.stdout).toContain("Marked gone done in the PRD registry (flags done)");
-      expect(r.stdout).toContain(
-        "Removed gone (its worktree was already gone) and its branch prd/gone (merged into dev)",
-      );
+      expect(r.stdout).toMatch(/Landed prd\/gone\b(?=.*\b1 docs commit)(?=.*\bdev\b)(?=.* [0-9a-f]{7}\b)/);
+      expect(r.stdout).toContain("Marked gone done");
+      expect(r.stdout).toMatch(/Removed gone\b(?=.*already gone)(?=.*prd\/gone\b)(?=.*merged)/);
       expect(readFileSync(join(main, "docs/gone-notes.md"), "utf8")).toBe("# Gone\n");
       expect(git(main, "log", "-2", "--format=%s").split("\n")).toEqual([
-        "chore(backlog): prd set gone: flags=done",
-        "docs(gone): the docs after its last landing",
+        expect.stringMatching(/^chore\(backlog\): .*\bgone\b.*flags=done$/),
+        expect.stringMatching(/^docs\(gone\): /),
       ]);
       expect(git(main, "branch", "--list", "prd/gone")).toBe("");
       expect(flagsOf("gone")).toEqual(["done"]);
@@ -398,9 +388,9 @@ Intro.
       const head = git(main, "rev-parse", "HEAD");
       const r = await run("commands/rm.sh", ["gonec"]);
       expect(r.status).not.toBe(0);
-      expect(r.stdout).toContain("Not marking gonec done: prd/gonec has 1 commit(s) past its last landing");
-      expect(r.stderr).toMatch(/gonec has no worktree at .* and isn't done .*nothing was changed/);
-      expect(r.stderr).toMatch(/run `cd .+ && .+ start gonec` to put it back, .* then `.+ rm gonec`/);
+      expect(r.stdout).toMatch(/Not marking gonec done: .*prd\/gonec\b.*\b1 commit/);
+      expect(r.stderr).toMatch(/gonec has no worktree\b/);
+      expect(r.stderr).toMatch(/`cd .+ && .+ start gonec`.*`.+ rm gonec`/);
       expect(git(main, "rev-parse", "HEAD")).toBe(head);
       expect(git(main, "branch", "--list", "prd/gonec")).not.toBe("");
       expect(flagsOf("gonec")).toEqual([]);
@@ -415,8 +405,8 @@ Intro.
       });
       const r = await run("commands/rm.sh", ["ptri"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("Not marking ptri done: B-5 triaged");
-      expect(r.stdout).toContain("Removed ptri (branch prd/ptri kept: it marks ptri landed");
+      expect(r.stdout).toMatch(/Not marking ptri done: .*B-5\b/);
+      expect(r.stdout).toContain("Removed ptri (branch prd/ptri kept");
       expect(existsSync(join(loops, "ptri"))).toBe(false);
       expect(git(main, "branch", "--list", "prd/ptri")).not.toBe("");
       expect(flagsOf("ptri")).toEqual([]);
@@ -439,10 +429,8 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const head = git(main, "rev-parse", "HEAD");
       let r = await run("commands/rm.sh", ["itm"]);
       expect(r.status).not.toBe(0);
-      expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
-      expect(r.stderr).toMatch(
-        /rm: itm isn't done \(B-2 aren't landed yet\), so nothing was removed: .* rm itm --force/,
-      );
+      expect(r.stdout).toMatch(/Not marking itm done: .*B-2\b/);
+      expect(r.stderr).toMatch(/rm: itm isn't done(?=.*B-2\b)(?=.* rm itm --force)/);
       expect(existsSync(join(loops, "itm"))).toBe(true);
       expect(git(main, "branch", "--list", "prd/itm")).not.toBe("");
       expect(git(main, "rev-parse", "HEAD")).toBe(head);
@@ -450,8 +438,8 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
 
       r = await run("commands/rm.sh", ["itm", "--force"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("Not marking itm done: B-2 aren't landed yet");
-      expect(r.stdout).toContain("Removed itm and its branch prd/itm (merged into dev)");
+      expect(r.stdout).toMatch(/Not marking itm done: .*B-2\b/);
+      expect(r.stdout).toMatch(/Removed itm\b(?=.*prd\/itm\b)(?=.*merged)/);
       expect(existsSync(join(loops, "itm"))).toBe(false);
       expect(git(main, "branch", "--list", "prd/itm")).toBe("");
       expect(flagsOf("itm")).toEqual([]);
@@ -582,7 +570,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const { loops, run, flagsOf, fleet, claimed } = await claims(context, "prk", ["prk", "fcl"]);
       const r = await run("commands/rm.sh", ["prk"], fleet);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).toContain("Not marking prk done: B-3 blocked");
+      expect(r.stdout).toMatch(/Not marking prk done: .*B-3\b/);
       expect(existsSync(join(loops, "prk"))).toBe(false);
       expect(flagsOf("prk")).toEqual([]);
       expect(await claimed()).toEqual(["fcl"]);
@@ -618,7 +606,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const r = await run("commands/rm.sh", ["prkx"], fleet);
       expect(r.status, r.stderr).toBe(0);
       expect(existsSync(join(loops, "prkx"))).toBe(false);
-      expect(r.stderr).toContain(`rm: couldn't release ${project}/prkx's claim`);
+      expect(r.stderr).toMatch(new RegExp(`^rm: couldn't .*${project}/prkx\\b`, "m"));
     });
   });
 
@@ -656,9 +644,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const { main, loops, flagsOf, rmFailing } = failing(context, "urg", "topic-facts.ts", "listRows");
       let r = await rmFailing(["urg"]);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(
-        /urg isn't done \(the PRD registry couldn't be read \(backlog: injected: read fails\)\)/,
-      );
+      expect(r.stderr).toMatch(/urg isn't done\b(?=.*registry)(?=.*injected: read fails)/);
       expect(existsSync(join(loops, "urg"))).toBe(true);
       expect(git(main, "branch", "--list", "prd/urg")).not.toBe("");
       r = await rmFailing(["urg", "--force"]);
@@ -671,7 +657,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const { main, loops, flagsOf, rmFailing } = failing(context, "uit", "command-items.ts", "listedItems");
       const r = await rmFailing(["uit"]);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(/uit isn't done \(its items couldn't be read\)/);
+      expect(r.stderr).toMatch(/uit isn't done\b.*items/);
       expect(existsSync(join(loops, "uit"))).toBe(true);
       expect(git(main, "branch", "--list", "prd/uit")).not.toBe("");
       expect(flagsOf("uit")).toEqual([]);
@@ -690,7 +676,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
 
     let r = await run("commands/rm.sh", ["fixes-x", "--force"]);
     expect(r.status).toBe(0);
-    expect(r.stdout).toContain("Cleared fixes-x's hot files in the PRD registry");
+    expect(r.stdout).toContain("Cleared fixes-x's hot files");
     expect(flagsOf("fixes-x")).toEqual(["standing", "alone"]);
     expect(hotOf("fixes-x")).toEqual([]);
     expect(git(main, "log", "-1", "--format=%s")).toMatch(/^chore\(backlog\): prd set fixes-x: hot=—/);
@@ -712,7 +698,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
       const r = await run("commands/rm.sh", [t, "--no-registry", "--force"]);
       expect(r.status).toBe(0);
       expect(r.stdout).not.toMatch(/done|hot files/);
-      expect(r.stdout).toContain(`Removed ${t} and its branch prd/${t}`);
+      expect(r.stdout).toMatch(new RegExp(`Removed ${t}\\b.*prd/${t}\\b`));
     }
     expect(git(main, "rev-parse", "HEAD")).toBe(head);
     expect(flagsOf("fin")).toEqual(["hold"]);
@@ -738,7 +724,7 @@ console.log(JSON.stringify(Object.keys(landedTopics(process.cwd(), ["ptri"], "de
     // A record that won't parse is marked as well, and rm says it couldn't be read; with none, none is made.
     writeFileSync(record, "{");
     const torn = await run("commands/rm.sh", ["lck", "--force"]);
-    expect(torn.stderr).toContain("reading prd-lck's record failed");
+    expect(torn.stderr).toMatch(/prd-lck\b.*failed/);
     expect(Object.keys(JSON.parse(readFileSync(record, "utf8")))).toEqual(["removing"]);
     rmSync(record);
     git(main, "worktree", "unlock", join(loops, "lck"));

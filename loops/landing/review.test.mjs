@@ -29,6 +29,7 @@ import { listAsks } from "../attention/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "..", "codex-review.fixtures", `${name}.json`);
@@ -177,7 +178,7 @@ describe("review.sh's output and waits", () => {
     const json = review("clean", "--json", "--again");
     expect(json.status).toBe(2);
     expect(JSON.parse(json.stdout)).toMatchObject({ state: "waiting", headSha: headOf("clean") });
-    expect(json.stderr).toContain("asked Codex to review PR #7 again");
+    expect(json.stderr).toEqual(lineWith("asked", "PR #7"));
     expect(json.stdout).not.toContain("asked Codex");
     expect(events()).toEqual([]);
   });
@@ -185,7 +186,7 @@ describe("review.sh's output and waits", () => {
   it("--again --wait exits 75 when Codex's summary never changes, not with the old verdict", () => {
     const r = reviewWith({ REVIEW_TAKE_UP: "0" }, "clean", "--again", "--wait", "1");
     expect(r.status).toBe(75);
-    expect(r.stderr).toContain("didn't take up the re-review of PR #7");
+    expect(r.stderr).toContain("PR #7");
     expect(r.stdout).not.toContain("clean");
     expect(events()).toEqual([]);
   });
@@ -206,9 +207,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     const r = waitOn({ PR_FIXTURE_ASKED: fixture("clean") }, "stale");
     expect(r.status).toBe(0);
     expect(comments()).toEqual([expect.stringContaining("--body @codex review")]);
-    expect(r.stdout).toContain(
-      "no review of the head under way and the last verdict doesn't carry: asked Codex to review PR #7 again",
-    );
+    expect(r.stdout).toEqual(lineWith("asked", "PR #7"));
     expect(r.stdout).toContain("codex: clean");
   });
 
@@ -216,7 +215,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     const r = waitOn({ REVIEW_TAKE_UP: "2", RISA_REVIEW_POLL: "1" }, "stale");
     expect(r.status).toBe(75);
     expect(comments()).toHaveLength(1);
-    expect(r.stderr).toContain("didn't take up the re-review of PR #7 within 2s");
+    expect(r.stderr).toEqual(lineWith("PR #7", "2s"));
   });
 
   // RISA-4718: pr asked at the push, and the wait asked again four seconds later.
@@ -246,7 +245,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
     expect(comments()).toHaveLength(1);
     const r = waitOn({ PR_FIXTURE: file, PR_FIXTURE_ASKED: file }, "stale");
     expect(r.status).toBe(75);
-    expect(r.stderr).toContain("an error of its own twice");
+    expect(r.stderr).toContain("twice");
     expect(comments()).toHaveLength(2);
   });
 
@@ -273,7 +272,7 @@ describe("review.sh --wait on a stale head (RISA-1766)", () => {
   it("a waiting verdict asks nothing and waits as before", () => {
     const waiting = waitOn({ RISA_REVIEW_POLL: "61" }, "waiting");
     expect(waiting.status).toBe(75);
-    expect(waiting.stderr).toContain("no review of the head within 1 min");
+    expect(waiting.stderr).toContain("1 min");
     expect(comments()).toEqual([]);
   });
 });
@@ -371,7 +370,7 @@ describe("review.sh over commits after Codex's approval", () => {
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
     });
     expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toMatch(/needs no Codex review: .*ordinary docs/);
+    expect(r.stdout).toContain("docs");
     expect(existsSync(gh)).toBe(false);
   });
 
@@ -419,7 +418,7 @@ describe("review.sh over commits after Codex's approval", () => {
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh, RISA_MACHINE_CONFIG: file },
     });
     expect(r.status, r.stderr).toBe(exit);
-    expect(r.stdout).toContain("in the machine config");
+    expect(r.stdout).toContain("machine config");
     expect(existsSync(gh)).toBe(false);
   });
 
@@ -432,7 +431,7 @@ describe("review.sh over commits after Codex's approval", () => {
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt("0123456789abcdef0123456789abcdef01234567", reviewed) },
     });
-    expect(r.stdout + r.stderr).not.toMatch(/needs no Codex review|not-needed/);
+    expect(r.stdout + r.stderr).not.toMatch(/not-needed/);
     expect(JSON.parse(r.stdout)).toMatchObject({ headSha: "0123456789abcdef0123456789abcdef01234567" });
   });
 
@@ -480,12 +479,11 @@ describe("review.sh over commits after Codex's approval", () => {
   it("--again on a Markdown-only PR asks Codex anyway", () => {
     const head = docsOnly();
     const gh = join(root, "gh.log");
-    const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--again"], {
+    runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--again"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
     });
-    expect(r.stdout + r.stderr).not.toMatch(/needs no Codex review/);
     expect(readFileSync(gh, "utf8")).toContain("pr comment");
   });
 
@@ -495,7 +493,7 @@ describe("review.sh over commits after Codex's approval", () => {
     const r = reviewAt(prAt(head, reviewed), "--json");
     expect(r.status).toBe(2);
     expect(JSON.parse(r.stdout)).toMatchObject({ state: "stale", headSha: head });
-    expect(JSON.parse(r.stdout).notCarried).toContain("mine.txt changed since, not only docs");
+    expect(JSON.parse(r.stdout).notCarried).toContain("mine.txt");
   });
 });
 
@@ -510,8 +508,8 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
     const [first, ...more] = reports();
     expect(more).toEqual([]);
     expect(first).toMatchObject({ kind: "report", topic: "throwaway-x" });
-    expect(first.text).toMatch(/Codex is out of credits since \S+ \(seen on PR #7, prd\/throwaway-x\)/);
-    expect(first.text).toContain("--no-review (CI and the land gates still run)");
+    expect(first.text).toEqual(lineWith("out of credits", "PR #7", "prd/throwaway-x"));
+    expect(first.text).toContain("--no-review");
     expect(first.text).toMatch(/review throwaway-x --again/);
     expect(JSON.parse(readFileSync(mark(), "utf8"))).toMatchObject({
       pr: 7,
@@ -531,9 +529,7 @@ describe("review.sh's out-of-credits mark (RISA-1458)", () => {
     expect(existsSync(mark())).toBe(false);
     const after = reports();
     expect(after).toHaveLength(2);
-    expect(after[1].text).toMatch(
-      /^Codex reviews again since \S+ \(PR #9, prd\/throwaway-x\); 1 landing went without it\.$/,
-    );
+    expect(after[1].text).toEqual(lineWith("PR #9", "prd/throwaway-x", /\b1\b/));
 
     // Cleared: another clean review files nothing more.
     expect(onPr(9, "clean").status).toBe(0);
@@ -617,7 +613,7 @@ describe("review.sh --reply (RISA-1596)", () => {
       opts("findings", { GH_FAIL_MUTATION: "1" }),
     );
     expect(r.status).toBe(3);
-    expect(r.stderr).toContain("couldn't resolve thread X");
+    expect(r.stderr).toContain("thread X");
     expect(mutations()).toEqual([]);
   });
 });

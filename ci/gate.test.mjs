@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-import { decideGate, needsBlame, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { decideGate, needsBlame, trunkPassed, trunkVouch, verdictMeets, walkVerdicts } from "./gate.mjs";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const failing = { job: "unit", file: "a.test.ts", name: "fails" };
 const placed = { ...failing, key: "k", brake: false };
@@ -122,7 +123,7 @@ describe("decideGate", () => {
       { blamed: { code: 5, split: split({ unknown: [passed] }), ids: new Map() } },
     );
     expect(out).toMatchObject({ land: false, code: 5 });
-    expect(out.lines[0]).toContain("one clean trunk run can't clear a flake");
+    expect(out.lines[0]).toContain("clean trunk run");
     expect(out.lines[0]).toContain(retryCmd);
     expect(out.lines).toContain("  a.test.ts: fails");
     const job = { job: "unit", key: "j", brake: true };
@@ -130,7 +131,7 @@ describe("decideGate", () => {
       { kind: "brake" },
       { blamed: { code: 5, split: split({ unknown: [job] }), ids: new Map() } },
     );
-    expect(other.lines.join("\n")).not.toContain("one clean trunk run");
+    expect(other.lines.join("\n")).not.toContain("clean trunk run");
   });
 
   it("blame's setup failure (exit 4) refuses as infra, naming the job, its step and its rerun (RISA-3685)", () => {
@@ -190,8 +191,24 @@ describe("decideGate", () => {
         { blamed: { code: 0, split: split({ dev: [job] }), ids: new Map([["j", "B-9"]]) } },
       );
       expect(out).toMatchObject({ land: false, code: 1 });
-      expect(out.lines.join("\n")).toContain("the static job (B-9)");
+      expect(out.lines.join("\n")).toEqual(lineWith("static", "B-9"));
     });
+  });
+});
+
+describe("trunkPassed", () => {
+  const blamed = (code, over, trunkRunId = 900) => ({ code, split: split(over), ids: new Map(), trunkRunId });
+  it("names the trunk's run where it passed a failure of the branch's", () => {
+    expect(trunkPassed(blamed(2, { branch: [placed] }))).toBe("900");
+  });
+  it.each([
+    ["it failed there too", blamed(0, { dev: [placed] })],
+    ["some failures can't be placed", blamed(5, { branch: [placed], unknown: [placed] })],
+    ["the trunk lacks the test's file", blamed(2, { branch: [{ ...placed, absent: true }] })],
+    ["a job failed with no file", blamed(2, { branch: [{ job: "unit", key: "j", brake: false }] })],
+    ["no comparison ran", blamed(2, { branch: [placed] }, null)],
+  ])("names none where %s", (_, of) => {
+    expect(trunkPassed(of)).toBeNull();
   });
 });
 
@@ -297,7 +314,7 @@ describe("walkVerdicts", () => {
         { ...wave, verdicts: { components: kind } },
       ]);
       expect(result).toMatchObject({ verdict: null, run: null, carried: null, need: "components" });
-      expect(result?.why).toContain(`the ${kind} verdict on wave is not carried`);
+      expect(result?.why).toEqual(lineWith(kind, "wave", "not carried"));
       expect(asked).toEqual(["fix@components", "wave@components"]);
     }
     const own = walk(
@@ -400,7 +417,7 @@ describe("walkVerdicts", () => {
         { sync: greenTip },
       );
       expect(result).toMatchObject({ verdict: null, carried: null, need: "full", vouched: [] });
-      expect(result?.why).toContain("the file verdict on wave is not carried");
+      expect(result?.why).toEqual(lineWith("file", "wave", "not carried"));
     });
 
     it("never asks vouches about a step that isn't a sync", () => {

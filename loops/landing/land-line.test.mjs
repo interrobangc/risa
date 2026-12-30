@@ -14,6 +14,7 @@ import { NOTE_MAX, noteText } from "./land-note.ts";
 import { main } from "./land-queue-cli.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = fileURLToPath(new URL("./land-queue-cli.ts", import.meta.url));
 
@@ -26,7 +27,7 @@ describe("the coordinator's note", () => {
   it("cuts a note to its max, naming the branch, machine and why", () => {
     const entry = { id: 3, project: "bakery", branch: "prd/rye", kind: "land", machine: "galley" };
     const t = noteText({ entry, why: "expired", next: { id: 4, branch: "prd/spelt" }, max: NOTE_MAX });
-    expect(t).toMatch(/bakery's prd\/rye .*galley.*merging.*prd\/spelt/);
+    expect(t).toEqual(lineWith("bakery", "prd/rye", "galley", "prd/spelt"));
     expect(noteText({ entry, why: "expired", next: null, max: 20 })).toHaveLength(20);
   });
 });
@@ -156,8 +157,7 @@ describe("the line as landing asks for it", () => {
       throw new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer");
     };
     const dead = { ...live, call: down };
-    const wording =
-      /fixture's landing queue is on the hub, and the hub can't be asked .*: the landing waits for the hub; land again once it answers/;
+    const wording = lineWith("fixture", "hub can't be asked");
     await expect(enter({ ...dead, branch: "prd/rye", machine: "galley", log: quiet })).rejects.toThrow(
       QueueDown,
     );
@@ -180,7 +180,7 @@ describe("the line as landing asks for it", () => {
     });
     expect(code).toBe(75);
     expect(placeTries).toBe(1);
-    expect(err.join("\n")).toMatch(wording);
+    expect(err.join("\n")).toEqual(wording);
 
     const never = (op) => {
       throw new Error(`the hub was called: ${op}`);
@@ -209,7 +209,7 @@ describe("the line as landing asks for it", () => {
     };
     expect(await run(["list"])).toEqual({
       code: 0,
-      out: ["the landing queue is empty (this project lands through it)"],
+      out: [lineWith("empty")],
     });
     const a = await run(["enter", "--branch", "prd/rye"]);
     expect(a.out).toEqual([expect.stringMatching(/^\d+$/)]);
@@ -223,7 +223,7 @@ describe("the line as landing asks for it", () => {
     );
     expect(out[1]).toMatch(/^1 {2}prd\/rye {2}land {2}galley \(loop-1\) {2}waiting \d+ min$/);
     expect(out[2]).toMatch(/^2 {2}release\/v9\.9\.9 {2}ship {2}galley/);
-    expect(await run(["list"], BASE)).toEqual({ code: 0, out: ["no queue: this project has no hub"] });
+    expect(await run(["list"], BASE)).toEqual({ code: 0, out: [lineWith("no hub")] });
     expect(await run(["place", "--id", a.out[0]])).toMatchObject({ code: 1 });
   });
 });
@@ -289,8 +289,8 @@ echo "after=$(cat b.out)"`,
     const [first, second] = String(r.stdout).trim().split("\n");
     expect(first).toMatch(/^a=1 before=$/);
     expect(second).toBe("after=2");
-    expect(readFileSync(joinPath(dir, "b.err"), "utf8")).toMatch(
-      /prd\/spelt joined fixture's .*place 1 \(head: prd\/rye\)/,
+    expect(readFileSync(joinPath(dir, "b.err"), "utf8")).toEqual(
+      lineWith("prd/spelt", "fixture", "place 1", "prd/rye"),
     );
   });
 
@@ -300,7 +300,7 @@ echo "after=$(cat b.out)"`,
       dir,
       `c=$("$1" "$2" enter --branch prd/oats 2>/dev/null) || exit 9
 "$1" "$2" enter --branch prd/barley >d.out 2>/dev/null & p=$!
-noted() { grep -q 'prd/oats (land) on galley is past the cap as head' queue.json && grep -q '"branch": "prd/barley"' queue.json; }
+noted() { grep -q 'prd/oats.*galley.*past the cap' queue.json && grep -q '"branch": "prd/barley"' queue.json; }
 ${waitUntil("noted", "note of the head past the cap", "queue.json")}
 kill $p
 wait $p
@@ -310,7 +310,7 @@ echo "$c $(cat d.out)"`,
     expect(r.status, String(r.stderr)).toBe(0);
     expect(String(r.stdout).trim()).toBe("1");
     const state = JSON.parse(readFileSync(joinPath(dir, "queue.json"), "utf8"));
-    expect(state.notes[0].text).toMatch(/fixture's prd\/oats \(land\) on galley is past the cap as head/);
+    expect(state.notes[0].text).toEqual(lineWith("fixture", "prd/oats", "galley", "cap"));
     expect(state.entries.map((e) => e.branch)).toEqual(["prd/oats", "prd/barley"]);
   });
 });

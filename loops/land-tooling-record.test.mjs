@@ -5,8 +5,8 @@
 // each kind of record, and one runs the tests past one. On test-support/land-fixture.mjs's throwaway
 // repo with the queue on a file, as land-queue-tooling.test.mjs.
 //
-// The cases run concurrently (RISA-3869): each is a landing of land.sh end to end, most with
-// a job before it, all node and git starts with no fixed wait to cut. Each has its own copy
+// The cases run concurrently (RISA-3869): landings of land.sh end to end, some with
+// a job before them, or runs of the job's runner, all node and git starts with no fixed wait to cut. Each has its own copy
 // of the prepared repo (useLandCases), its own `expect`, and its landing and job run async.
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { describe, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { GH_CI, GH_RUNS, useLandCases } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
 const BRANCH = "prd/throwaway-x";
@@ -38,6 +39,7 @@ echo "$(git rev-parse HEAD)" >> "$TOOLING_LOG"
 [[ -z $TOOLING_FAIL ]]
 `;
 
+const RUNNER = fileURLToPath(new URL("./checks/tooling-job.ts", import.meta.url));
 const JOB = fileURLToPath(new URL("./commands/job-front.ts", import.meta.url));
 const lines = (f) => (existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean) : []);
 const out = (r) => r.stdout + r.stderr;
@@ -113,7 +115,7 @@ function tooling(context) {
     tip,
     ran: () => lines(log),
     merges: () => lines(join(root, "merges.log")),
-    land: () =>
+    land: (extra = {}) =>
       c.run(
         "bash",
         [
@@ -124,7 +126,7 @@ function tooling(context) {
           "--no-review",
           "--by-user",
         ],
-        { env: env() },
+        { env: env(extra) },
       ),
     /** Writes the worktree's check record (`check`'s file, lib.sh's checked_file) as LINE. */
     record: async (/** @type {string} */ line) => {
@@ -154,6 +156,13 @@ function tooling(context) {
       writeFileSync(log, "");
       return r;
     },
+    /**
+     * The same command by the runner alone that a job puts round it (checks/tooling-job.ts), with EXTRA
+     * in its env: its result.
+     * @param {Record<string, string>} [extra]
+     */
+    toolingRun: (extra = {}, { cwd = wt, cmd = ["bash", "-c", 'bash "$TOOLING_SH"'] } = {}) =>
+      c.run(process.execPath, [RUNNER, "--", ...cmd], { cwd, env: env(extra) }),
     /** The worktree's tooling-run record file. */
     runFile: () =>
       join(
@@ -183,14 +192,14 @@ describe.concurrent("landing/land.sh's tooling gate reads a passing check record
     const r = await land();
     expect(r.status, out(r)).toBe(0);
     expect(ran()).toEqual([]);
-    expect(out(r)).toContain(`read the passing quick check recorded on ${tip.slice(0, 7)}`);
+    expect(out(r)).toEqual(lineWith("not run again", "quick", tip.slice(0, 7)));
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
-  it("a quick pass on a tip with a merge since the trunk runs them: its check began at the merge", async (context) => {
+  it("a quick pass on a tip with a merge since the trunk runs them: its check began at the merge; a full pass recorded on a commit since amended, its tree the same, doesn't (RISA-4624)", async (context) => {
     const { expect } = context;
     const c = tooling(context);
-    const { git, commit, inWt, ran, land, record } = c;
+    const { git, commit, inWt, ran, merges, land, record } = c;
     git("checkout", "-q", "-b", "slice/throwaway-x-1", "dev");
     commit({ "loops/throwaway-other.sh": "#!/usr/bin/env bash\necho other\n" }, "a slice");
     git("checkout", "-q", "dev");
@@ -198,10 +207,21 @@ describe.concurrent("landing/land.sh's tooling gate reads a passing check record
     git("push", "-q", "origin", BRANCH);
     const tip = c.tip();
     await record(`${tip} quick ${git("rev-parse", "dev")} after the slice`);
+    // Red, so nothing lands and the same branch goes on.
+    const red = await land({ TOOLING_FAIL: "1" });
+    expect(red.status, out(red)).toBe(5);
+    expect(ran()).toEqual([tip]);
+    expect(out(red)).not.toContain("not run again");
+    expect(merges()).toEqual([]);
+
+    await record(`${tip} full`);
+    inWt("commit", "-q", "--amend", "-m", "the same work, reworded");
+    git("push", "-qf", "origin", BRANCH);
+    expect(c.tip()).not.toBe(tip);
     const r = await land();
     expect(r.status, out(r)).toBe(0);
-    expect(ran()).toEqual([tip]);
-    expect(out(r)).not.toContain("read the passing");
+    expect(ran(), out(r)).toEqual([tip]);
+    expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 });
 
@@ -229,15 +249,24 @@ describe.concurrent(
       expect(lines(runFile()).join()).not.toContain(" pass ");
     });
 
-    it.for([
-      ["fail", { TOOLING_FAIL: "1" }, 1],
-      ["capped", { TOOLING_CAP: "1" }, 0],
-    ])("a %s run is recorded as no pass", async ([state, extra, status], context) => {
+    it("a failed run, a capped one and one whose command won't spawn are recorded as no pass, and leave no temp dir", async (context) => {
       const { expect } = context;
-      const { toolingJob, change, runFile } = tooling(context);
+      const { root, config, toolingRun, change, runFile } = tooling(context);
       change("throwaway-more.sh");
-      expect((await toolingJob(extra)).status).toBe(status);
-      expect(lines(runFile()).join()).toMatch(new RegExp(`^\\S+ ${state} `));
+      const tmp = join(root, "tmp");
+      mkdirSync(tmp);
+      const said = () => lines(runFile()).join();
+      expect((await toolingRun({ TMPDIR: tmp })).status).toBe(0);
+      expect(said()).toMatch(/^\S+ pass /);
+      expect((await toolingRun({ TMPDIR: tmp, TOOLING_CAP: "1" })).status).toBe(0);
+      expect(said()).toMatch(/^\S+ capped /);
+      expect((await toolingRun({ TMPDIR: tmp, TOOLING_FAIL: "1" })).status).toBe(1);
+      expect(said()).toMatch(/^\S+ fail /);
+      setTooling(config, "risa-no-such-tool");
+      const r = await toolingRun({ TMPDIR: tmp }, { cmd: ["risa-no-such-tool"] });
+      expect(r.status, out(r)).toBe(127);
+      expect(said()).toMatch(/^\S+ fail risa-no-such-tool$/);
+      expect(readdirSync(tmp)).toEqual([]);
     });
   },
 );
@@ -253,58 +282,28 @@ describe.concurrent("a full check run before the commit counts by its tree (RISA
     const r = await land();
     expect(r.status, out(r)).toBe(0);
     expect(ran(), out(r)).toEqual([]);
-    expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
+    expect(out(r)).toEqual(lineWith("not run again", `${tip.slice(0, 7)}'s tree`));
     expect(merges()).toEqual(["prd/throwaway-x"]);
-  });
-
-  it("a script that hides the check's failure isn't recorded", async (context) => {
-    const { expect } = context;
-    const { config, toolingJob, runFile } = tooling(context);
-    startedProject(config);
-    const r = await toolingJob({ TOOLING_FAIL: "1" }, { cmd: ["sh", "-c", `${START} && ${CHECK} || true`] });
-    expect(r.status, out(r)).toBe(0);
-    expect(existsSync(runFile())).toBe(false);
-  });
-
-  it("a full pass recorded on a commit since amended, its tree the same, isn't run again", async (context) => {
-    const { expect } = context;
-    const { git, inWt, tip, ran, land, record } = tooling(context);
-    await record(`${tip()} full`);
-    inWt("commit", "-q", "--amend", "-m", "the same work, reworded");
-    git("push", "-qf", "origin", BRANCH);
-    const r = await land();
-    expect(r.status, out(r)).toBe(0);
-    expect(ran(), out(r)).toEqual([]);
   });
 });
 
-describe.concurrent("the tooling-run record fails loudly (RISA-2432)", LANDING, () => {
-  it("a record that won't write says so in the job's output; the run still passes", async (context) => {
+describe.concurrent("a tooling run with no record (RISA-2432)", LANDING, () => {
+  it("a run from a subfolder and a script that hides the check's failure aren't recorded; a record that won't write says so, and the run still passes", async (context) => {
     const { expect } = context;
-    const { toolingJob, runFile } = tooling(context);
-    mkdirSync(runFile());
-    const r = await toolingJob();
-    expect(r.status, out(r)).toBe(0);
-    expect(out(r)).toContain(`tooling record: not written to ${runFile()}`);
-  });
-
-  it("a tooling command that won't spawn records a fail and leaves no temp dir", async (context) => {
-    const { expect } = context;
-    const { root, config, toolingJob, runFile } = tooling(context);
-    setTooling(config, "risa-no-such-tool");
-    const tmp = join(root, "tmp");
-    mkdirSync(tmp);
-    const r = await toolingJob({ TMPDIR: tmp }, { cmd: ["risa-no-such-tool"] });
-    expect(r.status, out(r)).toBe(127);
-    expect(readFileSync(runFile(), "utf8")).toMatch(/^\S+ fail risa-no-such-tool$/m);
-    expect(readdirSync(tmp)).toEqual([]);
-  });
-
-  it("a run from a subfolder isn't recorded as the top's", async (context) => {
-    const { expect } = context;
-    const { wt, toolingJob, runFile } = tooling(context);
-    const r = await toolingJob({}, { cwd: join(wt, "loops") });
-    expect(r.status, out(r)).toBe(0);
+    const { config, wt, toolingRun, runFile } = tooling(context);
+    const sub = await toolingRun({}, { cwd: join(wt, "loops") });
+    expect(sub.status, out(sub)).toBe(0);
     expect(existsSync(runFile())).toBe(false);
+
+    startedProject(config);
+    const cmd = ["sh", "-c", `${START} && ${CHECK} || true`];
+    const hides = await toolingRun({ TOOLING_FAIL: "1" }, { cmd });
+    expect(hides.status, out(hides)).toBe(0);
+    expect(existsSync(runFile())).toBe(false);
+
+    mkdirSync(runFile());
+    const r = await toolingRun();
+    expect(r.status, out(r)).toBe(0);
+    expect(out(r)).toEqual(lineWith("not written", runFile()));
   });
 });

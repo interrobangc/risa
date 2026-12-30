@@ -531,3 +531,20 @@ From `{{from}}` (the last {{#from-blockers}}review{{/from-blockers}}{{^from-bloc
 {{/from}}
 {{#stat}}{{diff_stat}}{{/stat}}{{^stat}}(no diff stat){{/stat}}
 {{/fragment}}
+
+The cases the diff adds to the project's slow test files (`cases`, a line each; "maybe" where the
+diff doesn't show that a row makes a case), or why they can't be listed (`why`).
+
+{{fragment new-cases}}
+## New cases in slow test files
+
+{{cases}}
+
+Ask of each: which real bug makes it fail that no other test catches? The list itself is no finding, and "maybe" marks a row that may make no case. Judge a case with no answer by code commandment 6.
+{{/fragment}}
+
+{{fragment new-cases-unread}}
+## New cases in slow test files
+
+They can't be listed ({{why}}): find in the diff those it adds, and ask of each which real bug makes it fail that no other test catches.
+{{/fragment}}

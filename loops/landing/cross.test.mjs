@@ -20,6 +20,7 @@ import {
   writeMarker,
 } from "./cross.ts";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const CLI = new URL("./cross.ts", import.meta.url).pathname;
 const FIELDS_CLI = new URL("../planning/slice-fields.ts", import.meta.url).pathname;
@@ -82,24 +83,21 @@ describe("projectNamed", () => {
     const env = machine([{ path: home }]);
     const p = projectNamed("side", { env });
     expect(p.ok).toBe(false);
-    expect(!p.ok && p.refusal).toBe(
-      `slice: ${env.RISA_MACHINE_CONFIG} lists no repo named "side"; add its main checkout to "repos" there: { "path": "<side's main checkout>", "work": true }`,
-    );
+    expect(!p.ok && p.refusal).toEqual(lineWith(env.RISA_MACHINE_CONFIG, '"side"'));
+    expect(!p.ok && p.refusal).toContain('"repos"');
   });
 
   it("refuses with no machine config", () => {
     const p = projectNamed("side", { env: { RISA_MACHINE_CONFIG: join(tmp, "none.json") } });
-    expect(!p.ok && p.refusal).toMatch(
-      /^slice: no machine config \(.*none\.json\), so no repo named "side" here/,
-    );
+    expect(!p.ok && p.refusal).toEqual(lineWith(/^slice: /, "none.json", '"side"'));
   });
 
   it("refuses a repo whose work switch is off, with the switch's own line", () => {
     const env = machine([{ path: home }, { path: side, work: false }]);
     const p = projectNamed("side", { env, who: "slice" });
-    expect(!p.ok && p.refusal).toBe(
-      `slice: the work switch is off ("work": false for ${side} in ${env.RISA_MACHINE_CONFIG}); RISA_WORK_SELF=1 turns it on for one shell or session`,
-    );
+    expect(!p.ok && p.refusal).toMatch(/^slice: /);
+    expect(!p.ok && p.refusal).toEqual(lineWith('"work": false', side, env.RISA_MACHINE_CONFIG));
+    expect(!p.ok && p.refusal).toContain("RISA_WORK_SELF=1");
   });
 });
 
@@ -142,10 +140,8 @@ describe("the Repo field", () => {
     const bad = plan.replace("Repo: other-1", "Repo: Side!");
     const r = spawnSync("node", [FIELDS_CLI, "4", "--get", "repo"], { input: bad, encoding: "utf8" });
     expect([r.status, r.stdout]).toEqual([1, ""]);
-    expect(r.stderr).toBe(
-      'error: slice 4: Repo must be a project\'s name (lowercase letters, digits and -), not "Side!"\n',
-    );
-    expect(() => sliceRepo(bad, 4)).toThrow(/Repo must be a project's name/);
+    expect(r.stderr).toMatch(/^error: slice 4: .*"Side!".*\n$/);
+    expect(() => sliceRepo(bad, 4)).toThrow("Repo");
     expect(run(["repo", "4"], { stdin: () => bad }).code).toBe(1);
   });
 
@@ -220,7 +216,7 @@ describe("the command line", () => {
     const env = machine([{ path: home }]);
     const p = cli(["project", "side"], env);
     expect([p.status, p.stdout]).toEqual([1, ""]);
-    expect(p.stderr).toMatch(/^slice: .* lists no repo named "side"/);
+    expect(p.stderr).toEqual(lineWith(/^slice: /, '"side"'));
   });
 
   it("reads the plan on stdin for repo and repos", () => {

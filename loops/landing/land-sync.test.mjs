@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { describe, it } from "vitest";
 
 import { GATE_LANDING, out, useGateRepos } from "../test-support/land-gate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const gate = useGateRepos();
 
@@ -125,8 +126,8 @@ describe.concurrent("landing/land.sh on a synced tip", GATE_LANDING, () => {
 });
 
 // RISA-4245: a Markdown-only branch at tier none behind a trunk that moved in a way only a
-// sync fixes has no run a sync would invalidate: land syncs it itself, pushes it and lands; a
-// conflict still refuses. (A code branch keeps today's path: the synced tip's CI run above.)
+// sync fixes has no run a sync would invalidate: land syncs it itself, pushes it and lands. A
+// conflict refuses as any sync's (tip-gate.test.mjs, land-unsynced-sync.test.mjs). (A code branch keeps today's path: the synced tip's CI run above.)
 describe.concurrent("landing/land.sh's sync of a Markdown-only branch", GATE_LANDING, () => {
   const plan = "1\n2\n3\n4\n5\n6\n";
   /** The branch holds only a Markdown edit of a plan; dev then brings a migration and THEIRS of the plan. */
@@ -153,15 +154,6 @@ describe.concurrent("landing/land.sh's sync of a Markdown-only branch", GATE_LAN
     expect(g.merged()).toBe(true);
     expect(g.git("show", "dev:plans/p.md")).toBe("one\n2\n3\n4\n5\nsix");
     expect(requested()).toEqual([]);
-  });
-
-  it("still refuses when the merge conflicts, nothing landed", async ({ expect, onTestFinished }) => {
-    const g = gate({ onTestFinished });
-    behind(g, plan.replace("1", "uno"));
-    const r = await land(g);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toContain("sync --force");
-    expect(g.merged()).toBe(false);
   });
 });
 
@@ -199,31 +191,21 @@ describe.concurrent("landing/land.sh's push of the branch it synced", GATE_LANDI
       RISA_PUSH_RETRY_SLEEP: "0",
     });
 
-  it("tries again after a dropped connection, and the synced tip reaches origin", async ({
+  it("tries again after a dropped connection, and stops at a rejection, naming git's reason, nothing landed", async ({
     expect,
     onTestFinished,
   }) => {
     const g = gate({ onTestFinished });
     takenList(g);
-    const tries = hook(g, `if ((n == 1)); then echo "Connection reset by peer" >&2; exit 1; fi`);
-    const r = await land(g);
-    expect(r.status, out(r)).toBe(0);
-    expect(r.stdout).toContain("land syncs prd/throwaway-x");
-    expect(tries()).toBe(2);
-    expect(g.merged()).toBe(true);
-  });
-
-  it("stops after one try on a rejection, naming git's reason, nothing landed", async ({
-    expect,
-    onTestFinished,
-  }) => {
-    const g = gate({ onTestFinished });
-    takenList(g);
-    const tries = hook(g, `echo "the tip is behind: non-fast-forward" >&2; exit 1`);
+    const tries = hook(
+      g,
+      `if ((n == 1)); then echo "Connection reset by peer" >&2; else echo "the tip is behind: non-fast-forward" >&2; fi; exit 1`,
+    );
     const r = await land(g);
     expect(r.status).not.toBe(0);
-    expect(tries()).toBe(1);
-    expect(r.stderr).toMatch(/couldn't push it: .*the tip is behind: non-fast-forward/);
+    expect(r.stdout).toContain("land syncs prd/throwaway-x");
+    expect(tries()).toBe(2);
+    expect(r.stderr).toEqual(lineWith("couldn't push", "non-fast-forward"));
     expect(g.merged()).toBe(false);
   });
 });

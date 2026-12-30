@@ -1,6 +1,7 @@
 // The skeptics' briefs: each part's words in words.md, filled in here
 // with what code works out (the rules, the evidence, the card, the slices). Apart from the
 // records (records.ts). What it is told is gathered by its callers (commands/review-facts.ts).
+import type { AddedCase } from "./added-cases.ts";
 import { isFixTopic } from "../shared/fix-topic.ts";
 import { liveHot } from "../config/config.ts";
 import { sectionOf } from "../shared/headings.ts";
@@ -47,6 +48,8 @@ type CodeInput = {
   /** the card's goals, each to be answered, and the last review's answers to them */
   goals?: string[];
   earlierGoals?: Goal[];
+  /** the cases the diff adds to slow test files, or why they can't be told; unset: the project times no files */
+  newCases?: AddedCase[] | { why: string };
 };
 
 /** A backlog item a part or a hotfix names: its text as `backlog show` prints it, or why it can't be read. */
@@ -469,6 +472,34 @@ export function codeParts(
  * named; a hotfix has neither), "diff", "what-to-ask", "orders" (as a plan's), "commandments", "evidence", "last-round", "answer",
  * and past an answer that couldn't be read "refused", which says why.
  */
+/** The new cases of slow test files (`cases`), or why they aren't listed (`why`); no part with none. */
+function newCasesBlock(listed: CodeInput["newCases"]): BriefPart[] {
+  if (!listed) return [];
+  if ("why" in listed)
+    return [
+      {
+        part: "new-cases",
+        cases: null,
+        why: listed.why,
+        text: `${brief("new-cases-unread", { why: listed.why })}\n\n`,
+      },
+    ];
+  if (!listed.length) return [];
+  const cases = listed.map(({ file, suite, title, row, maybe }) => {
+    const named = [suite, title].filter(Boolean).join(" > ");
+    const what = [named && `"${named}"`, row && `the row \`${row.replaceAll("`", "'")}\``].filter(Boolean);
+    return `- ${maybe ? "maybe " : ""}\`${file}\`: ${what.join(", ")}`;
+  });
+  return [
+    {
+      part: "new-cases",
+      cases: listed,
+      why: null,
+      text: `${brief("new-cases", { cases: cases.join("\n") })}\n\n`,
+    },
+  ];
+}
+
 function codeBriefParts({
   evidence,
   rules,
@@ -546,6 +577,7 @@ function codeBriefParts({
         ...(stat ? ["stat"] : []),
       ])}\n\n`,
     },
+    ...newCasesBlock(code.newCases),
     { part: "what-to-ask", text: `${brief("what-to-ask", { what_to_ask: rules.whatToAsk }, ["code"])}\n` },
     ordersBlock(rules, orders),
     commandmentsBlock(principles),

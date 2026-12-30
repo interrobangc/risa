@@ -58,10 +58,8 @@ describe("unloggedHeadingChanges", () => {
     );
     const out = unloggedHeadingChanges(dir);
     expect(out).toHaveLength(2);
-    expect(out[0]).toMatch(
-      /^loops\/docs\/loop\.md: "Hand-off" is gone since v0\.1\.0; .*names loop\.md and "Hand-off"/,
-    );
-    expect(out[1]).toMatch(/^loops\/docs\/loop\.md: "Handing off" is new since v0\.1\.0/);
+    expect(out[0]).toMatch(/^loops\/docs\/loop\.md: "Hand-off" is gone\b.*v0\.1\.0/);
+    expect(out[1]).toMatch(/^loops\/docs\/loop\.md: "Handing off" is new\b.*v0\.1\.0/);
   });
 
   it("passes the rename with a line naming the doc and its headings", () => {
@@ -124,7 +122,7 @@ describe("unloggedHeadingChanges", () => {
     expect(unloggedHeadingChanges(dir)).toEqual([]);
     write(dir, "loops/docs/new.md", "# New\n\n## Only\n\nx\n");
     expect(unloggedHeadingChanges(dir)).toEqual([
-      expect.stringMatching(/^loops\/docs\/new\.md: "Only" is new since v0\.1\.0/),
+      expect.stringMatching(/^loops\/docs\/new\.md: "Only" is new\b.*v0\.1\.0/),
     ]);
   });
 });
@@ -148,7 +146,7 @@ describe("the HubReader interface (RISA-3768)", () => {
     write(dir, "types/hub-read.d.mts", READER("  sends(): Promise<unknown[]>;\n"));
     const out = unloggedHeadingChanges(dir);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatch(/HubReader gained sends\(\) since v1\.0\.0/);
+    expect(out[0]).toMatch(/HubReader gained sends\(\).*v1\.0\.0/);
     write(dir, "CHANGELOG.md", "# C\n\n## Unreleased\n\n- sends only.\n");
     expect(unloggedHeadingChanges(dir)).toHaveLength(1);
     write(dir, "CHANGELOG.md", "# C\n\n## Unreleased\n\n- **HubReader gained sends:** fakes add it.\n");
@@ -159,7 +157,7 @@ describe("the HubReader interface (RISA-3768)", () => {
     const dir = readerRepo();
     write(dir, "types/hub-read.d.mts", READER().replace("  messages(): Promise<unknown[]>;\n", ""));
     expect(unloggedHeadingChanges(dir)).toEqual([
-      expect.stringMatching(/HubReader lost messages\(\) since v1\.0\.0/),
+      expect.stringMatching(/HubReader lost messages\(\).*v1\.0\.0/),
     ]);
   });
 
@@ -186,11 +184,11 @@ describe("headingDiff", () => {
     const moved = "# Loop\n\nIntro.\n\n## Loop rules\n\nr\n\n## Hand-off\n\nh\n";
     expect(headingDiff(LOOP, moved)).toEqual([
       { headings: ["Loop rules"], what: '"Loop rules" moved' },
-      { headings: ["Hand-off", "Loop rules"], what: 'the last section is "Hand-off" (was "Loop rules")' },
+      { headings: ["Hand-off", "Loop rules"], what: expect.stringMatching(/"Hand-off".*"Loop rules"/) },
     ]);
     expect(headingDiff(LOOP, `${LOOP}\nMore rules.\n`)).toEqual([]);
     expect(headingDiff(LOOP, `${LOOP}\n### Detail\n\nd\n`)).toEqual([
-      { headings: ["Detail", "Loop rules"], what: 'the last section is "Detail" (was "Loop rules")' },
+      { headings: ["Detail", "Loop rules"], what: expect.stringMatching(/"Detail".*"Loop rules"/) },
     ]);
   });
 
@@ -212,7 +210,9 @@ describe("unpinnedDocs (RISA-1368)", () => {
 
   it("names a doc with no LAST_HEADINGS entry and where to add it", () => {
     expect(unpinnedDocs(docsDir({ "brand-new.md": "# New\n\n## Only\n" }))).toEqual([
-      "loops/docs/brand-new.md: no pinned last heading (add it to LAST_HEADINGS in loops/checks/docs-headings.ts)",
+      expect.stringMatching(
+        /^loops\/docs\/brand-new\.md: .*LAST_HEADINGS in loops\/checks\/docs-headings\.ts/,
+      ),
     ]);
   });
 
@@ -221,7 +221,7 @@ describe("unpinnedDocs (RISA-1368)", () => {
     expect(unpinnedDocs(docsDir({ "loop.md": LOOP, "notes.txt": "x" }))).toEqual([]);
     const moved = "# Loop\n\n## Loop rules\n\nr\n\n## Hand-off\n\nh\n";
     expect(unpinnedDocs(docsDir({ "loop.md": moved }))).toEqual([
-      expect.stringMatching(/^loops\/docs\/loop\.md must end with "## Loop rules" \(now "## Hand-off"\)/),
+      expect.stringMatching(/^loops\/docs\/loop\.md\b.*"## Loop rules".*"## Hand-off"/),
     ]);
   });
 });

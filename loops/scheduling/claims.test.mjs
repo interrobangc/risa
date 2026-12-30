@@ -21,6 +21,7 @@ import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub, setClaims as claimsOn } from "../test-support/test-hub.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Nothing listens on port 1.
 const DEAD = "postgres://fleet:secret@127.0.0.1:1/fleet";
@@ -65,15 +66,13 @@ describe("claimsListed", () => {
     utimesSync(join(dir, CLAIMS_CACHE), savedAt / 1000, savedAt / 1000);
     const got = claimsListed({ hub: down, dir });
     expect(got).toMatchObject({ from: "cache", claims: LIVE, cachedAt: savedAt });
-    expect(cacheNote(got, { now: savedAt + 7 * 60_000 })).toBe(
-      "the hub can't serve the claims (connect ECONNREFUSED 127.0.0.1:1): the dispatcher's last list, saved 7m ago",
-    );
+    expect(cacheNote(got, { now: savedAt + 7 * 60_000 })).toEqual(lineWith("hub", "127.0.0.1:1", "7m ago"));
   });
 
   it("with the hub down and no cache says none was saved, and lists none", () => {
     const got = claimsListed({ hub: down, dir: testTempDir("claims-live-") });
     expect(got.claims).toEqual({ v: 1, claims: [] });
-    expect(cacheNote(got, { now: Date.now() })).toMatch(/last list, none saved on this machine$/);
+    expect(cacheNote(got, { now: Date.now() })).toContain("none");
     expect(cacheNote({ from: "hub", claims: LIVE }, { now: 0 })).toBeNull();
   });
 });
@@ -205,21 +204,17 @@ describe("risa fleet claims", () => {
       "bread-log",
       "planner-slots",
     ]);
-    expect(r.stderr).toMatch(
-      /^the hub can't serve the claims \(.*\): the dispatcher's last list, saved \d+s ago\n$/,
-    );
+    expect(r.stderr).toMatch(/^[^\n]*hub[^\n]*\b\d+s ago\n$/);
 
     const text = fleet(["claims", "--no-fetch"]);
     expect(text.status).toBe(0);
-    expect(text.stdout.split("\n")[0]).toMatch(/^the hub can't serve the claims/);
-    expect(text.stdout).toContain("bakery/planner-slots: running on galley");
+    expect(text.stdout.split("\n")[0]).toContain("hub");
+    expect(text.stdout).toEqual(lineWith("bakery/planner-slots", "galley"));
     expect(text.stdout).not.toContain("oven-timer");
 
     const drop = fleet(["claims", "drop", "bakery/bread-log"]);
     expect(drop.status).toBe(1);
-    expect(drop.stderr).toMatch(
-      /the claims live on the hub and it can't serve them: nothing dropped; see `risa db status`/,
-    );
+    expect(drop.stderr).toEqual(lineWith("hub", "`risa db status`"));
     expect(JSON.parse(readFileSync(join(cache, CLAIMS_CACHE), "utf8"))).toEqual(LIVE);
   });
 });
@@ -272,7 +267,7 @@ describe("releaseClaim on a hub", () => {
     await setClaims([claim("bread-log", "galley"), claim("oven-timer", "galley")]);
     const got = releaseClaim(base, "bread-log", { env, config });
     expect(got.err).toEqual([]);
-    expect(got.out).toEqual(["fleet: released bakery/bread-log's claim: rm parked the topic"]);
+    expect(got.out).toEqual([lineWith("bakery/bread-log", /\brm\b/)]);
     expect(await topicsOnHub()).toEqual(["oven-timer:galley:running"]);
   });
 

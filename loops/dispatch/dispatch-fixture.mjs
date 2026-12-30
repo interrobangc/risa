@@ -244,17 +244,21 @@ export const ok = (args = ["--once"], extra = {}) => {
   expect(r.stderr).toBe("");
   return r.stdout;
 };
-/** The same, always as the command, in a process of its own: for a case about the command itself. */
-export const okRun = (args = ["--once"], extra = {}) => {
-  const limit = dispatchLimit(); // read once: the limit applied is the one the error names
+/**
+ * The same, always as the command, in a process of its own: for a case about the command itself. One that ran out
+ * of LIMIT and one that died by itself (a crash of Node's) are told apart, with what each wrote (RISA-6092).
+ */
+export const okRun = (args = ["--once"], extra = {}, limit = dispatchLimit()) => {
   const r = dispatch(args, extra, limit);
-  if (r.error || r.signal)
-    throw new Error(
-      `dispatch ${args.join(" ")} didn't exit: ${r.signal ?? ""} ${r.error?.message ?? ""} (limit ${limit / 1000} s)`.replace(
-        /\s+/g,
-        " ",
-      ),
-    );
+  if (r.error || r.signal) {
+    const how =
+      r.error?.code === "ETIMEDOUT"
+        ? `didn't exit in its limit of ${limit / 1000} s`
+        : r.error
+          ? `couldn't be run: ${r.error.message}`
+          : `died of ${r.signal}, not of its time limit`;
+    throw new Error(`dispatch ${args.join(" ")} ${how}; its stderr: ${r.stderr || "empty"}`);
+  }
   expect(r.stderr).toBe("");
   expect(r.status).toBe(0);
   return r.stdout;

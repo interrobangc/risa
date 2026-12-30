@@ -115,15 +115,17 @@ describe("the user's word on a session's answer (RISA-5747)", () => {
   ) => {
     const root = testTempDir("answer-word-");
     const env = { ...process.env, ...awayEnv(root, session, null, false) };
-    if (ledger) Object.assign(env, ledgerStore(root, "bakery"));
+    const store = ledger ? ledgerStore(root, "bakery") : null;
+    Object.assign(env, store?.env);
     const dir = /** @type {string} */ (env.RISA_ASKS_DIR);
     const give = (/** @type {string} */ id, /** @type {string[]} */ ...args) =>
       runAsync(process.execPath, [ASK, "answer", id, ...args], { cwd: root, env, limit: 60 });
     /** What the ledger's store and its clones hold, for a failure: it was once read as having no ledger (RISA-6048). */
     const stores = () => {
-      const clones = join(root, "ledger-clones");
+      if (!store) return "no ledger";
+      const { remote, clones } = store;
       const made = existsSync(clones) ? readdirSync(clones).map((name) => join(clones, name)) : [];
-      return [join(root, "ledger.git"), ...made]
+      return [remote, ...made]
         .map((at) => {
           const git = (/** @type {string[]} */ ...args) => {
             const r = runShort("git", ["-C", at, ...args], { encoding: "utf8" });

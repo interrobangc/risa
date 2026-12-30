@@ -25,10 +25,19 @@ export function envelope(over: Partial<Omit<ConsoleEnvelope, "sig">> = {}): Cons
   return { ...e, sig: consoleSigV2(KEY, e) };
 }
 
+/**
+ * PROJECT's messages switched to this path. A turn's time is in whole milliseconds, the switch's is finer: one said in
+ * the switch's own millisecond counts as before it, so what a test says next is a few later.
+ */
+export async function switchOn(db: Db, project: string): Promise<void> {
+  await consoleOps["console.switch"](db, { project });
+  await new Promise((done) => setTimeout(done, 5));
+}
+
 /** A project no other test uses, its messages switched to this path. */
 export async function switchedProject(db: Db): Promise<string> {
   const project = `bakery-${process.pid}-${++n}`;
-  await consoleOps["console.switch"](db, { project });
+  await switchOn(db, project);
   return project;
 }
 
