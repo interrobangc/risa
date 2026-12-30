@@ -140,7 +140,7 @@ describe("the hub's pickup", () => {
   it("says a closed lead has ended, of a row kept for its sender's machine too (RISA-5970)", async () => {
     const p = home();
     const lost = { ...row({ session: "lead-tides", ago: SESSION_KEEP_MS + 60_000 }), keep: true };
-    await OPS["messages.sync"](db, { entries: [lost], imported: [lost.id] });
+    await OPS["messages.sync"](db, { entries: [lost] });
     const leads = { leadOpen: () => /** @type {const} */ (false), leadHere: () => null };
     await p.run({ lead: true, holderOf: () => null, shared: false, ...leads });
     expect((await stateOf(lost.id)).drop_reason).toMatch(/lead-tides is unknown or has ended/);

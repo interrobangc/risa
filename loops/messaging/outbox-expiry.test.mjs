@@ -2,12 +2,12 @@
 // a stale unstamped entry an answering hub doesn't hold may have been taken and deleted after a
 // lost sync ack, so its notice says unconfirmed; with the hub down it says dropped, unsent. The
 // hub here is a function answering `messages.sync`; the sample checkout is fictional.
-import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HubDown } from "../store/hub-db.ts";
 import { RISA_SENDER, listMessages, sessionMailbox } from "./messages.ts";
-import { EXPIRY, KEEP_MS, drain, entries, put } from "./outbox.ts";
+import { EXPIRY, KEEP_MS, drain, entries, put, putNew } from "./outbox.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 
 let n = 0;
@@ -82,4 +82,19 @@ describe("the outbox's expiry of an entry the hub doesn't hold", () => {
     expect(existsSync(join(o.main, ".loops"))).toBe(false);
     expect(o.lines).toEqual([]);
   });
+});
+
+it("a message sent again keeps the entry that waits, but not a torn file under its name (RISA-5970)", () => {
+  const dir = testTempDir("outbox-again-");
+  const entry = (/** @type {string} */ lead) => ({
+    id: "c1",
+    to: "bakery",
+    sentAt: "2027-01-15T12:00:00Z",
+    lead,
+  });
+  writeFileSync(join(dir, "c1.json"), "{ torn");
+  putNew(entry("r1"), { dir });
+  putNew(entry("r2"), { dir });
+  expect(entries({ dir })).toEqual([entry("r1")]);
+  expect(readdirSync(dir)).toEqual(["c1.json"]);
 });

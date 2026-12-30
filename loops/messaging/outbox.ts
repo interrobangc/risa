@@ -5,7 +5,7 @@
 //   ~/.risa/outbox/<id>.json   one message record { id, from, to, text, sentAt } per file,
 //                              `syncedAt` added (never sent) once the hub accepted it
 //
-// put(record, { dir }) writes one file per message id (a temp file renamed into place).
+// put(record, { dir }) writes one file per message id (a temp file renamed into place); putNew keeps one already there.
 // entries({ dir }) reads them, oldest sent first. drain({ dir, hub, log, now, env }) first
 // sends the entries sent within KEEP_MS in one `messages.sync` through viaHub, stamping
 // `syncedAt` on each the hub answers it accepted (its row may later be taken and deleted),
@@ -28,7 +28,15 @@
 // The id is the one messages.ts newStoreId gives: the file's name, the hub row's key
 // and the mailbox's storeId. Imports no package.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  linkSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { CONFIG_NAME, ConfigError, configIn, loadConfig, storeNameOf } from "../config/config.ts";
 import { cacheDir, defaultHub, defaultLog, hubEnv, viaHub } from "../store/live-backend.ts";
@@ -80,22 +88,41 @@ type Hub = (op: string, args?: any) => any;
 /** What viaHub answers: the hub down, or its result. */
 type HubAnswer = { down: boolean; result?: any; change?: string };
 
-/** Keep RECORD in the outbox, replacing an entry with its id. */
-export function put(
-  record: { id: string; to: string; sentAt: string } & Record<string, any>,
-  { dir = outboxDir() }: { dir?: string } = {},
-): void {
+type Entry = { id: string; to: string; sentAt: string } & Record<string, any>;
+
+/** RECORD written beside the outbox's entries, then given to PLACE to put at its name; no temp file is left. */
+function written(record: Entry, dir: string, place: (tmp: string, file: string) => void): void {
   if (typeof record?.id !== "string" || !record.id) throw new Error("outbox: a record needs its id");
   mkdirSync(dir, { recursive: true });
   const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
   writeFileSync(tmp, `${JSON.stringify(record, null, 2)}\n`);
   try {
-    renameSync(tmp, join(dir, fileOf(record.id)));
+    place(tmp, join(dir, fileOf(record.id)));
   } catch (e) {
     gone(tmp);
     throw e;
   }
 }
+
+/** Keep RECORD in the outbox, replacing an entry with its id. */
+export const put = (record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void =>
+  written(record, dir, renameSync);
+
+/**
+ * Keep RECORD in the outbox unless an entry with its id waits there: that one stays as it was, for whom it was, as the
+ * hub keeps the first of an id. By now another lead may be open under the name it is for (RISA-5970).
+ */
+export const putNew = (record: Entry, { dir = outboxDir() }: { dir?: string } = {}): void =>
+  written(record, dir, (tmp, file) => {
+    try {
+      linkSync(tmp, file);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      // A file that is no entry is never sent: it gives way.
+      if (!entries({ dir }).some((r) => r.id === record.id)) return renameSync(tmp, file);
+    }
+    gone(tmp);
+  });
 
 /**
  * The outbox's records, oldest sent first; a file that isn't one (half written, not JSON)

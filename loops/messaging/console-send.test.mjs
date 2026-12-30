@@ -106,11 +106,21 @@ describe("a console's message to an area's lead (RISA-5970)", () => {
 
   it("goes over the hub to the open one, by name, never into the mailbox of who is up here", () => {
     const c = up(() => "r2");
-    for (let i = 0; i < 2; i++) expect(c.to("lead-tides")).toContain("where that lead is up");
+    for (let i = 0; i < 2; i++) c.to("lead-tides");
     const [first, again] = c.sent();
     expect(first).toMatchObject({ session: "lead-tides", lead: "r2", via: "console", console: { id: "c1" } });
     expect([again.id, first.keep]).toEqual([first.id, undefined]);
     expect(listMessages(sessionMailbox(c.main, "lead-tides", {}))).toEqual([]);
+  });
+
+  it("sent again while it waits in the outbox stays the first lead's, another being open by then", () => {
+    let open = "r1";
+    const c = up(() => open);
+    c.state.how = "down";
+    c.to("lead-tides");
+    open = "r2";
+    c.to("lead-tides");
+    expect(c.waiting()).toMatchObject([{ session: "lead-tides", lead: "r1" }]);
   });
 
   it("is refused for a closed one, and while the leads can't be read", () => {

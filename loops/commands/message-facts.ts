@@ -153,6 +153,23 @@ export function holderOf(
   return claim?.machine ?? null;
 }
 
+/**
+ * The request of PROJECT's open lead NAME; null: none is open, or only one opened after AT (null: any will do);
+ * undefined: NAME is no lead's. Throws when the leads can't be read.
+ */
+function openRequest(
+  project: string,
+  name: string,
+  at: string | null,
+  { env, hub, log }: Omit<ClaimOpts, "now">,
+): string | null | undefined {
+  const area = areaOf(name);
+  if (area === null) return undefined;
+  const lead = areaLeadOf(project, area, { env: env as NodeJS.ProcessEnv, hub, log });
+  const later = lead && at !== null && Date.parse(lead.openedAt) > Date.parse(at);
+  return !lead || later ? null : lead.request;
+}
+
 /** Whether a machine other than this one holds TOPIC of PROJECT (holderOf). */
 const heldElsewhere = (topic: string, project: string, here: Here, opts: ClaimOpts): boolean => {
   const holder = holderOf(topic, project, here, opts);
@@ -316,13 +333,7 @@ export function sendFacts(
       return !was || was.role === "researcher" ? now : null;
     },
     defaultTo: (text) => (!isReport(text) && toBacklog(main, env) ? "backlog" : null),
-    leadRequest: (project, name, at) => {
-      const area = areaOf(name);
-      if (area === null) return undefined;
-      const lead = areaLeadOf(project, area, { env: env as NodeJS.ProcessEnv, hub, log });
-      const later = lead && at !== null && Date.parse(lead.openedAt) > Date.parse(at);
-      return !lead || later ? null : lead.request;
-    },
+    leadRequest: (project, name, at) => openRequest(project, name, at, { env, hub, log }),
     chatOf: (session) => {
       if (session !== "coordinator" && areaOf(session) === null) return null;
       const shared = sharedOf(main, env);
@@ -365,11 +376,7 @@ export function consoleFacts(
     },
     claimed: (topic) => heldElsewhere(topic, here().self, here(), { env, hub, log, now }),
     lead: () => leadFor(here().self, here(), { env, hub, log }),
-    leadRequest: (name) => {
-      const area = areaOf(name);
-      if (area === null) return undefined;
-      return areaLeadOf(here().self, area, { env: env as NodeJS.ProcessEnv, hub, log })?.request ?? null;
-    },
+    leadRequest: (name) => openRequest(here().self, name, null, { env, hub, log }),
   };
 }
 
