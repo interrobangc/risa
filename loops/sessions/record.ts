@@ -169,6 +169,12 @@ export const takenBy = (pid: number, startedMs = processOf(pid)?.startedMs ?? Da
 export const isHeadless = (record: Record<string, any> | null | undefined): boolean =>
   record?.headless === true || record?.headless === "true";
 
+/** The launch RECORD is of. */
+export const launchOf = (record: SessionRecord): string =>
+  String(isHeadless(record) ? (record.launchId ?? record.sessionId ?? "") : (record.pid ?? ""));
+/** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
+export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
+
 /** When readRecords read each record it gave: the start of that record's pass. */
 export const passOf = new WeakMap<object, number>();
 

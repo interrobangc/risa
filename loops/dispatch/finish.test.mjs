@@ -35,7 +35,7 @@ const facts = (over = {}) => ({
   slot: "/r/.loops/.slots/2",
   sliceWorktrees: [],
   row: { topic: "t", flags: [] },
-  sessions: [{ name: "prd-t", pid: 11, heartbeats: [idle()] }],
+  sessions: [{ name: "prd-t", pid: 11, runs: "11.11:11", heartbeats: [idle()] }],
   unrecorded: [],
   journal: null,
   now: NOW,
@@ -154,12 +154,13 @@ describe("finishDecision", () => {
     const d = finishDecision(
       facts({
         sessions: [
-          { name: "prd-t", pid: 11, heartbeats: [idle()] },
-          { name: "other", pid: 12, heartbeats: [idle()] },
+          { name: "prd-t", pid: 11, runs: "11.11:11", heartbeats: [idle()] },
+          { name: "other", pid: 12, runs: "job.12:13", heartbeats: [idle()] },
         ],
       }),
     );
-    expect(d).toMatchObject({ kind: "act", end: ["prd-t", "other"], rm: true });
+    const judged = ["prd-t:11.11:11", "other:job.12:13"];
+    expect(d).toMatchObject({ kind: "act", end: ["prd-t", "other"], judged, rm: true });
   });
 
   it("reports a code tail once per tip", () => {

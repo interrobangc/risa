@@ -30,7 +30,7 @@ import { dirname, join } from "node:path";
 import { withLock } from "../shared/lock.ts";
 import { sessionPidFor } from "./heartbeat.ts";
 import { pidLive, rotatingNow } from "./liveness.ts";
-import { isHeadless, readRecord } from "./record.ts";
+import { launchOf, processIdOf, readRecord } from "./record.ts";
 import type { SessionRecord } from "./record.ts";
 
 /** A conversation the launch held before a clear, or its own in the file it was in before, not yet read to its end. */
@@ -131,11 +131,7 @@ export function runOf(env: NodeJS.ProcessEnv): Run | null {
   return sessions && name && launch && /^[\w-]+$/.test(launch) ? { sessions, name, launch } : null;
 }
 
-/** The launch RECORD is of. */
-export const launchOf = (record: SessionRecord): string =>
-  String(isHeadless(record) ? (record.launchId ?? record.sessionId ?? "") : (record.pid ?? ""));
-/** RECORD's very process, `<launch>.<pid>`: a launch resumed keeps its id under another pid. */
-export const processIdOf = (record: SessionRecord): string => `${launchOf(record)}.${record.pid ?? ""}`;
+export { launchOf, processIdOf };
 
 const fresh = (now: number, program?: string): RunFile => ({
   v: 1,

@@ -9,6 +9,9 @@ export type Prefixes = { prd: string; slice: string; plan: string; hotfix: strin
 /** A refusal's line, or "" for none. */
 type Line = string;
 
+/** How rm ends when it removes nothing for a session of the worktree's, one that is starting, has started or was started again (RISA-5882): no failure, its caller looks again later. */
+export const RM_KEPT = 3;
+
 /** Whether git is asked to repair a worktree's folder: its .git link is lost and git still lists it (asked only then). */
 export const repairAsked = (f: { gitLink: boolean; listed: () => boolean }): boolean =>
   !f.gitLink && f.listed();

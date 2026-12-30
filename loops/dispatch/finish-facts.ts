@@ -25,7 +25,16 @@ import {
 } from "../landing/door.ts";
 import { planFile } from "../planning/door.ts";
 import { oursIn } from "../providers/door.ts";
-import { heartbeatDirOf, readHeartbeats, readRecords, recordLive, sessionsDirFor } from "../sessions/door.ts";
+import {
+  heartbeatDirOf,
+  liveState,
+  processIdOf,
+  readHeartbeats,
+  readRecords,
+  recordLive,
+  sessionsDirFor,
+} from "../sessions/door.ts";
+import type { SessionRecord } from "../sessions/door.ts";
 import { msLeft, withDeadline } from "../shared/deadline.ts";
 import { type CwdsRead, processTable } from "../shared/processes.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
@@ -206,6 +215,12 @@ function workFacts(
   };
 }
 
+/** Which process RECORD's live session is, for the act to end that one alone: `<process>:<pid>`, the pid the one its program's service may have moved it to. */
+function runsAs(record: SessionRecord, live: Parameters<typeof liveState>[1]): string {
+  const now = liveState(record, live);
+  return `${processIdOf(record)}:${now.state === "live" ? now.pid : record.pid}`;
+}
+
 /** The topic's live sessions with their heartbeats, and the live claudes in DIR, its worktree, no record of it names. */
 function sessionsIn(
   topic: string,
@@ -225,6 +240,7 @@ function sessionsIn(
   const sessions = live.map(({ name, record }) => ({
     name,
     pid: Number(record?.pid),
+    runs: runsAs(record as SessionRecord, { ...opts.live, now }),
     heartbeats: readHeartbeats(heartbeatDir, (_, pid) => pid === record?.pid, {
       sessions: (s) => s === name,
     }),

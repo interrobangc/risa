@@ -27,8 +27,9 @@
 //                left with a slot or a row not done (the line that clears it);
 //                null instead when its key (reportKey: topic, reasons, tip) is
 //                in facts.reported, so a kept tip is reported once
-//       act      { end: [the recorded live sessions], rm: true }: only once every
-//                report reason is ruled out
+//       act      { end: [the recorded live sessions], judged: [each as
+//                <session>:<process>:<pid>, for rm to end that process alone],
+//                rm: true }: only once every report reason is ruled out
 //   - finishPick(candidates, { paused, draining, reported }): the dispatcher's one
 //     topic this tick (step-finish.ts): the first in row order whose
 //     decision is act, or a report not yet filed; passing over a standing one, one
@@ -89,8 +90,8 @@ export type FinishFacts = {
   itemsBlocked?: string[];
   /** those of them triaged (RISA-4392): follow-ups awaiting rehome, read as the blocked ones are; left out: none */
   itemsTriaged?: string[];
-  /** the recorded live ones */
-  sessions?: { name: string; pid: number; heartbeats: Heartbeat[] }[];
+  /** the recorded live ones; runs: the process each is, `<process>:<pid>` (finish-facts.ts runsAs) */
+  sessions?: { name: string; pid: number; runs: string; heartbeats: Heartbeat[] }[];
   /** live claude pids in the worktree no record names */
   unrecorded?: number[];
   /** live claude pids no record of the topic names, whose folder couldn't be read: they may work in the worktree */
@@ -110,7 +111,7 @@ export type FinishDecision =
   | { kind: "running" | "clean"; topic: string; why: string }
   | FinishWait
   | { kind: "report"; topic: string; why: string; reasons: Reason[]; key: string }
-  | { kind: "act"; topic: string; why: string; end: string[]; rm: true };
+  | { kind: "act"; topic: string; why: string; end: string[]; judged: string[]; rm: true };
 
 /** The key a report is filed under: once per topic, reasons and tip. */
 export const reportKey = (topic: string, reasons: string[], tip: string | null | undefined) =>
@@ -341,11 +342,12 @@ export function finishDecision(facts: FinishFacts): FinishDecision | null {
     return { kind: "wait", topic, why, waits: [why] };
   }
   const end = (facts.sessions ?? []).map((s) => s.name);
+  const judged = (facts.sessions ?? []).map((s) => `${s.name}:${s.runs}`);
   const tail = facts.tail && facts.tail !== "merged" ? ` (a ${facts.tail} tail)` : "";
   const idle = end.length
     ? `${end.join(", ")} ${end.length === 1 ? "is" : "are"} idle`
     : "no session is live";
-  return { kind: "act", topic, why: `landed${tail}, and ${idle}${notDone}`, end, rm: true };
+  return { kind: "act", topic, why: `landed${tail}, and ${idle}${notDone}`, end, judged, rm: true };
 }
 
 /** The decision as text lines. */

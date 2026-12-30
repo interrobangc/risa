@@ -4,6 +4,7 @@
 #   end-session.sh [<name>]
 #   end-session.sh <name> --twins
 #   end-session.sh [<name>] --after-turn
+#   end-session.sh <name> --judged <process> <pid>
 #
 # With a name (prd-<topic>, plan-<topic>, hotfix-<name>, backlog, recover): the live session its record names.
 # With none, the calling shell's own session: the record of the worktree it is
@@ -31,6 +32,10 @@
 # of its own (this script, --turn-over <process>, its output in <sessions>/<name>.end.log) waits for the
 # turn's end, 3 minutes at most (rotate-facts.ts chat-close), then ends the session by its name,
 # marked as one that ended itself: that process of it alone, never another started, or resumed, under its name.
+#
+# --judged (RISA-5882) is for a caller that judged the session first (commands/rm.sh): it ends that very process alone
+# (record.ts processIdOf), under the pid it ran under then. Exit 3, with nothing ended, when the name is another
+# process's by now, or its service has started it again.
 #
 # A live headless record (RISA-438: a Claude Code background session, named or
 # the caller's own) is never signalled: `headless.ts stop <name>` stops it
@@ -63,9 +68,10 @@ export RISA_SESSIONS_DIR=${RISA_SESSIONS_DIR:-$loops/.sessions}
 wait_secs=${RISA_END_WAIT:-10}
 
 usage="usage: ${prd_cmd} end [<name>] [--after-turn] | end <name> --twins"
-twins="" after_turn="" turn_over=""
+twins="" after_turn="" turn_over="" turn_pid="" judged=""
 if [[ ${2:-} == --twins ]] && (($# == 2)); then twins=1
-elif [[ ${2:-} == --turn-over && ${3:-} =~ ^[A-Za-z0-9_-]+\.[0-9]+$ ]] && (($# == 3)); then turn_over=$3
+elif [[ ${2:-} == --turn-over && ${3:-} =~ ^[A-Za-z0-9_-]+\.[0-9]+$ ]] && (($# == 3)); then turn_over=$3 turn_pid=${3##*.}
+elif [[ ${2:-} == --judged && ${3:-} =~ ^[A-Za-z0-9_-]*\.[0-9]+$ && ${4:-} =~ ^[0-9]+$ ]] && (($# == 4)); then judged=1 turn_over=$3 turn_pid=$4
 elif [[ ${1:-} == --after-turn ]] && (($# == 1)); then after_turn=1; set --
 elif [[ ${2:-} == --after-turn ]] && (($# == 2)); then after_turn=1
 else (($# <= 1)) || die "$usage"; fi
@@ -105,7 +111,7 @@ not_ended() {
 # end is that process's alone (turn_over).
 put_off() {
   [[ -z $end_refused ]] || die "end --after-turn: $end_refused; nothing was ended"
-  turn_over=$end_process
+  turn_over=$end_process turn_pid=${end_process##*.}
   [[ -n $end_later ]] || return 0
   if node -e 'const fd = require("fs").openSync(process.argv[1], "w");
     require("child_process").spawn("bash", process.argv.slice(2), { detached: true, stdio: ["ignore", fd, fd] }).unref()' \
@@ -119,8 +125,12 @@ put_off() {
 }
 # still_same NAME [PID] → refuses when NAME is no longer turn_over's process: its record, or PID.
 still_same() {
-  [[ -z $turn_over ]] || [[ -n $end_found && ${2:-${turn_over##*.}} == "${turn_over##*.}" ]] || {
+  [[ -z $turn_over ]] || [[ -n $end_found && ${2:-$turn_pid} == "$turn_pid" ]] || {
     not_ended
+    [[ -z $judged ]] || {
+      echo "end: $1 is another process's now, not $turn_over's; nothing was ended" >&2
+      exit 3
+    }
     die "end: $1 is another process's now, not $turn_over's; nothing was ended"
   }
 }
@@ -135,7 +145,7 @@ drop_mailbox() {
 # stop_headless NAME → ends NAME's headless session through Claude Code, if live.
 stop_headless() {
   local rc=0
-  node "$bin/sessions/headless.ts" stop "$1" --if-live ${turn_over:+"$turn_over" "${turn_over##*.}"} || rc=$?
+  node "$bin/sessions/headless.ts" stop "$1" --if-live ${turn_over:+"$turn_over" "$turn_pid"} || rc=$?
   ((rc != 4)) || {
     echo "$1 isn't running (its headless session has ended)"
     drop_mailbox "$1"
@@ -144,6 +154,7 @@ stop_headless() {
   # Not stopped, not known to run or not, or only moved to another pid by its service: it goes on.
   ((rc == 0)) || {
     not_ended
+    [[ -z $judged ]] || ((rc != 3)) || exit 3
     exit 1
   }
   drop_mailbox "$1"
@@ -177,7 +188,9 @@ fi
 
 if [[ -n $name ]]; then
   # Its own session, named (the record's pid is this shell's ancestor claude), is marked here too.
-  if [[ -n $turn_over ]]; then
+  if [[ -n $judged ]]; then
+    first_reads named "$name"
+  elif [[ -n $turn_over ]]; then
     node "$bin/sessions/rotate-facts.ts" chat-close "$name" "$turn_over" || true
     first_reads named "$name" --turn-over "$turn_over"
     still_same "$name"

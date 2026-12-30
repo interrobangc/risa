@@ -2,9 +2,13 @@
 // a plain rm started one for each question, about a dozen, and more per side of a cross-repo
 // topic). In order, each refusal ending it with nothing removed:
 //
+// 0. With --judged (the finish of a landed topic, dispatch/finish-act.ts), the start of each session it judged, held
+//    first, so that all below is read, and done, with none opening there (holdSessions).
 // 1. The first refusals (build's rmFirst, build/rm-rules.ts, on what rm-first.ts reads): where the
 //    name's work is, a removal cut off earlier, --replan's combinations, uncommitted changes, an
 //    unsaved plan copy, live slice worktrees, a caller standing inside the worktree.
+//    Then the start of the worktree's session, a slice's too, held for rm as well (RISA-5882): one on its way up, or
+//    that came up since rm began, refuses.
 //    Then what a landing of the branch still has (landingRefusal, RISA-4996): one that runs, or
 //    commits on its own branch that no other holds.
 // 2. A cross-repo topic's sides (landing/cross.ts, RISA-820): each `Repo` of its plan, found on
@@ -18,12 +22,13 @@
 //
 // The lines for the user go to stdout and stderr as they come; the facts rm.sh goes on with are
 // `key=value` lines on fd 3, written only when every check passed. Exit 1: refused (said on
-// stderr), or anything that went wrong here; a git read that ended the script under `set -e` ends
+// stderr), or anything that went wrong here; 3: kept for a session (build's RM_KEPT); a git read that ended the script under `set -e` ends
 // this with git's words and exit. rm.sh removes nothing unless this exits 0. One refusal is the
 // script's to say: `left=<line>` on fd 3 with exit 1, before which it releases what a cut-off
 // removal left.
 //
 // The facts: gone=1, branch=, record=, detached_plan=, slice_merged=true|false, end_self=<pid>,
+// held=<session> (one a start held for rm, which rm.sh lets go), end=<session>:<process>:<pid> (one judged idle, for rm.sh to end),
 // real_dir=, cost_topic=, topic=, home_topic=, slice_record=<a slice's session record>, tail_act=drop|land, mark=1 (the record is marked as
 // being removed), config=<path> or config_unset=1 (the config the later steps take, when the one
 // set goes with the worktree; config_said=<line> what looking for it said), cost=ok|none,
@@ -38,7 +43,8 @@
 // CLI (commands/rm.sh's; never through bin/risa):
 //   node rm-checks.ts --main <main> --loops <its .loops> --dir <worktree> --name <name>
 //     --project <name> --trunk <trunk> --sessions <dir> --prefixes "<prd> <slice> <plan> <hotfix>"
-//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1]
+//     [--force 1] [--keep 1] [--registry 1] [--replan 1] [--planning 1] [--hold <rm's pid>] [--held-by <pid>]
+//     [--judged "<session>[:<process>:<pid>] …"]
 //   node rm-checks.ts side-dirs <project> <home topic> <side topic> <side main>
 //     a cross-repo side's slice folders to remove, one name a line (build's sideDirs)
 //   node rm-checks.ts landing-tree <main> <worktree> <branch> <rm's pid>
@@ -47,6 +53,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { recordOf, rmRules } from "../build/door.ts";
+import type { Judged } from "../sessions/door.ts";
 import { isMain } from "../shared/is-main.mjs";
 import { backlogConfig } from "./backlog-config.ts";
 import { firstFacts, siblingsOf } from "./rm-first.ts";
@@ -243,6 +250,40 @@ async function landingOfBranch(a: Asked, branch: string, gone: boolean): Promise
   return lands || existsSync(treeOf(main, dir)) ? ["landing_tree=1"] : [];
 }
 
+/** Nothing is removed for a session's sake: no failure (build's RM_KEPT). */
+class Kept extends Refused {}
+
+/** What rm holds: the start of each of these sessions, let go by rm.sh, or here when the checks refuse. */
+type Held = { names: string[]; judged: Map<string, Judged | null> | null };
+
+/** --judged's sessions, each as its caller found it: null for one not live. */
+export const judgedOf = (words: string): Map<string, Judged | null> =>
+  new Map(
+    words.split(" ").flatMap((word) => {
+      const [name = "", process, pid] = word.split(":");
+      return name ? [[name, process ? { process, pid: Number(pid) } : null] as const] : [];
+    }),
+  );
+
+/**
+ * Holds the start of each of NAMES for the rm that asked (sessions' holdStart), once each: the `end=` lines of those
+ * judged idle that are still up. ENDSELF: the pid of the session that called rm from inside. One that can't be held keeps the worktree.
+ */
+async function holdSessions(a: Asked, held: Held, names: string[], endSelf = ""): Promise<string[]> {
+  const pid = Number(a.hold);
+  const left = names.filter((n) => n && !held.names.includes(n));
+  if (!pid || !left.length) return [];
+  const { holdStart } = await import("../sessions/door.ts");
+  return left.flatMap((name) => {
+    const judged = held.judged ? (held.judged.get(name) ?? null) : undefined;
+    const from = Number(a["held-by"]) || undefined;
+    const got = holdStart(a.sessions ?? "", name, pid, { from, judged, own: Number(endSelf) || undefined });
+    if ("why" in got) throw new Kept(`rm: ${got.why}; nothing was removed`);
+    held.names.push(name);
+    return got.live && judged ? [`end=${name}:${judged.process}:${judged.pid}`] : [];
+  });
+}
+
 /** A refusal before which what a cut-off removal left is released: rm.sh's to do, then to say. */
 class Left extends Error {}
 
@@ -260,14 +301,29 @@ function chooseConfig(main: string): { facts: string[]; fault: unknown } {
   }
 }
 
-/** Every check, in order; the facts' lines. Throws Refused, Left or Ended. HERE: the folder rm was called from. */
+/** Every check, in order; the facts' lines. Throws Refused, Left or Ended, what it held let go. HERE: the folder rm was called from. */
 export async function runChecks(a: Asked, here: string): Promise<string[]> {
+  const held: Held = { names: [], judged: a.judged === undefined ? null : judgedOf(a.judged) };
+  try {
+    return await allChecks(a, here, held);
+  } catch (e) {
+    if (held.names.length) {
+      const { letGoStart } = await import("../sessions/door.ts");
+      for (const name of held.names)
+        letGoStart(a.sessions ?? "", name, Number(a.hold), Number(a["held-by"]) || undefined);
+    }
+    throw e;
+  }
+}
+
+async function allChecks(a: Asked, here: string, held: Held): Promise<string[]> {
   const { main = "", dir = "", project = "", sessions = "" } = a;
   const [prd = "", slice = "", plan = "", hotfix = ""] = (a.prefixes ?? "").split(" ");
   const env = { ...process.env };
   const { facts, fault } = chooseConfig(main);
   process.chdir(main);
   const rules = rmRules();
+  facts.push(...(await holdSessions(a, held, [...(held.judged?.keys() ?? [])])));
   const first = rules.rmFirst(
     firstFacts({
       asked: a,
@@ -279,6 +335,8 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
   );
   if ("refuse" in first) throw first.left ? new Left(first.refuse) : new Refused(first.refuse);
   const { checks, branch, gone, record } = first;
+  const sliceRecord = branch.startsWith(slice) ? recordOf(a.name ?? "") : "";
+  facts.push(...(await holdSessions(a, held, [record, sliceRecord], first.endSelf)));
   facts.push(...(await landingOfBranch(a, branch, gone)));
   if (checks.says) console.log(checks.says);
   // What the checks below read of the worktree, as rm.sh handed it before.
@@ -310,7 +368,8 @@ export async function runChecks(a: Asked, here: string): Promise<string[]> {
     `cost_topic=${hub === "none" ? "" : first.costTopic}`,
     `topic=${topic}`,
     `home_topic=${first.homeTopic}`,
-    ...(branch.startsWith(slice) ? [`slice_record=${recordOf(a.name ?? "")}`] : []),
+    ...(sliceRecord ? [`slice_record=${sliceRecord}`] : []),
+    ...held.names.map((n) => `held=${n}`),
     `tail_act=${rules.tailAct(tail)}`,
     ...(rules.marksRemoving({ gone, record, state: () => state }) ? ["mark=1"] : []),
     ...(await repointOf(env, main, first.realDir)),
@@ -366,6 +425,6 @@ if (isMain(import.meta.url)) {
           ? e.message
           : `rm: the checks before the removal failed (${message(e)}); nothing was removed`,
       );
-    process.exitCode = e instanceof Ended ? e.status : 1;
+    process.exitCode = e instanceof Ended ? e.status : e instanceof Kept ? rmRules().RM_KEPT : 1;
   }
 }

@@ -246,7 +246,7 @@ export function actOnFinish(
     if (d.kind === "report" && did.filed) filed.push(d.key);
     if (d.kind === "act" && !did.ok) filed.push(failedKey(d.topic, picked.tip));
     const [first, ...rest] = (did.report ?? "").split("\n");
-    say(`finish: ${first}${did.filed ? "" : " (its report wasn't filed)"}`);
+    say(`finish: ${first}${did.filed || did.kept ? "" : " (its report wasn't filed)"}`);
     for (const l of rest) say(`  ${l}`);
   }
   if (filed.length || kept.length !== reported.length)
@@ -256,7 +256,7 @@ export function actOnFinish(
   return picked !== null;
 }
 
-/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
+/** Finishes the first of CANDIDATES that NEXT gives, and the one after a report that couldn't be filed, or a topic kept for a session that came up there: it is tried again next tick, and holds up none behind it (RISA-5585). Returns whether it acted. */
 export function finishFirst(
   next: (left: Candidate[]) => Candidate | null,
   { candidates, reported }: { candidates: Candidate[]; reported: string[] },
@@ -266,14 +266,14 @@ export function finishFirst(
   let left = candidates;
   for (;;) {
     const picked = next(left);
-    let unfiled = false;
+    let again = false;
     const finish: StepDoor["finish"] = (d, name) => {
       const did = door.finish(d, name);
-      unfiled = d.kind === "report" && !did.filed;
+      again = did.kept || (d.kind === "report" && !did.filed);
       return did;
     };
     const acted = actOnFinish(picked, { candidates, reported }, { ...door, finish }, say);
-    if (!picked || !unfiled) return acted || left !== candidates;
+    if (!picked || !again) return acted || left !== candidates;
     left = left.slice(left.findIndex((c) => c.topic === picked.topic) + 1);
   }
 }

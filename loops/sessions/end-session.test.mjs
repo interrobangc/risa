@@ -374,6 +374,9 @@ describe("end-session.sh", () => {
     expect([after?.selfEnded, after?.idleEnd, after?.bye]).toEqual([undefined, undefined, undefined]);
     const stop = [join(main, "loops/sessions/headless.ts"), "stop", "prd-own", was];
     expect([await start(process.execPath, [...stop, String(gone.pid)]).done, stopped()]).toEqual([3, false]);
+    // One judged by its caller (rm.sh), under the pid it ran under then: exit 3, never taken for a failed end (RISA-5882).
+    const judged = await end(["prd-own", "--judged", was, String(gone.pid)]);
+    expect([judged.status, stopped()], judged.out).toEqual([3, false]);
     // A replacement names the pid it found the session live under.
     expect([await start(process.execPath, [...stop, String(s.pid)]).done, stopped()]).toEqual([0, true]);
   });

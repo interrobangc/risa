@@ -2,7 +2,7 @@
 // The cases run in turn on one checkout. Every node start is seconds on a busy Mac, so only what a
 // case tests is one: the backlog's rows are read and seeded in-process, and the starts share a
 // compile cache (RISA-4580).
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { add, addRow, parse, render, rowsOf, withRows } from "../test-support/backlog-text.ts";
@@ -19,13 +19,13 @@ import {
   startSession,
 } from "../test-support/finish-fixture.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 // The hook limit follows the load as this file starts, not only as the run did.
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
 const compileCache = useCompileCache();
 
-const TOPICS = ["doc", "code", "dirty"];
+const TOPICS = ["doc", "code", "dirty", "late"];
 
 let root, main, loops, state, env;
 /** @type {(() => void)[]} */
@@ -116,6 +116,20 @@ describe("prd finish", () => {
     expect(reports).toHaveLength(1);
     expect(JSON.stringify(reports[0])).toMatch(/ended prd-doc; removed doc/);
     expect(JSON.stringify(reports[0])).toContain("Marked doc done in the PRD registry");
+  });
+
+  it("keeps a topic whose session is starting as its worktree would go, and files no report (RISA-5882)", () => {
+    landedTopic("late", { "docs/late.md": "# Late\n" });
+    const claim = join(loops, ".sessions", "prd-late.pending");
+    const { pid } = spawnGroup("sleep", ["600"], { stdio: "ignore" });
+    writeFileSync(claim, JSON.stringify({ pid, started: new Date().toISOString() }));
+    const r = finish(["late", "--json"]);
+    expect(r.status, `${r.stdout}\n${r.stderr}`).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ ok: true, kept: true, ended: [], filed: false });
+    expect(existsSync(join(loops, "late"))).toBe(true);
+    expect(filedFor("late")).toEqual([]);
+    rmSync(claim);
+    expect(rm("late").status).toBe(0);
   });
 
   it.each([
