@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Other changes
+
+- **A session's turns that can't be sent no longer hold back what is said later:** one turns file the hub refused at every try kept the rest of its conversation out of the console for good, with only a log line. After ten minutes the later files go on without it, its project gets a report a day that names the file, and its turns are still stored once they can be. On a machine put back to an older release, the files set aside by this one stay unsent until a newer one runs there again. A project does nothing (RISA-6070)
+
 ## v0.63.1
 
 ### Other changes
