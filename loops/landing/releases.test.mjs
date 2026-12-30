@@ -276,6 +276,62 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     const items = () => [{ id: "BAKE-4", commit: back }];
     expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items })).toEqual(["BAKE-4"]);
     expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS })).toEqual([]);
+    // Undone itself, that work is gone; the undoing undone, it is back; and so by turns.
+    for (const left of [[], ["BAKE-4"], [], ["BAKE-4"]]) {
+      git(["revert", "--no-edit", "HEAD"]);
+      expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items })).toEqual(left);
+    }
+  });
+
+  it("counts such a revert of a commit that names no item too, and takes one back by an id of four characters up", () => {
+    const { git, commit } = newRepo();
+    const glaze = commit("feat(oven): glaze");
+    const back = commit(`revert(oven): remove glaze (BAKE-4)\n\nThis reverts commit ${glaze}.`);
+    const removal = () => [{ id: "BAKE-4", commit: back }];
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items: removal })).toEqual(["BAKE-4"]);
+    const fix = commit("fix(oven): crust, naming no item");
+    const items = () => [{ id: "BAKE-2", commit: fix.slice(0, 6) }];
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items })).toEqual(["BAKE-2"]);
+    commit(`fix: the crust as it was\n\nThis reverts commit ${fix.slice(0, 6)}.`);
+    expect(itemsBetween("v0.1.0", "HEAD", { git, ids: IDS, items })).toEqual([]);
+  });
+
+  it("leaves a landing's own words out too, once a revert takes back its item by name", () => {
+    const { git, commit } = newRepo();
+    const now = () => workBetween("v0.1.0", "HEAD", { git, ids: IDS }).messages.join("\n");
+    git(["checkout", "-q", "-b", "side"]);
+    commit("feat(oven)!: a hotter crust");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "feat(oven)!: land the crust (BAKE-2)", "side"]);
+    expect(now()).toContain("feat(oven)!: land the crust");
+    commit("revert(oven): withdraw the crust (BAKE-2)");
+    commit("fix(oven): a milder crust (BAKE-2)");
+    expect(now()).not.toContain("feat(oven)!");
+    expect(now()).toContain("a milder crust");
+  });
+
+  it("counts a landing on the remote trunk that dev-sync merged into the local one", () => {
+    const { git, commit } = newRepo();
+    git(["checkout", "-q", "-b", "side"]);
+    commit("feat(shop): a page");
+    git(["checkout", "-q", "-b", "remote", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "feat(shop): land the page (BAKE-5)", "side"]);
+    git(["checkout", "-q", "main"]);
+    commit("docs: a local note");
+    git(["merge", "-q", "--no-ff", "-m", "chore(dev): merge origin/main after a GitHub merge", "remote"]);
+    const { named } = workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    expect(named.get("BAKE-5")?.landing).toBe(true);
+  });
+
+  it("reads one tip, though the branch moves on meanwhile", () => {
+    const { git, commit } = newRepo();
+    commit("fix(oven): rise (BAKE-3)");
+    const moving = (/** @type {string[]} */ args) => {
+      const out = git(args);
+      if (args[0] === "log" || args[0] === "rev-parse") commit("fix(oven): later (BAKE-9)");
+      return out;
+    };
+    expect(itemsBetween("v0.1.0", "main", { git: moving, ids: IDS })).toEqual(["BAKE-3"]);
   });
 
   it("knows an item by its commit's id as short as git makes them", () => {
@@ -332,20 +388,31 @@ describe("itemsBetween past a revert (RISA-5673)", () => {
     const quoting = commit("docs: such a commit ends (BAKE-10)\n\nBacklog-Tool: add");
     expect(workBetween("v0.1.0", "HEAD", { git, ids: IDS }).commits).toContain(quoting);
     git(["reset", "-q", "--hard", "HEAD^"]);
-    // The trunk's own commits stay, though the branch merged them in changing nothing.
-    git(["checkout", "-q", "side"]);
-    git(["merge", "-q", "--no-ff", "-s", "ours", "-m", "chore: merge main", "main"]);
-    git(["checkout", "-q", "main"]);
-    expect(now()).toEqual(["BAKE-3"]);
     // More work on that branch, landed as usual: git brings that alone.
     git(["checkout", "-q", "side"]);
-    git(["reset", "-q", "--hard", "HEAD^"]);
     commit("fix(oven): a second wait (BAKE-9)");
     git(["checkout", "-q", "main"]);
     git(["merge", "-q", "--no-ff", "-m", "fix(oven): land it", "side"]);
     expect(now()).toEqual(["BAKE-3", "BAKE-9"]);
     git(["cherry-pick", fix]);
     expect(now()).toEqual(["BAKE-3", "BAKE-9", "BAKE-6"]);
+  });
+
+  it("keeps the trunk's own commits where a branch that had their change already merged them in, then landed", () => {
+    const { git, commit } = newRepo();
+    git(["branch", "side"]);
+    const rise = commit("fix(oven): rise (BAKE-3)");
+    git(["checkout", "-q", "side"]);
+    git(["cherry-pick", rise]);
+    git(["commit", "-q", "--amend", "-m", "fix(oven): rise, on the branch"]);
+    git(["merge", "-q", "--no-ff", "-m", "chore: merge main", "main"]);
+    expect(git(["rev-parse", "HEAD^{tree}"])).toBe(git(["rev-parse", "HEAD^1^{tree}"]));
+    commit("fix(oven): a second wait (BAKE-9)");
+    git(["checkout", "-q", "main"]);
+    git(["merge", "-q", "--no-ff", "-m", "fix(oven): land it", "side"]);
+    const { named, commits } = workBetween("v0.1.0", "HEAD", { git, ids: IDS });
+    expect([...named.keys()].sort()).toEqual(["BAKE-3", "BAKE-9"]);
+    expect(commits).toContain(rise);
   });
 });
 
