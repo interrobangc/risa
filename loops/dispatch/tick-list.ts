@@ -91,8 +91,6 @@ export type Results = {
   opens: StartAccount;
   accountState: KeepOpenFacts;
   lead: LeadNow;
-  /** Whether the answers given on other machines were read. */
-  answersRead: boolean;
   /** The landed topics to finish. */
   landed: Candidate[];
   /** The pick's facts. */
@@ -211,6 +209,7 @@ const BEFORE: Line<Taken, Results>[] = [
     held: "lead",
   },
   { name: "machine move", step: machineMoveStep, takes: ({ given }) => ({ list: given.releases }) },
+  { name: "tag proposal", step: tagProposalStep, takes: nothing },
   {
     name: "move notice",
     step: noticeStep,
@@ -235,14 +234,7 @@ const PICK: Line<Taken, Results>[] = [
       const fleet = fleetLead(t);
       return fleet?.answersStep ? { fleet } : null;
     },
-    as: "answersRead",
     held: "lead",
-  },
-  {
-    name: "tag proposal",
-    step: tagProposalStep,
-    // With no door to them, none can wait.
-    takes: (t) => ({ answersRead: !fleetLead(t)?.answersStep || t.results.answersRead === true }),
   },
   {
     name: "ranks",

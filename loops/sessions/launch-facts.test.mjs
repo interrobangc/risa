@@ -118,28 +118,30 @@ describe("a session's launch", () => {
   });
 
   it("tells a background coordinator past its limit, by the settings it is started with (RISA-4767)", () => {
-    const pid = 99_999_999;
-    const launch = gather("coordinator", { background: true });
+    const sessions = join(root, "watched", ".sessions");
+    mkdirSync(sessions, { recursive: true });
+    const launch = gather("coordinator", { background: true, sessions });
     const s = launchSettings(launch, /** @type {any} */ (env), { background: true });
+    // The record a background launch leaves: the hook knows its session by the launch's id, as it has no pid.
     const at = new Date().toISOString();
-    writeFileSync(join(root, "coordinator.json"), JSON.stringify({ pid, kind: "coordinator", started: at }));
-    const transcript = join(root, "coordinator.jsonl");
-    const usage = { input_tokens: 900_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
     writeFileSync(
-      transcript,
-      `${JSON.stringify({ type: "assistant", message: { model: "claude-opus-5-6", usage } })}\n`,
+      join(sessions, "coordinator.json"),
+      JSON.stringify({
+        ...{ pid: 99_999_999, kind: "coordinator", started: at },
+        ...{ headless: true, launchId: "l1", sessionId: "s1" },
+      }),
     );
+    const transcript = join(root, "watched", "coordinator.jsonl");
+    const usage = { input_tokens: 900_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+    const message = { model: "claude-opus-5-6", usage };
+    writeFileSync(transcript, `${JSON.stringify({ type: "assistant", message })}\n`);
+    const event = { hook_event_name: "PostToolUse", session_id: "s1", transcript_path: transcript };
     const said = commands(s, "PostToolUse").map(
       (/** @type {string} */ command) =>
         runGroup("sh", ["-c", command], {
           encoding: "utf8",
-          input: JSON.stringify({ hook_event_name: "PostToolUse", transcript_path: transcript }),
-          env: {
-            ...launch.env,
-            ...s.env,
-            PATH: process.env.PATH,
-            RISA_SESSION_PID: String(pid),
-          },
+          input: JSON.stringify(event),
+          env: { ...launch.env, ...s.env, PATH: process.env.PATH },
         }).stdout,
     );
     expect(said.join("\n")).toMatch(/additionalContext/);

@@ -208,34 +208,31 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
  * The tag proposal (self-healing-3): Risa's own repo, on its lead, with the work switch on; its answer first (a
  * yes goes to the live coordinator, else a ship task request), then a new proposal.
  */
-/** After the other machines' answers, ANSWERSREAD whether those were read: a yes that waits there is no question to withdraw. */
-export const tagProposalStep: Step<{ answersRead: boolean }, void> = {
+export const tagProposalStep: Step<object, void> = {
   name: "tag proposal",
   runs: ({ dryRun, notLead, hubDown }) => !dryRun && !notLead && !hubDown,
   fails: "throws",
-  step(facts, { answersRead }, say) {
+  step(facts, _earlier, say) {
     const { p, g, env } = facts;
     if (workOffWhy(g.facts.work) || !tagHere(env)) return;
     const { update } = stepDoor(facts);
     const given = { env, out: say, asker: DISPATCH_SESSION, update };
     answerStep(p, g, { ...given, startGraceMs: START_GRACE_MS, signal: facts.handed.signalReport });
-    tagStep(p, { ...g, state: readState(p.state) }, { ...given, answersRead });
+    tagStep(p, { ...g, state: readState(p.state) }, given);
   },
 };
 
-/** The answers given on other machines (attention's answersStep), applied before the pick, so this tick's sees them. Returns whether they were read. */
-export const otherAnswersStep: Step<{ fleet: FleetDigest }, boolean> = {
+/** The answers given on other machines (attention's answersStep), applied before the pick, so this tick's sees them. */
+export const otherAnswersStep: Step<{ fleet: FleetDigest }, void> = {
   name: "fleet",
   runs: ({ hubDown, notLead }) => !hubDown && !notLead,
   fails: "said",
   step({ p, g, env, mode }, { fleet }, say) {
     const target = fleet.targetOf(loadConfig({ env }).config, env);
-    // No store: no answer waits in one.
-    if (!target) return true;
+    if (!target) return;
     const { store, project } = target;
     const r = fleet.answersStep({ store, project, asksDir: p.asks, now: g.facts.now, dryRun: mode.dryRun });
     r.lines.forEach(say);
     if (r.applied) g.facts.asks = listAsks(p.asks, { owed: isLateCard });
-    return !r.unread;
   },
 };

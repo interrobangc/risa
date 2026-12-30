@@ -11,9 +11,7 @@
 //   no session                            the lead
 //
 // In a project that shares the main backlog chat (agent-roles-2) a row for `backlog` is one for `coordinator`
-// (readerOf), a `keep` one too: it is judged as any other row for the coordinator, wherever it was sent. Not one
-// this project's own coordinator sent while its own backlog session is still live here, as the chat closes: that
-// session reads it. Ended before it did, the row comes back to its sender, who is shown it (sentBySelf; RISA-5878).
+// (readerOf), a `keep` one too: it is judged as any other row for the coordinator, wherever it was sent.
 //
 // A row nobody took in SESSION_KEEP_MS is dropped by the lead, when it is for a named session or is a `keep`
 // row; one for `backlog`, `coordinator` or no session is never dropped: it waits for its reader.
@@ -25,13 +23,7 @@ export const SESSION_KEEP_MS = 24 * 60 * 60_000;
 export const STANDING = new Set(["backlog", "coordinator"]);
 
 /** A row as the decision reads it. */
-export type Row = {
-  session?: string | null;
-  keep?: boolean;
-  to?: string;
-  from?: { project?: string; machine?: string; session?: string | null };
-  sentAt?: string;
-};
+export type Row = { session?: string | null; keep?: boolean; from?: { machine?: string }; sentAt?: string };
 
 /** Whether ROW is addressed to a recorded session other than the backlog. */
 export const forSession = (m: Row | null | undefined): boolean =>
@@ -57,17 +49,8 @@ export const ALONE: Where = { lead: true, holderOf: () => null, shared: false };
 export const readerOf = (row: Row, { shared }: Pick<Where, "shared">): string | null =>
   shared && row.session === "backlog" ? "coordinator" : (row.session ?? null);
 
-/**
- * ROW as its reader's, LIVE the sessions live here: one sent on to the coordinator is no longer kept for its
- * sender's machine, and this project's own coordinator's to a backlog session live here stays that one's.
- */
-export function forReader<R extends Row>(
-  row: R,
-  where: Pick<Where, "shared">,
-  live: ReadonlySet<string> = new Set(),
-): R {
-  const own = row.from?.session === "coordinator" && row.from.project === row.to;
-  if (row.session === "backlog" && own && live.has("backlog")) return row;
+/** ROW as its reader's: one sent on to the coordinator is no longer kept for its sender's machine. */
+export function forReader<R extends Row>(row: R, where: Pick<Where, "shared">): R {
   const session = readerOf(row, where);
   return session === (row.session ?? null) ? row : { ...row, session, keep: false };
 }
