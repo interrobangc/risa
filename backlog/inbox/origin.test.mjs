@@ -201,7 +201,7 @@ describe("inbox add", () => {
     put(repo, { [INBOX]: BASE_INBOX.replace("## Questions\n", "## Questions\n\n- Typed here\n") });
     const r = cli(["inbox", "add", "question", "Who", "sees", "the", "notes?"]);
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toContain("dev-sync: fast-forwarded dev");
+    expect(r.err).toEqual(lineWith("dev-sync: ", "fast-forwarded"));
     expect(git("rev-parse", "dev")).toBe(gitIn(origin, "rev-parse", "dev"));
     expect(read()).toContain("- Who sees the notes?");
     expect(read()).toContain("- Typed here");
@@ -221,7 +221,7 @@ describe("inbox add", () => {
     chmodSync(join(bin, "git"), 0o755);
     const r = cli(["inbox", "add", "bug", "Foo"], { PATH: `${bin}:${process.env.PATH}` });
     expect(r.status, r.err).toBe(0);
-    expect(r.err).toContain("dev-sync: fast-forwarded dev");
+    expect(r.err).toEqual(lineWith("dev-sync: ", "fast-forwarded"));
     // A read's key: its subcommand and what it names, -C and flags dropped (a flags-only read keeps them).
     const keys = readFileSync(log, "utf8")
       .trim()
@@ -269,7 +269,7 @@ describe("inbox add", () => {
     expect(r.status, r.err).toBe(0);
     expect(r.err).toEqual(lineWith(/\b1\b/, /\bdev\b/));
     expect(gitIn(origin, "rev-parse", "dev^")).toBe(local);
-    expect(r.err).toContain("dev-sync: fast-forwarded");
+    expect(r.err).toEqual(lineWith("dev-sync: ", "fast-forwarded"));
     expect(git("rev-parse", "dev")).toBe(gitIn(origin, "rev-parse", "dev"));
   });
 
@@ -281,7 +281,7 @@ describe("inbox add", () => {
     expect(r.err).toContain("your own");
     expect(gitIn(origin, "rev-parse", "dev^")).toBe(tip);
     expect(spawnSync("git", ["-C", origin, "merge-base", "--is-ancestor", mine, "dev"]).status).not.toBe(0);
-    expect(r.err).toContain("dev-sync: merged origin/dev");
+    expect(r.err).toEqual(lineWith("dev-sync: ", "merged", "origin/dev"));
     expect(git("rev-list", "--parents", "-n", "1", "dev").split(" ")).toHaveLength(3);
     expect(git("show", `dev:${INBOX}`)).toContain("- Print the medication list");
   });
@@ -496,7 +496,7 @@ describe("the pickup and the listing", () => {
     const r = cli(["ingest"], {}, script);
     expect(r.status, r.err).toBe(0);
     expect(r.err).not.toMatch(/pickup skipped/);
-    expect(r.err).toContain("dev-sync: fast-forwarded dev");
+    expect(r.err).toEqual(lineWith("dev-sync: ", "fast-forwarded"));
     expect(r.out).toMatch(/B-\d+ +question +Pushed from the phone/);
     expect(gitIn(rel, "rev-parse", "dev")).toBe(relHead);
     expect(gitIn(rel, "status", "--porcelain")).toBe("");

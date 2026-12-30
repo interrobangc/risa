@@ -133,7 +133,7 @@ describe("the verdict", () => {
     // Not handed: the commits stay open.
     const kept = byeVerdict(hotfix());
     expect(kept.clean).toBe(false);
-    expect(kept.open.map((o) => o.what)).toEqual(["unpushed commits"]);
+    expect(kept.open.map((o) => o.what)).toEqual([expect.stringContaining("unpushed")]);
 
     // Handed with uncommitted files: those stay open.
     const dirty = byeVerdict(
@@ -143,7 +143,7 @@ describe("the verdict", () => {
       }),
     );
     expect(dirty.clean).toBe(false);
-    expect(dirty.open.map((o) => o.what)).toEqual(["uncommitted work"]);
+    expect(dirty.open.map((o) => o.what)).toEqual([expect.stringContaining("uncommitted")]);
     expect(dirty.handed).toEqual(["hotfix/x"]);
   });
 

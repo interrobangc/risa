@@ -114,7 +114,7 @@ describe("the loader", () => {
         ],
       }),
     ).toEqual([
-      "repos.0.extra: unknown key",
+      lineWith("repos.0.extra: ", "unknown"),
       lineWith("repos.0.path: "),
       lineWith("repos.0.work: "),
       lineWith("repos.1.claudeConfigDir: "),
@@ -167,10 +167,10 @@ describe("the usage lines (RISA-1402)", () => {
         usage: { hold: {}, drain: { fiveHour: 0, weekly: 100.5, daily: 90 }, stop: { fiveHour: "99" } },
       }),
     ).toEqual([
-      "usage.hold: unknown key",
+      lineWith("usage.hold: ", "unknown"),
       lineWith("usage.drain.fiveHour: ", "100"),
       lineWith("usage.drain.weekly: ", "100"),
-      "usage.drain.daily: unknown key",
+      lineWith("usage.drain.daily: ", "unknown"),
       lineWith("usage.stop.fiveHour: ", "100"),
     ]);
     expect(machineProblems({ repos, usage: { stop: [] } })).toEqual([lineWith("usage.stop: ")]);
@@ -199,7 +199,7 @@ describe("the sessions' permission mode (RISA-1391)", () => {
       lineWith(/^sessions\.permissionMode: /, "auto"),
     ]);
     expect(machineProblems({ repos: [], sessions: { mode: "auto" } })).toEqual([
-      "sessions.mode: unknown key",
+      lineWith("sessions.mode: ", "unknown"),
     ]);
     expect(machineProblems({ repos: [], sessions: "auto" })).toEqual([lineWith(/^sessions: /)]);
   });
@@ -275,7 +275,7 @@ describe("accounts", () => {
   });
 
   it("names one entry, a duplicate name, a relative folder and an unknown key", () => {
-    const list = "accounts: must be a list of at least two accounts ({ name, dir })";
+    const list = lineWith(/^accounts: /, "two");
     expect(machineProblems({ repos, accounts: [two[0]] })).toEqual([list]);
     expect(machineProblems({ repos, accounts: {} })).toEqual([list]);
     expect(
@@ -293,7 +293,7 @@ describe("accounts", () => {
     ).toEqual([
       lineWith("accounts.1.name: ", "main"),
       lineWith("accounts.2.dir: "),
-      "accounts.3.plan: unknown key",
+      lineWith("accounts.3.plan: ", "unknown"),
       lineWith("accounts.4.name: "),
       lineWith("accounts.5: "),
     ]);
@@ -637,7 +637,7 @@ describe("the git floor", () => {
     chmodSync(join(dir, "git"), 0o755);
     return { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` };
   };
-  const OLD = "git: 2.24.3 is older than 2.28; Risa needs git 2.28 or newer (git init -b)";
+  const OLD = lineWith(/^git: /, "2.24.3", "2.28");
 
   it("2.28 is the floor; an older or unreadable version is too old", () => {
     expect(GIT_FLOOR).toBe("2.28");
@@ -661,7 +661,8 @@ describe("the git floor", () => {
     const old = check("2.24.3");
     expect(old.status).toBe(2);
     expect(old.stdout).toBe("");
-    expect(old.stderr).toBe(`${OLD}\n`);
+    expect(old.stderr).toMatch(/^.*\n$/);
+    expect(old.stderr).toEqual(OLD);
     const ok = check("2.28.0");
     expect(ok.status).toBe(0);
     expect(ok.stderr).toBe("");
@@ -704,7 +705,7 @@ describe("the git floor", () => {
   });
 
   it("the test run's global setup throws the one line on an old git and returns on 2.28", () => {
-    expect(() => checkGit(stubGit("2.24.3"))).toThrow(new Error(OLD));
+    expect(() => checkGit(stubGit("2.24.3"))).toThrow(OLD);
     expect(checkGit(stubGit("2.28.0"))).toBeUndefined();
   });
 });

@@ -81,7 +81,9 @@ describe("the project-data check", () => {
   });
 
   it("names a path the config names that is missing", () => {
-    expect(problems(repo({ "work/inbox.md": null }))).toEqual(["work/inbox.md: missing (paths.inbox)"]);
+    expect(problems(repo({ "work/inbox.md": null }))).toEqual([
+      lineWith("work/inbox.md: ", "missing", "paths.inbox"),
+    ]);
   });
 
   it("skips the backlog and archive paths while the planning store holds them, else names them", () => {
@@ -91,15 +93,15 @@ describe("the project-data check", () => {
       JSON.stringify({ ...SAMPLE, inbox: group });
     expect(problems(repo({ ...gone, "risa.json": config({ ...inbox, planning: true }) }))).toEqual([]);
     expect(problems(repo({ ...gone, "risa.json": config(inbox) }))).toEqual([
-      "work/backlog.md: missing (paths.backlog)",
-      "work/archive.md: missing (paths.archive)",
+      lineWith("work/backlog.md: ", "missing", "paths.backlog"),
+      lineWith("work/archive.md: ", "missing", "paths.archive"),
     ]);
   });
 
   it("names a tier data problem", () => {
     const { refPrefix: _, ...broken } = TIERS;
     expect(problems(repo({ "tools/tiers.json": JSON.stringify(broken) }))).toEqual([
-      "tools/tiers.json: refPrefix: missing",
+      lineWith("tools/tiers.json: ", "refPrefix", "missing"),
     ]);
   });
 
@@ -129,7 +131,7 @@ describe("the project-data check", () => {
       lineWith(/^handbook\/extra\.md: /),
     ]);
     expect(problems(repo({ "handbook/roles/lead.md": null }))).toEqual([
-      "handbook/roles/lead.md: missing (roles.orchestrator.replacement)",
+      lineWith("handbook/roles/lead.md: ", "missing", "roles.orchestrator.replacement"),
     ]);
   });
 
@@ -201,7 +203,7 @@ describe("the project-data check on a preferences doc the planning store holds",
   it("names nothing about the doc and doesn't throw with a store it can't fetch and no fetched copy, while the brief throws", () => {
     const { main, env, config, check } = planned({ make: false });
     expect(check()).toEqual([]);
-    expect(() => readRules(main, fixRules, config, { env })).toThrow(/couldn't read the store/);
+    expect(() => readRules(main, fixRules, config, { env })).toThrow(/couldn't read\b/);
   });
 
   it("names the missing doc as today without inbox.planning", () => {
@@ -253,7 +255,7 @@ describe("project-check.mjs", () => {
 
   it("prints ok and exits 0 on the repo's own config, else the lines, a count and exit 1", () => {
     const good = cli(repo());
-    expect(good).toMatchObject({ status: 0, stdout: "project-check: ok\n" });
+    expect(good).toMatchObject({ status: 0, stdout: expect.stringMatching(/\bok\n$/) });
     const bad = cli(repo({ "work/inbox.md": null }));
     expect(bad.status).toBe(1);
     expect(bad.stdout).toMatch(/^work\/inbox\.md: .*\(paths\.inbox\)\nproject-check: 1 .*\n$/);

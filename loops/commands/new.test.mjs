@@ -28,6 +28,7 @@ import { useCompileCache } from "../test-support/compile-cache.ts";
 import { PLAN, SLICE_2, git, makeRepo, newShEnv, runNewSh } from "../test-support/new-sh-fixture.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The cases' node starts share one compile cache (CI's own where it set one): a start is a dozen of
 // them, half of each one's CPU spent compiling (RISA-5599).
@@ -118,7 +119,7 @@ describe("commands/new.sh slice and the committed plan", () => {
       const r = kind === "plan" ? prdSh(kind, topic) : newSh("--no-stack", kind, topic);
       expect(r.status, r.out).toBe(0);
       if (kind === "plan") {
-        expect(r.out).toContain("Start its planning session");
+        expect(r.out).toContain("planning session");
         expect(branch(`plan/${topic}`)).not.toBe("");
       }
       expect(r.out).not.toMatch(/pull|new store topic/);
@@ -163,7 +164,7 @@ describe("commands/new.sh slice and the committed plan", () => {
       expect(r.status, r.out).toBe(0);
       expect(r.stdout).toMatch(line);
       // Only that command's lines, not the whole text.
-      expect(r.stdout).not.toContain("See what's going on");
+      expect(r.stdout.match(/^ {4}[a-z][\w-]*/gm)?.filter((c) => c.trim() !== args[0])).toEqual([]);
       expect(r.out).not.toContain("refused");
     }
     expect(heads()).toBe(before.heads);
@@ -272,7 +273,7 @@ describe("commands/new.sh slice and the committed plan", () => {
               `load 48(?=.*over 16\\b)(?=.*\\blw-${n}\\b)(?=.*without waiting)(?=.*RISA_SLICE_LOAD_WAIT=0)`,
             ),
           );
-          expect(r.out).not.toMatch(/waiting up to \d+s before|for the load after/);
+          expect(r.out).not.toMatch(/waiting up to|Gave up/);
           expect(existsSync(join(loops, `lw-${n}`))).toBe(true);
           // A launch that fails leaves the slice to the caller's agent, and new.sh at exit 0.
           expect(r.out).toMatch(/^headless launch failed: /m);
@@ -344,16 +345,16 @@ describe("commands/new.sh slice and the committed plan", () => {
     writeFileSync(plan, "## Slice 1: G\n\nStack: no · Reads: none · Tests: unit\n");
     git(main, "branch", "prd/g", "dev");
     const start = (extra) => runNewSh(main, { ...env, ...extra }, ["--plan-file", plan, "slice", "g", "1"]);
-    const refused = (extra, line) => {
+    const refused = (extra, ...names) => {
       const r = start(extra);
       expect(r.status, r.out).toBe(1);
-      expect(r.out).toContain(line);
+      expect(r.out).toEqual(lineWith(...names));
       expect(branch("slice/g/1")).toBe("");
     };
 
     const watch = join(root, "watch-broken");
     mkdirSync(join(watch, "g/redo.jsonl"), { recursive: true });
-    refused({ RISA_WATCH_DIR: watch }, "couldn't read slice g-1's rerun model (build/redo-log.ts model)");
+    refused({ RISA_WATCH_DIR: watch }, "g-1", "build/redo-log.ts model");
 
     const usage = join(root, "usage-limited");
     mkdirSync(usage);
@@ -365,7 +366,7 @@ describe("commands/new.sh slice and the committed plan", () => {
         windows: { fiveHour: { percent: 99.7, at: at(Date.now()), resetsAt: at(Date.now() + 3_600_000) } },
       }),
     );
-    refused({ RISA_USAGE_DIR: usage }, "refused: slice g-1: usage is limited: 5h 99.7%");
+    refused({ RISA_USAGE_DIR: usage }, "refused: ", "g-1", "limited", "5h 99.7%");
   });
 
   describe("a topic flagged replan (RISA-998)", () => {
@@ -413,7 +414,7 @@ Intro.
         const before = { heads: heads(), dirs: loopsDirs(), leases: leases() };
         const r = newSlice("r", 1);
         expect(r.status, r.out).toBe(1);
-        expect(r.out).toContain("refused: can't tell whether r ");
+        expect(r.out).toEqual(lineWith("refused: can't tell", /\br\b/));
         expect(heads()).toBe(before.heads);
         expect(loopsDirs()).toEqual(before.dirs);
         expect(leases()).toEqual(before.leases);

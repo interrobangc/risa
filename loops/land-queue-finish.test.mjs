@@ -26,6 +26,7 @@ import {
   GH_RUNS,
   usePreparedLandRepo,
 } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 // What every case starts from, made once for the file: the stubs, and the quarantine list
 // committed and pushed to origin's dev.
@@ -193,10 +194,8 @@ wait`,
     expect(r.status, out(r)).toBe(0);
     expect(r.stdout).not.toContain("committed too soon");
     expect(rc("x"), said("x")).toBe(0);
-    expect(said("x")).toContain("the quarantine commit for B-1 is still owed: into the landing queue for it");
-    expect(said("x")).toContain(
-      "prd/throwaway-x joined fixture's landing queue at place 1 (head: prd/throwaway-other)",
-    );
+    expect(said("x")).toEqual(lineWith("B-1", "still owed"));
+    expect(said("x")).toEqual(lineWith("prd/throwaway-x", "place 1", "head: prd/throwaway-other"));
     const at = snapshot();
     expect(at.map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
     expect(at[0].hot).toBe(false);

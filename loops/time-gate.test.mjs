@@ -128,8 +128,8 @@ describe("timeGate", () => {
         lineWith(/^Time gate quick: /, "6m40s (400 s)", "not judged", "10 on 10 cores"),
       );
     }
-    expect(at(25, 4).lines[0]).toEqual(lineWith("load 25 at the start", "4 at the end"));
-    expect(at(null, 4).lines[0]).toEqual(lineWith("load unread at the start", "4 at the end"));
+    expect(at(25, 4).lines[0]).toEqual(lineWith(/\bload 25\b.*start/, /\b4\b.*\bend\b/));
+    expect(at(null, 4).lines[0]).toEqual(lineWith(/\bload unread\b.*start/, /\b4\b.*\bend\b/));
   });
 
   it("is unjudged with no loads at all, and scales the quiet load per core", () => {

@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { addRow, renderTable } from "../test-support/backlog-text.ts";
 import { cardSection } from "../planning/door.ts";
 import { roleOfPrompt } from "../roles/door.ts";
+import { FLAVORS, flavorLine, PACKS, poolOf } from "../roles/persona.ts";
 import { renderPrompts, renderSections } from "../test-support/prompt-render.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
@@ -57,13 +58,21 @@ describe("what the standing roles decide alone", () => {
       (outs.get("coordinator") ?? "").split("\n").find((l) => l.startsWith(`- **${head}`)) ?? "";
     expect(line("Yours:**")).toContain("rank");
     expect(line("Yours:**")).not.toContain("budget");
-    expect(line("The user's, on their order alone:**")).toContain("budget");
+    expect(line("The user's")).toContain("budget");
   });
 });
 
 const run = (/** @type {string} */ key) =>
   /** @type {{ code: number, out: string, err: string }} */ (runs.get(key));
-const FLAVOR = /^- You are .+: let a light touch/m;
+/** Each persona's flavor line as its role's prompt prints it, any flavor's: which of them OUT wears. */
+const LINES = new Set(
+  FLAVORS.flatMap((flavor) =>
+    Object.keys(PACKS[flavor].roles).flatMap((role) =>
+      poolOf(role, flavor).map((p) => flavorLine(role, p, flavor)),
+    ),
+  ),
+);
+const worn = (/** @type {string} */ out) => [...LINES].filter((l) => out.split("\n").includes(l));
 
 // Neither role has a handbook (role-docs, RISA-2088): each prompt writes its own bye
 // checks in place, never the backlog handbook's, and keeps bye's run-then-ask steps.
@@ -83,7 +92,7 @@ describe("prompt.sh researcher", () => {
     expect(code).toBe(0);
     expect(out).toContain("`risa research`");
     expect(out).toMatch(/\bno `risa backlog`/);
-    expect(out).toMatch(FLAVOR);
+    expect(worn(out)).toHaveLength(1);
   });
 
   it("quotes a brief's From the user lines; an empty brief refuses", () => {
@@ -105,7 +114,7 @@ describe("prompt.sh task", () => {
     expect(out).toMatch(/\bnever\b[^.]*`risa rotate --self`/);
     expect(out).toContain("`risa ask --topic ship-v1 --report");
     expect(out).toContain("`risa bye`");
-    expect(out).not.toMatch(FLAVOR);
+    expect(worn(out)).toEqual([]);
     expect(out).toContain(QUOTE);
   });
 

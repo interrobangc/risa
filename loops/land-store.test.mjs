@@ -8,12 +8,16 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cloneName } from "./store/private-store-read.ts";
 import { storeFor } from "./store/private-store-write.ts";
 import { root, repo, config, git, commit, useLandHub, useLandRepo } from "./test-support/land-fixture.mjs";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 useLandRepo();
 useLandHub();
 
@@ -103,7 +107,7 @@ describe("landing/land.sh on a store topic", () => {
     expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
     const r = run(...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("Marked throwaway-x done in the PRD registry");
+    expect(r.stdout).toEqual(lineWith("Marked", "throwaway-x", "done"));
     expect(set()).toBe("throwaway-x flags=done\n");
     const [name, ...more] = reports();
     expect(more).toEqual([]);
@@ -112,7 +116,7 @@ describe("landing/land.sh on a store topic", () => {
     expect(text).toMatch(/^# Landed: The store's title\n/);
     expect(text).toContain(`as \`${git("rev-parse", "--short", "dev")}\``);
     expect(toTest()).toEqual([]);
-    expect(r.stdout).toContain(`landing report: ${name} (inbox store) · open: `);
+    expect(r.stdout).toEqual(lineWith(name, "inbox store"));
     expect(r.stdout).toContain(`landings show ${name}`);
     expect(readdirSync(join(home, ".risa"))).toEqual([]);
     expect(readdirSync(join(root, "clones"))).toContain(cloneName(join(root, "store.git")));
@@ -126,8 +130,7 @@ describe("landing/land.sh on a store topic", () => {
     const [name] = reports();
     const r = run("--resume", "prd/throwaway-x");
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain(`landing report: ${name} (inbox store)`);
-    expect(r.stdout).toContain("(already written)");
+    expect(r.stdout).toEqual(lineWith(name, "inbox store", "already written"));
     expect(reports()).toEqual([name]);
     expect(toTest()).toEqual([]);
   });
@@ -139,11 +142,11 @@ describe("landing/land.sh on a store topic", () => {
     renameSync(join(root, "store.git"), join(root, "store-gone.git"));
     const r = run(...LAND);
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain("couldn't write the landing report to the store");
+    expect(r.stdout).toEqual(lineWith("couldn't", "landing report", "store"));
     const [file, ...more] = toTest();
     expect(more).toEqual([]);
     expect(readFileSync(join(repo, "to-test", file), "utf8")).toMatch(/^# Landed: The store's title\n/);
-    expect(r.stdout).toContain(`to-test file: ${join(repo, "to-test", file)}`);
+    expect(r.stdout).toContain(join(repo, "to-test", file));
   });
 
   // One repo, no landing: each run refuses or has nothing to do.
@@ -151,15 +154,13 @@ describe("landing/land.sh on a store topic", () => {
     const wt = worktree("plan/throwaway-x", "plan-throwaway-x");
     const off = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
     expect(off.status).not.toBe(0);
-    expect(off.stderr).toContain("nothing to land: plan/throwaway-x has no commits that dev lacks");
+    expect(off.stderr).toEqual(lineWith("nothing to land", "plan/throwaway-x", "dev"));
 
     storeTopic(PLAN("| 1 | 1 | not started | |"));
     expect(backlog(wt, "plans", "pull", "throwaway-x").status).toBe(0);
     let r = run("plan/throwaway-x", "-m", "docs(throwaway-x): t");
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stdout).toContain(
-      "Landed already: throwaway-x's plan is in the store, and plan/throwaway-x has nothing more to land",
-    );
+    expect(r.stdout).toEqual(lineWith("Landed already", "plan/throwaway-x"));
     expect(r.stdout).toMatch(/^Landed /m);
 
     writeFileSync(join(wt, "plans", "throwaway-x-plan.md"), PLAN("| 1 | 1 | in progress | |"));

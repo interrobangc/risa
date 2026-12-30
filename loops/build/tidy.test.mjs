@@ -57,7 +57,7 @@ describe("worktrees", () => {
       worktrees: [
         slice,
         { ...slice, name: "t-2", branch: "slice/t/2", dirty: true },
-        { ...slice, name: "t-3", branch: "slice/t/3", busy: "its dev server is running" },
+        { ...slice, name: "t-3", branch: "slice/t/3", busy: "port 5175" },
       ],
     });
     expect(safe).toEqual([
@@ -70,7 +70,7 @@ describe("worktrees", () => {
     ]);
     expect(kept.map((k) => [k.target, k.why])).toEqual([
       ["t-2", expect.stringMatching(/uncommitted/)],
-      ["t-3", expect.stringContaining("its dev server is running")],
+      ["t-3", expect.stringContaining("port 5175")],
     ]);
     expect(ask).toEqual([]);
   });
@@ -95,7 +95,7 @@ describe("worktrees", () => {
         plan,
         { ...plan, name: "plan-u", branch: "plan/u" },
         { ...plan, name: "plan-v", branch: "plan/v", dirty: true },
-        { ...plan, name: "plan-w", branch: "plan/w", busy: "a process is working in it (pid 9)" },
+        { ...plan, name: "plan-w", branch: "plan/w", busy: "pid 9" },
       ],
       sessions: [live],
     });
@@ -521,11 +521,11 @@ describe("output", () => {
       branches: [{ name: "slice/t/5", worktree: false, parent: "prd/t", merged: false }],
     });
     const text = formatTidy(lists);
-    expect(text).toMatch(/^Safe to remove \(pnpm prd tidy --yes\):\n {2}worktree +t-1 \(/);
-    expect(text).toMatch(/^To ask about .*\n {2}branch +slice\/t\/5 \(/m);
+    expect(text).toMatch(/^Safe\b.*pnpm prd tidy --yes.*\n {2}worktree +t-1 \(/);
+    expect(text).toMatch(/^To ask\b.*\n {2}branch +slice\/t\/5 \(/m);
     expect(text).toMatch(/^Kept:\n {2}worktree +t-2 \(.*uncommitted changes\)$/m);
     const none = formatTidy({ safe: [], ask: [], kept: [] });
-    expect(none).toMatch(/^Safe to remove: nothing[^]*^To ask about: nothing/m);
+    expect(none).toMatch(/^Safe\b.*\bnothing\b[^]*^To ask\b.*\bnothing\b/m);
     expect(none).not.toContain("Kept");
     const [head, ...asks] = reportText(lists.ask).split("\n");
     expect(head).toMatch(/\b1 thing\b/);
@@ -577,7 +577,7 @@ describe("branches still carrying planning files (RISA-1236)", () => {
 
 describe("sliceHeld", () => {
   it("holds a merged slice while a run is out, GitHub can't be read, or its wave hasn't landed", () => {
-    expect(sliceHeld({ runs: null, landed: true })).toContain("GitHub can't be read");
+    expect(sliceHeld({ runs: null, landed: true })).toContain("GitHub");
     expect(sliceHeld({ runs: ["unit on prd/t"], landed: true })).toContain("unit on prd/t");
     expect(sliceHeld({ runs: [], landed: false })).toContain("hasn't landed");
     expect(sliceHeld({ runs: [], landed: true })).toBeUndefined();

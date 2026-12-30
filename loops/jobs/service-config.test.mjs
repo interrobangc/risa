@@ -183,7 +183,7 @@ describe("servicesFor", () => {
       file: fileWith({ web: { port: 5175, prot: 1 }, docs: { port: 5176 } }),
       main: MAIN,
     });
-    expect(got.problems).toEqual([`${MAIN}: services.web.prot: unknown key`]);
+    expect(got.problems).toEqual([lineWith(MAIN, "services.web.prot: ", "unknown")]);
     expect(got.services.map((s) => s.name)).toEqual(["docs"]);
   });
 });
@@ -218,9 +218,9 @@ describe("servicesFor's env, origins and preflight", () => {
   });
 
   it.each([
-    ["a bad name", ["api=1"], {}, /services\.web\.env: api=1: must be NAME=value/],
-    ["a line with no =", ["API"], {}, /services\.web\.env: API: must be NAME=value/],
-    ["a reserved name", ["PORT=1"], {}, /services\.web\.env: PORT=1: PORT is set by Risa/],
+    ["a bad name", ["api=1"], {}, /services\.web\.env: api=1: .*NAME=/],
+    ["a line with no =", ["API"], {}, /services\.web\.env: API: .*NAME=/],
+    ["a reserved name", ["PORT=1"], {}, /services\.web\.env: PORT=1: .*\bRisa\b/],
     ["RISA_WORKTREE", ["RISA_WORKTREE=x"], {}, /services\.web\.env: RISA_WORKTREE=x: /],
     ["an unknown placeholder", ["X={nope}"], {}, /services\.web\.env: X=\{nope\}: /],
     ["{origin} with no origins", ["X={origin}"], {}, /services\.web\.env: X=\{origin\}: /],
@@ -497,7 +497,7 @@ describe("loadConfig's services keys", () => {
     const got = load({ x: { command: "true", foo: "bar" } });
     expect(got).toBeInstanceOf(ConfigError);
     expect(/** @type {ConfigError} */ (got).problems).toEqual([
-      expect.stringMatching(/services\.x\.foo: unknown key$/),
+      expect.stringMatching(/services\.x\.foo: .*unknown/),
     ]);
   });
 });

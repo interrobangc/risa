@@ -18,6 +18,7 @@ import { archiveAsks } from "../attention/tidy.ts";
 import { toolCmd } from "../config/config.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
 import { isLateCard } from "../planning/door.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 vi.mock("./ask-facts.ts", async (real) => {
   const m = /** @type {typeof import("./ask-facts.ts")} */ (await real());
@@ -281,16 +282,16 @@ describe("each option or pair asks refuses, changing nothing", () => {
     ["an option with no value", ["--relayed"], "--relayed"],
     ["--cards without --archived", ["--cards"], "go with --archived"],
     ["--topic without --archived", ["--topic", "demo"], "go with --archived"],
-    ["--move with a flag", ["--move", "--json"], "--move takes no other option"],
-    ["--move with a valued option", ["--move", "--show", "a1"], "--move takes no other option"],
-    ["--pushed without --relayed", ["--pushed"], "--pushed goes with --relayed"],
-    ["--reports without --relay", ["--reports"], "--reports goes with --relay"],
-    ["--shown without --done", ["--shown"], "--shown goes with --done"],
-    ["--shown with --done and an id", ["--done", "a1", "--shown"], "--shown goes with --done"],
-    ["--done alone", ["--done"], "--done needs an id"],
+    ["--move with a flag", ["--move", "--json"], ["--move", "no other"]],
+    ["--move with a valued option", ["--move", "--show", "a1"], ["--move", "no other"]],
+    ["--pushed without --relayed", ["--pushed"], ["--pushed", "--relayed"]],
+    ["--reports without --relay", ["--reports"], ["--reports", /--relay\b/]],
+    ["--shown without --done", ["--shown"], ["--shown", "--done"]],
+    ["--shown with --done and an id", ["--done", "a1", "--shown"], ["--shown", "--done"]],
+    ["--done alone", ["--done"], ["--done", /\bid\b/]],
     ["--done --shown with no batch shown", ["--done", "--shown"], "no batch shown"],
     ["--show of no ask", ["--show", "a9"], "no ask a9"],
-    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator is live"],
+    ["--to-coordinator with none live", ["--to-coordinator", "a1"], "no coordinator"],
   ])("%s", async (_, args, why) => {
     vi.stubEnv("RISA_ASKS_DIR", dir);
     vi.stubEnv("RISA_SESSIONS_DIR", join(dir, "..", "sessions"));
@@ -301,7 +302,7 @@ describe("each option or pair asks refuses, changing nothing", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(asks(args)).rejects.toThrow("exit 1");
     expect(exit).toHaveBeenCalledTimes(1);
-    expect(String(err.mock.calls[0]?.[0])).toContain(why);
+    expect(err.mock.calls[0]?.[0]).toEqual(lineWith(...[why].flat()));
     expect(getAsk(dir, before.id)).toEqual(before);
   });
 });

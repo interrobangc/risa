@@ -322,7 +322,7 @@ describe("the dispatcher's part", () => {
     writeFileSync(serviceHost().fileOf(label(), true), "");
     const out = await printed();
     dispatcherSays(out, "stopped", " dispatch");
-    expect(out).not.toContain("a tab of its own");
+    expect(out).not.toContain("tab of its");
   });
 
   it("prints its three states: stopped, running, paused and why", async () => {
@@ -644,7 +644,7 @@ describe("the workers part", () => {
       ],
       usual: (q) => (q.kind === "check" && q.mode === "slice" && q.branchKind === "slice" ? usual : null),
     });
-    expect(out).toMatch(/^WORKERS \(age, usual time, state\)$/m);
+    expect(out).toMatch(/^WORKERS\b/m);
     expect(out).toMatch(/^lease check 1 +topic-3 +pnpm check \(slice\) +20m +usual 10m +held, slow$/m);
     expect(out).toMatch(/^lease check queued +other-1 +pnpm check \(quick\) +2m +usual - +waiting$/m);
     expect(out).toMatch(/^lease browser 2 +topic-3 +roundtrip +3m +usual - +held$/m);
@@ -1132,20 +1132,29 @@ describe("the link part (RISA-1316)", () => {
 });
 
 describe("status --short (RISA-1322)", () => {
+  // The heading as `status` prints it, which --short finds the workers' rows by.
+  const lease = { kind: "check", slot: "1", worktree: "x-1", command: "pnpm check", started: 0, live: true };
+  const [HEADING] = workersPart({
+    facts: [],
+    commands: [],
+    leases: [lease],
+    usual: () => null,
+    now: 90_000,
+  }).split("\n");
   const FULL = [
-    "DISPATCHER: dead (pid 4242 gone; no clean stop): restart it with pnpm prd dispatch --restart",
+    "DISPATCHER: dead (pid 4242)",
     "last: 2026-11-21T11:00:00Z start alpha",
     "",
-    "SESSIONS (ended over a day ago left out)",
+    "SESSIONS",
     "prd-alpha  prd  live  3h  run-through  managed",
     "",
-    "WORKERS (age, usual time, state)",
+    HEADING,
     "lease check 1    alpha-2  pnpm check (slice)  40m  usual 9m  held, slow",
     "lease check 2    alpha-3  pnpm check (slice)  2m   usual 9m  held",
     "command          prd-beta  pnpm prd land      5m   usual 4m  running",
     "agent 1234abcd   alpha-2  prd-alpha           3h   usual 1h  active, slow",
     "",
-    "RISA: installed v0.6.0 is newer than the linked v0.5.7: ln -sf …",
+    "RISA: v0.6.0 over v0.5.7",
     "status: asks skipped after 15s",
     "",
   ].join("\n");
@@ -1158,10 +1167,10 @@ describe("status --short (RISA-1322)", () => {
       ),
     ).toEqual([
       "PRD worktrees: 1 of 4 · slices in flight: 2 · sessions live: 2",
-      "DISPATCHER: dead (pid 4242 gone; no clean stop): restart it with pnpm prd dispatch --restart",
+      "DISPATCHER: dead (pid 4242)",
       "stuck: prd-alpha for 45m (ask a7)",
       expect.stringMatching(/lease check 1 +alpha-2 +pnpm check \(slice\) +40m +usual 9m +held, slow$/),
-      "RISA: installed v0.6.0 is newer than the linked v0.5.7: ln -sf …",
+      "RISA: v0.6.0 over v0.5.7",
       "status: asks skipped after 15s",
       "",
     ]);

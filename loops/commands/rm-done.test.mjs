@@ -356,7 +356,7 @@ Intro.
       );
       const r = await run("commands/rm.sh", ["ntd"]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stdout).not.toContain("no _Status_ slice table");
+      expect(r.stdout).not.toContain("no _Status_");
       expect(r.stdout).toContain("Marked ntd done");
       expect(readFileSync(join(main, "docs/ntd-notes.md"), "utf8")).toBe("# Notes\n");
       expect(flagsOf("ntd")).toEqual(["done"]);

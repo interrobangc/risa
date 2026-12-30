@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { brakeNotice } from "../../ci/brake-notice.mjs";
 import { createNotice } from "../attention/door.ts";
@@ -16,8 +16,12 @@ import {
   out,
   useGateRepos,
 } from "../test-support/land-gate-fixture.mjs";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const gate = useGateRepos();
 const QUARANTINED = "web/flaky.test.ts\tflaky one\tB-5\n";
@@ -80,14 +84,10 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       devMoves(g);
       const r = await g.land({ requested: g.verdict("green") }, [], logged(g));
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(
-        /has moved since prd\/throwaway-x last synced \(the merge with (origin\/)?dev conflicts\): run `.+ sync --force`/,
-      );
+      expect(r.stderr).toEqual(lineWith("moved", "prd/throwaway-x", /\bdev conflicts/, " sync --force`"));
       // On the PR path a synced tip must reach the PR and its review, or the next
       // land refuses on a stale PR head (RISA-1600).
-      expect(r.stderr).toMatch(
-        /sync --force` in .+, then `.+ pr throwaway-x` .+`.+ review throwaway-x --wait`/,
-      );
+      expect(r.stderr).toEqual(lineWith(" sync --force`", " pr throwaway-x`", " review throwaway-x --wait`"));
       expect(asked(g)).toBe("");
       expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
       expect(g.merged()).toBe(false);
@@ -102,10 +102,10 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       });
       const braked = await g.land({ requested: g.verdict("green") }, [], logged(g));
       expect(braked.status).not.toBe(0);
-      expect(braked.stderr).toMatch(
-        /has moved since prd\/throwaway-x last synced \(a dev-brake notice is live: dev brake B-9/,
+      expect(braked.stderr).toEqual(
+        lineWith("moved", "prd/throwaway-x", "dev-brake notice", "dev brake B-9"),
       );
-      expect(braked.stderr).not.toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(braked.stderr).not.toContain("dev conflicts");
       expect(asked(g)).toBe("");
       expect(g.merged()).toBe(false);
     });
@@ -138,11 +138,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       const braked = { ...g.on(g.verdict("brake", { commit: dev }), dev), requested: g.verdict("green") };
       const r = await g.land(braked, [], unsyncedEnv(g));
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toMatch(
-        new RegExp(
-          `has moved since prd/throwaway-x last synced \\(CI reads a brake on dev's tip ${dev.slice(0, 8)}\\)`,
-        ),
-      );
+      expect(r.stderr).toEqual(lineWith("moved", "prd/throwaway-x", "reads a brake", dev.slice(0, 8)));
       expect(asked(g)).not.toContain(g.tip);
       expect(asked(g)).not.toContain("--branch");
       expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
@@ -151,7 +147,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       const unbraked = await g.land({ requested: g.verdict("green") }, [], unsyncedEnv(g));
       expect(unbraked.status, out(unbraked)).toBe(0);
       expect(asked(g)).toContain(`--commit ${g.tip}`);
-      expect(unbraked.stdout).toContain("landed on an unsynced tip");
+      expect(unbraked.stdout).toEqual(lineWith("landed", "unsynced tip"));
     });
 
     // RISA-1628: a skip-merge sync took dev's quarantine list as its own commit, and dev
@@ -180,7 +176,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       devMoves(g);
       const refused = await g.land({ requested: g.verdict("green") }, [], logged(g));
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toMatch(/the merge with (origin\/)?dev conflicts/);
+      expect(refused.stderr).toContain("dev conflicts");
       expect(asked(g)).toBe("");
       expect(g.merged()).toBe(false);
 
@@ -192,8 +188,8 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
         PR_HEAD_REMOTE: "1",
       });
       expect(r.status, out(r)).toBe(0);
-      expect(out(r)).not.toMatch(/the merge with (origin\/)?dev conflicts/);
-      expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
+      expect(out(r)).not.toContain("dev conflicts");
+      expect(r.stdout).toEqual(lineWith("changed CI lists", "prd/throwaway-x", "quarantine.txt"));
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
       expect(g.git("show", "prd/throwaway-x:quarantine.txt")).toBe(g.git("show", "dev:quarantine.txt"));
     });
@@ -213,7 +209,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
         PR_HEAD_REMOTE: "1",
       });
       expect(r.status, out(r)).toBe(0);
-      expect(r.stdout).toContain("dev changed CI lists prd/throwaway-x took from it (quarantine.txt)");
+      expect(r.stdout).toEqual(lineWith("changed CI lists", "prd/throwaway-x", "quarantine.txt"));
       expect(r.stdout).toContain("land syncs prd/throwaway-x");
       expect(g.git("show", "prd/throwaway-x:quarantine.txt")).toBe(g.git("show", "dev:quarantine.txt"));
       expect(r.stdout).toContain("Landed prd/throwaway-x");
@@ -275,8 +271,8 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       g.git("fetch", "-q", "--no-write-fetch-head", join(g.root, "origin.git"), `dev:${moved}`);
       g.git("merge", "-q", "--ff-only", moved);
       expect(await code, log).not.toBe(0);
-      expect(log).toContain("moved under the gate (the merge with");
-      expect(log).toMatch(/last synced \(the merge with (origin\/)?dev conflicts\)/);
+      expect(log).toEqual(lineWith("moved", "merge", "stopping its run"));
+      expect(log).toEqual(lineWith("last synced", "dev conflicts"));
       expect(readFileSync(cancels, "utf8").trim()).toBe("902");
       expect(g.merged()).toBe(false);
     });

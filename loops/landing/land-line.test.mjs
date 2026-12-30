@@ -157,7 +157,7 @@ describe("the line as landing asks for it", () => {
       throw new HubDown("the hub at postgres://fleet:***@100.64.0.9/fleet doesn't answer");
     };
     const dead = { ...live, call: down };
-    const wording = /fixture's landing queue .*hub can't be asked/;
+    const wording = lineWith("fixture", "hub can't be asked");
     await expect(enter({ ...dead, branch: "prd/rye", machine: "galley", log: quiet })).rejects.toThrow(
       QueueDown,
     );
@@ -180,7 +180,7 @@ describe("the line as landing asks for it", () => {
     });
     expect(code).toBe(75);
     expect(placeTries).toBe(1);
-    expect(err.join("\n")).toMatch(wording);
+    expect(err.join("\n")).toEqual(wording);
 
     const never = (op) => {
       throw new Error(`the hub was called: ${op}`);
@@ -300,7 +300,7 @@ echo "after=$(cat b.out)"`,
       dir,
       `c=$("$1" "$2" enter --branch prd/oats 2>/dev/null) || exit 9
 "$1" "$2" enter --branch prd/barley >d.out 2>/dev/null & p=$!
-noted() { grep -q 'prd/oats (land) on galley is past the cap as head' queue.json && grep -q '"branch": "prd/barley"' queue.json; }
+noted() { grep -q 'prd/oats.*galley.*past the cap' queue.json && grep -q '"branch": "prd/barley"' queue.json; }
 ${waitUntil("noted", "note of the head past the cap", "queue.json")}
 kill $p
 wait $p

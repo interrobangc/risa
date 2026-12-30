@@ -9,6 +9,7 @@ import { promptRepo } from "./prompt-fixture.ts";
 import { promptSources } from "../commands/prompt-sources.ts";
 import { slicePrompt } from "./slice-prompt.ts";
 import { queuePlace, startLimits, startReading, waitAtStart, waitForSlot } from "./slot-wait.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const PLAN =
   "# Plan: T\n\n## Slice 1: A\n\nStack: no · Reads: none · Tests: unit\n\n## Slice 2: B\n\nStack: no · Reads: none · Tests: unit · Model: tiny\n";
@@ -115,7 +116,7 @@ it("isn't asked for by a start that holds a slot already, nor by a slice its pla
   );
   expect(held.sections).toContain("continue");
   await expect(slicePrompt(["T", "2", "--continue"], env, promptSources)).rejects.toThrow(
-    "slice 2: Model must be",
+    lineWith("slice 2", "Model"),
   );
   await slicePrompt(["T", "1"], env, promptSources);
   expect(said).toEqual([]);

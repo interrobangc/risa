@@ -345,8 +345,8 @@ describe("a session's pause needs the user's word (RISA-2636, RISA-5748)", () =>
       pause: "",
       order: "p7",
     });
-    expect(() => parse(["--resume", "--order", "p7"])).toThrow("--order goes with --pause");
-    expect(() => parse(["--pause", "--resume", "--order", "p7"])).toThrow("--order goes with --pause");
+    expect(() => parse(["--resume", "--order", "p7"])).toThrow(lineWith("--order", "--pause"));
+    expect(() => parse(["--pause", "--resume", "--order", "p7"])).toThrow(lineWith("--order", "--pause"));
     expect(() => parse(["--pause", "--order", "hold it"])).toThrow("--order takes");
   });
 });

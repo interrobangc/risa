@@ -29,6 +29,9 @@ import { lineWith } from "./test-support/line-with.ts";
 
 useLeaseFixture();
 
+/** P says that both KIND slots are taken and that it waits. */
+const waitsBehind = (p, kind = "check") => new RegExp(`\\b2 ${kind}\\b.*\\bwaiting\\b`).test(p.err);
+
 describe("a short check takes its own slot past long holders (RISA-1561)", SLOW, () => {
   // The check kind's defaults (2 shared slots, 1 for short checks, short under 180 s) in a root of its own.
   const setup = async () => {
@@ -41,7 +44,7 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
     expect(short.err).toEqual(lineWith(/\b2 shared\b/, "1m00s", "3m00s", "lease 3"));
     // A long taker waits: the short checks' slot isn't for it.
     const long = start(["hold", "check", "--label", "long waiter"], { ...extra, [EXPECT_VAR]: "600" });
-    await until(() => long.err.includes("All 2 check leases are taken; waiting"));
+    await until(() => waitsBehind(long));
     // A second short taker waits for the short slot or a shared one.
     const second = start(["hold", "check", "--label", "short two"], { ...extra, [EXPECT_VAR]: "30" });
     await until(() => second.err.includes("Expected wait"));
@@ -90,7 +93,7 @@ describe("a short check takes its own slot past long holders (RISA-1561)", SLOW,
       [EXPECT_VAR]: "60",
     });
     const edge = start(["hold", "check", "--label", "edge"], { ...extra, [EXPECT_VAR]: "180" });
-    await until(() => [off, edge].every((p) => p.err.includes("All 2 check leases are taken; waiting")));
+    await until(() => [off, edge].every((p) => waitsBehind(p)));
     await sleep(POLLS);
     expect(holdLine(off)).toBeNull();
     expect(holdLine(edge)).toBeNull();
@@ -147,8 +150,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
   // The stubbed load: 8 cores, load 4 leaves half free; load 4.5 rounds up to 5 busy.
   const IDLE = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.00" };
   const BUSY = { RISA_LEASE_CORES: "8", RISA_LEASE_LOAD: "4.50" };
-  const LOAD_FREE =
-    /2 shared check leases are taken .*leaves (\d+) of 8 cores free: took load-free check slot (\d+)\./;
+  const LOAD_FREE = /\b2 shared check\b.*\b(\d+) of 8 cores\b.*\bload-free check slot (\d+)\b/;
   const fill = async (name, load = IDLE) => {
     const extra = { [ROOT_VAR]: join(root, name, "leases") };
     const held = await holdAll("check", ["one", "two"], { ...extra, ...load });
@@ -174,7 +176,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     expect(holders).toMatch(/lease 3 \(load-free extra\): \S+: three /);
     // The fifth (long) waits: four is the most; a short one takes its own slot, numbered after them all.
     const fifth = start(["hold", "check", "--label", "five"], { ...extra, ...IDLE });
-    await until(() => fifth.err.includes("All 2 check leases are taken; waiting"));
+    await until(() => waitsBehind(fifth));
     const short = await hold("check", "short", { ...extra, ...IDLE, [EXPECT_VAR]: "60" });
     expect(short.n).toBe(5);
     expect(short.err).toEqual(lineWith("lease 5", "short"));
@@ -192,7 +194,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     const { extra, held } = await fill("load-busy", BUSY);
     const busy = start(["hold", "check", "--label", "busy"], { ...extra, ...BUSY });
     const capped = { ...extra, ...IDLE, RISA_CHECK_SLOTS_MAX: "3" };
-    await until(() => busy.err.includes("All 2 check leases are taken; waiting"));
+    await until(() => waitsBehind(busy));
     await sleep(POLLS);
     expect(holdLine(busy)).toBeNull();
     expect(existsSync(join(extra[ROOT_VAR], "check", "3"))).toBe(false);
@@ -202,7 +204,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     const third = await hold("check", "three", capped);
     expect(third.n).toBe(3);
     const fourth = start(["hold", "check", "--label", "four"], capped);
-    await until(() => fourth.err.includes("All 2 check leases are taken; waiting"));
+    await until(() => waitsBehind(fourth));
     await sleep(POLLS);
     expect(holdLine(fourth)).toBeNull();
     expect(existsSync(join(extra[ROOT_VAR], "check", "4"))).toBe(false);
@@ -213,7 +215,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
       RISA_CHECK_SLOTS_MAX: "1",
       RISA_CHECK_SHORT_SLOTS: "0",
     });
-    await until(() => low.err.includes("All 2 check leases are taken; waiting"));
+    await until(() => waitsBehind(low));
     await end([...held, third, fourth, low]);
   });
 
@@ -225,9 +227,9 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
       ...BUSY,
       [PRIORITY_VAR]: "1",
     });
-    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    await until(() => land.err.includes("ahead of slice"));
     const slice = start(["hold", "check", "--label", "slice check"], { ...extra, ...IDLE });
-    await until(() => slice.err.includes("Yielding to a landing's check: "));
+    await until(() => slice.err.includes("Yielding"));
     await sleep(POLLS);
     expect(holdLine(slice)).toBeNull();
     expect(existsSync(join(extra[ROOT_VAR], "check", "3"))).toBe(false);
@@ -255,7 +257,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     const third = await hold("check", "three", capped);
     expect(third.n).toBe(3);
     expect(third.err).toEqual(lineWith("stale", "lease 3", "wt-dead: dead"));
-    expect(third.err).toMatch(/took load-free check slot 3\./);
+    expect(third.err).toMatch(/\bload-free check slot 3\b/);
     await end([...held, third]);
   });
 
@@ -263,7 +265,7 @@ describe("a check takes a load-free slot while the machine has cores to spare (R
     const extra = { [ROOT_VAR]: join(root, "load-browser", "leases"), ...IDLE, RISA_CHECK_SLOTS_MAX: "4" };
     const held = await holdAll("browser", ["one", "two"], extra);
     const third = start(["hold", "browser", "--label", "three"], extra);
-    await until(() => third.err.includes("All 2 browser leases are taken; waiting"));
+    await until(() => waitsBehind(third, "browser"));
     await sleep(POLLS);
     expect(holdLine(third)).toBeNull();
     expect(existsSync(join(extra[ROOT_VAR], "browser", "3"))).toBe(false);

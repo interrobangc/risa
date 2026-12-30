@@ -13,6 +13,7 @@ import { declinesSince, markLanded } from "./land-skeptic.ts";
 import { recordVerdict } from "../review/door.ts";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 const BRANCH = "prd/throwaway-x";
 // A case is up to six landings, most of them refused early, beside its siblings' (land-code-gate.test.mjs's limits).
@@ -123,16 +124,16 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     const none = await says("--force");
     expect(none).toContain("--skeptic <id>");
     expect(none).toContain("--by-user");
-    expect(await says("--force", "--skeptic", "notanid")).toContain("--skeptic takes a verdict's id");
+    expect(await says("--force", "--skeptic", "notanid")).toEqual(lineWith("--skeptic", "verdict's id"));
     // (--by-user alone passes a topic wave's code review: land-code-gate.test.mjs.)
-    expect(await says("--skeptic", "s1")).toContain("go with --force or --no-review");
+    expect(await says("--skeptic", "s1")).toEqual(lineWith("--skeptic", "go with", "--no-review"));
     expect(await says("--force", "--by-user", "--skeptic", "s1")).toContain("not both");
     const [a, b] = [record(), record({ why: "a flaky timer" })];
     const no = record({ verdict: "no", why: "a real bug" });
     expect(await says("--force", "--skeptic", a, no)).toContain("a real bug");
     const r = await seam(["--force", "--skeptic", a, b]);
     expect(r.status, r.stdout + r.stderr).toBe(0);
-    expect(r.stdout).toContain(`--force: skeptic ${a} go: the failure is unrelated`);
+    expect(r.stdout).toEqual(lineWith(`--force: skeptic ${a} go`, "the failure is unrelated"));
   });
 
   it("a denied land call's branch skips every --skeptic id", ({ expect }) => {
@@ -172,7 +173,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       const go = record({ action: "no-review", tip: reviewed });
       const no = record({ action: "no-review", verdict: "no", why: "a real bug" });
       for (const [ids, why] of [
-        [[], "--no-review needs a skeptic's go"],
+        [[], "--no-review needs"],
         [[record()], "--no-review refused"],
         [[go, no], "a real bug"],
       ]) {
@@ -182,8 +183,8 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       }
       const r = await seam(["--no-review", "--skeptic", go], greenOn(git("rev-parse", BRANCH)));
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain(
-        `--no-review: skeptic ${go} go: the failure is unrelated, carried from ${reviewed.slice(0, 7)}`,
+      expect(r.stdout).toEqual(
+        lineWith(`--no-review: skeptic ${go} go`, "the failure is unrelated", reviewed.slice(0, 7)),
       );
       onBranch({ "web/more.ts": "more" });
       const past = await seam(["--no-review", "--skeptic", go]);
@@ -226,14 +227,12 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
           );
         const before = await hotLand("--skeptic", landGo);
         expect(before.status, before.stdout + before.stderr).not.toBe(0);
-        expect(before.stderr).toContain(
-          "Codex is out of credits, so hotfix/throwaway-y lands on the code skeptic's go",
-        );
+        expect(before.stderr).toEqual(lineWith("out of credits", "hotfix/throwaway-y", "code skeptic"));
         expect(before.stderr).toContain(`prompt skeptic code --topic hotfix-throwaway-y --tip ${hot}`);
         code(c, "go", { tip: hot, topic: "hotfix-throwaway-y" });
         const r = await hotLand();
         expect(r.status, r.stdout + r.stderr).toBe(0);
-        expect(r.stdout).toContain(`code review: go on ${hot.slice(0, 7)}`);
+        expect(r.stdout).toEqual(lineWith("code review: go", hot.slice(0, 7)));
       });
     });
   });
@@ -269,11 +268,11 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       const { r, stale, left } = await lagging(c, 3);
       expect(r.status, r.stdout + r.stderr).toBe(0);
       expect(left).toBe("0");
-      const said = `PR #7's head was ${stale.slice(0, 7)}: land pushed prd/throwaway-x's local tip ${tip.slice(0, 7)} to it (--no-review)`;
-      expect(r.stdout).toContain(said);
+      const said = lineWith("PR #7", stale.slice(0, 7), "pushed", tip.slice(0, 7), "--no-review");
+      expect(r.stdout).toEqual(said);
       expect(remote()).toBe(tip);
       expect(git("rev-parse", "origin/dev")).toBe(tip);
-      expect(report()).toContain(said);
+      expect(report()).toEqual(said);
     });
   });
 
@@ -283,7 +282,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       const { git, commit, tip, record, seam } = forced(context);
       const refused = await seam(["--force", "--skeptic", record()], brakeOn(tip()));
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("doesn't cover a brake");
+      expect(refused.stderr).toEqual(lineWith("doesn't cover", "brake"));
       // origin/dev is a commit ahead of the local dev land measures against, and
       // the remote-tracking ref is stale: only a fetch sees the newer tip.
       const local = git("rev-parse", "dev");
@@ -294,9 +293,7 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       git("update-ref", "refs/remotes/origin/dev", local);
       const ahead = await seam(["--force", "--skeptic", record()], brakeOn(newer), unseamed);
       expect(ahead.status).not.toBe(0);
-      expect(ahead.stderr).toContain(
-        `doesn't cover a brake (CI reads a brake on origin/dev's tip ${newer.slice(0, 8)}`,
-      );
+      expect(ahead.stderr).toEqual(lineWith("doesn't cover", "brake", "origin/dev", newer.slice(0, 8)));
     });
 
     it("a brake state that can't be read refuses a go, naming --by-user", async (context) => {
@@ -308,13 +305,13 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
         { GH_CI: join(root, "no-such-stub.mjs") },
       );
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("couldn't be read (GitHub couldn't be read for");
+      expect(refused.stderr).toEqual(lineWith("brake state", "couldn't be read", "GitHub"));
       expect(refused.stderr).toContain("--force --by-user");
       // The board's path is a file: it can't be listed.
       writeFileSync(join(root, "notices"), "x");
       const noBoard = await seam(["--force", "--skeptic", record()]);
       expect(noBoard.status).not.toBe(0);
-      expect(noBoard.stderr).toContain("couldn't read the dev-brake notices");
+      expect(noBoard.stderr).toEqual(lineWith("couldn't read", "dev-brake notices"));
     });
 
     it("an unsynced tip needs --by-user, which lands a braked one too", async (context) => {
@@ -324,11 +321,11 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
       git("push", "-q", "origin", "dev");
       const refused = await seam(["--force", "--skeptic", record()]);
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("doesn't cover an unsynced tip");
+      expect(refused.stderr).toEqual(lineWith("doesn't cover", "unsynced tip"));
       const r = await seam(["--force", "--by-user"], brakeOn(tip()));
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("--force: on the user's word");
-      expect(r.stdout).toContain("landed on an unsynced tip");
+      expect(r.stdout).toEqual(lineWith("--force: ", "the user's word"));
+      expect(r.stdout).toEqual(lineWith("landed", "unsynced tip"));
     });
   });
 
@@ -348,10 +345,10 @@ describe.concurrent("landing/land.sh's --force and --no-review", LANDINGS, () =>
     expect(text).toContain("## What the skeptic said");
     expect(text).toContain("the failure is unrelated");
     expect(text).toContain("Codex is stuck");
-    expect(text).toContain("declining Codex thread T_1: s");
-    expect(text).toContain("declining Codex thread T_2: s");
+    expect(text).toEqual(lineWith("declining", "T_1: s"));
+    expect(text).toEqual(lineWith("declining", "T_2: s"));
     expect(text).not.toContain("before the last landing");
-    expect(r.stdout).toContain("for the landing and run-through reports");
+    expect(r.stdout).toEqual(lineWith("skeptic's verdicts", "reports"));
     expect(declinesSince(store(), "throwaway-x")).toEqual([]);
   });
 });

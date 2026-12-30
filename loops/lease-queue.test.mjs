@@ -32,10 +32,10 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     const landing = { ...extra, [PRIORITY_VAR]: "1" };
     const held = await holdAll("check", ["one", "two"], extra);
     const slice = start(["hold", "check", "--label", "slice check"], extra);
-    await until(() => slice.err.includes("All 2 check leases are taken; waiting (up to"));
+    await until(() => /\b2 check\b.*\btaken\b.*\bwaiting\b/.test(slice.err));
     const land = start(["hold", "check", "--label", "landing check"], landing);
-    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
-    await until(() => slice.err.includes("Yielding to a landing's check: "));
+    await until(() => land.err.includes("ahead of slice"));
+    await until(() => slice.err.includes("Yielding"));
     expect(slice.err).toEqual(lineWith("Yielding", ": landing check "));
 
     // The first freed slot goes to the landing, though the slice check waited longer.
@@ -67,7 +67,7 @@ describe("a landing's check goes ahead of slice checks (RISA-1285)", SLOW, () =>
     });
     await until(() => existsSync(marker));
     const land = start(["hold", "check", "--label", "landing check"], { ...extra, [PRIORITY_VAR]: "1" });
-    await until(() => land.err.includes("waiting as a landing's check, ahead of slice checks"));
+    await until(() => land.err.includes("ahead of slice"));
     writeFileSync(`${marker}.go`, "");
     await until(() => holdLine(land), 8000);
     expect(holdLine(land)[1]).toBe("2");
@@ -102,9 +102,9 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
     // A queues first but polls slowly; B, queued after it, polls fast and so
     // sees each freed slot first.
     const a = start(["hold", "fifo", "--label", "a"], { ...extra, RISA_FIFO_POLL: "1" });
-    await until(() => a.err.includes("All 1 fifo leases are taken; waiting"));
+    await until(() => /\b1 fifo\b.*\bwaiting\b/.test(a.err));
     const b = start(["hold", "fifo", "--label", "b"], { ...extra, RISA_FIFO_POLL: "0.05" });
-    await until(() => b.err.includes("All 1 fifo leases are taken; waiting"));
+    await until(() => /\b1 fifo\b.*\bwaiting\b/.test(b.err));
     const waiting = join(env[ROOT_VAR], "fifo", ".waiting");
     const order = (p) =>
       /^order=(\d+)$/m.exec(readFileSync(join(waiting, String(p.child.pid), "name"), "utf8"))[1];
@@ -135,7 +135,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
       );
     }
     const b = start(["hold", "gone", "--label", "b"], extra);
-    await until(() => b.err.includes("All 1 gone leases are taken; waiting"));
+    await until(() => /\b1 gone\b.*\bwaiting\b/.test(b.err));
     h.child.stdin.end();
     await until(() => holdLine(b), 8000);
     expect(b.err).not.toContain("Yielding");
@@ -145,7 +145,7 @@ describe("waiters take leases in queue order (RISA-1449)", SLOW, () => {
 });
 
 describe("a short check goes ahead of long ones short of the age bound (RISA-1516)", SLOW, () => {
-  const taken = (p) => p.err.includes("leases are taken; waiting");
+  const taken = (p) => /\btaken\b.*\bwaiting\b/.test(p.err);
   const slots = (kind) => ({ [`RISA_${kind.toUpperCase()}_SLOTS`]: "2" });
 
   it("gives a freed slot to a short waiter before a long one queued first, and says what each waits behind", async () => {
@@ -188,7 +188,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     await until(() => land.err.includes("Expected wait"));
     // Holders that record no usual time leave the wait unknown, but still named.
     expect(land.err).toEqual(lineWith("place 1 of ", /lease 1.*unknown.*lease 2.*unknown.*unknown/));
-    await until(() => short.err.includes("Yielding to a landing's check"));
+    await until(() => short.err.includes("Yielding"));
     held[0].child.stdin.end();
     await until(() => holdLine(land), 8000);
     // (no wait: the winner holds the one slot freed, so the loser has none to take)
@@ -263,7 +263,7 @@ describe("a short check goes ahead of long ones short of the age bound (RISA-151
     const slice = start(["hold", "sjfpass", "--label", "slice three"], { ...extra, [EXPECT_VAR]: "1" });
     await until(() => slice.err.includes("then 1 waiter(s) ahead"));
     const land = start(["hold", "sjfpass", "--label", "landing"], { ...extra, [PRIORITY_VAR]: "1" });
-    await until(() => run.err.includes("Yielding to a landing's check"));
+    await until(() => run.err.includes("Yielding"));
     held[0].child.stdin.end();
     await until(() => holdLine(land), 8000);
     held[1].child.stdin.end();

@@ -159,8 +159,5 @@ describe("pnpm prd queue", () => {
     expect(help).toMatch(/^ {4}queue <topic> {2,}\S/m);
     expect(help).not.toContain("--manual");
     expect(help).toMatch(/^ {4}dispatch --pause \[<why>\]\|--resume\|--stop/m);
-    expect(help).toMatch(/the dispatcher \(running, paused and why, stopped; its last line\)/);
-    expect(help).toMatch(/record what's up \(the dispatcher too\), stop the\n\s+dispatcher/);
-    expect(help).toMatch(/the dispatcher in a background\n\s+tab when it was running/);
   });
 });

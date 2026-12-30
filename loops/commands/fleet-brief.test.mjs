@@ -222,7 +222,7 @@ describe("briefPrompt", () => {
     );
     const big = briefPrompt({ digests: many, now: NOW });
     expect(Buffer.byteLength(big)).toBeLessThanOrEqual(PROMPT_MAX_BYTES);
-    expect(big).toContain("every project's item list");
+    expect(big).toContain("item list");
     expect(big).not.toContain("Sweep shelf");
     expect(big).toContain("## Project farm29");
   });

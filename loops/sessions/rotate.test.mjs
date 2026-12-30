@@ -88,7 +88,7 @@ describe("the pure part", () => {
 
   it("finds a brief file it can't use: missing, empty, or over 64 KB", () => {
     const file = join(root, `brief-${Math.random().toString(36).slice(2)}.md`);
-    expect(briefProblem(file)).toMatch(/can't read the brief/);
+    expect(briefProblem(file)).toMatch(/can't read\b/);
     writeFileSync(file, " \n");
     expect(briefProblem(file)).toMatch(/is empty/);
     writeFileSync(file, "x".repeat(64 * 1024 + 1));
@@ -526,10 +526,11 @@ describe("whether rotate --self's hand-off started (RISA-1082)", () => {
     });
   });
   it("refused when rotate-into left its reason for this pid; a stale one for another pid doesn't count", () => {
-    const refusal = "42\trotate-into: pid 42 isn't backlog's live session; nothing was ended\n";
+    const why = "rotate-into: the reason it left";
+    const refusal = `42\t${why}\n`;
     expect(handoffOutcome({ record: rec, pid: 42, refusal })).toEqual({
       state: "refused",
-      why: "rotate-into: pid 42 isn't backlog's live session; nothing was ended",
+      why,
     });
     expect(handoffOutcome({ record: rec, pid: 42, refusal: refusal.replace(/^42/, "41") }).state).toBe(
       "waiting",
@@ -632,7 +633,7 @@ Intro.
   );
 
   /** Rotates as now: rotate-into's line for the live session, the worktree and the branch as they were, one opened event. */
-  const rotatesAsNow = async (args = [], says = "") => {
+  const rotatesAsNow = async (args = [], says = /** @type {string[]} */ ([])) => {
     const pid = record("prd-rp").pid;
     const tip = git(main, "rev-parse", "prd/rp");
     const log = runLog();
@@ -640,7 +641,7 @@ Intro.
     expect([r.status, r.stderr]).toEqual([0, ""]);
     expect(r.stdout).toEqual(lineWith("Rotating prd-rp", `pid ${pid}`));
     expect(r.stdout).not.toContain("Closing");
-    if (says) expect(r.stdout).toContain(says);
+    if (says.length) expect(r.stdout).toEqual(lineWith("waits", ...says));
     else expect(r.stdout).not.toEqual(lineWith("waits"));
     expect(existsSync(rpDir())).toBe(true);
     expect(git(main, "rev-parse", "prd/rp")).toBe(tip);
@@ -661,20 +662,14 @@ Intro.
         await rotatesAsNow(["--mid-wave"]);
         git(main, "checkout", "-q", "-b", "side");
         try {
-          await rotatesAsNow(
-            [],
-            "The replan of rp waits: the main checkout is on side, not dev. Rotating as usual.",
-          );
+          await rotatesAsNow([], [" rp ", "main checkout", "side", "dev"]);
         } finally {
           git(main, "checkout", "-q", "dev");
           git(main, "branch", "-D", "side");
         }
         writeFileSync(join(main, "plans/rp-plan.md"), plan(`${LEFT}\n\nChanged on the trunk.`));
         git(main, "commit", "-q", "-am", "docs(rp): a trunk edit");
-        await rotatesAsNow(
-          [],
-          "The replan of rp waits: prd/rp doesn't merge cleanly into dev. Rotating as usual.",
-        );
+        await rotatesAsNow([], [" rp ", "prd/rp", "merge", "dev"]);
         // A code tail: no replan close is tried at all.
         commit("slice.mjs", "export const two = 2;\n", "feat(rp): slice 2, merged, not landed");
         await rotatesAsNow();
@@ -1087,7 +1082,7 @@ describe(
         // A topic origin doesn't have: no worktree is made.
         let r = run("sessions/rotate.sh", ["gone"]);
         expect(r.status).toBe(1);
-        expect(r.stderr).toMatch(/no PRD worktree for gone/);
+        expect(r.stderr).toMatch(/no PRD worktree\b.*\bgone\b/);
         expect(existsSync(join(loops, "gone"))).toBe(false);
 
         // The folder and the local branch lost, the branch on origin.

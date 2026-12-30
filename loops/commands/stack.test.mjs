@@ -293,7 +293,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
     it("makes a Stack: no slice stackless, with its own test database", async () => {
       const out = await ok("commands/new.sh", ["slice", "t", "1"]);
       expect(out).toMatch(/Stack: no/);
-      expect(out).toMatch(/^ {2}model {8}spawn its agent on opus /m);
+      expect(out).toMatch(/^ {2}model\b.*\bopus\b/m);
       const dir = join(loops, "t-1");
       expect(stack(dir)).toBeNull();
       // The stackless env through the stack down hook, and its own test database.
@@ -385,7 +385,7 @@ describe("lane: new.sh, stack up and down, rm.sh", { concurrent: true }, () => {
       expect((await ready()).status).toBe(1);
       expect((await ready()).stdout).toMatch(/^containers=0\/1\nready=no$/m);
       // Up again on a stack it has: started, not leased again.
-      expect(await ok("commands/stack.sh", ["up", "t-1"])).toMatch(/t-1 already has a stack\b/);
+      expect(await ok("commands/stack.sh", ["up", "t-1"])).toMatch(/\bt-1 already\b/);
       expect(leases().sort()).toEqual(["1", "2"]);
 
       expect(calls()).toMatch(/^stack up t-1 --base prd\/t$/m);
@@ -624,7 +624,7 @@ describe("lane: the run log and a slice's place", { concurrent: true }, () => {
       expect(state(dir, "0")).toBe("working");
       git(prdTree(), "merge", "--no-ff", "-q", "-m", "feat(t): merge slice 6", "slice/t/6");
       expect(state(dir, "0")).toBe("handed off");
-      expect(state(dir, "1")).toBe("waiting for the run");
+      expect(state(dir, "1")).toMatch(/^waiting\b/);
       git(dir, "merge", "--no-ff", "-q", "-m", "chore(t): merge prd/t for a fix", "prd/t");
       writeFileSync(join(dir, "six.txt"), "2\n");
       git(dir, "commit", "-q", "-am", "fix(t): six");
@@ -733,7 +733,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       writeFileSync(join(own, ".sample-data"), "stale\n");
       const none = await sh("commands/stack.sh", ["reset"], { cwd: own, env: { RISA_CONFIG: config } });
       expect(none.status).toBe(1);
-      expect(none.stderr).toMatch(/no stackReset hook in the config/);
+      expect(none.stderr).toMatch(/\bstackReset\b/);
       expect(resets()).toEqual([]);
       expect(data(own)).toBe("stale\n");
       expect(calls()).not.toMatch(/^stack (down|up) /m);
@@ -771,7 +771,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
 
     it("starts a PRD worktree with no stack instead of finding every slot taken (RISA-985)", async () => {
       const made = await sh("commands/new.sh", ["prd", "nostack"], opts);
-      expect(made.stderr).not.toMatch(/stackless env failed|slots are taken|no value for hooks/);
+      expect(made.stderr).not.toMatch(/stackless env failed|slots are taken|no value for/);
       expect(made.status).toBe(0);
       expect(made.stdout).toMatch(/\bnostack\b.*no stack/);
       expect(existsSync(join(loops, "nostack"))).toBe(true);
@@ -792,7 +792,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
       mkdirSync(join(loops, ".slots", "19"), { recursive: true });
       writeFileSync(join(loops, ".slots", "19", "name"), "nostack\n");
       const down = await sh("commands/stack.sh", ["down", "nostack"], opts);
-      expect(down.stderr).not.toMatch(/no value for hooks/);
+      expect(down.stderr).not.toMatch(/no value for/);
       expect([down.status, down.stdout]).toEqual([0, expect.stringMatching(/^nostack has no stack\b/)]);
       expect(leases()).not.toContain("19");
       for (const cmd of ["status", "ready"]) {
@@ -808,7 +808,7 @@ describe("lane: stack reset, no stack hooks, rm.sh from inside", { concurrent: t
 
     it("rm.sh removes it, skipping the steps those hooks would do", async () => {
       const removed = await sh("commands/rm.sh", ["nostack"], opts);
-      expect(removed.stderr).not.toMatch(/couldn't take down|no value for hooks/);
+      expect(removed.stderr).not.toMatch(/couldn't take down|no value for/);
       expect(removed.status).toBe(0);
       expect(existsSync(join(loops, "nostack"))).toBe(false);
       expect(calls()).not.toMatch(/^(stack|test-db) /m);

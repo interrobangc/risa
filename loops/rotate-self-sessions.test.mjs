@@ -73,7 +73,7 @@ describe("pnpm prd rotate --self", () => {
       expect(log.outcomes()).toEqual([["failed", lineWith("rotate-into: ", file)]]);
       expect(old.out).toContain(file);
       expect(old.out).toEqual(lineWith("did not start", `pid ${old.pid}`));
-      expect(old.out).not.toContain("The hand-off started");
+      expect(old.out).not.toEqual(lineWith("rotating", `pid ${old.pid}`));
       expect(existsSync(join(sessions, "backlog.refused"))).toBe(false);
       expect(alive(old.pid)).toBe(true);
       expect(record("backlog")).not.toHaveProperty("rotating");
@@ -157,7 +157,7 @@ describe("pnpm prd rotate --self", () => {
         "--remote-control",
         shown("inbox", "inbox", "inbox"),
       ]);
-      expect(promptOf(args).startsWith("You are the inbox agent.")).toBe(true);
+      expect(promptOf(args).split("\n")[0]).toMatch(/\binbox\b/);
     };
     beforeEach(() => rmSync(join(root, "home"), { recursive: true, force: true }));
 

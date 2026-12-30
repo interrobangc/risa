@@ -392,7 +392,7 @@ describe("a moved project's writes", () => {
         ["prd", "add", "fixes-x"],
       ]);
       expect(done.map((r) => r.status)).toEqual([0, 0, 0]);
-      expect(done[2].out).toBe("reopened fixes-x");
+      expect(done[2].out).toMatch(/^reopened\b.*\bfixes-x$/);
       await sameState();
       const { topics } = call("backlog.read", { project: "sample", archived: true });
       expect(topics.filter((/** @type {any} */ t) => t.topic === "fixes-x")).toEqual([
@@ -722,7 +722,7 @@ describe("finding the switch", () => {
       seed(hubSide, { [SWITCH]: '{ "v": 1 }\n' });
       const commits = Number(git(hubSide.remote, "rev-list", "--count", BRANCH));
       const r = await backlog(hubSide, ["add", "bug", "Fence post leans", "--prd", "garden"]);
-      expect(r).toMatchObject({ status: 0, out: "added B-5" });
+      expect(r).toMatchObject({ status: 0, out: expect.stringMatching(/^added\b.*\bB-5$/) });
       expect(hubIds()).toContain("B-5");
       expect(Number(git(hubSide.remote, "rev-list", "--count", BRANCH))).toBe(commits);
       frozen();
@@ -737,7 +737,7 @@ describe("finding the switch", () => {
       const lock = join(hubSide.dir, ".git", "sample-backlog.lock");
       mkdirSync(lock);
       const added = await backlog(hubSide, ["add", "bug", "Fence post leans", "--prd", "garden"]);
-      expect(added).toMatchObject({ status: 0, out: "added B-5" });
+      expect(added).toMatchObject({ status: 0, out: expect.stringMatching(/^added\b.*\bB-5$/) });
       expect(existsSync(lock)).toBe(true);
       rmSync(lock, { recursive: true });
       // Every fetch of the store from this clone leaves a mark (and fails).
@@ -773,7 +773,7 @@ describe("finding the switch", () => {
       const r = await backlog(form, ["add", "bug", "Fence post leans", "--prd", "garden"], {
         env: { RISA_HUB_URL: DEAD_HUB },
       });
-      expect(r).toMatchObject({ status: 0, out: "added B-5" });
+      expect(r).toMatchObject({ status: 0, out: expect.stringMatching(/^added\b.*\bB-5$/) });
       expect(existsSync(lock)).toBe(false);
       expect((await backlog(form, ["list"], { env: { RISA_HUB_URL: "" } })).status).toBe(0);
     },

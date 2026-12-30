@@ -132,7 +132,7 @@ describe("planBudget", () => {
   });
 
   it("warns on a prose Check, in place of its file count and tracked-path lines, and lets files, commands and none through (RISA-2154)", () => {
-    const proseText = "Check is prose, neither test files nor a command: name the test file (or Check: none)";
+    const proseText = lineWith("Check", "prose");
     const prose = budgetPlan(
       slice(1, " · Blocked by: none · Check: the land and check-tooling test files you touch"),
     );
@@ -144,7 +144,7 @@ describe("planBudget", () => {
         budgetPlan(
           slice(1, ` · Blocked by: none · Check: ${check}`).replace("Tests: unit", `Tests: ${tests}`),
         ),
-      ).warnings.filter((w) => w.text === proseText);
+      ).warnings.filter((w) => /\bprose\b/.test(w.text));
     expect(clean("none (docs only)", "none")).toEqual([]);
     expect(clean("web/a.test.js -t name")).toEqual([]);
     expect(clean("`pnpm x && (pnpm y)`")).toEqual([]);
@@ -682,7 +682,7 @@ describe("--plan's Check file rules (RISA-3641, RISA-3654)", () => {
       undefined,
       " · Model: opus\nOpus because: 2: it touches `web/hot/h.test.js`",
     );
-    expect(hotLines(sonnet).map((r) => r.text.split(",")[0])).toEqual(["names web/hot/h.test.js"]);
+    expect(hotLines(sonnet).map((r) => r.text.split(",")[0])).toEqual([lineWith("web/hot/h.test.js")]);
     expect(hotLines(opus)).toHaveLength(1);
     expect(hotLines(slice(1, fields, ["`web/hot/h.test.js`"]))).toHaveLength(1);
     expect(hotLines(sonnet, [])).toEqual([]);

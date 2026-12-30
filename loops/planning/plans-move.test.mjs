@@ -48,10 +48,10 @@ describe("busyTopics", () => {
       rows: [row("f", ["replan"]), row("fixes", ["standing"]), row("i")],
     });
     expect(Object.fromEntries(busy)).toEqual({
-      c: "a worktree on prd/c",
-      d: "a worktree on plan/d",
-      e: "running on other-mac",
-      f: "flagged replan",
+      c: lineWith("worktree", "prd/c"),
+      d: lineWith("worktree", "plan/d"),
+      e: lineWith("running", "other-mac"),
+      f: lineWith("replan"),
     });
   });
 });
@@ -74,12 +74,12 @@ describe("busyBranches", () => {
       machine: "this-mac",
     });
     expect(Object.fromEntries(branches)).toEqual({
-      c: [{ branch: "prd/c", remote: false, why: "a worktree on prd/c", optional: false }],
-      d: [{ branch: "plan/d", remote: false, why: "a worktree on plan/d", optional: false }],
-      e: [{ branch: "prd/e", remote: true, why: "running on other-mac", optional: false }],
+      c: [{ branch: "prd/c", remote: false, why: lineWith("worktree", "prd/c"), optional: false }],
+      d: [{ branch: "plan/d", remote: false, why: lineWith("worktree", "plan/d"), optional: false }],
+      e: [{ branch: "prd/e", remote: true, why: lineWith("running", "other-mac"), optional: false }],
       f: [
-        { branch: "prd/f", remote: false, why: "flagged replan", optional: true },
-        { branch: "plan/f", remote: false, why: "flagged replan", optional: true },
+        { branch: "prd/f", remote: false, why: lineWith("replan"), optional: true },
+        { branch: "plan/f", remote: false, why: lineWith("replan"), optional: true },
       ],
     });
   });
@@ -290,7 +290,8 @@ describe("movePlans", () => {
   });
 
   describe("refuses, writing nothing to the store or the trunk", () => {
-    const refuses = (/** @type {RegExp} */ err) => {
+    const refuses = (/** @type {(string | RegExp)[]} */ ...names) => {
+      const err = lineWith(...names);
       const tip = originTip();
       expect(() => checkPlans(input())).toThrow(err);
       expect(() => movePlans(input())).toThrow(err);
@@ -300,22 +301,18 @@ describe("movePlans", () => {
 
     it("a public store", () => {
       process.env.STUB_GH_VISIBILITY = "PUBLIC";
-      refuses(/is public: the backlog's store must be a private repo; nothing was written/);
+      refuses(/\bpublic\b/);
     });
 
     it("an uncommitted change to a plan it would move", () => {
       writeFileSync(join(dir, PLANS, "a-plan.md"), "# a plan, edited\n");
-      refuses(
-        /^plans\/a-plan\.md has uncommitted changes in .*: commit and push them, or drop them, first; nothing was written$/,
-      );
+      refuses(`${PLANS}/a-plan.md`, "uncommitted");
     });
 
     it("a local trunk commit not on origin touching one", () => {
       writeFileSync(join(dir, PLANS, "a-plan.md"), "# a plan, edited\n");
       git(dir, "commit", "-q", "-am", "edit a");
-      refuses(
-        /^dev has commits not on origin\/dev touching the plans the move would take \(\w{7}\): push them first; nothing was written$/,
-      );
+      refuses("origin/dev", git(dir, "rev-parse", "HEAD").slice(0, 7));
     });
   });
 
@@ -409,7 +406,7 @@ describe("movePlans", () => {
       expect(storeFiles()).not.toContain("sample/preferences.md");
       expect(git(store, "log", "--format=%s", "main")).not.toContain("preferences");
       expect(lines).toEqual(lineWith(/^left\b/, PREFS, /\bc\b/, "prd/c"));
-      expect(lines.some((l) => l.startsWith("moved the preferences doc"))).toBe(false);
+      expect(lines).not.toEqual(lineWith(/^moved\b/, PREFS));
 
       const again = movePlans(input(new Map()));
       expect(onTrunk()).toBe(false);
@@ -471,7 +468,7 @@ describe("movePlans", () => {
           lineWith(/^moved/, PREFS, store, "sample/preferences.md", storeTip().slice(0, 7)),
         );
         expect(lines).toEqual(lineWith(/^left c\b/, "prd/c"));
-        expect(lines.some((l) => l.startsWith("left the preferences doc"))).toBe(false);
+        expect(lines).not.toEqual(lineWith(/^left\b/, PREFS));
       });
 
       it("a busy branch on an older pin holds it back, named", () => {
@@ -488,7 +485,7 @@ describe("movePlans", () => {
         const lines = movePlans(busyInput(worktreeC));
         expect(onTrunk()).toBe(false);
         expect(showRaw(store, "main", "sample/preferences.md")).toBe(DOC);
-        expect(lines.some((l) => l.startsWith("left the preferences doc"))).toBe(false);
+        expect(lines).not.toEqual(lineWith(/^left\b/, PREFS));
       });
 
       it("Risa's own repo below 0.5.4 by its package.json holds it back, named (RISA-1408)", () => {
@@ -533,7 +530,8 @@ describe("movePlans", () => {
     });
 
     describe("refuses the whole move, writing nothing", () => {
-      const refuses = (/** @type {RegExp} */ err) => {
+      const refuses = (/** @type {(string | RegExp)[]} */ ...names) => {
+        const err = lineWith(...names);
         const tip = originTip();
         expect(() => checkPlans(input(new Map()))).toThrow(err);
         expect(() => movePlans(input(new Map()))).toThrow(err);
@@ -543,19 +541,13 @@ describe("movePlans", () => {
 
       it("an uncommitted change to it in the main checkout", () => {
         writeFileSync(join(dir, PREFS), `${DOC}- a new rule\n`);
-        refuses(
-          new RegExp(
-            `^${PREFS.replace(/[./]/g, "\\$&")} has uncommitted changes in .*: commit and push them, or drop them, first; nothing was written$`,
-          ),
-        );
+        refuses(PREFS, "uncommitted");
       });
 
       it("a local trunk commit not on origin touching it", () => {
         writeFileSync(join(dir, PREFS), `${DOC}- a new rule\n`);
         git(dir, "commit", "-q", "-am", "a rule");
-        refuses(
-          /^dev has commits not on origin\/dev touching the plans or preferences doc the move would take \(\w{7}\): push them first; nothing was written$/,
-        );
+        refuses("origin/dev", "preferences", git(dir, "rev-parse", "HEAD").slice(0, 7));
       });
     });
   });

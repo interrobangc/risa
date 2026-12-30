@@ -30,6 +30,7 @@ import {
   ship,
 } from "./ship.ts";
 import { compareVersions } from "../loops/shared/versions.ts";
+import { lineWith } from "../loops/test-support/line-with.ts";
 
 const SCRIPT = fileURLToPath(new URL("./ship.ts", import.meta.url));
 const PKG = (/** @type {string} */ v) =>
@@ -291,7 +292,7 @@ describe("the helpers", () => {
 
     it("keeps the newest runs to the commit: another commit's green run doesn't count", async () => {
       const f = lagging();
-      await expect(requireCi("e".repeat(40), "0.2.8", f.deps)).rejects.toThrow(/no CI run on e{8}/);
+      await expect(requireCi("e".repeat(40), "0.2.8", f.deps)).rejects.toThrow(/no CI run\b.*\be{8}/);
     });
   });
 
@@ -354,7 +355,7 @@ describe("check", () => {
     green(git("rev-parse", "HEAD"));
     const tagged = hook("check", "0.2.0");
     expect(tagged.status).toBe(1);
-    expect(tagged.err).toMatch(/v0\.2\.0 is already tagged on origin/);
+    expect(tagged.err).toMatch(/v0\.2\.0\b.*\balready tagged\b/);
     const below = hook("check", "0.1.9");
     expect(below.status).toBe(1);
     expect(below.err).toMatch(/0\.1\.9\b.*v0\.2\.0\b/);
@@ -374,7 +375,7 @@ describe("check", () => {
     });
     // Another workflow's run is not CI's.
     runs[tip] = [{ workflow: "Pages" }];
-    expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run on/) });
+    expect(hook("check", "0.2.1")).toMatchObject({ status: 1, err: expect.stringMatching(/no CI run\b/) });
   });
 
   it("passes an empty ## Unreleased over a fix since the tag, saying it will draft (RISA-1228, RISA-1800)", () => {
@@ -423,7 +424,7 @@ describe("check", () => {
     git("checkout", "-q", "main");
     const off = hook("check", "0.2.1", { RISA_SHIP_AT: side });
     expect(off.status).toBe(1);
-    expect(off.err).toContain(`RISA_SHIP_AT=${side} isn't in origin/main's last`);
+    expect(off.err).toEqual(lineWith(`RISA_SHIP_AT=${side}`, "origin/main"));
     expect(off.out).toBe("");
     const plans = commit(
       { "plans/backlog.md": "# Backlog\n\n- RISA-1: an item\n" },
@@ -433,7 +434,7 @@ describe("check", () => {
     git("push", "-q", "origin", "main");
     const only = hook("check", "0.2.1", { RISA_SHIP_AT: plans });
     expect(only.status).toBe(1);
-    expect(only.err).toContain(`RISA_SHIP_AT=${plans} changes only plans/`);
+    expect(only.err).toEqual(lineWith(`RISA_SHIP_AT=${plans}`, "plans/"));
     expect(hook("check", "0.2.1", { RISA_SHIP_AT: "--all" }).err).toMatch(/isn't a sha/);
   });
 });
@@ -705,7 +706,7 @@ describe("ship: a release branch (RISA-1165)", () => {
     const ci = fakeCi();
     await ship("0.2.1", ci.deps);
     expect(ci.requests).toEqual([]);
-    expect(out.join("")).toMatch(/v0\.2\.1 is already on origin\n[^]*merge=/);
+    expect(out.join("")).toMatch(/v0\.2\.1\b.*\balready on origin\b[^]*merge=/);
     expect(bare("log", "-1", "--format=%P", "main")).toBe(`${before} ${release}`);
   });
 
@@ -722,7 +723,7 @@ describe("ship: a release branch (RISA-1165)", () => {
 
   it("refuses a release branch on origin that isn't the release commit", async () => {
     git("push", "-q", "origin", "HEAD:refs/heads/release/v0.2.1");
-    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(/release\/v0\.2\.1 is on origin at \w{8}\b/);
+    await expect(ship("0.2.1", fakeCi().deps)).rejects.toThrow(/release\/v0\.2\.1\b.*\b[0-9a-f]{8}\b/);
     expect(tagOn()).toBe("");
   });
 

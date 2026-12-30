@@ -326,7 +326,7 @@ describe("a clean verdict carried over dev merges", () => {
     git("checkout", "-q", "prd/x");
     git("merge", "-q", "--no-ff", "-m", "merge side", "side");
     const v = check(pr(git("rev-parse", "HEAD"), [reviewed, "completed"]));
-    expect(v.notCarried).toMatch(/isn't a merge of dev/);
+    expect(v.notCarried).toContain("merge of dev");
   });
 
   it("doesn't carry a review with a finding still open", () => {
@@ -738,7 +738,7 @@ describe("a clean verdict carried over dev merges", () => {
       const synced = mergeDev({ [CONTEXT_PAIRS]: pairs({ ...base, "k -> l": 2 }) });
       const v = checkDocs(pr(synced, [tip, "completed"]));
       expect(v).toMatchObject({ state: "clean", carriedFrom: tip, carriedPairs: true });
-      expect(verdictLine(v)).toContain(`${CONTEXT_PAIRS} counts since`);
+      expect(verdictLine(v)).toEqual(lineWith(CONTEXT_PAIRS, "counts"));
       // Both bump one pair: the conflict resolved in counts alone carries too.
       git("checkout", "-q", "dev");
       commit({ [CONTEXT_PAIRS]: pairs({ ...base, "a -> b": 7, "k -> l": 2 }) }, "dev bumps the same");

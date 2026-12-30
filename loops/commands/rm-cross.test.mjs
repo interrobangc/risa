@@ -21,6 +21,7 @@ import { stubHookConfig } from "../test-support/config-fixture.mjs";
 import { spawnGroup } from "../test-support/test-temp.mjs";
 import { markerPath, writeMarker } from "../landing/cross.ts";
 import { git, plan, MERGED, root, main, loops, run, useRotateRepo } from "../test-support/rotate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // The limits follow the load as this file starts, not only as the run did (RISA-994).
 vi.setConfig({ hookTimeout: scaledWait(BASE.hookTimeout) });
@@ -156,7 +157,7 @@ describe("rm.sh on a cross-repo topic's PRD worktree", () => {
     writeFileSync(join(ours, "prd-t9.json"), JSON.stringify({ kind: "prd", topic: "t9", ...idle }));
     const r = rmSides(["t9", `--judged=prd-t9:${pid}.${pid}:${pid}`]);
     expect(r.status, r.stderr).toBe(3);
-    expect(r.stderr).toContain("side-tides is starting");
+    expect(r.stderr).toEqual(lineWith("side-tides", "starting"));
     for (const p of [s.slice, s.wt, s.marker, join(loops, "t9")]) expect(existsSync(p), p).toBe(true);
     expect(() => process.kill(Number(pid), 0)).not.toThrow();
     for (const d of [theirs, ours]) expect(readdirSync(d).filter((x) => x.endsWith(".removing"))).toEqual([]);

@@ -450,7 +450,7 @@ describe("one spec", SLOW, () => {
       RISA_BROWSER_SILENCE: "60",
     });
     expect(status, out).toBe(124);
-    expect(out.match(/^TIMEOUT \(killed at its 15s cap\)$/gm), out).toHaveLength(2);
+    expect(out.match(/^TIMEOUT\b.*\b15s\b.*$/gm), out).toHaveLength(2);
     expect(out).toMatch(/^↻ retrying specbusy\.mjs once/m);
     expect(out).not.toMatch(/tick/);
     // Both attempts reached the spec (the second line is the retry's), and both workers are gone.
@@ -514,7 +514,7 @@ describe("a failure under a busy load", SLOW, () => {
     const r = start(["specbusy"], { ...extra, RISA_BROWSER_SILENCE: "60" });
     let out = "";
     r.child.stdout.on("data", (d) => (out += d));
-    expect(await until(() => /^Waiting for the load/m.test(out), 60_000), out).toBe(true);
+    expect(await until(() => /^Waiting\b.*\bload\b/m.test(out), 60_000), out).toBe(true);
     // Still waiting while the load stays up: no retry yet.
     await new Promise((res) => setTimeout(res, 2000));
     expect(out).not.toMatch(/↻/);
@@ -522,7 +522,7 @@ describe("a failure under a busy load", SLOW, () => {
     const { stdout, status } = await r.done;
     expect(status, stdout).toBe(124);
     expect(stdout).toMatch(/^↻ (?=.*specbusy\.mjs)(?=.*load 99→99)(?=.*over 50\b)/m);
-    expect(stdout.match(/^TIMEOUT \(killed at its 15s cap\)$/gm), stdout).toHaveLength(2);
+    expect(stdout.match(/^TIMEOUT\b.*\b15s\b.*$/gm), stdout).toHaveLength(2);
   });
 });
 
@@ -571,7 +571,7 @@ describe("a timing check", SLOW, () => {
     const r = start(["spectiming"], extra);
     let out = "";
     for (const s of [r.child.stdout, r.child.stderr]) s.on("data", (d) => (out += d));
-    expect(await until(() => /waiting for the 1-minute load/.test(out), 60_000), out).toBe(true);
+    expect(await until(() => /\bwaiting\b.*1-minute load/.test(out), 60_000), out).toBe(true);
     expect(attempts()).toBe(0);
     writeFileSync(loadFile, "1 1 1\n");
     const { stdout, status } = await r.done;

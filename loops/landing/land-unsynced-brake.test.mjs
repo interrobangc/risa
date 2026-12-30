@@ -2,11 +2,16 @@
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-2812).
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { brakeNotice } from "../../ci/brake-notice.mjs";
 import { createNotice, withdrawNotice } from "../attention/door.ts";
 import { OWN, useUnsyncedCases } from "../test-support/land-unsynced-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const unsynced = useUnsyncedCases();
 const board = (c) => join(c.root, "notices");
@@ -40,7 +45,7 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       });
       const r = await c.go();
       expect(r.status, r.stdout + r.stderr).not.toBe(0);
-      expect(r.stderr).toContain("CI reads a brake");
+      expect(r.stderr).toContain("reads a brake");
       expect(c.steps()).toEqual([]);
     });
 
@@ -63,11 +68,11 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       writeFileSync(config, JSON.stringify({ ...raw, landing: { skipRetest: true } }));
       const r = await c.go();
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("landed on an unsynced tip");
-      expect(r.stdout).toContain("no second test run though origin/dev changed web/a.ts");
+      expect(r.stdout).toEqual(lineWith("landed", "unsynced tip"));
+      expect(r.stdout).toEqual(lineWith("no second test", "origin/dev", "web/a.ts"));
       expect(c.steps()).toContain("typecheck");
       // The merge's body says it too: what a count of such landings reads in the trunk's log.
-      expect(r.stdout).toMatch(/gh pr merge .*--body .*no\\ second\\ test\\ run/);
+      expect(r.stdout).toEqual(lineWith("gh pr merge ", "--body ", "no\\ second\\ test"));
     });
   });
 
@@ -88,9 +93,8 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       withdrawNotice(board(c), id);
       const r = await c.go({ PNPM_ON_TYPECHECK: `cp "${later}" "${join(board(c), `${id}.json`)}"` });
       expect(r.status, r.stdout + r.stderr).not.toBe(0);
-      expect(r.stderr).toContain("has moved since");
-      expect(r.stderr).toContain("a dev-brake notice is live");
-      expect(r.stdout).not.toContain("landed on an unsynced tip");
+      expect(r.stderr).toEqual(lineWith("moved", "dev-brake notice", "dev brake B-9"));
+      expect(r.stdout).not.toContain("unsynced tip");
       expect(c.steps()).toEqual(["typegen", "typecheck"]);
       c.atTip(expect);
     });
@@ -105,9 +109,9 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
         RISA_NOTICES_DIR: join(c.root, "a-file", "notices"),
       });
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("landed on an unsynced tip");
-      expect(r.stderr).toContain("dev's brake state couldn't all be read (GitHub couldn't be read for");
-      expect(r.stderr).toContain("couldn't read the dev-brake notices");
+      expect(r.stdout).toEqual(lineWith("landed", "unsynced tip"));
+      expect(r.stderr).toEqual(lineWith("brake state", "GitHub"));
+      expect(r.stderr).toEqual(lineWith("couldn't read", "dev-brake notices"));
     });
 
     // RISA-2757: the brake's fix landed and dev moved again (a test-only commit)
@@ -141,7 +145,7 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
         const r = await c.go({ PR_HEAD_REMOTE: "1", ...item(`${off}, ${fix.slice(0, 7)}`) });
         expect(r.status, r.stdout + r.stderr).toBe(0);
         expect(r.stdout).toContain("land syncs prd/throwaway-x");
-        expect(r.stdout).not.toContain("landed on an unsynced tip");
+        expect(r.stdout).not.toContain("unsynced tip");
         expect(c.steps()).toEqual([]);
         expect(c.git("merge-base", "--is-ancestor", "dev", "prd/throwaway-x")).toBe("");
       });
@@ -164,7 +168,7 @@ console.log(JSON.stringify(devBrake(sha, facts, "notices")));`;
           expect(r.status, r.stderr).toBe(0);
           return JSON.parse(r.stdout);
         };
-        const why = expect.stringContaining("a dev-brake notice is live: dev brake B-9");
+        const why = lineWith("dev-brake notice", "dev brake B-9");
         expect(await read(`${off} deadbeef`)).toMatchObject({ why, fixed: false });
         expect(await read(`${off} ${fix}`)).toMatchObject({ why, fixed: true });
       });

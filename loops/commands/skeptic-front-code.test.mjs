@@ -235,9 +235,7 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.err).toBe("");
     const answer = r.out.split("## Your answer")[1].split("\n## ")[0];
     expect(answer).toContain("your final message");
-    expect(answer).toMatch(
-      /the session saves that message to a file and records it with `.* --findings <that file>`/,
-    );
+    expect(answer).toMatch(/`.*skeptic record .*--findings <that file>`/);
     expect(answer).not.toContain("your answer's file");
   });
 
@@ -344,7 +342,7 @@ describe("rounds and the brief, in a repo", async () => {
     expect(r.out).toContain("loops/f10.mjs:10");
     expect(r.out).not.toContain("loops/f11.mjs");
     expect(r.out).toMatch(/1 more path hint dropped/);
-    expect(r.out).toContain("money, data loss, a live deploy, a new dependency; and when unsure.");
+    expect(r.out).toContain("a live deploy");
   });
 
   it("the brief lists the cases a tip adds to test files the durations table has as slow; a table it can't read is said (RISA-6004)", async () => {

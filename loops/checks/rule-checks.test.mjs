@@ -12,6 +12,7 @@ import {
   testsBeside,
 } from "./rule-checks.ts";
 import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 /** A temp folder holding FILES (path to text). */
 const folder = (files) => {
@@ -227,7 +228,7 @@ describe("nodeModulesTs", () => {
 
   it("names a missing start, and fails scripts starting no module as a stale pattern", () => {
     const missing = nodeModulesTs(repo({ "loops/run.sh": 'node "$here/gone.mjs"\n' }), RUN);
-    expect(lines(missing)).toEqual(["node-modules-ts: ./loops/gone.mjs: is missing"]);
+    expect(lines(missing)).toEqual([lineWith("node-modules-ts: ", "./loops/gone.mjs", "missing")]);
     const stale = nodeModulesTs(repo({ "loops/run.sh": 'node "$other/x.mjs"\necho done\n' }), RUN);
     expect(stale.map((f) => f.path)).toEqual(["loops/run.sh"]);
     expect(stale[0].why).toContain("stale");
@@ -315,7 +316,7 @@ describe("nodeModulesTs", () => {
       repo({ "loops/run.sh": 'node "$here/gone.mjs"\n', "loops/shared/lib.sh": block }),
       RUN,
     );
-    expect(lines(gone)).toEqual(["node-modules-ts: ./loops/gone.mjs: is missing"]);
+    expect(lines(gone)).toEqual([lineWith("node-modules-ts: ", "./loops/gone.mjs", "missing")]);
   });
 
   it('makes a $(cd "$here" && pwd)/ start a root, its .ts reach failing', () => {
@@ -348,7 +349,7 @@ describe("nodeModulesTs", () => {
     const early = 'require("./check-plan.ts");\nrequire("./commands/ts-hook.mjs");';
     expect(nodeModulesTs(repo(files(DOOR, early)), RUN).map((f) => f.path)).toContain(`./${DOOR}`);
     expect(lines(nodeModulesTs(repo(files(DOOR, rest)), RUN))).toContainEqual(
-      expect.stringContaining(`node-modules-ts: ${DOOR}: is a door with no ts hook`),
+      lineWith("node-modules-ts: ", DOOR, "hook"),
     );
     const other = nodeModulesTs(repo(files("loops/a.mjs", hook + rest)), RUN);
     expect(other.map((f) => f.path)).toContain("./loops/a.mjs");

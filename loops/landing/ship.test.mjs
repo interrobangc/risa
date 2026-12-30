@@ -429,7 +429,7 @@ describe("prd ship", () => {
     ]);
     const bad = shipCli(["1.2.4", "--at"]);
     expect(bad.status).toBe(2);
-    expect(bad.stderr).toContain("--at needs a sha");
+    expect(bad.stderr).toEqual(lineWith("--at", "sha"));
   });
 
   describe("a pinned coordinator ship checks its range up to the pin, not HEAD (RISA-1877)", () => {

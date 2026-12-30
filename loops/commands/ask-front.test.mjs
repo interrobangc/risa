@@ -35,6 +35,7 @@ import { asks as asksOf } from "./asks-front.ts";
 import { askHere } from "../test-support/ask-here.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // RISA-994: a busy machine slows each spawned node and hook, so the waits below
 // scale with load (unchanged at a load of 15 or under). The bounds under test
@@ -277,12 +278,12 @@ describe("pnpm prd ask", () => {
       ["neither text", ["--topic", "demo"], "--question"],
       ["no topic outside a worktree", ["--question", "q"], "needs --topic"],
       ["both texts", [...Q, "--report", "Done."], "--question"],
-      ["--no-wait without --card", [...Q, "--no-wait"], "--no-wait goes with --card"],
+      ["--no-wait without --card", [...Q, "--no-wait"], ["--no-wait", "--card"]],
       ["--card without a topic", ["--question", "Build it?", "--card", "--waits"], "--topic"],
       [
         "--card with only the worktree's topic",
         ["--here-topic", "t", "--question", "Build it?", "--card", "--waits"],
-        "a card names its topic",
+        ["card", "--topic"],
       ],
       ["--card with --report", [...R, "--card", "--waits"], "drop --report"],
       ["--card with --decided", [...CARD, "--decided"], "drop --decided"],
@@ -299,13 +300,21 @@ describe("pnpm prd ask", () => {
       ["--evidence with --reworded", [...Q, "--evidence", "why.md", "--reworded", "s1"], "one of --evidence"],
       ["--evidence with --skeptic", [...Q, "--evidence", "why.md", "--skeptic", "s1"], "one of --evidence"],
       ["--reworded with --skeptic", [...Q, "--reworded", "s1", "--skeptic", "s1"], "one of --reworded"],
-      ["--decided with --evidence", [...Q, "--decided", "--evidence", "why.md"], "--decided files a verdict"],
-      ["--decided with --reworded", [...Q, "--decided", "--reworded", "s1"], "--decided files a verdict"],
+      [
+        "--decided with --evidence",
+        [...Q, "--decided", "--evidence", "why.md"],
+        ["--decided", "files a verdict"],
+      ],
+      [
+        "--decided with --reworded",
+        [...Q, "--decided", "--reworded", "s1"],
+        ["--decided", "files a verdict"],
+      ],
       ["--decided without --skeptic", [...Q, "--decided", "--chose", "keep"], "--decided needs --skeptic"],
       ["--decided without --chose", [...Q, "--decided", "--skeptic", "s1"], "and --chose"],
-      ["--chose without --decided", [...Q, "--chose", "keep"], "--chose goes with --decided"],
+      ["--chose without --decided", [...Q, "--chose", "keep"], ["--chose", "--decided"]],
       ["--report with --blocks", [...R, "--blocks", "now"], "drop --blocks"],
-      ["--unless-same with a question", [...Q, "--unless-same"], "--unless-same goes with --report"],
+      ["--unless-same with a question", [...Q, "--unless-same"], ["--unless-same", "--report"]],
       ["another --blocks value", [...Q, "--blocks", "later"], "not later"],
     ])("%s", async (_, args, why) => {
       vi.stubEnv("RISA_ASKS_DIR", dir);
@@ -316,7 +325,7 @@ describe("pnpm prd ask", () => {
       const err = vi.spyOn(console, "error").mockImplementation(() => {});
       await expect(fileAsk(args, async () => {})).rejects.toThrow("exit 1");
       expect(exit).toHaveBeenCalledTimes(1);
-      expect(String(err.mock.calls[0]?.[0])).toContain(why);
+      expect(err.mock.calls[0]?.[0]).toEqual(lineWith(...[why].flat()));
       expect(listAsks(dir, { all: true })).toEqual([]);
     });
   });
@@ -351,7 +360,7 @@ describe("ask --card", () => {
     expect(r.stdout).toMatch(/(?=.*\ba1\b.*dismissed)(?=.*\ba2\b)/);
     expect(awaitsAnswer(stored("a1"))).toBe(false);
     expect(stored("a2")).toMatchObject({ card: true });
-    expect((await card("--waits", "--replaces", "a2")).stderr).toContain("--replaces goes with --card");
+    expect((await card("--waits", "--replaces", "a2")).stderr).toEqual(lineWith("--replaces", "--card"));
   });
 
   it("is listed, relayed and answered as any --waits question", async () => {
@@ -606,7 +615,7 @@ describe("defaults on silence", () => {
     expect((await prd([...both, "--defaults", "--waits"])).stderr).toMatch(/not both/);
     expect(
       (await prd(["ask", "--topic", "d", "--question", "q", "--option", "a", "--defaults"])).stderr,
-    ).toMatch(/needs a recommendation/);
+    ).toMatch(/\brecommendation\b/);
     expect((await prd(["ask", "--topic", "d", "--report", "r", "--waits"])).stderr).toMatch(/report neither/);
     expect(existsSync(join(dir, "a1.json"))).toBe(false);
     // A question with no recommendation waits, flag or not.
@@ -873,10 +882,7 @@ describe("a skeptic before every ask", () => {
     const id = verdict();
     const bad = raw(question("--recommend", "neither", "--defaults", "--skeptic", id));
     // The command's own end for a filing's refusal: the one line, no trace.
-    expect([bad.status, bad.stderr]).toEqual([
-      1,
-      expect.stringMatching(/^[^\n]*isn't one of the options[^\n]*\n$/),
-    ]);
+    expect([bad.status, bad.stderr]).toEqual([1, expect.stringMatching(/^[^\n]*\boptions\b[^\n]*\n$/)]);
     expect(filed()).toBeNull();
     expect(existsSync(join(skepticDir, `${id}.used`))).toBe(false);
     expect((await here(question("--recommend", "keep", "--defaults", "--skeptic", id))).status).toBe(0);
@@ -905,7 +911,7 @@ describe("a skeptic before every ask", () => {
       const [json] = JSON.parse((await here(["asks", "--json"])).stdout);
       expect(json.skeptic).toEqual({ id: "s1", verdict: "decide", why: "reversible" });
       expect(raw(["ask", "--wait", "a1"]).stdout).toMatch(/(?=.*skeptic s1\b)(?=.*reversible)/);
-      expect(() => answerAsk(dir, "a1", "2")).toThrow(/decided by a skeptic/);
+      expect(() => answerAsk(dir, "a1", "2")).toThrow(/\bskeptic\b/);
       expect((await here(["asks", "--done", "a1"])).status).toBe(0);
       expect((await here(["asks"])).stdout).toMatch(/^No open asks\b.*\n$/);
     });
@@ -919,7 +925,7 @@ describe("a skeptic before every ask", () => {
     it("refuses a --waits class, another choice, an ask verdict and a reuse", async () => {
       expect((await here(decided(decide(), "--waits"))).stderr).toMatch(/--waits/);
       expect((await here(question("--decided", "--skeptic", decide(), "--chose", "other"))).stderr).toMatch(
-        /isn't one of the options/,
+        /\boptions\b/,
       );
       expect((await here(question("--decided", "--skeptic", decide(), "--chose", "drop"))).stderr).toMatch(
         /chose "keep"/,

@@ -133,7 +133,7 @@ describe("ingest from the inbox store", () => {
     expect(git(sample.dir, "rev-parse", "dev")).toBe(git(sample.origin, "rev-parse", "dev"));
     expect(existsSync(join(sample.dir, "plans/inbox.md"))).toBe(false);
     expect(git(sample.dir, "status", "--porcelain")).toBe("");
-    expect(backlog(sample.dir, "doctor")).toMatchObject({ status: 0, out: "backlog ok" });
+    expect(backlog(sample.dir, "doctor")).toMatchObject({ status: 0, out: lineWith(/\bok$/) });
     expect(backlog(sample.dir, "ingest").out).toContain("nothing");
   });
 

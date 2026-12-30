@@ -5,9 +5,14 @@
 // The shared helpers are test-support/land-gate-fixture.mjs's.
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { GATE_LANDING, out, useGateRepos } from "../test-support/land-gate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const gate = useGateRepos();
 
@@ -204,7 +209,7 @@ describe.concurrent("landing/land.sh's push of the branch it synced", GATE_LANDI
     expect(r.status).not.toBe(0);
     expect(r.stdout).toContain("land syncs prd/throwaway-x");
     expect(tries()).toBe(2);
-    expect(r.stderr).toMatch(/couldn't push it: .*the tip is behind: non-fast-forward/);
+    expect(r.stderr).toEqual(lineWith("couldn't push", "non-fast-forward"));
     expect(g.merged()).toBe(false);
   });
 });

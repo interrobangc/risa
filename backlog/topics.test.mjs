@@ -55,7 +55,7 @@ describe("parseRegistry", () => {
     expect(r.format === "old" && r.rows[2].hot).toBe("`loops/`, the a|b form");
     expect(reg.parseRegistry(FORM, "# Backlog\n\nNo table.").format).toBe("none");
     expect(() => reg.rowsOf(FORM, OLD)).toThrow(
-      /old prose form .*PRD \| Flags \| After \| Hot files \| Doc and notes/,
+      lineWith(/\bold\b/, "PRD | Flags | After | Hot files | Doc and notes"),
     );
   });
 
@@ -96,7 +96,7 @@ describe("edits", () => {
     expect(reg.addRow(FORM, rows, "d", ["flags=standing,hold", "notes=waits"])[3]).toEqual(
       row("d", { flags: ["standing", "hold"], notes: "waits" }),
     );
-    expect(() => reg.addRow(FORM, rows, "a", [])).toThrow(/already a PRD row/);
+    expect(() => reg.addRow(FORM, rows, "a", [])).toThrow(/\balready\b/);
     expect(() => reg.addRow(FORM, rows, "Bad topic", [])).toThrow(/isn't a topic/);
     expect(() => reg.addRow(FORM, rows, "d", [], { after: "zz" })).toThrow(/no PRD row "zz"/);
   });
@@ -469,7 +469,7 @@ describe("the archive's rows", () => {
     expect(checks.archivedRowsOf(FORM, twice)).toEqual([rows[0], rows[2]]);
     expect(twice.match(/## PRDs/g)).toHaveLength(1);
     expect(() => checks.withArchivedRows(FORM, `${ARCHIVE}\n\n## PRDs\n\nNo table.`, [])).toThrow(
-      /no table under it/,
+      /\bno table\b/,
     );
   });
 

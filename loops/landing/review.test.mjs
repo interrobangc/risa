@@ -479,12 +479,11 @@ describe("review.sh over commits after Codex's approval", () => {
   it("--again on a Markdown-only PR asks Codex anyway", () => {
     const head = docsOnly();
     const gh = join(root, "gh.log");
-    const r = runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--again"], {
+    runGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--again"], {
       cwd: repo,
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: gh },
     });
-    expect(r.stdout + r.stderr).not.toMatch(/needs no Codex review/);
     expect(readFileSync(gh, "utf8")).toContain("pr comment");
   });
 

@@ -280,7 +280,7 @@ describe("check-run.sh budget and silence limit", () => {
     });
     onTestFinished(r.stopGroup);
     expect(r.stdout).toMatch(/^Check budget 10m00s /m);
-    expect(r.stdout.match(/^Check budget raised to \d+s/gm)).toEqual([lineWith("800s")]);
+    expect(r.stdout.split("\n").filter((l) => /\bbudget\b.*\braised\b/i.test(l))).toEqual([lineWith("800s")]);
     expect(r.stdout).toMatch(/hook reports 40 test files/);
     expect(r.status).toBe(124);
     expect(r.stderr).toEqual(lineWith("800s", /\b40\b/));
@@ -848,7 +848,7 @@ describe("the quiet slice check", () => {
     expect(said[0]).toMatch(/^Check budget /);
     const digest = said.slice(1);
     expect(digest.length).toBeLessThanOrEqual(30);
-    expect(digest[0]).toBe("unit failed (exit 2)");
+    expect(digest[0]).toEqual(lineWith("unit", "exit 2"));
     expect(r.stdout).toContain("FAIL src/fictional.test.ts > orchard > picks a pear");
     expect(digest.at(-1)).toBe(`full log: ${lastLog()}`);
     const kept = readFileSync(lastLog(), "utf8");
@@ -1016,7 +1016,7 @@ describe("the slice's own check (check-hook.sh)", () => {
     expect(passed.status, passed.stderr).toBe(0);
     const out = passed.stdout;
     expect(out.indexOf("static check")).toBeLessThan(out.indexOf("machine is busy"));
-    expect(out.indexOf("Gave up waiting for the load")).toBeLessThan(out.indexOf("test file: a.test.mjs"));
+    expect(out.indexOf("Gave up")).toBeLessThan(out.indexOf("test file: a.test.mjs"));
     expect(passed.run.loadWaited).toBeGreaterThanOrEqual(2);
     expect(passed.run.seconds).toBeLessThanOrEqual(passed.elapsed - passed.run.loadWaited + 1);
   });
@@ -1115,7 +1115,7 @@ describe("risa check --quick with a failing typecheck (RISA-1601)", () => {
       expect(r.status, r.stderr).toBe(0);
       // A slice check prints no command output (check-run.sh's quiet slice check).
       if (dir === prd) expect(r.stdout).toContain("hook tests ran\n");
-      expect(r.stdout).toMatch(/^quick check passed on /m);
+      expect(r.stdout).toMatch(/^quick check passed\b/m);
       expect(readFileSync(record(dir), "utf8")).toMatch(/ quick /);
     }
   });

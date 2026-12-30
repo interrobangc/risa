@@ -18,6 +18,7 @@ import { startLines } from "../test-support/start-lines.ts";
 import { scaledWait } from "../test-support/test-limits.mjs";
 import { copyFixture, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { commandUsage } from "./usage.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const ARGS = ["alpha", "--beta"];
 const PASS = routes.filter((r) => r.kind === "pass");
@@ -417,15 +418,16 @@ export const commands = new Map(["plan", "slice", "start", "hotfix"].map((w) => 
       status: 127,
       signal: null,
       out: "",
-      err: `risa: ${f.repo}/loops/roles/doc.ts: No such file or directory\n`,
+      err: lineWith(/^risa: /, `${f.repo}/loops/roles/doc.ts`, "No such file"),
     });
     const stack = run(f, ["stack", "x"]);
     expect(stack).toMatchObject({
       status: 126,
       signal: null,
       out: "",
-      err: `risa: ${f.repo}/loops/commands/stack.sh: Permission denied\n`,
+      err: lineWith(/^risa: /, `${f.repo}/loops/commands/stack.sh`, "Permission denied"),
     });
+    for (const r of [doc, stack]) expect(r.err).toMatch(/^.*\n$/);
   });
 
   it("a Node with no process.execve runs nothing: exit 1, no output, no notice, no start", () => {

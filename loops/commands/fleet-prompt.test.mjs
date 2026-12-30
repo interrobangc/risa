@@ -176,7 +176,7 @@ const expectRule = (/** @type {string} */ out) => {
   expect(decide).not.toBe("");
   expect(decide).not.toContain("budget");
   expect(users).not.toContain("HARD");
-  expect(lineOf(out, "  - **HARD calls go to Fable:**")).toBeDefined();
+  expect(lineOf(out, "  - **HARD ")).toContain("Fable");
 };
 
 describe("the desk skill's fleet section", () => {
@@ -215,7 +215,7 @@ describe("the desk skill's fleet section", () => {
 
 /** The peers and jobs lines are OUT's as in the stubbed render BASE. */
 const expectPeersKept = (/** @type {string} */ out, /** @type {string} */ base) => {
-  for (const head of ["- **Peers", "- **Long work and waits**"]) {
+  for (const head of ["- **Peers", "- **Long work"]) {
     expect(lineOf(base, head)).toBeTruthy();
     expect(lineOf(out, head)).toBe(lineOf(base, head));
   }
@@ -234,7 +234,7 @@ describe("the backlog prompt's fleet block", () => {
     expect(line).not.toContain("an old hold");
     // The block follows the long-work line, and the rule comes before the ranks.
     const lines = out.split("\n");
-    const messages = lines.findIndex((l) => l.startsWith("- **Long work and waits**"));
+    const messages = lines.findIndex((l) => l.startsWith("- **Long work"));
     expect(out).not.toContain("Messages from peers");
     const at = lines.findIndex((l) => l.startsWith("- **The fleet**"));
     expect(at).toBeGreaterThan(messages);
@@ -263,7 +263,7 @@ describe("the backlog prompt's fleet block", () => {
     const alone = render(loner, lonerEnv);
     expect(alone).toBe(stubbed(loner, lonerEnv));
     expect(alone).not.toContain("The fleet");
-    expect(lineOf(alone, "- **Long work and waits**")).toBeTruthy();
+    expect(lineOf(alone, "- **Long work")).toBeTruthy();
     expect(alone).not.toContain("messages --wait");
   });
 

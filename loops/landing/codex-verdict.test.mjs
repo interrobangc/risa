@@ -59,7 +59,7 @@ describe("codex-review verdict", () => {
   it("is waiting while a review runs, and names the commit it's on", () => {
     const v = verdict(fixture("running"));
     expect(v).toMatchObject({ state: "waiting", headSha: FIRST, reviewingSha: FIRST, reviewedSha: null });
-    expect(verdictLine(v)).toBe("codex: reviewing b131ab7");
+    expect(verdictLine(v)).toEqual(lineWith("reviewing", "b131ab7"));
   });
 
   it("lists findings with path, line, priority, title, link and thread id", () => {

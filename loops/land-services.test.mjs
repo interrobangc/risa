@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { commit, config, git, repo, root, useLandRepo } from "./test-support/land-fixture.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
 
@@ -63,10 +64,8 @@ describe("the landing hook", () => {
     const r = run(["--resume", "hotfix/throwaway-y"]);
     expect(r.status, r.stderr + r.stdout).toBe(0);
     expect(existsSync(landedFile())).toBe(false);
-    expect(r.stdout).toContain("web not restarted: the main checkout isn't on dev");
-    expect(notices().filter((t) => t.includes("services"))).toEqual([
-      "services not restarted after the landing: the main checkout isn't on dev",
-    ]);
+    expect(r.stdout).toEqual(lineWith("web", "not restarted", "dev"));
+    expect(notices().filter((t) => t.includes("services"))).toEqual([lineWith("not restarted", "dev")]);
   });
 
   it("a local landing writes landed.json with the landed sha, restarts the service from the pinned release and posts so", async () => {
@@ -91,10 +90,10 @@ describe("the landing hook", () => {
     expect(r.status, r.stderr + r.stdout).toBe(0);
     const landed = JSON.parse(readFileSync(landedFile(), "utf8"));
     expect(landed.sha).toBe(git("rev-parse", "dev"));
-    expect(r.stdout).toContain(`service-landed: restarting web on ${landed.sha.slice(0, 7)}`);
+    expect(r.stdout).toEqual(lineWith("restarting web", landed.sha.slice(0, 7)));
     const said = () => notices().filter((t) => t.includes("web"));
     await expect.poll(said, { timeout: scaledWait(20_000) }).not.toEqual([]);
-    expect(said()).toEqual([`restarted web on ${git("rev-parse", "dev").slice(0, 7)}`]);
+    expect(said()).toEqual([lineWith("restarted web", git("rev-parse", "dev").slice(0, 7))]);
     const [unit] = readdirSync(join(root, "services")).filter((f) => f.endsWith(".plist"));
     expect(readFileSync(join(root, "services", unit), "utf8")).toContain(`<string>${runner}</string>`);
   });

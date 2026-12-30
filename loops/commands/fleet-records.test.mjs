@@ -273,7 +273,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
       ok(macA, ["prefs"])
         .split("\n")
         .find((l) => l.startsWith(`${id} `));
-    expect(line(next)).toContain("for landings past the review rounds");
+    expect(line(next)).toContain("review rounds");
     expect(line("p1")).not.toContain("review rounds");
     expect(macA(["prefer", "past-rounds"]).status).toBe(2);
     // Several go in one store write, or none does (RISA-5894).

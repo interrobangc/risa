@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storeFor } from "../store/private-store-write.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
@@ -36,9 +36,12 @@ import {
 } from "../test-support/land-fixture.mjs";
 import { childEnv } from "../test-support/test-env.mjs";
 import { freshHub, setClaims } from "../test-support/test-hub.ts";
-import { scaledWait } from "../test-support/test-limits.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { lineWith } from "../test-support/line-with.ts";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const AT = "2026-11-30T09:00:00.000Z";
 const claim = (topic, machine, extra = {}) => ({
@@ -53,8 +56,8 @@ const claim = (topic, machine, extra = {}) => ({
 });
 const listOf = (...claims) => ({ v: 1, claims });
 
-const BASE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
-const withStore = { ...BASE, inbox: { repo: "/nowhere/store.git" } };
+const FIXTURE = loadConfig({ path: FIXTURE_CONFIG, env: {} }).config;
+const withStore = { ...FIXTURE, inbox: { repo: "/nowhere/store.git" } };
 
 describe("who holds the topic", () => {
   const at = { project: "fixture", topic: "x", me: "galley" };
@@ -103,7 +106,7 @@ describe("check", () => {
   });
 
   it("passes a config with no inbox store without asking the hub", () => {
-    expect(check({ branch: "prd/x", env, hub: noHub, config: BASE }).ok).toBe(true);
+    expect(check({ branch: "prd/x", env, hub: noHub, config: FIXTURE }).ok).toBe(true);
   });
 
   it("refuses at once on a machine with no hub set, naming hub.url", () => {
@@ -332,11 +335,15 @@ describe("land.sh's landing check", () => {
       git("checkout", "-q", "dev");
       r = land(["--force", "--no-review", "--by-user"], { RISA_PR_THROWAWAY: "" });
       expect(r.status, out(r)).toBe(0);
-      const skipped =
-        "the landing check was skipped (--force --by-user): land: pantry holds fixture/throwaway-x's claim";
-      expect(r.stdout).toContain(skipped);
-      expect(r.stdout.split(skipped)).toHaveLength(2);
-      expect(report()).toContain(skipped);
+      const skipped = lineWith(
+        "check was skipped",
+        "--force --by-user",
+        "land: pantry",
+        "fixture/throwaway-x",
+      );
+      expect(r.stdout).toEqual(skipped);
+      expect(r.stdout.split("check was skipped")).toHaveLength(2);
+      expect(report()).toEqual(skipped);
     },
     scaledWait(60_000),
   );

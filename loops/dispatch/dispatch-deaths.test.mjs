@@ -299,7 +299,7 @@ describe("the pickup", () => {
 
   it("runs dev-sync once a period, not every tick, and says nothing when there was nothing", () => {
     expect(ok(["--once"], every)).not.toContain("pickup");
-    expect(pickups()).toEqual(["dev-sync the dispatcher's pickup"]);
+    expect(pickups()).toEqual([expect.stringMatching(/^dev-sync\b/)]);
     setClock(T0 + 299);
     ok(["--once"], every);
     expect(pickups()).toHaveLength(1);

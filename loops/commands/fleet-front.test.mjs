@@ -248,7 +248,7 @@ describe("risa fleet", () => {
 
   it("names a machine config repo with no inbox group in the closing line", () => {
     const lines = fleet([]).stdout.trimEnd().split("\n");
-    expect(lines.at(-1)).toMatch(/^not in the fleet\b.*\bcellar$/);
+    expect(lines.at(-1)).toMatch(/^not in\b.*\bcellar$/);
   });
 
   it("with no store at all, exits 1 with one line", () => {
@@ -260,7 +260,7 @@ describe("risa fleet", () => {
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("");
     expect(r.stderr.trim().split("\n")).toHaveLength(1);
-    expect(r.stderr).toContain("fleet: no inbox store");
+    expect(r.stderr).toMatch(/\bfleet: .*\bno inbox\b/);
   });
 
   it("fleet help prints the usage; a bad option is a usage error", () => {
@@ -344,7 +344,7 @@ describe("formatFleet", () => {
     expect(fresh).toMatch(/^orchard (?=.*mac-b)(?=.*account default)(?=.*release unknown)(?=.*digest 45m)/m);
     expect(fresh).toMatch(/^ +lanes: 0$/m);
     expect(fresh).toMatch(/^ +usage: unknown(?=.*drain unknown)(?=.*paused)/m);
-    for (const part of ["rows", "next", "asks waiting on you", "items", "charter"])
+    for (const part of ["rows", "next", "asks[^:]*", "items", "charter"])
       expect(fresh).toMatch(new RegExp(`^ +${part}: none\\b`, "m"));
     const stale = formatFleet(
       {
@@ -377,7 +377,7 @@ describe("formatFleet", () => {
       },
       { now: NOW },
     );
-    expect(out).toMatch(/^ +asks waiting on you:\n +r9\b(?=.*report, orchard-2)(?=.*\bcut\b)(?=.*mac-b)/m);
+    expect(out).toMatch(/^ +asks[^:]*:\n +r9\b(?=.*report, orchard-2)(?=.*\bcut\b)(?=.*mac-b)/m);
     expect(out).not.toMatch(/r9 \(report, orchard-2\): *$/m);
   });
 

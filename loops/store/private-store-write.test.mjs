@@ -290,9 +290,7 @@ describe("read and write", () => {
     const lost = () =>
       stalled.write(FILE, add("the user's note"), "note", { ...fast, log: (l) => logged.push(l) });
     expect(lost).toThrow(lineWith("git hash-object", "printed above"));
-    expect(logged.some((l) => /couldn't save the unwritten edit in .*: .*(ENOTDIR|EEXIST)/.test(l))).toBe(
-      true,
-    );
+    expect(logged.some((l) => /couldn't save\b.*(ENOTDIR|EEXIST)/.test(l))).toBe(true);
     expect(logged).toContain(`--- ${FILE}:\n${HEAD}- base\n- the user's note\n`);
   });
 

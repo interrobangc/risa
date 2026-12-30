@@ -26,7 +26,7 @@ import {
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
 
-const HEADLESS_LINE = "Headless session: the dispatcher";
+const HEADLESS_LINE = "Headless session";
 
 useDispatchRepo();
 
@@ -111,7 +111,7 @@ describe("the tick pushes a headless session's question", () => {
   const fileTwo = () => {
     recordFor("prd-x", false);
     const shown = askFrom("prd-x", ["--question", "Land wave 1 now?"]).stdout.split("\n")[1];
-    const line = shown.slice("Now send a PushNotification: ".length);
+    const line = shown.replace(/^.*?PushNotification: /, "");
     execFileSync("node", [scripts("commands/ask-front.ts"), "asks", "--done", "a1"], {
       env: { ...env, RISA_ASKS_DIR: asks },
     });

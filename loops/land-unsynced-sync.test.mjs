@@ -4,11 +4,15 @@
 // time the file's twenty landings and syncs grew past their row in ci/test-times.json.
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { delimiter, join } from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import { runShort } from "./test-support/test-temp.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
 import { lineWith } from "./test-support/line-with.ts";
+import { BASE, scaledWait } from "./test-support/test-limits.mjs";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const unsynced = useUnsyncedCases();
 const realGit = process.env.PATH.split(delimiter)
@@ -115,17 +119,15 @@ exec ${JSON.stringify(realGit)} "$@"
     const synced = async (...said) => {
       const r = await c.syncIt();
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      for (const text of said) expect(r.stdout).toContain(text);
+      for (const text of said) expect(r.stdout).toEqual(lineWith(...text));
       return c.inWt("show", "HEAD:quarantine.txt");
     };
     c.toDev({ "plans/backlog-archive.md": "archived" });
-    await synced("up to date");
+    await synced(["up to date"]);
     c.toDev({ "quarantine.txt": "", "web/dev.ts": "d" });
-    expect(await synced("Took dev's CI lists (quarantine.txt)", "needs no merge")).toBe("");
+    expect(await synced(["Took", "quarantine.txt"], ["no merge"])).toBe("");
     c.toDev({ "quarantine.txt": EDITED, "web/dev2.ts": "d2" });
-    expect(await synced("Took dev's CI lists (quarantine.txt)", "needs no merge")).toBe(
-      c.git("show", "dev:quarantine.txt"),
-    );
+    expect(await synced(["Took", "quarantine.txt"], ["no merge"])).toBe(c.git("show", "dev:quarantine.txt"));
   });
 
   // --force over a list an earlier skip-merge sync took is commands/arms-sync.test.mjs's case.

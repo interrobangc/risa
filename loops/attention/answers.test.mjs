@@ -28,6 +28,7 @@ import { tempDir, testTempDir, removeTemp } from "../test-support/test-temp.mjs"
 import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { AS_CARDED, isLateCard } from "../planning/door.ts";
 import { awayEnv } from "../test-support/away-env.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const BY = { machine: "mac-b", project: "orchard", session: "backlog" };
@@ -168,7 +169,7 @@ describe("applying what waits (applyAnswers)", () => {
     const lock = join(dir, `.${a.id}.lock`);
     writeFileSync(lock, `${process.pid} held`);
     const first = applyAnswers(waiting, { asksDir: dir, now: NOW });
-    expect(first.marks).toEqual([{ n: 1, at: new Date(NOW).toISOString(), ok: false, line: "no ask a9" }]);
+    expect(first.marks).toEqual([{ n: 1, at: new Date(NOW).toISOString(), ok: false, line: lineWith("a9") }]);
     for (const word of ["fleet: ", a.id, "busy", "mac-b (orchard, backlog)"])
       expect(first.lines[1]).toContain(word);
     expect(getAsk(dir, a.id)?.answeredAt).toBeNull();

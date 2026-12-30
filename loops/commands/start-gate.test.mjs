@@ -371,7 +371,7 @@ exec '${process.execPath}' "$@"
         JSON.stringify({ at: new Date().toISOString(), final: true, text: "Hand-off: slice 1" }),
       );
       s = start("commands/new.sh", ["slice", "t", "1", "--continue"], { RISA_MAX_SLICES: "1" });
-      await until(() => /waiting up to 1800s for a slot before slice t-1/.test(s.out()), "the budget line");
+      await until(() => /waiting up to 1800s\b.*\bslot\b.*slice t-1\b/.test(s.out()), "the budget line");
       expect(existsSync(join(loops, "t-1"))).toBe(false);
       beat(new Date().toISOString());
       const r = await s.done;

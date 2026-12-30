@@ -9,6 +9,7 @@ import { describe, it } from "vitest";
 import { runShort } from "./test-support/test-temp.mjs";
 import { scaledWait } from "./test-support/test-limits.mjs";
 import { OWN, useUnsyncedCases } from "./test-support/land-unsynced-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const unsynced = useUnsyncedCases();
 
@@ -63,11 +64,11 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       ciGreen(c);
       const most = await c.go({ PR_HEAD_REMOTE: "1", RISA_LAND_SYNC_MAX: "0" });
       expect(most.status).not.toBe(0);
-      expect(most.stderr).toContain("land synced it 0 times already");
+      expect(most.stderr).toContain("0 times");
       c.atTip(expect);
       const r = await c.go({ PR_HEAD_REMOTE: "1" });
       expect(r.status, r.stdout + r.stderr).toBe(0);
-      expect(r.stdout).toContain("land syncs prd/throwaway-x");
+      expect(r.stdout).toEqual(lineWith("syncs", "prd/throwaway-x"));
       const landed = (/** @type {string} */ file) => c.git("show", `prd/throwaway-x:${file}`);
       expect(landed("CHANGELOG.md")).toContain("- mine");
       expect(landed("CHANGELOG.md")).toContain("- theirs");
@@ -121,11 +122,11 @@ describe.concurrent("landing/land.sh on an unsynced tip", () => {
       const r = await landing;
       const out = r.stdout + r.stderr;
       expect(r.status, out).toBe(0);
-      expect(out).toContain("moved under the gate");
-      expect(out).toContain("cancelled run 902 on ci/components/prd-throwaway-x");
+      expect(out).toEqual(lineWith("moved", "stopping its run"));
+      expect(out).toEqual(lineWith("cancelled", "902", "ci/components/prd-throwaway-x"));
       expect(out).not.toContain("could not delete");
       expect(readFileSync(cancels, "utf8").trim()).toBe("902");
-      expect(out).toContain("land syncs prd/throwaway-x");
+      expect(out).toEqual(lineWith("syncs", "prd/throwaway-x"));
       expect(readFileSync(live, "utf8")).not.toBe(first);
       synced(expect, c);
     });

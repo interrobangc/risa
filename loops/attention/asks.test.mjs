@@ -102,14 +102,14 @@ describe("createAsk", () => {
   it("takes a recommendation by number, and refuses a bad one", () => {
     expect(question({ recommended: "2" }).recommended).toBe("wait for the check");
     expect(() => question({ recommended: "no" })).toThrow(AskError);
-    expect(() => question({ recommended: "3" })).toThrow(/isn't one of the options/);
+    expect(() => question({ recommended: "3" })).toThrow(/\boptions\b/);
   });
 
   it("refuses a report with options, no text, no topic, an unknown kind", () => {
     expect(() => createAsk(dir, { kind: "report", topic: "t", text: "r", options: ["a"] })).toThrow(
       /no options/,
     );
-    expect(() => createAsk(dir, { kind: "question", topic: "t", text: " " })).toThrow(/needs its text/);
+    expect(() => createAsk(dir, { kind: "question", topic: "t", text: " " })).toThrow(/\btext\b/);
     expect(() => createAsk(dir, { kind: "question", topic: "", text: "q" })).toThrow(/topic/);
     expect(() => createAsk(dir, { kind: "note", topic: "t", text: "q" })).toThrow(/unknown kind/);
   });
@@ -252,7 +252,7 @@ describe("defaults", () => {
   });
 
   it("needs a recommendation, and a report never defaults", () => {
-    expect(() => question({ defaults: true, recommended: null })).toThrow(/needs a recommendation/);
+    expect(() => question({ defaults: true, recommended: null })).toThrow(/\brecommendation\b/);
     expect(() => createAsk(dir, { kind: "report", topic: "t", text: "r", defaults: true })).toThrow(/report/);
     expect(listAsks(dir, { owed: isLateCard })).toEqual([]);
   });

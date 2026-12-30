@@ -24,6 +24,7 @@ import { root, repo, config, git, commit, branch, useLandRepo } from "./test-sup
 import { freshHub } from "./test-support/test-hub.ts";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { removeTemp, runGroup, tempDir } from "./test-support/test-temp.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo();
 // A case that kills a landing runs it nearly whole, and its resumes after: its limit is a
@@ -157,7 +158,7 @@ describe("landing/land.sh --resume", () => {
         expect(existsSync(journal())).toBe(false);
         const none = resume("prd/throwaway-x");
         expect(none.status, none.stderr + none.stdout).toBe(0);
-        expect(none.stdout).toContain("no cut-off landing");
+        expect(none.stdout).toEqual(lineWith("no cut-off", "prd/throwaway-x"));
         expect(rescues()).toBe(2);
       },
     );
@@ -186,7 +187,7 @@ describe("landing/land.sh --resume", () => {
       git("reset", "-q", "--hard", "HEAD^");
       const r = run(PRD);
       expect(r.status).not.toBe(0);
-      expect(r.stderr).toContain("checks didn't see (web/b.ts…): nothing landed");
+      expect(r.stderr).toEqual(lineWith("didn't see", "web/b.ts", "nothing landed"));
       expect(existsSync(journal())).toBe(false);
     });
   });
@@ -255,7 +256,7 @@ describe("landing/land.sh --resume", () => {
         writeFileSync(journal(), wrote(path, step, tip, after, flakes));
         const r = resume("prd/throwaway-x", { GH_PR_STATE: "MERGED" });
         expect(r.status, r.stderr + r.stdout).toBe(0);
-        expect(r.stdout).toContain(`was cut off at its ${step} step (the ${path} path`);
+        expect(r.stdout).toEqual(lineWith("cut off", `${step} step`, `${path} path`));
         expect(git("rev-parse", "dev")).toBe(landed);
         expect(readFileSync(report(), "utf8")).toBe(
           written
@@ -295,7 +296,7 @@ describe("landing/land.sh --resume", () => {
         cutAgain("hotfix/throwaway-y", "flakes", "notice");
         const r = resume("hotfix/throwaway-y");
         expect(r.status, r.stderr + r.stdout).toBe(0);
-        expect(r.stdout + r.stderr).not.toContain("publish it with");
+        expect(r.stdout + r.stderr).not.toContain("push origin dev");
         expect(git("rev-list", "--merges", "--count", "dev")).toBe("1");
         expect(toTest()).toHaveLength(1);
         expect(notices()).toHaveLength(1);
@@ -314,8 +315,8 @@ describe("landing/land.sh --resume", () => {
       const r = resume("hotfix/throwaway-y");
       expect(r.status, r.stderr + r.stdout).toBe(0);
       expect(originDev()).toBe(before);
-      expect(r.stdout).toContain("publish it with");
-      expect(r.stdout).toContain("the merge is in the main checkout's dev only");
+      expect(r.stdout).toContain("push origin dev");
+      expect(r.stdout).toEqual(lineWith("merge", "dev only"));
     });
 
     // A landing cut off inside `git merge`: the journal at merge, MERGE_HEAD the tip, nothing pushed.
@@ -344,7 +345,7 @@ describe("landing/land.sh --resume", () => {
       git("merge", "-q", "--no-ff", "--no-commit", "hotfix/throwaway-y");
       const r = resume("hotfix/throwaway-y");
       expect(r.status, r.stderr + r.stdout).toBe(0);
-      expect(r.stdout).toContain("aborted the cut-off merge");
+      expect(r.stdout).toEqual(lineWith("aborted", tip.slice(0, 7)));
       expect(existsSync(mergeHead())).toBe(false);
       expect(git("rev-parse", "dev")).toBe(before);
       expect(git("status", "--porcelain", "--untracked-files=no")).toBe("");

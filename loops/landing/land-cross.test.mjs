@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { loadConfig } from "../config/config.ts";
@@ -25,7 +25,11 @@ import {
   GH_CI,
   useLandRepo,
 } from "../test-support/land-fixture.mjs";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 useLandRepo();
 
 /** git in DIR. @param {string} dir @param {string[]} a */
@@ -143,7 +147,7 @@ Stack: no · Reads: none · Tests: unit · Repo: side
     commitIn(side, { "trunk.txt": "t" }, "trunk moves");
     const r = gate(env);
     expect(r.code).toBe(1);
-    expect(r.out).toContain(`land: side side (${wt}) lags its trunk main:`);
+    expect(r.out).toEqual(lineWith(`side side (${wt})`, "lags", "main"));
     expect(r.out).toContain("bin/risa sync`");
   });
 
@@ -151,19 +155,19 @@ Stack: no · Reads: none · Tests: unit · Repo: side
     writeFileSync(join(wt, "side.txt"), "changed");
     const r = gate(env);
     expect(r.code).toBe(1);
-    expect(r.out).toContain(`land: side side (${wt}) has uncommitted changes: commit them, then`);
+    expect(r.out).toEqual(lineWith(`side side (${wt})`, "uncommitted changes"));
     expect(r.out).not.toContain("check`");
   });
 
   it("refuses a side this machine doesn't list, and a side with no branch yet", () => {
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [] }));
-    expect(gate(env)).toMatchObject({ code: 1, out: expect.stringContaining(`lists no repo named "side"`) });
+    expect(gate(env)).toMatchObject({ code: 1, out: lineWith("no repo", `"side"`) });
     writeFileSync(join(root, "machine.json"), JSON.stringify({ repos: [{ path: side, work: true }] }));
     gitIn(side, "worktree", "remove", "--force", wt);
     gitIn(side, "branch", "-D", sideBranch);
     expect(gate(env)).toMatchObject({
       code: 1,
-      out: expect.stringContaining(`has no branch ${sideBranch}: start its slices`),
+      out: lineWith("no branch", sideBranch),
     });
   });
 
@@ -187,7 +191,7 @@ ${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n
       return homeGate({ homeMain: repo, topic, planText, homeConfig, env: { ...process.env, ...env } });
     };
     const refused = {
-      refusal: expect.stringContaining(`has no branch ${sideBranch}: start its slices`),
+      refusal: lineWith("no branch", sideBranch),
       notes: [],
     };
 
@@ -202,9 +206,7 @@ ${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n
       git("checkout", "-q", "dev");
       const r = land();
       expect(r.status, out(r)).toBe(0);
-      expect(r.stdout.split("\n")).toContain(
-        "cross-repo gate: side side waits for a later landing (not started: slice 2)",
-      );
+      expect(r.stdout).toEqual(lineWith("side side", "waits", "not started: slice 2"));
       expect(passed(r)).toBe(true);
     });
 
@@ -238,7 +240,7 @@ ${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n
     writeFileSync(join(wt, "side.txt"), "changed");
     const r = gate(env);
     expect(r.code).toBe(1);
-    expect(r.out).toContain("has uncommitted changes");
+    expect(r.out).toContain("uncommitted changes");
   });
 
   it("--force with a skeptic's go keeps the gate; --force --by-user skips it, and says so", () => {
@@ -254,10 +256,10 @@ ${states.flatMap((s, i) => (s === null ? [] : [`| ${i + 1} | ${s} |`])).join("\n
     let r = land(["--force", "--skeptic", id]);
     expect(r.stdout).toContain("--force: skeptic");
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain("has uncommitted changes");
+    expect(r.stderr).toContain("uncommitted changes");
     r = land(["--force", "--by-user"]);
     expect(r.status, out(r)).toBe(0);
-    expect(r.stdout).toContain("the cross-repo gate was skipped (--force --by-user): land: side side");
+    expect(r.stdout).toEqual(lineWith("cross-repo gate", "skipped", "--force --by-user", "land: side side"));
     expect(passed(r)).toBe(true);
   });
 });
@@ -289,9 +291,7 @@ describe("the side gate", () => {
   it("refuses before the home's landing, then on a tag that lacks it, then on a release not installed; then passes", () => {
     const r = land();
     expect(r.status).toBe(1);
-    expect(r.stderr).toContain(
-      `land: prd/throwaway-x is a side of throwaway's x, and main there holds no landing of prd/x: land the home first`,
-    );
+    expect(r.stderr).toEqual(lineWith("prd/throwaway-x", "throwaway's x", "no landing", "prd/x:"));
 
     // The rest in process: the landing above proves land.sh's wiring of a side's refusal.
     const env = ciEnv();
@@ -299,15 +299,15 @@ describe("the side gate", () => {
     const landing = gitIn(home, "rev-parse", "main").slice(0, 8);
     let g = gate(env);
     expect(g.code).toBe(1);
-    expect(g.out).toContain(`its risaVersion 0.1.0 (v0.1.0) doesn't contain the home's landing ${landing}`);
+    expect(g.out).toEqual(lineWith("risaVersion 0.1.0", "doesn't contain", landing));
 
     pin("0.2.0");
-    expect(gate(env).out).toContain("its risaVersion 0.2.0 has no tag v0.2.0");
+    expect(gate(env).out).toEqual(lineWith("risaVersion 0.2.0", "no tag v0.2.0"));
     gitIn(home, "tag", "v0.2.0");
     g = gate(env);
     expect(g.code).toBe(1);
-    expect(g.out).toContain(
-      `its risaVersion 0.2.0 isn't installed (${join(root, "releases", "v0.2.0")}): \`risa install 0.2.0\``,
+    expect(g.out).toEqual(
+      lineWith("isn't installed", join(root, "releases", "v0.2.0"), "`risa install 0.2.0`"),
     );
 
     mkdirSync(join(root, "releases", "v0.2.0"), { recursive: true });

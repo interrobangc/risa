@@ -15,6 +15,7 @@ import { describe, it } from "vitest";
 import { GH_CI, useLandCases } from "../test-support/land-fixture.mjs";
 import { recordVerdict } from "../review/door.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 // Each landing is land.sh end to end: some 40 node and git children, 3-5 s on a quiet
 // machine and four or five times that under a load of 20, with no fixed wait to cut
@@ -190,19 +191,19 @@ process.exit(Number(process.env.STUB_RC));
       stub(repo, reviewed);
       const entry = await landOn([], { ...env, STUB_RC: "2" });
       expect(entry.status, out(entry)).not.toBe(0);
-      expect(entry.stderr).toContain(
-        `the entry carry check couldn't run (landing/land-skeptic.ts code crashed, exit 2: the stub's no-go; stderr: ${CRASH})`,
+      expect(entry.stderr).toEqual(
+        lineWith("carry check", "crashed", "exit 2", "the stub's no-go", `stderr: ${CRASH}`),
       );
       expect(entry.stderr).not.toContain("won't carry");
       const force = ["--force", "--skeptic", "s1"];
       const crashed = await landOn(force, { STUB_RC: "2" });
       expect(crashed.status, out(crashed)).not.toBe(0);
-      expect(crashed.stderr).toContain("land-skeptic.ts check crashed, exit 2: the stub's no-go");
+      expect(crashed.stderr).toEqual(lineWith("crashed", "exit 2", "the stub's no-go"));
       expect(crashed.stderr).toContain(CRASH);
       expect(crashed.stderr).not.toContain("refused");
       const no = await landOn(force, { STUB_RC: "1" });
       expect(no.status, out(no)).not.toBe(0);
-      expect(no.stderr).toContain("--force refused: the stub's no-go");
+      expect(no.stderr).toEqual(lineWith("--force refused", "the stub's no-go"));
       expect(no.stderr).toContain(WARNING);
       expect(no.stderr).not.toContain("stderr: ");
     },
@@ -245,22 +246,20 @@ process.exit(Number(process.env.STUB_RC));
       GH_MERGE_LOG: merges,
     });
     expect(r.status, out(r)).toBe(0);
-    expect(r.stderr).toContain("prd/throwaway-x joined fixture's landing queue at place 0 (the head)");
+    expect(r.stderr).toEqual(lineWith("prd/throwaway-x", "place 0"));
     expect(r.stdout).toContain("land syncs prd/throwaway-x");
-    expect(r.stdout).toContain("turned off by codexReview.topic");
+    expect(r.stdout).toEqual(lineWith("turned off", "codexReview.topic"));
     expect(r.stdout).toContain(`carried from ${reviewed.slice(0, 7)}`);
     expect(readFileSync(merges, "utf8").trim()).toBe("merged");
     expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(tipOf());
   });
 
   it("lands on --by-user, noted in the report once", async (context) => {
-    const { expect, landOn } = gate(context);
+    const { expect, tipOf, landOn } = gate(context);
     const r = await landOn(["--by-user"]);
     expect(passed(r), out(r)).toBe(true);
-    expect(r.stdout).toMatch(
-      /The skeptic's verdicts[^]*- code review: none for \w+, landed on the user's word/,
-    );
-    expect(r.stdout.split("- code review: none for")).toHaveLength(2);
+    expect(r.stdout).toEqual(lineWith("- code review: none", tipOf().slice(0, 7), "the user's word"));
+    expect(r.stdout.split("- code review: none")).toHaveLength(2);
   });
 
   // A standing row whose Codex review is off lands on the code review in its place, so it is read again too (RISA-6011).
@@ -292,7 +291,7 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
 `,
       );
       const r = await landOn([], { ...row(root), GH_CI: join(root, "gh-ci-blocks.mjs") });
-      expect(r.stdout).toContain(`code review: go on ${tip.slice(0, 7)}`);
+      expect(r.stdout).toEqual(lineWith("code review: go", tip.slice(0, 7)));
       refused(r);
       expect(r.stderr).toContain("found blockers");
     },
@@ -330,12 +329,12 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
         const { expect, land } = hot(context);
         const alone = await land([], { RISA_LAND_ORDER: "" });
         expect(alone.status).not.toBe(0);
-        expect(alone.stderr).toContain("go with --force or --no-review");
+        expect(alone.stderr).toEqual(lineWith("--skeptic", "go with", "--no-review"));
 
         const unreviewed = { ...codexClean("0".repeat(40)), RISA_LAND_REVIEW_WAIT: "0" };
         const noReview = await land(["--no-review"], unreviewed);
         expect(noReview.status, out(noReview)).not.toBe(0);
-        expect(noReview.stderr).toContain("stands for the code review alone");
+        expect(noReview.stderr).toEqual(lineWith("--order p9", "code review alone"));
 
         const r = await land();
         expect(r.status, out(r)).not.toBe(0);
@@ -376,8 +375,10 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
         const stale = { PR_HEAD: git("rev-parse", `${BRANCH}~1`), PR_HEAD_REMOTE: "1" };
         const r = await landOn([], { ...BUILDER, ...NO_CREDITS, ...stale });
         expect(passed(r), out(r)).toBe(true);
-        expect(r.stdout).toContain("for Codex to review");
-        expect(r.stdout).toContain("landing on its code review alone");
+        expect(r.stdout).toEqual(
+          lineWith("PR #7", stale.PR_HEAD.slice(0, 7), "pushed", tip.slice(0, 7), "Codex"),
+        );
+        expect(r.stdout).toEqual(lineWith("codex: ", "code review alone"));
         expect(git("ls-remote", "origin", `refs/heads/${BRANCH}`).split("\t")[0]).toBe(tip);
       },
     );
@@ -389,7 +390,7 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
       const { expect, tipOf, landOn } = gate(context);
       const r = await landOn([], { ...unread, ...codexClean(tipOf()) });
       expect(passed(r), out(r)).toBe(true);
-      expect(r.stdout).toContain("landing on Codex's clean verdict: the PRD row couldn't be read");
+      expect(r.stdout).toEqual(lineWith("code review: none", "clean verdict", "PRD row"));
     });
   });
 
@@ -415,9 +416,7 @@ await import(${JSON.stringify(join(root, "gh-ci.mjs"))});
       writeFileSync(broken, "a file where the store's folder should be");
       const crashed = await landOn(["--local", "--by-user"], { RISA_SKEPTIC_DIR: broken });
       expect(crashed.status, out(crashed)).not.toBe(0);
-      expect(crashed.stderr).toContain(
-        "the code gate couldn't be read (landing/land-skeptic.ts code exited 2:",
-      );
+      expect(crashed.stderr).toEqual(lineWith("code gate", "exited 2"));
       expect(crashed.stderr).toContain("crashed: ENOTDIR");
       expect(crashed.stderr).not.toContain("    at ");
       expect(git("rev-parse", "dev")).toBe(dev);

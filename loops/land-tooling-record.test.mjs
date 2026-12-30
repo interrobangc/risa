@@ -15,6 +15,7 @@ import { describe, it, vi } from "vitest";
 
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { GH_CI, GH_RUNS, useLandCases } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 const LANDING = { timeout: scaledWait(4 * BASE.testTimeout) };
 const BRANCH = "prd/throwaway-x";
@@ -191,7 +192,7 @@ describe.concurrent("landing/land.sh's tooling gate reads a passing check record
     const r = await land();
     expect(r.status, out(r)).toBe(0);
     expect(ran()).toEqual([]);
-    expect(out(r)).toContain(`read the passing quick check recorded on ${tip.slice(0, 7)}`);
+    expect(out(r)).toEqual(lineWith("not run again", "quick", tip.slice(0, 7)));
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
@@ -210,7 +211,7 @@ describe.concurrent("landing/land.sh's tooling gate reads a passing check record
     const red = await land({ TOOLING_FAIL: "1" });
     expect(red.status, out(red)).toBe(5);
     expect(ran()).toEqual([tip]);
-    expect(out(red)).not.toContain("read the passing");
+    expect(out(red)).not.toContain("not run again");
     expect(merges()).toEqual([]);
 
     await record(`${tip} full`);
@@ -281,7 +282,7 @@ describe.concurrent("a full check run before the commit counts by its tree (RISA
     const r = await land();
     expect(r.status, out(r)).toBe(0);
     expect(ran(), out(r)).toEqual([]);
-    expect(out(r)).toContain(`run recorded on ${tip.slice(0, 7)}'s tree`);
+    expect(out(r)).toEqual(lineWith("not run again", `${tip.slice(0, 7)}'s tree`));
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 });
@@ -303,6 +304,6 @@ describe.concurrent("a tooling run with no record (RISA-2432)", LANDING, () => {
     mkdirSync(runFile());
     const r = await toolingRun();
     expect(r.status, out(r)).toBe(0);
-    expect(out(r)).toContain(`tooling record: not written to ${runFile()}`);
+    expect(out(r)).toEqual(lineWith("not written", runFile()));
   });
 });

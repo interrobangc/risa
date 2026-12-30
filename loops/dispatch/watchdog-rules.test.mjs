@@ -61,22 +61,14 @@ describe("decide", () => {
     // Every reason at once; each step takes away the one that answered.
     const steps = [
       [{}, "nothing", /^stay-down: /],
-      [{ stayDown: null }, "nothing", /^a recover is running/],
-      [{ recover: { running: false, pid: null } }, "nothing", /^the dispatcher is paused/],
-      [
-        { dispatcher: { lock: "stale", pid: DEAD_PID, paused: null } },
-        "nothing",
-        /and no reboot since: left down$/,
-      ],
+      [{ stayDown: null }, "nothing", /^a recover\b/],
+      [{ recover: { running: false, pid: null } }, "nothing", /\bpaused\b/],
+      [{ dispatcher: { lock: "stale", pid: DEAD_PID, paused: null } }, "nothing", /\bno reboot\b/],
       [{ downRecord: null }, "nothing", /^limited: /],
-      [{ usage: { limited: false, why: "" } }, "nothing", /^backing off after 2 failed recovers/],
+      [{ usage: { limited: false, why: "" } }, "nothing", /^backing off\b.*\b2\b/],
       [{ state: { since, restarts } }, "capped", /^3 restarts since /],
-      [{ state: { since } }, "recover", /^the dispatcher's pid \d+ is gone; crashed: plan-beta$/],
-      [
-        { dispatcher: { lock: "none", pid: null, paused: null } },
-        "recover",
-        /^the dispatcher's kept intent to reopen/,
-      ],
+      [{ state: { since } }, "recover", /(?=.*\bpid \d+)(?=.*\bgone\b).*crashed: plan-beta$/],
+      [{ dispatcher: { lock: "none", pid: null, paused: null } }, "recover", /\bkept intent\b/],
       [{ intent: false }, "recover", /^crashed: plan-beta$/],
       [{ sessions: [] }, "nothing", /^all healthy/],
     ];

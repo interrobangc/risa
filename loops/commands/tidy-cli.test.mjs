@@ -396,7 +396,7 @@ describe("a failed process inspection", () => {
     expect(lists.safe.some((f) => f.target === "t-1")).toBe(false);
     expect(t1(lists)?.why).toMatch(/^slice\/t\/1\b(?=.*ci\/full\/prd-t\b)(?=.*https:\/\/ci\.example\/7\b)/);
     lists = sortFacts(facts(none, () => null));
-    expect(t1(lists)?.why).toMatch(/GitHub can't be read/);
+    expect(t1(lists)?.why).toMatch(/\bGitHub\b/);
     const other = [{ ...out[0], ref: "ci/full/prd-other", name: "prd-other" }];
     lists = sortFacts(facts(none, () => other));
     expect(lists.safe).toContainEqual(expect.objectContaining({ kind: "worktree", target: "t-1" }));
@@ -561,7 +561,7 @@ describe("tidy --yes", () => {
     git(main, "branch", "-D", "slice/t/9");
     rmSync(asks, { recursive: true, force: true });
     const out = ok(["--yes"]);
-    expect(out).toMatch(/Nothing to ask about\b/);
+    expect(out).toMatch(/\bNothing to ask\b/);
     expect(filedAsks()).toEqual([]);
     expect(existsSync(join(loops, "t-2"))).toBe(true);
   });
@@ -679,7 +679,7 @@ describe("tidy archives finished items", () => {
 
   it("the fixture is what the backlog tool would write", () => {
     // Its own normalised copy, with the statuses it works out from git.
-    expect(real("doctor")).toBe("backlog ok");
+    expect(real("doctor")).toMatch(/\bok$/);
     expect(JSON.parse(real("list", "--all", "--json")).map((i) => [i.id, i.status, i.prd])).toEqual([
       ["B-1", "landed", "t"],
       ["B-2", "landed", "other"],

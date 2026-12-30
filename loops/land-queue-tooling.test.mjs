@@ -14,6 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BASE, scaledWait } from "./test-support/test-limits.mjs";
 import { runGroup } from "./test-support/test-temp.mjs";
 import { root, repo, config, queueFile, GH_CI, GH_RUNS, useLandRepo } from "./test-support/land-fixture.mjs";
+import { lineWith } from "./test-support/line-with.ts";
 
 useLandRepo({ queue: true });
 // One or two landings a test: four times the base, as the other landing-queue tests.
@@ -147,10 +148,10 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(ran()).toEqual([`${synced} ${join(repo, ".loops", "throwaway-x")}`]);
     const at = JSON.parse(readFileSync(join(root, "at-tooling.json"), "utf8")).entries;
     expect(at.map((e) => e.branch)).toEqual(["prd/throwaway-x"]);
-    expect(out(r)).toContain(`check: tooling tests (\`bash "$TOOLING_SH"\`) passed on ${synced.slice(0, 7)}`);
+    expect(out(r)).toEqual(lineWith("check: ", 'bash "$TOOLING_SH"', "passed", synced.slice(0, 7)));
     expect(entries()).toEqual([]);
     expect(runLog("land-tooling")).toMatchObject([{ branch: "prd/throwaway-x", tip: synced, exit: 0 }]);
-    expect(out(r)).toContain("the tooling tests ran on the synced tip");
+    expect(out(r)).toEqual(lineWith("tooling tests", "synced tip"));
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });
 
@@ -162,9 +163,7 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(ran()).toEqual([`${tip} ${join(repo, ".loops", "throwaway-x")}`]);
     // A red run is a red gate: nothing merged, the queue left, its last lines shown.
     expect(r.stderr).toContain("tooling suite: fixture-tool.test.mjs failed");
-    expect(r.stderr).toContain(
-      `the tooling tests (\`bash "$TOOLING_SH"\`) failed on ${tip.slice(0, 7)} (exit 3)`,
-    );
+    expect(r.stderr).toEqual(lineWith('bash "$TOOLING_SH"', "failed", tip.slice(0, 7), "exit 3"));
     expect(merges()).toEqual([]);
     expect(originDev()).toBe(dev);
     expect(entries()).toEqual([]);
@@ -175,7 +174,7 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     expect(moved.status, out(moved)).toBe(1);
     expect(ran()).toHaveLength(2);
     expect(git("rev-parse", "prd/throwaway-x")).not.toBe(tip);
-    expect(moved.stderr).toContain("prd/throwaway-x's tip moved during the tooling tests");
+    expect(moved.stderr).toEqual(lineWith("prd/throwaway-x", "tip moved"));
     expect(merges()).toEqual([]);
     expect(originDev()).toBe(dev);
     expect(entries()).toEqual([]);
@@ -215,12 +214,14 @@ describe("landing/land.sh's tooling gate at tier none", () => {
     const red = land({ FORMAT_RC: "1" });
     expect(red.status, out(red)).toBe(5);
     expect(red.stderr).toContain("format: stub --check docs/context-map.json");
-    expect(red.stderr).toContain(`docs/context-map.json fails the format check on ${tip.slice(0, 7)}`);
+    expect(red.stderr).toEqual(lineWith("docs/context-map.json", "fails", tip.slice(0, 7)));
     expect(merges()).toEqual([]);
     const r = land();
     expect(r.status, out(r)).toBe(0);
     expect(out(r)).toContain("tier: tier none");
-    expect(out(r)).toContain(`check: context check passed on ${tip.slice(0, 7)} (contexts: stub); format ok`);
+    expect(out(r)).toEqual(
+      lineWith("check: context check", "passed", tip.slice(0, 7), "contexts: stub", "format ok"),
+    );
     expect(ran()).toEqual([]);
     expect(merges()).toEqual(["prd/throwaway-x"]);
   });

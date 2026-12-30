@@ -65,7 +65,7 @@ describe("moveToHub, once the switch is written", () => {
     "refreeze records the frozen files' new hashes; on a project not moved it is refused",
     () => {
       expect(refreeze(config(), { env: envOf() })).toEqual({
-        refused: expect.stringMatching(/not on the hub/),
+        refused: expect.stringMatching(/\bnot\b.*\bhub\b/),
       });
       expect(move()).toMatchObject({ moved: {} });
       elsewhere().write(BACKLOG_FILE, (t) => `${t}\n<!-- an older release -->\n`, "older", quiet);

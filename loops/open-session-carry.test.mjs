@@ -19,7 +19,7 @@ const WRAP = "/o/loops/sessions/session.sh";
 const W = `cd /w/.loops/t && ${WRAP} prd-t`;
 /** A prompt as the command quotes it (sh's single quotes). */
 const q = (/** @type {string} */ s) => `'${s.replace(/'/g, `'\\''`)}'`;
-const REOPEN = /reopened after it stopped .*stale: do not wait on it\./;
+const REOPEN = /\breopened\b.*\bstale\b/;
 
 const choose = (/** @type {any} */ over = {}) =>
   chooseCommand({

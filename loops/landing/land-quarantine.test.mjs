@@ -11,6 +11,7 @@ import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
 import { dropLanded } from "./land-quarantine.ts";
 import { root, repo, git, commit, branch, useLandRepo } from "../test-support/land-fixture.mjs";
 import { runGroup } from "../test-support/test-temp.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 
 useLandRepo();
 const { paths } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -84,7 +85,7 @@ describe("land.sh drops the closed items' quarantine lines", () => {
     const words = ["throwaway-x", "--local", "--force", "--by-user", "-m", "feat(throwaway-x): t (B-1)"];
     const r = runGroup("bash", ["loops/landing/land.sh", ...words], { cwd: repo, encoding: "utf8" });
     expect(r.status, r.stderr + r.stdout).toBe(0);
-    expect(r.stderr).toContain("warning: the quarantine's lines for B-1 stay (ignored)");
+    expect(r.stderr).toEqual(lineWith("warning: ", "quarantine", "B-1", "ignored"));
     expect(listOn("dev")).toBe(LIST.trimEnd());
     expect(git("ls-remote", "origin", "refs/heads/dev").split(/\s+/)[0]).toBe(git("rev-parse", "dev"));
   });

@@ -2,6 +2,7 @@
 // loops/commands/new.sh's order, and what was read by then. No repository, stack or session is on disk.
 import { describe, expect, it } from "vitest";
 import { newFirst, newLast, newSlice } from "./new-start.ts";
+import { lineWith } from "../test-support/line-with.ts";
 
 const prefixes = { prd: "prd/", slice: "slice/", plan: "plan/", hotfix: "hotfix/" };
 const PLAN = "# Plan\n\n## Slice 2: Two\n\nStack: no\n";
@@ -92,7 +93,7 @@ describe("every kind's first refusals, in the script's order", () => {
 
   it("refuses a topic's folder that is there, the cap not counting against it", () => {
     const { f } = first({ prds: () => ({ count: 4, max: 4, from: "default" }), exists: () => true });
-    expect(newFirst(f)).toEqual({ refuse: ["/r/.loops/shelf already exists"] });
+    expect(newFirst(f)).toEqual({ refuse: [lineWith(/ exists\b/, /\/r\/\.loops\/shelf\b(?!-)/)] });
   });
 
   it("asks the cap of a topic only", () => {
@@ -111,20 +112,20 @@ describe("every kind's first refusals, in the script's order", () => {
 
   it("gives a repo with no stack hooks no stack, saying so before the folder and the base are judged", () => {
     const { f, read } = first({ hasStackUp: false, refThere: () => false });
-    expect(newFirst(f)).toEqual({ refuse: ["no branch dev"] });
+    expect(newFirst(f)).toEqual({ refuse: [lineWith(/\bbranch\b/, /\bdev\b/)] });
     expect(read).toContainEqual(expect.stringMatching(/^say .*\bshelf\b.*no stack/));
     expect(newFirst(first({ hasStackUp: false }).f)).toMatchObject({ does: "make", stack: "0" });
   });
 
   it("refuses a folder that is there before a base git doesn't know", () => {
     const { f } = first({ kind: "hotfix", exists: () => true, refThere: () => false });
-    expect(newFirst(f)).toEqual({ refuse: ["/r/.loops/hotfix-shelf already exists"] });
+    expect(newFirst(f)).toEqual({ refuse: [lineWith(/ exists\b/, "/r/.loops/hotfix-shelf")] });
   });
 
   it("takes --base, and refuses one git doesn't know", () => {
     expect(newFirst(first({ base: "release/1" }).f)).toMatchObject({ base: "release/1" });
     expect(newFirst(first({ base: "release/1", refThere: () => false }).f)).toEqual({
-      refuse: ["no branch release/1"],
+      refuse: [lineWith(/\bbranch\b/, "release/1")],
     });
   });
 
@@ -177,7 +178,7 @@ describe("a slice's first refusals", () => {
   });
 
   it("refuses a rerun with a restart given before the kind or after the number", () => {
-    const line = { refuse: ["--redo continues the slice itself: not with --restart or --continue"] };
+    const line = { refuse: [lineWith("--redo", "--restart", "--continue")] };
     expect(newFirst(slice({ restart: true, rest: ["2", "--redo", "code-blocker"] }).f)).toEqual(line);
     expect(newFirst(slice({ rest: ["2", "--continue", "--redo", "code-blocker"] }).f)).toEqual(line);
   });
@@ -191,7 +192,7 @@ describe("a slice's first refusals", () => {
       redo: "",
     });
     expect(newFirst(slice({ restart: true }).f)).toEqual({
-      refuse: ["--restart: no worktree /r/.loops/shelf-2"],
+      refuse: [lineWith("--restart", "/r/.loops/shelf-2")],
     });
   });
 
@@ -417,14 +418,14 @@ describe("a slice's start, in the script's order", () => {
   it("refuses a folder that is there, but a rerun's, then a base git doesn't know, then the drain", () => {
     const drained = probing("field Stack: no\ndrain usage is at 96%\ncli-failed machine.json: bad");
     expect(newSlice(sliceFacts({ probe: drained, exists: () => true, refThere: () => false }).f)).toEqual({
-      refuse: ["/r/.loops/shelf-2 already exists"],
+      refuse: [lineWith(/ exists\b/, "/r/.loops/shelf-2")],
     });
     expect(
       newSlice(
         sliceFacts({ probe: drained, redo: "code-blocker", exists: () => true, refThere: () => false }).f,
       ),
     ).toEqual({
-      refuse: ["no branch prd/shelf"],
+      refuse: [lineWith(/\bbranch\b/, "prd/shelf")],
     });
     expect(newSlice(sliceFacts({ probe: drained }).f)).toEqual({
       refuse: ["machine.json: bad", expect.stringMatching(/(?=.*shelf-2)(?=.*CLI)/)],

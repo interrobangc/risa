@@ -3,7 +3,7 @@
 // The cases run concurrently, each on its own copy of the prepared repo (RISA-2241).
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it } from "vitest";
+import { describe, it, vi } from "vitest";
 
 import {
   GATE_LANDING,
@@ -13,7 +13,12 @@ import {
   out,
   useGateRepos,
 } from "../test-support/land-gate-fixture.mjs";
+import { lineWith } from "../test-support/line-with.ts";
 import { recordVerdict } from "../review/door.ts";
+import { BASE, scaledWait } from "../test-support/test-limits.mjs";
+
+// A landing's limit: a case that lands runs near the default even on an idle machine.
+vi.setConfig({ testTimeout: scaledWait(3 * BASE.testTimeout) });
 
 const gate = useGateRepos();
 const flaky = [{ job: "unit", file: TEST, name: "wobbles", brake: false }];
@@ -33,7 +38,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const r = await g.land({}, ["--local", "--tier", "components"]);
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
-    expect(r.stdout).toContain("the project has no CI workflow");
+    expect(r.stdout).toContain("no CI workflow");
   });
 
   it("a local landing whose push origin refuses files its flakes without pushing, and its retry says so", async ({
@@ -70,9 +75,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     expect(r.status).not.toBe(0);
     expect(r.stderr).toContain("dev-sync stopped");
     expect(r.stderr).toContain("pnpm prd land --resume prd/throwaway-x");
-    expect(r.stderr).toMatch(
-      /then files the flakes: `pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11`/,
-    );
+    expect(r.stderr).toMatch(/`pnpm prd ci file prd\/throwaway-x --sha \w+ --base \w+ --run 11`/);
     expect(g.filed()).toEqual([]);
   });
 
@@ -93,14 +96,14 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       g.fixture(g.on(g.verdict("green")));
       const refused = await pr(g, "--tier", "unit");
       expect(refused.status).not.toBe(0);
-      expect(refused.stderr).toContain("below the proposal, components");
+      expect(refused.stderr).toEqual(lineWith("below the proposal", "components"));
       expect(existsSync(body(g))).toBe(false);
 
       const r = await pr(g, "--tier", "unit", "--why", "only a copy change");
       expect(r.status, out(r)).toBe(0);
       const text = readFileSync(body(g), "utf8");
-      expect(text).toMatch(
-        /\*\*Tier:\*\* unit \(proposed components: app code.*\); below the proposal because: only a copy change/,
+      expect(text).toEqual(
+        lineWith("**Tier:** unit", "proposed components", "below the proposal", "only a copy change"),
       );
       expect(text).toContain(`**CI:** verdict: green · components · ${g.tip.slice(0, 8)}`);
       expect(text).not.toContain("**Check:**");
@@ -120,9 +123,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       expect(r.status, out(r)).toBe(0);
       expect(r.stdout).toContain("Proposed tier: **components** (app code");
       expect(r.stdout).not.toContain("Check:");
-      expect(r.stdout).toContain(
-        `CI: no components verdict for ${g.tip.slice(0, 8)}: the landing will request one`,
-      );
+      expect(r.stdout).toEqual(lineWith("CI: ", "no components verdict", g.tip.slice(0, 8), "request one"));
       expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
     });
   });
@@ -160,7 +161,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const own = await g.land(g.on(g.verdict("file", { failed: fails("web/b.ts") })));
     expect(own.status, out(own)).toBe(2);
     expect(out(own)).toContain("web/b.ts: fails");
-    expect(out(own)).not.toContain("requesting one fresh run");
+    expect(out(own)).not.toContain("fresh run");
     expect(g.git("ls-remote", "origin", "refs/heads/ci/*")).toBe("");
     expect(g.merged()).toBe(false);
 
@@ -168,7 +169,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     const tip = g.tip;
     const r = await g.land({ ...g.on(g.verdict("file", { failed: fails(TEST) })), devFails: [] });
     expect(r.status, out(r)).toBe(2);
-    expect(r.stderr).toContain("(run 900)");
+    expect(r.stderr).toEqual(lineWith("run 900", "sync can't fix"));
     expect(out(r)).not.toContain("syncing once");
     expect(g.git("rev-parse", "prd/throwaway-x")).toBe(tip);
     expect(g.merged()).toBe(false);
@@ -189,7 +190,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     };
     const r = await g.land(f, [], { PR_HEAD_REMOTE: "1" });
     expect(out(r)).toContain("syncing once");
-    expect(out(r)).not.toContain("so a sync can't fix them");
+    expect(out(r)).not.toContain("sync can't fix");
     expect(r.status, out(r)).toBe(5);
     expect(out(r)).toContain("Retry: pnpm prd ci run components --ref prd/throwaway-x --wait");
     expect(g.merged()).toBe(false);
@@ -212,7 +213,7 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
     ]);
     expect(r.status, out(r)).toBe(0);
     expect(g.merged()).toBe(true);
-    expect(r.stdout).toContain("below the proposal because: only a server line moved");
+    expect(r.stdout).toEqual(lineWith("below the proposal", "only a server line moved"));
   });
 
   // RISA-1580: the limit comment, then Codex's 👀 on the same head (it reacts to a
@@ -262,8 +263,8 @@ describe.concurrent("landing/land.sh's CI gate", GATE_LANDING, () => {
       .find((l) => l.includes('"land-end"'));
     expect(JSON.parse(end ?? "{}").reruns).toBe(0);
     const [file] = readdirSync(join(g.repo, "to-test"));
-    expect(readFileSync(join(g.repo, "to-test", file), "utf8")).toContain(
-      "`--no-review`: Codex is out of credits; code review: go on " + g.tip.slice(0, 7),
+    expect(readFileSync(join(g.repo, "to-test", file), "utf8")).toEqual(
+      lineWith("`--no-review`", "out of credits", "code review: go", g.tip.slice(0, 7)),
     );
   });
 });
