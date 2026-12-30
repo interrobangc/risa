@@ -13,6 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { gitInit, withOldGit } from "../test-support/git-init.mjs";
 import { backlogUrgentReminder, inboxRotate, planCarryOnLine } from "./context-reminder.ts";
@@ -958,6 +959,26 @@ describe("runHook's kill guard", () => {
     expect(out.hookSpecificOutput).toMatchObject({ hookEventName: "PreToolUse", permissionDecision: "deny" });
     expect(out.hookSpecificOutput.permissionDecisionReason).toContain("Question:");
     expect(runHook(bash({}), env, NOW)).toBe("");
+  });
+
+  // RISA-6103: each guard was a Node process of its own, over a second on each Bash call.
+  it("starts no other Node for its guards", () => {
+    const dir = tempDir("risa-hook-starts-");
+    const log = join(dir, "starts");
+    const count = join(dir, "count.cjs");
+    writeFileSync(
+      count,
+      `require("node:fs").appendFileSync(${JSON.stringify(log)}, process.argv[1] + "\\n");`,
+    );
+    const hook = fileURLToPath(new URL("./context.ts", import.meta.url));
+    const r = runGroup("node", [hook, "hook"], {
+      env: { ...process.env, ...env, RISA_CONFIG: SAMPLE_CONFIG, NODE_OPTIONS: `--require ${count}` },
+      input: bash({ agent_id: "a1b2", tool_input: { command: 'risa message lamp "q"' } }),
+      encoding: "utf8",
+      limit: 30,
+    });
+    expect(String(r.stdout), String(r.stderr)).toContain("Question:");
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([hook]);
   });
 
   it("allows a subagent's send when its guard fails, saying so on stderr", () => {
