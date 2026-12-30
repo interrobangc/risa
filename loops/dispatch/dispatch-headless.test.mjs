@@ -4,7 +4,6 @@
 // arguments (nothing real is started). Every kind launches in the background, the kept
 // ones too, on a machine with no tab backend (offload-runner-0). All projects and
 // machines are fictional.
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   copyFileSync,
@@ -20,6 +19,7 @@ import { join } from "node:path";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { ROOT } from "../test-support/test-backlog-files.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
+import { spawnGroup } from "../test-support/test-temp.mjs";
 import { sessionLine } from "../dispatch.mjs";
 import { machineProblems } from "../config/machine.ts";
 import { STALE_S, isStuck, tickAgeS } from "./dispatch-tick.ts";
@@ -225,7 +225,7 @@ echo "\${CLAUDE_CONFIG_DIR:-default} $*" >> "$STUB_STATE/claude.calls"
     const configDir = () => join(root, "acct-main");
     /** A live session on a real process (a bash loop standing in for claude). */
     const liveSession = (/** @type {string} */ name, /** @type {Record<string, unknown>} */ extra = {}) => {
-      const child = spawn("bash", ["-c", "while :; do sleep 0.2; done"], { detached: true, stdio: "ignore" });
+      const child = spawnGroup("bash", ["-c", "while :; do sleep 0.2; done"], { stdio: "ignore" });
       procs.push(child);
       mkdirSync(sessions, { recursive: true });
       writeFileSync(

@@ -190,7 +190,7 @@ describe("runInstallSteps", () => {
     ["a compound step", "bash -c 'echo $$ > child.pid; exec sleep 30'; true"],
     [
       "one ignoring SIGTERM",
-      "trap '' TERM; bash -c 'echo $$ > child.pid; while :; do sleep 0.1; done'; true",
+      "trap '' TERM; bash -c 'echo $$ > child.pid; while [ -e child.pid ]; do sleep 0.1; done'; true",
     ],
   ])("stops %s past its timeout with its whole group: failed (timeout)", async (_, command) => {
     const cwd = realpathSync(testTempDir("install-hooks-timeout-"));

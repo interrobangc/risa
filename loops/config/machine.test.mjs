@@ -2,7 +2,16 @@
 // side (lib.sh's find_repo and work_switch, the front door's refusals). Every machine
 // config here is a temp file named by RISA_MACHINE_CONFIG; none is the machine's own.
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, cpSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 import { copyLoops } from "../test-support/test-loops-files.mjs";
 import { removeTemp, spawnGroup, runGroup, tempDir } from "../test-support/test-temp.mjs";
@@ -408,9 +417,16 @@ describe("the bash side", () => {
       ["plan", "nope"],
       ["slice", "nope", "1"],
     ];
+    /** Where a command that reads the project's store would make its clone. */
+    const clones = () => join(tmp, "refused-clones");
     beforeAll(() => {
       const f = machineFile({ repos: [{ path: MAIN, work: false }] });
-      const env = { ...process.env, RISA_MACHINE_CONFIG: f, RISA_WORK_SELF: "" };
+      const env = {
+        ...process.env,
+        RISA_MACHINE_CONFIG: f,
+        RISA_WORK_SELF: "",
+        RISA_INBOX_STORE: clones(),
+      };
       for (const args of [...REFUSED, ["doc", "--help"]]) runs.set(args[0], cli(args, env));
     });
 
@@ -418,6 +434,11 @@ describe("the bash side", () => {
       const r = await runs.get(cmd);
       expect(r?.status, cmd).toBe(3);
       expect(r?.stderr, cmd).toEqual(lineWith(`${cmd}: `, "RISA_WORK_SELF=1"));
+    });
+
+    it("a refusal reads nothing of the project's store, which may be a long fetch away (RISA-6076)", async () => {
+      await Promise.all(runs.values());
+      expect(existsSync(clones())).toBe(false);
     });
 
     it("doc --help doesn't ask", async () => {

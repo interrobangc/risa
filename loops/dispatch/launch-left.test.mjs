@@ -79,7 +79,7 @@ const t = setInterval(() => {
   spawnGroup("node", [claude], { stdio: "ignore", limit: scaledWait(120_000) / 1000 });
   writeFileSync(
     scripts("sessions/session.sh"),
-    `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/session.calls"\nuntil [[ -s "${pidFile()}" ]]; do sleep 0.05; done\nexit 1\n`,
+    `#!/usr/bin/env bash\necho "$*" >> "$STUB_STATE/session.calls"\nuntil [[ -s "${pidFile()}" || ! -d "$STUB_STATE" ]]; do sleep 0.05; done\nexit 1\n`,
   );
 };
 
