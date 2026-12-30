@@ -38,6 +38,14 @@ useDispatchRepo();
 
 /** The log for a wait: empty until the dispatcher has written it (its state file can come first: RISA-1105). */
 const logSoFar = () => (existsSync(join(loops, ".dispatch.log")) ? logText() : "");
+/** What READ gives for a failure's message, or why it can't: a read that fails there would hide the failure itself. */
+const orWhy = (/** @type {() => string} */ read) => {
+  try {
+    return read();
+  } catch (e) {
+    return `(unread: ${e})`;
+  }
+};
 
 describe("the code check between ticks (B-809)", () => {
   const STOP = new Error("stop");
@@ -172,7 +180,7 @@ describe("re-exec on new code (B-809)", () => {
         }
         if (!ok)
           throw new Error(
-            `the dispatcher ${ended === null ? "runs" : `ended (${ended})`} but never ${what}${cause ? ` (${cause})` : ""}:\n${readFileSync(said, "utf8")}\n${logSoFar()}`,
+            `the dispatcher ${ended === null ? "runs" : `ended (${ended})`} but never ${what}${cause ? ` (${cause})` : ""}:\n${orWhy(() => readFileSync(said, "utf8"))}\n${orWhy(logSoFar)}`,
             { cause },
           );
       };
