@@ -12,6 +12,7 @@ import {
   tidyAsks,
 } from "../attention/door.ts";
 import type { Ask } from "../attention/door.ts";
+import type { SharedBacklog } from "../fleet/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { topicOfName } from "../roles/door.ts";
 import { fromOrchestrator, isHeadless, whoIsLive } from "../sessions/door.ts";
@@ -86,14 +87,15 @@ export const tidyAsksStep: Step<object, void> = {
 
 /**
  * The go-between's fallback (asks-relay): a question it didn't relay in time, or whose go-between has gone,
- * from an asker that can't push it, goes back to the dispatcher; the push step sends it.
+ * from an asker that can't push it, goes back to the dispatcher; the push step sends it. In a project that shares
+ * the main backlog chat (SHARED) that chat is the go-between: the hub is asked of it only when a question waits on it.
  */
-export const fallbackStep: Step<object, void> = {
+export const fallbackStep: Step<{ shared: SharedBacklog | null }, void> = {
   name: "push",
   runs: onRealTick,
   fails: "said",
-  step(facts, _earlier, say) {
-    const { p, g, env } = facts;
+  step(facts, { shared }, say) {
+    const { p, g, env, handed } = facts;
     const { records } = g;
     try {
       const sessions = records.map(({ name, record: r, live }) => {
@@ -101,7 +103,13 @@ export const fallbackStep: Step<object, void> = {
       });
       const live = whoIsLive(records.map((r) => ({ name: r.name, kind: r.record.kind, live: r.live })));
       const relayMin = relayMinOf(env);
-      for (const a of fallbackPushes(openAsks(facts), { sessions, live }, g.facts.now, { relayMin }))
+      const asks = openAsks(facts);
+      const due = (goBetween: boolean) =>
+        fallbackPushes(asks, { sessions, live: { ...live, goBetween } }, g.facts.now, { relayMin });
+      let pushes = due(shared?.on ? false : live.goBetween);
+      // Those of a chat that is gone; with it live, only the overdue ones.
+      if (shared?.on && pushes.length && handed.mainChatLive(shared.main, { env })) pushes = due(true);
+      for (const a of pushes)
         if (handToDispatcher(p.asks, a.id, { lockWaitMs: 500 }).handed)
           say(`push: ${a.id} (${a.topic}) handed to the dispatcher: the backlog session didn't relay it`);
     } catch (e) {

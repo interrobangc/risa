@@ -87,8 +87,9 @@ export async function starterCheck(
 
 /**
  * A coordinator's report's `push`, as `risa ask` sets it for a headless asker: "go-between"
- * while one is live (by the session facts beside the asks folder), else "dispatcher". LIVE
- * (the facts' probe and daemon) is for tests.
+ * while one is live (by the session facts beside the asks folder), else "dispatcher". SHARED: whether the main
+ * backlog chat is live, in a project that shares it; null: the project has its own. LIVE (the facts' probe and
+ * daemon) is for tests.
  */
 export async function headlessPush(
   asks: string,
@@ -96,7 +97,9 @@ export async function headlessPush(
     NonNullable<Parameters<typeof import("../sessions/door.ts").recordLive>[1]>,
     "probe" | "daemon"
   > = {},
+  shared: boolean | null = null,
 ): Promise<"go-between" | "dispatcher"> {
+  if (shared !== null) return shared ? "go-between" : "dispatcher";
   const { CAPTAIN_SESSION, factsPaths, sessionFacts, whoIsLive } = await import("../sessions/door.ts");
   const { seats } = sessionFacts(factsPaths(asks).sessionsDir, {
     ...live,

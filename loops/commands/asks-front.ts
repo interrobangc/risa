@@ -43,7 +43,7 @@ import {
   askerLabel,
   askersBeside,
   gatherFacts,
-  goBetweenAttending,
+  goBetweenWord,
   relayFacts,
   relayTimes,
   whoIsLiveIn,
@@ -144,7 +144,7 @@ export async function asks(argv: string[]) {
   }
   if (opts["to-coordinator"] != null) return toCoordinator(dir, opts["to-coordinator"]);
   if (opts["go-between"]) {
-    console.log(goBetweenAttending(dir) ? "live" : "none");
+    console.log(goBetweenWord(dir));
     return;
   }
   if (opts.watch) return watch(dir);

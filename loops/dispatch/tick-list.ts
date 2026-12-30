@@ -177,7 +177,7 @@ const BEFORE: Line<Taken, Results>[] = [
   { name: "hold", step: holdStep, takes: ({ given: { releases, hub } }) => ({ releases, hub }) },
   { name: "due defaults", step: dueDefaultsStep, takes: nothing },
   { name: "asks tidy", step: tidyAsksStep, takes: nothing },
-  { name: "ask fallback", step: fallbackStep, takes: nothing },
+  { name: "ask fallback", step: fallbackStep, takes: (t) => ({ shared: t.results.shared ?? null }) },
   { name: "answers", step: answeredStep, takes: nothing },
   { name: "counts", step: countsStep, takes: nothing },
   { name: "keep-alive answers", step: keptAnswersStep, takes: nothing },
