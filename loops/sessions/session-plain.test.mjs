@@ -18,7 +18,7 @@ const FAKE = `#!/usr/bin/env bash
 printf '%s\\0' "$@" > "$STUB_STATE/$(basename "$0").args"
 env > "$STUB_STATE/$(basename "$0").env"
 echo $$ > "$STUB_STATE/$(basename "$0").pid"
-while [[ -n \${HOLD:-} ]]; do sleep 0.1; done
+while [[ -n \${HOLD:-} && -d $STUB_STATE ]]; do sleep 0.1; done
 `;
 
 let project, state, fake, sessions, env;

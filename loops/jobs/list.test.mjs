@@ -54,7 +54,13 @@ describe("risa job", () => {
     const job = (/** @type {string[]} */ args) => runGroup("node", [CLI, ...args], { encoding: "utf8", env });
     const marker = join(dir, "go");
     const id = String(
-      job(["start", "--then", `while [ ! -f ${marker} ]; do sleep 0.05; done`, "--", "true"]).stdout,
+      job([
+        "start",
+        "--then",
+        `while [ ! -f ${marker} ] && [ -d "${dir}" ]; do sleep 0.05; done`,
+        "--",
+        "true",
+      ]).stdout,
     ).trim();
     await until(() => readRecord(dir, id)?.state === "done");
     expect(String(job(["list"]).stdout)).toContain(id);
