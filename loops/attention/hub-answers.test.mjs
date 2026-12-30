@@ -1,6 +1,6 @@
 // Answers on the hub (fleet-state-2-2 slice 4): the answer operations called directly on one
 // hub (freshHub: a test Postgres database, else a `pglite:` folder), and `risa fleet answer` (its CLI) and the answers step against a
-// temp bare store standing in for the inbox store (its marker listing `answers` or not),
+// temp bare store standing in for the inbox store,
 // that hub reached through hubCall's child, or a hub that doesn't answer. Temp HOMEs (the
 // hub state file), clone folders, asks folders and machine configs per fixture; all
 // projects, machines and asks are fictional.
@@ -11,12 +11,13 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { storeFor } from "../store/private-store-write.ts";
 import { createAsk, getAsk, isUsers, listAsks } from "./door.ts";
-import { KEEP_MS, answersFileFor, answersStep, parseAnswers } from "./answers.ts";
+import { KEEP_MS, answersStep } from "./answers.ts";
 import { digestOf, digestText, statusFileFor } from "../fleet/fleet-digest.ts";
 import { fleetOf } from "../commands/fleet-view.ts";
-import { connect } from "../store/hub-db.ts";
+import { VERBS } from "../commands/fleet-front.ts";
+import { HubDown, connect } from "../store/hub-db.ts";
 import { OPS } from "../store/hub-ops.ts";
-import { HUB_STATE, MARKER_FILE, markerText } from "../store/live-backend.ts";
+import { HUB_STATE } from "../store/live-backend.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { toolChildEnv } from "../test-support/test-env.mjs";
 import { freshHub } from "../test-support/test-hub.ts";
@@ -149,13 +150,13 @@ describe("the answer operations", () => {
 
 let fixtures = 0;
 /**
- * A fresh bare store (its marker listing KINDS, or none) holding a fictional project's
- * digest with one question from its asks folder, a writing clone, a checkout naming the
+ * A fictional project's digest on the hub with one question from its asks folder, a fresh bare store holding
+ * another digest of it an older release left, with no question, a checkout naming the
  * store as its inbox, and the env `risa fleet answer` runs with (its own HOME, so its own
  * hub state file) for the hub URL given. OLD: the digest is an older release's, which says of no ask whose it is or
  * whether it is a card.
  */
-function fixture(/** @type {string[] | null} */ kinds, { old = false } = {}) {
+async function fixture({ old = false } = {}) {
   const n = ++fixtures;
   const project = `bakery${n}`;
   const remote = join(root, `store-${n}.git`);
@@ -163,7 +164,6 @@ function fixture(/** @type {string[] | null} */ kinds, { old = false } = {}) {
   const store = storeFor(remote, {
     env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(root, `writer-${n}`) },
   });
-  if (kinds) store.write(MARKER_FILE, () => markerText(kinds), "fixture marker", { log: () => {} });
   const asksDir = join(root, `asks-${n}`);
   const ask = createAsk(asksDir, {
     kind: "question",
@@ -176,17 +176,12 @@ function fixture(/** @type {string[] | null} */ kinds, { old = false } = {}) {
     // Not the user's: a session may answer it with no word of theirs.
     push: "go-between",
   });
-  const digest = digestOf({
-    project,
-    machine: "range",
-    now: Date.now(),
-    facts: {
-      rows: [],
-      asks: listAsks(asksDir, { owed: isLateCard }).map((a) => ({ ...a, users: isUsers(a) })),
-    },
-  });
-  if (old) for (const a of /** @type {any[]} */ (digest.asks)) for (const k of ["card", "users"]) delete a[k];
-  store.write(statusFileFor(project), () => digestText(digest), "digest", { log: () => {} });
+  const digest = (/** @type {any[]} */ asks) =>
+    digestOf({ project, machine: "range", now: Date.now(), facts: { rows: [], asks } });
+  store.write(statusFileFor(project), () => digestText(digest([])), "digest", { log: () => {} });
+  const record = digest(listAsks(asksDir, { owed: isLateCard }).map((a) => ({ ...a, users: isUsers(a) })));
+  if (old) for (const a of /** @type {any[]} */ (record.asks)) for (const k of ["card", "users"]) delete a[k];
+  await onDb((db) => OPS["records.put"](db, { kind: "digest", key: project, record, at: record.at }));
   const main = join(root, `orchard-${n}`);
   mkdirSync(main, { recursive: true });
   writeFileSync(
@@ -213,18 +208,16 @@ function fixture(/** @type {string[] | null} */ kinds, { old = false } = {}) {
       encoding: "utf8",
       env: envFor(url),
     });
-  /** The home's step, its store's last fetched copy freshened first. */
-  const step = (/** @type {Record<string, any>} */ over = {}) => {
-    store.names();
-    return answersStep({ store, project, asksDir, now: Date.now(), ...over });
-  };
+  /** The home's step. */
+  const step = (/** @type {Record<string, any>} */ over = {}) =>
+    answersStep({ project, asksDir, now: Date.now(), ...over });
   const cacheHome = join(home, ".risa");
   return { project, store, asksDir, ask, main, head, envFor, answer, step, cacheHome, home };
 }
 
-describe("answers routed by the marker", () => {
-  it("with answers in the marker, answer files a row and no store commit; the step applies it once", async () => {
-    const f = fixture(["answers"]);
+describe("risa fleet answer and the answers step", () => {
+  it("answer files a row and no store commit; the step applies it once", async () => {
+    const f = await fixture();
     const before = f.head();
     const r = f.answer(hub, ["2"]);
     expect(r.stderr).toBe("");
@@ -233,7 +226,6 @@ describe("answers routed by the marker", () => {
     );
     expect(r.status).toBe(0);
     expect(f.head()).toBe(before);
-    expect(f.store.read(answersFileFor(f.project))).toBeNull();
     const listed = await onDb((db) => listOf(db, f.project));
     expect(listed.answers).toEqual([
       expect.objectContaining({
@@ -262,7 +254,7 @@ describe("answers routed by the marker", () => {
   });
 
   it("an older release's question takes the user's words, though the hub says it isn't theirs now", async () => {
-    const f = fixture(["answers"], { old: true });
+    const f = await fixture({ old: true });
     await onDb((db) =>
       OPS["asks.import"](db, { project: f.project, machine: "range", home: true, asks: [f.ask], highest: 1 }),
     );
@@ -271,14 +263,14 @@ describe("answers routed by the marker", () => {
     expect((await onDb((db) => listOf(db, f.project))).answers).toEqual([]);
   });
 
-  it("hub down: answer refuses naming the hub, writing nothing; the step applies nothing and says so", async () => {
-    const f = fixture(["answers"]);
+  it("hub down: answer says nothing was filed, writing nothing; the step applies nothing and says so", async () => {
+    const f = await fixture();
     const before = f.head();
     const r = f.answer(DEAD, ["2"]);
     expect(r.stdout).toBe("");
     const lines = String(r.stderr).trim().split("\n");
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/ fleet: the hub is down, and nothing was filed: answers are filed on it \(/);
+    expect(lines[0]).toMatch(/ fleet: not filed: the hub is down, and the digests are read from it/);
     expect(r.status).toBe(1);
     expect(f.head()).toBe(before);
     expect(await onDb((db) => listOf(db, f.project))).toEqual({ v: 1, seq: 0, answers: [] });
@@ -295,26 +287,18 @@ describe("answers routed by the marker", () => {
     expect(getAsk(f.asksDir, f.ask.id)?.answer).toBeNull();
   });
 
-  it("with no marker, answer and the step use the store file and never call the hub", () => {
-    const f = fixture(null);
+  it("hub gone between the digest's read and the filing: answer says nothing was filed", async () => {
+    const f = await fixture();
     const before = f.head();
-    const r = f.answer(DEAD, ["2"]);
-    expect(r.stderr).toBe("");
-    expect(r.status).toBe(0);
-    expect(f.head()).not.toBe(before);
-    expect(existsSync(join(f.cacheHome, HUB_STATE))).toBe(false);
-    const calls = [];
-    const fake = (/** @type {string} */ op) => {
-      calls.push(op);
-      throw new Error("the hub was called");
+    const env = f.envFor(hub);
+    const digests = await onDb((db) => OPS["records.list"](db, { kind: "digest" }));
+    const gone = (/** @type {string} */ op) => {
+      if (op === "records.list") return digests;
+      throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
     };
-    const s = f.step({ hub: fake, env: f.envFor(DEAD) });
-    expect(s.applied).toBe(1);
-    expect(calls).toEqual([]);
-    expect(getAsk(f.asksDir, f.ask.id)?.answer).toBe("spelt");
-    const file = parseAnswers(f.store.read(answersFileFor(f.project)));
-    expect(file.answers).toEqual([
-      expect.objectContaining({ n: 1, applied: expect.objectContaining({ ok: true }) }),
-    ]);
+    const args = [f.project, f.ask.id, "2"];
+    await expect(VERBS.answer({ main: f.main, args, env, hub: gone })).rejects.toThrow(/nothing was filed/);
+    expect(await onDb((db) => listOf(db, f.project))).toEqual({ v: 1, seq: 0, answers: [] });
+    expect(f.head()).toBe(before);
   });
 });

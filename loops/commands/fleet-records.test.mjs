@@ -9,12 +9,11 @@ import { toolChildEnv } from "../test-support/test-env.mjs";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { storeFor } from "../store/private-store-write.ts";
-import { digestOf, digestText } from "../fleet/fleet-digest.ts";
+import { digestOf } from "../fleet/fleet-digest.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
 import { readFleetMode } from "../providers/fleet-mode.ts";
 import { hubCall } from "../store/hub.ts";
-import { freshHub } from "../test-support/test-hub.ts";
+import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 
 // ---- two machines ------------------------------------------------------------
@@ -22,32 +21,28 @@ import { BASE, scaledWait } from "../test-support/test-limits.mjs";
 const FLEET = fileURLToPath(new URL("./fleet-front.ts", import.meta.url));
 const root = realpathSync(tempDir("fleet-records-"));
 afterAll(() => removeTemp(root));
+const { url: hubUrl, drop: dropHub } = await freshHub(join(root, "hub"));
+afterAll(dropHub);
 const sample = JSON.parse(readFileSync(SAMPLE_CONFIG, "utf8"));
 const remote = join(root, "store.git");
 execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
 
-// The home dispatchers' digests: bakery (rows bakery-1, bakery-2) and orchard (orchard-1).
-const writer = storeFor(remote, { env: { ...process.env, RISA_INBOX_STORE: join(root, "digest-clones") } });
+// The home dispatchers' digests, on the hub: bakery (rows bakery-1, bakery-2) and orchard (orchard-1).
 /** Writes PROJECT's digest listing TOPICS. */
 const publish = (/** @type {string} */ project, /** @type {string[]} */ topics) =>
-  writer.write(
-    `${project}.status.json`,
-    () =>
-      digestText(
-        digestOf({
-          project,
-          machine: "mac-a",
-          now: Date.now(),
-          facts: {
-            rows: topics.map((topic) => ({ topic, state: "planned", flags: [], after: [], waiting: 0 })),
-          },
-        }),
-      ),
-    `digest ${project}`,
-    { log: () => {} },
+  setDigest(
+    hubUrl,
+    digestOf({
+      project,
+      machine: "mac-a",
+      now: Date.now(),
+      facts: {
+        rows: topics.map((topic) => ({ topic, state: "planned", flags: [], after: [], waiting: 0 })),
+      },
+    }),
   );
-publish("bakery", ["bakery-1", "bakery-2"]);
-publish("orchard", ["orchard-1"]);
+await publish("bakery", ["bakery-1", "bakery-2"]);
+await publish("orchard", ["orchard-1"]);
 
 /** A fictional machine NAME with a checkout of PROJECT in the fleet; its CLI. */
 const machine = (
@@ -76,6 +71,7 @@ const machine = (
     RISA_MACHINE_CONFIG: config,
     RISA_MACHINE_NAME: name,
     RISA_INBOX_STORE: join(root, name, "clones"),
+    RISA_HUB_URL: hubUrl,
     RISA_SESSION: "backlog",
     ...extra.env,
   });
@@ -143,7 +139,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
     expect(project.status).toBe(1);
     expect(project.stderr.trim().split("\n")).toHaveLength(1);
     expect(project.stderr).toContain(
-      "not recorded: no digest for pantry in the inbox store (known: bakery, orchard)",
+      "not recorded: no digest for pantry on the hub (known: bakery, orchard)",
     );
     const topic = macA(["rank", "bakery/bakery-7", "--hold", "--why", "typo", "--source", "opus"]);
     expect(topic.status).toBe(1);
@@ -216,7 +212,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
     });
   });
 
-  it("risa fleet shows each project's ranks beside its rows, closed ones marked, and Decided for you", () => {
+  it("risa fleet shows each project's ranks beside its rows, closed ones marked, and Decided for you", async () => {
     ok(macB, [
       "rank",
       "bakery/bakery-2",
@@ -240,7 +236,7 @@ describe("the records through the store, from mac-a and mac-b", () => {
       "--cites",
       "p1",
     ]);
-    publish("bakery", ["bakery-1"]); // bakery-2 is done: its rank is closed
+    await publish("bakery", ["bakery-1"]); // bakery-2 is done: its rank is closed
     const view = ok(macA, []);
     const bakery = view.slice(view.indexOf("bakery  ("), view.indexOf("orchard  ("));
     expect(bakery).toContain(
@@ -376,9 +372,10 @@ describe("fleet account-mode: the fleet's account mode, on the hub (RISA-2660)",
   });
 
   it("is refused with no hub configured: the row has no other home", () => {
-    const r = macA(["account-mode", "round-robin", "--why", "x"]);
+    const alone = machine("mac-e", "bakery", { env: { RISA_HUB_URL: "" } });
+    const r = alone(["account-mode", "round-robin", "--why", "x"]);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("hub");
-    expect(JSON.parse(ok(macA, ["account-mode", "--json"]))).toMatchObject({ fleet: null });
+    expect(JSON.parse(ok(alone, ["account-mode", "--json"]))).toMatchObject({ fleet: null });
   });
 });

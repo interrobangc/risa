@@ -107,9 +107,7 @@ function write(facts: Facts, earlier: DigestEarlier, state: DigestState | undefi
     build: () => digestNow(facts, earlier, target.project),
     now: g.facts.now,
     dryRun: mode.dryRun,
-    // Before the digests cutover, the row goes on the hub too, for the console (RISA-2933).
     env,
-    mirror: true,
   });
   const wrote = !mode.dryRun && r.state !== state;
   if (wrote) updateState(p.state, (s) => void (s.fleet = r.state));

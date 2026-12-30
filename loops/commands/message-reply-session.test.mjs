@@ -22,7 +22,6 @@ import {
   mailboxHub,
   pickupHere,
 } from "../test-support/hub-mailbox-fixture.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { removeTemp, runGroup, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { unnoticed } from "../test-support/hub-notice.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
@@ -50,7 +49,7 @@ beforeAll(async () => {
   const store = storeFor(remote, {
     env: { ...process.env, ...IDENTITY, RISA_INBOX_STORE: join(dir, "clones") },
   });
-  store.write(MARKER_FILE, () => markerText(["messages"]), "fixture marker", { log: () => {} });
+  store.write("README.md", () => "the fixture store\n", "fixture", { log: () => {} });
   template = { dir, remote };
 });
 afterAll(async () => {

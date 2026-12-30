@@ -7,7 +7,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { leadOf, leadTick, take } from "./lead.ts";
 import { connect } from "../store/hub-db.ts";
 import { hubCall } from "../store/hub.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir } from "../test-support/test-temp.mjs";
 
@@ -33,7 +32,7 @@ async function sql(/** @type {string} */ text, /** @type {unknown[]} */ params =
 beforeEach(() => sql("delete from leads"));
 
 const store = {
-  read: (/** @type {string} */ file) => (file === MARKER_FILE ? markerText(["claims"]) : null),
+  read: () => null,
   writeFiles: () => null,
 };
 const hub = (/** @type {string} */ op, /** @type {any} */ args) =>

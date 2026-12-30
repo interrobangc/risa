@@ -44,24 +44,18 @@
 // digest and a minute has passed ("urgent"); anything but `at` differs and 5 minutes have
 // passed ("changed"); or 30 minutes have passed ("heartbeat"). The last write's hashes
 // and time are the dispatcher's own state (its `fleet`). A dry run prints
-// what it would write; a store failure is one line and a retry at the next due tick.
-// Once the inbox store's marker lists `digests` (fleet-state-2-2), the write is a row on
-// the hub (hub-records.ts putRecord, kind `digest`, key the project) and no store commit;
-// a hub that is down or too old is that same failed-write line, the state unchanged.
-// Before that cutover, a step given MIRROR (the dispatcher's) puts the row on a configured
-// hub too after the store write (hub-records.ts mirrorLines, RISA-2933), so the console,
-// which reads the hub only, has it; a hub that can't serve leaves the store file the only
-// record, and a failed put is one more line, the write itself done.
+// what it would write. The write is a row on the hub (hub-records.ts putRecord, kind `digest`, key the
+// project); a hub that is down or too old is one line and a retry at the next due tick, the state unchanged.
 //
-// parseDigest is the readers' parser: a file that isn't JSON, or carries another `v`,
-// is an error naming the file, never a guess. digestsFromRows parses the hub's rows as
-// the files' texts are, each under the file name its project's digest would have.
+// parseDigest is the readers' parser: a text that isn't JSON, or carries another `v`,
+// is an error naming it, never a guess. digestsFromRows parses the hub's rows, each named in
+// a problem line by its project's file name (statusFileFor).
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeFor } from "../store/private-store-write.ts";
 import { inboxStore, storeNameOf } from "../config/config.ts";
-import { backendOf, listRecords, mirrorLines, putRecord } from "../store/hub-records.ts";
+import { listRecords, putRecord } from "../store/hub-records.ts";
 
 /** The digest's format version. */
 export const DIGEST_V = 1;
@@ -458,6 +452,9 @@ export function digestDue(
   return null;
 }
 
+/** The inbox store a digest's project is in, as the records' remembered list is kept by it. */
+type DigestStore = Parameters<typeof listRecords>[0]["store"];
+
 /**
  * Whether digestStep builds a digest at NOW: a minute has passed since STATE's write. The
  * dispatcher asks before its backlog read, so that one read has the digest's items (RISA-3734). Pure.
@@ -467,10 +464,9 @@ export const digestBuilds = (state: DigestState | undefined, now: number) =>
 
 /**
  * One tick's digest step: builds the digest only when a write may be due by time, and
- * writes it when one is: on the hub when the store's marker lists `digests`, else through
- * the store, then (MIRROR) on a configured hub too. Returns the lines and the next state (a
+ * writes it on the hub when one is. Returns the lines and the next state (a
  * dry run, a failed write and no write: the state as it was). HUB, ENV and LOG go to
- * putRecord and mirrorRecord (their defaults when absent).
+ * putRecord (its defaults when absent).
  */
 export function digestStep({
   store,
@@ -482,17 +478,8 @@ export function digestStep({
   hub,
   env,
   log,
-  mirror = false,
 }: {
-  store: {
-    write: (
-      file: string,
-      edit: (t: string | null) => string | null,
-      message: string,
-      opts?: { log?: (l: string) => void },
-    ) => string | null;
-    read?: (file: string, opts?: { fetch?: boolean }) => string | null;
-  };
+  store: DigestStore;
   project: string;
   state?: DigestState;
   build: () => Digest;
@@ -501,7 +488,6 @@ export function digestStep({
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
-  mirror?: boolean;
 }): { lines: string[]; state: DigestState } {
   if (!digestBuilds(state, now)) return { lines: [], state };
   const digest = build();
@@ -511,22 +497,17 @@ export function digestStep({
   const text = digestText(digest);
   const what = `${file} (${why}, ${Buffer.byteLength(text)} bytes${digest.cut.length ? `, cut: ${digest.cut.join(", ")}` : ""})`;
   if (dryRun) return { lines: [`fleet: would write ${what}`], state };
-  let onHub: boolean;
-  const row = {
-    store,
-    markerKind: "digests",
-    kind: "digest",
-    key: project,
-    record: JSON.parse(text),
-    at: digest.at,
-    hub,
-    env,
-    log,
-  };
   try {
-    const put = putRecord(row);
-    onHub = !("backend" in put);
-    if (!onHub) store.write(file, () => text, `fleet: ${project}'s digest (${why})`, { log: () => {} });
+    putRecord({
+      store,
+      kind: "digest",
+      key: project,
+      record: JSON.parse(text),
+      at: digest.at,
+      hub,
+      env,
+      log,
+    });
   } catch (e) {
     return {
       lines: [
@@ -535,9 +516,7 @@ export function digestStep({
       state,
     };
   }
-  const lines = [`fleet: wrote ${what}${onHub ? " to the hub" : ""}`];
-  if (!onHub && mirror) lines.push(...mirrorLines(row, file));
-  return { lines, state: { at: now, ...digestHashes(digest) } };
+  return { lines: [`fleet: wrote ${what} to the hub`], state: { at: now, ...digestHashes(digest) } };
 }
 
 /**
@@ -564,9 +543,8 @@ export function targetOf(config: Record<string, any>, env: Record<string, string
 }
 
 /**
- * The digests by project, as the fleet view reads them: the hub's rows when the store's
- * marker lists `digests` (a HubDown thrown, never a stand-in), else the store's last fetched
- * copy (no fetch). A digest that doesn't read is left out. HUB, ENV and LOG go to
+ * The digests by project, as the fleet view reads them: the hub's rows (a HubDown thrown, never a
+ * stand-in). A digest that doesn't read is left out. HUB, ENV and LOG go to
  * listRecords (its defaults when absent).
  */
 export function digestsNow({
@@ -575,60 +553,29 @@ export function digestsNow({
   env,
   log,
 }: {
-  store: {
-    names: (opts?: { fetch?: boolean }) => string[];
-    read: (file: string, opts?: { fetch?: boolean }) => string | null;
-  };
+  store: DigestStore;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Record<string, Digest> {
-  const listed = listRecords({ store, markerKind: "digests", kind: "digest", hub, env, log });
-  if (!("backend" in listed)) return digestsFromRows(listed.rows).digests;
-  const out: Record<string, Digest> = {};
-  for (const file of store.names({ fetch: false }).filter((n) => n.endsWith(STATUS_SUFFIX))) {
-    const text = store.read(file, { fetch: false });
-    if (text === null) continue;
-    try {
-      out[file.slice(0, -STATUS_SUFFIX.length)] = parseDigest(text, file);
-    } catch (e) {
-      if (!(e instanceof DigestError)) throw e;
-    }
-  }
-  return out;
+  return digestsFromRows(listRecords({ store, kind: "digest", hub, env, log })).digests;
 }
 
 /**
  * PROJECT's digest as it is published now, or null for none: for a machine that takes over what another published,
- * so nothing remembered or last fetched stands in, and whatever can't be read throws. HUB, ENV and LOG as digestsNow's.
+ * so nothing remembered stands in, and whatever can't be read throws. HUB, ENV and LOG as digestsNow's.
  */
 export function publishedDigest({
   store,
   project,
   ...opts
 }: {
-  store: {
-    read: (file: string, opts?: { fetch?: boolean; strict?: boolean }) => string | null;
-    renew: () => boolean;
-  };
+  store: DigestStore;
   project: string;
   hub?: (op: string, args?: any) => any;
   env?: NodeJS.ProcessEnv;
   log?: (line: string) => void;
 }): Digest | null {
-  const kinds = { markerKind: "digests", kind: "digest" };
-  const file = statusFileFor(project);
-  let backend = backendOf(store, kinds.markerKind);
-  if (backend === "git") {
-    if (!store.renew()) throw new Error(`${file} as it is now can't be read: the store can't be fetched`);
-    // The marker just fetched may say they are on the hub.
-    backend = backendOf(store, kinds.markerKind);
-  }
-  const listed = listRecords({ store, ...kinds, backend, fresh: 0, ...opts });
-  if ("backend" in listed) {
-    const text = store.read(file, { fetch: false, strict: true });
-    return text === null ? null : parseDigest(text, file);
-  }
-  const row = listed.rows.find((r) => r.key === project);
-  return row ? parseDigest(String(JSON.stringify(row.record)), file) : null;
+  const row = listRecords({ store, kind: "digest", fresh: 0, ...opts }).find((r) => r.key === project);
+  return row ? parseDigest(String(JSON.stringify(row.record)), statusFileFor(project)) : null;
 }

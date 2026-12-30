@@ -1,6 +1,6 @@
 // `risa db drill` (fleet-state-2-3): recovery tried before it is needed. On the hub's
 // machine only, it makes a scratch database on the same server, migrates it, rebuilds this
-// machine's share of every kind the marker lists into it, compares, restores the newest
+// machine's share of every kind of fleet record into it, compares, restores the newest
 // dump into a second scratch database, and drops both, pass or fail.
 //
 // - drill({ url, env, run, out, makeDb, dropDb, restoreDb, connect, hubHost, ... }): the
@@ -9,12 +9,10 @@
 //   `fleet_drill_<stamp>_<pid>` is made (MAKEDB, default socketServer's: `createdb` over the
 //   server's local socket as the server's owner, never the hub's role, no PGPASSWORD) and
 //   connected to by the URL MAKEDB gives (a socket URL with no password), migrated
-//   (hub-db.ts migrate), and the steps run: one per kind the checkouts' markers list
-//   (STEPS; a kind with none is `not drilled: <kind>`, a failure), then `facts` and `dump`.
+//   (hub-db.ts migrate), and the steps run, in STEPS' order.
 //   A step that throws is one failed line. Every database made is dropped in a `finally`
 //   (DROPDB), and only a name beginning `fleet_drill_` ever is.
-// - STEPS: { claims, messages, digests, machines, answers, facts, dump } (a key for each of
-//   db-cutover.ts KINDS, then ALWAYS), each async (ctx) => { ok, line }:
+// - STEPS: { claims, messages, digests, machines, answers, facts, dump }, each async (ctx) => { ok, line }:
 //   claims: for each checkout the machine config names with an inbox store, the topics it
 //     runs here (scheduling's runningHere over its worktrees, dispatch's door's worktreesOf,
 //     and its PRD rows, `backlog prd list --json`) are claimed into the scratch database
@@ -24,8 +22,8 @@
 //   messages: the outbox's entries (messaging/outbox.ts entries, read only) through messages.sync
 //     into the scratch database; each id must be there.
 //   digests, machines (recordsStep): the live hub's records of the kind (digest, machine;
-//     hub-ops.ts records.list) imported into the scratch database (records.import, as the
-//     cutover does) and listed back; every key and record must match, else the first key
+//     hub-ops.ts records.list) imported into the scratch database (records.import)
+//     and listed back; every key and record must match, else the first key
 //     that differs is named.
 //   answers: for each checkout's project, its answers on the live hub (answers.list)
 //     imported into the scratch database (answers.import) and listed back, compared the
@@ -56,7 +54,6 @@ import { TTL_SEC, targetOf } from "../fleet/door.ts";
 import { machineName } from "../config/machine-name.ts";
 import { connect as connectHub, migrate, redact, schemaOf } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
-import { MARKER_FILE, parseMarker } from "./live-backend.ts";
 import { configFor, loadMachineConfig } from "../config/machine.ts";
 import { entries, outboxDir } from "../messaging/door.ts";
 import { findPgTools, socketEnv, urlParts } from "./pg-tools.ts";
@@ -64,8 +61,6 @@ import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
 
 /** Every scratch database's name begins so; nothing else is ever dropped. */
 export const DRILL_PREFIX = "fleet_drill_";
-/** The steps run whatever the marker lists, after its kinds'. */
-export const ALWAYS = ["facts", "dump"] as const;
 /** The backlog script a checkout's PRD rows come from, run under node. */
 const BACKLOG_SCRIPT = fileURLToPath(new URL("../commands/backlog-front.ts", import.meta.url));
 /** The state tender's front, whose `facts` prints this machine's, run under node. */
@@ -200,19 +195,6 @@ export function checkoutsOf(machine: Machine | null, env: Record<string, string 
     }
   }
   return out;
-}
-
-/** The kinds the checkouts' markers list (their last fetched copies), once each, sorted. */
-export function markerKinds(checkouts: Checkout[]) {
-  const kinds = new Set<string>();
-  for (const c of checkouts) {
-    try {
-      for (const k of parseMarker(c.store.read?.(MARKER_FILE, { fetch: false }) ?? null).kinds) kinds.add(k);
-    } catch (e) {
-      console.error(`db-drill: marker of ${c.project} not read: ${e instanceof Error ? e.message : e}`);
-    }
-  }
-  return [...kinds].sort();
 }
 
 /** MAIN's PRD rows, `backlog prd list --json` under node. */
@@ -419,7 +401,7 @@ async function dumpStep(ctx: Ctx): ReturnType<Step> {
   }
 }
 
-/** The drill's steps by name: the marker's kinds that have one, then ALWAYS. */
+/** The drill's steps by name, in the order they run. */
 export const STEPS = {
   claims: claimsStep,
   messages: messagesStep,
@@ -539,13 +521,7 @@ export async function drill({
       },
       connect: connect,
     };
-    const kinds = markerKinds(list).filter((k) => !ALWAYS.includes(k as any));
-    for (const name of [...kinds, ...ALWAYS]) {
-      const step = Object.hasOwn(steps, name) ? steps[name] : null;
-      if (!step) {
-        say({ ok: false, line: `not drilled: ${name}` });
-        continue;
-      }
+    for (const [name, step] of Object.entries(steps)) {
       try {
         say(await step(ctx));
       } catch (e) {

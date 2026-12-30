@@ -13,7 +13,7 @@ import { DIGEST_STALE_MS } from "./caps.ts";
 /** A project's line of the queue. */
 export type QueueRow = {
   project: string;
-  /** The machine that leads it; null: none yet, or no lease in use. */
+  /** The machine that leads it; null: none yet. */
   lead: string | null;
   /** What its lead's dispatcher picks next (its digest's), null with no fresh digest. */
   next: { action: string; topic: string | null; why: string | null } | null;
@@ -21,15 +21,10 @@ export type QueueRow = {
   claims: { topic: string; machine: string; at: string; stale: boolean }[];
 };
 
-type ReadStore = {
-  names: (o?: { fetch?: boolean }) => string[];
-  read: (file: string, o?: { fetch?: boolean }) => string | null;
-};
-
 /**
  * The queue, by project in name order: every project with a fresh digest (at most DIGEST_STALE_MS old), a
- * lease or a running claim. Throws the records' own errors (a claims file that can't be read) and the HubDown
- * of a hub that can't serve them (LOG takes its one line). LEADS: a test's; null: no lease in use.
+ * lease or a running claim. Throws the HubDown
+ * of a hub that can't serve them (LOG takes its one line). LEADS and HUB: a test's.
  */
 export function queueNow({
   store,
@@ -37,15 +32,17 @@ export function queueNow({
   now,
   log,
   leads,
+  hub,
 }: {
-  store: ReadStore & Parameters<typeof leadsNow>[0]["store"];
+  store: Parameters<typeof digestsNow>[0]["store"];
   env?: Record<string, string | undefined>;
   now: number;
   log?: (line: string) => void;
   leads?: Record<string, { machine: string }> | null;
+  hub?: (op: string, args?: any) => any;
 }): { queue: QueueRow[] } {
-  const digests = digestsNow({ store, env: env as NodeJS.ProcessEnv, log });
-  const claims = claimsNow({ store });
+  const digests = digestsNow({ store, env: env as NodeJS.ProcessEnv, log, hub });
+  const claims = claimsNow({ env: env as NodeJS.ProcessEnv, log, hub });
   const led = leads === undefined ? leadsNow({ store, env, ...(log ? { log } : {}) }) : leads;
   const fresh = Object.values(digests).filter((d) => {
     const t = Date.parse(d.at ?? "");

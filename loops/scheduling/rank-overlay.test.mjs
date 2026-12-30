@@ -15,6 +15,7 @@ import { applyRanks, ranksNow } from "./rank-overlay.ts";
 import { RANKS_FILE } from "../../backlog/door.ts";
 import { nowOf } from "../dispatch/watchdog-facts.ts";
 import { SAMPLE_CONFIG } from "../sample-project/repo.mjs";
+import { recordsHub } from "../test-support/test-hub.ts";
 import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
 import { testTempDir } from "../test-support/test-temp.mjs";
 import {
@@ -344,20 +345,11 @@ describe("the account budget", () => {
     ).toThrow(/fleet-budget\.json: version 2/);
   });
 
-  it("digestsNow reads the last fetched copy's digests and leaves out one that doesn't read", () => {
-    /** @type {any[]} */
-    const reads = [];
-    const files = /** @type {Record<string, string>} */ ({
-      "pantry.status.json": JSON.stringify(digest(1)),
-      "cellar.status.json": "{ not json",
-      [BUDGET_FILE]: "{}",
-    });
-    const store = {
-      names: (/** @type {any} */ o) => (reads.push(["names", o]), Object.keys(files)),
-      read: (/** @type {string} */ f, /** @type {any} */ o) => (reads.push([f, o]), files[f] ?? null),
-    };
-    expect(Object.keys(digestsNow({ store }))).toEqual(["pantry"]);
-    expect(reads.every(([, o]) => o?.fetch === false)).toBe(true);
+  it("digestsNow reads the hub's digests and leaves out one that doesn't read", () => {
+    const { hub, set } = recordsHub();
+    set("digest", "pantry", digest(1));
+    set("digest", "cellar", { v: 99 });
+    expect(Object.keys(digestsNow({ store: { repo: "digests-now" }, hub }))).toEqual(["pantry"]);
   });
 });
 
@@ -440,19 +432,18 @@ describe("the tick's overlay", () => {
     expect(f.digests[0].choice).toMatchObject({ action: "start", topic: "beta" });
   });
 
-  /** FLEETOF's stand-in, with the budget's functions and a store holding BUDGET and a digest. */
+  /** FLEETOF's stand-in, with the budget's functions, a store holding BUDGET and a hub holding a digest. */
   const budgetFleetOf = (/** @type {string | null} */ budget) => {
     const f = fleetOf(null);
-    const files = /** @type {Record<string, string | null>} */ ({
-      [BUDGET_FILE]: budget,
-      // pantry, on the same account (no machine config: default), runs one lane now.
-      "pantry.status.json": JSON.stringify({
-        v: 1,
-        project: "pantry",
-        account: "default",
-        at: new Date(nowOf(fixtureEnv)).toISOString(),
-        lanes: { running: ["pantry-1"], cap: 4 },
-      }),
+    const files = /** @type {Record<string, string | null>} */ ({ [BUDGET_FILE]: budget });
+    const { hub, set } = recordsHub();
+    // pantry, on the same account (no machine config: default), runs one lane now.
+    set("digest", "pantry", {
+      v: 1,
+      project: "pantry",
+      account: "default",
+      at: new Date(nowOf(fixtureEnv)).toISOString(),
+      lanes: { running: ["pantry-1"], cap: 4 },
     });
     return {
       ...f,
@@ -466,7 +457,7 @@ describe("the tick's overlay", () => {
       }),
       applyBudget,
       budgetsNow,
-      digestsNow,
+      digestsNow: (/** @type {any} */ o) => digestsNow({ ...o, hub }),
     };
   };
   const budgetOne = (/** @type {number} */ lanes) =>

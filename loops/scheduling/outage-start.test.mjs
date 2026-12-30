@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { claimIn } from "./claims.ts";
 import { claimStep } from "./claim-steps.ts";
 import { hubCall } from "../store/hub.ts";
-import { MARKER_FILE, QUIET_MS, markerText } from "../store/live-backend.ts";
+import { QUIET_MS } from "../store/live-backend.ts";
 import { freshHub } from "../test-support/test-hub.ts";
 import { removeTemp, tempDir, testTempDir } from "../test-support/test-temp.mjs";
 import { scaledWait } from "../test-support/test-limits.mjs";
@@ -29,9 +29,9 @@ const OTHER = "mac-b";
 // Its slowest case took 2.9 s beside nine such files at a load near 8 (RISA-3982).
 const CASE_MS = scaledWait(30_000);
 
-/** A store whose claims live on the hub: only the marker is read. */
+/** A store nothing here reads or writes. */
 const store = {
-  read: (/** @type {string} */ f) => (f === MARKER_FILE ? markerText(["claims"]) : null),
+  read: () => null,
   write: () => {
     throw new Error("the git store was written");
   },

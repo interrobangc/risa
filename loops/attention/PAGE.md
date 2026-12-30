@@ -75,7 +75,7 @@ Older releases and risa-console read these.
 - **A notice's files:** `.loops/.notices/n<id>.json`, its counter `.seq` and `.seen/`.
 - **The run log:** the `report` and `signal` events in `.run-log.jsonl`.
 - **The hub:** the tables `asks`, `answers` and `ask_pushes`, the views `fleet_read.answers`, `fleet_read.asks_needs_user`, `fleet_read.asks_open`, `fleet_read.asks_ranked` and `fleet_read.reports_held`, the channel `asks`, and every operation's name.
-- **The private store:** `<project>.answers.json`, its name ending on the door (`ANSWERS_SUFFIX`) for the hub cutover and the fleet view.
+- **The private store:** nothing now; an older release's `<project>.answers.json`, its name ending on the door (`ANSWERS_SUFFIX`), is only cleared (`risa db clear answers`).
 - **The commands:** `risa fleet push` and its JSON; `risa ask`, `asks`, `answer`, `report`, `notice`, `notices` and `card` with every flag, and the PushNotification lines a session is told.
 
 ## What keeps this page true

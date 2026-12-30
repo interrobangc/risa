@@ -72,7 +72,6 @@ export const machineRecordStep: Step<Earlier, void, Facts> = {
         projects: readyAll({ env, fetch: false, machine: m }).map(({ main: _main, ...r }) => r),
       });
     };
-    // Before the machines cutover, the row goes on the hub too, for the console (RISA-2933).
     const r = machineStep({
       store: target.store,
       machine,
@@ -81,7 +80,6 @@ export const machineRecordStep: Step<Earlier, void, Facts> = {
       now,
       dryRun: mode.dryRun,
       env,
-      mirror: true,
     });
     if (!mode.dryRun && r.state !== g.state.machine) updateState(p.state, (s) => void (s.machine = r.state));
     r.lines.forEach(say);

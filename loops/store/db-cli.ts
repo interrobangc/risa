@@ -5,8 +5,7 @@
 //       --dry-run lists them and applies nothing; after a real run, the reader's missing
 //       line while its role is (readerLine). A contract migration is refused while
 //       a project pins an older release: the pins are the releases the inbox store's
-//       digests name (fleet's digestsNow, the last fetched copy), none with no store;
-//       once the marker lists `digests`, the hub's rows, and a hub that can't serve them is
+//       digests name (fleet's digestsNow), none with no store or on a hub with no records table yet; a hub that can't serve them is
 //       one line, exit 1, nothing migrated.
 //   node db-cli.ts migrate --db <url> [--dry-run]   the same against URL, with no pins
 //       (RISA-1912: a project's test database): the machine config, RISA_HUB_URL and the
@@ -14,16 +13,10 @@
 //       line (PGLITE_MISSING), exit 1.
 //   node db-cli.ts status [--main <main>]   the URL (its password masked), reachable or
 //       not, the schema, the lowest this release needs and the pending files; with an
-//       inbox store, the kinds its marker (fleet-live.json) puts on the hub, then for each
-//       listed kind with files left in the store's last fetched copy `leftover files:
-//       <kind> <n> (risa db clear <kind>)`; last, the reader's line (readerLine), ready or missing.
-//   node db-cli.ts cutover <kind> [--back] [--dry-run] [--main <main>]   moves KIND
-//       (claims, digests, machines, answers) to the hub, or back to git (store/db-cutover.ts);
-//       any other kind (messages among them) exits 2 naming those. Needs the inbox store
-//       (exit 1 without); a dispatcher running in any repo the machine config lists, or
-//       MAIN, refuses it.
-//   node db-cli.ts clear <kind> [--dry-run] [--main <main>]   removes a kind the marker
-//       lists from the store's files, one commit (store/db-cutover.ts clear); needs the inbox
+//       inbox store, for each kind with files an older release left in the store's last fetched
+//       copy `leftover files: <kind> <n> (risa db clear <kind>)`; last, the reader's line (readerLine), ready or missing.
+//   node db-cli.ts clear <kind> [--dry-run] [--main <main>]   removes from the store the files
+//       an older release kept KIND in, or its marker, one commit (store/db-clear.ts); needs the inbox
 //       store; exit 0 cleared or nothing to clear, 1 refused, 2 usage.
 //       On the hub's machine (store/db-dump.ts isHubHost) it adds after the reachable line, read
 //       before connecting so they show with the hub down too, `last dump:`, `last drill:`
@@ -73,8 +66,8 @@ import {
   schemaOf,
 } from "./hub-db.ts";
 import { hubCall } from "./hub.ts";
+import { recordsSchema } from "./hub-ops.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { MARKER_FILE, parseMarker, thisMachine } from "./live-backend.ts";
 import {
   HUB_VAR,
   MachineConfigError,
@@ -85,12 +78,12 @@ import {
 import { URL_FILE, setup } from "./db-setup.ts";
 import { reader } from "./db-reader.ts";
 import { readerState } from "./hub-reader.ts";
-// db-cutover.ts, db-drill.ts and db-rotate.ts are imported by the verbs
+// db-clear.ts, db-drill.ts and db-rotate.ts are imported by the verbs
 // that use them, not here: at import they load the project's config, which `migrate --db` never reads, so it
 // runs in a project whose risa.json isn't a full Risa config (RISA-1944).
 
 const USAGE =
-  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db cutover <kind> [--back] [--dry-run] | risa db clear <kind> [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]… | risa db keys --replace <machine> --key <public key>";
+  "usage: risa db migrate [--dry-run] [--db <url>] | risa db status | risa db state [--json] | risa db clear <kind> [--dry-run] | risa db setup [--dry-run] | risa db dump | risa db drill | risa db reader [--dry-run] [--rotate] | risa db rotate [--wait <seconds>] [--without <machine>]… | risa db keys --replace <machine> --key <public key>";
 
 /** A URL for printing: a password in its user part or its query masked. */
 export const maskUrl = (url: string): string => redact(url).replace(/([?&]password=)[^&]*/gi, "$1***");
@@ -130,8 +123,7 @@ const unserved = (e: unknown): boolean =>
   e instanceof HubDown || e instanceof HubOld || ["HubDown", "HubOld"].includes((e as any)?.name);
 
 /**
- * The pins from the inbox store's digests (digestsNow: the hub's rows once the marker lists
- * `digests`, else the last fetched copy); none when there is no store or it can't be read.
+ * The pins the projects' digests name (digestsNow: the hub's rows); none when there is no store or it can't be read.
  * A hub that can't serve the digests throws its HubDown or HubOld: never "no pins". LOG
  * takes the hub's line (viaHub's; default: stderr).
  */
@@ -150,50 +142,44 @@ export function storePins(
 }
 
 /**
- * The status lines on the marker: its kinds, then a `leftover files:` line for each listed
- * kind with files still in the store's last fetched copy; none with no store.
+ * A `leftover files:` line for each kind of `risa db clear` with files still in the store's last
+ * fetched copy; none with no store.
  */
-async function markerLines(
+async function leftoverLines(
   main: string | undefined,
   env: Record<string, string | undefined>,
 ): Promise<string[]> {
   const store = storeOf(main, env);
   if (!store) return [];
-  let kinds;
+  const { CLEAR_KINDS } = await import("./db-clear.ts");
   try {
-    kinds = parseMarker(store.read(MARKER_FILE, { fetch: false })).kinds;
+    return Object.entries(CLEAR_KINDS).flatMap(([kind, files]) => {
+      const n = files(store).length;
+      return n ? [`leftover files: ${kind} ${n} (risa db clear ${kind})`] : [];
+    });
   } catch (e) {
-    return [`live on the hub: none (${MARKER_FILE} doesn't read: ${e instanceof Error ? e.message : e})`];
+    // A store that can't be read has no line.
+    console.error(`db-cli: the leftover files could not be counted: ${e instanceof Error ? e.message : e}`);
+    return [];
   }
-  const lines = [`live on the hub: ${kinds.length ? kinds.join(", ") : "none (all on git)"}`];
-  if (!kinds.length) return lines;
-  const { CLEAR_KINDS } = await import("./db-cutover.ts");
-  const table: Record<string, any> = CLEAR_KINDS;
-  for (const kind of kinds) {
-    if (!Object.hasOwn(table, kind)) continue;
-    let n = 0;
-    try {
-      n = table[kind].files(store).length;
-    } catch (e) {
-      // A store that can't be read has no line.
-      console.error(
-        `db-cli: the leftover ${kind} files could not be counted: ${e instanceof Error ? e.message : e}`,
-      );
-    }
-    if (n) lines.push(`leftover files: ${kind} ${n} (risa db clear ${kind})`);
-  }
-  return lines;
 }
 
-/** The main checkouts of the machine config's repos, and MAIN. */
-function mainsOf(main: string | undefined, env: Record<string, string | undefined>): string[] {
-  let repos: string[] = [];
+/**
+ * Whether the hub OPEN connects to is from before the records' table, a new one among them: it holds no digest, so
+ * no project's pin, and only a migration makes the table. A hub that can't be reached is no yes: the pins' read says why.
+ */
+async function beforeRecords(open: () => ReturnType<typeof connect>): Promise<boolean> {
   try {
-    repos = loadMachineConfig({ env })?.repos.map((r) => r.path) ?? [];
+    const db = await open();
+    try {
+      return (await schemaOf(db)) < recordsSchema();
+    } finally {
+      await db.end();
+    }
   } catch (e) {
-    console.error(`db-cli: the machine config did not load: ${e instanceof Error ? e.message : e}`);
+    if (!(e instanceof HubDown)) throw e;
+    return false;
   }
-  return main ? [...repos, main] : repos;
 }
 
 /** The hub's URL, or a NoHub line naming the key and the variable. */
@@ -239,7 +225,7 @@ export async function readerLine(
 
 /**
  * Runs one `db` verb; returns the exit code. OUT and ERR take one line each. CONNECT,
- * HUBHOST, SETUP: for tests.
+ * HUBHOST, SETUP, FIRSTHUBONLY (the clear's first release): for tests.
  */
 export async function dbMain(
   argv: string[],
@@ -250,6 +236,7 @@ export async function dbMain(
     connect: open = connect,
     hubHost = isHubHost,
     setup: runSetup = setup,
+    firstHubOnly,
   }: {
     env?: Record<string, string | undefined>;
     out?: (l: string) => void;
@@ -257,6 +244,7 @@ export async function dbMain(
     connect?: typeof connect;
     hubHost?: (url: string) => Promise<boolean>;
     setup?: typeof setup;
+    firstHubOnly?: string;
   } = {},
 ): Promise<number> {
   const [verb, ...rest] = argv;
@@ -310,14 +298,13 @@ export async function dbMain(
     return rotate({ env, out, err, hubHost, connect: open, wait, without });
   }
   if (verb === "keys") return replaceKey(rest, env, out, err);
-  if (!["migrate", "status", "state", "cutover", "clear", "dump", "drill"].includes(verb)) {
+  if (!["migrate", "status", "state", "clear", "dump", "drill"].includes(verb)) {
     err(USAGE);
     return 2;
   }
   let main: string | undefined;
   let kind: string | undefined;
   let dryRun = false;
-  let back = false;
   let json = false;
   let given: string | undefined;
   for (let i = 0; i < rest.length; i++) {
@@ -326,23 +313,20 @@ export async function dbMain(
     else if (rest[i] === "--json" && verb === "state") json = true;
     else if (rest[i] === "--db" && verb === "migrate" && rest[i + 1])
       given = rest[++i]; // a URL, never empty
-    else if (rest[i] === "--back" && verb === "cutover") back = true;
-    else if ((verb === "cutover" || verb === "clear") && kind === undefined && !rest[i].startsWith("-"))
-      kind = rest[i];
+    else if (verb === "clear" && kind === undefined && !rest[i].startsWith("-")) kind = rest[i];
     else {
       err(`db ${verb}: unknown argument ${rest[i]}\n${USAGE}`);
       return 2;
     }
   }
-  if ((verb === "cutover" || verb === "clear") && kind === undefined) {
-    err(`db ${verb}: name a kind\n${USAGE}`);
-    return 2;
-  }
-  if (verb === "cutover" || verb === "clear") {
-    const { CLEAR_KINDS, KINDS } = await import("./db-cutover.ts");
-    const table = verb === "clear" ? CLEAR_KINDS : KINDS;
-    if (!Object.hasOwn(table, kind as string)) {
-      err(`db ${verb}: no kind ${JSON.stringify(kind)} (${Object.keys(table).join(", ")})\n${USAGE}`);
+  if (verb === "clear") {
+    if (kind === undefined) {
+      err(`db clear: name a kind\n${USAGE}`);
+      return 2;
+    }
+    const { CLEAR_KINDS } = await import("./db-clear.ts");
+    if (!Object.hasOwn(CLEAR_KINDS, kind)) {
+      err(`db clear: no kind ${JSON.stringify(kind)} (${Object.keys(CLEAR_KINDS).join(", ")})\n${USAGE}`);
       return 2;
     }
   }
@@ -374,33 +358,11 @@ export async function dbMain(
     return drill({ url: hub.url, env, out, hubHost });
   }
   if (verb === "state") return state({ ...env, [HUB_VAR]: hub.url }, shown, json, out, err);
-  if (verb === "cutover") {
-    const store = storeOf(main, env);
-    if (!store) {
-      err("db cutover: no inbox store: the switch lives in the store (inbox.repo)");
-      return 1;
-    }
-    const url = hub.url;
-    const { cutover, dispatchersHere } = await import("./db-cutover.ts");
-    return cutover({
-      store,
-      kind: kind as string,
-      back,
-      dryRun,
-      hub: () => connect(url),
-      hubShown: shown,
-      dispatcherLive: dispatchersHere(mainsOf(main, env)),
-      machine: thisMachine(env),
-      records: { env },
-      out,
-      err,
-    });
-  }
   if (verb === "clear") {
-    const { clear } = await import("./db-cutover.ts");
+    const { clear } = await import("./db-clear.ts");
     const store = storeOf(main, env);
     if (!store) {
-      err("db clear: no inbox store: the files and the switch live in the store (inbox.repo)");
+      err("db clear: no inbox store: the files are in the store (inbox.repo)");
       return 1;
     }
     const url = hub.url;
@@ -409,14 +371,19 @@ export async function dbMain(
       kind: kind as string,
       dryRun,
       hub: () => connect(url),
-      records: { env: env as NodeJS.ProcessEnv },
+      first: firstHubOnly,
       out,
       err,
     });
   }
   let pins: string[] = [];
+  const hubAt = hub.url;
   // Read before connecting: the pins may be a hub call of their own.
-  if (verb === "migrate" && given === undefined) {
+  if (
+    verb === "migrate" &&
+    given === undefined &&
+    !(await beforeRecords(() => open(hubAt, { env: migrateEnv(env) })))
+  ) {
     const said: string[] = [];
     try {
       pins = storePins(main, env, { log: (l) => void said.push(l) });
@@ -467,7 +434,7 @@ export async function dbMain(
       out(`schema: ${await schemaOf(db)}`);
       out(`lowest needed: ${LOWEST_SCHEMA}`);
       out(`pending: ${pending.length}${pending.length ? ` (${pending.map(fileOf).join(", ")})` : ""}`);
-      for (const l of await markerLines(main, env)) out(l);
+      for (const l of await leftoverLines(main, env)) out(l);
       const said = await readerLine(hub.url, db);
       if (said) out(said);
       return 0;

@@ -1,17 +1,17 @@
 // The states the unblock pass judges by, and `risa backlog unblock` through its front with asks,
 // messages and another project's digest that are real: on a throwaway repo whose config names a temp
-// bare repo as its inbox store, holding a fixture digest for another project (RC). The store's
+// bare repo as its inbox store, and a hub holding a fixture digest for another project (RC). The store's
 // clones, the mailboxes and the machine name are the test's; nothing reads ~/.risa.
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { answerAsk, createAsk, dismissAsk } from "../attention/door.ts";
 import { backlogMailbox, createMessage, markDone } from "../messaging/messages.ts";
-import { entries, outboxDir } from "../messaging/outbox.ts";
+import { hubCall } from "../store/hub.ts";
 import { DIGEST_V } from "../fleet/fleet-digest.ts";
-import { storeFor } from "../store/private-store-write.ts";
 import * as text from "../test-support/backlog-text.ts";
 import { FIXTURE_CONFIG } from "../test-support/config-fixture.mjs";
+import { freshHub, setDigest } from "../test-support/test-hub.ts";
 import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
 import { pick } from "../scheduling/pick.ts";
 import { itemStates } from "./unblock-states.ts";
@@ -124,6 +124,8 @@ describe("backlog unblock, on real asks and messages", () => {
   };
   const item = (/** @type {string} */ id) =>
     text.parse(readFileSync(join(main, "plans/backlog.md"), "utf8")).items.find((i) => i.id === id);
+  /** The project's messages waiting on the hub. */
+  const told = () => hubCall("messages.untaken", { project: "fixture" }, { env }).records;
   const commits = () => Number(git("rev-list", "--count", "HEAD"));
   /** The config with its inbox store at REPO. */
   const configWith = (/** @type {string} */ repo, /** @type {string} */ name) => {
@@ -134,8 +136,11 @@ describe("backlog unblock, on real asks and messages", () => {
     return path;
   };
 
-  beforeAll(() => {
+  let dropHub = async () => {};
+  beforeAll(async () => {
     root = realpathSync(tempDir("unblock-test-"));
+    const hub = await freshHub(join(root, "hub"));
+    dropHub = hub.drop;
     main = join(root, "repo");
     box = join(root, "box");
     const remote = join(root, "store.git");
@@ -152,15 +157,12 @@ describe("backlog unblock, on real asks and messages", () => {
       RISA_MESSAGES_DIR: box,
       RISA_ASKS_DIR: join(root, "asks"),
       RISA_MACHINE_NAME: "mac-a",
-      // A temp HOME for the outbox; nothing listens on port 1, so a send queues there.
       HOME: join(root, "home"),
-      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
+      RISA_HUB_URL: hub.url,
       RISA_MACHINE_KEY: join(root, "mac-a.key"),
       RISA_MACHINE_CONFIG: machine,
     };
-    const store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "writer-clones") } });
-    const rc = digest({ list: OPEN, max: 20 });
-    store.write("rc.status.json", () => `${JSON.stringify(rc)}\n`, "digest: rc");
+    await setDigest(hub.url, digest({ list: OPEN, max: 20 }));
     runGroup("git", ["init", "-q", "-b", "dev", main]);
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "Test");
@@ -195,7 +197,10 @@ describe("backlog unblock, on real asks and messages", () => {
     ok("set", "B-9", `waits=${open.id}`);
     git("commit", "-q", "--allow-empty", "-m", "hand commit");
   });
-  afterAll(() => removeTemp(root));
+  afterAll(async () => {
+    await dropHub();
+    removeTemp(root);
+  });
 
   it("--dry-run writes nothing and --json lists the items and their states", () => {
     const before = commits();
@@ -216,19 +221,22 @@ describe("backlog unblock, on real asks and messages", () => {
     expect(item("B-2")?.status).toBe("blocked");
   });
 
-  it("an unreachable store leaves the cross-project items blocked, with one warning", () => {
+  it("a hub that doesn't answer leaves the cross-project items blocked, with one warning", () => {
     const before = commits();
     const r = run("node", [CLI, "unblock"], {
-      RISA_CONFIG: configWith(join(root, "no-such-store.git"), "risa-gone.json"),
-      RISA_INBOX_STORE: join(root, "gone-clones"),
+      // A HOME of its own: the hub is noted as down there.
+      HOME: join(root, "home-gone"),
+      RISA_HUB_URL: "postgres://fleet:secret@127.0.0.1:1/fleet",
     });
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr.trim().split("\n")).toEqual([
-      expect.stringMatching(/^backlog: unblock: no fleet digest names RC \(.*\): their waits stay unknown$/),
+      expect.stringMatching(
+        /^backlog: unblock: the fleet's digests can't be read \(.*\): other projects' waits stay unknown$/,
+      ),
     ]);
     const lines = r.stdout.trim().split("\n");
     expect(lines[0]).toBe("B-2 unblocked: B-1 was dropped");
-    // The ask's and the message's waits read their own folders, not the store.
+    // The ask's and the message's waits read their own folders, not the hub.
     expect(lines.slice(1).map((l) => l.split(" ")[0])).toEqual(["B-7", "B-8"]);
     for (const id of ["B-7", "B-8"]) expect(item(id)).toMatchObject({ status: "triaged" });
     expect(item("B-9")).toMatchObject({ status: "blocked", waits: "a2" });
@@ -243,12 +251,11 @@ describe("backlog unblock, on real asks and messages", () => {
   it("flips the met items to triaged in one commit, clears waits, notes them, and --tell tells once", () => {
     const before = commits();
     const r = ok("unblock", "--tell");
-    // The hub is dead: the one tell queues in the outbox, said once on stderr.
-    expect(r.stderr).toMatch(/^fleet: the hub can't serve the messages .*\n$/);
+    expect(r.stderr).toBe("");
     expect(r.stdout.trim().split("\n")).toEqual([
       "B-3 unblocked: RC-11 landed",
       "B-4 unblocked: RC-7 finished in its project",
-      expect.stringMatching(/^queued to fixture in this machine's outbox: /),
+      expect.stringMatching(/^sent to fixture over the hub/),
     ]);
     expect(commits()).toBe(before + 1);
     expect(git("log", "-1", "--format=%s")).toBe("chore(backlog): unblock B-3, B-4");
@@ -258,7 +265,7 @@ describe("backlog unblock, on real asks and messages", () => {
     expect(item("B-4")?.notes).toMatch(/: unblocked: RC-7 finished in its project$/);
     expect(item("B-5")).toMatchObject({ status: "blocked", waits: "RC-12" });
     expect(item("B-6")).toMatchObject({ status: "blocked", waits: "B-5" });
-    const messages = entries({ dir: outboxDir(env) });
+    const messages = told();
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ to: "fixture", from: { project: "fixture", session: "backlog" } });
     expect(messages[0].text).toContain("B-3 (RC-11 landed)");
@@ -271,7 +278,7 @@ describe("backlog unblock, on real asks and messages", () => {
     const r = ok("unblock", "--tell");
     expect(r.stdout.trim()).toBe("nothing to unblock (3 still blocked)");
     expect(commits()).toBe(before);
-    expect(entries({ dir: outboxDir(env) })).toHaveLength(1);
+    expect(told()).toHaveLength(1);
   });
 
   it("an item whose ask parked it starts no standing topic; one answered yes does (RISA-4570)", () => {

@@ -11,6 +11,8 @@
 //   { project, session, label, role, interactive (whether it talks to the user itself: true or false), state, since, userAt, commands, subagents, jobs, context: { size, limit,
 //   hard, over, note } }, a missing reading null. fleet_read.console_activity carries `fact` whole;
 // - `session-record` and `job` (recordFacts);
+// - `dispatcher`, one per configured checkout, keyed by its path (dispatcherFacts): what `risa db clear` needs of a
+//   machine that doesn't lead the project;
 // - `presence`, one per activity row, as `presence` gives it;
 // - `tail`, one per activity row with a transcript (tender-tails.ts).
 // One repo's failed scan drops only that repo's rows, told to LOG (stderr by default); a config that
@@ -31,6 +33,7 @@ import type { Fact } from "./state-facts.ts";
 import { noteSigns, pruneTails, tailFacts } from "./tender-tails.ts";
 import type { Signs } from "./tender-tails.ts";
 import { message } from "./tender-text.ts";
+import { dispatcherFacts } from "./checkout-releases.ts";
 
 type Env = Record<string, string | undefined>;
 /** A live session as a scan sees it: its program's process and what it runs. */
@@ -70,6 +73,8 @@ export type Scanners = AccountScanners & {
   ) => Fact[];
   /** One main checkout's session records, live, rotating or ended, each with its pending start or null. */
   sessionRecords: (path: string) => Iterable<{ name: string; record: object; pending: unknown }>;
+  /** The command line of the dispatcher running for a main checkout, null when it can't be read; false: none runs. */
+  dispatcher: (path: string) => string | null | false;
   /** Sends the scanned rows' new turns to the hub's turn log. AT: when the rows were scanned. */
   turns: (
     o: Scanned & {
@@ -118,6 +123,7 @@ function reposOf(
   const repos = new Map<string, string>();
   const configs = new Map<string, Record<string, any> | null | false>();
   const byPath = new Map<string, string>();
+  const configsByPath: typeof configs = new Map();
   for (const r of machine?.repos ?? []) {
     let config: Record<string, any> | null | false = null;
     let name: string | null = null;
@@ -137,9 +143,10 @@ function reposOf(
     repos.set(project, r.path);
     byPath.set(r.path, project);
     configs.set(project, config);
+    configsByPath.set(r.path, config);
   }
   const checkouts = [...byPath].map(([path, project]): [string, string] => [project, path]);
-  return { repos, configs, checkouts };
+  return { repos, configs, configsByPath, checkouts };
 }
 
 /** FACTS with the tender fact carrying HUBNEXT and HUBNOW, each left out when null. Pure. */
@@ -292,7 +299,7 @@ export function tenderFacts(
     loadConfig?: ConfigLoad;
   } = {},
 ): Fact[] {
-  const { repos, configs, checkouts } = reposOf(machine, env, log, load);
+  const { repos, configs, configsByPath, checkouts } = reposOf(machine, env, log, load);
   const home = env.HOME || homedir();
   const found = scanners.sessions({ machine, repos, now, home });
   const held = accounts({ machine, sessions: found, now, cache, env, scanners });
@@ -326,6 +333,7 @@ export function tenderFacts(
       ...[...repos].flatMap(([project, path]) =>
         recordFacts({ project, path, log }, scanners.sessionRecords),
       ),
+      ...dispatcherFacts(checkouts, configsByPath, scanners.dispatcher, { home, env, log }),
       ...presence,
       ...tails,
     ],

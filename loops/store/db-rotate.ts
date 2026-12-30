@@ -5,9 +5,7 @@
 // rotate({ env, out, err, run, connect, hubHost, now, sleep, wait, without, tools,
 // checkouts, release }) resolves to the exit code. On the hub's machine only (db-dump.ts
 // isHubHost), with `hub.url` in machine.json (a RISA_HUB_URL naming another URL refuses).
-// Before anything is put or staged, each configured store on this machine (db-drill.ts
-// checkoutsOf) must list `machines` in its marker (markerKinds), else `not rotated: machine
-// records aren't on the hub yet (risa db cutover machines)`, exit 1. Then:
+// Then:
 //
 // 1. The password. A staged file (hub-rotate.ts) that isn't sameServer as `hub.url`
 //    counts as none. With one, its URL is probed: accepted while `hub.url` differs (an
@@ -43,7 +41,6 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { checkoutsOf, markerKinds } from "./db-drill.ts";
 import { isHubHost } from "./db-dump.ts";
 import { URL_FILE, realRun } from "./db-setup.ts";
 import { connect as connectHub, redact, versionBelow } from "./hub-db.ts";
@@ -128,7 +125,6 @@ export async function rotate({
   wait = 120,
   without = [],
   tools,
-  checkouts,
   release = releaseOf(),
 }: {
   env?: Record<string, string | undefined>;
@@ -142,7 +138,6 @@ export async function rotate({
   wait?: number;
   without?: string[];
   tools?: string | null;
-  checkouts?: { store: { read?: Function } }[];
   release?: string | null;
 } = {}) {
   const secrets: string[] = [];
@@ -175,9 +170,6 @@ export async function rotate({
     return fail(`db rotate: ${HUB_VAR} overrides hub.url here: unset it; nothing changed`);
   if (!/^postgres(ql)?:/i.test(current) || !(await hubHost(current)))
     return fail("db rotate: the hub isn't this machine: run it on the hub's machine; nothing changed");
-  for (const c of checkouts ?? checkoutsOf(machine, env))
-    if (!markerKinds([c as any]).includes("machines"))
-      return fail("not rotated: machine records aren't on the hub yet (risa db cutover machines)");
   const dir = tools === undefined ? findPgTools({ env }) : tools;
   if (!dir)
     return fail(

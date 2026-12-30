@@ -5,13 +5,11 @@
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { KINDS } from "./db-cutover.ts";
-import { DRILL_PREFIX, STEPS, drill, guardScratch, markerKinds, socketServer } from "./db-drill.ts";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { DRILL_PREFIX, STEPS, drill, guardScratch, socketServer } from "./db-drill.ts";
 import { dump, dumpsDir, nightly, readState, realRun, stampOf, statusLines } from "./db-dump.ts";
 import { connect, migrate } from "./hub-db.ts";
 import { OPS } from "./hub-ops.ts";
-import { markerText } from "./live-backend.ts";
 import { outboxDir, put } from "../messaging/outbox.ts";
 import { findPgTools, pgEnv, urlParts } from "./pg-tools.ts";
 import { tenderFacts } from "../fleet/door.ts";
@@ -79,12 +77,8 @@ function home(/** @type {Record<string, string | undefined>} */ over = {}) {
   };
 }
 
-/** A fictional checkout of project bakery whose store's marker lists KINDS. */
-const bakery = (/** @type {string[]} */ kinds = ["claims", "messages"]) => ({
-  main: "/fictional/bakery",
-  project: "bakery",
-  store: { read: () => markerText(kinds) },
-});
+/** A fictional checkout of project bakery with a private store. */
+const bakery = () => ({ main: "/fictional/bakery", project: "bakery", store: { read: () => null } });
 
 /** A running claim of TOPIC by MACHINE on the live hub. */
 const liveClaim = (/** @type {string} */ topic, machine = MACHINE) =>
@@ -235,7 +229,6 @@ describe("messages and facts", () => {
 
 describe("digests, machines and answers", () => {
   const T0 = new Date(at(2)).toISOString();
-  const ALL = ["claims", "digests", "machines", "answers"];
   const answer = (/** @type {number} */ n, /** @type {string} */ id) => ({
     n,
     id,
@@ -273,7 +266,7 @@ describe("digests, machines and answers", () => {
   it("each copied into the scratch database and read back; the live hub unchanged", async () => {
     await seed();
     const before = await liveRows();
-    const r = await go({ checkouts: [bakery(ALL)] });
+    const r = await go();
     expect(r.lines).toContain("digests: ok (1 records)");
     expect(r.lines).toContain("machines: ok (1 records)");
     expect(r.lines).toContain("answers: ok (2 answers)");
@@ -287,7 +280,7 @@ describe("digests, machines and answers", () => {
   });
 
   it("none on the live hub: each passes with a count of 0", async () => {
-    const r = await go({ checkouts: [bakery(ALL)] });
+    const r = await go();
     expect(r.lines).toContain("digests: ok (0 records)");
     expect(r.lines).toContain("machines: ok (0 records)");
     expect(r.lines).toContain("answers: ok (0 answers)");
@@ -297,7 +290,6 @@ describe("digests, machines and answers", () => {
   it("a scratch records.list that drops a row: digests fails naming its key", async () => {
     await seed();
     const r = await go({
-      checkouts: [bakery(ALL)],
       ops: {
         ...OPS,
         "records.list": async (/** @type {any} */ db, /** @type {any} */ a) => {
@@ -312,15 +304,13 @@ describe("digests, machines and answers", () => {
   });
 });
 
-describe("the marker, the dump and a throw", () => {
-  it("a marker listing a kind with no step: `not drilled: <kind>` and exit 1", async () => {
-    const r = await go({ checkouts: [bakery(["claims", "pantries"])] });
-    expect(r.code).toBe(1);
-    expect(r.lines).toContain("not drilled: pantries");
-  });
-
-  it("STEPS has a key for every kind the cutover knows", () => {
-    for (const kind of Object.keys(KINDS)) expect(Object.hasOwn(STEPS, kind), kind).toBe(true);
+describe("the steps, the dump and a throw", () => {
+  it("drills every kind of record, whatever the stores hold", async () => {
+    const r = await go({ checkouts: [] });
+    const drilled = r.lines.map((l) => l.split(":")[0]);
+    expect(drilled).toEqual(
+      expect.arrayContaining(["claims", "messages", "digests", "machines", "answers", "facts", "dump"]),
+    );
   });
 
   it("no dump yet: a line saying so, not a failure", async () => {
@@ -630,22 +620,4 @@ describe.skipIf(!SERVER || !PG)("the drill on a real Postgres", () => {
     },
     scaledWait(60_000),
   );
-});
-
-describe("markerKinds", () => {
-  it("a corrupt marker is left out with a db-drill: line, a good one's kinds are kept", () => {
-    const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const mk = (/** @type {string} */ project, /** @type {string} */ text) => ({
-        main: "/fictional",
-        project,
-        store: { read: () => text },
-      });
-      const kinds = markerKinds([mk("bad-project", "{not json"), mk("good-project", markerText(["claims"]))]);
-      expect(kinds).toEqual(["claims"]);
-      expect(err.mock.calls.map((c) => String(c[0])).join("\n")).toContain("db-drill: marker of bad-project");
-    } finally {
-      err.mockRestore();
-    }
-  });
 });

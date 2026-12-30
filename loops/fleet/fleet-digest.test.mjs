@@ -1,13 +1,11 @@
 // The digest (fleet-digest.ts): the builder and the due rule as unit cases, the step
-// against a temp bare repo standing in for the inbox store, and the tick's call with a
+// against a stand-in for the hub's records, and the tick's call with a
 // stand-in home and a stand-in digest module, in this process (as dispatch/dispatch-watcher.test.mjs
 // runs one). All projects, machines, items and charters are fictional.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ledBy, leadDoor, leadsHere } from "../test-support/test-lead.ts";
-import { storeFor } from "../store/private-store-write.ts";
 import {
   ASK_TEXT_CAP,
   CHANGED_MS,
@@ -29,9 +27,7 @@ import {
   statusFileFor,
 } from "./fleet-digest.ts";
 import { basisOf } from "../commands/fleet-brief.ts";
-import { machineRecordOf, machineStep } from "./fleet-machine.ts";
 import { HubDown } from "../store/hub-db.ts";
-import { MARKER_FILE, markerText } from "../store/live-backend.ts";
 import { formatFleet } from "../commands/fleet-text.ts";
 import {
   env as fixtureEnv,
@@ -41,7 +37,8 @@ import {
   setRows,
   useDispatchRepo,
 } from "../dispatch/dispatch-fixture.mjs";
-import { tempDir, removeTemp } from "../test-support/test-temp.mjs";
+import { recordsHub } from "../test-support/test-hub.ts";
+import { tempDir, testTempDir, removeTemp } from "../test-support/test-temp.mjs";
 
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 
@@ -420,52 +417,22 @@ describe("digestDue", () => {
   });
 });
 
-describe("digestStep against a temp bare store", () => {
-  /** @type {string} */ let root;
-  /** @type {string} */ let remote;
-  /** @type {ReturnType<typeof storeFor>} */ let store;
-  /** @type {ReturnType<typeof storeFor>} */ let reader;
-
-  beforeAll(() => {
-    root = realpathSync(tempDir("fleet-digest-"));
-    remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", remote]);
-    store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
-    reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
-  });
-  afterAll(() => removeTemp(root));
-
-  it("publishedDigest reads the one there is now, whatever was fetched, and throws where it can't", () => {
-    const other = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-c") } });
-    const put = (/** @type {string} */ text) =>
-      store.write("mill.status.json", () => text, "mill", { log: () => {} });
-    const at = (/** @type {string} */ now) => JSON.stringify({ v: 1, project: "mill", at: now });
-    const read = (over = {}) => publishedDigest({ store: { ...other, ...over }, project: "mill" });
-    expect(read()).toBeNull();
-    for (const now of ["one", "two"]) {
-      put(at(now));
-      expect(read()?.at).toBe(now);
-    }
-    expect(() => read({ renew: () => false })).toThrow(/fetched/);
-    const unread = (/** @type {string} */ file, /** @type {any} */ opts) => {
-      if (file !== "mill.status.json") return other.read(file, opts);
-      if (opts.strict) throw new Error("git show failed");
-      return null;
-    };
-    expect(() => read({ read: unread })).toThrow("git show failed");
-    put("{");
-    expect(() => read()).toThrow(DigestError);
-  });
+describe("digestStep on the hub", () => {
+  const rows = recordsHub();
+  const store = { dir: "/fictional/digest-step" };
+  const env = { HOME: tempDir("fleet-digest-") };
+  afterAll(() => removeTemp(env.HOME));
 
   it("publishedDigest asks the hub anew, past what a list just read", () => {
-    const marker = JSON.stringify({ v: 1, kinds: ["digests"] });
-    const moved = { read: () => marker, names: () => [], renew: () => expect.fail("fetched") };
+    const store = { dir: "/fictional/anew" };
     let now = "one";
     const hub = () => [{ key: "mill", record: { v: 1, project: "mill", at: now } }];
-    expect(digestsNow({ store: moved, hub }).mill?.at).toBe("one");
+    expect(digestsNow({ store, hub }).mill?.at).toBe("one");
     now = "two";
-    expect(publishedDigest({ store: moved, project: "mill", hub })?.at).toBe("two");
-    expect(publishedDigest({ store: moved, project: "well", hub })).toBeNull();
+    expect(publishedDigest({ store, project: "mill", hub })?.at).toBe("two");
+    expect(publishedDigest({ store, project: "well", hub })).toBeNull();
+    const bad = () => [{ key: "mill", record: { v: 2 } }];
+    expect(() => publishedDigest({ store, project: "mill", hub: bad })).toThrow(DigestError);
   });
 
   /** One step at NOW+MS with the digest INPUT builds; how often build ran. */
@@ -477,17 +444,18 @@ describe("digestStep against a temp bare store", () => {
       state,
       build: () => (built++, digestOf(input({ now: NOW + ms, ...over }))),
       now: NOW + ms,
+      hub: rows.hub,
+      env,
       ...opts,
     });
     return { ...r, built };
   };
-  const stored = () =>
-    parseDigest(/** @type {string} */ (reader.read("sample.status.json")), "sample.status.json");
+  const stored = () => rows.list("digest").find((r) => r.key === "sample")?.record;
 
-  it("writes the file on the first step, then only when one is due", () => {
+  it("writes the row on the first step, then only when one is due", () => {
     const first = step(undefined, 0);
     expect(first.lines).toEqual([
-      expect.stringMatching(/^fleet: wrote sample\.status\.json \(urgent, \d+ bytes\)$/),
+      expect.stringMatching(/^fleet: wrote sample\.status\.json \(urgent, \d+ bytes\) to the hub$/),
     ]);
     expect(first.state.at).toBe(NOW);
     expect(stored().asks[0].text).toBe("Which shelf takes the jars?");
@@ -520,122 +488,23 @@ describe("digestStep against a temp bare store", () => {
   });
 
   it("a dry run writes nothing and prints one line", () => {
-    const head = reader.head();
+    const before = stored();
     const r = step(undefined, 0, { charter: "Dry run's charter." }, { dryRun: true });
     expect(r.lines).toEqual([expect.stringMatching(/^fleet: would write sample\.status\.json \(urgent/)]);
     expect(r.state).toEqual({});
-    expect(reader.head()).toBe(head);
-    expect(stored().charter?.text).not.toBe("Dry run's charter.");
+    expect(stored()).toBe(before);
   });
 
-  it("an unreachable store returns one line and the old state", () => {
-    const gone = storeFor(join(root, "no-such-store.git"), {
-      env: { RISA_INBOX_STORE: join(root, "clones-gone") },
-    });
+  it("a hub that can't serve returns one line and the old state", () => {
     const old = { at: NOW - HEARTBEAT_MS, urgent: "u", all: "a" };
-    const r = digestStep({
-      store: gone,
-      project: "sample",
-      state: old,
-      build: () => digestOf(input()),
-      now: NOW,
-    });
+    const hub = () => {
+      throw new HubDown("no answer");
+    };
+    const r = step(old, 0, {}, { hub, env: { HOME: testTempDir("fleet-digest-down-") }, log: () => {} });
     expect(r.lines).toEqual([
       expect.stringMatching(/^fleet: couldn't write sample\.status\.json \(.*\); tried again next due tick$/),
     ]);
     expect(r.state).toBe(old);
-  });
-});
-
-describe("the dispatcher's steps before the digests and machines cutover (RISA-2933)", () => {
-  /** @type {string} */ let root;
-  /** @type {ReturnType<typeof storeFor>} */ let store;
-  /** @type {ReturnType<typeof storeFor>} */ let reader;
-  let homes = 0;
-
-  beforeAll(() => {
-    root = realpathSync(tempDir("fleet-mirror-"));
-    const remote = join(root, "store.git");
-    execFileSync("git", ["init", "-q", "--bare", remote]);
-    store = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-a") } });
-    reader = storeFor(remote, { env: { RISA_INBOX_STORE: join(root, "clones-mac-b") } });
-    // The marker as the fleet's store has it: claims and messages moved, digests and machines not.
-    store.write(MARKER_FILE, () => markerText(["claims", "messages"]), "marker", { log: () => {} });
-  });
-  afterAll(() => removeTemp(root));
-
-  /** A hub URL (its own HOME, so its own hub state file) and a fake hub keeping its rows. */
-  const hubAt = (/** @type {string} */ url, { down = false } = {}) => {
-    /** @type {Map<string, any>} */
-    const rows = new Map();
-    const hub = (/** @type {string} */ op, /** @type {any} */ a) => {
-      if (down) throw new HubDown("connect ECONNREFUSED 127.0.0.1:1");
-      if (op !== "records.put") throw new Error(`unexpected hub call ${op}`);
-      rows.set(`${a.kind}/${a.key}`, a.record);
-      return { written: true };
-    };
-    const env = { HOME: join(root, `home-${++homes}`), RISA_HUB_URL: url };
-    /** @type {string[]} */
-    const logged = [];
-    return {
-      rows,
-      opts: { hub, env, log: (/** @type {string} */ l) => logged.push(l), mirror: true },
-      logged,
-    };
-  };
-  const steps = (/** @type {Record<string, any>} */ opts, /** @type {number} */ ms) => {
-    const now = NOW + ms;
-    const digest = digestStep({
-      store,
-      project: "sample",
-      build: () => digestOf(input({ now })),
-      now,
-      ...opts,
-    });
-    const machine = machineStep({
-      store,
-      machine: "mac-a",
-      now,
-      build: () =>
-        machineRecordOf({
-          machine: "mac-a",
-          now,
-          load: { load: 1, cores: 8, busy: false },
-          lanes: { cap: 3, running: 1 },
-          accounts: [],
-          tags: [],
-          projects: [],
-        }),
-      ...opts,
-    });
-    return { digest, machine, now };
-  };
-
-  it("with a hub, writes the store files and the digest and machine rows on the hub", () => {
-    const h = hubAt("postgres://fleet@hub.example.invalid/fleet");
-    const { digest, machine, now } = steps(h.opts, 0);
-    const at = new Date(now).toISOString();
-    expect(h.rows.get("digest/sample")).toMatchObject({ project: "sample", at });
-    expect(h.rows.get("machine/mac-a")).toMatchObject({ machine: "mac-a", at });
-    expect(parseDigest(/** @type {string} */ (reader.read("sample.status.json")), "s").at).toBe(at);
-    expect(JSON.parse(/** @type {string} */ (reader.read("mac-a.machine.json"))).at).toBe(at);
-    expect([digest.state.at, machine.state.at]).toEqual([now, now]);
-  });
-
-  it("with the hub down, the store files are the records and the state moves on", () => {
-    const h = hubAt("postgres://fleet@127.0.0.1:1/fleet", { down: true });
-    const { digest, machine, now } = steps(h.opts, HEARTBEAT_MS);
-    const at = new Date(now).toISOString();
-    expect(parseDigest(/** @type {string} */ (reader.read("sample.status.json")), "s").at).toBe(at);
-    expect(JSON.parse(/** @type {string} */ (reader.read("mac-a.machine.json"))).at).toBe(at);
-    expect([digest.state.at, machine.state.at]).toEqual([now, now]);
-    expect(h.logged).toHaveLength(1);
-  });
-
-  it("with no hub configured, nothing is put on one", () => {
-    const h = hubAt("");
-    steps(h.opts, 2 * HEARTBEAT_MS);
-    expect(h.rows.size).toBe(0);
   });
 });
 

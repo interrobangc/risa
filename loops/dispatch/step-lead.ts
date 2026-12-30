@@ -1,7 +1,7 @@
 // The project's lead as a step of the tick (fleet-reconciler, RISA-1333; a project with `inbox` only), and what
 // the lead alone does before the pick: the tag proposal, and the answers given on other machines. No machine is
 // named anywhere: the lead is a lease on the hub (fleet's leadTick), taken by a machine with work on when it is
-// free or lapsed. A project whose claims aren't on the hub has no lease, and all of it runs here.
+// free or lapsed. A project with no inbox store has no lease, and all of it runs here.
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { listAsks } from "../attention/door.ts";
@@ -11,8 +11,6 @@ import type { LeadAnswer } from "../fleet/door.ts";
 import { answerStep, tagHere, tagStep } from "../landing/door.ts";
 import { isLateCard } from "../planning/door.ts";
 import { DISPATCH_SESSION } from "../shared/dispatch-names.ts";
-import { downSince } from "../store/hub-outage.ts";
-import { nowOf } from "./cadence.ts";
 import { machineOf } from "./facts.ts";
 import { START_GRACE_MS, workOffWhy } from "./keep-alive.ts";
 import type { FleetDigest, homeModule } from "./project-load.ts";
@@ -30,7 +28,7 @@ export type LeadNow = {
   workOff: string | null;
   /** Why the inbox session isn't kept here, or null. */
   inboxWhy: string | null;
-  /** Whether this machine leads the project; null: no lease in use (no inbox store, or claims not on the hub). */
+  /** Whether this machine leads the project; null: no lease in use (no inbox store). */
   holds: boolean | null;
   /** Since when this machine has held the lease, which names its term; null: it doesn't, or none is in use. */
   since: string | null;
@@ -55,9 +53,8 @@ const real = (p: string) => {
   }
 };
 
-/** Why an answer isn't "this machine leads NAME", or null: it does, or no lease is in use. */
+/** Why an answer isn't "this machine leads NAME", or null: it does. */
 function notHolding(answer: LeadAnswer, name: string, me: string) {
-  if (answer === null) return null;
   if ("unknown" in answer) return `${name}'s lead isn't known (${answer.unknown})`;
   if (!("machine" in answer)) return null;
   const take = `${toolCmd.prd} lead take ${name}`;
@@ -74,33 +71,6 @@ function orSay(what: string, say: Say, act: () => void) {
     act();
   } catch (e) {
     say(`lead: ${what} (${wordsOf(e)}); the next tick tries again`);
-  }
-}
-
-/**
- * The lead's notice on a tick that ends before the lead step, its facts unread: a store whose clone is broken can
- * be why (the backlog's switch is in it), and is then told as on any other tick (RISA-5512). A hub that is out has its own.
- */
-export function tellUnreadStore(
-  p: StepFacts["p"],
-  { env, home, hub }: { env: NodeJS.ProcessEnv; home: typeof homeModule; hub: HubCall | null },
-  say: Say,
-): void {
-  const now = nowOf(env);
-  if (!home || downSince({ env, now }) !== null) return;
-  try {
-    const target = home.targetOf(loadConfig({ env }).config, env);
-    if (!target) return;
-    const at = { now, machine: machineOf(env), project: target.project };
-    tellLead(
-      home.markerUnread(target.store),
-      at,
-      reportDoor(p, env, hub),
-      readState(p.state).leadNotice,
-      say,
-    );
-  } catch (e) {
-    say(`lead: whether the store's marker can be read couldn't be told (${wordsOf(e)})`);
   }
 }
 
@@ -147,7 +117,6 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
         if (!mode.dryRun) return home.leadTick({ project, machine: me, work: work.on, ...how });
         // A dry run takes nothing: a lease that is free or lapsed reads as this machine's to take.
         const leads = home.leadsNow(how);
-        if (leads === null) return null;
         const row = leads[project];
         if (row?.machine === me || ((!row || row.lapsed) && work.on))
           return { holds: true, since: "", took: false };
@@ -156,11 +125,11 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
       const answer = ask(name);
       // The answer stands from here: the lease is taken or renewed, so nothing after it that fails makes this
       // machine another than the lead the hub names (RISA-5483).
-      now.holds = answer === null ? null : "holds" in answer && answer.holds;
-      now.since = answer !== null && "since" in answer && answer.since ? answer.since : null;
-      now.away = answer !== null && "machine" in answer && answer.machine !== null;
-      now.vacant = answer !== null && "machine" in answer && answer.machine === null;
-      now.notLead = notHolding(answer, name, me) ?? (answer === null ? null : now.workOff);
+      now.holds = "holds" in answer && answer.holds;
+      now.since = "since" in answer && answer.since ? answer.since : null;
+      now.away = "machine" in answer && answer.machine !== null;
+      now.vacant = "machine" in answer && answer.machine === null;
+      now.notLead = notHolding(answer, name, me) ?? now.workOff;
       if (!now.keepsInbox)
         now.inboxWhy = `the inbox keeper is ${keeper ? keeper.main : "no repo"} (the machine config's first \`work: true\` repo with inbox)`;
       else
@@ -169,13 +138,13 @@ export const leadStep: Step<{ home: typeof homeModule; hub: HubCall | null }, Le
         } catch (e) {
           now.inboxWhy = `the inbox's lead couldn't be read (${wordsOf(e)})`;
         }
-      // A marker nobody can read lasts until it is mended: told once. A hub that is out has its own notice.
+      // A machine with no hub set stays so until it is mended: told once. A hub that is out has its own notice.
       if (!mode.dryRun && !mode.hubDown)
         orSay("its notice wasn't kept", say, () => {
-          const unread = answer && "mend" in answer && answer.mend ? { ...answer, mend: answer.mend } : null;
+          const unset = "mend" in answer && answer.mend ? { ...answer, mend: answer.mend } : null;
           const { leadNotice } = readState(p.state);
           const at = { now: g.facts.now, machine: me, project: name };
-          tellLead(unread, at, reportDoor(p, env, hub), leadNotice, say);
+          tellLead(unset, at, reportDoor(p, env, hub), leadNotice, say);
         });
       // Said when it changes, not each tick: who leads, and what that leaves to this machine.
       const said = [now.notLead ?? (now.holds ? `${me} leads ${name}` : ""), now.inboxWhy ?? ""].join("|");
@@ -230,8 +199,8 @@ export const otherAnswersStep: Step<{ fleet: FleetDigest }, void> = {
   step({ p, g, env, mode }, { fleet }, say) {
     const target = fleet.targetOf(loadConfig({ env }).config, env);
     if (!target) return;
-    const { store, project } = target;
-    const r = fleet.answersStep({ store, project, asksDir: p.asks, now: g.facts.now, dryRun: mode.dryRun });
+    const { project } = target;
+    const r = fleet.answersStep({ project, asksDir: p.asks, now: g.facts.now, dryRun: mode.dryRun });
     r.lines.forEach(say);
     if (r.applied) g.facts.asks = listAsks(p.asks, { owed: isLateCard });
   },

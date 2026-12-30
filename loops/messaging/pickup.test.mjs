@@ -182,6 +182,8 @@ describe("the pickup reads only the hub", () => {
     const before = commits();
     const a = send("on the hub");
     await flush();
+    // Mail that names no session is for the project's lead.
+    await call("leads.edit", { project: PROJECT, edit: "take", machine: "mac-a" });
     /** @type {string[]} */ const err = [];
     const r = await pickupPass({
       facts: pickupFacts,

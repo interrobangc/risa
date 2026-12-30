@@ -5,10 +5,10 @@
 // the other refusals (before CI), and again after the gate and the unsynced check, before
 // the landing's journal starts.
 //
-//   check({ branch, env, hub, store, config, wait }) → { ok, line }
-//     - not a prd/ branch (plan/, hotfix/ are never claimed), a config with no inbox
-//       store, or `claims` not in the store's last fetched marker (live-backend.ts
-//       liveBackend): ok, and no hub call;
+//   check({ branch, env, hub, config, wait }) → { ok, line }
+//     - not a prd/ branch (plan/, hotfix/ are never claimed), or a config with no inbox
+//       store: ok, and no hub call;
+//     - no hub set on this machine: not ok at once, the line naming what to set;
 //     - else one `claims.list` for the project, asked of the hub directly (never claimsNow
 //       or viaHub: their cache and quiet period would answer for a hub that is down):
 //       a failure to connect is tried again a few times first, about two minutes in all,
@@ -21,7 +21,7 @@
 //     The keys are the dispatcher's: project and store from fleet's targetOf, the
 //     machine from live-backend.ts thisMachine, the topic from the branch's prd/ name.
 //     HUB defaults to defaultHub(env), CONFIG to the config this process loads
-//     (RISA_CONFIG, as land.sh's lib.sh sets it), STORE to targetOf's.
+//     (RISA_CONFIG, as land.sh's lib.sh sets it).
 //
 //   node landing/land-fence.ts check --branch <b> [--main <main checkout>] [--wait]
 //       prints the line and exits 1 when not ok, 0 otherwise; 2 on a usage error or a
@@ -29,7 +29,7 @@
 import { isMain } from "../shared/is-main.mjs";
 import { ConfigError, branchKinds, loadConfig } from "../config/config.ts";
 import { targetOf } from "../fleet/door.ts";
-import { defaultHub, liveBackend, thisMachine, unserved } from "../store/live-backend.ts";
+import { defaultHub, hubConfigured, thisMachine, unserved } from "../store/live-backend.ts";
 import { type RetryOpts, withRetry } from "./hub-retry.ts";
 import { waitOut } from "./land-line.ts";
 
@@ -55,7 +55,6 @@ export function check({
   branch,
   env = process.env,
   hub,
-  store,
   config,
   retry,
   wait = false,
@@ -65,7 +64,6 @@ export function check({
   retry?: RetryOpts;
   env?: NodeJS.ProcessEnv;
   hub?: (op: string, args?: any) => any;
-  store?: { read?: (file: string, opts?: { fetch?: boolean }) => string | null };
   config?: Record<string, any>;
 }): { ok: boolean; line: string } {
   const pass = { ok: true, line: "" };
@@ -74,9 +72,13 @@ export function check({
   if (!topic) return pass;
   const target = targetOf(cfg, env);
   if (!target) return pass;
-  if (liveBackend(store ?? target.store, "claims") !== "hub") return pass;
   const { project } = target;
   const name = `${project}/${topic}`;
+  if (!hub && !hubConfigured(env))
+    return {
+      ok: false,
+      line: `land: ${name}'s claim is on the hub, and no hub is set on this machine: set hub.url in its machine config (~/.risa/machine.json), then land again`,
+    };
   let listed;
   try {
     const call = hub ?? defaultHub(env);

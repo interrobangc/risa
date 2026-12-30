@@ -10,6 +10,7 @@ export const stubScanners = (over: Partial<Scanners> = {}): Scanners => ({
   activity: () => [],
   presence: () => [],
   sessionRecords: () => [],
+  dispatcher: () => false,
   readings: ({ accounts }) =>
     new Map(
       accounts.map((key) => [

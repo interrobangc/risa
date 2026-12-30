@@ -116,12 +116,10 @@ export {
   AnswerError,
   KEEP_MS,
   addAnswer,
-  answersFileFor,
   answersStep,
   askedOf,
   onHubAnswers,
   parseAnswers,
-  renderAnswers,
   resolveReply,
 } from "./answers.ts";
 export type { Answers, Entry } from "./answers.ts";

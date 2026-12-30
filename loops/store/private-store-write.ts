@@ -13,9 +13,8 @@
 // saves the edited files under storeRoot's `unwritten/` and its error names that folder,
 // the store and the git step it stopped at, so a note is never lost (RISA-3110).
 //
-// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, while the
-// pushed commit's marker (fleet-live.json, loops/store/live-backend.ts) lists `messages`, the
-// write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
+// The store-moved wake-up (fleet-state-2-2, RISA-1344): after a write's push, on a machine
+// with a hub set, the write tells the hub (`store.moved`, the store's id: storeIdOf) so a message watcher
 // fetches at once. A plain hub call with a 2 s timeout (MOVED_TIMEOUT_MS), skipped while
 // this machine's hub state says down (hubQuiet), every error swallowed and the state never
 // written: it never fails or holds up a write by more than that, and a missed one is only a
@@ -66,6 +65,11 @@ export interface WriteOpts {
   sleep?: (ms: number) => void;
   random?: () => number;
   input?: string;
+  /**
+   * The edit asks only which files are there: each text is "" for a file that is, and none is read, so a file git
+   * can't read can still be removed.
+   */
+  unread?: boolean;
   /** How long to wait for the clone's write lock (default: lock.ts's 20 s). */
   lockWaitMs?: number;
 }
@@ -104,16 +108,13 @@ const refusal = (e: unknown): string => {
 };
 
 /**
- * The store-moved wake-up after a push of COMMIT: only while its marker lists `messages`
- * and the hub state doesn't say down; every error swallowed, no state written. MARKERAT is
- * a commit with COMMIT's marker (its parent, when the write left the marker alone), whose
- * copy may be read already.
+ * The store-moved wake-up after a push, on a machine with a hub set whose state doesn't say down;
+ * every error swallowed, no state written.
  */
-const moved = (clone: Clone, hub: HubFn | undefined, markerAt: string | null) => {
+const moved = (clone: Clone, hub: HubFn | undefined) => {
   const w = wakeUp();
   if (!w) return;
   try {
-    if (!w.parseMarker(clone.show(markerAt, w.MARKER_FILE)).kinds.includes("messages")) return;
     const procEnv = clone.env as NodeJS.ProcessEnv;
     if (w.hubQuiet({ dir: w.cacheDir(procEnv) })) return;
     let call = hub;
@@ -177,9 +178,15 @@ const writeLocked = (
   files: string[],
   edit: EditFn,
   message: string | (() => string),
-  { log = (line) => console.error(line), sleep = sleepSync, random = Math.random, input }: WriteOpts = {},
+  {
+    log = (line) => console.error(line),
+    sleep = sleepSync,
+    random = Math.random,
+    input,
+    unread = false,
+  }: WriteOpts = {},
 ): string | null => {
-  const { repo, dir, env, cached, state, run, tryRun, fetch, tip, showMany } = clone;
+  const { repo, dir, env, cached, state, run, tryRun, unreadable, fetch, tip, showMany } = clone;
   const firstWait = Number(env.RISA_INBOX_STORE_BACKOFF_MS);
   const backoff = env.RISA_INBOX_STORE_BACKOFF_MS && Number.isFinite(firstWait) ? firstWait : BACKOFF_MS;
   const tmpIndex = join(dir, `inbox-store-index-${process.pid}`);
@@ -187,9 +194,19 @@ const writeLocked = (
   const began = Date.now();
   /** The last edit, for a failed write to save. */
   let pending: Edit | null = null;
+  /** FILES at BASE by name alone (UNREAD). */
+  const present = (base: string | null): Record<string, string | null> => {
+    let names: string[] = [];
+    try {
+      if (base) names = run(["ls-tree", "-z", "--name-only", base, "--", ...files]).split("\0");
+    } catch (e) {
+      throw unreadable(e);
+    }
+    return Object.fromEntries(files.map((f) => [f, names.includes(f) ? "" : null]));
+  };
   /** EDIT on BASE's files: what it changes, or null when nothing. */
   const editOn = (base: string | null): Edit | null => {
-    const texts = showMany(base, files);
+    const texts = unread ? present(base) : showMany(base, files);
     const next = edit({ ...texts }) ?? {};
     const changed = files.filter((file) => {
       const text = next[file];
@@ -268,8 +285,7 @@ const writeLocked = (
         // The push moves the tracking ref itself (the remote's fetch refspec); only a ref it
         // left alone is set here.
         if (!before || refStamp(dir) === before) tryRun(["update-ref", TRACKING, commit]);
-        const marker = wakeUp()?.MARKER_FILE;
-        moved(clone, hub, marker && changed.includes(marker) ? commit : base);
+        moved(clone, hub);
         return commit;
       } catch (e) {
         pushError = timedOut(e) ?? refusal(e);

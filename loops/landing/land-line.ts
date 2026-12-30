@@ -2,12 +2,12 @@
 // what only landing knows filled in: whether there is a line, how its store is called, and the words
 // for a hub that can't answer. land.sh reaches it through land-queue-cli.ts, risa ship directly.
 //
-// - queueLive({ config, store, env }): true exactly when the landing fence (land-fence.ts check)
-//   would ask the hub of a prd/ branch: the config has an inbox store and its last fetched marker
-//   lists `claims`; also true when RISA_LAND_QUEUE_FILE is set.
+// - queueLive({ config, env }): true exactly when the landing fence (land-fence.ts check)
+//   would ask the hub of a prd/ branch: the config has an inbox store; also true when
+//   RISA_LAND_QUEUE_FILE is set.
 // - enter, hold, keepPlace, place, commit, leave, list: the door's, each taking { project, env,
-//   call, live, config, store }: LIVE defaults to queueLive over CONFIG (else the one RISA_CONFIG
-//   names) and STORE, CALL to defaultCall.
+//   call, live, config }: LIVE defaults to queueLive over CONFIG (else the one RISA_CONFIG
+//   names), CALL to defaultCall.
 // - waitOut(call, { what, log, env, sleep, now }): CALL for a landing whose CI is green
 //   (RISA-4339): while it fails to connect it is asked again every poll for hubWaitMs(env),
 //   one LOG line when the wait starts and one when the hub is back; past the bound, the last
@@ -22,7 +22,7 @@ import { LINE_RULES, NOTE_MAX, noteText } from "./land-note.ts";
 export { QueueDown, QueueRefused } from "../queueing/door.ts";
 
 /** Whether the landing line is live for CONFIG: the file seam, else servedFromHub. */
-export function queueLive(opts: { config?: Record<string, any>; store?: any; env?: NodeJS.ProcessEnv } = {}) {
+export function queueLive(opts: { config?: Record<string, any>; env?: NodeJS.ProcessEnv } = {}) {
   if ((opts.env ?? process.env).RISA_LAND_QUEUE_FILE) return true;
   return servedFromHub(opts);
 }
@@ -98,13 +98,12 @@ type LineOpts = Omit<QueueOpts, "live" | "call" | "down"> & {
   live?: boolean;
   call?: Function;
   config?: any;
-  store?: any;
 };
 
 /** OPTS with landing's own filled in. */
-const filled = <O extends LineOpts>({ config, store, ...opts }: O) => ({
+const filled = <O extends LineOpts>({ config, ...opts }: O) => ({
   ...opts,
-  live: opts.live ?? queueLive({ config, store, env: opts.env }),
+  live: opts.live ?? queueLive({ config, env: opts.env }),
   call: opts.call ?? defaultCall(opts.env),
   down: downLine,
 });

@@ -22,7 +22,6 @@ const MESSAGE = {
   sig: "ab".repeat(32),
 };
 const rawOf = (/** @type {object} */ given) => JSON.stringify({ ...MESSAGE, ...given });
-class Unread extends Error {}
 
 /** A console's sends into a checkout, over what GIVEN says of the world. */
 function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} */ given = {}, how = "up") {
@@ -35,7 +34,6 @@ function checkout(/** @type {Partial<import("./console-send.ts").ConsoleFacts>} 
     self: () => ({ project: "bakery", machine: "alpha" }),
     records: () => new Map(),
     claimed: never("a claim"),
-    claimsUnread: (e) => e instanceof Unread,
     lead: never("the lead"),
     ...given,
   };
@@ -139,19 +137,5 @@ describe("a console's message to a session", () => {
     expect(() => checkout({ records: records("prd-rye", true) }).to("slice-rye-2")).toThrow(
       /send it to prd-rye/,
     );
-  });
-
-  it("is refused naming the claims when they can't be read; any other error is thrown as it is", () => {
-    const failing = (/** @type {Error} */ e) => () => {
-      throw e;
-    };
-    const unread = failing(new Unread("no claims"));
-    expect(() => checkout({ claimed: unread }).to("prd-rye")).toThrow(
-      /has no record .*claims can't be read.*no claims/,
-    );
-    expect(() => checkout({ claimed: unread, records: records("prd-rye") }).to("prd-rye")).toThrow(
-      /has ended/,
-    );
-    expect(() => checkout({ claimed: failing(new TypeError("a fault")) }).to("prd-rye")).toThrow(TypeError);
   });
 });

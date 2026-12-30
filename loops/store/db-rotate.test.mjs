@@ -23,7 +23,6 @@ import {
   stagedUrl,
   withPassword,
 } from "./hub-rotate.ts";
-import { markerText } from "./live-backend.ts";
 import { hubUrlOf, loadMachineConfig } from "../config/machine.ts";
 import { urlParts } from "./pg-tools.ts";
 import { publishFacts } from "../fleet/state-facts.ts";
@@ -40,7 +39,6 @@ const URL1 = `postgres://fleet:${OLD_PASS}@100.64.9.9:5432/fleet`;
 const URL2 = withPassword(URL1, STAGED_PASS);
 const RELEASE = "0.9.0";
 const TOOLS = "/opt/fictional/pg/bin";
-const STORES = [{ store: { read: () => markerText(["claims", "machines"]) } }];
 
 /** @type {any} */
 let db;
@@ -79,7 +77,7 @@ const hubUrlIn = (env) => hubUrlOf(loadMachineConfig({ env: { HOME: env.HOME } }
 const nextRow = async () =>
   (await OPS["records.list"](db, { kind: NEXT_KIND })).find((r) => r.key === NEXT_KEY)?.record ?? null;
 
-/** A machine record, as a cutover writes one. */
+/** A machine record, as a tick writes one. */
 const machineRecord = (m) => OPS["records.put"](db, { kind: "machine", key: m, record: { machine: m } });
 const tenderRecord = (m, record = { release: RELEASE }) =>
   OPS["records.put"](db, { kind: TENDER_KIND, key: m, record });
@@ -183,7 +181,6 @@ async function go(env, w, opts = {}) {
     },
     wait: 30,
     tools: TOOLS,
-    checkouts: STORES,
     release: RELEASE,
     ...opts,
   });
@@ -447,16 +444,6 @@ describe("risa db rotate", () => {
     expect(await nextRow()).toEqual({});
   });
 
-  it("a store whose marker doesn't list machines refuses: nothing put, nothing staged, nothing run", async () => {
-    const m = hubHome();
-    const w = world(m.env);
-    const checkouts = [...STORES, { store: { read: () => markerText(["claims", "digests"]) } }];
-    expect(await go(m.env, w, { checkouts })).toBe(1);
-    expect(w.err).toEqual(["not rotated: machine records aren't on the hub yet (risa db cutover machines)"]);
-    expect(w.events).toEqual([]);
-    expect(stagedUrl({ env: m.env })).toBeNull();
-  });
-
   it("off the hub's machine: exit 1, nothing put, nothing staged", async () => {
     const m = hubHome();
     const w = world(m.env);
@@ -531,7 +518,6 @@ const code = await rotate({
   err: (l) => console.error(l),
   hubHost: async () => true,
   tools: "/opt/fictional/pg/bin",
-  checkouts: [],
   run: () => ({ status: 1, out: "", err: "not run" }),
   wait: 600,
   sleep: async () => {
@@ -615,6 +601,6 @@ describe("risa db rotate's arguments", () => {
     );
     expect(r.status).toBe(1);
     expect(r.stderr).not.toContain("usage:");
-    expect(r.stderr).toMatch(/the hub isn't this machine|risa db cutover machines/);
+    expect(r.stderr).toMatch(/the hub isn't this machine/);
   });
 });

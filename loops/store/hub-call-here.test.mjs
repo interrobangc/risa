@@ -39,7 +39,7 @@ describe.skipIf(!SERVER)("hubCallHere's deadline", () => {
     onTestFinished(() => release());
     await held;
 
-    const call = hubCallHere("claims.export", null, { env: { RISA_HUB_URL: url }, timeoutMs: 300 });
+    const call = hubCallHere("claims.list", null, { env: { RISA_HUB_URL: url }, timeoutMs: 300 });
     await expect(call).rejects.toMatchObject({ name: "HubDown" });
 
     // The holder's own backend is the one left; the stopped call's is gone.
