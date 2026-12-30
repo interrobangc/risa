@@ -514,7 +514,7 @@ code_gate() {
   local clean=""
   [[ $pr_seen != clean ]] || clean=$pr_head
   pr_phase code --base "$drift_ref" "--docs=$docs_re" --skeptic-dir "$skeptic_dir" --row "$code_row" \
-    "--row-why=$code_row_why" "--verdicts=$verdict_lines" "--codex-clean=$clean"
+    "--row-why=$code_row_why" "--verdicts=$verdict_lines" "--codex-clean=$clean" $([[ $path != local ]] || echo --local)
   verdict_lines+=$phase_verdicts
 }
 # closing_items → the ids (comma-separated) of the topic's items marked done (ready), read before the merge

@@ -12,7 +12,11 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME } from "./config/config.ts";
 import { gitMissingPath } from "./shared/is-main.mjs";
+
+/** Where a project's config may be, from the repo's root. */
+export const PROJECT_CONFIGS = [CONFIG_NAME, `${CONFIG_DIR}/${CONFIG_FILE}`];
 
 /** A package file's text at the base and the head (null: absent or unreadable). */
 type Versions = { base: string | null; head: string | null };
@@ -235,29 +239,28 @@ export const pinMoveFiles = (packages: Map<string, Versions>) =>
       .map(([file]) => file),
   );
 
-/** TEXT, a JSON object's, with what names Risa's version blanked, its `scripts` and all else kept; null for no object. */
-function withoutPin(text: string | null): string | null {
+/** FILE's TEXT with what pins Risa there blanked, its `scripts` and all else kept; null for no JSON object. */
+function withoutPin(file: string, text: string | null): string | null {
   const parsed = objectOf(text);
   if (parsed === null) return null;
-  if (typeof parsed.risaVersion === "string") parsed.risaVersion = "";
+  if (!PACKAGE_JSON.test(file)) return JSON.stringify({ ...parsed, risaVersion: "" });
   for (const field of DEPENDENCY_FIELDS) {
     const deps = parsed[field] as Record<string, unknown> | undefined;
-    if (deps && typeof deps[RISA] === "string") deps[RISA] = "";
+    if (typeof deps?.[RISA] === "string") deps[RISA] = "";
   }
   return JSON.stringify(parsed);
 }
 
 /**
- * The files among `packages` that move the Risa pin and change nothing else (RISA-5872): narrower than
- * pinMoveFiles, which lets a package.json's scripts and a config's other keys change beside it.
+ * The files among `packages` that move the Risa pin and change nothing else (RISA-5872): pinMoveFiles, less a
+ * package.json whose scripts, or a config whose other keys, change beside it.
  */
-export const pinOnlyFiles = (packages: Map<string, Versions>) =>
-  new Set(
-    [...packages]
-      .filter(([file, { base, head }]) => {
-        if (PNPM_LOCK.test(file)) return risaLockChange(base, head);
-        const before = withoutPin(base);
-        return before !== null && before === withoutPin(head);
-      })
-      .map(([file]) => file),
+export function pinOnlyFiles(packages: Map<string, Versions>): Set<string> {
+  const moves = pinMoveFiles(packages);
+  return new Set(
+    [...moves].filter((file) => {
+      const { base, head } = packages.get(file)!;
+      return PNPM_LOCK.test(file) || withoutPin(file, base) === withoutPin(file, head);
+    }),
   );
+}

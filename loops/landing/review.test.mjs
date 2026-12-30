@@ -397,8 +397,9 @@ describe("review.sh over commits after Codex's approval", () => {
       encoding: "utf8",
       env: { ...env(), PR_FIXTURE: prAt(head, reviewed), GH_LOG: join(root, "gh.log") },
     });
-    expect(r.status, r.stderr).toBe(4);
-    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "off" });
+    expect(r.status, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+    expect(r.stdout + r.stderr).toContain("skeptic record --kind code");
     expect(existsSync(join(root, "gh.log"))).toBe(false);
   });
 

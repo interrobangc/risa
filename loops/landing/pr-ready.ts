@@ -61,7 +61,7 @@ export type Pr = Landing & {
   /** a prd/ branch */
   prd: boolean;
   row: Row;
-  /** what turned Codex's review off, the PR's type (codex-types.ts) or what the change is (review-need.ts); "" when it is asked */
+  /** what turned Codex's review off for the PR's type (codex-types.ts); "" when it is asked */
   codexOff: string;
   noReview: boolean;
   byUser: boolean;
@@ -80,6 +80,8 @@ export type PrFacts = {
   tip(): string;
   /** the branch's diff against the trunk is owed no review (review-need.ts) */
   noneOwed(): boolean;
+  /** what the change is, where that turns Codex's review off and leaves the code review (review-need.ts); else "" */
+  offByChange(): string;
   /** the PR now: null when gh can't read it, "no verdict" when Codex's couldn't be said */
   read(): Seen | null | "no verdict";
   /** a moment for GitHub to show a push */
@@ -110,6 +112,10 @@ const cannot = ({ state }: Seen) => state === "out-of-credits" || state === "no-
 export function prReady(p: Pr, f: PrFacts): PhaseResult {
   const tip = f.tip();
   let seen: Seen = { head: "", state: "", url: "", line: "" };
+  // Asked for the tip in hand each time: a sync can change what the diff is. Where it leaves the code review
+  // alone, no verdict of Codex's stands in for that, a clean one carried over later Markdown least of all.
+  const byChange = f.noneOwed() ? "" : f.offByChange();
+  const offBy = p.codexOff || byChange;
   // The PR read into `seen`, again while GitHub still names the head before a push.
   const read = (pushed: boolean, unread: string): PhaseResult | null => {
     for (let left = HEAD_READS; ; f.pause()) {
@@ -117,7 +123,7 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
       if (!now) return refuse("gh", unread);
       if (now === "no verdict")
         return refuse("codex", `codex-review.ts printed no verdict on PR #${p.number}: nothing landed`);
-      seen = now;
+      seen = byChange && now.state === "clean" ? { ...now, state: "not-asked" } : now;
       if (seen.head === tip || !pushed || --left === 0) return null;
     }
   };
@@ -129,8 +135,8 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
   const topicWave = wave && p.row !== "unread";
   const rowUnread = wave && !topicWave;
   // No verdict of Codex's is needed: Codex is off for it, or the row is unread and its code review can land it.
-  const noCodex = rowUnread || p.codexOff ? "its code review names the local tip" : "";
-  let codexOff = p.codexOff && `no Codex review: turned off by ${p.codexOff}`;
+  const noCodex = rowUnread || offBy ? "its code review names the local tip" : "";
+  let codexOff = offBy && `no Codex review: turned off by ${offBy}`;
 
   // A stale head: land pushes the tip and reads again. Where Codex's verdict counts, it is asked about
   // the pushed tip below, as after a sync (RISA-3669).
@@ -217,9 +223,9 @@ export function prReady(p: Pr, f: PrFacts): PhaseResult {
       `${line}: no review needed, the diff against ${p.base} is only ordinary docs or a move of the Risa pin (PR #${p.number} is open with the local tip as its head)`,
     );
   else if (topicWave && codexOff)
-    p.say(`codex: not asked (turned off by ${p.codexOff}; its code review gates it)`);
+    p.say(`codex: not asked (turned off by ${offBy}; its code review gates it)`);
   else if (!clean && codexOff && !rowUnread) {
-    const stand = f.creditsGate(`Codex's review is turned off by ${p.codexOff}`, tip);
+    const stand = f.creditsGate(`Codex's review is turned off by ${offBy}`, tip);
     if (refused(stand)) return stand;
   } else if (topicWave && cannot(seen)) p.say(`${line}: landing on its code review alone`);
   else if (!clean && noCodex)

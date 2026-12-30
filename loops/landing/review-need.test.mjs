@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { ordinaryDocs, reviewNeed } from "./review-need.ts";
+import { nothingToReview, ordinaryDocs, reviewNeed } from "./review-need.ts";
 
 const LOCK = (/** @type {string} */ risa, other = "1.0.0") =>
   `importers:\n\n  .:\n    dependencies:\n      other:\n        version: ${other}\n      risa:\n        version: ${risa}\n`;
@@ -24,8 +24,8 @@ const PIN = {
   "risa.json": json({ ...CONFIG, risaVersion: "2.0.0" }),
 };
 
-/** What a branch that writes FILES over BASE is owed; the trunk has moved on meanwhile. */
-function owed(/** @type {Record<string, string>} */ files) {
+/** A repo whose branch `work` writes FILES over BASE; its trunk `dev` has moved on meanwhile. */
+function branchOf(/** @type {Record<string, string>} */ files) {
   const repo = testTempDir("review-need-");
   const git = (/** @type {string[]} */ ...args) => {
     const r = runShort("git", ["-C", repo, ...args], { encoding: "utf8" });
@@ -45,8 +45,9 @@ function owed(/** @type {Record<string, string>} */ files) {
   commit(files);
   git("checkout", "-q", "dev");
   commit({ "web/b.ts": "the trunk's own" });
-  return reviewNeed(repo, "dev", "work");
+  return repo;
 }
+const owed = (/** @type {Record<string, string>} */ files) => reviewNeed(branchOf(files), "dev", "work");
 
 describe("reviewNeed", () => {
   it.each([
@@ -75,11 +76,27 @@ describe("reviewNeed", () => {
   });
 });
 
+it("a package.json or config whose pin doesn't move is no pin's move", () => {
+  const custom = { ...PACKAGE, risaVersion: "9" };
+  for (const file of [JSON.stringify(PACKAGE), json(custom)])
+    expect(nothingToReview(branchOf({ "package.json": file }), "dev", "work")).toBe(false);
+});
+
+it("asks both, saying why, where the project's config doesn't load", () => {
+  const repo = branchOf({ "notes.md": "b" });
+  writeFileSync(join(repo, "broken.json"), "{");
+  const env = { ...process.env, RISA_CONFIG: join(repo, "broken.json") };
+  const words = [join(import.meta.dirname, "review-need.ts"), repo, "dev", "work"];
+  const r = runShort(process.execPath, words, { cwd: repo, encoding: "utf8", env });
+  expect(r.stdout.trim()).toBe("codex");
+  expect(r.stderr).toContain("review-need: ");
+});
+
 describe("ordinaryDocs", () => {
   it("leaves out the files the config's roles name, and only those", () => {
     const docs = new RegExp(
       ordinaryDocs({
-        roles: { check: { additions: "docs/check.md" }, hotfix: { replacement: "./h/fix.md" } },
+        roles: { check: { additions: "docs/check.md" }, hotfix: { replacement: "h/fix.md" } },
       }),
     );
     expect(["docs/check.md", "h/fix.md", "a.ts"].filter((f) => docs.test(f))).toEqual([]);

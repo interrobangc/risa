@@ -31,7 +31,9 @@ import { surelyStale } from "./carry-past.ts";
 import { testsRefusal } from "./carry-refusals.ts";
 import { CONTEXT_MAP, CONTEXT_PAIRS, TEST_TIMES, withTestTimes } from "./ci-paths.ts";
 import type { Rename } from "./renumbered.ts";
-import { nothingToReview, ordinaryDocs } from "./review-need.ts";
+import { gitIn } from "./phase-run.ts";
+import { type Roles, nothingToReview, ordinaryDocs } from "./review-need.ts";
+import { docsOnly } from "./trunk-drift.ts";
 import { loadConfigOrExit, toolCmd } from "../config/config.ts";
 import {
   FIX_FIRST,
@@ -139,12 +141,14 @@ function refreshedTimes(repo: string, trunk: string, from: string, to: string): 
 }
 
 /**
- * Whether TRUNK...TIP is owed no code review (review-need.ts): only DOCS (a RegExp source), moves of the Risa pin and
- * the durations table (RISA-4203).
+ * Whether TRUNK...TIP is owed no code review: only docs and the durations table (RISA-4203), and moves of the Risa
+ * pin by review-need.ts's rule, never by a local landing's DOCS (codeGo).
  */
-function noneOwed(repo: string, trunk: string, tip: string, docs: string): boolean {
+function noneOwed(repo: string, trunk: string, tip: string, docs: string | Roles | undefined): boolean {
   try {
-    return nothingToReview(repo, trunk, tip, withTestTimes(docs, false));
+    return typeof docs === "string"
+      ? docsOnly(gitIn(repo), trunk, tip, withTestTimes(docs, false))
+      : nothingToReview(repo, trunk, tip, withTestTimes(ordinaryDocs(docs), false));
   } catch (e) {
     console.error(`land-skeptic: whether the change is owed a review can't be read: ${(e as Error).message}`);
     return false;
@@ -271,7 +275,8 @@ const STALE = {
 
 /**
  * codeDecision on the records in DIR and the checkout REPO, which holds the tip and the trunk; `docs` the
- * docs files' RegExp source (Markdown but what agents act on: review-need.ts); `lists` CI's lists (ci-paths.ts's ciListPaths by default).
+ * config whose roles tell the ordinary docs (review-need.ts; the project's own by default), or a local landing's docs
+ * files as a RegExp source; `lists` CI's lists (ci-paths.ts's ciListPaths by default).
  */
 export function codeGo(
   dir: string,
@@ -279,12 +284,12 @@ export function codeGo(
   tip: string,
   trunk: string,
   repo: string,
-  docs: string = ordinaryDocs(),
+  docs?: string | Roles,
   lists?: string[],
 ): CodeAnswer {
   // A commit changing only the durations table (its refresh before the last landing)
   // carries the review like a docs commit; one changing any other file with it doesn't.
-  const carries = withTestTimes(docs);
+  const carries = withTestTimes(typeof docs === "string" ? docs : ordinaryDocs(docs));
   const records = listRecords(dir, { topic })
     .filter((r: any) => r.kind === "code")
     .reverse();
@@ -359,7 +364,7 @@ export function creditsGo(
   trunk: string,
   repo: string,
   ids: string[] = [],
-  docs: string = ordinaryDocs(),
+  docs?: string | Roles,
 ): CodeAnswer {
   const own = codeGo(dir, topic, tip, trunk, repo, docs);
   const given = ids.map((id) => getRecord(dir, id)).filter((r: any) => r?.kind === "code");

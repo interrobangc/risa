@@ -49,7 +49,7 @@
 # Exit status: 0 clean, 1 findings, 2 waiting or stale (and --again without
 # --wait, which only asks), 4 out of credits (Codex
 # answered with its usage-limit comment, or its review is turned off for this fix topic
-# or hotfix, by `codexReview` or by what the change is), 5 no environment (Codex answered that
+# or hotfix by `codexReview`), 5 no environment (Codex answered that
 # the repo has no environment at Codex: not a review, so no run-log answer nor
 # credits mark, RISA-2279), 75 when --wait times out, 3 for
 # too long to read whole (landing/codex-review.ts's too-long: never clean) or
@@ -126,9 +126,11 @@ pr_head() {
     const pr = j?.data?.repository?.pullRequest ?? j?.repository?.pullRequest ?? j;
     process.stdout.write(String(pr?.headRefOid ?? ""))' <<< "$raw"
 }
-# not_asked WHY → says that WHY turned Codex's review off, and ends the run: there is none to wait
+# not_asked WHY [change] → says that WHY turned Codex's review off, and ends the run: there is none to wait
 # for. A topic wave's own code review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on
-# the code skeptic's go instead, as when Codex is out of credits: that state's exit 4, "off".
+# the code skeptic's go instead: where its type is off, as when Codex is out of credits, that state's exit 4,
+# "off"; where what the change is turned it off, exit 0 too, as land asks for that go itself with no --no-review
+# (and the lander reads exit 4 as credits run out, and reviews every slice again).
 codex_die=fail topic=$(branch_name "$branch")
 not_asked() {
   local off=off rc=4 next="have a skeptic's run review the tip (its brief: prompt skeptic code; its run: skeptic run --kind code) and record its go (skeptic record --kind code): land takes it in Codex's place"
@@ -136,6 +138,7 @@ not_asked() {
     code_row_read
     [[ $code_row == standing ]] || off=not-needed rc=0 next="land gates it on its code review"
   fi
+  [[ ${2:-} != change ]] || off=not-needed rc=0
   say "codex: not asked on PR #$number, turned off by $1; $next"
   ((!json)) || printf '{"state":"%s","number":%s}\n' "$off" "$number"
   exit "$rc"
@@ -166,7 +169,7 @@ done_unasked() {
     exit 0
   fi
   [[ $owed == code\ * ]] && ((${#reply[@]} + ${#resolve[@]} == 0)) || return 0
-  not_asked "${owed#code }"
+  not_asked "${owed#code }" change
 }
 if ((!again)); then
   owed_by "$(git -C "$main" rev-parse "$ref")"

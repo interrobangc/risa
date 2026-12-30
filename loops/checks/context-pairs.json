@@ -27,7 +27,7 @@
     "build -> usage": 2,
     "checks -> backlog": 2,
     "checks -> commands": 1,
-    "checks -> config": 35,
+    "checks -> config": 36,
     "checks -> cost": 1,
     "checks -> landing": 2,
     "checks -> planning": 3,

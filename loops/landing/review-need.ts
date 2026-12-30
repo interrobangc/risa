@@ -12,16 +12,16 @@
 // Which PR types ask Codex at all is the config's to say (codex-types.ts), asked beside this.
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { CONFIG_DIR, CONFIG_FILE, CONFIG_NAME, loadConfig } from "../config/config.ts";
-import { PROMPT_TEXT, pinOnlyFiles, readPackages } from "../package-diff.ts";
+import { loadConfig } from "../config/config.ts";
+import { PROJECT_CONFIGS, PROMPT_TEXT, pinOnlyFiles, readPackages } from "../package-diff.ts";
 import { isMain } from "../shared/is-main.mjs";
-import { type GitIn, gitIn } from "./phase-run.ts";
-import { must } from "./trunk-drift.ts";
+import { gitIn } from "./phase-run.ts";
+import { changedIn, must } from "./trunk-drift.ts";
 
 const CHECK_PLAN = join(import.meta.dirname, "..", "check-plan.mjs");
 
 /** What the rule reads of a project's config. */
-type Roles = { roles?: Record<string, { additions?: string; replacement?: string }> };
+export type Roles = { roles?: Record<string, { additions?: string; replacement?: string }> };
 
 /** The Markdown agents act on in any project, as a RegExp source on the whole path: Risa's own prompts and role docs, and folders of prompts, skills, agents or commands. */
 const ACTED_ON = [
@@ -33,23 +33,12 @@ const ACTED_ON = [
 
 const literal = (path: string) => path.replace(/^\.\//, "").replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
 
-/** The project's own config, or with none that loads, said on stderr, no role's file. */
-function ownConfig(): Roles {
-  try {
-    return loadConfig().config;
-  } catch (e) {
-    console.error(
-      `review-need: no role doc of the project's is told from its other docs: the config didn't load (${e instanceof Error ? e.message : e})`,
-    );
-    return {};
-  }
-}
-
 /**
  * The docs no review is owed, as a RegExp source: Markdown, but what agents act on, a file CONFIG's `roles` names
- * included. A code review's go carries over a later commit of these alone (land-skeptic.ts codeGo).
+ * included. A code review's go carries over a later commit of these alone (land-skeptic.ts codeGo). Throws where
+ * the project's own config doesn't load: which docs its roles read is then unknown.
  */
-export function ordinaryDocs(config: Roles = ownConfig()): string {
+export function ordinaryDocs(config: Roles = loadConfig().config): string {
   const named = Object.values(config.roles ?? {})
     .flatMap((role) => [role.additions, role.replacement])
     .filter((file) => file !== undefined)
@@ -57,26 +46,18 @@ export function ordinaryDocs(config: Roles = ownConfig()): string {
   return `^(?!${[...ACTED_ON, ...named].join("|")}).*\\.md$`;
 }
 
-/** The files BASE...TIP changes, both sides of a rename, and where the two parted. */
-function changedFrom(git: GitIn, base: string, tip: string): { files: string[]; from: string } {
-  // -z: git quotes a name with other than plain letters in it, and its `.md` then ends in a quote.
-  const files = must(git, "diff", "--name-only", "--no-renames", "-z", `${base}...${tip}`)
-    .split("\0")
-    .filter(Boolean);
-  return { files, from: files.length ? must(git, "merge-base", base, tip) : base };
-}
-
 /**
  * Whether BASE...TIP in REPO changes something and none of it is owed a review: every file one of DOCS, a RegExp
- * source, or moving the Risa pin alone. Throws where git can't say.
+ * source, or moving the Risa pin alone. Throws where git or the config can't say.
  */
 export function nothingToReview(repo: string, base: string, tip: string, docs = ordinaryDocs()): boolean {
-  const { files, from } = changedFrom(gitIn(repo), base, tip);
+  const git = gitIn(repo);
+  const files = changedIn(git, base, tip);
   const doc = new RegExp(docs);
   const rest = files.filter((file) => !doc.test(file));
   if (!rest.length) return files.length > 0;
-  const configs = [CONFIG_NAME, `${CONFIG_DIR}/${CONFIG_FILE}`];
-  const pins = pinOnlyFiles(readPackages(rest, { repo, base: from, head: tip, configs }));
+  const from = must(git, "merge-base", base, tip);
+  const pins = pinOnlyFiles(readPackages(rest, { repo, base: from, head: tip, configs: PROJECT_CONFIGS }));
   return rest.every((file) => pins.has(file));
 }
 
@@ -94,7 +75,7 @@ function proposedBy(repo: string, base: string, tip: string): string {
  * docs and tooling. "" where Codex is asked, or nothing can say.
  */
 export function codexOffBy(repo: string, base: string, tip: string): string {
-  const { files } = changedFrom(gitIn(repo), base, tip);
+  const files = changedIn(gitIn(repo), base, tip);
   if (!files.length) return "";
   if (files.every((file) => file.endsWith(".md"))) return "what the change is, Markdown alone";
   return proposedBy(repo, base, tip) === "none"
@@ -102,7 +83,7 @@ export function codexOffBy(repo: string, base: string, tip: string): string {
     : "";
 }
 
-/** The command's line: what BASE...TIP in REPO is owed. Throws where git can't say. */
+/** The command's line: what BASE...TIP in REPO is owed. Throws where git or the config can't say. */
 export function reviewNeed(repo: string, base: string, tip: string): string {
   if (nothingToReview(repo, base, tip)) return "none";
   const off = codexOffBy(repo, base, tip);

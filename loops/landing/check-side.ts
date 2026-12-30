@@ -165,7 +165,7 @@ export async function sideBySide(
   const review = async (onStart: (pid: number) => void): Promise<CheckAnswer> => {
     // What it reads first holds this process: the other checks are started before it (RISA-5958).
     await nextTurn();
-    const go = codeGo(f.records, topic, tip, trunk, a.dir);
+    const go = codeGo(f.records, topic, tip, trunk, a.dir, a.config);
     const { round, goals } = go.record ?? {};
     onTheirWord = !go.ok && f.byUser && codeNextRound(f.records, topic, tip, a.dir) === 4;
     const answer = go.ok

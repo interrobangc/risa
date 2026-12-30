@@ -100,7 +100,7 @@ As soon as a wave is green (with a landing queue, once it is merged and reviewed
 **What `risa review` ends with:**
 
 - **Findings:** _Codex's findings_, below. On a topic's wave, a fix for one moves the tip: it gets a round-2 code review of its diff too.
-- **Not asked** (the config or what the change is turns it off: exit 0), **out of credits** (exit 4) or **no environment** (exit 5), on a topic's wave: land on the code review alone, with no `--no-review`.
+- **Not asked** (the config or what the change is turns it off: exit 0), **out of credits** (exit 4) or **no environment** (exit 5), on a topic's wave: land on the code review alone, with no `--no-review`. On a fix topic's wave or a hotfix that what it changes turned off (exit 0), too: `land` asks for the code skeptic's `go` itself.
 - **Exit 4 on a fix topic's wave:** no land skeptic and no `--by-user`, only the code skeptic's `go` for the tip. Run _The code review_ first, `--round 1`, its evidence naming a file of `git diff <trunk>...prd/<topic>` (blockers: fix them, then round 2), then land with `--no-review` as your landing mode allows, without asking the user, and say in the landing report that Codex didn't review it.
 - **A timeout** (exit 75): keep waiting: the same command again. Out twice: ask the coordinator whether to go on waiting or to land without Codex's review, on a land skeptic's `go` (`--no-review --skeptic <id>`); with none live, ask the user.
 
