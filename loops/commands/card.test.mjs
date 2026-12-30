@@ -35,7 +35,7 @@ beforeEach(() => {
   dir = join(root, "asks");
   wt = join(root, "wt");
   mkdirSync(wt, { recursive: true });
-  execFileSync("git", ["init", "-q", wt]);
+  runGroup("git", ["init", "-q", wt]);
   mkdirSync(join(wt, "plans"));
 });
 
