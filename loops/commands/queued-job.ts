@@ -3,10 +3,8 @@
 // builder's whole lint, types or folders of tests never run beside the queue. Light ones (the changed
 // code's own test files, lint on the files changed) start at once.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configPath, loadConfig } from "../config/config.ts";
 import { JobRefusal } from "../jobs/door.ts";
 import { type Lease, listLeases } from "../queueing/door.ts";
 import { isMain } from "../shared/is-main.mjs";
@@ -16,48 +14,12 @@ import { noted } from "../shared/noted-run.ts";
 import { processProbe, startOf } from "../shared/processes.ts";
 import { shellWord } from "../shared/rerun-words.ts";
 import { TS_HOOK_ARGS } from "../shared/ts-hook-args.ts";
-import { type HeavyProject, LEASE_KINDS, checkWeight } from "../testing/door.ts";
+import { LEASE_KINDS, checkWeight, projectAt } from "../testing/door.ts";
 
 type Env = Record<string, string | undefined>;
 
 const LEASE_RUN = fileURLToPath(new URL("../lease-run.sh", import.meta.url));
 const LIB = fileURLToPath(new URL("../shared/lib.sh", import.meta.url));
-
-const words = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/** The body of the script NAME in DIR's package.json, or the nearest one above it; an unreadable one is said, its script's name still telling. */
-function scriptIn(dir: string, name: string): string | null {
-  for (let at = dir; ; at = dirname(at)) {
-    const file = join(at, "package.json");
-    if (existsSync(file)) {
-      try {
-        const body = JSON.parse(readFileSync(file, "utf8")).scripts?.[name];
-        return typeof body === "string" ? body : null;
-      } catch (e) {
-        console.error(`job: ${file} can't be read, so its scripts aren't known: ${words(e)}`);
-        return null;
-      }
-    }
-    if (dirname(at) === at) return null;
-  }
-}
-
-/** The project CWD is in, as the judge asks of it. */
-function projectAt(env: Env, cwd: string): HeavyProject {
-  const scriptOf = (name: string, dir: string) => scriptIn(resolve(cwd, dir), name);
-  const isFile = (path: string, dir: string) =>
-    statSync(resolve(cwd, dir, path), { throwIfNoEntry: false })?.isFile() ?? false;
-  const path = configPath(env, cwd);
-  if (!existsSync(path)) return { scriptOf, isFile, whole: [] };
-  try {
-    const c = loadConfig({ path, env }).config.commands ?? {};
-    const whole = [c.check, c.quickCheck, c.staticCheck, c.projectTests, c.typecheck, c.lint, c.toolingTests];
-    return { scriptOf, isFile, whole: whole.filter((w): w is string => typeof w === "string") };
-  } catch (e) {
-    console.error(`job: ${path} can't be read, so the project's own checks aren't known: ${words(e)}`);
-    return { scriptOf, isFile, whole: [] };
-  }
-}
 
 /** What a check lease gives its command: a check's own ("<kind> <N> <pid>"), a load run's pid and its free cores. */
 const HELD = ["RISA_LEASE_HELD", "RISA_LEASE_RUN", "RISA_FREE_CORES"];
@@ -129,7 +91,7 @@ export function callersLease(env: Env, cwd: string): Lease | null {
 export function queued(cmd: string[], run: string[], env: Env, cwd: string, rearm = false): string[] | null {
   if (env.RISA_LEASES === "off") return null;
   const lease = callersLease(env, cwd);
-  const weight = checkWeight(cmd, projectAt(env, cwd));
+  const weight = checkWeight(cmd, projectAt(env, cwd, "job"));
   const label = cmd.join(" ").replace(/\s+/g, " ").slice(0, 120);
   if (weight === "mixed" && (!lease || rearm))
     throw new JobRefusal(

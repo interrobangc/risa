@@ -43,6 +43,7 @@
     "loops/store/private-store-read.ts",
     "loops/store/private-store-write.ts",
     "loops/store/served.ts",
+    "loops/testing/door.ts",
     "loops/usage/door.ts",
     "messaging",
     "providers",
