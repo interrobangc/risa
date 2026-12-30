@@ -291,22 +291,30 @@ function asidePath(source: Source): string {
   }
 }
 
-/**
- * A gone Codex session's turns file renamed aside, its cursor (with its sent draft) moved with it,
- * and its draft file removed; a missing turns file leaves only the cursor to drop, or, with a sent
- * draft, to move. No hub call.
- */
-function setAside(key: string, cursor: Cursor, cursors: Map<string, Cursor>): void {
-  const source = cursor.source!;
+/** A gone Codex session's turns file renamed aside: its new path, and whether there was one to move. */
+function moveAside(source: Source): { aside: string; moved: boolean } {
   const aside = asidePath(source);
-  let moved = true;
   try {
     renameSync(source.file, aside);
   } catch (e) {
     // fallback: no turns file (never written, or already set aside) leaves nothing to read
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    moved = false;
+    return { aside, moved: false };
   }
+  return { aside, moved: true };
+}
+
+/**
+ * A gone Codex session's draft file removed, and its cursor (with its sent draft) moved to its turns file ASIDE; one
+ * that wasn't MOVED, missing, leaves only the cursor to drop, or, with a sent draft, to move. No hub call.
+ */
+function dropGone(
+  key: string,
+  cursor: Cursor,
+  cursors: Map<string, Cursor>,
+  { aside, moved }: { aside: string; moved: boolean },
+): void {
+  const source = cursor.source!;
   rmSync(ownFiles(source).draft(dirname(source.file), source.session), { force: true });
   cursors.delete(key);
   // With no file, a sent or unknown draft still needs its clear: the cursor names the aside path for the aside pass.
@@ -391,6 +399,7 @@ export async function publishTurns({
   dirs: allDirs,
   unread = new Set(),
   at = Date.now(),
+  now = Date.now(),
   machine,
   cursors,
   refused = new Set(),
@@ -404,6 +413,8 @@ export async function publishTurns({
   /** The projects, as SCANNED and DIRS name them, whose config failed to load this scan. */
   unread?: Set<string>;
   at?: number;
+  /** The clock now: AT stands still while the rows can't be made afresh. */
+  now?: number;
   machine: string;
   cursors: Map<string, Cursor>;
   /** The sessions whose refused draft clear or unknown program was logged, kept by the caller as CURSORS is. */
@@ -418,36 +429,28 @@ export async function publishTurns({
   const deps: Deps = { machine, cursors, refused, call, log };
   let sent = 0;
   let failed = 0;
-  const notes = stuckNotes({ stuck, tell: tellStuck, at });
-  /**
-   * WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. Whether
-   * it went well. HOLDS: whose turns its failure keeps back.
-   */
-  const attempt = async (
-    what: () => Promise<number>,
-    who: string,
-    { verb = "not sent", holds }: { verb?: string; holds?: Held } = {},
-  ) => {
+  const notes = stuckNotes({ stuck, tell: tellStuck, now });
+  /** WHAT run, its failure counted and logged as WHO's, which goes on: `turns of <project>/<session> (<file>)`. Whether it went well. */
+  const attempt = async (what: () => Promise<number>, who: string, verb = "not sent") => {
     try {
       sent += await what();
-      if (holds) notes.went(who);
       return true;
     } catch (e) {
       failed++;
-      if (holds) notes.failed(who, holds, e);
       log(`${who} ${verb}, tried again next scan: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
   };
   const turnsOf = (s: Source) => `turns of ${s.project}/${s.session} (${s.file})`;
-  const heldBy = (s: Source): Held => ({
+  const heldBy = (s: Source & { aside?: boolean }): Held => ({
     project: s.project,
     session: s.session,
     file: s.file,
-    own: Boolean(turnFilesOf(s)),
+    kind: !turnFilesOf(s) ? "log" : s.aside ? "aside" : "live",
   });
-  const attemptOn = (s: Source, what: () => Promise<number>) =>
-    attempt(what, turnsOf(s), { holds: heldBy(s) });
+  /** WHAT's answer, a failure of it noted as what keeps S's turns from the hub. */
+  const noting = async <T>(s: Source, what: () => Promise<T> | T) =>
+    notes.noting(turnsOf(s), heldBy(s), what);
 
   // An unread project's name may be only its folder's: nothing is sent or settled under it, and its
   // sources are known by their sessions folder (RISA-4431).
@@ -500,19 +503,22 @@ export async function publishTurns({
     behind.set(sessionOf(source), runs && new Set([...(before ?? []), ...runs]));
   };
   for (const [project, sessions] of dirs) {
+    const file = join(sessions, ".headless");
+    const who = `turns files of ${project} (${file})`;
+    const list = () => {
+      discoverTurns(project, sessions, {
+        scanned: projects.has(project),
+        at,
+        live,
+        cursors,
+        found: asides,
+      });
+      return 0;
+    };
     const isListed = await attempt(
-      async () => {
-        discoverTurns(project, sessions, {
-          scanned: projects.has(project),
-          at,
-          live,
-          cursors,
-          found: asides,
-        });
-        return 0;
-      },
-      `turns files of ${project} (${join(sessions, ".headless")})`,
-      { verb: "not read", holds: { project, file: join(sessions, ".headless"), own: false } },
+      () => notes.noting(who, { project, file, kind: "folder" }, list),
+      who,
+      "not read",
     );
     if (!isListed) unlisted.add(project);
   }
@@ -524,10 +530,10 @@ export async function publishTurns({
     if (!source) cursors.delete(key);
     else if (!turnFilesOf(source)) gone.push(source);
     else
-      await attemptOn(source, async () => {
-        setAside(key, cursor, cursors);
+      await attempt(async () => {
+        dropGone(key, cursor, cursors, await noting(source, () => moveAside(source)));
         return 0;
-      });
+      }, turnsOf(source));
   }
 
   // Each aside file's turns sent, then its sent draft cleared unless a live session holds its name
@@ -546,13 +552,11 @@ export async function publishTurns({
     await attempt(async () => {
       let n: number;
       try {
-        n = await publishOne(source, deps);
+        n = await noting(source, () => publishOne(source, deps));
       } catch (e) {
         leaveBehind(source);
-        notes.failed(turnsOf(source), heldBy(source), e);
         throw e;
       }
-      notes.went(turnsOf(source));
       const cursor = cursors.get(keyOf(source))!;
       // A sent or unknown draft (a cursor this run made: the hub may hold one) is cleared once.
       if (cursor.draft !== null) {
@@ -574,15 +578,15 @@ export async function publishTurns({
   }
 
   for (const source of gone)
-    await attemptOn(source, async () => {
-      const n = await publishOne(source, deps);
+    await attempt(async () => {
+      const n = await noting(source, () => publishOne(source, deps));
       cursors.delete(keyOf(source));
       return n;
-    });
+    }, turnsOf(source));
 
   for (const source of live.values()) {
     if (turnFilesOf(source) && (unlisted.has(source.project) || mustWait(source))) continue;
-    await attemptOn(source, () => publishOne(source, deps));
+    await attempt(() => noting(source, () => publishOne(source, deps)), turnsOf(source));
     if (turnFilesOf(source))
       await attempt(
         async () => {

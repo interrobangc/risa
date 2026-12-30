@@ -150,10 +150,10 @@ describe("publishTurns' gone rule", () => {
     /** @type {any[]} */
     const told = [];
     let tells = false;
-    const start = Date.now() + 60_000;
+    const start = Date.now();
     const scanAt = (/** @type {number} */ minute, /** @type {any} */ opts = {}) =>
       pr.scan(pr.rows, {
-        at: start + minute * 60_000,
+        now: start + minute * 60_000,
         stuck,
         tellStuck: async (/** @type {any} */ what) => {
           told.push(what);
@@ -174,7 +174,7 @@ describe("publishTurns' gone rule", () => {
     // A telling that failed is tried again ten minutes on, one that went well never.
     await scans([30, 35]);
     expect(told).toMatchObject([
-      { session: "cellar-cask", file: pr.turns, own: true, since: start + 20 * 60_000 },
+      { session: "cellar-cask", file: pr.turns, kind: "live", since: start + 20 * 60_000 },
     ]);
     tells = true;
     await scans([40, 45, 50, 55]);

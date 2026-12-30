@@ -81,12 +81,6 @@ describe("turns.append and turns.last", () => {
     expect(text.startsWith("é".repeat(30 * 1024))).toBe(true);
   });
 
-  it("stores a text with half a character, or a NUL, without it", async () => {
-    const s = session();
-    expect(await s.append([s.turn(0, { text: "a\ud83db\udca1c\u0000d 💡" })])).toBe(1);
-    expect((await s.rows())[0].text).toBe("a\ufffdb\ufffdcd 💡");
-  });
-
   it("trims rows added over 30 days before on the next append, keeping each run's highest n", async () => {
     const s = session();
     await s.append([s.turn(0), s.turn(1), s.turn(2, { run: "run-b" }), s.turn(3, { run: "run-b" })]);

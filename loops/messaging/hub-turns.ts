@@ -89,9 +89,9 @@ const ROLES = new Set(["user", "assistant"]);
 const isText = (v: any): v is string => typeof v === "string" && v !== "";
 const nowOf = (a: any) => (a?.now ? new Date(a.now).toISOString() : new Date().toISOString());
 
-/** TEXT as stored: no NUL and no half of a surrogate pair (Postgres refuses both), at most TEXT_MAX bytes. */
+/** TEXT as stored: no NUL (Postgres text refuses it), at most TEXT_MAX bytes. */
 export function storedText(text: string): string {
-  const clean = text.replaceAll("\u0000", "").toWellFormed();
+  const clean = text.replaceAll("\u0000", "");
   const bytes = new TextEncoder().encode(clean);
   if (bytes.length <= TEXT_MAX) return clean;
   const room = new Uint8Array(TEXT_MAX - new TextEncoder().encode(CUT_MARKER).length);

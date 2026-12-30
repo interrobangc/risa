@@ -3,31 +3,36 @@ import { machineName } from "../config/machine-name.ts";
 import type { StuckTurns } from "../messaging/door.ts";
 import { projectEnv, reportOnce } from "./report-once.ts";
 
-/** What is said of WHAT, on MACHINE. */
-function wordsOf({ project, session, file, own, why, since }: StuckTurns, machine: string): string {
-  const from = `since ${new Date(since).toISOString()}: ${why}`;
-  if (!session)
-    return `Codex sessions' new turns in ${project} on ${machine} don't reach the hub, as their folder can't be read ${from}. Risa Console doesn't show them until it can: ${file}.`;
-  const way = own
-    ? " Moving that file out of its folder lets the later ones through; those in it then stay out of Risa Console."
-    : "";
-  return `What ${project}/${session} says on ${machine} doesn't reach the hub, ${from}. Risa Console doesn't show it, nor what comes after it in that conversation; other sessions go on. It is tried again every few seconds, from ${file}.${way}`;
-}
+/** What to do about each kind of file in the way. A live one isn't moved: the place read to in it would be taken for one in the next. */
+const WAYS: Record<StuckTurns["kind"], string> = {
+  live: "Leave the file where it is while the session runs. Once it has ended or started again the file is set aside, and if it still fails then, a second report says how to go on without it.",
+  aside:
+    "The session that wrote the file has ended. Moving it out of its folder lets the later turns through; those in it then stay out of Risa Console.",
+  log: "The file is the program's own: leave it where it is. If the reason is that it can't be read, give this user access to it again.",
+  folder:
+    "If the reason is that the folder can't be read, give this user access to it again. Every Codex session of the project waits for it.",
+};
 
 /**
- * Reports WHAT to its project, its checkout by REPOS, once a day however often it is told. Answers whether it is told;
- * one that couldn't be is said on stderr.
+ * Reports WHAT to its project, its checkout by REPOS, at most once a day from this machine however often it is told.
+ * Answers whether it is told; one that couldn't be is said on stderr.
  */
 export async function tellStuck(
   what: StuckTurns,
-  { repos, env = process.env }: { repos: Map<string, string>; env?: NodeJS.ProcessEnv },
+  {
+    repos,
+    env = process.env,
+    now = Date.now(),
+  }: { repos: Map<string, string>; env?: NodeJS.ProcessEnv; now?: number },
 ): Promise<boolean> {
-  const { project, file, since } = what;
+  const { project, session, file, kind, why, since } = what;
   try {
     const main = repos.get(project);
     if (!main) throw new Error("this machine's config no longer names the project");
-    const key = `turns ${file} ${new Date(since).toISOString().slice(0, 10)}`;
-    const text = wordsOf(what, machineName(env));
+    const machine = machineName(env);
+    const who = session ? `${project}/${session}` : `the Codex sessions of ${project}`;
+    const text = `What is said by ${who} on ${machine} hasn't reached the hub since ${new Date(since).toISOString()}: ${why}. Risa Console doesn't show it. It is tried again every few seconds, from ${file}. ${WAYS[kind]}`;
+    const key = `turns ${machine} ${file} ${new Date(now).toISOString().slice(0, 10)}`;
     await reportOnce({ main, env: projectEnv(main, env) }, { topic: "state-tender", text, key });
     return true;
   } catch (e) {

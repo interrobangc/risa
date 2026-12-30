@@ -124,7 +124,7 @@ it("refuses any other word with the usage, exit 2", () => {
   expect(String(r.stderr)).toMatch(/^usage: .*state-tender\.ts run\|facts/);
 });
 
-it("turns that stay off the hub are one report a day in their project", async () => {
+it("turns that stay off the hub are one report a day from each machine in their project", async () => {
   const { home, env } = world();
   const repo = join(home, "bakery");
   const { inbox: _, ...config } = JSON.parse(readFileSync(FIXTURE_CONFIG, "utf8"));
@@ -133,14 +133,17 @@ it("turns that stay off the hub are one report a day in their project", async ()
     project: "bakery",
     session: "oven",
     file: join(home, "oven.jsonl"),
-    own: true,
     why: "refused",
+    since: 0,
   };
   const repos = new Map([["bakery", repo]]);
   const day = 24 * 60 * 60_000;
-  for (const since of [day, day + 1, 2 * day])
-    expect(await tellStuck({ ...what, since }, { repos, env })).toBe(true);
+  const other = { ...env, RISA_MACHINE_NAME: "scullery" };
+  const tell = (/** @type {any} */ over, /** @type {any} */ by) =>
+    tellStuck({ ...what, kind: "aside", ...over }, { repos, env, ...by });
+  for (const by of [{ now: day }, { now: day + 1 }, { now: 2 * day }, { now: day, env: other }])
+    expect(await tell({}, by)).toBe(true);
   const asks = readdirSync(join(repo, ".loops", ".asks")).filter((f) => /^a\d+\.json$/.test(f));
-  expect(asks).toHaveLength(2);
-  expect(await tellStuck({ ...what, project: "gone", since: day }, { repos, env })).toBe(false);
+  expect(asks).toHaveLength(3);
+  expect(await tell({ project: "gone" }, { now: day })).toBe(false);
 });

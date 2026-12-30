@@ -11,7 +11,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **The hub has every account's limits, with their history and burn rate:** `HubReader` (`types/hub-read`) gains `provider_usage()`, a row for each machine, account and limit (Claude's 5-hour, weekly and Fable's weekly, Codex's 5-hour and weekly) with its percent, reset, burn rate, when it runs out and whether it lasts, or why it can't be read, and `provider_usage_history()`, each changed figure for 90 days. Each machine's state tender runs Claude Code's `/usage` for one Claude account at a time, every 30 minutes. A project does nothing; the hub needs `risa db migrate` (RISA-6060)
 
 - **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084)
-- **A session's turns that stay off the hub are reported:** one turns file whose send failed at every try kept back all that its conversation said later, with only a log line. After ten minutes its project gets a report that names the file. And a turn whose text holds a broken character, which the hub refused, is stored with that character replaced. A project does nothing (RISA-6070)
+- **A session's turns that stay off the hub are reported:** one turns file whose send failed at every try kept back all that its conversation said later, with only a log line. After ten minutes its project gets a report that names the file. A project does nothing (RISA-6070)
 
 ## v0.62.0
 
