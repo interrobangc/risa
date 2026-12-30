@@ -215,6 +215,42 @@ describe("the turns of those that waited over the ceiling", () => {
     expect(Math.max(...at)).toBeLessThan(15 + 4 * 30);
   });
 
+  /** A wait of a check whose limit is 60 s, beside another waiter whose place, NAME, reads PLACE until poll UNTIL. */
+  const beside = (name, place, { until = 0, down = true } = {}) => {
+    const root = testTempDir("load-place");
+    const turns = join(root, ".load-turns");
+    mkdirSync(turns);
+    const file = join(turns, name);
+    writeFileSync(file, `1000 ${place}\n`);
+    const r = wait(
+      (i) => (down ? `${i} < 1 ? 90 : 45` : "90"),
+      (i) => (down ? `${i} < 1 ? 95 : 44` : "95"),
+      {
+        start: "busy 90 30 10 60",
+        setup: `check_gate_beat() { tick; ((i >= ${until})) || echo "$clock ${place}" > "${file}"; }`,
+        env: { RISA_LEASE_ROOT: root, RISA_LOAD_WAIT: "60" },
+      },
+    );
+    return { waited: r.waited, left: existsSync(file) };
+  };
+  const older = "w000000000900-1-1";
+  const later = "w000000001001-1-1";
+
+  it("go to the oldest first: a later one waits while an older one does, and not for one that began after it", () => {
+    // The older one is there up to 1150, its last beat, and counts for two minutes more.
+    expect(beside(older, 5000, { until: 11 }).waited).toBeGreaterThan(150);
+    expect(beside(later, 5000, { until: 11 })).toEqual({ waited: 15, left: true });
+  });
+
+  it("pass over a waiter that was killed, two minutes after its last word, and drop its place", () => {
+    expect(beside(older, 5000)).toEqual({ waited: 135, left: false });
+  });
+
+  it("at the limit wait only for an older one that is past its own", () => {
+    expect(beside(older, 5000, { until: 11, down: false }).waited).toBe(60);
+    expect(beside(older, 1000, { until: 11, down: false }).waited).toBeGreaterThan(150);
+  });
+
   it("come one in each half minute at the limit too, however many wait", () => {
     const at = starts(
       Array.from({ length: 13 }, (_, i) => `${i}`),
