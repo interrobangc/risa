@@ -6,10 +6,19 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ### Changes a project may need to act on
 
-- **`risa prompt backlog --guide <task>` is gone:** a task's rules are a section of the new skill `risa:desk` (`risa doc desk`), and the old command says which. A project whose own docs name it changes them. A project can add its own steps to each of the six new skills (`desk`, `lanes`, `planning`, `takeover`, `waits`, `wave`) with `roles.<skill>.additions` in its config, as to the others (RISA-5736)
-- **`check-and-land --order <p-id>` takes only an entry marked as such an order:** `risa fleet prefer past-rounds <id>`, by the backlog or coordinator session, where the entry's words are one. Once for the whole fleet: mark the order that holds now, or each `--order` is refused, saying so (RISA-5766)
 - **A landing can leave the static check to GitHub:** `risa check-and-land` ran the project's whole `commands.staticCheck` on the machine, and the CI run it then waits for made the same check again. Name the lowest CI tier whose run makes all of that check in the tier data (`"staticTier": "static"`), and the landing no longer runs it locally where that run is on the very commit that lands, after its sync. It still runs on the machine with no `staticTier`, no CI workflow, a tier `none` or a verdict carried from an earlier commit. A project does nothing to keep today's local run; set the key only after moving its pin, since an older release refuses it (RISA-5774)
 - **One queue for checks and browser runs per machine, across its projects:** leases are in `~/.risa/leases`, no longer in each main checkout's `.loops/.lease`, so the slots (`RISA_CHECK_SLOTS` and the like) are shared by every project on the machine. `risa status` names another project's holder as `<project>/<worktree>`. A project does nothing but move its pin: one on an older release still keeps a queue of its own, and its old `.loops/.lease` can be deleted once no check of that release runs (RISA-5771)
+
+### Other changes
+
+- **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint or formatting, a type check, a build or the project's own check commands, and for a `--then` follow-up; tests, lint and formatting on named files start at once, and `RISA_LEASES=off` turns it off. One command mixing a heavy check with one that takes its own lease (`risa check`, `risa lease run`) is refused, naming the way. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
+
+## v0.59.0
+
+### Changes a project may need to act on
+
+- **`risa prompt backlog --guide <task>` is gone:** a task's rules are a section of the new skill `risa:desk` (`risa doc desk`), and the old command says which. A project whose own docs name it changes them. A project can add its own steps to each of the six new skills (`desk`, `lanes`, `planning`, `takeover`, `waits`, `wave`) with `roles.<skill>.additions` in its config, as to the others (RISA-5736)
+- **`check-and-land --order <p-id>` takes only an entry marked as such an order:** `risa fleet prefer past-rounds <id>`, by the backlog or coordinator session, where the entry's words are one. Once for the whole fleet: mark the order that holds now, or each `--order` is refused, saying so (RISA-5766)
 
 ### Other changes
 
@@ -19,7 +28,6 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 - **A Codex finding below P1 no longer holds a landing:** `risa check-and-land` filed such findings only from a PR's third Codex pass; it now does from the first, once every other check has passed. Each goes to the project's `fixes-bug` topic where that runs, else to triage, and its thread is answered and resolved; one that looks like an existing item is filed with that item named. P0, P1 and a finding with no priority still hold it. A project does nothing (RISA-5786)
 - **A landing try ends as soon as its code review fails:** `risa check-and-land` gave the review's findings only once the GitHub tests and Codex had ended too, 9 to 15 minutes later. It now ends the other checks at once and reports, exit 1, for a topic and a hotfix alike, and cancels the GitHub run if this try asked for it: one it joined goes on. What had ended by then is in the report. Past round-3 blockers, the yeses an order needs are asked for at once, and the GitHub tests and Codex run on the call that carries the order (the `landing` skill). Nothing lands on less: the version that lands still needs every check green. A project does nothing (RISA-5770)
 - **A hotfix past its review rounds lands on an order of the user's too:** `risa check-and-land hotfix/<name> --order <p-id>`, on the same two yeses, in place of `--by-user`. The order stands in for its code review, never for a review Codex can give. A project does nothing (RISA-5767)
-- **A job's heavy command waits its turn in the check queue:** `risa job start` and `job run` take a check lease for a folder of tests, more than ten named test files, a whole lint or formatting, a type check, a build or the project's own check commands, and for a `--then` follow-up; tests, lint and formatting on named files start at once, and `RISA_LEASES=off` turns it off. One command mixing a heavy check with one that takes its own lease (`risa check`, `risa lease run`) is refused, naming the way. One that gets no lease in 30 minutes ends with 75. `builder.md` has a new section, "Checks while building". A project does nothing (RISA-5772)
 
 ## v0.58.2
 
