@@ -141,8 +141,7 @@ async function waitFor(dir: string, args: string[]) {
 
 /**
  * `risa session ARGV`; PLANS is asked for the plans' reader when a task is filed, SEND for the
- * send when the coordinator is told, REPORT for the report filed where there is no hub,
- * SHARING for the projects that share this one's backlog chat when a session starts. Throws a RequestError on a bad call.
+ * send when the coordinator is told, REPORT for the report filed where there is no hub. Throws a RequestError on a bad call.
  */
 export async function sessionCommand(
   argv: string[],
