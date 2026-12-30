@@ -1,2 +1,3 @@
 # Risa's own known flakes, skipped in every test run (loops/test-support/test-quarantine.mjs): one per line, <file> <test's full name> <RISA-n>, tab-separated.
 loops/build/slice-codex.test.mjs	slice builders on Codex restart stops the builder and starts a fresh one with the continue prompt	RISA-6099
+loops/check-run.test.mjs	the quiet slice check prints a failed slice check's digest, not its output, and keeps the output in .check-last.log; a passing one after keeps its own and names it, prints the test files it will run (RISA-2688) and logs its flakes	RISA-6121
