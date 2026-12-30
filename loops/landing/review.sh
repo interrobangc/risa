@@ -132,16 +132,18 @@ pr_head() {
 # the local tip (another machine may have pushed code), asked again at each look of a
 # wait: GitHub can name the head before a push for a moment; never on --again, an
 # explicit ask for a review.
-docs_tip=""
-if ((!again)) && docs_only "$trunk" "$ref"; then docs_tip=$(git -C "$main" rev-parse "$ref"); fi
-# docs_done HEAD → says so and ends the run where HEAD, the PR's, is the docs-only tip.
+docs_seen=""
+# docs_done HEAD → says so and ends the run where HEAD, the PR's, is the local tip and that is
+# docs only: both read anew for each head, as a push during a wait can take the code back out.
 docs_done() {
-  [[ -n $docs_tip && $1 == "$docs_tip" ]] || return 0
+  ((!again)) && [[ $1 != "$docs_seen" ]] || return 0
+  docs_seen=$1
+  [[ $1 == "$(git -C "$main" rev-parse "$ref")" ]] && docs_only "$trunk" "$ref" || return 0
   say "PR #$number needs no Codex review: $branch's diff against $trunk is Markdown only, which land lands without a verdict"
   ((!json)) || printf '{"state":"not-needed","number":%s}\n' "$number"
   exit 0
 }
-[[ -z $docs_tip ]] || docs_done "$(pr_head)"
+if ((!again)) && docs_only "$trunk" "$ref"; then docs_done "$(pr_head)"; fi
 # A PR type the config's `codexReview` turns off has no review to wait for (RISA-4567;
 # codex-type.sh), so only --again, an explicit ask, reads on. A topic wave's own code
 # review gates it: exit 0, "not-needed". A fix topic or a hotfix lands on the code

@@ -20,13 +20,15 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import "../test-support/config-fixture.mjs";
 import { sayModules } from "../test-support/test-backlog-files.mjs";
 import { listAsks } from "../attention/door.ts";
 import { useCompileCache } from "../test-support/compile-cache.ts";
-import { removeTemp, runGroup, tempDir } from "../test-support/test-temp.mjs";
+import { scaledWait } from "../test-support/test-limits.mjs";
+import { removeTemp, runGroup, spawnGroup, tempDir } from "../test-support/test-temp.mjs";
 
 const HERE = new URL(".", import.meta.url).pathname;
 const fixture = (name) => join(HERE, "..", "codex-review.fixtures", `${name}.json`);
@@ -433,6 +435,30 @@ describe("review.sh over commits after Codex's approval", () => {
     });
     expect(r.status, r.stderr).toBe(0);
     expect(JSON.parse(r.stdout.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
+  });
+
+  it("a wait ends once a push during it leaves Markdown alone", async () => {
+    const code = commit({ "mine.txt": "more work\n" }, "more work");
+    // Read once the wait has asked Codex about the code: it holds the wait until the push below.
+    const asked = join(root, "asked.fifo");
+    runGroup("mkfifo", [asked]);
+    const child = spawnGroup("bash", ["loops/landing/review.sh", "throwaway-x", "--wait", "1", "--json"], {
+      cwd: repo,
+      env: {
+        ...{ ...env(), GH_LOG: join(root, "gh.log"), RISA_REVIEW_POLL: "0" },
+        ...{ PR_FIXTURE: prAt(code, reviewed), PR_FIXTURE_ASKED: asked },
+      },
+    });
+    let said = "";
+    child.stdout.on("data", (/** @type {Buffer} */ d) => (said += d));
+    const ended = new Promise((resolve) => child.on("close", resolve));
+    await vi.waitFor(() => expect(existsSync(join(root, "gh.log"))).toBe(true), {
+      timeout: scaledWait(10_000),
+    });
+    const head = docsOnly();
+    await writeFile(asked, readFileSync(prAt(head, reviewed)));
+    expect(await ended).toBe(0);
+    expect(JSON.parse(said.trim().split("\n").at(-1) ?? "")).toMatchObject({ state: "not-needed" });
   });
 
   it("--again on a Markdown-only PR asks Codex anyway", () => {

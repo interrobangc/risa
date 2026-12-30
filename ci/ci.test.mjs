@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTemp, runGroup, tempDir } from "../loops/test-support/test-temp.mjs";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
   EXIT,
@@ -2105,8 +2105,10 @@ describe("ci cancel", () => {
       const note = join(main, ".loops/.ci-waits", `7-${process.pid}`);
       rmSync(note);
       mkdirSync(join(note, "in-the-way"), { recursive: true });
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
       expect(done).not.toThrow();
-      expect(existsSync(note)).toBe(true);
+      expect(said.mock.calls.join()).toContain(note);
+      said.mockRestore();
     } finally {
       removeTemp(main);
     }
