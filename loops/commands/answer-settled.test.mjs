@@ -2,6 +2,8 @@
 // run as a child on a temp asks folder, and answerAsk's settle guard for asks filed before the
 // needs-you mark (a card, a question that won't default). And the user's word a session gives with an answer of
 // theirs, `--said` or `--order` (RISA-5747), by the same command in bakery, a fictional project.
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AskError, answerAsk, createAsk, decidedForYou, getAsk, markRelayed } from "../attention/door.ts";
 import { storeFor } from "../attention/asks-store.ts";
@@ -9,7 +11,7 @@ import { isGo } from "../planning/door.ts";
 import { awayEnv } from "../test-support/away-env.ts";
 import { ORDERS, ledgerStore } from "../test-support/ledger-store.ts";
 import { runAsync } from "../test-support/run-async.ts";
-import { runGroup, testTempDir } from "../test-support/test-temp.mjs";
+import { runGroup, runShort, testTempDir } from "../test-support/test-temp.mjs";
 
 const ASK = new URL("./ask-front.ts", import.meta.url).pathname;
 const T0 = Date.parse("2026-01-05T10:00:00Z");
@@ -117,7 +119,21 @@ describe("the user's word on a session's answer (RISA-5747)", () => {
     const dir = /** @type {string} */ (env.RISA_ASKS_DIR);
     const give = (/** @type {string} */ id, /** @type {string[]} */ ...args) =>
       runAsync(process.execPath, [ASK, "answer", id, ...args], { cwd: root, env, limit: 60 });
-    return { dir, give, read: (/** @type {string} */ id) => getAsk(dir, id) };
+    /** What the ledger's store and its clones hold, for a failure: it was once read as having no ledger (RISA-6048). */
+    const stores = () => {
+      const clones = join(root, "ledger-clones");
+      const made = existsSync(clones) ? readdirSync(clones).map((name) => join(clones, name)) : [];
+      return [join(root, "ledger.git"), ...made]
+        .map((at) => {
+          const git = (/** @type {string[]} */ ...args) => {
+            const r = runShort("git", ["-C", at, ...args], { encoding: "utf8" });
+            return `${args[0]} exit ${r.status}: ${r.stdout}${r.stderr}`;
+          };
+          return [at, git("for-each-ref"), git("ls-tree", "main"), git("ls-tree", "origin/main")].join("\n");
+        })
+        .join("\n");
+    };
+    return { dir, give, stores, read: (/** @type {string} */ id) => getAsk(dir, id) };
   };
   /** The three that are the user's: a marked question, a card and one that won't default. */
   const users = (/** @type {string} */ dir) => {
@@ -149,7 +165,8 @@ describe("the user's word on a session's answer (RISA-5747)", () => {
     ]);
     expect(no.map((r) => r.status)).toEqual([1, 1, 1, 1]);
     expect([marked, card].map((a) => b.read(a.id)?.answeredAt)).toEqual([null, null]);
-    expect((await b.give(marked.id, "1", "--order", live)).stderr).toBe("");
+    const { stderr } = await b.give(marked.id, "1", "--order", live);
+    expect(stderr, stderr && `${stderr}\n${b.stores()}`).toBe("");
     const after = b.read(marked.id);
     expect(after).toMatchObject({ answer: "north", onOrder: live, settled: true });
     expect([decidedForYou(after), isGo(/** @type {any} */ (after))]).toEqual([true, false]);

@@ -41,13 +41,13 @@ const HOLDER = `#!/usr/bin/env bash
 trap 'exit 143' TERM
 touch "$STUB_STATE/up"
 if [[ -n \${STUB_CMD:-} ]]; then
-  until [[ -e $STUB_STATE/go ]]; do sleep 0.05; done
+  until [[ -e $STUB_STATE/go || ! -d $STUB_STATE ]]; do sleep 0.05; done
   # Waited for, so a TERM lands at once.
   "$NODE" "$FRONT" $STUB_CMD > "$STUB_STATE/cmd.out" 2>&1 &
   wait $!
   echo "$?" > "$STUB_STATE/cmd.part"; mv "$STUB_STATE/cmd.part" "$STUB_STATE/cmd.code"
 fi
-while :; do sleep 0.1; done
+while [[ -d $STUB_STATE ]]; do sleep 0.1; done
 `;
 let holder = "";
 let sessionScript = "";

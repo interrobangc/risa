@@ -43,7 +43,7 @@ if [[ -n \${FAKE_HOLD:-} ]]; then
   trap '' TERM
   sleep 60 &
   echo "$$ $!" > "$FAKE_STATE/pids"
-  while :; do sleep 0.1; done
+  while [[ -d $FAKE_STATE ]]; do sleep 0.1; done
 fi
 [[ -z \${FAKE_ERR:-} ]] || { printf 'step %s.\\n' {1..30}; echo "$FAKE_ERR"; } >&2
 exit "\${FAKE_EXIT:-0}"
