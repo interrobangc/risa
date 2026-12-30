@@ -4,6 +4,10 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+### Changes a project may need to act on
+
+- **A session needs the user's word to answer their question or to pause the dispatcher.** `risa answer` and `risa fleet answer`, run by a session on a question that is the user's (marked, a card, or one that waits), are refused without `--said "<their words>"` or `--order <p-id>`, a standing order of theirs in the ledger that still holds for the project; an order never approves a card. The ask keeps what was given, and an answer on an order is listed under "decided for you". `risa dispatch --pause`, from any session and no longer the coordinator alone, takes their words quoted with a date no older than the last resume, or `--order <p-id>`. The user's own terminal and the console give nothing, as before. Until a project's dispatcher runs this release, a session of another project answers its questions with `--said` alone. A project whose own docs tell a session to run one of these commands adds the word there (RISA-5747, RISA-5748)
+
 ### Other changes
 
 - **A slice's session that goes on reads the plan as saved now:** `risa slice <topic> <n> --restart`, and a hand-over, bring the worktree's copy of a store topic's plan up first. Where it can't be (the store away, edits of its own in the copy, or no such slice in the saved plan) the copy is left as it was: a restart is refused, exit 3, and the session it would have ended goes on; a hand-over, a rerun or `--continue`, whose old session is gone, starts all the same, its session told first. A restart whose session's record doesn't say when it started, or can't be read, stops nothing. The check's format of a plan copy and a pull of it no longer write over each other, nor does a trim, a card or the lander. The stop of a Codex session never ends the one that replaced it. A project does nothing (RISA-5744, RISA-5768, RISA-5822)
