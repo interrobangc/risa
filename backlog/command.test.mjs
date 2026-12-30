@@ -832,26 +832,19 @@ describe("backlog CLI: a broken project config", () => {
   it("names the command that imported the backlog's modules, not backlog", async () => {
     const cfg = join(dir, "risa.json");
     writeFileSync(cfg, "{ not json");
-    const scripts = [
+    for (const [script, who] of [
       ["../loops/planning/builder-topic.ts", "builder-topic"],
       ["../loops/landing/check-and-land.ts", "check-and-land"],
       ["../loops/commands/code-review-front.ts", "code-review"],
       ["../loops/sessions/open-session.ts", "open-session"],
       ["../loops/build/topic-prompt.ts", "topic-prompt"],
-    ];
-    const runs = scripts.map(([script]) =>
-      run("node", [new URL(script, import.meta.url).pathname, "x", dir], {
+    ]) {
+      const r = spawnSync("node", [new URL(script, import.meta.url).pathname, "x", dir], {
         cwd: dir,
         encoding: "utf8",
         env: { ...env, RISA_CONFIG: cfg },
-      }).then(
-        () => ({ code: 0, stderr: "" }),
-        (e) => e,
-      ),
-    );
-    for (const [i, r] of (await Promise.all(runs)).entries()) {
-      const [script, who] = scripts[i];
-      expect(r.code, script).toBe(2);
+      });
+      expect(r.status, script).toBe(2);
       expect(r.stderr).toMatch(new RegExp(`^${who}: \\S.*not JSON.*\\n$`));
       expect(r.stderr).not.toMatch(/\n\s+at /);
     }

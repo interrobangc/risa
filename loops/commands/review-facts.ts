@@ -26,7 +26,7 @@ import { planFile, planText, readCard } from "../planning/door.ts";
 import { countsAs, DocError, roleDoc } from "../roles/door.ts";
 import { LEDGER_FILE, type Ledger, parseLedger } from "../scheduling/door.ts";
 import { readRecord, sessionsDirFor } from "../sessions/door.ts";
-import { readTableFiles } from "../testing/door.ts";
+import { TABLE_FILE, readTableFiles } from "../testing/door.ts";
 import { runningTopics } from "./card-facts.ts";
 import { itemTexts } from "./item-texts.ts";
 
@@ -240,13 +240,13 @@ const SLOW_FILE_SECS = 10;
  * One that can't be read never stops a review: it is said on stderr, and the brief says the list is missing.
  */
 function slowCases(repo: string, added: ReturnType<typeof codePart>["added"]): CodeInput["newCases"] {
+  if (!existsSync(join(repo, TABLE_FILE))) return undefined;
   try {
     const seconds = readTableFiles(repo);
     const cases = added();
     if (!cases) throw new Error("git can't read the diff");
     return cases.filter(({ file }) => Number(seconds[file]) >= SLOW_FILE_SECS);
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     const why = e instanceof Error ? e.message : String(e);
     console.error(`${toolCmd.prd}: the brief goes without the new cases of slow test files: ${why}`);
     return { why };
