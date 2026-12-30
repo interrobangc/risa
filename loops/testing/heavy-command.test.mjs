@@ -237,12 +237,29 @@ describe("a session's shell (RISA-6020)", () => {
     // It runs whatever the other came to, and its exit is its own.
     ["risa check --quick hand-off || pnpm lint", "risa job start -- pnpm lint"],
     ["pnpm lint; risa check --quick hand-off;", "risa job start -- pnpm lint"],
-    ["pnpm lint 2>&1 | tail; risa check --quick a", "risa job start -- bash -c 'pnpm lint 2>&1'"],
+    ["pnpm lint 2>&1 | tail; risa check --quick a", "risa job start -- bash -c 'pnpm lint 2>&1 | tail'"],
     [
       "export CI=1; risa check --quick a; cd apps && pnpm lint",
       "risa job start -- bash -c 'export CI=1 && cd apps && pnpm lint'",
     ],
-    ["pnpm lint && risa check --quick a && pnpm typecheck", "risa job start -- pnpm typecheck"],
+    // What stands between is as typed: its input, its conditions, what it needs done first.
+    [
+      "risa check --quick a && git show :src/a.mjs | pnpm exec eslint --stdin",
+      "risa job start -- bash -c 'git show :src/a.mjs | pnpm exec eslint --stdin'",
+    ],
+    [
+      'test "$T" = web &&\ncd web; pnpm lint && risa check --quick a',
+      `risa job start -- bash -c 'test "$T" = web &&\ncd web; pnpm lint'`,
+    ],
+    [
+      "cd web || cd api; pnpm lint && risa check --quick a",
+      "risa job start -- bash -c 'cd web || cd api; pnpm lint'",
+    ],
+    [
+      "git switch lamp && pnpm lint; risa check --quick a",
+      "risa job start -- bash -c 'git switch lamp && pnpm lint'",
+    ],
+    ["cd web && \\\n  pnpm typecheck", "risa job start -- bash -c 'cd web && \\\n  pnpm typecheck'"],
     // No file it is given makes a type check or a build light.
     ["pnpm --filter web typecheck src/a.ts", "risa job start -- pnpm --filter web typecheck src/a.ts"],
     ["./gradlew tasks build", "risa job start -- ./gradlew tasks build"],
@@ -289,13 +306,16 @@ it("lets a script of the project's run that no line could part (RISA-6020)", () 
 it.each([
   "for d in web api; do pnpm --filter $d lint; risa check --quick $d; done",
   "if ! risa check --quick a; then pnpm lint; fi",
-  "risa check --quick a && git show :src/a.mjs | pnpm exec eslint --stdin",
+  "pnpm lint && risa check --quick a && pnpm typecheck",
+  "cd web || risa check --quick a; pnpm lint",
+  "risa check --quick a || cd apps; pnpm lint",
+  "risa check --quick a && export CI=1 || pnpm lint",
+  "risa check --quick a | tail; pnpm lint",
+  'test "$T" = web && { echo hi; cd web; }; pnpm lint && risa check --quick a',
   "git show :src/a.mjs | (cd apps && pnpm exec eslint --stdin); risa check --quick a",
   "risa check --quick a; pnpm exec eslint --stdin <<EOF\nlamp()\nEOF",
   "risa check --quick a && (cd apps && pnpm exec eslint --stdin) < staged.mjs",
   "(cd apps && risa check --quick a); pnpm lint",
-  'test "$T" = web && cd web; pnpm lint && risa check --quick a',
-  "cd web || cd api; pnpm lint && risa check --quick a",
   "if test -d web; then cd web; else cd api; fi; pnpm lint && risa check --quick a",
   "f() { pnpm lint; }; f; risa check --quick a",
 ])("says to type apart what a job alone would run otherwise: %j (RISA-6020)", (text) => {

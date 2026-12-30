@@ -135,7 +135,8 @@ function piecesOf(text: string, base = 0): Piece[] {
       const to = brace < 0 ? text.length : brace + 1;
       add(text.slice(i, to), i);
       i = to - 1;
-    } else if (c === "\\") add(text[i + 1] ?? "", i++);
+    } else if (c === "\\" && text[i + 1] === "\n") i++;
+    else if (c === "\\") add(text[i + 1] ?? "", i++);
     else if (c === "#" && word === null) {
       const line = text.indexOf("\n", i);
       i = (line < 0 ? text.length : line) - 1;
@@ -390,57 +391,59 @@ function weigh(text: string, ground: Ground, depth: number): Weight {
 export const checkWeight = (cmd: string[], project: Project): Weight =>
   weightOf(cmd, { project, dirs: [""] }, 0);
 
-/** What a later command of the line runs by: its folder, its settings. */
-const SETS = /^(?:cd|pushd|popd|export|source|\.|set|unset)$/;
-/** What runs a part of a line on a condition, over and over, or later: a command of it alone would miss that. */
-const SHAPES = /^(?:for|select|case|function)$/;
-/** What keeps a line whole: a subshell, a substitution, input from a file or a heredoc, and a pipe into a group. */
-const WHOLE = /[()<`]|(?:^|[^|])\|&?\s*\{/;
+/** What runs a part of a line on a condition, over and over, or later. */
+const SHAPES = /^(?:if|then|else|elif|while|until|do|for|select|case|function)$/;
+/** What the rest of a line runs by: its folder, its settings. */
+const SETS = /^(?:cd|export|set|unset|\w+=.*)$/;
+/** What keeps a line whole: a group, a substitution, a file or a heredoc as input, a comment. */
+const WHOLE = /[()<`#]|(?:^|\s)[{}](?:\s|;|$)/;
+/** What stands between two commands where a line may be cut. */
+const CUT = /^(?:\s|\\\n)*(?:&&|\|\||;|\n)(?:\s|\\\n)*;?\s*$/;
+/** And between the settings a line opens with, which hold for all of it. */
+const NEXT = /^(?:\s|\\\n)*(?:&&|;|\n)(?:\s|\\\n)*$/;
 
 /**
- * Of TEXT, which mixes heavy checks with commands that wait their own turn, each heavy check as a line of its own,
- * after what sets its folder and its settings: alone, so it runs whatever the others came to and its exit is its
- * own. A project's script that has both is left out: nothing here can part it. null: the line isn't parted, for
- * only a plain chain is (WHOLE, SHAPES), whose check is handed no input and whose folder no condition sets.
+ * Of TEXT, which has heavy checks and commands that wait their own turn, the part with the heavy ones, as typed:
+ * the others are only ever cut off at its start (after the folder and settings it opens with, which stay) and at its
+ * end, so what is left runs as it would have, and its exit is its own. In a `sh -c`, within its words. A script of
+ * the project's that has both counts as one that waits. "": no heavy one is left; null: the line can't be cut so.
  */
-function heavyAlone(text: string, ground: Ground, depth: number): string[] | null {
-  const found = weighed(text, ground, depth).map(({ piece, here, weight }) => {
-    const { words, spans } = piece;
-    const at = words.findIndex((w) => !KEYWORD.test(w));
-    const [from, to] = [spans[Math.max(at, 0)]![0], spans.at(-1)![1]];
-    const sets = at >= 0 && (SETS.test(words[at]!) || words.slice(at).every((w) => /^\w+=/.test(w)));
-    return { ...piece, here, weight, from, to, sets };
+function heavyPart(text: string, ground: Ground, depth: number): string | null {
+  const pieces = weighed(text, ground, depth).map(({ piece: { words, spans }, here, weight }) => {
+    const c = words.findIndex((w, j) => /^-\w*c$/.test(w) && words.slice(0, j).some((s) => SHELL.test(s)));
+    const shell = weight === "mixed" && c >= 0 && words[c + 1] !== undefined;
+    const waits = weight === "own turn" || (weight === "mixed" && !shell);
+    return { words, here, weight, waits, shell: shell ? c + 1 : null, spans };
   });
-  const lines: string[] = [];
-  for (const [i, piece] of found.entries()) {
-    const { words, spans, here, weight, from, to } = piece;
-    let alone: string[] = [];
-    if (weight === "heavy") alone = [text.slice(from, to)];
-    else if (weight === "mixed") {
-      const c = words.findIndex((w, j) => /^-\w*c$/.test(w) && words.slice(0, j).some((s) => SHELL.test(s)));
-      const inner = c < 0 || !words[c + 1] ? [] : heavyAlone(words[c + 1]!, here, depth + 1);
-      if (inner === null) return null;
-      const [start, end] = spans[c + 1] ?? [to, to];
-      const quoted = (line: string) =>
-        /^"[^\\]*"$/.test(text.slice(start, end)) ? `"${line}"` : shellWord(line);
-      alone = inner.map((line) => text.slice(from, start) + quoted(line) + text.slice(end, to));
-    }
-    if (!alone.length) continue;
-    const shaped = found.some(({ words: [first = ""] }) => KEYWORD.test(first) || SHAPES.test(first));
-    if (shaped || WHOLE.test(text)) return null;
-    if (/(?:^|[^|])\|&?\s*$/.test(text.slice(0, from))) return null;
-    const before = found.slice(0, i).filter(({ sets }) => sets);
-    // One that runs whatever came before it: first, after another such, or past a `;`.
-    const always = (set: (typeof found)[number]) => {
-      const j = found.indexOf(set);
-      const chained = found.slice(0, j).every((p) => p.sets) && !/\|\|\s*$/.test(text.slice(0, set.from));
-      return (chained || /[;\n]\s*$/.test(text.slice(0, set.from))) && !/^\s*\|\|/.test(text.slice(set.to));
-    };
-    if (!before.every(always)) return null;
-    const by = before.map((set) => text.slice(set.from, set.to));
-    lines.push(...alone.map((line) => [...by, line].join(" && ")));
-  }
-  return lines;
+  if (!pieces.some(({ weight, shell }) => weight === "heavy" || shell !== null)) return "";
+  if (WHOLE.test(text) || pieces.some(({ words }) => SHAPES.test(words[0]!))) return null;
+  const from = (i: number) => pieces[i]!.spans[0]![0];
+  const to = (i: number) => pieces[i]!.spans.at(-1)![1];
+  const cut = (i: number, by: RegExp) => by.test(text.slice(to(i - 1), from(i)));
+  const from0 = pieces.findIndex(
+    ({ words }) => !SETS.test(words[0]!) || (/=/.test(words[0]!) && words.length > 1),
+  );
+  let [first, last] = [from0, pieces.length - 1];
+  while (pieces[first]!.waits) first++;
+  while (pieces[last]!.waits) last--;
+  const kept = pieces.slice(first, last + 1);
+  if (kept.some(({ waits }) => waits)) return null;
+  for (let i = from0 + 1; i <= first; i++) if (!cut(i, CUT)) return null;
+  for (let i = last + 1; i < pieces.length; i++) if (!cut(i, CUT)) return null;
+  // With the start cut, an `||` after it would answer for what is gone: only before one command, and no more.
+  if (first > from0 && kept.length > 1 && text.slice(to(first - 1), to(last)).includes("||")) return null;
+  // Nothing cut before it: the line's own opening stands.
+  if (first > from0) for (let i = 1; i <= from0; i++) if (!cut(i, NEXT)) return null;
+  const opening =
+    first === from0 ? text.slice(0, from(first)) : from0 ? `${text.slice(from(0), to(from0 - 1))} && ` : "";
+  const inner = kept.find(({ shell }) => shell !== null);
+  if (!inner) return opening + text.slice(from(first), to(last));
+  // A `sh -c` with both in its words: only by itself.
+  const part = kept.length > 1 ? null : heavyPart(inner.words[inner.shell!]!, inner.here, depth + 1);
+  if (!part) return part;
+  const [start, end] = inner.spans[inner.shell!]!;
+  const quoted = /^"[^\\]*"$/.test(text.slice(start, end)) ? `"${part}"` : shellWord(part);
+  return opening + text.slice(from(first), start) + quoted + text.slice(end, to(last));
 }
 
 /**
@@ -452,8 +455,8 @@ export function heavyRefusal(command: string, project: Project, risa: string): s
   const ground: Ground = { project: { ...project, lenient: true }, dirs: [""] };
   const weight = weigh(command, ground, 0);
   if (weight !== "heavy" && weight !== "mixed") return "";
-  const texts = weight === "heavy" ? [command] : heavyAlone(command, ground, 0);
-  if (texts?.length === 0) return "";
+  const part = weight === "heavy" ? command : heavyPart(command, ground, 0);
+  if (part === "") return "";
   // One command of plain words is queued as it is; any other through a shell, with its own text.
   const queued = (text: string) => {
     const parts = commandsOf(text);
@@ -463,12 +466,12 @@ export function heavyRefusal(command: string, project: Project, risa: string): s
   const how =
     weight === "heavy"
       ? "Run this instead, and read it by its job when it ends:"
-      : texts
-        ? "This line also has a command that waits its own turn: run that by itself, and each heavy check as a job of its own:"
+      : part
+        ? "This line also has a command that waits its own turn: run that by itself, and the rest as a job:"
         : "This line also has a command that waits its own turn, and can't be parted here: type the two apart, and the heavy one's refusal gives the line that queues it.";
   return [
     `Not run: a heavy check (a type check, a build, a whole lint, a folder of tests) waits its turn in the machine's check queue, never straight in a shell. ${how}`,
-    ...(texts ?? []).map(queued),
+    ...(part === null ? [] : [queued(part)]),
     "Tests and lint on files named one by one run here. A check of the project's that is light goes in its config's `commands.light`.",
   ].join("\n");
 }
