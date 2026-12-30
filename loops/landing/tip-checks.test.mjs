@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { runShort, testTempDir } from "../test-support/test-temp.mjs";
-import { promptRun, promptTests } from "./prompt-run.ts";
 import { checkRecord, contextChecks, contextGate, recordLine, runRecord, toolingGate } from "./tip-checks.ts";
 
 const TIP = "abcdef0123456789";
@@ -110,61 +109,12 @@ describe("a check recorded for the tip", () => {
   });
 });
 
-describe("the short run of prompts' words (RISA-6000)", () => {
-  const PROMPT = "loops/roles/words/tidy.md";
-  const GUARD = "loops/shared/prompt-text.test.mjs";
-
-  it("is the tests that read the words: the guards, those naming the file and those of a prompt", () => {
-    const tests = [
-      { file: GUARD, text: "" },
-      { file: "loops/sessions/role-prompts.test.mjs", text: "" },
-      { file: "loops/a.test.mjs", text: 'readFileSync(join(LOOPS, "roles/words/tidy.md"))' },
-      { file: "loops/b.test.mjs", text: "" },
-      { file: "loops/review/code-brief.test.mjs", text: "" },
-    ];
-    const READER = 'wordsAt(new URL("./words.md", import.meta.url))';
-    const modules = [
-      { file: "release/ship.ts", text: READER },
-      { file: "loops/review/brief-words.ts", text: READER },
-    ];
-    const ship = { file: "release/ship-changelog.test.mjs", text: 'import { draft } from "./ship.ts";' };
-    const picked = (...changed) => promptTests(changed, [...tests, ship], modules);
-    expect(picked("loops/review/words.md")).toContain("loops/review/code-brief.test.mjs");
-    expect(picked("loops/review/words.md")).not.toContain(ship.file);
-    expect(picked("release/words.md")).toContain(ship.file);
-    expect(picked(PROMPT)).toEqual(["loops/a.test.mjs", "loops/sessions/role-prompts.test.mjs", GUARD]);
-    // The docs beside the words bring their own guards; docs alone need none of this run.
-    const docs = { file: "loops/roles/docs.test.mjs", text: "" };
-    expect(promptTests([PROMPT, "loops/docs/loop.md"], [docs], [])).toEqual([docs.file]);
-    expect(picked("docs/x.md")).toEqual([]);
-  });
-
-  it("is for a diff of words and docs alone, where the project runs a file and has such a test", () => {
-    const repo = testTempDir("prompt-run-");
-    runShort("git", ["init", "-q", repo]);
-    expect(promptRun([PROMPT], repo, "run")).toBe(null);
-    mkdirSync(join(repo, "loops/shared"), { recursive: true });
-    writeFileSync(join(repo, GUARD), "");
-    writeFileSync(join(repo, "loops/shared/prompt-$(x).test.mjs"), "");
-    runShort("git", ["-C", repo, "add", "-A"]);
-    const quoted = "'loops/shared/prompt-$(x).test.mjs'";
-    expect(promptRun([PROMPT, "docs/x.md"], repo, "run")).toBe(`run ${quoted} ${GUARD}`);
-    for (const [diff, testFile] of [
-      [[PROMPT, "loops/a.ts"], "run"],
-      [["docs/x.md"], "run"],
-      [[PROMPT], undefined],
-    ])
-      expect(promptRun(diff, repo, testFile)).toBe(null);
-  });
-});
-
 describe("the tooling gate", () => {
   const facts = (over = {}) => ({
     ...{ branch: "prd/x", tip: TIP, trunk: "main", worktree: "/w/x", synced: false },
     changed: () => ["loops/a.sh", "docs/a.md"],
     tooling: vi.fn(() => true),
     command: () => "pnpm tools",
-    prompts: () => false,
     ready: () => true,
     record: record(),
     checkedLine: () => "",
@@ -256,12 +206,6 @@ describe("the tooling gate", () => {
       expect(f.log.mock.calls).toEqual([[0, 0, mode]]);
       expect(f.run).not.toHaveBeenCalled();
     }
-    // A quick check picks its own tests, not all that read a prompt's words (RISA-6000).
-    const quick = { checkedLine: () => `${TIP} quick trunk` };
-    expect((await toolingGate(facts(quick))).values.checkline).toContain("not run again");
-    const words = facts({ ...quick, prompts: () => true });
-    await toolingGate(words);
-    expect(words.run).toHaveBeenCalledTimes(1);
     const capped = facts({ checkedLine: () => `${TIP} full --capped`, ranLine: () => "t capped pnpm tools" });
     await toolingGate(capped);
     expect(capped.run).toHaveBeenCalledTimes(1);

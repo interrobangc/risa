@@ -184,24 +184,13 @@ describe("Risa's own rules", () => {
     });
   });
 
-  it("a prompt's words beside code ask for the tier its command does (RISA-2659)", () => {
+  it("a prompt's words ask for the tier its command does (RISA-2659)", () => {
     const { tier } = risa.proposeTier(["loops/prompt.sh"]);
     expect(tier).toBe("unit");
-    expect(risa.proposeTier(["loops/roles/words/tidy.md", "loops/prompt.sh"]).tier).toBe(tier);
+    expect(risa.proposeTier(["loops/roles/words/tidy.md"]).tier).toBe(tier);
+    expect(risa.keepsVerdict(["loops/roles/words/tidy.md"])).toBe(false);
     for (const doc of ["loops/docs/planner.md", "plans/x-plan.md", "docs/context-map.json"])
       expect(risa.proposeTier([doc]).tier).toBe("none");
-  });
-
-  it("prompts' words, alone or with docs, ask for none, and keep no verdict from before them (RISA-6000)", () => {
-    const words = ["loops/roles/words/tidy.md", "loops/build/words.md"];
-    for (const diff of [words, [...words, "docs/check.md", "docs/context-map.json"]])
-      expect(risa.proposeTier(diff).tier).toBe("none");
-    expect(risa.keepsVerdict(words)).toBe(false);
-    expect(risa.syncTier(words, []).tier).toBe("unit");
-    // A project without the tests that read them keeps the tier: no short run of its landing would stand in.
-    const elsewhere = checkPlanFor(loadConfig({ path: join(HERE, "..", CONFIG_NAME) }), { repo: HERE });
-    expect(elsewhere.proposeTier(words).tier).toBe("unit");
-    expect(fixture.proposeTier(["release/words.md"]).tier).not.toBe("none");
   });
 
   it("the context map is docs: it asks for none and keeps a verdict (RISA-2444)", () => {

@@ -80,8 +80,7 @@
 //   tooling         paths that are tooling beyond the config's paths.tooling and the
 //                   core's own folders: a change only to tooling asks for no tier,
 //                   or the tier data's toolingTier when it sets one
-// A diff of prompts' words, alone or with docs, asks for none (promptsAlone, RISA-6000). Else
-// a file's tier is the first that answers: docs (Markdown but a prompt's words, and the
+// A file's tier is the first that answers: docs (Markdown but a prompt's words, and the
 // context map, isDocsFile: none, RISA-2444), a package.json's scripts
 // (none), the suite's rules, byPath, the browser harness, tooling (toolingTier, else
 // none), else the suite's tier. So a byPath rule wins over tooling: a project whose tooling is its
@@ -98,7 +97,6 @@ import { basename, dirname, join } from "node:path";
 import {
   PROJECT_CONFIGS,
   isMarkdownDoc,
-  isPromptText,
   pinMoveFiles,
   readPackages,
   scriptsOnlyFiles,
@@ -172,8 +170,6 @@ const CORE_HARNESS = [
 const SCRIPT_DIRS = ["loops", "ci", "bin"];
 /** What vitest related follows by import, or no script runs (Markdown: a prompt's words have guard tests). */
 const FOLLOWED = /\.([cm]?[jt]sx?|md)$/;
-/** The test of every prompt's words, which Risa's own repo alone holds. */
-const WORDS_TEST = "loops/shared/prompt-text.test.mjs";
 /** A test file. */
 const TEST_FILE = /\.(test|spec)\.[^/]*$/;
 
@@ -421,7 +417,7 @@ export function checkPlanFor(
    * @param packages both versions of each changed package.json; one missing here asks for the suite
    * @param unrun the changed browser specs that need no run: deleted, or vouched for elsewhere
    */
-  const highestTier = (
+  const proposeTier = (
     changed: string[],
     packages: PackageTexts = new Map(),
     unrun: string[] = [],
@@ -441,19 +437,6 @@ export function checkPlanFor(
     }
     return top;
   };
-
-  /**
-   * highestTier, but none for prompts' words alone (promptsAlone): the landing runs the tests that read them
-   * (landing/prompt-run.ts), where the project has them and names the command for one, and its tooling gate sees
-   * the files; anywhere else the tier stands. A verdict from before such a change still ran without it (keepsVerdict, syncTier).
-   */
-  const proposeTier = (changed: string[], packages?: PackageTexts, unrun?: string[]): Proposal =>
-    promptsAlone(changed) &&
-    project.config.commands?.testFile &&
-    existsSync(join(repo, WORDS_TEST)) &&
-    changed.filter((file) => !isDocsFile(file)).every(isTooling)
-      ? { tier: "none", reason: "prompts' words alone" }
-      : highestTier(changed, packages, unrun);
 
   /**
    * A wave's proposal under the wave cap. No waveTier, or a standing topic: the wave's
@@ -533,7 +516,7 @@ export function checkPlanFor(
      * browser harness doesn't, since a verdict ran it.
      */
     keepsVerdict: (changed: string[], packages: PackageTexts = new Map()) =>
-      highestTier(
+      proposeTier(
         changed.filter((f) => !ciLists.has(f)),
         packages,
       ).tier === "none",
@@ -549,7 +532,7 @@ export function checkPlanFor(
      */
     syncTier(brought: string[], touched: string[]) {
       const shared = new Set(touched);
-      return highestTier(
+      return proposeTier(
         brought.filter((f) => !ciLists.has(f) && (shared.has(f) || !isHarness(f))),
         new Map(),
         brought.filter((f) => !shared.has(f)),
@@ -603,9 +586,6 @@ export const CONTEXT_MAP = "docs/context-map.json";
  * words (package-diff.ts), or the context map.
  */
 export const isDocsFile = (file: string) => isMarkdownDoc(file) || file === CONTEXT_MAP;
-/** Whether a diff is prompts' words, with nothing beside them but docs (RISA-6000). */
-export const promptsAlone = (files: string[]) =>
-  files.some(isPromptText) && files.every((file) => isPromptText(file) || isDocsFile(file));
 
 /**
  * The guard tests (RISA-1439): tests that read the repo's files by listing a folder,
@@ -887,7 +867,6 @@ export const SCRIPT_PARTS: [script: string, parts: string[]][] = [
       "shell-lib",
       "skeptic-word",
       "tip-acts",
-      "prompt-run",
       "tip-checks",
       "tip-gate",
       "tip-gate-acts",

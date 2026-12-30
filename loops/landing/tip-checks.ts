@@ -6,8 +6,7 @@
 //   tooling   at tier none in the landing queue, a change check-plan's quick mode calls tooling runs the
 //             project's tooling tests (commands.toolingTests, else its check) on the tip, under a check
 //             lease (RISA-1585), unless a passing run of them is recorded for it. A tip that lacks the
-//             trunk answers `sync` first, so the tests run on the landing's merge (RISA-2813). Prompts' words
-//             alone run the tests that read them (prompt-run.ts, RISA-6000).
+//             trunk answers `sync` first, so the tests run on the landing's merge (RISA-2813).
 //
 // tip-acts.ts asks both in its own process.
 //
@@ -17,12 +16,11 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } fr
 import { constants, tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { checkPlanFor, isDocsFile, promptsAlone } from "../check-plan.ts";
+import { checkPlanFor, isDocsFile } from "../check-plan.ts";
 import { MAP_PATH, configPath, loadConfig, sharedNames } from "../config/config.ts";
 import { runLogIn } from "../shared/run-log-path.ts";
 import { type Cause, type PhaseResult } from "./phase-result.ts";
 import { gitIn, trimmed } from "./phase-run.ts";
-import { promptRun } from "./prompt-run.ts";
 import { appendEvent } from "./run-log.ts";
 
 const LOOPS = join(import.meta.dirname, "..");
@@ -159,8 +157,6 @@ export type ToolingFacts = {
   tooling(files: string[]): boolean | null;
   /** the project's tooling tests; null when its config sets none */
   command(): string | null;
-  /** the change is prompts' words alone, which a quick check doesn't test whole (prompt-run.ts) */
-  prompts(): boolean;
   ready(): boolean;
   record: RecordFacts;
   /** the worktree's check record, and its tooling run's; "" with none */
@@ -205,12 +201,11 @@ export async function toolingGate(f: ToolingFacts): Promise<PhaseResult> {
     return checked(line);
   };
   const recorded = checkRecord(f.checkedLine(), f.record);
-  const partial = recorded?.mode === "quick" && f.prompts();
-  if (recorded?.says === "read" && !partial) {
+  if (recorded?.says === "read") {
     f.log(0, 0, recorded.mode);
     return passed(`tooling tests not run again: read the passing ${recorded.mode} check recorded on ${at}`);
   }
-  if (recorded?.says === "capped")
+  if (recorded)
     f.say(
       `the ${recorded.mode} check recorded on ${at} was capped (its unit step narrowed past RISA_AFFECTED_CAP, leaving tests to CI): not reading it`,
     );
@@ -348,8 +343,6 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     const dir = gitIn(o.home, "ignore")("rev-parse", "--absolute-git-dir");
     return dir ? recordLine(join(dir, name), warn) : "";
   };
-  const changed = () =>
-    git("diff", "--name-only", "--no-renames", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null;
   const commit = (ref: string) => ask("rev-parse", "-q", "--verify", `${ref}^{commit}`);
   const tree = () => git("rev-parse", `${o.tip}^{tree}`) ?? "";
   return toolingGate({
@@ -358,14 +351,9 @@ export async function toolingChecks(o: Options): Promise<PhaseResult> {
     trunk: o.base,
     worktree: o.worktree,
     synced: o.synced,
-    changed,
+    changed: () => git("diff", "--name-only", `${o.base}...${o.ref}`)?.split("\n").filter(Boolean) ?? null,
     tooling,
-    prompts: () => promptsAlone(changed() ?? []),
-    command: () =>
-      promptRun(changed() ?? [], o.worktree, config.commands?.testFile) ??
-      config.commands?.toolingTests ??
-      config.commands?.check ??
-      null,
+    command: () => config.commands?.toolingTests ?? config.commands?.check ?? null,
     ready: readyAt(o),
     record: {
       tip: o.tip,
