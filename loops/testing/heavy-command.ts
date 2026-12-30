@@ -58,7 +58,12 @@ const SAYS: [tool: RegExp, only: (args: string[]) => boolean][] = [
   [
     /^gradlew?$/,
     (args) =>
-      args.length > 0 && args.every((a) => /^(?:-.*|tasks|projects|properties|dependencies)$/.test(a)),
+      args.length > 0 &&
+      args.every(
+        (a, i) =>
+          /^(?:-.*|tasks|projects|properties|dependencies)$/.test(a) ||
+          /^--(?:configuration|console|group|property)$/.test(args[i - 1] ?? ""),
+      ),
   ],
   [/^(?:nx|turbo)$/, ([first = ""]) => /^(?:graph|show|list|report|ls|login|link)$/.test(first)],
 ];
@@ -391,13 +396,16 @@ export const checkWeight = (cmd: string[], project: Project): Weight =>
 
 /** What a later command of the line runs by: its folder, its settings. */
 const SETS = /^(?:cd|pushd|popd|export|source|\.|set|unset)$/;
-/** What a line runs over and over, or later: a command of it alone would miss what it is run on. */
-const LOOPS = /^(?:for|while|until|select|case|function)$/;
+/** What runs a part of a line on a condition, over and over, or later: a command of it alone would miss that. */
+const SHAPES = /^(?:for|select|case|function)$/;
+/** A pipe into a group. */
+const INTO_GROUP = /(?:^|[^|])\|&?\s*[({]/;
 
 /**
  * Of TEXT, which mixes heavy checks with commands that wait their own turn, each heavy check as a line of its own,
  * after what sets its folder and its settings: alone, so it runs whatever the others came to and its exit is its
- * own. A project's script that has both is left out: nothing here can part it. null: the line can't be parted.
+ * own. A project's script that has both is left out: nothing here can part it. null: the line isn't parted, for
+ * only a plain chain is: no condition, loop or function, no input handed to the check, no folder set by an `||`.
  */
 function heavyAlone(text: string, ground: Ground, depth: number): string[] | null {
   const found = weighed(text, ground, depth).map(({ piece, here, weight }) => {
@@ -422,14 +430,18 @@ function heavyAlone(text: string, ground: Ground, depth: number): string[] | nul
       alone = inner.map((line) => text.slice(from, start) + quoted(line) + text.slice(end, to));
     }
     if (!alone.length) continue;
-    if (found.some(({ words: [first = ""] }) => LOOPS.test(first))) return null;
+    const shaped = found.some(({ words: [first = ""] }) => KEYWORD.test(first) || SHAPES.test(first));
+    if (shaped || /<<|\(\s*\)/.test(text) || INTO_GROUP.test(text)) return null;
+    if (/(?:^|[^|])\|&?\s*$/.test(text.slice(0, from))) return null;
     // A subshell's folder and settings end with it.
     const before = found
       .slice(0, i)
       .filter(({ sets, within }) => sets && within.every((g, j) => piece.within[j] === g));
     const holds = (set: (typeof found)[number]) =>
       found.some((p) => p !== set && p.from >= set.from && p.to <= set.to && p.weight !== null);
-    if (before.some(holds)) return null;
+    const either = ({ from: f, to: t }: (typeof found)[number]) =>
+      /\|\|\s*$/.test(text.slice(0, f)) || /^\s*\|\|/.test(text.slice(t));
+    if (before.some((set) => holds(set) || either(set))) return null;
     const by = before.map((set) => text.slice(set.from, set.to));
     lines.push(...alone.map((line) => [...by, line].join(" && ")));
   }

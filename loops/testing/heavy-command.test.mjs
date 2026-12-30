@@ -185,6 +185,7 @@ describe("a session's shell (RISA-6020)", () => {
     // A tool that only says something of itself.
     "pnpm exec tsc --showConfig",
     "xcodebuild -list",
+    "./gradlew dependencies --configuration runtimeClasspath",
     // Files named one by one in another package.
     "pnpm --filter web exec eslint src/a.ts 'src/[id].tsx'",
     // Files the line itself writes, a list of them, a few by a pattern for the formatter, or handed on.
@@ -235,7 +236,7 @@ describe("a session's shell (RISA-6020)", () => {
     // It runs whatever the other came to, and its exit is its own.
     ["risa check --quick hand-off || pnpm lint", "risa job start -- pnpm lint"],
     ["pnpm lint; risa check --quick hand-off;", "risa job start -- pnpm lint"],
-    ["if ! risa check --quick a; then pnpm lint | tail; fi", "risa job start -- pnpm lint"],
+    ["pnpm lint 2>&1 | tail; risa check --quick a", "risa job start -- bash -c 'pnpm lint 2>&1'"],
     ["(cd apps && risa check --quick a); pnpm lint", "risa job start -- pnpm lint"],
     [
       "export CI=1; (cd apps && pnpm lint); risa check --quick a",
@@ -285,7 +286,17 @@ it("lets a script of the project's run that no line could part (RISA-6020)", () 
   );
 });
 
-it("refuses a loop of both, saying to type them apart (RISA-6020)", () => {
-  const text = "for d in web api; do pnpm --filter $d lint; risa check --quick $d; done";
-  expect(heavyRefusal(text, project, "risa")).toMatch(/type the two apart/);
+it.each([
+  "for d in web api; do pnpm --filter $d lint; risa check --quick $d; done",
+  "if ! risa check --quick a; then pnpm lint; fi",
+  "risa check --quick a && git show :src/a.mjs | pnpm exec eslint --stdin",
+  "git show :src/a.mjs | (cd apps && pnpm exec eslint --stdin); risa check --quick a",
+  "risa check --quick a; pnpm exec eslint --stdin <<EOF\nlamp()\nEOF",
+  "cd web || cd api; pnpm lint && risa check --quick a",
+  "if test -d web; then cd web; else cd api; fi; pnpm lint && risa check --quick a",
+  "f() { pnpm lint; }; f; risa check --quick a",
+])("says to type apart what a job alone would run otherwise: %j (RISA-6020)", (text) => {
+  const why = heavyRefusal(text, project, "risa");
+  expect(why).toMatch(/type the two apart/);
+  expect(why).not.toContain("job start");
 });

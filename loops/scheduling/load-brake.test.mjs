@@ -92,3 +92,16 @@ it("under the limit holds nothing, asks no more of the machine and keeps a mark 
   });
   expect(loadBrake(gate(12), was, T + 30_000, machine).mark).toBe(was);
 });
+
+it("holds at six times the cores whatever limit is set, and on an unread load, but never with the gate off", () => {
+  const held = (/** @type {object} */ over) =>
+    loadBrake({ ...gate(40), busy: false, threshold: 100, off: false, ...over }, was, T + 90_000, {
+      cpu: () => after(90, 80),
+      memory: () => false,
+      lastStart: () => 0,
+    }).held;
+  expect(held({ load: 59 })).toBe(false);
+  expect(held({ load: 61 })).toBe(true);
+  expect(held({ load: null })).toBe(true);
+  expect(held({ load: 61, off: true })).toBe(false);
+});

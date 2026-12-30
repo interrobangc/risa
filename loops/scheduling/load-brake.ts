@@ -23,7 +23,7 @@ export type CpuMark = { at: number; idle: number; total: number; cores: number }
 /** Whether starts are held, its words (null: the load is under the limit), and the mark the next tick reads from. */
 export type Brake = { held: boolean; words: string | null; mark: CpuMark };
 /** The load gate's reading, as the brake asks it. */
-type Gate = { busy: boolean; load: number | null; threshold: number; cores: number };
+type Gate = { busy: boolean; off: boolean; load: number | null; threshold: number; cores: number };
 
 /** What the brake reads of the machine; null: it can't be told. */
 export type MachineReads = {
@@ -57,12 +57,15 @@ export function loadBrake(gate: Gate, was: CpuMark | undefined, now: number, mac
   const mark = { at: now, ...machine.cpu() };
   // Too young to read, it is read later; one a start came after is begun again.
   const young = was !== undefined && now >= was.at && now - was.at < READ_LEAST_MS;
-  if (!gate.busy) return { held: false, words: null, mark: young ? was : mark };
-  const load = `the 5-minute load ${one(gate.load ?? 0)} is over ${one(gate.threshold)}`;
   const most = LOAD_ALONE_PER_CORE * gate.cores;
+  // The most holds whatever limit the machine sets (RISA_LOAD_BUSY); a gate turned off holds nothing.
+  if (gate.off || (gate.load !== null && !gate.busy && gate.load <= most))
+    return { held: false, words: null, mark: young ? was : mark };
+  if (gate.load === null) return { held: true, words: "the load can't be read: no start", mark };
+  const load = `the 5-minute load ${one(gate.load)} is over ${one(Math.min(gate.threshold, most))}`;
   const lastStart = machine.lastStart();
   const next = young && lastStart !== null && lastStart + 1000 <= was.at ? was : mark;
-  if ((gate.load ?? 0) > most)
+  if (gate.load > most)
     return {
       held: true,
       words: `${load}, and over ${most}, ${LOAD_ALONE_PER_CORE} times the cores: no start`,

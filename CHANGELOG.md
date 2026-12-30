@@ -7,7 +7,7 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 ### Other changes
 
 - **A phone chat switch to on counts from when it takes effect:** it counted from before it waited for the messages under way, so what a Codex session said in that wait could be hidden (RISA-6080). And `risa courier project <name> on` of a project that is on already says so on a machine that doesn't know the project, where it refused the name (RISA-6084). A project does nothing
-- **A high load alone no longer keeps a lane from starting:** over twice the cores, the dispatcher looks at the machine, and starts one lane at a time while the CPU was at least 20% idle over the last minute or more and memory is free. A load over six times the cores still holds everything, and so does a reading it can't make. Its log line gives the numbers. No lane count changes, and checks wait for the load as before. A project does nothing (RISA-6015)
+- **A high load alone no longer keeps a lane from starting:** over twice the cores, the dispatcher looks at the machine, and starts one lane at a time while the CPU was at least 20% idle over the last minute or more and memory is free. A load over six times the cores still holds everything, whatever `RISA_LOAD_BUSY` allows, and so does a reading it can't make. Its log line gives the numbers. No lane count changes, and checks wait for the load as before. A project does nothing (RISA-6015)
 - **`risa browser --changed` asks for no check where only the Risa pin moved** (`package.json`, `pnpm-lock.yaml`), whatever the project's rules say of those files. A project does nothing (RISA-6072)
 
 ### Changes a project may need to act on
