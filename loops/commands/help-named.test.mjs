@@ -56,7 +56,7 @@ const EXCEPTIONS = /** @type {Record<string, string>} */ ({
     "the fleet prompt lines and the desk skill name it; fleet's pair help prints the overview's fleet lines, which lack the pair (fleet help has it, RISA-3385)",
     ["fleet prefer --scope", "fleet budget --why", "fleet budget --source"],
     ["fleet rank --lanes", "fleet rank --why", "fleet rank --source", "fleet rank --cites"],
-    ["fleet account-mode --why", "fleet answer --said"],
+    ["fleet account-mode --why"],
   ),
   ...pairsLacking(
     "the lander's wake and review prompts or the wave skill name it; the lander's pair help prints its overview line, which lacks the pair (RISA-3385)",
