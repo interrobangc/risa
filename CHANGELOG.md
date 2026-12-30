@@ -4,6 +4,8 @@ Each release's changes. Its behaviour changes a project may need to act on come 
 
 ## Unreleased
 
+## v0.60.0
+
 ### Changes a project may need to act on
 
 - **A landing can leave the static check to GitHub:** `risa check-and-land` ran the project's whole `commands.staticCheck` on the machine, and the CI run it then waits for made the same check again. Name the lowest CI tier whose run makes all of that check in the tier data (`"staticTier": "static"`), and the landing no longer runs it locally where that run is on the very commit that lands, after its sync. It still runs on the machine with no `staticTier`, no CI workflow, a tier `none` or a verdict carried from an earlier commit. A project does nothing to keep today's local run; set the key only after moving its pin, since an older release refuses it (RISA-5774)
